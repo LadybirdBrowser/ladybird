@@ -14,7 +14,6 @@
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/PseudoClass.h>
-#include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/CSS/Zoom.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/EditingHostManager.h>
@@ -61,6 +60,7 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/Selection/Selection.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/WebIDL/DOMException.h>
@@ -417,7 +417,7 @@ void HTMLElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
     if (name == HTML::AttributeNames::contenteditable && old_value != value) {
         previous_read_write_states.emplace();
         for_each_in_inclusive_subtree_of_type<DOM::Element>([&](DOM::Element& element) {
-            previous_read_write_states->append({ element, SelectorMatching::element_matches_state(element, CSS::PseudoClass::ReadWrite) });
+            previous_read_write_states->append({ element, CSS::StyleEngineFFI::style_engine_element_matches_state(&element, CSS::StyleEngineFFI::FfiStateFact::ReadWrite) });
             return TraversalDecision::Continue;
         });
     }
@@ -580,7 +580,7 @@ void HTMLElement::update_inertness(DOM::Node& root, HTMLElement const* blocking_
     GC::RootVector<PreviousReadWriteState> previous_read_write_states;
     root.for_each_shadow_including_inclusive_descendant([&](DOM::Node& node) {
         if (auto* element = as_if<DOM::Element>(node))
-            previous_read_write_states.append({ *element, SelectorMatching::element_matches_state(*element, CSS::PseudoClass::ReadWrite) });
+            previous_read_write_states.append({ *element, CSS::StyleEngineFFI::style_engine_element_matches_state(element, CSS::StyleEngineFFI::FfiStateFact::ReadWrite) });
         return TraversalDecision::Continue;
     });
 

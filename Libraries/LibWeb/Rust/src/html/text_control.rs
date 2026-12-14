@@ -83,6 +83,9 @@ pub const INPUT_INDETERMINATE: u16 = 1 << 5;
 /// Whether the API value of a textarea element differs from its raw value, which it does where the raw value holds a
 /// CR.
 pub const TEXT_AREA_API_VALUE_DIFFERS: u16 = 1 << 6;
+/// Whether the picker of an input element that supports one is open, which C++ sets as it opens and closes it. Only an
+/// input element has it, so it shares its bit with TEXT_AREA_API_VALUE_DIFFERS.
+pub const INPUT_PICKER_IS_OPEN: u16 = 1 << 6;
 /// Whether the element keeps an inline coordinate for moves of the selection end to other lines.
 pub const TEXT_CONTROL_HAS_LINE_MOVE_INLINE_COORDINATE: u16 = 1 << 7;
 /// https://w3c.github.io/selection-api/#dfn-has-scheduled-selectionchange-event

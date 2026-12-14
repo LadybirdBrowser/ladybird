@@ -6,7 +6,6 @@
 
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/Selector.h>
-#include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -48,19 +47,7 @@ void record_validity_states(DOM::Element& element)
     if (element_validity_is_withheld(element))
         return;
 
-    auto validity = SelectorMatching::element_validity_state(element);
-    record_element_state_changed(element, PseudoClass::Valid, validity == SelectorMatching::ValidityState::Valid);
-    record_element_state_changed(element, PseudoClass::Invalid, validity == SelectorMatching::ValidityState::Invalid);
-
-    auto user_validity = SelectorMatching::element_user_validity_state(element);
-    record_element_state_changed(element, PseudoClass::UserValid, user_validity == SelectorMatching::ValidityState::Valid);
-    record_element_state_changed(element, PseudoClass::UserInvalid, user_validity == SelectorMatching::ValidityState::Invalid);
-
-    if (is<HTML::HTMLInputElement>(element)) {
-        auto range = SelectorMatching::element_range_state(element);
-        record_element_state_changed(element, PseudoClass::InRange, range == SelectorMatching::RangeState::InRange);
-        record_element_state_changed(element, PseudoClass::OutOfRange, range == SelectorMatching::RangeState::OutOfRange);
-    }
+    StyleEngineFFI::style_engine_record_validity_state_facts(&element);
 }
 
 void invalidate_style_after_form_control_left(DOM::Node& old_ancestor)

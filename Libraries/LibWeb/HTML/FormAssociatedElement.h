@@ -52,17 +52,6 @@ public:
     // NB: libweb_rust works out whether an element is a button, see Rust/src/html/button.rs.
     bool is_button() const;
 
-    // https://html.spec.whatwg.org/multipage/forms.html#concept-submit-button
-    // NB: libweb_rust works out whether an element is a submit button, see Rust/src/html/form_controls.rs.
-    bool is_submit_button() const;
-
-    // NB: libweb_rust runs the constraint validation of submittable elements, see Rust/src/html/constraint_validation.rs.
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#candidate-for-constraint-validation
-    bool is_candidate_for_constraint_validation() const;
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fv-valid
-    bool satisfies_its_constraints() const;
-
     // NB: These call the virtual functions of the same names that HTMLElement declares.
     Utf16String form_value() const;
     Optional<Utf16String> optional_value() const;

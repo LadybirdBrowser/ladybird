@@ -12,7 +12,6 @@
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/Selector.h>
-#include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
@@ -46,7 +45,7 @@ static void record_pseudo_classes_implied_by_attribute(DOM::Element& element, Ut
             auto can_be_read_write = (is<HTML::HTMLInputElement>(descendant) && as<HTML::HTMLInputElement>(descendant).is_allowed_to_be_readonly())
                 || is<HTML::HTMLTextAreaElement>(descendant);
             if (can_be_read_write && !descendant.has_attribute(HTML::AttributeNames::readonly)) {
-                auto is_read_write = SelectorMatching::element_matches_state(descendant, PseudoClass::ReadWrite);
+                auto is_read_write = StyleEngineFFI::style_engine_element_matches_state(&descendant, StyleEngineFFI::FfiStateFact::ReadWrite);
                 invalidate_style_after_read_write_state_change(descendant, !is_read_write);
             }
             invalidate_style_after_validity_change(descendant);
@@ -60,9 +59,8 @@ static void record_pseudo_classes_implied_by_attribute(DOM::Element& element, Ut
         if (auto* input = as_if<HTML::HTMLInputElement>(element); input && input->checked_applies())
             invalidate_style_after_default_state_change(element, old_value.has_value());
     } else if (attribute_name == HTML::AttributeNames::required || attribute_name == HTML::AttributeNames::type) {
-        auto required_state = SelectorMatching::element_required_state(element);
-        record_element_state_changed(element, PseudoClass::Required, required_state == SelectorMatching::RequiredState::Required);
-        record_element_state_changed(element, PseudoClass::Optional, required_state == SelectorMatching::RequiredState::Optional);
+        record_element_state_changed(element, PseudoClass::Required, StyleEngineFFI::style_engine_element_matches_state(&element, StyleEngineFFI::FfiStateFact::Required));
+        record_element_state_changed(element, PseudoClass::Optional, StyleEngineFFI::style_engine_element_matches_state(&element, StyleEngineFFI::FfiStateFact::Optional));
         // Which states a control can hold is decided by what kind of control it is, so a type
         // change moves them without any of them being written: a checked radio that becomes a text
         // field is not checked, and nothing says so but the type.
@@ -70,24 +68,24 @@ static void record_pseudo_classes_implied_by_attribute(DOM::Element& element, Ut
             record_element_state_changed(element, PseudoClass::Checked, element.matches_checked_pseudo_class());
             record_element_state_changed(element, PseudoClass::Unchecked, element.matches_unchecked_pseudo_class());
             record_element_state_changed(element, PseudoClass::PlaceholderShown, element.matches_placeholder_shown_pseudo_class());
-            record_element_state_changed(element, PseudoClass::Indeterminate, SelectorMatching::element_matches_state(element, PseudoClass::Indeterminate));
+            record_element_state_changed(element, PseudoClass::Indeterminate, StyleEngineFFI::style_engine_element_matches_state(&element, StyleEngineFFI::FfiStateFact::Indeterminate));
             if (is<HTML::HTMLInputElement>(element))
                 StyleEngineFFI::style_engine_record_element_input_changed(&element, StyleEngineFFI::ElementInputChange::Directionality);
         }
     } else if (attribute_name == HTML::AttributeNames::readonly) {
         auto can_be_read_write = (is<HTML::HTMLInputElement>(element) && as<HTML::HTMLInputElement>(element).is_allowed_to_be_readonly())
             || is<HTML::HTMLTextAreaElement>(element);
-        if (can_be_read_write && SelectorMatching::element_matches_state(element, PseudoClass::Enabled)) {
-            auto is_read_write = SelectorMatching::element_matches_state(element, PseudoClass::ReadWrite);
+        if (can_be_read_write && StyleEngineFFI::style_engine_element_matches_state(&element, StyleEngineFFI::FfiStateFact::Enabled)) {
+            auto is_read_write = StyleEngineFFI::style_engine_element_matches_state(&element, StyleEngineFFI::FfiStateFact::ReadWrite);
             invalidate_style_after_read_write_state_change(element, !is_read_write);
         }
         // NB: The readonly attribute bars an input element from constraint validation even where it does not apply.
         if (can_be_read_write || is<HTML::HTMLInputElement>(element) || (is<HTML::HTMLElement>(element) && as<HTML::HTMLElement>(element).is_form_associated_custom_element()))
             invalidate_style_after_validity_change(element);
     } else if (attribute_name == HTML::AttributeNames::switch_) {
-        record_element_state_changed(element, PseudoClass::Indeterminate, SelectorMatching::element_matches_state(element, PseudoClass::Indeterminate));
+        record_element_state_changed(element, PseudoClass::Indeterminate, StyleEngineFFI::style_engine_element_matches_state(&element, StyleEngineFFI::FfiStateFact::Indeterminate));
     } else if (attribute_name == HTML::AttributeNames::value && is<HTML::HTMLProgressElement>(element)) {
-        record_element_state_changed(element, PseudoClass::Indeterminate, SelectorMatching::element_matches_state(element, PseudoClass::Indeterminate));
+        record_element_state_changed(element, PseudoClass::Indeterminate, StyleEngineFFI::style_engine_element_matches_state(&element, StyleEngineFFI::FfiStateFact::Indeterminate));
     } else if (attribute_name == HTML::AttributeNames::selected && is<HTML::HTMLOptionElement>(element)) {
         invalidate_style_after_default_state_change(element, old_value.has_value());
     }

@@ -513,7 +513,7 @@ public:
     bool is_focused() const;
     bool is_the_active_element() const;
 
-    bool is_being_activated() const;
+    bool is_being_activated() const { return has_element_state_flag(RustFFI::ELEMENT_STATE_BEING_ACTIVATED); }
     virtual void set_being_activated(bool);
 
     bool is_target() const;
@@ -767,9 +767,6 @@ public:
     bool matches_link_pseudo_class() const;
     bool matches_visited_pseudo_class() const;
     bool matches_local_link_pseudo_class() const;
-    bool matches_focus_within_pseudo_class() const;
-    static void set_marks_on_focus_within_chain(Document const&, bool);
-    bool is_marked_on_focus_within_chain() const { return m_is_marked_on_focus_within_chain; }
 
     void schedule_list_item_renumber_for_list_owner();
     bool list_item_renumber_affects_rendered_content() const;
@@ -842,6 +839,8 @@ protected:
 
     bool has_element_core_flag(u8 flag) const { return m_element_core.flags & flag; }
     void set_element_core_flag(u8 flag, bool value) { m_element_core.flags = static_cast<u8>(value ? (m_element_core.flags | flag) : (m_element_core.flags & ~flag)); }
+    bool has_element_state_flag(u8 flag) const { return m_element_core.state_flags & flag; }
+    void set_element_state_flag(u8 flag, bool value) { m_element_core.state_flags = static_cast<u8>(value ? (m_element_core.state_flags | flag) : (m_element_core.state_flags & ~flag)); }
 
     virtual void inserted() override;
     virtual void removed_from(IsSubtreeRoot, Node* old_ancestor, Node& old_root) override;
@@ -932,8 +931,6 @@ private:
     friend struct RustElementObjectHooks;
     friend class RustDOMHooks;
 
-    bool m_is_being_activated : 1 { false };
-    bool m_is_marked_on_focus_within_chain : 1 { false };
     // Authoritative dependency marks left by this element's latest style computation.
     bool m_style_uses_attr_css_function : 1 { false };
     bool m_style_uses_if_css_function : 1 { false };

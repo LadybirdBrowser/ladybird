@@ -389,30 +389,6 @@ pub(crate) fn set_custom_validity(main_thread: &mut MainThread<'_>, element: Nod
     hooks::invalidate_style_after_validity_change(main_thread, element);
 }
 
-/// Whether `element`, a form-associated element, is a candidate for constraint validation, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_is_candidate_for_constraint_validation(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
-    is_candidate_for_constraint_validation(&main_thread, element)
-}
-
-/// Whether `element`, a form-associated element, satisfies its constraints, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_satisfies_its_constraints(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    satisfies_its_constraints(&mut main_thread, element)
-}
-
 /// The validation message that C++ shows the user for `element`, which passes to the caller as a raw reference.
 ///
 /// # Safety

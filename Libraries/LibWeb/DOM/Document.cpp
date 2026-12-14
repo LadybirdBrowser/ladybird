@@ -60,7 +60,6 @@
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
-#include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleSheetIdentifier.h>
@@ -220,6 +219,7 @@
 #include <LibWeb/SVG/SVGUseElement.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/Translation/DocumentTranslator.h>
 #include <LibWeb/UIEvents/CompositionEvent.h>
 #include <LibWeb/UIEvents/EventNames.h>
@@ -3911,13 +3911,6 @@ void RustFFI::web_dom_document_will_change_focused_area(Node* document)
     as<Document>(*document).will_change_focused_area();
 }
 
-void RustFFI::web_dom_document_invalidate_focus_pseudo_classes(Node* old_focused_area, Node* new_focused_area)
-{
-    CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::Focus, old_focused_area, new_focused_area);
-    CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::FocusWithin, old_focused_area, new_focused_area);
-    CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::FocusVisible, old_focused_area, new_focused_area);
-}
-
 void RustFFI::web_dom_document_did_change_focused_area(Node* document, Node* focused_area)
 {
     as<Document>(*document).did_change_focused_area(focused_area);
@@ -4048,7 +4041,7 @@ void Document::set_target_element(GC::Ptr<Element> element)
 
     GC::Ptr<Element> old_target_element = move(m_target_element);
 
-    CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::Target, old_target_element, element);
+    CSS::StyleEngineFFI::style_engine_invalidate_after_pseudo_class_state_change(CSS::StyleEngineFFI::FfiStateFact::Target, old_target_element.ptr(), element.ptr());
 
     m_target_element = element;
 
@@ -8436,7 +8429,7 @@ void Document::set_design_mode_enabled_state(bool design_mode_enabled)
     };
     GC::RootVector<PreviousReadWriteState> previous_read_write_states;
     for_each_in_inclusive_subtree_of_type<Element>([&](Element& element) {
-        previous_read_write_states.append({ element, SelectorMatching::element_matches_state(element, CSS::PseudoClass::ReadWrite) });
+        previous_read_write_states.append({ element, CSS::StyleEngineFFI::style_engine_element_matches_state(&element, CSS::StyleEngineFFI::FfiStateFact::ReadWrite) });
         return TraversalDecision::Continue;
     });
 

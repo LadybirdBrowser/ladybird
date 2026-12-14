@@ -665,18 +665,6 @@ pub unsafe extern "C" fn rust_html_form_associated_elements(form: &NodeCell, cou
     }
 }
 
-/// The default button of `form`, for C++.
-///
-/// # Safety
-///
-/// The form must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_form_default_button(form: &NodeCell) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (_, form) = unsafe { main_thread_and_node(form) };
-    default_button(form).map_or(core::ptr::null(), |button| button.cell() as *const NodeCell)
-}
-
 /// Moves the form-associated elements in the inclusive subtree of `root`, which a move took to another place, to their
 /// new places in the associated elements of their forms, for C++.
 ///

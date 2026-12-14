@@ -198,6 +198,8 @@ ffi_entry!(crate::painting::layout_tree_dump::MainThreadFfiEntry);
 ffi_entry!(crate::painting::stacking_context::dump::MainThreadFfiEntry);
 ffi_entry!(crate::render_state::OwedWorkPayment);
 ffi_entry!(crate::css::dom_selector_matching::MainThreadFfiEntry);
+ffi_entry!(crate::css::element_states::MainThreadFfiEntry);
+ffi_entry!(crate::css::state_invalidation::MainThreadFfiEntry);
 ffi_entry!(crate::css::style::arrivals::MainThreadFfiEntry);
 ffi_entry!(crate::css::style::arrival_walk::MainThreadFfiEntry);
 ffi_entry!(crate::css::style::departure_walk::MainThreadFfiEntry);

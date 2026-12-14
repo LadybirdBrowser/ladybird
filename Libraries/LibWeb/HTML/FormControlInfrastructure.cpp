@@ -147,16 +147,6 @@ GC::RootVector<GC::Ref<DOM::Element>> form_submittable_elements(HTMLFormElement 
     return submittable_elements;
 }
 
-bool form_has_invalid_associated_element(HTMLFormElement const& form)
-{
-    for (auto const& node : form_associated_elements_in_tree_order(form)) {
-        auto const& element = as<HTMLElement>(*node);
-        if (element.is_candidate_for_constraint_validation() && !element.satisfies_its_constraints())
-            return true;
-    }
-    return false;
-}
-
 // https://html.spec.whatwg.org/multipage/forms.html#dom-form-nameditem
 // NB: libweb_rust finds the candidates and keeps the past names map, see Rust/src/html/form.rs, and this builds the live
 //     RadioNodeList of step 4 where there is more than one.

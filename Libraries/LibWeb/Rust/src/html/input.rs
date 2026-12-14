@@ -1355,8 +1355,8 @@ pub unsafe extern "C" fn rust_html_input_minimum(input: &NodeCell) -> InputNumbe
 }
 
 /// Where `input`, an input element, is with regard to its range limitations.
-#[repr(u8)]
-pub enum InputRangeState {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InputRangeState {
     /// The element has no range limitations.
     NoRangeLimitations,
     /// The element has range limitations, and is suffering from neither an underflow nor an overflow.
@@ -1365,30 +1365,18 @@ pub enum InputRangeState {
     OutOfRange,
 }
 
-/// Where `input`, an input element, is with regard to its range limitations, for C++.
+/// Where `input`, an input element, is with regard to its range limitations.
 /// https://html.spec.whatwg.org/multipage/input.html#have-range-limitations
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_range_state(input: &NodeCell) -> InputRangeState {
+pub(crate) fn range_state(main_thread: &mut MainThread<'_>, input: NodeRef) -> InputRangeState {
     use crate::html::constraint_validation::{VALIDITY_RANGE_OVERFLOW, VALIDITY_RANGE_UNDERFLOW};
 
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     // If an element has a minimum or a maximum, it has range limitations.
     if !value_as_number_applies(type_state(input))
-        || (minimum(&main_thread, input).is_none() && maximum(&main_thread, input).is_none())
+        || (minimum(main_thread, input).is_none() && maximum(main_thread, input).is_none())
     {
         return InputRangeState::NoRangeLimitations;
     }
-    if range_and_step_validity_flags(
-        &mut main_thread,
-        input,
-        VALIDITY_RANGE_UNDERFLOW | VALIDITY_RANGE_OVERFLOW,
-    ) != 0
-    {
+    if range_and_step_validity_flags(main_thread, input, VALIDITY_RANGE_UNDERFLOW | VALIDITY_RANGE_OVERFLOW) != 0 {
         InputRangeState::OutOfRange
     } else {
         InputRangeState::InRange

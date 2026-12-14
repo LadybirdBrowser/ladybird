@@ -12,7 +12,6 @@
 #include <LibWeb/CSS/FontResolution.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
-#include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineBridge.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -22,6 +21,7 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ShadowRoot.h>
+#include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
@@ -300,15 +300,66 @@ void StyleEngineFFI::web_css_request_frame_for_first_recorded_input(DOM::Node co
     request_frame_for_first_recorded_input(style_engine, style_computer);
 }
 
-namespace {
-
-#include <LibWeb/SelectorStateFactsGenerated.inc>
-
+// https://drafts.csswg.org/selectors-4/#useraction-pseudos
+static bool element_matches_hover(DOM::Element const& element)
+{
+    auto* hovered_node = element.document().hovered_node();
+    if (!hovered_node)
+        return false;
+    // NB: Match the top layer boundary used by the style engine's hover chain.
+    bool is_hovered = false;
+    for (auto const* node = hovered_node; node; node = node->flat_tree_parent()) {
+        if (!node->is_connected())
+            return false;
+        if (node == &element)
+            is_hovered = true;
+        if (node->is_document())
+            return is_hovered;
+        if (auto const* ancestor = as_if<DOM::Element>(*node); ancestor && ancestor->rendered_in_top_layer())
+            return is_hovered;
+    }
+    return false;
 }
 
-bool StyleEngineFFI::web_css_element_matches_state_fact(DOM::Node const* element, u8 fact)
+// NB: libweb_rust answers the other states, see Rust/src/css/element_states.rs.
+bool StyleEngineFFI::web_css_element_matches_state_fact(DOM::Node const* node, u8 fact)
 {
-    return SelectorMatching::element_matches_state(as<DOM::Element>(*element), pseudo_classes_by_state_fact[fact]);
+    auto const& element = as<DOM::Element>(*node);
+    switch (static_cast<FfiStateFact>(fact)) {
+    case FfiStateFact::Hover:
+        return element_matches_hover(element);
+    case FfiStateFact::LocalLink:
+        return element.matches_local_link_pseudo_class();
+    case FfiStateFact::Target:
+        return element.is_target();
+    case FfiStateFact::PictureInPicture:
+        return element.is_picture_in_picture_element();
+    case FfiStateFact::FocusVisible:
+        return element.should_indicate_focus();
+    default:
+        break;
+    }
+    auto const* media = as_if<HTML::HTMLMediaElement>(element);
+    if (!media)
+        return false;
+    switch (static_cast<FfiStateFact>(fact)) {
+    case FfiStateFact::Buffering:
+        return media->blocked();
+    case FfiStateFact::Muted:
+        return media->muted();
+    case FfiStateFact::Paused:
+        return media->paused();
+    // :playing tracks the paused attribute alone: it flips synchronously on play() and load(), and does not require a
+    // playable media resource.
+    case FfiStateFact::Playing:
+        return !media->paused();
+    case FfiStateFact::Seeking:
+        return media->seeking();
+    case FfiStateFact::Stalled:
+        return media->stalled();
+    default:
+        VERIFY_NOT_REACHED();
+    }
 }
 
 void StyleEngine::record_local_feature_delta(StyleEngineFFI::FfiLocalFeatureDelta const& delta)

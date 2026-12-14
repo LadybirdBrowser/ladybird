@@ -23,18 +23,6 @@ inline DOM::RustFFI::SelectCore const& select_core(HTMLSelectElement const& sele
     return *reinterpret_cast<DOM::RustFFI::SelectCore const*>(reinterpret_cast<u8 const*>(&select) + sizeof(DOM::RustFFI::HTMLElementPrefix));
 }
 
-// Whether the drop-down box of the select element is open.
-inline bool select_is_open(HTMLSelectElement const& select)
-{
-    return select_core(select).flags & DOM::RustFFI::SELECT_IS_OPEN;
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#user-validity
-inline bool select_user_validity(HTMLSelectElement const& select)
-{
-    return select_core(select).flags & DOM::RustFFI::SELECT_USER_VALIDITY;
-}
-
 // Forgets the keys typed into the type-ahead search of the select element, as it loses focus.
 void forget_select_type_ahead(HTMLSelectElement const&);
 

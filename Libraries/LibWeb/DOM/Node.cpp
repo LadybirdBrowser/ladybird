@@ -33,7 +33,6 @@
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/CSS/PseudoElement.h>
-#include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/AccessibilityTreeNode.h>
@@ -140,6 +139,7 @@
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/Translation/DocumentTranslator.h>
 #include <LibWeb/TrustedTypes/RequireTrustedTypesForDirective.h>
 #include <LibWeb/UIEvents/EventNames.h>
@@ -902,7 +902,7 @@ void Node::begin_move(MoveScope& scope, Node& old_parent, Node& old_parent_root,
 
     if (old_parent.in_editable_subtree() != new_parent.in_editable_subtree()) {
         for_each_in_inclusive_subtree_of_type<Element>([&](Element& element) {
-            scope.previous_read_write_states.append({ element, SelectorMatching::element_matches_state(element, CSS::PseudoClass::ReadWrite) });
+            scope.previous_read_write_states.append({ element, CSS::StyleEngineFFI::style_engine_element_matches_state(&element, CSS::StyleEngineFFI::FfiStateFact::ReadWrite) });
             return TraversalDecision::Continue;
         });
     }
@@ -1540,10 +1540,8 @@ void Node::removed_from(IsSubtreeRoot, Node* old_parent, Node& old_root)
     if (document.focused_area().ptr() == this) {
         // NB: The shadow hosts that had the focus as removedNode was in their shadow trees no longer have it, which the
         //     focused area no longer tells as it has left their trees.
-        if (auto* shadow_root = as_if<ShadowRoot>(old_root); shadow_root && shadow_root->host()) {
-            for (auto const& host : SelectorMatching::elements_that_have_the_focus(shadow_root->host()))
-                CSS::record_element_state_changed(*host, CSS::PseudoClass::Focus, false);
-        }
+        if (auto* shadow_root = as_if<ShadowRoot>(old_root); shadow_root && shadow_root->host())
+            CSS::StyleEngineFFI::style_engine_record_focus_of_elements_that_have_the_focus(shadow_root->host(), false);
         document.set_focused_area(nullptr);
         HTML::relevant_window(document).navigation()->set_focus_changed_during_ongoing_navigation(false);
     }
@@ -3788,7 +3786,7 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static void focus_action(Node* node, RustFFI::FocusAction action, Node* other, u8 value)
+    static void focus_action(Node* node, RustFFI::FocusAction action, u8 value)
     {
         static_assert(to_underlying(HTML::FocusTrigger::Click) == to_underlying(RustFFI::FocusTrigger::Click));
         static_assert(to_underlying(HTML::FocusTrigger::Key) == to_underlying(RustFFI::FocusTrigger::Key));
@@ -3844,19 +3842,6 @@ public:
             document.page().client().request_sequential_focus_navigation_in_remote_parent(as<HTML::LocalNavigable>(*document.navigable()), value != 0);
             return;
         }
-        case RustFFI::FocusAction::PublishFocusState: {
-            auto& element = as<Element>(*node);
-            bool focused = value & 1;
-            for (auto const& focused_element : SelectorMatching::elements_that_have_the_focus(&element))
-                CSS::record_element_state_changed(*focused_element, CSS::PseudoClass::Focus, focused);
-            if (value & 2)
-                CSS::record_element_state_changed(element, CSS::PseudoClass::FocusVisible, focused);
-            return;
-        }
-        case RustFFI::FocusAction::InvalidateFocusPseudoClasses:
-            CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::Focus, node, other);
-            CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::FocusVisible, node, other);
-            return;
         }
         VERIFY_NOT_REACHED();
     }

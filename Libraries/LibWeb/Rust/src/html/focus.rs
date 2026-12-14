@@ -18,6 +18,9 @@ use core::ptr::NonNull;
 
 use libgc_api::Trace;
 
+use crate::css::state_invalidation::{
+    invalidate_after_pseudo_class_state_change, record_focus_of_elements_that_have_the_focus,
+};
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::cssom_view::document_element;
@@ -67,11 +70,6 @@ use crate::stage::MainThread;
 unsafe extern "C" {
     /// Runs the steps for the focused area of `document` before it changes.
     fn web_dom_document_will_change_focused_area(document: NonNull<NodeCell>);
-    /// Invalidates the style of the elements whose focus pseudo-classes a move of the focused area changes.
-    fn web_dom_document_invalidate_focus_pseudo_classes(
-        old_focused_area: Option<NonNull<NodeCell>>,
-        new_focused_area: Option<NonNull<NodeCell>>,
-    );
     /// Runs the steps for the focused area of `document` once it changed to `focused_area`.
     fn web_dom_document_did_change_focused_area(document: NonNull<NodeCell>, focused_area: Option<NonNull<NodeCell>>);
     /// Runs the steps for `element` as it stops being the focused area of its document.
@@ -1163,12 +1161,12 @@ fn set_focused_area(
     }
 
     if invalidate_focus_pseudo_classes {
-        // SAFETY: The nodes are live.
-        unsafe {
-            web_dom_document_invalidate_focus_pseudo_classes(
-                old_focused_area.map(|area| area.cell().into()),
-                focused_area.map(|area| area.cell().into()),
-            );
+        for fact in [
+            FfiStateFact::Focus,
+            FfiStateFact::FocusWithin,
+            FfiStateFact::FocusVisible,
+        ] {
+            invalidate_after_pseudo_class_state_change(main_thread, fact, old_focused_area, focused_area);
         }
     }
 
@@ -1337,7 +1335,6 @@ fn set_focus_changed_during_ongoing_navigation(main_thread: &mut MainThread<'_>,
         main_thread,
         node,
         FocusAction::SetFocusChangedDuringOngoingNavigation,
-        None,
         u8::from(value),
     );
 }
@@ -1524,18 +1521,20 @@ fn record_focus_within_state(elements: &[NodeRef], matches: bool) {
 }
 
 impl FocusTransition<'_, '_> {
-    fn publish_focus_state_of_transition_source(&self, main_thread: &mut MainThread<'_>, focused: bool) {
+    fn publish_focus_state_of_transition_source(&self, focused: bool) {
         let Some(source) = self.source.filter(|source| source.is_element()) else {
             return;
         };
-        let value = u8::from(focused) | (u8::from(self.source_indicated_focus) << 1);
-        hooks::focus_action(main_thread, source, FocusAction::PublishFocusState, None, value);
+        record_focus_of_elements_that_have_the_focus(source, focused);
+        if self.source_indicated_focus {
+            record_element_state_changed(source, FfiStateFact::FocusVisible, focused);
+        }
         record_focus_within_state(self.old_focus_within_chain.as_slice(), focused);
     }
 
-    fn restore_focus_state_for_focusability_check(&mut self, main_thread: &mut MainThread<'_>) {
+    fn restore_focus_state_for_focusability_check(&mut self) {
         if core::mem::replace(&mut self.state_published_for_blur_handlers, false) {
-            self.publish_focus_state_of_transition_source(main_thread, true);
+            self.publish_focus_state_of_transition_source(true);
         }
     }
 
@@ -1543,15 +1542,10 @@ impl FocusTransition<'_, '_> {
         let Some(source) = self.source else {
             return;
         };
-        self.restore_focus_state_for_focusability_check(main_thread);
+        self.restore_focus_state_for_focusability_check();
 
-        hooks::focus_action(
-            main_thread,
-            source,
-            FocusAction::InvalidateFocusPseudoClasses,
-            destination,
-            0,
-        );
+        invalidate_after_pseudo_class_state_change(main_thread, FfiStateFact::Focus, Some(source), destination);
+        invalidate_after_pseudo_class_state_change(main_thread, FfiStateFact::FocusVisible, Some(source), destination);
 
         let old_focus_within_chain = &*self.old_focus_within_chain;
         with_rooted_nodes(main_thread, |main_thread, new_focus_within_chain| {
@@ -1748,7 +1742,7 @@ pub(crate) fn run_focus_update_steps(
                     if preserve_focus_state
                         && hooks::focus_step(main_thread, entry, FocusStep::AHandlerMayReadStyleDuringBlur).0
                     {
-                        transition.publish_focus_state_of_transition_source(main_thread, false);
+                        transition.publish_focus_state_of_transition_source(false);
                         transition.state_published_for_blur_handlers = true;
                     }
                 }
@@ -1816,7 +1810,7 @@ pub(crate) fn run_focus_update_steps(
                 if entry.node_type() == NodeType::DOCUMENT_NODE {
                     designate_document_viewport_as_focused_area(main_thread, entry);
                 } else if focused_area(document) != Some(entry) {
-                    transition.restore_focus_state_for_focusability_check(main_thread);
+                    transition.restore_focus_state_for_focusability_check();
                     if hooks::focus_step(main_thread, entry, FocusStep::IsFocusable).0
                         || (entry.is_element()
                             && hooks::focus_step(main_thread, entry, FocusStep::IsFocusableScrollContainer).0)
@@ -1995,7 +1989,6 @@ fn request_focus_visibility_for_focused_element(
         main_thread,
         document,
         FocusAction::RequestFocusVisibilityForFocusedElement,
-        None,
         u8::from(focus_visible == RequestedFocusVisibility::Visible),
     );
 }
@@ -2081,7 +2074,6 @@ pub(crate) fn run_focusing_steps(
                 main_thread,
                 container,
                 FocusAction::RequestFocusingStepsForRemoteNavigable,
-                None,
                 focus_trigger as u8,
             );
         }
@@ -2120,7 +2112,6 @@ pub(crate) fn run_focusing_steps(
                     main_thread,
                     new_focus_target,
                     FocusAction::RecordFocusTrigger,
-                    None,
                     (focus_trigger as u8) | ((focus_visible as u8) << 4),
                 );
 
@@ -2194,7 +2185,6 @@ pub(crate) fn run_focusing_steps(
             main_thread,
             focused_area,
             FocusAction::ScrollIntoView,
-            None,
             u8::from(centered),
         );
     });
@@ -2543,7 +2533,6 @@ fn navigate_focus_sequentially_from(
                     main_thread,
                     starting_point_document,
                     FocusAction::RequestSequentialFocusNavigationInRemoteParent,
-                    None,
                     (direction == SequentialFocusDirection::Forward) as u8,
                 );
                 return true;
@@ -2582,7 +2571,6 @@ fn focus_sequential_navigation_candidate(
                 main_thread,
                 candidate,
                 FocusAction::RequestSequentialFocusNavigationInRemoteNavigable,
-                None,
                 (direction == SequentialFocusDirection::Forward) as u8,
             );
         }
