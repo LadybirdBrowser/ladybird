@@ -143,6 +143,8 @@ public:
     virtual void focusInEvent(QFocusEvent*) override;
     virtual void focusOutEvent(QFocusEvent*) override;
     void update_page_focus();
+    void update_input_panel();
+    void show_input_panel_for_click();
     virtual bool event(QEvent*) override;
 
     void set_viewport_rect(Gfx::IntRect);
@@ -329,6 +331,8 @@ private:
     u64 m_last_click_timestamp { 0 };
     QPointF m_last_click_position;
     int m_click_count { 0 };
+
+    bool m_focused_field_wants_input_panel { false };
 
     QPointer<SelectDropdown> m_select_dropdown;
     u64 m_select_dropdown_crash_count { 0 };
