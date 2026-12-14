@@ -27,7 +27,6 @@ class Utf16StringData;
 enum class TrailingCodePointTransformation : u8;
 
 class AtomicRefCountedBase;
-class BigEndianOutputBitStream;
 class Bitmap;
 class ByteString;
 class ByteStringImpl;
@@ -164,7 +163,6 @@ using AK::Atomic;
 using AK::AtomicRefCounted;
 using AK::AtomicRefCountedBase;
 using AK::Badge;
-using AK::BigEndianOutputBitStream;
 using AK::Bitmap;
 using AK::ByteBuffer;
 using AK::Bytes;
