@@ -9,6 +9,17 @@ describe("normal behavior", () => {
         expect(a).toEqual(["hello"]);
     });
 
+    test("first element of an array with named properties", () => {
+        const a = [];
+        a.x = 1;
+        a.y = 2;
+        expect(a.push(3, 4)).toBe(2);
+        expect(a[0]).toBe(3);
+        expect(a[1]).toBe(4);
+        expect(a.x).toBe(1);
+        expect(a.y).toBe(2);
+    });
+
     test("single argument", () => {
         var a = ["hello"];
         expect(a.push("friends")).toBe(2);
@@ -40,6 +51,25 @@ test("uses ordinary Set semantics for appended elements", () => {
     } finally {
         delete Array.prototype[2];
     }
+});
+
+test("an inherited setter can handle the first element", () => {
+    const a = [];
+    let received;
+    Object.defineProperty(Array.prototype, 0, {
+        set(value) {
+            received = value;
+        },
+        configurable: true,
+    });
+    try {
+        a.push(42);
+    } finally {
+        delete Array.prototype[0];
+    }
+    expect(received).toBe(42);
+    expect(a.hasOwnProperty(0)).toBeFalse();
+    expect(a.length).toBe(1);
 });
 
 test("throws when appending to a non-extensible packed array", () => {

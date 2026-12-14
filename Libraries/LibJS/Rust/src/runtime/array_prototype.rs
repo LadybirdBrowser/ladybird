@@ -911,9 +911,9 @@ impl ArrayPrototype {
     fn push(vm: &Vm) -> ThrowCompletionOr<Value> {
         let this_object = vm.this_value().to_object(vm)?;
 
-        // OPTIMIZATION: Fast path for packed arrays.
+        // OPTIMIZATION: indexed_append() can also start packed storage for an empty array.
         if let Some(array) = this_object.downcast::<Array>()
-            && array.is_simple_packed_array()
+            && is_simple_packed_or_empty_array(&array)
             && array.default_prototype_chain_intact()
             && array.extensible()
             && array.length_is_writable()
@@ -1926,18 +1926,25 @@ fn can_use_packed_array_fast_path(array: &Array) -> bool {
     array.is_simple_packed_array() && array.default_prototype_chain_intact()
 }
 
+/// An empty array doesn't need storage yet. Like a packed array, it has no holes.
+fn is_simple_packed_or_empty_array(array: &Array) -> bool {
+    if array.is_proxy_target() || array.may_interfere_with_indexed_property_access() {
+        return false;
+    }
+    match array.indexed_storage_kind() {
+        IndexedStorageKind::Packed => true,
+        IndexedStorageKind::None => array.indexed_array_like_size() == 0,
+        _ => false,
+    }
+}
+
 /// Whether concat can copy the elements of `array` directly into its result.
 fn can_spread_in_concat(vm: &Vm, array: &Array, concat_spreadable_key: &PropertyKey) -> bool {
-    if array.is_proxy_target() || array.may_interfere_with_indexed_property_access() {
+    if !is_simple_packed_or_empty_array(array) {
         return false;
     }
     // A packed array supplies all its own elements, and an empty array has none to read.
     // The only property we need to rule out on the prototype chain is @@isConcatSpreadable.
-    match array.indexed_storage_kind() {
-        IndexedStorageKind::Packed => {}
-        IndexedStorageKind::None if array.indexed_array_like_size() == 0 => {}
-        _ => return false,
-    }
     let realm = array.realm();
     let shape = array.shape();
     shape.prototype() == Some(realm.array_prototype())
