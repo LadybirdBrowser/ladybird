@@ -267,8 +267,7 @@ impl ArrayPrototype {
         //               so every Array is spread and every other value is appended as a single element.
         //               The result must not be one of the inputs, since we copy input storage into it.
         if let Some(array) = this_object.downcast::<Array>()
-            && can_use_packed_or_empty_array_fast_path(&array)
-            && !has_is_concat_spreadable(vm, &array, &concat_spreadable_key)?
+            && can_spread_in_concat(vm, &array, &concat_spreadable_key)
             && let Some(result_array) = fast_array_species_result(new_array)
             && result_array != array
             && result_array.indexed_array_like_size() == 0
@@ -286,17 +285,12 @@ impl ArrayPrototype {
                     continue;
                 }
 
-                let argument_array = arg.as_object().downcast::<Array>();
-                let Some(argument_array) = argument_array.filter(|argument_array| {
-                    *argument_array != result_array && can_use_packed_or_empty_array_fast_path(argument_array)
+                let Some(argument_array) = arg.as_object().downcast::<Array>().filter(|argument_array| {
+                    *argument_array != result_array && can_spread_in_concat(vm, argument_array, &concat_spreadable_key)
                 }) else {
                     all_fast_path_arguments = false;
                     break;
                 };
-                if has_is_concat_spreadable(vm, &argument_array, &concat_spreadable_key)? {
-                    all_fast_path_arguments = false;
-                    break;
-                }
                 total_length += u64::from(argument_array.indexed_array_like_size());
             }
 
@@ -1900,29 +1894,23 @@ fn can_use_packed_array_fast_path(array: &Array) -> bool {
     array.is_simple_packed_array() && array.default_prototype_chain_intact()
 }
 
-/// Whether `array`, which the fast paths of concat take, has an own or inherited @@isConcatSpreadable.
-fn has_is_concat_spreadable(vm: &Vm, array: &Array, concat_spreadable_key: &PropertyKey) -> ThrowCompletionOr<bool> {
-    // OPTIMIZATION: An array whose prototype is %Array.prototype% inherits none while the realm watches its prototypes
-    //               have none, so only its own properties need asking.
+/// Whether concat can copy the elements of `array` directly into its result.
+fn can_spread_in_concat(vm: &Vm, array: &Array, concat_spreadable_key: &PropertyKey) -> bool {
+    if array.is_proxy_target() || array.may_interfere_with_indexed_property_access() {
+        return false;
+    }
+    // A packed array supplies all its own elements, and an empty array has none to read.
+    // The only property we need to rule out on the prototype chain is @@isConcatSpreadable.
+    match array.indexed_storage_kind() {
+        IndexedStorageKind::Packed => {}
+        IndexedStorageKind::None if array.indexed_array_like_size() == 0 => {}
+        _ => return false,
+    }
     let realm = array.realm();
-    if array.prototype() == Some(realm.array_prototype())
+    let shape = array.shape();
+    shape.prototype() == Some(realm.array_prototype())
         && realm_watchpoints::array_prototypes_have_no_is_concat_spreadable(vm, realm)
-    {
-        let shape = array.shape();
-        return Ok(shape.property_count() != 0 && shape.lookup(concat_spreadable_key).is_some());
-    }
-    array.has_property(vm, concat_spreadable_key)
-}
-
-fn can_use_packed_or_empty_array_fast_path(array: &Array) -> bool {
-    // An array that never had any elements has no indexed storage at all. Like a packed array, it has no holes that
-    // could read through to the prototype chain.
-    if array.indexed_storage_kind() == IndexedStorageKind::None && array.indexed_array_like_size() == 0 {
-        return !array.is_proxy_target()
-            && !array.may_interfere_with_indexed_property_access()
-            && array.default_prototype_chain_intact();
-    }
-    can_use_packed_array_fast_path(array)
+        && (shape.property_count() == 0 || shape.lookup(concat_spreadable_key).is_none())
 }
 
 /// Shift an array without invoking user code, or decline before changing anything.

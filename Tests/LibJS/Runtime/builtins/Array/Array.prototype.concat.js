@@ -234,6 +234,16 @@ describe("holes", () => {
         expect(result[4]).toBe(5);
     });
 
+    test("packed arrays shadow inherited indices and empty arrays contribute nothing", () => {
+        Object.prototype[0] = "inherited";
+        try {
+            expect(["first"].concat([], ["second"])).toEqual(["first", "second"]);
+            expect([].concat(["first"], [])).toEqual(["first"]);
+        } finally {
+            delete Object.prototype[0];
+        }
+    });
+
     test("holes read through to indexed properties on the prototype", () => {
         Array.prototype[1] = "from prototype";
         try {
