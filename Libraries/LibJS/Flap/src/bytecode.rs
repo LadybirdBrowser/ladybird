@@ -166,15 +166,14 @@ fn bytecode_field_type_matches(field: &crate::metadata::Field, parameter_type: &
         "bool" => *parameter_type == Type::Bool || *parameter_type == Type::U8,
         "u8" => *parameter_type == Type::U8,
         "u16" => *parameter_type == Type::U16,
-        "u32"
-        | "EnvironmentShapeCacheIndex"
-        | "IdentifierTableIndex"
-        | "ObjectPropertyIteratorCacheIndex"
+        "u32" | "EnvironmentShapeCacheIndex" | "ObjectPropertyIteratorCacheIndex" | "TemplateObjectCacheIndex" => {
+            *parameter_type == Type::U32
+        }
+        "IdentifierTableIndex"
         | "PropertyKeyTableIndex"
         | "StringTableIndex"
-        | "TemplateObjectCacheIndex"
         | "Optional<IdentifierTableIndex>"
-        | "Optional<StringTableIndex>" => *parameter_type == Type::U32,
+        | "Optional<StringTableIndex>" => *parameter_type == Type::U16,
         "ArithFeedbackIndex" => *parameter_type == Type::ArithFeedbackIndex,
         "ValueFeedbackIndex" => *parameter_type == Type::ValueFeedbackIndex,
         "CallFeedbackIndex" => *parameter_type == Type::CallFeedbackIndex,

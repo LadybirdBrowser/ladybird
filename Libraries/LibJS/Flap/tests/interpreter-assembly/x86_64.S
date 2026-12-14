@@ -4216,6 +4216,81 @@ asm_handler_DynamicSetVariableBinding:
 asm_handler_DynamicSetVariableBinding_hot_end:
 
 .p2align 6
+asm_handler_CreateVariable:
+    cmp BYTE PTR [r14 + r13 + 3], 0
+    jnz .Lasm_CreateVariable.ssa_block_1
+    mov rcx, QWORD PTR [rbx - 104]
+    cmp BYTE PTR [rcx + 13], 0
+    jz .Lasm_CreateVariable.ssa_block_1
+    mov eax, DWORD PTR [rcx + 20]
+    lea r11, [r15 + rax * 8]
+    test eax, eax
+    cmovnz rax, r11
+    test rax, rax
+    jz .Lasm_CreateVariable.ssa_block_1
+    cmp BYTE PTR [rax + 40], 0
+    jz .Lasm_CreateVariable.ssa_block_1
+    mov edx, DWORD PTR [rcx + 32]
+    mov esi, DWORD PTR [rax + 24]
+    cmp rdx, rsi
+    jae .Lasm_CreateVariable.ssa_block_1
+    mov rsi, QWORD PTR [rax + 32]
+    test rsi, rsi
+    jz .Lasm_CreateVariable.assert_failure_0
+    mov rdi, QWORD PTR [rbx - 48]
+    mov rdi, QWORD PTR [rdi + 248]
+    test rdi, rdi
+    jz .Lasm_CreateVariable.assert_failure_1
+    movzx r8d, WORD PTR [r14 + r13 + 1]
+    cmp r8, 65280
+    jae .Lasm_CreateVariable.ssa_block_1
+    mov rsi, QWORD PTR [rsi + rdx * 8]
+    cmp QWORD PTR [rdi + r8 * 8], rsi
+    jne .Lasm_CreateVariable.ssa_block_1
+    mov rsi, 2
+    cmp BYTE PTR [r14 + r13 + 4], 0
+    jz .Lasm_CreateVariable.ssa_block_3
+    cmp BYTE PTR [r14 + r13 + 5], 0
+    jnz .Lasm_CreateVariable.ssa_block_5
+    xor rsi, rsi
+    jmp .Lasm_CreateVariable.ssa_block_4
+.Lasm_CreateVariable.ssa_block_5:
+    mov rsi, 1
+    jmp .Lasm_CreateVariable.ssa_block_4
+.Lasm_CreateVariable.ssa_block_3:
+    cmp BYTE PTR [r14 + r13 + 5], 0
+    jz .Lasm_CreateVariable.ssa_block_4
+    mov rsi, 2
+    mov rdi, 4
+    or rsi, rdi
+    mov esi, esi
+.Lasm_CreateVariable.ssa_block_4:
+    mov rax, QWORD PTR [rax + 16]
+    test rax, rax
+    jz .Lasm_CreateVariable.assert_failure_2
+    movzx eax, BYTE PTR [rax + rdx]
+    cmp rax, rsi
+    jne .Lasm_CreateVariable.ssa_block_1
+    mov rax, QWORD PTR [rcx + 24]
+    movzx esi, BYTE PTR [rcx + 14]
+    test esi, esi
+    jnz .Lasm_CreateVariable.ssa_block_10
+    test rax, rax
+    jz .Lasm_CreateVariable.ssa_block_1
+    mov esi, DWORD PTR [rax - 4]
+.Lasm_CreateVariable.ssa_block_10:
+    cmp rdx, rsi
+    jae .Lasm_CreateVariable.ssa_block_1
+    movabs r11, 9221964661971222528
+    mov QWORD PTR [rax + rdx * 8], r11
+    lea rax, [rdx + 1]
+    mov DWORD PTR [rcx + 32], eax
+    add r13d, 6
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+asm_handler_CreateVariable_hot_end:
+
+.p2align 6
 asm_handler_PostfixIncrement:
     movzx eax, BYTE PTR [r14 + r13 + 4]
     mov rcx, QWORD PTR [rbx + rax * 8]
@@ -11886,8 +11961,9 @@ asm_handler_ArrayAppend_hot_end:
 asm_handler_ArrayAppend_cold:
 asm_handler_ArrayAppend_cold_end:
 
-.p2align 4
-asm_handler_CreateVariable:
+asm_handler_CreateVariable_cold:
+# Cold paths for CreateVariable
+.Lasm_CreateVariable.ssa_block_1:
     mov DWORD PTR [rbx + -72], r13d
     lea r11, [r14 + r13]
     mov rdi, QWORD PTR [rbp - 48]
@@ -11895,21 +11971,21 @@ asm_handler_CreateVariable:
     lea rdx, [r14 + r13]
     call CSYM(asm_slow_path_create_variable)
     test rax, rax
-    js .Lasm_CreateVariable.scalar_result_done_0
+    js .Lasm_CreateVariable.scalar_result_done_3
     bt rax, 32
-    jnc .Lasm_CreateVariable.scalar_result_done_0
+    jnc .Lasm_CreateVariable.scalar_result_done_3
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_CreateVariable.scalar_result_done_0:
+.Lasm_CreateVariable.scalar_result_done_3:
     test rax, rax
     js .Lexit
     bt rax, 32
-    jnc .Lasm_CreateVariable.slow_path_transfer_1
+    jnc .Lasm_CreateVariable.slow_path_transfer_4
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_CreateVariable.slow_path_transfer_1:
+.Lasm_CreateVariable.slow_path_transfer_4:
     mov rcx, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rcx]
     add rbx, 136
@@ -11918,10 +11994,7 @@ asm_handler_CreateVariable:
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-asm_handler_CreateVariable_hot_end:
-asm_handler_CreateVariable_cold:
 asm_handler_CreateVariable_cold_end:
-
 .p2align 4
 asm_handler_EnterObjectEnvironment:
     mov DWORD PTR [rbx + -72], r13d
@@ -20968,6 +21041,12 @@ asm_assertion_failure_traps:
 .Lasm_DynamicSetVariableBinding.assert_failure_2:
     ud2
 .Lasm_DynamicSetVariableBinding.assert_failure_3:
+    ud2
+.Lasm_CreateVariable.assert_failure_0:
+    ud2
+.Lasm_CreateVariable.assert_failure_1:
+    ud2
+.Lasm_CreateVariable.assert_failure_2:
     ud2
 .Lasm_DynamicGetCalleeAndThisFromEnvironment.assert_predicate_failure_19:
     ud2

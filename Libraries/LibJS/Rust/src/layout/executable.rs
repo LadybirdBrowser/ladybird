@@ -51,9 +51,16 @@ pub struct ExecutableHead {
     /// counts can be behind those of the function, as calls do not read them.
     pub call_metadata: Cell<u64>,
     pub object_shape_caches: BlockSlice<ObjectShapeCache>,
+    /// The first of the names the bytecode refers to by index, each a one-word Utf16FlyString.
+    pub identifier_table: Cell<*const usize>,
 }
 
-const _: () = assert!(size_of::<ExecutableHead>() == 120);
+const _: () = assert!(size_of::<ExecutableHead>() == 128);
+
+/// The first value of a name table index field that is not an index itself. From there up to
+/// `bytecode::operand::NO_NAME_INDEX`, the field holds how many bytes back from it the index is, in the
+/// WideNameIndices right before the instruction.
+pub const WIDE_NAME_INDEX_MARK: u16 = 0xff00;
 
 /// The final shape of an object literal and the named storage offset of each property in source order.
 /// The VM's sweep callback clears the shape when it dies or moves.

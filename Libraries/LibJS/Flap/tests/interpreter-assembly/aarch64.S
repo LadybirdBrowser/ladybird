@@ -4240,6 +4240,78 @@ asm_handler_DynamicSetVariableBinding:
 asm_handler_DynamicSetVariableBinding_hot_end:
 
 .p2align 4
+asm_handler_CreateVariable:
+    ldrb w9, [x21, #3]
+    cbnz w9, .Lasm_CreateVariable.ssa_block_1
+    ldr x1, [x28, #32]
+    ldrb w9, [x1, #13]
+    cbz w9, .Lasm_CreateVariable.ssa_block_1
+    ldr w0, [x1, #20]
+    add x9, x24, w0, uxtw #3
+    cmp w0, #0
+    csel x0, x9, xzr, ne
+    cbz x0, .Lasm_CreateVariable.ssa_block_1
+    ldrb w9, [x0, #40]
+    cbz w9, .Lasm_CreateVariable.ssa_block_1
+    ldr w2, [x1, #32]
+    ldr w3, [x0, #24]
+    cmp x2, x3
+    b.hs .Lasm_CreateVariable.ssa_block_1
+    ldr x3, [x0, #32]
+    cbz x3, .Lasm_CreateVariable.assert_failure_0
+    ldr x4, [x28, #88]
+    ldr x4, [x4, #248]
+    cbz x4, .Lasm_CreateVariable.assert_failure_1
+    ldurh w5, [x21, #1]
+    mov w9, #65280
+    cmp x5, x9
+    b.hs .Lasm_CreateVariable.ssa_block_1
+    ldr x3, [x3, x2, lsl #3]
+    ldr x9, [x4, x5, lsl #3]
+    cmp x9, x3
+    b.ne .Lasm_CreateVariable.ssa_block_1
+    mov w3, #2
+    ldrb w9, [x21, #4]
+    cbz w9, .Lasm_CreateVariable.ssa_block_3
+    ldrb w9, [x21, #5]
+    cbnz w9, .Lasm_CreateVariable.ssa_block_5
+    mov x3, #0
+    b .Lasm_CreateVariable.ssa_block_4
+.Lasm_CreateVariable.ssa_block_5:
+    mov w3, #1
+    b .Lasm_CreateVariable.ssa_block_4
+.Lasm_CreateVariable.ssa_block_3:
+    ldrb w9, [x21, #5]
+    cbz w9, .Lasm_CreateVariable.ssa_block_4
+    mov w3, #2
+    mov w4, #4
+    orr x3, x3, x4
+    mov w3, w3
+.Lasm_CreateVariable.ssa_block_4:
+    ldr x0, [x0, #16]
+    cbz x0, .Lasm_CreateVariable.assert_failure_2
+    ldrb w0, [x0, x2]
+    cmp x0, x3
+    b.ne .Lasm_CreateVariable.ssa_block_1
+    ldr x0, [x1, #24]
+    ldrb w3, [x1, #14]
+    cbnz w3, .Lasm_CreateVariable.ssa_block_10
+    cbz x0, .Lasm_CreateVariable.ssa_block_1
+    ldur w3, [x0, #-4]
+.Lasm_CreateVariable.ssa_block_10:
+    cmp x2, x3
+    b.hs .Lasm_CreateVariable.ssa_block_1
+    movz x9, #0x7ffb, lsl #48
+    str x9, [x0, x2, lsl #3]
+    add x0, x2, #1
+    str w0, [x1, #32]
+    ldrb w9, [x21, #6]
+    add x21, x21, #6
+    ldr x10, [x19, x9, lsl #3]
+    br x10
+asm_handler_CreateVariable_hot_end:
+
+.p2align 4
 asm_handler_PostfixIncrement:
     ldrb w0, [x21, #4]
     ldr x1, [x27, x0, lsl #3]
@@ -12068,8 +12140,9 @@ asm_handler_ArrayAppend_hot_end:
 asm_handler_ArrayAppend_cold:
 asm_handler_ArrayAppend_cold_end:
 
-.p2align 4
-asm_handler_CreateVariable:
+asm_handler_CreateVariable_cold:
+// Cold paths for CreateVariable
+.Lasm_CreateVariable.ssa_block_1:
     mov x0, x20
     sub w1, w21, w26
     str w1, [x28, #64]
@@ -12077,22 +12150,28 @@ asm_handler_CreateVariable:
     sub w1, w21, w26
     mov x2, x21
     bl CSYM(asm_slow_path_create_variable)
-    tbnz x0, #63, .Lasm_CreateVariable.scalar_result_done_0
-    tbz x0, #32, .Lasm_CreateVariable.scalar_result_done_0
+    tbz x0, #63, 1f
+    b .Lasm_CreateVariable.scalar_result_done_3
+1:
+    tbnz x0, #32, 1f
+    b .Lasm_CreateVariable.scalar_result_done_3
+1:
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_CreateVariable.scalar_result_done_0:
+.Lasm_CreateVariable.scalar_result_done_3:
     tbz x0, #63, 1f
     b .Lexit
 1:
-    tbz x0, #32, .Lasm_CreateVariable.slow_path_transfer_1
+    tbnz x0, #32, 1f
+    b .Lasm_CreateVariable.slow_path_transfer_4
+1:
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_CreateVariable.slow_path_transfer_1:
+.Lasm_CreateVariable.slow_path_transfer_4:
     ldr x28, [x20]
     ldr x9, [x28, #88]
     ldr x26, [x9, #40]
@@ -12101,10 +12180,7 @@ asm_handler_CreateVariable:
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-asm_handler_CreateVariable_hot_end:
-asm_handler_CreateVariable_cold:
 asm_handler_CreateVariable_cold_end:
-
 .p2align 4
 asm_handler_EnterObjectEnvironment:
     mov x0, x20
@@ -21569,6 +21645,12 @@ asm_assertion_failure_traps:
 .Lasm_DynamicSetVariableBinding.assert_failure_2:
     brk #0
 .Lasm_DynamicSetVariableBinding.assert_failure_3:
+    brk #0
+.Lasm_CreateVariable.assert_failure_0:
+    brk #0
+.Lasm_CreateVariable.assert_failure_1:
+    brk #0
+.Lasm_CreateVariable.assert_failure_2:
     brk #0
 .Lasm_DynamicGetCalleeAndThisFromEnvironment.assert_predicate_failure_19:
     brk #0
