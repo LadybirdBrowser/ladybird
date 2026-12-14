@@ -1,0 +1,28 @@
+at first: 1 speculative requests
+first, set false: resolves true
+first, changes: {"value":false,"levelOfControl":"controlled_by_this_extension"}
+first, get: resolves {"value":false,"levelOfControl":"controlled_by_this_extension"}
+second, get: resolves {"value":false,"levelOfControl":"controllable_by_this_extension"}
+off: 0 speculative requests
+second, set true: resolves true
+first, changes: {"value":true,"levelOfControl":"controlled_by_other_extensions"}
+first, get: resolves {"value":true,"levelOfControl":"controlled_by_other_extensions"}
+second, get: resolves {"value":true,"levelOfControl":"controlled_by_this_extension"}
+on again: 1 speculative requests
+second unloaded: ""
+first, changes: {"value":false,"levelOfControl":"controlled_by_this_extension"}
+first, get: resolves {"value":false,"levelOfControl":"controlled_by_this_extension"}
+off again: 0 speculative requests
+first, set private scope: rejects The browser does not support the incognito_persistent settings scope
+first, set number: rejects The value is not a boolean
+first, webRTC default: resolves true
+first, webRTC public interface only: rejects The browser does not support the WebRTC IP handling policy default_public_interface_only
+first, webRTC get: resolves {"value":"default","levelOfControl":"controlled_by_this_extension"}
+first, hyperlink auditing false: resolves true
+first, hyperlink auditing true: rejects The browser sends no hyperlink auditing pings
+first, hyperlink auditing get: resolves {"value":false,"levelOfControl":"controlled_by_this_extension"}
+first, clear: resolves true
+first, changes: {"value":true,"levelOfControl":"controllable_by_this_extension"}
+first, set false: resolves true
+first unloaded: ""
+after unload: 1 speculative requests

@@ -560,6 +560,17 @@ bool Extension::has_cookie_access() const
     return m_extension && FFI::web_extensions_extension_has_cookie_access(m_extension);
 }
 
+Optional<String> Extension::setting_change_event(StringView setting) const
+{
+    Optional<String> arguments;
+    if (m_extension) {
+        FFI::web_extensions_extension_setting_change_event(m_extension, bytes_of(setting), &arguments, [](void* context, FFI::FfiBytes json) {
+            *static_cast<Optional<String>*>(context) = string_of(json);
+        });
+    }
+    return arguments;
+}
+
 Optional<String> Extension::cookie_changed_event(StringView cookie_json, bool removed, StringView cause) const
 {
     Optional<String> arguments;

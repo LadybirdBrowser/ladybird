@@ -367,4 +367,18 @@ RefPtr<Extension> ExtensionRegistry::extension_for_url(URL::URL const& url) cons
     return extension;
 }
 
+Vector<String> ExtensionRegistry::take_changed_settings()
+{
+    Vector<String> settings;
+    FFI::web_extensions_take_changed_settings(&settings, [](void* context, FFI::FfiBytes setting) {
+        static_cast<Vector<String>*>(context)->append(String::from_utf8_with_replacement_character({ reinterpret_cast<char const*>(setting.data), setting.length }));
+    });
+    return settings;
+}
+
+bool ExtensionRegistry::network_prediction_enabled()
+{
+    return FFI::web_extensions_network_prediction_enabled();
+}
+
 }

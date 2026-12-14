@@ -2104,6 +2104,9 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         background_page->web_request_listeners_did_change(document_id);
     if (namespace_name == "alarms"sv)
         extension->schedule_alarms();
+    // NB: The extensions hear of a change of a setting before the call that made it resolves.
+    if (namespace_name.starts_with_bytes("privacy."sv))
+        Application::the().extension_settings_may_have_changed();
     switch (answer.kind) {
     case ExtensionAPIAnswer::Kind::Result:
         async_deliver_extension_api_response(document_id, {}, request_id, {}, move(answer.value));

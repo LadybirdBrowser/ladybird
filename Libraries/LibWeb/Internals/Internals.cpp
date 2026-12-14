@@ -989,6 +989,11 @@ WebIDL::UnsignedLong Internals::select_picker_item_id(Utf16String const& label)
     return item_id;
 }
 
+WebIDL::UnsignedLongLong Internals::speculative_request_count()
+{
+    return ResourceLoader::speculative_requests_for_testing();
+}
+
 WebIDL::UnsignedLongLong Internals::select_picker_request_id()
 {
     return page().select_dropdown_request_id();

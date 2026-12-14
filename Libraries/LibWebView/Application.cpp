@@ -960,6 +960,8 @@ ErrorOr<void, String> Application::unload_extension(StringView id)
     for (auto owner_view_id : popups_to_close)
         close_extension_popup(owner_view_id);
     m_extension_registry->unload(*extension);
+    // NB: The settings that the extension controlled go back to what they were without it.
+    extension_settings_may_have_changed();
     ExtensionWebRequests::listeners_may_have_changed();
     ExtensionWebRequests::start_hold_may_have_ended();
     // NB: A page of the extension cannot keep its tab open, with a beforeunload handler or with a script that does not
@@ -3847,7 +3849,37 @@ void Application::update_ui_process_loader_config()
         config.user_agent = m_user_agent_string;
         config.preferred_languages = m_settings->languages();
         config.enable_global_privacy_control = m_settings->global_privacy_control() == GlobalPrivacyControl::Yes;
+        config.network_prediction_enabled = m_network_prediction_enabled;
     });
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/types/BrowserSetting/onChange
+void Application::extension_settings_may_have_changed()
+{
+    auto changed = m_extension_registry->take_changed_settings();
+    if (changed.is_empty())
+        return;
+    if (auto enabled = ExtensionRegistry::network_prediction_enabled(); enabled != m_network_prediction_enabled) {
+        m_network_prediction_enabled = enabled;
+        update_ui_process_loader_config();
+        ViewImplementation::for_each_view([](ViewImplementation& view) {
+            view.network_prediction_changed();
+            return IterationDecision::Continue;
+        });
+    }
+    auto event_name = "settings.onChange"_string;
+    for (auto const& setting : changed) {
+        for (auto const& extension : m_extension_registry->extensions()) {
+            auto arguments = extension->setting_change_event(setting);
+            if (!arguments.has_value())
+                continue;
+            for (auto is_private : { IsPrivate::No, IsPrivate::Yes }) {
+                WebContentPage::for_each_extension_document(*extension, is_private, [&](WebContentPage& page, Web::HTML::CrossProcessId id) {
+                    page.async_deliver_extension_event(id, {}, 0, event_name, *arguments);
+                });
+            }
+        }
+    }
 }
 
 String Application::user_agent_string() const

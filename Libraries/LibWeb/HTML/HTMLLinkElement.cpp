@@ -39,6 +39,7 @@
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
+#include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/ImageCodecPlugin.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
@@ -329,7 +330,9 @@ void HTMLLinkElement::finish_fetching_and_processing_linked_resource(DOM::RustFF
         }));
         break;
     case FetchAndProcessPrefetch:
-        web_html_link_element_fetch_and_process_the_linked_prefetch_resource(*this);
+        // NB: A prefetch is a hint, which the user agent may ignore, as it does while speculative requests are off.
+        if (ResourceLoader::may_make_speculative_request())
+            web_html_link_element_fetch_and_process_the_linked_prefetch_resource(*this);
         break;
     default:
         VERIFY_NOT_REACHED();

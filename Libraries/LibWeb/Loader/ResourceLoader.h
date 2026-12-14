@@ -77,6 +77,10 @@ public:
     void prefetch_dns(GC::Ptr<DOM::Document>, URL::URL const&, URL::URL const& source_url);
     void preconnect(GC::Ptr<DOM::Document>, URL::URL const&, URL::URL const& source_url);
 
+    // Whether a speculative connection, lookup or prefetch may be made now, which it then counts as made.
+    static bool may_make_speculative_request();
+    static u64 speculative_requests_for_testing();
+
     static bool is_preloaded_hsts_host(String const& host);
 
     // Calls back with true when no RequestServer serves the key's requests.

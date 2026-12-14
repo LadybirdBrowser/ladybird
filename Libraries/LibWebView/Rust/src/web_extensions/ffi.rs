@@ -1388,6 +1388,47 @@ pub unsafe extern "C" fn web_extensions_extension_cookie_changed(
     });
 }
 
+/// Calls `on_setting` with each setting, as "namespace.name", whose controlling extension or value changed since the
+/// last call, see browser_settings::take_changed().
+///
+/// # Safety
+/// `on_setting` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_take_changed_settings(ctx: *mut c_void, on_setting: OnString) {
+    abort_on_panic(|| {
+        for setting in browser_settings::take_changed() {
+            report(ctx, on_setting, &setting);
+        }
+    });
+}
+
+/// Calls `on_event` with the arguments of the onChange event of the setting for the extension, if it may read it.
+///
+/// # Safety
+/// The setting must lend its bytes for the call, and `on_event` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_setting_change_event(
+    extension: &FfiExtension,
+    setting: FfiBytes,
+    ctx: *mut c_void,
+    on_event: OnString,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let setting = unsafe { setting.to_string_lossy() };
+        let permissions = &extension.extension.manifest.permissions;
+        if let Some(arguments) = browser_settings::change_event(&extension.extension.id, permissions, &setting) {
+            report(ctx, on_event, &arguments);
+        }
+    });
+}
+
+/// Whether the browser may connect and look up ahead, see browser_settings::network_prediction_enabled().
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_network_prediction_enabled() -> bool {
+    abort_on_panic(browser_settings::network_prediction_enabled)
+}
+
 /// The settings of the browser that the privacy and browserSettings APIs tell, see browser_settings::UserSettings.
 #[repr(C)]
 pub struct FfiUserSettings {

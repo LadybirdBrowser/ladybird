@@ -6,6 +6,7 @@
  */
 
 #include <AK/AllOf.h>
+#include <AK/Atomic.h>
 #include <AK/Debug.h>
 #include <AK/NeverDestroyed.h>
 #include <LibCore/Directory.h>
@@ -17,6 +18,7 @@
 #include <LibFetch/Fetch/Infrastructure/NetworkPartitionKey.h>
 #include <LibFetch/Loader/ContentBlocker.h>
 #include <LibFetch/Loader/GeneratedPagesLoader.h>
+#include <LibFetch/Loader/LoaderConfig.h>
 #include <LibFetch/Loader/LocalResources.h>
 #include <LibGC/Function.h>
 #include <LibHTTP/Cookie/Cookie.h>
@@ -192,6 +194,21 @@ static Optional<HTTP::NetworkIsolationKey> speculative_network_isolation_key(GC:
     return Fetch::Fetching::determine_the_network_partition_key(document->relevant_settings_object());
 }
 
+static Atomic<u64> s_speculative_requests_for_testing = 0;
+
+bool ResourceLoader::may_make_speculative_request()
+{
+    if (!current_loader_config()->config.network_prediction_enabled)
+        return false;
+    ++s_speculative_requests_for_testing;
+    return true;
+}
+
+u64 ResourceLoader::speculative_requests_for_testing()
+{
+    return s_speculative_requests_for_testing.load();
+}
+
 void ResourceLoader::prefetch_dns(GC::Ptr<DOM::Document> document, URL::URL const& url, URL::URL const& source_url)
 {
     if (url.scheme().is_one_of("file"sv, "data"sv) || URL::is_extension_scheme(url.scheme()))
@@ -205,7 +222,7 @@ void ResourceLoader::prefetch_dns(GC::Ptr<DOM::Document> document, URL::URL cons
     }
 
     // Speculation would resolve and connect without the proxy that the PAC file would have picked.
-    if (proxy_autoconfig_url().has_value())
+    if (proxy_autoconfig_url().has_value() || !may_make_speculative_request())
         return;
 
     // FIXME: We could put this request in a queue until the client connection is re-established.
@@ -248,7 +265,7 @@ void ResourceLoader::preconnect(GC::Ptr<DOM::Document> document, URL::URL const&
     }
 
     // Speculation would resolve and connect without the proxy that the PAC file would have picked.
-    if (proxy_autoconfig_url().has_value())
+    if (proxy_autoconfig_url().has_value() || !may_make_speculative_request())
         return;
 
     // FIXME: We could put this request in a queue until the client connection is re-established.
