@@ -175,7 +175,6 @@ set(SOURCES
     DOM/XMLDocument.cpp
     DOMURL/DOMURL.cpp
     Dump.cpp
-    Editing/ClipboardSanitizer.cpp
     Editing/EditingHistory.cpp
     Editing/LegacyFontStyle.cpp
     Editing/Internal/Algorithms.cpp

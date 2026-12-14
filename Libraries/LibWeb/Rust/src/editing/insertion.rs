@@ -1388,7 +1388,7 @@ pub(crate) fn insert_html(main_thread: &mut MainThread<'_>, document: NodeRef, v
     // 4. Let frag be the result of calling createContextualFragment(value) on the active range.
     // NB: A user paste passes the fragment its sanitizer inspected, which is inserted as is.
     let create_fragment = |main_thread: &mut MainThread<'_>, range| match &value {
-        InsertedHtml::Markup(html) => hooks::create_contextual_fragment(main_thread, range, html),
+        InsertedHtml::Markup(html) => hooks::create_contextual_fragment(main_thread, range, html, false),
         InsertedHtml::Fragment(fragment) => Some(*fragment),
     };
 

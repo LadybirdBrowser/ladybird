@@ -8,6 +8,7 @@
 //! selection shares, and its text/html representation, the styled markup of the rendered selection.
 
 use std::collections::HashSet;
+use std::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 
@@ -15,7 +16,10 @@ use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{float, keyword, positioning, user_select, visibility, white_space_collapse};
 use crate::css::property_metadata::{property_id, property_name};
 use crate::css::serialize::serialize_style_value_to_utf16;
+use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::editability::{editing_host, is_editing_host};
+use crate::dom::element_core::Attribute;
+use crate::dom::hooks;
 use crate::dom::html_serialization::html_fragment_serialization;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_IS_HTML_DOCUMENT, NodeType};
@@ -24,13 +28,14 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{
     RangeCell, RelativeBoundaryPointPosition, position_of_boundary_point, range_boundary_points, range_common_ancestor,
 };
+use crate::dom::remove::remove;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
-use crate::dom::strings::push_units;
+use crate::dom::strings::{BorrowedString, push_units, units_equal_ascii};
 use crate::dom::xml_serialization::xml_serialization_of_children;
 use crate::editing::algorithms::{
     BoundaryPoint, child_at_index, create_html_element, data_consists_of, has_class, has_local_name, is_br,
-    is_character_data, is_html_element, is_inline_node, is_li, is_list, is_prohibited_paragraph_child, is_text,
-    is_void_element, resolved_keyword, resolved_value,
+    is_character_data, is_html_element, is_inline_node, is_li, is_list, is_one_of, is_prohibited_paragraph_child,
+    is_text, is_void_element, next_in_pre_order, resolved_keyword, resolved_value,
 };
 use crate::editing::exec_command::is_mutable;
 use crate::editing::formatting::child_count;
@@ -1687,4 +1692,89 @@ pub unsafe extern "C" fn rust_editing_serialize_range_as_html_for_clipboard(rang
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
     Utf16String::from_utf16(&serialize_styled_markup_for_clipboard(&mut main_thread, range)).into_raw()
+}
+
+/// Whether `element` is one that clipboard markup must not bring into the document, as it would load, run or apply
+/// something.
+fn is_active_element(element: NodeRef) -> bool {
+    has_local_name(
+        element,
+        &[
+            "base", "embed", "iframe", "link", "meta", "object", "script", "style", "template",
+        ],
+    )
+}
+
+/// Whether `attribute` of `element` runs script, embeds a document, or holds a javascript: URL.
+fn is_unsafe_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, attribute: &Attribute) -> bool {
+    let name = attribute.name().parts().local_name().units();
+    if (name.len() >= 2 && name.code_unit_at(0) == u16::from(b'o') && name.code_unit_at(1) == u16::from(b'n'))
+        || units_equal_ascii(name, "srcdoc")
+    {
+        return true;
+    }
+    if !is_one_of(
+        name,
+        &[
+            "action",
+            "background",
+            "cite",
+            "data",
+            "formaction",
+            "href",
+            "poster",
+            "src",
+        ],
+    ) {
+        return false;
+    }
+    hooks::encoding_parse_url(main_thread, element, &attribute.value().to_utf16_string())
+        .is_some_and(|url| url.scheme() == "javascript")
+}
+
+/// The fragment that `html`, which the user pastes, parses to in the context of `range`, without the elements and
+/// attributes that would run script or load content, or none where parsing it throws.
+pub(crate) fn sanitize_clipboard_html(
+    main_thread: &mut MainThread<'_>,
+    range: NonNull<RangeCell>,
+    html: &Utf16String,
+) -> Option<NodeRef> {
+    // INTEROP: Blink and WebKit parse native clipboard markup in a staging document with scripting disabled before
+    //          inserting it. Clipboard data is not TrustedHTML, even when it originated in another browser tab.
+    // NB: Parse inert so that a script the checks below miss cannot run once the fragment is inserted.
+    let fragment = hooks::create_contextual_fragment(main_thread, range, html, true)?;
+    with_rooted_nodes(main_thread, |main_thread, active_elements| {
+        active_elements.push(fragment);
+        let mut node = next_in_pre_order(fragment, Some(fragment));
+        while let Some(current) = node {
+            node = next_in_pre_order(current, Some(fragment));
+            if current.element_core().is_none() {
+                continue;
+            }
+            if is_active_element(current) {
+                active_elements.push(current);
+                continue;
+            }
+            let mut attributes_to_remove = Vec::new();
+            for attribute in current
+                .element_core()
+                .into_iter()
+                .flat_map(|element| element.attributes())
+            {
+                if is_unsafe_attribute(main_thread, current, attribute) {
+                    attributes_to_remove.push(attribute.name().as_string().to_fly_string());
+                }
+            }
+            for name in &attributes_to_remove {
+                remove_an_attribute_by_name(main_thread, current, BorrowedString::of(name));
+            }
+        }
+        for index in (1..active_elements.len()).rev() {
+            let element = active_elements.get(index);
+            if element.parent().is_some() {
+                remove(main_thread, element, false);
+            }
+        }
+    });
+    Some(fragment)
 }

@@ -529,8 +529,6 @@ pub struct KeyInputHooks {
     /// See [`replace_word_after_typing`].
     pub replace_word_after_typing:
         unsafe extern "C" fn(document: RawNodeRef, target: RawNodeRef, typed_code_point: u32),
-    /// See [`sanitize_clipboard_html`].
-    pub sanitize_clipboard_html: unsafe extern "C" fn(range: NonNull<RangeCell>, html: usize) -> RawNullableNodeRef,
     /// See [`event_handler_step`].
     pub event_handler_step: unsafe extern "C" fn(
         handler: EventHandlerRef,
@@ -590,7 +588,8 @@ pub struct EditingHooks {
     /// See [`author_style_sheet_sets_white_space`].
     pub author_style_sheet_sets_white_space: unsafe extern "C" fn(element: RawNodeRef) -> bool,
     /// See [`create_contextual_fragment`].
-    pub create_contextual_fragment: unsafe extern "C" fn(range: NonNull<RangeCell>, html: usize) -> RawNullableNodeRef,
+    pub create_contextual_fragment:
+        unsafe extern "C" fn(range: NonNull<RangeCell>, html: usize, inert: bool) -> RawNullableNodeRef,
     /// See [`inline_style_without_redundant_declarations`].
     pub inline_style_without_redundant_declarations:
         unsafe extern "C" fn(element: RawNodeRef, serialized_style: &mut usize) -> InlineStyleRedundancyKind,
@@ -5128,8 +5127,9 @@ pub(crate) fn author_style_sheet_sets_white_space(main_thread: &mut MainThread<'
     unsafe { (hooks(main_thread).editing.author_style_sheet_sets_white_space)(element) }
 }
 
-/// The result of calling createContextualFragment(`html`) on `range`, which C++ parses the HTML for, or none where it
-/// throws. The parsing is staging content, which the editing history does not record.
+/// The result of calling createContextualFragment(`html`) on `range`, which C++ parses the HTML for, with scripting
+/// inert where `inert` says so, or none where it throws. The parsing is staging content, which the editing history does
+/// not record, unless it is inert.
 ///
 /// Allocates, and can run script, as custom element reactions run once the fragment is made.
 #[inline]
@@ -5137,9 +5137,10 @@ pub(crate) fn create_contextual_fragment(
     main_thread: &mut MainThread<'_>,
     range: NonNull<RangeCell>,
     html: &ak::Utf16String,
+    inert: bool,
 ) -> Option<NodeRef> {
     // SAFETY: The callback is called on the main thread with a live range, and reads the string during the call.
-    unsafe { (hooks(main_thread).editing.create_contextual_fragment)(range, html.raw_identity()) }.into()
+    unsafe { (hooks(main_thread).editing.create_contextual_fragment)(range, html.raw_identity(), inert) }.into()
 }
 
 /// Which declarations of the inline style of an element repeat what the element computes without them, as
@@ -5252,19 +5253,6 @@ pub(crate) fn input_type_name(main_thread: &mut MainThread<'_>, input_type: Inpu
 pub(crate) fn replace_word_after_typing(main_thread: &mut MainThread<'_>, target: NodeRef, typed_code_point: u32) {
     // SAFETY: The callback is called on the main thread with a live node.
     unsafe { (hooks(main_thread).key_input.replace_word_after_typing)(target.document(), target, typed_code_point) }
-}
-
-/// The fragment that `html`, which the user pastes, parses to in the context of `range`, without what could run script
-/// or load anything, or none where it parses to nothing.
-///
-/// Allocates, and can run script, as custom element reactions run once the fragment is made.
-pub(crate) fn sanitize_clipboard_html(
-    main_thread: &mut MainThread<'_>,
-    range: NonNull<RangeCell>,
-    html: &ak::Utf16String,
-) -> Option<NodeRef> {
-    // SAFETY: The callback is called on the main thread with a live range, and reads the string during the call.
-    unsafe { (hooks(main_thread).key_input.sanitize_clipboard_html)(range, html.raw_identity()) }.into()
 }
 
 /// Takes the step of the event handler `handler`, which answers as the step says. Can run script.

@@ -42,6 +42,7 @@ use crate::dom::node_ref::{NodeRef, NullableNodeRef, RawNullableNodeRef};
 use crate::dom::prefix::{CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY, CONTENT_EDITABLE_STATE_TRUE};
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::editing::algorithms::{is_br, is_text};
+use crate::editing::clipboard::sanitize_clipboard_html;
 use crate::editing::command_table::EditingCommand;
 use crate::editing::deletion::backspace_start;
 use crate::editing::exec_command::{insert_text_for_the_user, is_mutable, run_user_edit};
@@ -725,8 +726,7 @@ impl InputEventsTarget {
 
         // SAFETY: The caller keeps the HTML alive.
         let html = unsafe { ak::Utf16String::from_raw_borrowed(data.html) };
-        let Some(fragment) =
-            hooks::sanitize_clipboard_html(main_thread, range, &html).filter(|it| it.first_child().is_some())
+        let Some(fragment) = sanitize_clipboard_html(main_thread, range, &html).filter(|it| it.first_child().is_some())
         else {
             self.handle_insert(main_thread, input_type, &plain_text);
             return;
