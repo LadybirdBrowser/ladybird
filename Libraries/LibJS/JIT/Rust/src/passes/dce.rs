@@ -21,13 +21,12 @@ fn is_removable(op: &Op) -> bool {
     if matches!(op, Op::Phi | Op::Int32Binary { .. }) {
         return true;
     }
-    let properties = op.properties();
-    !op.is_control()
-        && !op.can_eager_exit()
-        && !properties.can_lazy_exit
-        && !properties.allocates
-        && properties.writes.is_empty()
-        && !properties.runs_code
+    let info = op.info();
+    if info.is_control || info.exit_kind.is_some() {
+        return false;
+    }
+    let properties = info.properties();
+    !properties.can_lazy_exit && !properties.allocates && properties.writes.is_empty() && !properties.runs_code
 }
 
 /// Returns whether folding branches may have exposed more branches to fold.
