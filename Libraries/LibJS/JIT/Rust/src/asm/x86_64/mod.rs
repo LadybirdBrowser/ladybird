@@ -978,16 +978,15 @@ impl<'a> Assembler<'a> {
             if a.backward_rel8_reaches(label, 2) {
                 a.jcc_short(cond, label);
             } else {
-                a.buffer.emit_bytes(&[0x0f, 0x80 | cond as u8]);
-                a.emit_rel32(label);
+                a.buffer.emit_bytes(&[0x0f, 0x80 | cond as u8, 0, 0, 0, 0]);
+                a.fixup_rel32(label);
             }
         });
     }
 
     /// `jcc rel8 label`. Fails at bind or finish time if out of range.
     pub fn jcc_short(&mut self, cond: Cond, label: Label) {
-        self.buffer.emit_u8(0x70 | cond as u8);
-        self.emit_rel8(label);
+        self.emit_rel8(label, 0x70 | cond as u8);
     }
 
     /// `jmp label`, rel8 when the label is bound and in range, rel32 otherwise.
@@ -996,23 +995,22 @@ impl<'a> Assembler<'a> {
             if a.backward_rel8_reaches(label, 2) {
                 a.jmp_short(label);
             } else {
-                a.buffer.emit_u8(0xe9);
-                a.emit_rel32(label);
+                a.buffer.emit_bytes(&[0xe9, 0, 0, 0, 0]);
+                a.fixup_rel32(label);
             }
         });
     }
 
     /// `jmp rel8 label`. Fails at bind or finish time if out of range.
     pub fn jmp_short(&mut self, label: Label) {
-        self.buffer.emit_u8(0xeb);
-        self.emit_rel8(label);
+        self.emit_rel8(label, 0xeb);
     }
 
     /// `call label` (rel32).
     pub fn call(&mut self, label: Label) {
         self.branch_group(|a| {
-            a.buffer.emit_u8(0xe8);
-            a.emit_rel32(label);
+            a.buffer.emit_bytes(&[0xe8, 0, 0, 0, 0]);
+            a.fixup_rel32(label);
         });
     }
 
@@ -1057,16 +1055,14 @@ impl<'a> Assembler<'a> {
             .is_some_and(|target| FixupKind::X86Rel8.reaches(self.offset() + instruction_size - 1, target))
     }
 
-    fn emit_rel8(&mut self, label: Label) {
-        let at = self.offset();
-        self.buffer.emit_u8(0);
+    fn emit_rel8(&mut self, label: Label, opcode: u8) {
+        let at = self.offset() + 1;
+        self.buffer.emit_bytes(&[opcode, 0]);
         self.buffer.add_fixup(label, at, FixupKind::X86Rel8);
     }
 
-    fn emit_rel32(&mut self, label: Label) {
-        let at = self.offset();
-        self.buffer.emit_u32(0);
-        self.buffer.add_fixup(label, at, FixupKind::X86Rel32);
+    fn fixup_rel32(&mut self, label: Label) {
+        self.buffer.add_fixup(label, self.offset() - 4, FixupKind::X86Rel32);
     }
 
     pub fn push(&mut self, reg: Gpr) {
