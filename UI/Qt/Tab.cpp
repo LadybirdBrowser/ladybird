@@ -216,6 +216,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
         .display_id = m_window->display_id(),
         .high_dynamic_range_headroom = m_window->high_dynamic_range_headroom(),
         .owner_view_id = {},
+        .id_of_page_host_in_hub = m_window->tab_widget().page_host().id_in_hub(),
         .is_tab = true,
     };
 

@@ -122,6 +122,8 @@ View::View(InitialState initial_state)
         if (auto owner_view = find_view_by_id(*initial_state.owner_view_id); owner_view.has_value())
             set_owner_view(*owner_view);
     }
+    if (auto* page_host = initial_state.page_host_id.has_value() ? WebView::PageHost::find(*initial_state.page_host_id) : nullptr)
+        page_host->add_view(*this);
     set_page_background_color_to_system_canvas(m_websites_prefer_dark);
     take_browser_system_theme(*this, m_system_theme);
 }
@@ -142,6 +144,8 @@ View::InitialState View::initial_state_for_related_view() const
         .system_theme = m_system_theme,
         .screen_rects = m_screen_rects,
         .owner_view_id = {},
+        // A page that this one opens most often shows in the same window. The UI moves it where it does not.
+        .page_host_id = page_host() ? Optional<u64> { page_host()->id() } : Optional<u64> {},
         .websites_prefer_dark = m_websites_prefer_dark,
         .is_tab = true,
     };

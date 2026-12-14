@@ -151,6 +151,7 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
               .system_theme = make_system_theme_from_qt_palette(*this, PaletteMode::Default),
               .screen_rects = screen_rects_from_qt(),
               .owner_view_id = initial_state.owner_view_id,
+              .page_host_id = initial_state.id_of_page_host_in_hub,
               .websites_prefer_dark = websites_prefer_dark(),
               .is_tab = initial_state.is_tab,
           })

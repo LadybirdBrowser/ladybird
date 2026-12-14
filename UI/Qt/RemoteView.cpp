@@ -101,6 +101,7 @@ bool RemoteView::open_view(Hub::View::InitialState initial_state)
         .system_theme = move(initial_state.system_theme),
         .screen_rects = move(initial_state.screen_rects),
         .owner_view_id = initial_state.owner_view_id,
+        .page_host_id = initial_state.page_host_id,
         .websites_prefer_dark = initial_state.websites_prefer_dark,
         .is_tab = initial_state.is_tab,
     });
