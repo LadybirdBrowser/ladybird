@@ -1,0 +1,25 @@
+Ladybird skips a block that splits an inline when the block has
+no baseline to give its parent. Blink’s BlockLayoutAlgorithm::
+PropagateBaselineFromLineBox() passes the interrupting block to
+PropagateBaselineFromBlockChild(), which checks for each baseline
+separately. Gecko’s nsBlockFrame::GetBaselineBOffset() skips a
+child when GetNaturalBaselineBOffset() returns nothing. WebKit’s
+LineLayout::firstLineBaseline() and lastLineBaseline() look for
+a baseline on the block and keep looking if it has none.
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 aligned the text
+with both a zero-height and a 23px empty block. All three also
+aligned the text in vertical writing modes, baseline-aligned table
+cells and flex items aligned by their first or last baseline.
+
+With “overflow: hidden” on the empty block inside the split inline,
+Ladybird uses its block-end margin edge per CSS Align. Chrome and
+Firefox did the same. WebKit 26.5 skipped the block, though the
+local WebKit source has a scroll container check for that case
+in LineLayout::lastLineBaseline().
+
+Ladybird keeps a progress or meter element aligned by its own edge.
+Its internal track clips the fill, so taking the baseline from the
+track would move the control down 5px at a 20px font size. With
+vertical-align set to baseline, all three browsers aligned the bottom
+of each 20px control with the baseline of the line.
