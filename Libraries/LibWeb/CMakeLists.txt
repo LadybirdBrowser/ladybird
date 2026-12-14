@@ -766,9 +766,6 @@ test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libweb_rust)
 
 target_link_libraries(LibWeb PRIVATE libweb_bindings_rust)
 get_target_property(_libweb_rust_lib libweb_bindings_rust IMPORTED_LOCATION)
-if ((LINUX OR BSD) AND NOT BUILD_SHARED_LIBS)
-    target_link_options(LibWeb INTERFACE LINKER:--allow-multiple-definition)
-endif()
 
 # MSVC-style linkers resolve the circular references between this library and its crate without a merged archive.
 if(NOT BUILD_SHARED_LIBS AND NOT MSVC)

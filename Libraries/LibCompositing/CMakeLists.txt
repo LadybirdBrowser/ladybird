@@ -60,9 +60,6 @@ target_link_libraries(LibCompositing PUBLIC LibWebCommon)
 target_link_libraries(LibCompositing PRIVATE LibCore LibGfx LibIPC LibThreading libcompositing_rust)
 
 get_target_property(_libcompositing_rust_lib libcompositing_rust IMPORTED_LOCATION)
-if ((LINUX OR BSD) AND NOT BUILD_SHARED_LIBS)
-    target_link_options(LibCompositing INTERFACE LINKER:--allow-multiple-definition)
-endif()
 if ((LINUX OR BSD) AND BUILD_SHARED_LIBS)
     # The crate is an implementation detail of this library, and LibWeb carries its own copy of the
     # same entry points. Keep the crate's symbols, including its copy of the Rust standard library,
