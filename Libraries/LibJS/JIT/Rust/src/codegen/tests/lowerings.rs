@@ -3258,16 +3258,16 @@ fn read_direct_getter(
     kind: crate::snapshot::PropertyCacheKind,
     exit: Option<crate::code::ExitKind>,
 ) -> u64 {
-    read_direct_getter_with_indexed_storage(fake, getters, kind, exit, None)
+    instruction_result(run_direct_getter(fake, getters, kind, exit, |_| {})).0
 }
 
-fn read_direct_getter_with_indexed_storage(
+fn run_direct_getter(
     fake: &FakeCachedObject,
     getters: &[(&[u64], crate::snapshot::DirectGetter)],
     kind: crate::snapshot::PropertyCacheKind,
     exit: Option<crate::code::ExitKind>,
-    indexed: Option<libjs_abi::direct_getter::DirectIndexedGetter>,
-) -> u64 {
+    prepare: impl FnOnce(&mut Snapshot),
+) -> (JitResult, Machine) {
     use crate::builder::tests::property_access::{add_caches, cache, own};
     use crate::snapshot::{AccessorFunctionSnapshot, CellId, NativeCallTarget, PropertyCacheEntryType};
     let program = assemble(|_| {
@@ -3282,11 +3282,11 @@ fn read_direct_getter_with_indexed_storage(
             Instruction::Return { value: r(5) },
         ]
     });
-    let result = run_program_with_snapshot(
+    run_program_with_snapshot(
         &program,
         &[fake.value()],
         |snapshot| {
-            snapshot.runtime.direct_indexed_getter = indexed.map(|storage| &*crate::test_zone().alloc(storage));
+            prepare(snapshot);
             let mut entries = Vec::new();
             for (index, &(function, fields)) in getters.iter().enumerate() {
                 let shape = if index == 0 { &*fake.shape } else { low_cell(&[0; 12]) };
@@ -3316,8 +3316,7 @@ fn read_direct_getter_with_indexed_storage(
             snapshot.executables[0].property_caches = add_caches(snapshot, &[cache(Vec::new()), lookup]);
         },
         |_| {},
-    );
-    instruction_result(result).0
+    )
 }
 
 #[test]
@@ -3346,8 +3345,8 @@ fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
         wrappers: Default::default(),
     };
     let get = |fake: &FakeCachedObject, kind| read_direct_getter(fake, &[(function, fields)], kind, None);
-    // The megamorphic cache has one recent entry and two hash tables of 16 entries each.
-    let mut megamorphic = vec![0_u64; 8 * (1 + 2 * 16)];
+    // The cache has one recent entry, two tables of 16 entries each and a word of counters.
+    let mut megamorphic = vec![0_u64; 8 * (1 + 2 * 16) + 1];
     let (primary, _) = megamorphic_indices(fake.shape.as_ptr() as u64, 0);
     let offset = 8 * (1 + primary);
     megamorphic[offset..offset + fake.entry.len()].copy_from_slice(&fake.entry);
@@ -3378,6 +3377,53 @@ fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
         assert_eq!(get(&fake, kind), fallback);
         fake.object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
     }
+
+    // A hit in the VM cache must teach the empty site cache about the receiver,
+    // even when the accessor lives on a prototype.
+    #[jit_abi]
+    extern "C" fn remember(vm: *mut u64, base: u64, cache: u64, name: u64) {
+        test_state(vm).borrow_mut().vm_cache_lesson = Some((base, cache, name));
+    }
+    const NAME: u64 = 0x5001;
+    megamorphic.fill(0);
+    let prototype = FakeCachedObject::new(&[accessor_value]);
+    let validity = [1u64];
+    let shape = fake.shape.as_ptr() as u64;
+    let layout = fake_object_layout();
+    let mut storage = vec![0u64; (8 << 11) + 16];
+    let alignment = storage.as_ptr().align_offset(128);
+    let entries = &mut storage[alignment..];
+    let start = keyed_cache_index(shape, NAME) * 8;
+    entries[start..start + 6].copy_from_slice(&[
+        u64::from(layout.property_lookup_cache_entry_type_get_property_in_prototype_chain),
+        5, // The receiver's dictionary generation.
+        shape,
+        prototype.object.as_ptr() as u64,
+        validity.as_ptr() as u64,
+        NAME,
+    ]);
+    let read = || {
+        let (result, machine) = run_direct_getter(
+            &fake,
+            &[(function, fields)],
+            PropertyCacheKind::Megamorphic,
+            None,
+            |snapshot| {
+                snapshot.runtime.layout.keyed_lookup_cache_entries = entries.as_ptr() as u64;
+                snapshot.runtime.remember_vm_cache_get = remember as *const () as u64;
+                snapshot.executables[0].property_key_names = snapshot.add(&[NAME]);
+            },
+        );
+        assert_eq!(result.status, RETURNED);
+        assert_eq!(result.value, value::int32(65535));
+        machine.state.borrow().vm_cache_lesson
+    };
+    assert_eq!(
+        read(),
+        Some((fake.value(), core::ptr::from_ref(&fake.caches[1]) as u64, NAME))
+    );
+    *megamorphic.last_mut().unwrap() = u64::from(layout.property_lookup_cache_megamorphic_max_vm_cache_lessons) << 32;
+    assert_eq!(read(), None);
     std::hint::black_box((&accessor, &implementation, &megamorphic));
 }
 
@@ -3594,13 +3640,14 @@ fn cached_direct_getters_need_a_current_value_or_a_fixed_field() {
             field: DirectGetterField::new(8, FieldKind::IndexedLength),
             wrappers: Default::default(),
         };
-        read_direct_getter_with_indexed_storage(
+        instruction_result(run_direct_getter(
             &fake,
             &[(function, fields)],
             PropertyCacheKind::Monomorphic,
             None,
-            Some(storage),
-        )
+            |snapshot| snapshot.runtime.direct_indexed_getter = Some(crate::test_zone().alloc(storage)),
+        ))
+        .0
     };
     assert_eq!(read(fixed), value::int32(21));
     implementation.extra_state = 1;
