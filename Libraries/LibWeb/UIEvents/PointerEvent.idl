@@ -22,15 +22,15 @@ dictionary PointerEventInit : MouseEventInit {
 interface PointerEvent : MouseEvent {
     constructor(DOMString type, optional PointerEventInit eventInitDict = {});
     [DirectGetter] readonly attribute long pointerId;
-    readonly attribute double width;
-    readonly attribute double height;
-    readonly attribute float pressure;
-    readonly attribute float tangentialPressure;
+    [DirectGetter] readonly attribute double width;
+    [DirectGetter] readonly attribute double height;
+    [DirectGetter] readonly attribute float pressure;
+    [DirectGetter] readonly attribute float tangentialPressure;
     [DirectGetter] readonly attribute long tiltX;
     [DirectGetter] readonly attribute long tiltY;
     [DirectGetter] readonly attribute long twist;
-    readonly attribute double altitudeAngle;
-    readonly attribute double azimuthAngle;
+    [DirectGetter] readonly attribute double altitudeAngle;
+    [DirectGetter] readonly attribute double azimuthAngle;
     readonly attribute [FlyString] DOMString pointerType;
     [DirectGetter] readonly attribute boolean isPrimary;
     [DirectGetter] readonly attribute long persistentDeviceId;

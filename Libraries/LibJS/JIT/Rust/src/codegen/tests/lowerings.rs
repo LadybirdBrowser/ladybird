@@ -3569,6 +3569,48 @@ fn cached_direct_getters_need_a_current_value_or_a_fixed_field() {
 }
 
 #[test]
+fn floating_point_getters_box_numbers_just_like_arithmetic() {
+    use crate::snapshot::{DirectGetterFields, DirectGetterValue, PropertyCacheKind};
+    let function = low_cell(&[0; 4]);
+    let accessor = [0, compressed(function)];
+    let accessor_value = u64::from(value::ACCESSOR_TAG) << 48 | accessor.as_ptr() as u64;
+    let mut fake = FakeCachedObject::new(&[value::int32(10), accessor_value]);
+    fake.object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
+    for (value, bits, expected) in [
+        (
+            DirectGetterValue::Float32,
+            u64::from(0.75f32.to_bits()),
+            0.75f64.to_bits(),
+        ),
+        (DirectGetterValue::Float64, 42.0f64.to_bits(), value::int32(42)),
+        (DirectGetterValue::Float64, NEGATIVE_ZERO, NEGATIVE_ZERO),
+        (
+            DirectGetterValue::Float64,
+            f64::INFINITY.to_bits(),
+            f64::INFINITY.to_bits(),
+        ),
+        (DirectGetterValue::Float64, u64::MAX, CANONICAL_NAN),
+    ] {
+        let fields = DirectGetterFields {
+            wrapper_implementation: 80,
+            implementation_value: 0,
+            class: None,
+            value,
+        };
+        fake.object[10] = core::ptr::from_ref(&bits) as u64;
+        // Exercise both an unboxed load and the tagged result of the accessor call's inline path.
+        for exit in [None, Some(crate::code::ExitKind::SlowPath)] {
+            assert_eq!(
+                read_direct_getter(&fake, function, fields, PropertyCacheKind::Monomorphic, exit),
+                expected
+            );
+        }
+        std::hint::black_box(&bits);
+    }
+    std::hint::black_box(&accessor);
+}
+
+#[test]
 fn direct_getters_check_the_host_class_and_unsigned_range() {
     use crate::snapshot::{DirectGetterClass, DirectGetterFields, DirectGetterValue, PropertyCacheKind};
     let function = low_cell(&[0; 4]);

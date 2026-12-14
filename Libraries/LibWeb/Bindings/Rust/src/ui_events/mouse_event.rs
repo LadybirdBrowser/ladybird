@@ -213,6 +213,10 @@ unsafe extern "C" fn mouse_event_which(owner: &InterfaceCell) -> u32 {
 
 impl MouseEvent {
     const MODIFIERS: usize = offset_of!(Self, data) + offset_of!(MouseEventData, modifiers);
+    pub(crate) const MOVEMENT_X_GETTER: Field =
+        Field::Float64(offset_of!(Self, data) + offset_of!(MouseEventData, movement_x));
+    pub(crate) const MOVEMENT_Y_GETTER: Field =
+        Field::Float64(offset_of!(Self, data) + offset_of!(MouseEventData, movement_y));
     pub(crate) const CTRL_KEY_GETTER: Field = Field::flag16(Self::MODIFIERS, MODIFIER_CTRL);
     pub(crate) const SHIFT_KEY_GETTER: Field = Field::flag16(Self::MODIFIERS, MODIFIER_SHIFT);
     pub(crate) const ALT_KEY_GETTER: Field = Field::flag16(Self::MODIFIERS, MODIFIER_ALT);

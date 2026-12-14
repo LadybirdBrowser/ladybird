@@ -2048,16 +2048,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.box_object(output);
             }
             Op::LoadDirectGetter { fields, .. } => {
-                let exit = self.exit_site(node_id);
-                let output = self.output(node_id);
-                let fields = self.snapshot[*fields][0];
-                self.emit_direct_getter_load(
-                    self.input(node_id, 0),
-                    fields,
-                    [self.temp(node_id, 0), output],
-                    (output, crate::snapshot::direct_getter_repr(fields.value)),
-                    exit,
-                );
+                self.emit_specialized_getter(node_id, self.snapshot[*fields][0]);
             }
             Op::CheckAccessorFunction { offset, part, function } => {
                 let exit = self.exit_site(node_id);

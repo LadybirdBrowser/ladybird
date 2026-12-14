@@ -622,10 +622,10 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             offset: fields.implementation_value,
         };
         let value = self.emit_checked(load, &[receiver], Some(repr));
-        if repr == Repr::Bool {
-            self.emit(Op::BoxBool, &[value], Some(Repr::Tagged))
-        } else {
-            self.tagged(value)
+        match repr {
+            Repr::Bool => self.emit(Op::BoxBool, &[value], Some(Repr::Tagged)),
+            Repr::Float64 => self.emit(Op::BoxFloat64, &[value], Some(Repr::Tagged)),
+            _ => self.tagged(value),
         }
     }
 

@@ -8,9 +8,9 @@ interface WheelEvent : MouseEvent {
     const unsigned long DOM_DELTA_LINE  = 0x01;
     const unsigned long DOM_DELTA_PAGE  = 0x02;
 
-    readonly attribute double deltaX;
-    readonly attribute double deltaY;
-    readonly attribute double deltaZ;
+    [DirectGetter] readonly attribute double deltaX;
+    [DirectGetter] readonly attribute double deltaY;
+    [DirectGetter] readonly attribute double deltaZ;
     [DirectGetter] readonly attribute unsigned long deltaMode;
 
     // Non-standard legacy MouseWheelEvent API replaced by standard WheelEvent API.

@@ -461,7 +461,8 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::StoreGlobalBinding { .. } => plain.with_temps(1),
         // The object's property storage, then the accessor.
         Op::CheckAccessorFunction { .. } => plain.with_object_address(1).with_temps(1),
-        Op::LoadDirectGetter { .. } => plain.with_temps(1),
+        // A floating point output can't serve as the temporary for the receiver check.
+        Op::LoadDirectGetter { .. } => plain.with_temps(if node.repr == Some(Repr::Float64) { 2 } else { 1 }),
         Op::ProbeDirectIndexedGetter { .. } => plain.with_temps(2),
         Op::LoadAccessorFunction { .. } | Op::LoadNamed { .. } => plain.with_object_address(1),
         // The object's property storage.
