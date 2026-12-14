@@ -1,0 +1,11 @@
+Ladybird keeps inline images in an anonymous block in a -webkit-box.
+Blink’s ComputedStyle::BlockifiesChildren() exempts legacy boxes,
+and LayoutBlock::AddChild() wraps the inline content. In Gecko,
+NeedsAnonFlexOrGridItem() wraps inline children of legacy boxes.
+WebKit’s RenderTreeBuilder::Block::attach() groups inline content
+in a block for RenderDeprecatedFlexibleBox::layoutHorizontalBox().
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 all left room
+below the 41px image for the font’s descent, as Ladybird does.
+With a block image, WebKit reported a zero-height link. Ladybird
+keeps the image’s 41px height as Chrome and Firefox do.
