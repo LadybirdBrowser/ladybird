@@ -2758,18 +2758,15 @@ impl<'pass> FlexFormattingContext<'pass> {
         }
         // Otherwise, for each flex line:
         for line_index in 0..self.flex_lines.len() {
-            // FIXME: 1. Collect all the flex items whose inline-axis is parallel to the main-axis, whose align-self is baseline,
-            //           and whose cross-axis margins are both non-auto. Find the largest of the distances between each item’s baseline
-            //           and its hypothetical outer cross-start edge, and the largest of the distances between each item’s baseline
-            //           and its hypothetical outer cross-end edge, and sum these two values.
-
+            // 1. Collect all the flex items whose inline-axis is parallel to the main-axis, whose align-self is
+            //    baseline, and whose cross-axis margins are both non-auto. Find the largest of the distances between
+            //    each item’s baseline and its hypothetical outer cross-start edge, and the largest of the distances
+            //    between each item’s baseline and its hypothetical outer cross-end edge, and sum these two values.
+            // NB: Items aligned by their first and by their last baseline make separate baseline-sharing groups, so each
+            //     group sums its own distances.
+            let (baseline_extent, largest) = self.baseline_extent_and_largest_uncollected_size(line_index);
             // 2. Among all the items not collected by the previous step, find the largest outer hypothetical cross size.
-            let largest = self.flex_lines[line_index]
-                .items
-                .iter()
-                .map(|index| self.flex_items[index].hypothetical_cross_size_with_margins())
-                .max()
-                .unwrap_or_default();
+            let largest = largest.max(baseline_extent);
             // 3. The used cross-size of the flex line is the largest of the numbers found in the previous two steps and zero.
             self.flex_lines[line_index].cross_size = largest.max(CssPixels::default());
         }
@@ -3215,10 +3212,14 @@ impl<'pass> FlexFormattingContext<'pass> {
                         //        reversed.
                         //        A last-baseline aligned item is placed at the cross-end edge instead.
                         self.flex_lines[line_index].has_baseline_aligned_items = true;
-                        if !aligns_by_last_baseline {
+                        if participates {
+                            if self.item_baseline_group_aligns_at_end(index) {
+                                at_physical_end
+                            } else {
+                                at_physical_start
+                            }
+                        } else if !aligns_by_last_baseline {
                             at_physical_start
-                        } else if participates {
-                            at_physical_end
                         } else {
                             match last_baseline_fallback.position_for(free_space, OverflowSafety::Unsafe) {
                                 SelfPosition::Edge(AxisEdge::End) => at_physical_end,
@@ -3327,6 +3328,93 @@ impl<'pass> FlexFormattingContext<'pass> {
 
     // https://drafts.csswg.org/css-align-3/#synthesize-baseline
     // NB: An item in another writing mode has no baseline in this container's axis, so it synthesizes one.
+    /// The sum of the largest distances from the baselines of the line's baseline-aligned items to their hypothetical
+    /// outer cross-start and cross-end edges, largest across the baseline-sharing groups, with the largest outer
+    /// hypothetical cross size of the line's other items.
+    fn baseline_extent_and_largest_uncollected_size(&self, line_index: usize) -> (CssPixels, CssPixels) {
+        // NB: A negative margin can make a distance negative, so each group's maxima start from its first item.
+        let mut collected: [Option<(CssPixels, CssPixels)>; 2] = [None, None];
+        let mut largest = CssPixels::default();
+        for index in self.flex_lines[line_index].items.iter() {
+            let outer = self.flex_items[index].hypothetical_cross_size_with_margins();
+            let Some(baseline) = self.measured_baseline_from_cross_start(index) else {
+                largest = largest.max(outer);
+                continue;
+            };
+            let group = &mut collected[usize::from(self.item_aligns_by_last_baseline(index))];
+            let after = outer - baseline;
+            *group = Some(group.map_or((baseline, after), |(before_max, after_max)| {
+                (before_max.max(baseline), after_max.max(after))
+            }));
+        }
+        let extent = collected
+            .iter()
+            .flatten()
+            .map(|(before, after)| *before + *after)
+            .max()
+            .unwrap_or_default()
+            .max(CssPixels::default());
+        (extent, largest)
+    }
+
+    /// The distance from the item's hypothetical outer cross-start edge to its baseline, as the item lays out at its
+    /// used main size, for the items whose baselines size the line: those with a horizontal inline axis that
+    /// participate in baseline alignment in a vertical cross axis.
+    fn measured_baseline_from_cross_start(&self, index: usize) -> Option<CssPixels> {
+        if self.cross_axis_is_horizontal()
+            || self.run.pass.frame.is_transposed()
+            || !self.item_participates_in_baseline_alignment(index)
+        {
+            return None;
+        }
+        // NB: The measurement lays the item out with an indefinite block size, which an item with a definite cross size
+        //     may lay out differently (a percentage block size inside it resolves only against the definite size), so
+        //     such an item sizes the line by its outer size.
+        if self.has_definite_cross_size(index) {
+            return None;
+        }
+        let item = &self.flex_items[index];
+        let mut metrics = self.flex_item_details[index].cells;
+        Self::size_item_cells_for_its_run(
+            &self.flex_item_details[index].inputs,
+            self.main_axis_is_horizontal(),
+            self.container_cells.content_inline_size(),
+            &mut metrics,
+            item.main_size,
+            Some(item.hypothetical_cross_size),
+        );
+        let collapsed = metrics.uses_collapsing_borders_model();
+        if self.item_baseline_is_synthesized(index) {
+            return Some(
+                metrics.margin_box_top(collapsed) + item.hypothetical_cross_size + metrics.border_box_bottom(collapsed),
+            );
+        }
+        let baseline_set = if self.item_aligns_by_last_baseline(index) {
+            formatting_context::BaselineSet::Last
+        } else {
+            formatting_context::BaselineSet::First
+        };
+        // NB: Where the measurement gives no baselines to go by, the item's laid-out baseline may still come from its
+        //     contents (a size-contained box keeps them), so it sizes the line by its outer size. So does an item the
+        //     measurement lays out at another block size than its hypothetical cross size (where a minimum size or an
+        //     aspect ratio sizes it), as its contents may then lay out differently.
+        let (content_baselines, measured_block_size) = self.sizing().content_baselines_at_inline_size(
+            item.box_,
+            item.main_size?,
+            self.item_containing_block_constraints(),
+        )?;
+        if measured_block_size != item.hypothetical_cross_size {
+            return None;
+        }
+        Some(formatting_context::box_baseline_with_content_baselines(
+            &self.run.pass,
+            item.box_,
+            &metrics,
+            baseline_set,
+            content_baselines,
+        ))
+    }
+
     fn item_baseline_is_synthesized(&self, index: usize) -> bool {
         if self.run.pass.frame.is_transposed() {
             // NB: An item has a baseline across its block axis, so only in the cross axis that its block axis runs
@@ -3340,6 +3428,17 @@ impl<'pass> FlexFormattingContext<'pass> {
     /// https://drafts.csswg.org/css-align-3/#baseline-values
     fn item_aligns_by_last_baseline(&self, index: usize) -> bool {
         self.style_aligns_by_last_baseline(self.flex_item_details[index].inputs.style)
+    }
+
+    /// Whether the item's baseline-sharing group is placed flush against the bottom edge of its line, aligned by the
+    /// distance from that edge to their baselines.
+    // INTEROP: The cross-start edge of a wrap-reverse container is its bottom, so its first-baseline items align at the
+    //          bottom and its last-baseline items at the top, as in other engines.
+    fn item_baseline_group_aligns_at_end(&self, index: usize) -> bool {
+        let wrap_reverse = self.used_flex_wrap() == flex_wrap::WRAP_REVERSE
+            && !self.cross_axis_is_horizontal()
+            && !self.run.pass.frame.is_transposed();
+        self.item_aligns_by_last_baseline(index) != wrap_reverse
     }
 
     fn item_establishes_orthogonal_flow(&self, index: usize) -> bool {
@@ -3452,9 +3551,11 @@ impl<'pass> FlexFormattingContext<'pass> {
                 participants
                     .iter()
                     .filter(|participant| {
-                        participant.1 == at_right_edge && !self.item_aligns_by_last_baseline(participant.0)
+                        participant.1 == at_right_edge && !self.item_baseline_group_aligns_at_end(participant.0)
                     })
-                    .fold(CssPixels::default(), |largest, participant| largest.max(participant.2))
+                    .map(|participant| participant.2)
+                    .reduce(|largest, baseline| largest.max(baseline))
+                    .unwrap_or_default()
             };
             let max_baseline = largest_baseline(false);
             let max_baseline_at_right_edge = largest_baseline(true);
@@ -3465,17 +3566,17 @@ impl<'pass> FlexFormattingContext<'pass> {
             //     cross-end edge of the line.
             let max_last_baseline_distance = participants
                 .iter()
-                .filter(|participant| self.item_aligns_by_last_baseline(participant.0))
+                .filter(|participant| self.item_baseline_group_aligns_at_end(participant.0))
                 .map(|participant| self.flex_items[participant.0].outer_cross_size() - participant.2)
                 .max()
                 .unwrap_or_default();
-            let last_baseline_items: Vec<usize> = participants
+            let mut last_baseline_items: Vec<usize> = participants
                 .iter()
                 .map(|participant| participant.0)
-                .filter(|&index| self.item_aligns_by_last_baseline(index))
+                .filter(|&index| self.item_baseline_group_aligns_at_end(index))
                 .collect();
             for (index, at_right_edge, baseline) in participants {
-                if self.item_aligns_by_last_baseline(index) {
+                if self.item_baseline_group_aligns_at_end(index) {
                     // The item was placed at the cross-end edge of the line.
                     let distance = self.flex_items[index].outer_cross_size() - baseline;
                     self.flex_items[index].cross_offset -= max_last_baseline_distance - distance;
@@ -3491,6 +3592,9 @@ impl<'pass> FlexFormattingContext<'pass> {
             // NB: The fallback alignment of last baseline is safe, so a last-baseline group that overflows the line at its
             //     cross-start edge is moved, as a whole, to that edge.
             let half_line = line_cross_size / 2;
+            // NB: The bottom-aligned first-baseline group of a wrap-reverse container is at its cross-start edge
+            //     already.
+            last_baseline_items.retain(|&index| self.item_aligns_by_last_baseline(index));
             let overflow_at_start = last_baseline_items
                 .iter()
                 .map(|&index| {
@@ -4502,9 +4606,15 @@ impl<'pass> FlexFormattingContext<'pass> {
                     .max()
                     .unwrap_or_default()
             };
-            let first = calculate_largest(self, false);
+            // NB: Its baseline-aligned items also need room for the offsets that align their baselines, as in layout.
+            let baseline_extent = if self.flex_lines.is_empty() {
+                CssPixels::default()
+            } else {
+                self.baseline_extent_and_largest_uncollected_size(0).0
+            };
+            let first = calculate_largest(self, false).max(baseline_extent);
             self.set_container_cross_size(first);
-            return calculate_largest(self, true);
+            return calculate_largest(self, true).max(baseline_extent);
         }
         // row multi-line flex container cross-size
 

@@ -2,12 +2,12 @@ Harness status: OK
 
 Found 16 tests
 
-10 Pass
-6 Fail
+12 Pass
+4 Fail
 Fail	.box > span 1
 Pass	.box > span 2
 Fail	.box > span 3
-Fail	.box > span 4
+Pass	.box > span 4
 Pass	.box > span 5
 Pass	.box > span 6
 Pass	.box > span 7
@@ -15,7 +15,7 @@ Pass	.box > span 8
 Fail	.box > span 9
 Pass	.box > span 10
 Fail	.box > span 11
-Fail	.box > span 12
+Pass	.box > span 12
 Pass	.box > span 13
 Pass	.box > span 14
 Pass	.box > span 15
