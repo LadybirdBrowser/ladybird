@@ -1,0 +1,11 @@
+Ladybird measures offsetX and offsetY from the padding edge after
+mapping the pointer into the target’s coordinate system. Chrome
+159.0.8154.58, Firefox 151.0 and WebKit 26.5 agreed on a canvas,
+a scaled vertical-rl block and nested boxes with different borders
+and padding. All three agreed on offsetX for a padded inline. They
+differed on its offsetY, so the inline case checks only offsetX.
+
+Blink subtracts borders in MouseEvent::ComputeRelativePosition()
+and WebKit in MouseRelatedEvent::computeRelativePosition(). Gecko’s
+Event::GetOffsetCoords() subtracts the origin of the padding box
+from GetPaddingRectRelativeToSelf().
