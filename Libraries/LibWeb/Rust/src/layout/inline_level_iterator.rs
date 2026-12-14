@@ -1382,6 +1382,7 @@ struct TextNodeContext<'pass> {
     chunks: std::sync::Arc<super::rendered_text::CachedTextChunks>,
     text: &'pass [u16],
     next_chunk_index: usize,
+    space_shape: Option<(u16, u8, libgfx_rust::text_layout::SharedShape)>,
     independent_chunks_until: usize,
     can_memoize_independent_chunks: bool,
     style: StyleValues<'pass>,
@@ -1837,6 +1838,7 @@ impl<'pass> InlineContentPreparer<'pass> {
             chunks,
             text: &self.pass.text_content(text_node).text,
             next_chunk_index: 0,
+            space_shape: None,
             independent_chunks_until,
             can_memoize_independent_chunks,
             style,
@@ -2035,16 +2037,34 @@ impl<'pass> InlineContentPreparer<'pass> {
                     ak::unicode_utils::code_point_at(text, 0),
                 )
         };
-        let mut shape = libgfx_rust::text_layout::shape_text_shared(
-            font,
-            shaped_text,
-            libgfx_rust::text_layout::TextType::try_from(text_type).expect("invalid Gfx::GlyphRun::TextType"),
-            text_context.letter_spacing,
-            text_context.word_spacing,
-            text_chunker::joining_context(full_text, shaped_range),
-            is_set_upright(shaped_text),
-            text_context.language,
-        );
+        let shape_chunk = |text, range| {
+            libgfx_rust::text_layout::shape_text_shared(
+                font,
+                text,
+                libgfx_rust::text_layout::TextType::try_from(text_type).expect("invalid Gfx::GlyphRun::TextType"),
+                text_context.letter_spacing,
+                text_context.word_spacing,
+                text_chunker::joining_context(full_text, range),
+                is_set_upright(text),
+                text_context.language,
+            )
+        };
+        // A space doesn't join its neighbors. Within one text node only the font and
+        // direction can differ between spaces, so we can reuse the last one's shape.
+        let mut shape = if shaped_text == [0x20] {
+            if let Some((font_index, direction, shape)) = &text_context.space_shape
+                && *font_index == chunk.font_index
+                && *direction == text_type
+            {
+                shape.clone()
+            } else {
+                let shape = shape_chunk(shaped_text, shaped_range);
+                text_context.space_shape = Some((chunk.font_index, text_type, shape.clone()));
+                shape
+            }
+        } else {
+            shape_chunk(shaped_text, shaped_range)
+        };
         // Remember the decision only if every combined run is restored to its original chunks. Text, font, and break-rule
         // changes replace the chunk memo, while spacing is checked separately.
         if text_context.next_chunk_index != next_chunk_index && (!has_soft_wraps || shape.requires_context_for_breaks())
@@ -2061,16 +2081,7 @@ impl<'pass> InlineContentPreparer<'pass> {
             self.buffers.soft_wraps.truncate(first_soft_wrap);
             has_soft_wraps = false;
             shaped_text = &full_text[chunk.start()..chunk.start() + chunk.length()];
-            shape = libgfx_rust::text_layout::shape_text_shared(
-                font,
-                shaped_text,
-                libgfx_rust::text_layout::TextType::try_from(text_type).expect("invalid Gfx::GlyphRun::TextType"),
-                text_context.letter_spacing,
-                text_context.word_spacing,
-                text_chunker::joining_context(full_text, chunk.start()..chunk.start() + chunk.length()),
-                is_set_upright(shaped_text),
-                text_context.language,
-            );
+            shape = shape_chunk(shaped_text, chunk.start()..chunk.start() + chunk.length());
         }
         let mut flags = if has_soft_wraps { PreparedItem::SOFT_WRAPS } else { 0 };
         if chunk.grapheme_continuation != GraphemeContinuation::None {
