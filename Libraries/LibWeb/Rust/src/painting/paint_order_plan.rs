@@ -377,8 +377,10 @@ impl PaintOrderInputs {
     }
 
     pub(crate) fn gather(arena: &impl PaintRead, row: NodeSlotId) -> Self {
-        let display = style_queries::display(arena, row);
-        let kind = arena.node_kind_if_live(row);
+        let node = arena.node(row);
+        let display = node_facts::node_display(node.and_then(PaintRow::style));
+        let kind = node.map(|node| node.kind());
+        let paintable = arena.paintable_data(row);
         let z_index = style_queries::z_index(arena, row);
         let (collapsed_borders, hidden_from_display, committed_containing_block) =
             arena.with_committed_fragment_link(row, |link| {
@@ -390,9 +392,9 @@ impl PaintOrderInputs {
                     )
                 })
             });
-        let fragmented_inline = node_painting::is_fragmented_inline(arena, row);
+        let fragmented_inline = node.is_some_and(PaintRow::is_fragmented_inline);
         let containing_block = if committed_containing_block.is_invalid() {
-            arena.paintable_data(row).containing_block
+            paintable.containing_block
         } else {
             committed_containing_block
         };
@@ -401,16 +403,13 @@ impl PaintOrderInputs {
             && is_an_atomic_inline_fragment_of(arena, row, containing_block);
         use PaintOrderFlag::*;
         let decisions = [
-            (
-                EstablishesContext,
-                arena.paintable_data(row).establishes_stacking_context,
-            ),
-            (Positioned, style_queries::is_positioned(arena, row)),
-            (Floating, style_queries::is_floating(arena, row)),
+            (EstablishesContext, paintable.establishes_stacking_context),
+            (Positioned, node.is_some_and(PaintRow::is_positioned)),
+            (Floating, node.is_some_and(PaintRow::is_floating)),
             (Inline, display.is_inline_outside()),
-            (FlexOrGridItem, style_queries::is_flex_or_grid_item(arena, row)),
+            (FlexOrGridItem, node.is_some_and(PaintRow::is_flex_or_grid_item)),
             (FragmentedInline, fragmented_inline),
-            (Replaced, style_queries::is_replaced_box(arena, row)),
+            (Replaced, kind.is_some_and(node_facts::kind_is_replaced_box)),
             (
                 InlineLevelContext,
                 display.is_inline_outside() && (display.is_flow_root_inside() || display.is_table_inside()),
@@ -428,9 +427,7 @@ impl PaintOrderInputs {
             (AtomicInlineContent, atomic_inline_content),
             (
                 FormsContainingBlockForChildren,
-                arena
-                    .node(row)
-                    .is_some_and(|node| node_facts::node_forms_containing_block_for_children(&node, node.style())),
+                node.is_some_and(|node| node_facts::node_forms_containing_block_for_children(&node, node.style())),
             ),
         ];
         // The high bit distinguishes the initial empty snapshot from a prepared row.
