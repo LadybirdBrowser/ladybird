@@ -2546,29 +2546,30 @@ impl<'pass> GridFormattingContext<'pass> {
             return tracks;
         }
 
+        // https://drafts.csswg.org/css-grid-2/#auto-tracks
+        // If multiple track sizes are given, the pattern is repeated as necessary to find the size of the implicit
+        // tracks. The first implicit grid track after the explicit grid receives the first specified size, and so on
+        // forwards; and the last implicit grid track before the explicit grid receives the last specified size, and so
+        // on backwards.
         let automatic = self.expanded_auto_tracks(grid_style, axis);
-        let mut automatic_index = 0usize;
-        let mut tracks = Vec::with_capacity(total_count);
-        // NOTE: If there are implicit tracks created by items with negative indexes they should prepend explicitly defined tracks
-        for _ in 0..explicit_start {
-            tracks.push(if automatic.is_empty() {
+        let automatic_track = |index: usize| {
+            if automatic.is_empty() {
                 Track::auto()
             } else {
-                let definition = automatic[automatic_index % automatic.len()];
-                automatic_index += 1;
-                Track::from_definition(definition)
-            });
+                Track::from_definition(automatic[index % automatic.len()])
+            }
+        };
+        let mut tracks = Vec::with_capacity(total_count);
+        // NB: The implicit tracks before the explicit grid are those that items with negative line numbers created.
+        let count = automatic.len().max(1);
+        for before_explicit in (1..=explicit_start).rev() {
+            tracks.push(automatic_track(count - 1 - (before_explicit - 1) % count));
         }
         tracks.extend(explicit.iter().copied().map(Track::from_definition));
-        // NOTE: If there are implicit tracks created by items with negative indexes they should prepend explicitly defined tracks
+        let mut after_explicit = 0;
         while tracks.len() < total_count {
-            tracks.push(if automatic.is_empty() {
-                Track::auto()
-            } else {
-                let definition = automatic[automatic_index % automatic.len()];
-                automatic_index += 1;
-                Track::from_definition(definition)
-            });
+            tracks.push(automatic_track(after_explicit));
+            after_explicit += 1;
         }
         tracks
     }
