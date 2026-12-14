@@ -353,6 +353,14 @@ impl DataTransfer {
     /// item keeps its File object for as long as the item stays in the store.
     fn refresh_files(&self, vm: &Vm) {
         let Some(files) = self.files.get() else {
+            // NB: Without a FileList to refresh, the cached files of the items still in the drag data store are kept
+            //     for when the attribute is first read, and those of the others let go.
+            let mut item_files = self.item_files.borrow_mut(vm);
+            if self.store.borrow().is_none() {
+                item_files.clear();
+            } else {
+                item_files.retain(|(item, _)| !item.was_removed());
+            }
             return;
         };
         let item_files = MarkedVec::new(vm);
@@ -403,6 +411,18 @@ impl DataTransfer {
     pub(super) fn did_add_item(this: &Ref<Self>, vm: &Vm) -> Ref<DataTransferItem> {
         let index = this.item_list.borrow().len();
         let item = Self::append_item(this, vm, index);
+        this.update_types();
+        this.refresh_files(vm);
+        item
+    }
+
+    /// Adds the item of the file `file` that script added to the drag data store, which the files attribute shows as
+    /// that same File object.
+    // INTEROP: Other engines return the very File that script added, rather than a new one with the same data.
+    pub(super) fn did_add_file_item(this: &Ref<Self>, vm: &Vm, file: Ref<File>) -> Ref<DataTransferItem> {
+        let index = this.item_list.borrow().len();
+        let item = Self::append_item(this, vm, index);
+        this.item_files.borrow_mut(vm).push((item, file));
         this.update_types();
         this.refresh_files(vm);
         item
