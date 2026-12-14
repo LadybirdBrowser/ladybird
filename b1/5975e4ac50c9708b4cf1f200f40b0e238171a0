@@ -1,0 +1,27 @@
+Ladybird updates a scroll-driven animation’s timing at every sample
+but doesn’t request another frame for an unchanged local time.
+Changes to the attachment interval still invalidate the effect.
+
+Blink’s ScrollSnapshotTimeline::ShouldScheduleNextService() checks
+whether the time moved. Gecko’s ScrollTimeline::UpdateIfStale()
+checks UpdateCachedCurrentTime(), which compares the offset and
+range. WebKit’s ScrollTimeline::updateCurrentTimeIfStale() checks
+the maximum offset, and animationTimingDidChange() schedules an
+update for a pending animation.
+
+Chrome 159.0.8154.58 and WebKit 26.5 agreed on the widths after a
+scroll, a resize, a pause and a resume. Firefox 151.0 had no support
+for either CSS timeline function in this run.
+
+At 50% on a view timeline, Ladybird drops the animated width when
+more content after the subject moves the scroll limit past it. The
+width returns when the content goes away. Web Animations Level 2
+uses the actual scroll limits to decide if the endpoint counts.
+
+Chrome 159.0.8154.58 kept the animated width for the CSS animation
+and the base width for the one with an end delay. Blink’s Animation::
+UpdateBoundaryAlignment() checks the range against the scroll limits.
+WebKit 26.5 kept both base widths. Its atProgressTimelineBoundary()
+in AnimationEffectTiming.cpp tests for 0% and 100%. Firefox 151.0
+didn’t expose a view timeline. Gecko’s Animation::AtTimelineBoundary()
+compares the time with the bounds of the attachment range.
