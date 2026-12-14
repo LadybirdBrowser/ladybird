@@ -816,6 +816,8 @@ impl Server {
                     web_request_id: decided.web_request_id,
                     cancel: decided.cancel,
                     redirect_url: decided.redirect_url,
+                    response_body: decided.response_body,
+                    response_content_type: decided.response_content_type.0,
                     headers: decided.replaces_headers.then_some(decided.headers),
                     extension_request_id: decided.extension_request_id,
                 };
