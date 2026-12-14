@@ -142,8 +142,13 @@ static void apply_document_style_invalidation_after_style_change(DOM::Document& 
 {
     if (invalidation.cursor_changed)
         document.set_cursor_may_be_stale();
-    if (!invalidation.needs_repaint())
+    if (!invalidation.needs_repaint()) {
+        if (invalidation.background_visibility_changed) {
+            if (auto navigable = document.navigable())
+                navigable->invalidate_cached_background_darkness();
+        }
         return;
+    }
     if (invalidation.invalidates_hit_test_display_list())
         document.set_needs_to_record_display_list();
     else

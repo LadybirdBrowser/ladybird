@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-filters-a-light-iframe-on-a-dark-page-ref.html">
+<style>
+    body { background: #415364; }
+    div { width: 40px; height: 40px; background: white; }
+    iframe { position: fixed; inset: 0 0 0 220px; width: calc(100% - 220px); height: 100%; border: 0; }
+</style>
+<div></div>
+<iframe srcdoc="<style>html { background: white; }</style>"></iframe>
+<script>
+    window.onload = () => {
+        internals.setForceDarkEnabled(true);
+        requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+    };
+</script>

@@ -9,6 +9,7 @@
 #include <AK/AllOf.h>
 #include <AK/AnyOf.h>
 #include <AK/Array.h>
+#include <AK/BuiltinWrappers.h>
 #include <AK/InsertionSort.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/ScopeGuard.h>
@@ -1055,7 +1056,7 @@ void LocalNavigable::set_root_container_state(ReplicatedContainerState state)
 
     // The container's used color scheme decides whether the canvas is opaque.
     if (used_color_scheme_changed && m_active_document) {
-        m_needs_to_record_display_list = true;
+        set_needs_to_record_display_list();
         m_active_document->set_needs_repaint(Badge<HTML::LocalNavigable> {}, InvalidateDisplayList::No);
     }
 }
@@ -5174,7 +5175,7 @@ void LocalNavigable::repaint_after_compositor_process_reconnect()
             Compositing::WindowResizingInProgress::No);
 
         set_needs_repaint();
-        m_needs_to_record_display_list = true;
+        set_needs_to_record_display_list();
         presenter().forget_compositor_display_list();
     }
 
@@ -5216,6 +5217,7 @@ void LocalNavigable::set_force_dark_enabled(bool value)
         return;
 
     m_force_dark_enabled = value;
+    invalidate_cached_background_darkness();
     set_needs_repaint();
 
     // The page presents a dark preferred color scheme while its local root has force-dark on, so flipping
@@ -5294,23 +5296,18 @@ bool LocalNavigable::active_document_opts_out_of_force_dark() const
     return false;
 }
 
-// The color a document shows behind its content: The canvas, unless a box covers the whole document with an opaque
-// background of its own, so that a full-page wrapper decides over the body it hides. A box covering the page only
-// translucently (a backdrop dimming it behind a dialog, e.g.) says nothing about the page's theme. Nothing, where what
-// shows has a background image painting over its color.
-static Optional<Color> visible_page_background(DOM::Document const& document, Layout::BegunRead const& read)
+// Each point takes the topmost opaque background, or the canvas where no box covers it. A background image makes
+// the color underneath it unreliable, so its points don't count toward the dark majority.
+static bool visible_page_background_is_dark(DOM::Document const& document, Layout::BegunRead const& read)
 {
-    Optional<Color> background = document.canvas_background_color(read);
+    auto is_dark = [](Color color) {
+        return Compositing::RustFFI::ladybird_web_force_dark_canvas_is_already_dark(color.red(), color.green(), color.blue());
+    };
+    auto canvas = document.canvas_background_color(read);
     auto const* viewport = document.layout_node(read);
     if (!viewport)
-        return background;
-
+        return is_dark(canvas);
     auto viewport_rect = Painting::absolute_rect(*viewport);
-    auto document_rect = Painting::scrollable_overflow_rect(*viewport).value_or(viewport_rect).united(viewport_rect);
-    auto covers_the_document = [&](Layout::NodeWithStyle const& box) {
-        auto rect = Painting::absolute_border_box_rect(box);
-        return box.is_fixed_position() ? rect.contains(viewport_rect) : rect.contains(document_rect);
-    };
 
     // The root's and the body's backgrounds are already in the canvas color.
     auto const* html_element = document.html_element();
@@ -5323,8 +5320,10 @@ static Optional<Color> visible_page_background(DOM::Document const& document, La
         auto const* box = element ? element->layout_node(read) : nullptr;
         return box && is_in_the_canvas_color(*box) && box->has_background_image();
     };
-    if (paints_an_image_over_the_canvas(html_element) || paints_an_image_over_the_canvas(document.body()))
-        background = {};
+    bool canvas_is_dark = is_dark(canvas)
+        && !paints_an_image_over_the_canvas(html_element)
+        && !paints_an_image_over_the_canvas(document.body());
+    u64 dark_samples = canvas_is_dark ? ~0ULL : 0;
 
     // Of the covering boxes, the one that paints last shows. Two boxes paint in the order of the boxes that stand for
     // them in the closest stacking context or painting group they share: by stack level, negative z-indices first,
@@ -5386,13 +5385,10 @@ static Optional<Color> visible_page_background(DOM::Document const& document, La
         }
         return chain;
     };
-    Layout::NodeWithStyle const* covering_box = nullptr;
-    auto paints_after_covering_box = [&](Layout::NodeWithStyle const& box) {
-        if (!covering_box)
-            return true;
-        auto covering_chain = box_and_painting_groups(*covering_box);
+    auto paints_after = [&](Layout::NodeWithStyle const& box, Layout::NodeWithStyle const& covering_box) {
+        auto covering_chain = box_and_painting_groups(covering_box);
         auto chain = box_and_painting_groups(box);
-        if (chain.contains_slow(covering_box))
+        if (chain.contains_slow(&covering_box))
             return true;
         if (covering_chain.contains_slow(&box))
             return false;
@@ -5413,51 +5409,70 @@ static Optional<Color> visible_page_background(DOM::Document const& document, La
         return true;
     };
 
-    // Breadth-first, as a covering box can sit inside boxes that don't cover the page (a fixed one inside a collapsed
-    // wrapper or an inline, e.g.). The budget keeps a large page cheap, and a covering box comes near the root in
-    // practice, so past the budget, the covering boxes found so far decide. A translucent box can't cover the page,
-    // and neither can anything inside it. Nor can a transformed, filtered, blended, clipped, or masked box, or anything
-    // inside one, as what it paints doesn't show as its layout rect and colors would.
+    // Keep the visible samples of each box together so overlapping boxes only need one paint-order comparison.
+    struct VisibleBackground {
+        Layout::NodeWithStyle const* box;
+        u64 samples;
+    };
+    Vector<VisibleBackground, 8> backgrounds;
+    auto cover_samples = [&](Layout::NodeWithStyle const& box, Color color) {
+        u64 image_samples = 0;
+        auto color_samples = Layout::RustFFI::layout_row_background_samples(box.document_host(), Layout::Node::slot_id(&box), &viewport_rect, &image_samples);
+        auto samples = image_samples | (color.alpha() == 255 ? color_samples : 0);
+        if (!samples)
+            return;
+        backgrounds.remove_all_matching([&](VisibleBackground& background) {
+            if (!(samples & background.samples))
+                return false;
+            if (paints_after(box, *background.box))
+                background.samples &= ~samples;
+            else
+                samples &= ~background.samples;
+            return !background.samples;
+        });
+        if (!samples)
+            return;
+        backgrounds.append({ &box, samples });
+        dark_samples &= ~samples;
+        if (is_dark(color))
+            dark_samples |= samples & ~image_samples;
+    };
+
+    // A fixed box can cover the viewport even inside a collapsed wrapper. Search breadth-first so a deep subtree
+    // can't exhaust the budget before we reach the other wrappers near the root.
     static constexpr size_t box_budget = 256;
     size_t visited_boxes = 0;
     Vector<Layout::Node const*, 32> queue { viewport };
-    for (size_t index = 0; index < queue.size(); ++index) {
-        for (auto const* child = queue[index]->first_child(); child; child = child->next_sibling()) {
+    for (size_t index = 0; index < queue.size() && visited_boxes < box_budget; ++index) {
+        for (auto const* child = queue[index]->first_child(); child && visited_boxes < box_budget; child = child->next_sibling()) {
             if (!child->is_box() && !child->is_inline_node())
                 continue;
-            if (++visited_boxes > box_budget)
-                return background;
+            ++visited_boxes;
             auto const& box = as<Layout::NodeWithStyle>(*child);
             if (box.opacity() != 1 || Layout::RustFFI::layout_row_has_css_transform(box.document_host(), Layout::Node::slot_id(&box))
                 || Layout::RustFFI::layout_row_alters_what_it_paints(box.document_host(), Layout::Node::slot_id(&box)))
                 continue;
-            auto color = box.background_color();
-            if (box.is_box() && (color.alpha() == 255 || box.has_background_image()) && box.visibility() == CSS::Visibility::Visible
-                && !is_in_the_canvas_color(box) && covers_the_document(box)) {
-                if (paints_after_covering_box(box)) {
-                    background = box.has_background_image() ? Optional<Color> {} : color;
-                    covering_box = &box;
-                }
-            }
             queue.append(&box);
+            if (!box.is_box())
+                continue;
+            auto color = box.background_color();
+            if ((color.alpha() == 255 || box.has_background_image()) && box.visibility() == CSS::Visibility::Visible && !is_in_the_canvas_color(box))
+                cover_samples(box, color);
         }
     }
-    return background;
+    return popcount(dark_samples) > 32;
 }
 
-// A document whose page background comes out dark has a dark theme of its own, whether or not it declares one: Filtering
-// it would only invert its light text and controls.
 bool LocalNavigable::active_document_is_already_dark() const
 {
+    if (m_cached_document_is_already_dark.has_value())
+        return *m_cached_document_is_already_dark;
     auto document = active_document();
     if (!document)
         return false;
     Layout::ForcedReadScope read { *document };
-
-    auto background = visible_page_background(*document, read);
-    if (!background.has_value())
-        return false;
-    return Compositing::RustFFI::ladybird_web_force_dark_canvas_is_already_dark(background->red(), background->green(), background->blue());
+    m_cached_document_is_already_dark = visible_page_background_is_dark(*document, read);
+    return *m_cached_document_is_already_dark;
 }
 
 bool LocalNavigable::force_dark_applies_to_active_document() const

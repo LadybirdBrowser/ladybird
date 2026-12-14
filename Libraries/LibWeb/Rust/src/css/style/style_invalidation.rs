@@ -82,6 +82,7 @@ struct StyleInvalidation {
     repaint_highlights: bool,
     white_space_collapse_changed: bool,
     cursor_changed: bool,
+    background_visibility_changed: bool,
 }
 
 impl StyleInvalidation {
@@ -134,6 +135,7 @@ impl StyleInvalidation {
         self.repaint_highlights |= other.repaint_highlights;
         self.white_space_collapse_changed |= other.white_space_collapse_changed;
         self.cursor_changed |= other.cursor_changed;
+        self.background_visibility_changed |= other.background_visibility_changed;
     }
 
     /// Whether the damage stays in the box of its element: no layout tree, stacking context, visual context, scroll
@@ -170,6 +172,7 @@ impl StyleInvalidation {
             repaint_highlights: has(FfiStyleInvalidationField::RepaintHighlights),
             white_space_collapse_changed: has(FfiStyleInvalidationField::WhiteSpaceCollapseChanged),
             cursor_changed: has(FfiStyleInvalidationField::CursorChanged),
+            background_visibility_changed: has(FfiStyleInvalidationField::BackgroundVisibilityChanged),
         }
     }
 
@@ -192,6 +195,8 @@ impl StyleInvalidation {
         packed |=
             u32::from(self.white_space_collapse_changed) * FfiStyleInvalidationField::WhiteSpaceCollapseChanged as u32;
         packed |= u32::from(self.cursor_changed) * FfiStyleInvalidationField::CursorChanged as u32;
+        packed |= u32::from(self.background_visibility_changed)
+            * FfiStyleInvalidationField::BackgroundVisibilityChanged as u32;
         packed
     }
 }
@@ -760,6 +765,9 @@ fn property_invalidation(property: u16, old: ComputedValuesView<'_>, new: Comput
             && !result.recompute_descendants
         {
             needs_repaint = false;
+            // With will-change, a box can become opaque or lose its transform or filter without a repaint.
+            result.background_visibility_changed = will_change_covers_property
+                && value_creates_stacking_context(property, old) != value_creates_stacking_context(property, new);
         }
     }
     if needs_repaint || result.affects_hit_testing {

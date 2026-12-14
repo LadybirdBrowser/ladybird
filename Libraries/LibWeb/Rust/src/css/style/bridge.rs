@@ -91,6 +91,7 @@ pub enum FfiStyleInvalidationField {
     /// space text among them may gain or lose its box.
     WhiteSpaceCollapseChanged = 1 << 25,
     CursorChanged = 1 << 26,
+    BackgroundVisibilityChanged = 1 << 27,
 }
 
 /// The `InvalidationLevel` of a style move at which its box is painted again, the one at which it lays out again, and

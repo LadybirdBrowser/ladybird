@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-counts-rounded-overflow-clips-ref.html">
+<style>
+    @media (prefers-color-scheme: dark) {}
+    body { background: white; }
+    main { position: fixed; inset: 0 40% 0 0; border-radius: 50%; overflow: hidden; }
+    div { height: 100%; background: black; }
+</style>
+<main><div></div></main>
+<script>
+    internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+</script>

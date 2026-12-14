@@ -10,7 +10,7 @@ use crate::painting::record::trace::Observer;
 use crate::css::computed_value_views::{ComputedValuesView, LengthPercentageRef};
 use crate::css::css_enums;
 use crate::css::css_pixels::CssPixels;
-use crate::css::css_pixels::{CssPixelRect, CssPixelSize};
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize};
 use crate::css::style_value::StyleValueData;
 use crate::layout::node_data::{NodeFlag, NodeSlotId};
 use crate::layout::replaced_sizing::{SizeWithAspectRatio, run_default_sizing_algorithm};
@@ -401,6 +401,92 @@ fn layer_image_source(
         computed_index,
         selected_image_value: None,
     })
+}
+
+// The clip boxes nest, so the outermost clip of any non-empty image layer covers their union.
+fn background_image_clip(style: ComputedValuesView<'_>) -> Option<u8> {
+    use css_enums::background_box;
+    let background = style.background();
+    let images = style_queries::comma_items(style_queries::handle_value(&background.background_image)?);
+    let clips = style_queries::comma_items(style_queries::handle_value(&background.background_clip)?);
+    let mut outermost = None;
+    for (index, image) in images.iter().enumerate() {
+        if !style_queries::is_abstract_image(image) {
+            continue;
+        }
+        let clip = css_enums::keyword_to_background_box(keyword_of(cycled(&clips, index)))?;
+        match clip {
+            background_box::BORDER_BOX => return Some(clip),
+            background_box::PADDING_BOX => outermost = Some(clip),
+            background_box::CONTENT_BOX if outermost.is_none() => outermost = Some(clip),
+            _ => {}
+        }
+    }
+    outermost
+}
+
+// Sample the initial containing block so scrolling can't change the decision. Stagger the points in the 8x8 grid
+// so a horizontal or vertical edge crosses one sample at a time, instead of a whole row or column.
+fn samples_inside(viewport: CssPixelRect, rect: CssPixelRect, radii: BorderRadii) -> u64 {
+    if !rect.intersects(viewport) {
+        return 0;
+    }
+    if rect.contains_rect(viewport) && !radii.has_any_radius() {
+        return u64::MAX;
+    }
+    let mut samples = 0;
+    for row in 0..8 {
+        for column in 0..8 {
+            let x = viewport.x + viewport.width.scaled((f64::from(column * 8 + row) + 0.5) / 64.0);
+            let y = viewport.y + viewport.height.scaled((f64::from(row * 8 + 7 - column) + 0.5) / 64.0);
+            if radii.contains(CssPixelPoint::new(x, y), rect) {
+                samples |= 1 << (row * 8 + column);
+            }
+        }
+    }
+    samples
+}
+
+pub(crate) fn background_samples(arena: &impl PaintRead, id: NodeSlotId, viewport: CssPixelRect) -> (u64, u64) {
+    use crate::painting::paintable_geometry::first_fragment_border_box_rect;
+    use crate::painting::visual_context::node_values::overflow_clip;
+
+    if !arena.paintable_row_is_populated(id) {
+        return (0, 0);
+    }
+    let Some(style) = arena.node_style_if_live(id) else {
+        return (0, 0);
+    };
+    let border_box = BackgroundBox {
+        rect: first_fragment_border_box_rect(arena, id),
+        radii: border_radii_data(style, arena, id),
+    };
+    let padding = committed_padding(arena, id);
+    let border = committed_border_box_edges(arena, id);
+    let samples = |clip| {
+        let area = background_box_for(clip, border_box, padding, border);
+        samples_inside(viewport, area.rect, area.radii)
+    };
+    let color_clip = style.background().background_color_clip;
+    let color = if color_clip == css_enums::background_box::TEXT {
+        0
+    } else {
+        samples(color_clip)
+    };
+    let images = match background_image_clip(style) {
+        Some(clip) if clip == color_clip => color,
+        Some(clip) => samples(clip),
+        None => 0,
+    };
+    let mut visible = color | images;
+    let mut container = arena.node_containing_block_if_live(id);
+    while let Some(block) = container.filter(|slot| visible != 0 && arena.paintable_row_is_populated(*slot)) {
+        if let Some((rect, radii)) = overflow_clip(arena, block) {
+            visible &= samples_inside(viewport, rect, radii);
+        }
+        container = arena.node_containing_block_if_live(block);
+    }
+    (color & visible, images & visible)
 }
 
 fn computed_background_layers(style: ComputedValuesView<'_>, facts_owner: NodeSlotId) -> Vec<ComputedLayer<'_>> {

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-filters-light-content-beside-a-dark-sidebar-ref.html">
+<style>
+    body { background: #415364; }
+    aside { position: fixed; inset: 0 auto 0 0; width: 220px; background: #415364; z-index: 1; }
+    main { position: fixed; inset: 0 0 25%; background: #222; }
+    footer { position: fixed; inset: 75% 0 0; background: white; }
+</style>
+<aside></aside>
+<main></main>
+<footer></footer>
+<script>
+    internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.querySelector("main").style.background = "white";
+            requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait"));
+        });
+    });
+</script>

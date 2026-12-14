@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-skips-a-dark-majority-over-a-light-box-ref.html">
+<style>
+    body { background: white; }
+    aside { position: fixed; inset: 0 49% 0 0; background: #222; z-index: 1; }
+    main { position: fixed; inset: 0 0 0 25%; background: white; }
+</style>
+<aside></aside>
+<main></main>
+<script>
+    internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+</script>

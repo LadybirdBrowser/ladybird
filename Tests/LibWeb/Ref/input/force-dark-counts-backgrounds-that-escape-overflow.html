@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-counts-backgrounds-that-escape-overflow-ref.html">
+<style>
+    body { background: white; }
+    div { overflow: hidden; width: 10px; height: 10px; }
+    @media (prefers-color-scheme: dark) { main { position: absolute; inset: 0 40% 0 0; background: #222; } }
+    aside { position: fixed; inset: 0 0 0 80%; background: white; }
+</style>
+<div><main></main></div>
+<aside></aside>
+<script>
+    internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+</script>
