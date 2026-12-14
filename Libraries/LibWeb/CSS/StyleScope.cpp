@@ -577,7 +577,7 @@ void StyleScope::add_rules_to_rule_cache(CascadeOrigin cascade_origin)
         //               takes it takes that in.
         // NB: This holds for a user-agent sheet because no @media in one holds what this collects.
         if (sheet.constructed() || cascade_origin == CascadeOrigin::UserAgent)
-            m_rule_cache->add_rules_from_cache(sheet.rule_cache());
+            m_rule_cache->add_rules_from_cache(*sheet.rule_cache());
         else
             m_rule_cache->add_rules_from_sheet(sheet, cascade_origin);
     });
@@ -593,17 +593,17 @@ StyleRuleCache::~StyleRuleCache()
     StyleEngineFFI::style_engine_rule_cache_release(m_cache);
 }
 
-void StyleRuleCache::add_rules_from_cache(StyleRuleCache const& other)
+void StyleRuleCache::add_rules_from_cache(StyleEngineFFI::StyleRuleCache const& other)
 {
-    StyleEngineFFI::style_engine_rule_cache_add_rules_from_cache(m_cache, other.m_cache);
+    StyleEngineFFI::style_engine_rule_cache_add_rules_from_cache(m_cache, &other);
 }
 
-void StyleRuleCache::add_rules_from_sheet(StyleSheetState& sheet, CascadeOrigin cascade_origin)
+void StyleRuleCache::add_rules_from_sheet(StyleEngineFFI::StyleRuleCache& cache, StyleSheetState& sheet, CascadeOrigin cascade_origin)
 {
     auto base_url = sheet.style_resource_base_url();
     auto base_url_string = base_url.has_value() ? base_url->to_string() : String {};
     StyleEngineFFI::style_engine_rule_cache_add_rules_from_sheet(
-        m_cache, sheet.native_sheet().handle(), cascade_origin_precedence(cascade_origin), base_url_string.bytes(), sheet.is_origin_clean());
+        &cache, sheet.native_sheet().handle(), cascade_origin_precedence(cascade_origin), base_url_string.bytes(), sheet.is_origin_clean());
 }
 
 bool StyleRuleCache::has_functions() const

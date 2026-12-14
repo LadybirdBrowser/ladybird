@@ -3197,6 +3197,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         // NB: The declarations of an element's style attribute, which its data keeps, as the value parser header
         //     declares them.
         ("DeclarationBlock", "Web::CSS::Parser::ValueParserFFI::DeclarationBlock"),
+        // NB: What a sheet's rules define, which its engine state keeps, as the style engine header declares it.
+        ("StyleRuleCache", "Web::CSS::StyleEngineFFI::StyleRuleCache"),
     ] {
         dom_config.export.exclude.push(rust_name.to_string());
         dom_config
@@ -3215,7 +3217,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     dom_config.export.exclude.push("ladybird_input_type_facts".to_string());
     expose_css_pixel_types_as_web_types(&mut dom_config);
     dom_config.after_includes.get_or_insert_with(String::new).push_str(
-        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class IDLEventListener; class MutationObserver; class Node; class ShadowRoot; struct MoveScope; }\nnamespace Web::Bindings { class GCAllocatedWrappable; }\nnamespace Web::HTML { class CustomElementDefinition; class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }",
+        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class IDLEventListener; class MutationObserver; class Node; class ShadowRoot; struct MoveScope; }\nnamespace Web::Bindings { class GCAllocatedWrappable; }\nnamespace Web::HTML { class CustomElementDefinition; class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }\nnamespace Web::CSS::StyleEngineFFI { struct StyleRuleCache; }",
     );
     generate_ffi_header_strict(
         dom_config,
@@ -3538,6 +3540,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     // C++ reads only the engine state that starts a native sheet, through the DOM header.
     value_parser_config.export.exclude.push("NativeStyleSheet".to_string());
     value_parser_config
+        .export
+        .include
+        .push("NativeStyleSheetMediaEvaluation".to_string());
+    value_parser_config
         .after_includes
         .get_or_insert_with(String::new)
         .push_str("\nnamespace Web::CSS::Parser::ValueParserFFI { struct NativeStyleSheet; }");
@@ -3672,6 +3678,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "DeclarationBlock",
         "NativeRule",
         "NativeStyleSheet",
+        "NativeStyleSheetMediaEvaluation",
         "FfiMediaEnvironment",
     ] {
         style_engine_config
@@ -3683,7 +3690,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .after_includes
         .get_or_insert_with(String::new)
         .push_str(
-            "\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; struct NativeRule; struct NativeStyleSheet; struct FfiMediaEnvironment; }",
+            "\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; struct NativeRule; struct NativeStyleSheet; struct NativeStyleSheetMediaEvaluation; struct FfiMediaEnvironment; }",
         );
 
     // An element's style record and the sizer of a memory report are opaque to C++, which holds each by pointer, and so

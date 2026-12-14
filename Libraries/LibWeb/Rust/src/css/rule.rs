@@ -936,8 +936,8 @@ pub extern "C" fn rust_rule_nesting_parent_kind(rule: &NativeRule) -> StyleNesti
     rule.nesting_parent_kind()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_containing_function(rule: &NativeRule) -> *const NativeRule {
+/// The function rule `rule` is, or is inside, or null.
+pub(crate) fn containing_function(rule: &NativeRule) -> *const NativeRule {
     if rule.rule_type == NativeRuleType::Function {
         return rule;
     }
@@ -1058,8 +1058,7 @@ pub extern "C" fn rust_rule_type(rule: &NativeRule) -> NativeRuleType {
 }
 
 /// Whether the rule is a style rule that holds no rule.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_is_style_rule_without_child_rules(rule: &NativeRule) -> bool {
+pub(crate) fn is_style_rule_without_child_rules(rule: &NativeRule) -> bool {
     rule.rule_type == NativeRuleType::Style && rule.children.get().is_none_or(|children| children.len() == 0)
 }
 

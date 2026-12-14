@@ -74,9 +74,10 @@ public:
     ~StyleRuleCache();
 
     // Take in what the effective rules of a later sheet define.
-    void add_rules_from_sheet(StyleSheetState&, CascadeOrigin);
+    void add_rules_from_sheet(StyleSheetState& sheet, CascadeOrigin cascade_origin) { add_rules_from_sheet(*m_cache, sheet, cascade_origin); }
+    static void add_rules_from_sheet(StyleEngineFFI::StyleRuleCache&, StyleSheetState&, CascadeOrigin);
     // Take in what another cache collected, as if from a later sheet.
-    void add_rules_from_cache(StyleRuleCache const&);
+    void add_rules_from_cache(StyleEngineFFI::StyleRuleCache const&);
 
     bool has_functions() const;
     bool has_starting_style_rules() const;

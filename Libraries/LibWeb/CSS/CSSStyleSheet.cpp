@@ -69,14 +69,12 @@ void* web_css_style_sheet_list_create(void* scope, void* node);
 extern "C" {
 void* web_css_style_sheet_construct(void* document, bool has_base_url, FlatPtr base_url, void* media_list, FlatPtr media_text, bool disabled);
 size_t web_css_sheet_state_external_memory_size(void* state);
-void web_css_sheet_state_set_disabled(void* state, bool disabled);
 bool web_css_sheet_state_location(void* state, FlatPtr* location);
 void* web_css_sheet_state_parent_style_sheet(void* state);
 void* web_css_sheet_state_media(void* state);
 void* web_css_sheet_state_owner_rule(void* state);
 void* web_css_sheet_state_rule_list(void* state);
 Parser::ValueParserFFI::NativeRule const* web_css_sheet_state_parse_rule(void* state, FlatPtr rule);
-void web_css_sheet_state_rule_inserted(void* state, Parser::ValueParserFFI::NativeRule const* rule);
 void web_css_sheet_state_remove_rule(void* state, u32 index);
 void web_css_sheet_state_replace(void* state, FlatPtr text, WebIDL::Promise* promise);
 void web_css_sheet_state_replace_rules(void* state, FlatPtr text);
@@ -143,11 +141,6 @@ size_t web_css_sheet_state_external_memory_size(void* state)
     return state_of(state).external_memory_size();
 }
 
-void web_css_sheet_state_set_disabled(void* state, bool disabled)
-{
-    state_of(state).set_disabled(disabled);
-}
-
 bool web_css_sheet_state_location(void* state, FlatPtr* location)
 {
     auto href = state_of(state).href_for_bindings();
@@ -185,11 +178,6 @@ Parser::ValueParserFFI::NativeRule const* web_css_sheet_state_parse_rule(void* s
     if (!parsed_rule.has_value())
         return nullptr;
     return Parser::ValueParserFFI::rust_rule_retain(parsed_rule->handle());
-}
-
-void web_css_sheet_state_rule_inserted(void* state, Parser::ValueParserFFI::NativeRule const* rule)
-{
-    state_of(state).rule_inserted(RustRule { rule });
 }
 
 void web_css_sheet_state_remove_rule(void* state, u32 index)

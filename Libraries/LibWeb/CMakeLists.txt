@@ -45,7 +45,6 @@ set(SOURCES
     CSS/CSSFontFeatureValuesRule.cpp
     CSS/CSSGroupingRule.cpp
     CSS/CSSImportRule.cpp
-    CSS/CSSKeyframesRule.cpp
     CSS/CSSNestedDeclarations.cpp
     CSS/CSSRule.cpp
     CSS/CSSRuleList.cpp

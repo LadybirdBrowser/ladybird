@@ -104,7 +104,7 @@ mod resource_contexts;
 pub(crate) mod rule_cache;
 pub(crate) mod rule_writes;
 pub(crate) mod shared_sheets;
-pub(crate) mod sheet_input;
+pub mod sheet_input;
 pub(crate) mod sheet_owners;
 mod style_invalidation;
 pub(crate) mod style_nodes;

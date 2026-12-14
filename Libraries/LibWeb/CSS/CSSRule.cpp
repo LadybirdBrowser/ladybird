@@ -63,8 +63,6 @@ void web_css_rule_descriptors_changed(void* cell, bool src_changed, bool affects
 FlatPtr web_css_selector_list_text(void const* selectors, void* sheet);
 void* web_css_style_sheet_import_rule(void* sheet, u64 identity);
 void web_css_style_sheet_disconnect_font_faces(void* sheet, NativeRule const* rule);
-void web_css_style_sheet_rules_changed(void* sheet);
-void web_css_counter_style_rule_changed(void* rule);
 void web_css_font_feature_values_rule_clear_caches(void* rule);
 }
 
@@ -139,25 +137,6 @@ void* web_css_style_sheet_import_rule(void* sheet, u64 identity)
 void web_css_style_sheet_disconnect_font_faces(void* sheet, NativeRule const* rule)
 {
     state_of_sheet(sheet).disconnect_font_faces_in_rule(RustRule { rule });
-}
-
-void web_css_style_sheet_rules_changed(void* sheet)
-{
-    state_of_sheet(sheet).recalculate_rule_caches();
-}
-
-void web_css_counter_style_rule_changed(void* cell)
-{
-    auto& rule = *static_cast<CSSRule*>(cell);
-    auto* parent_style_sheet = rule.parent_style_sheet();
-
-    if (!parent_style_sheet)
-        return;
-
-    parent_style_sheet->for_each_owning_style_scope([&](StyleScope& style_scope) {
-        style_scope.invalidate_counter_style_cache();
-    });
-    record_style_rule_declarations_changed(rule);
 }
 
 void web_css_font_feature_values_rule_clear_caches(void* rule)

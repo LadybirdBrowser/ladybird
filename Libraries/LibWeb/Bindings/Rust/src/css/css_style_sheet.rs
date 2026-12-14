@@ -40,7 +40,6 @@ unsafe extern "C" {
     fn web_css_sheet_state_owner_rule(state: *mut c_void) -> *mut c_void;
     fn web_css_sheet_state_rule_list(state: *mut c_void) -> *mut c_void;
     fn web_css_sheet_state_parse_rule(state: *mut c_void, rule: usize) -> *const c_void;
-    fn web_css_sheet_state_rule_inserted(state: *mut c_void, rule: *const c_void);
     fn web_css_sheet_state_remove_rule(state: *mut c_void, index: u32);
     fn web_css_sheet_state_replace(state: *mut c_void, text: usize, promise: *mut c_void);
     fn web_css_sheet_state_replace_rules(state: *mut c_void, text: usize);
@@ -167,7 +166,7 @@ impl CSSStyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-insertrule
-    pub(crate) fn insert_rule(&self, _: &BrandedCallContext<'_>, rule: Utf16String, index: u32) -> WebIdlResult<u32> {
+    pub(crate) fn insert_rule(&self, cx: &BrandedCallContext<'_>, rule: Utf16String, index: u32) -> WebIdlResult<u32> {
         // 1. If the origin-clean flag is unset, throw a SecurityError exception.
         if !self.style_sheet.flag(NativeStyleSheetFlag::OriginClean) {
             return Err(security_error("Can't call insert_rule() on cross-origin stylesheets."));
@@ -208,8 +207,7 @@ impl CSSStyleSheet {
                 .cssom_insert_rule(index as usize, Rc::clone(&parsed_rule), false),
         )?;
 
-        // SAFETY: The cell is live, and so is the rule.
-        unsafe { web_css_sheet_state_rule_inserted(self.state(), Rc::as_ptr(&parsed_rule).cast()) };
+        libweb_rust::sheet_input::rule_inserted(cx, self.native(), &parsed_rule);
         Ok(index)
     }
 

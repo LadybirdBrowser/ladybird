@@ -24,7 +24,6 @@ use crate::bindings::world::BrandedCallContext;
 unsafe extern "C" {
     fn web_css_style_sheet_import_rule(sheet: *mut c_void, identity: u64) -> *mut c_void;
     fn web_css_style_sheet_disconnect_font_faces(sheet: *mut c_void, rule: *const c_void);
-    fn web_css_style_sheet_rules_changed(sheet: *mut c_void);
 }
 
 /// The objects of the rules of a list that have one, by the identity of the rule.
@@ -151,8 +150,10 @@ impl CSSRuleList {
             return;
         }
         if let Some(sheet) = self.parent_style_sheet.borrow().as_ref() {
-            // SAFETY: The cell is that of a live CSSStyleSheet.
-            unsafe { web_css_style_sheet_rules_changed(sheet.as_ptr()) };
+            libweb_rust::sheet_input::rules_changed(
+                super::css_rule::on_main_thread(),
+                super::css_rule::css_style_sheet(sheet).native(),
+            );
         }
     }
 

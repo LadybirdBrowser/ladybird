@@ -38,6 +38,12 @@ class ViewTransition;
 
 }
 
+namespace Web::CSS::StyleEngineFFI {
+
+struct StyleRuleCache;
+
+}
+
 namespace Web::CSS {
 
 class StyleSheetImport;
@@ -113,9 +119,10 @@ public:
     void invalidate_owners();
     GC::Ptr<DOM::Document> owning_document() const;
     void set_disabled(bool);
+    void synchronize_fonts_after_disabled_change(GC::Ptr<DOM::Document>);
     void for_each_owning_style_scope(Function<void(StyleScope&)> const&) const;
     // What this constructed sheet's rules define, collected once for every scope that adopts it.
-    StyleRuleCache const& rule_cache();
+    StyleEngineFFI::StyleRuleCache const* rule_cache();
 
     Optional<Utf16FlyString> default_namespace() const;
     RustNamespaceContext declared_namespaces() const;
@@ -213,15 +220,6 @@ private:
     Parser::ParsingParams make_parsing_params() const;
 
     RustStyleSheet m_native_sheet;
-    struct DocumentMediaState {
-        AK_ALLOC_WITH_KMALLOC;
-
-        explicit DocumentMediaState(DOM::Document const&);
-        ~DocumentMediaState();
-        GC::Weak<DOM::Document> document;
-        Parser::ValueParserFFI::NativeMediaEvaluationState* state;
-    };
-    Vector<NonnullOwnPtr<DocumentMediaState>> m_document_media_states;
     mutable GC::Weak<CSSStyleSheet> m_cssom_sheet;
     mutable GC::Weak<MediaList> m_media;
     WeakPtr<StyleSheetState> m_parent_style_sheet;
@@ -238,7 +236,6 @@ private:
     WeakPtr<StyleSheetImport> m_owner_import;
 
     Optional<::URL::URL> m_base_url;
-    OwnPtr<StyleRuleCache> m_rule_cache;
 
     Vector<StyleSheetImport&> m_critical_subresources;
 

@@ -53,7 +53,7 @@ void evaluate_media_rules_and_publish_conditions(DOM::Document& document)
     for (auto origin : { CascadeOrigin::UserAgent, CascadeOrigin::User }) {
         document.style_scope().for_each_stylesheet(origin, [&](CSS::StyleSheetState& style_sheet) {
             auto changed = style_sheet.evaluate_media_queries(document);
-            record_stylesheet_rule_conditions(style_sheet, document, GatesNonAuthorSheet::Yes);
+            record_non_author_stylesheet_rule_conditions(style_sheet, document);
 
             if (!changed)
                 return;

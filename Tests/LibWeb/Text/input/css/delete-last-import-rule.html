@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="first">first</div>
+<div id="second">second</div>
+<script>
+    const cssURL = text => `data:text/css,${encodeURIComponent(text)}`;
+    const child = id => cssURL(`#${id} { color: rgb(0, 128, 0); } @font-face { font-family: Font-${id}; src: url("does-not-exist.woff"); }`);
+    const makeSheet = id => {
+        const style = document.createElement("style");
+        style.textContent = `@import url("${child(id)}");`;
+        document.head.append(style);
+        return style.sheet;
+    };
+    const firstSheet = makeSheet("first");
+    const secondSheet = makeSheet("second");
+
+    asyncTest(done => {
+        window.addEventListener("load", () => {
+            const color = id => getComputedStyle(document.getElementById(id)).color;
+            println(`Before: first ${color("first")}, second ${color("second")}, fonts ${document.fonts.size}`);
+
+            // The rule list exists, but no script touched the import rule.
+            println(`First sheet rules: ${firstSheet.cssRules.length}`);
+            firstSheet.deleteRule(0);
+            println(`After deleting the first import: first ${color("first")}, fonts ${document.fonts.size}`);
+
+            const imported = secondSheet.cssRules[0].styleSheet;
+            secondSheet.deleteRule(0);
+            println(`After deleting the second import: second ${color("second")}, fonts ${document.fonts.size}`);
+            println(`Imported sheet's parent is null: ${imported.parentStyleSheet === null}`);
+            done();
+        });
+    });
+</script>
