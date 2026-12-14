@@ -36,6 +36,7 @@ TEST_SETUP
 #ifdef TEST_RESOURCE_ROOT
     Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(MUST(String::from_utf8(TEST_RESOURCE_ROOT ""sv))));
     VERIFY(FcConfigAppFontAddFile(config, reinterpret_cast<FcChar8 const*>("test-inputs/fonts/colrv1-noname.ttf")));
+    VERIFY(FcConfigAppFontAddFile(config, reinterpret_cast<FcChar8 const*>("test-inputs/fonts/mono-emoji.ttf")));
 #endif
 
     // Lato covers the requested character on disk, but the configuration excludes its glyphs for bold text.
@@ -45,6 +46,11 @@ TEST_SETUP
         </match>
         <match target="font">
             <test name="family"><string>Lato</string></test>
+            <test target="pattern" name="weight"><const>bold</const></test>
+            <edit name="charset" mode="assign"><charset/></edit>
+        </match>
+        <match target="font">
+            <test name="family"><string>Noto Color Faces</string></test>
             <test target="pattern" name="weight"><const>bold</const></test>
             <edit name="charset" mode="assign"><charset/></edit>
         </match>
@@ -72,7 +78,7 @@ TEST_CASE(fallback_respects_configured_character_coverage)
 }
 
 #ifdef TEST_RESOURCE_ROOT
-TEST_CASE(emoji_fallback_uses_the_bundled_font_only_for_missing_glyphs)
+TEST_CASE(emoji_fallback_prefers_installed_color_glyphs)
 {
     auto match = [](u32 code_point, bool emoji) {
         return Gfx::SystemFontMatcher::match_code_point(code_point, {}, 400, Gfx::FontWidth::Normal, 0, emoji);
@@ -94,6 +100,21 @@ TEST_CASE(emoji_fallback_uses_the_bundled_font_only_for_missing_glyphs)
     if (grin.has_value()) {
         auto installed = MUST(FileSystem::real_path("test-inputs/fonts/colrv1-noname.ttf"sv));
         EXPECT_EQ(grin->get<Gfx::SystemFontFile>().path.bytes_as_string_view(), installed.view());
+    }
+}
+
+TEST_CASE(emoji_fallback_uses_bundled_color_before_an_installed_outline)
+{
+    auto match = [](bool emoji) {
+        return Gfx::SystemFontMatcher::match_code_point(0x1f600, {}, 700, Gfx::FontWidth::Normal, 0, emoji);
+    };
+    auto text = match(false);
+    auto emoji = match(true);
+    EXPECT(text.has_value());
+    EXPECT(emoji.has_value());
+    if (text.has_value() && emoji.has_value()) {
+        EXPECT(!MUST(Gfx::SystemFontMatcher::load(*text))->font(12)->is_emoji_font());
+        EXPECT(MUST(Gfx::SystemFontMatcher::load(*emoji))->font(12)->is_emoji_font());
     }
 }
 #endif
