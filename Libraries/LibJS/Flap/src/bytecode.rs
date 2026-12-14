@@ -186,7 +186,7 @@ fn bytecode_field_type_matches(field: &crate::metadata::Field, parameter_type: &
         "GlobalVariableCacheIndex" => *parameter_type == Type::GlobalVariableCacheIndex,
         "PropertyLookupCacheIndex" => *parameter_type == Type::PropertyLookupCacheIndex,
         "ProfiledPropertyLookupCacheIndex" => *parameter_type == Type::ProfiledPropertyLookupCacheIndex,
-        "Completion::Type" | "IteratorHint" | "PutKind" | "ArgumentsKind" | "FunctionNamePrefix" => {
+        "Completion::Type" | "GetIteratorMode" | "PutKind" | "ArgumentsKind" | "FunctionNamePrefix" => {
             *parameter_type == Type::U8
         }
         _ => false,

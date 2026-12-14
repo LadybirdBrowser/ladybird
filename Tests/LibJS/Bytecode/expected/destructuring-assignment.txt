@@ -16,7 +16,7 @@ block0:
   [  31] End value:reg5
 
 
-array_destructuring_with_class_default$810e68ff destructuring-assignment.js:5:9
+array_destructuring_with_class_default$30e229ee destructuring-assignment.js:5:9
   Registers: 13
   Blocks:    10
   Locals:    x~0
@@ -30,44 +30,44 @@ block0:
   [   1] Mov dst:x~0, src:Undefined
   [   4] GetLexicalEnvironment dst:reg4
   [   6] NewArray dst:reg6, elements:[Undefined]
-  [   a] GetIterator dst_iterator_object:reg7, dst_iterator_next:reg8, dst_iterator_done:reg9, iterable:reg6, fast_array_mode_allowed:true
-  [  13] IteratorNextUnpack dst_value:reg10, iterator_object:reg7, iterator_next:reg8, iterator_done:reg9
+  [   a] GetIterator dst_iterator_object:reg7, dst_iterator_next:reg8, dst_iterator_done:reg9, iterable:reg6, mode:SyncAllowFastArray
+  [  12] IteratorNextUnpack dst_value:reg10, iterator_object:reg7, iterator_next:reg8, iterator_done:reg9
 
 block1:
-  [  18] JumpUndefined condition:reg10, true_target:block2, false_target:block3
+  [  17] JumpUndefined condition:reg10, true_target:block2, false_target:block3
 
 block2:
-  [  22] CreateLexicalEnvironment dst:reg12, parent:reg4, layout:0, is_catch_environment:false
-  [  2a] SetLexicalEnvironment environment:reg4
-  [  2c] NewClass dst:reg11, class_environment:reg12, class_blueprint_index:0, element_keys_are_in_array:false
-  [  3a] Mov dst:reg10, src:reg11
+  [  21] CreateLexicalEnvironment dst:reg12, parent:reg4, layout:0, is_catch_environment:false
+  [  29] SetLexicalEnvironment environment:reg4
+  [  2b] NewClass dst:reg11, class_environment:reg12, class_blueprint_index:0, element_keys_are_in_array:false
+  [  39] Mov dst:reg10, src:reg11
 
 block3:
-  [  3d] Mov dst:x~0, src:reg10
+  [  3c] Mov dst:x~0, src:reg10
 
 block4:
-  [  40] JumpTrue condition:reg9, target:block9
+  [  3f] JumpTrue condition:reg9, target:block9
 
 block5:
-  [  46] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
-  [  4d] Jump target:block9
+  [  45] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
+  [  4c] Jump target:block9
 
 block6:
-  [  52] Catch value_feedback:0, dst:reg10
-  [  56] SetLexicalEnvironment environment:reg4
-  [  58] JumpTrue condition:reg9, target:block8
+  [  51] Catch value_feedback:0, dst:reg10
+  [  55] SetLexicalEnvironment environment:reg4
+  [  57] JumpTrue condition:reg9, target:block8
 
 block7:
-  [  5e] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:reg10
+  [  5d] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:reg10
 
 block8:
-  [  65] Throw src:reg10
+  [  64] Throw src:reg10
 
 block9:
-  [  67] Return value:x~0
+  [  66] Return value:x~0
 
 Exception handlers:
-  [  18 ..   40] => handler block6
+  [  17 ..   3f] => handler block6
 
 
 object_destructuring_with_function_default$4db42250 destructuring-assignment.js:11:9
@@ -94,7 +94,7 @@ block2:
   [  26] Return value:x~0
 
 
-setter_parameter_resolution$8ccd1318 destructuring-assignment.js:18:5
+setter_parameter_resolution$be02cc8f destructuring-assignment.js:18:5
   Registers: 12
   Blocks:    10
   Function environment:
@@ -105,43 +105,43 @@ setter_parameter_resolution$8ccd1318 destructuring-assignment.js:18:5
 block0:
   [   0] Enter
   [   1] NewPrimitiveArray dst:reg6, elements:[23]
-  [   f] GetIterator dst_iterator_object:reg7, dst_iterator_next:reg8, dst_iterator_done:reg9, iterable:reg6, fast_array_mode_allowed:true
+  [   f] GetIterator dst_iterator_object:reg7, dst_iterator_next:reg8, dst_iterator_done:reg9, iterable:reg6, mode:SyncAllowFastArray
 
 block1:
-  [  18] NewObject dst:reg10
-  [  1c] NewFunction dst:reg11, shared_function_data_index:0 (set y), home_object:reg10
-  [  21] PutById base:reg10, `y`, src:reg11, kind:Setter
+  [  17] NewObject dst:reg10
+  [  1b] NewFunction dst:reg11, shared_function_data_index:0 (set y), home_object:reg10
+  [  20] PutById base:reg10, `y`, src:reg11, kind:Setter
 
 block2:
-  [  29] IteratorNextUnpack dst_value:reg11, iterator_object:reg7, iterator_next:reg8, iterator_done:reg9
+  [  28] IteratorNextUnpack dst_value:reg11, iterator_object:reg7, iterator_next:reg8, iterator_done:reg9
 
 block3:
-  [  2e] PutById base:reg10, `y`, src:reg11, kind:Normal
+  [  2d] PutById base:reg10, `y`, src:reg11, kind:Normal
 
 block4:
-  [  36] JumpTrue condition:reg9, target:block9
+  [  35] JumpTrue condition:reg9, target:block9
 
 block5:
-  [  3c] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
-  [  43] Jump target:block9
+  [  3b] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
+  [  42] Jump target:block9
 
 block6:
-  [  48] Catch value_feedback:0, dst:reg10
-  [  4c] JumpTrue condition:reg9, target:block8
+  [  47] Catch value_feedback:0, dst:reg10
+  [  4b] JumpTrue condition:reg9, target:block8
 
 block7:
-  [  52] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:reg10
+  [  51] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:reg10
 
 block8:
-  [  59] Throw src:reg10
+  [  58] Throw src:reg10
 
 block9:
-  [  5b] GetInitializedBinding value_feedback:1, dst:reg5, `setValue`
-  [  62] Return value:reg5
+  [  5a] GetInitializedBinding value_feedback:1, dst:reg5, `setValue`
+  [  61] Return value:reg5
 
 Exception handlers:
-  [  18 ..   29] => handler block6
-  [  2e ..   36] => handler block6
+  [  17 ..   28] => handler block6
+  [  2d ..   35] => handler block6
 
 
 set y$f6bb3941 destructuring-assignment.js:21:26

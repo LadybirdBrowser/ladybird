@@ -9,6 +9,8 @@
 //! advance both fast array iterations and array iterators like
 //! `%ArrayIteratorPrototype%.next`. Their slow paths handle other iterators.
 
+use libjs_abi::GetIteratorMode;
+
 use super::Flow;
 use super::GraphBuilder;
 use super::checks::SlowPaths;
@@ -21,9 +23,6 @@ use crate::ir::ElementsKind;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::value;
-
-/// The `hint` of a `GetIterator` for synchronous iteration.
-const SYNC_HINT: u8 = 0;
 
 impl<'a> GraphBuilder<'a, '_> {
     /// The builtin `%ArrayIteratorPrototype%.next` of the realm of the
@@ -54,10 +53,9 @@ impl<'a> GraphBuilder<'a, '_> {
     pub(super) fn try_build_get_iterator(
         &mut self,
         iterable: Operand,
-        hint: u8,
-        fast_array_mode_allowed: bool,
+        mode: u8,
     ) -> Result<Option<Flow>, CompileFailure> {
-        if hint != SYNC_HINT || !fast_array_mode_allowed {
+        if mode != GetIteratorMode::SyncAllowFastArray as u8 {
             return Ok(None);
         }
         let (Some(next_watchpoint_set_address), Some(iterator_method_watchpoint_set_address)) = (

@@ -42,7 +42,7 @@ block0:
   [  49] Return value:reg5
 
 
-middle$4719e75d enclosing-binding-declared-after-function.js:6:13
+middle$9746266e enclosing-binding-declared-after-function.js:6:13
   Registers: 13
   Blocks:    5
   Function environment:
@@ -60,35 +60,35 @@ block0:
   [   3] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:0, is_catch_environment:false
   [   b] Mov dst:reg5, src:arg0
   [   e] SetLexicalEnvironment environment:reg4
-  [  10] GetIterator dst_iterator_object:reg6, dst_iterator_next:reg7, dst_iterator_done:reg8, iterable:reg5, fast_array_mode_allowed:true
+  [  10] GetIterator dst_iterator_object:reg6, dst_iterator_next:reg7, dst_iterator_done:reg8, iterable:reg5, mode:SyncAllowFastArray
 
 block1:
-  [  19] IteratorNextUnpack dst_value:reg5, iterator_object:reg6, iterator_next:reg7, iterator_done:reg8
-  [  1e] JumpTrue condition:reg8, target:block4
+  [  18] IteratorNextUnpack dst_value:reg5, iterator_object:reg6, iterator_next:reg7, iterator_done:reg8
+  [  1d] JumpTrue condition:reg8, target:block4
 
 block2:
-  [  24] CreateLexicalEnvironment dst:reg9, parent:reg4, layout:1, is_catch_environment:false
-  [  2c] InitializeLexicalBinding `item`, src:reg5
-  [  31] GetBinding value_feedback:0, dst:reg10, `callbacks`
-  [  38] GetById dst:reg11, base:reg10, `push`
-  [  3f] NewFunction dst:reg12, shared_function_data_index:0
-  [  44] Call call_feedback:0, dst:reg10, callee:reg11, this_value:reg10, arguments:[reg12]
-  [  4c] SetLexicalEnvironment environment:reg4
-  [  4e] JumpLoop target:block1
+  [  23] CreateLexicalEnvironment dst:reg9, parent:reg4, layout:1, is_catch_environment:false
+  [  2b] InitializeLexicalBinding `item`, src:reg5
+  [  30] GetBinding value_feedback:0, dst:reg10, `callbacks`
+  [  37] GetById dst:reg11, base:reg10, `push`
+  [  3e] NewFunction dst:reg12, shared_function_data_index:0
+  [  43] Call call_feedback:0, dst:reg10, callee:reg11, this_value:reg10, arguments:[reg12]
+  [  4b] SetLexicalEnvironment environment:reg4
+  [  4d] JumpLoop target:block1
 
 block3:
-  [  53] Catch value_feedback:1, dst:reg9
-  [  57] SetLexicalEnvironment environment:reg4
-  [  59] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
-  [  60] Throw src:reg9
+  [  52] Catch value_feedback:1, dst:reg9
+  [  56] SetLexicalEnvironment environment:reg4
+  [  58] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
+  [  5f] Throw src:reg9
 
 block4:
-  [  62] InitializeLexicalBinding `late`, src:Int32(1)
-  [  67] NewFunction dst:reg5, shared_function_data_index:1
-  [  6c] Return value:reg5
+  [  61] InitializeLexicalBinding `late`, src:Int32(1)
+  [  66] NewFunction dst:reg5, shared_function_data_index:1
+  [  6b] Return value:reg5
 
 Exception handlers:
-  [  24 ..   53] => handler block3
+  [  23 ..   52] => handler block3
 
 
 $c78077c7 enclosing-binding-declared-after-function.js:8:16

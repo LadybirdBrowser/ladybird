@@ -234,6 +234,10 @@ fn generate_instruction_dump_from_bytes(
                     w,
                     "            dumper.append_piece(|dumper| dumper.append_arguments_kind(\"{rname}\", {rname}));"
                 )?,
+                "GetIteratorMode" => writeln!(
+                    w,
+                    "            dumper.append_piece(|dumper| dumper.append_get_iterator_mode(\"{rname}\", {rname}));"
+                )?,
                 "ArithFeedbackIndex"
                 | "ValueFeedbackIndex"
                 | "CallFeedbackIndex"

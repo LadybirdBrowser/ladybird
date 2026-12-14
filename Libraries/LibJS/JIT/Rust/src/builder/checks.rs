@@ -75,12 +75,7 @@ impl<'a> GraphBuilder<'a, '_> {
                 self.build_conversion(BranchCondition::Object, false, dst, value)
             }
             Instruction::ResolveThisBinding => self.build_resolve_this_binding(),
-            Instruction::GetIterator {
-                iterable,
-                hint,
-                fast_array_mode_allowed,
-                ..
-            } => match self.try_build_get_iterator(iterable, hint, fast_array_mode_allowed)? {
+            Instruction::GetIterator { iterable, mode, .. } => match self.try_build_get_iterator(iterable, mode)? {
                 Some(flow) => Ok(flow),
                 None => self.build_generic(instruction, info),
             },
