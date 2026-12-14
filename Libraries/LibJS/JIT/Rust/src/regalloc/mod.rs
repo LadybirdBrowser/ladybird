@@ -182,10 +182,11 @@ impl RegisterSet {
         }
     }
 
-    /// Where an input of `constraint` must be on this target, if it is a constant (`is_constant`) or not.
-    pub fn resolve(&self, constraint: InputConstraint, is_constant: bool) -> InputConstraint {
+    /// Where an input of `constraint` must be on this target. Only a shift amount can need
+    /// a different register depending on whether the input is a constant.
+    pub fn resolve(&self, constraint: InputConstraint, is_constant: impl FnOnce() -> bool) -> InputConstraint {
         match constraint {
-            InputConstraint::ShiftAmount if is_constant || self.shift_amount_gpr.is_none() => {
+            InputConstraint::ShiftAmount if self.shift_amount_gpr.is_none() || is_constant() => {
                 InputConstraint::RegisterOrConstant
             }
             InputConstraint::ShiftAmount => InputConstraint::Fixed(FixedRegister::ShiftAmount),
@@ -851,10 +852,9 @@ impl<'w> Allocator<'_, 'w> {
             .resize(inputs_start + node.inputs.len(), Location::Register(0));
         let constrained_inputs = node.inputs.len().min(constraints.inputs.len());
         let constraint_of = |allocator: &Self, index: usize| {
-            allocator.registers.resolve(
-                constraints.inputs.get(index),
-                allocator.graph.constant_value(node.inputs[index]).is_some(),
-            )
+            allocator.registers.resolve(constraints.inputs.get(index), || {
+                allocator.graph.constant_value(node.inputs[index]).is_some()
+            })
         };
         let mut blocked = RegisterMask::default();
 

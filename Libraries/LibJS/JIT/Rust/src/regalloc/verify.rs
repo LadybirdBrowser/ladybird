@@ -546,7 +546,7 @@ impl Verifier<'_, '_> {
             if !matches!(location, Location::Register(_)) && !reads_input_anywhere {
                 self.error(format_args!("{context}: input {index} is not in a register"));
             }
-            if let InputConstraint::Fixed(register) = self.registers.resolve(lowering.inputs.get(index), false)
+            if let InputConstraint::Fixed(register) = self.registers.resolve(lowering.inputs.get(index), || false)
                 && *location != Location::Register(self.registers.fixed(register))
             {
                 self.error(format_args!("{context}: input {index} is not in its fixed register"));
