@@ -161,7 +161,8 @@ For indexed reads the JIT requires an exact host class match. It can read
 a static list's vector or, after checking the generation of a live
 collection, a cached item or array. LibWeb handles traversal and cache
 updates. For example, `childNodes` and `children` can keep an array when
-a second walk starts. A miss goes through ordinary lookup so inherited
+a second walk starts. After mutation, reading `length` alone does not
+rebuild that array. A miss goes through ordinary lookup so inherited
 properties are still visible.
 
 ## Preservation and wrapper state
