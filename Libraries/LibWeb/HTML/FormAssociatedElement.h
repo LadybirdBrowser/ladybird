@@ -54,7 +54,6 @@ public:
 
     // NB: These call the virtual functions of the same names that HTMLElement declares.
     Utf16String form_value() const;
-    Optional<Utf16String> optional_value() const;
     void clear_algorithm();
     bool is_mutable() const;
 

@@ -33,6 +33,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal_ascii;
+use crate::editing::history::forget_steps_for;
 use crate::html::color_well;
 use crate::html::constraint_validation::VALIDITY_STOP_AT_FIRST;
 use crate::html::constraint_validation::VALIDITY_TOO_LONG;
@@ -490,7 +491,7 @@ pub(crate) fn set_value_binding(
     value: ak::Utf16String,
 ) -> Result<(), InputException> {
     // INTEROP: Browsers forget the undo history of a text control when a script sets its value.
-    hooks::input_step(main_thread, input, InputStep::ForgetUndoHistory, false);
+    forget_steps_for(main_thread, input);
     set_value(main_thread, input, value)
 }
 

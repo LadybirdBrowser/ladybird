@@ -18,6 +18,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{RangeCell, range_boundary_points, range_contains_node};
+use crate::html::input_shadow_tree;
 use crate::layout::FfiCssPixelRect;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::script_entries::{TextRange, text_range_rects};
@@ -30,7 +31,6 @@ use crate::painting::{client_rects, paintable_geometry, style_queries};
 use crate::render_state::{DocumentHost, ScriptForcedRead};
 use crate::stage::MainThread;
 use crate::stage::OnMainThread;
-use core::ptr::NonNull;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -580,10 +580,6 @@ fn scroll_window(
     hooks::scroll_step(main_thread, element, ScrollStep::ScrollWindow, &arguments, promise);
 }
 
-unsafe extern "C" {
-    fn web_html_input_element_scrolling_box_element(element: NonNull<NodeCell>) -> Option<NonNull<NodeCell>>;
-}
-
 /// The element whose box scrolls for the scrolling members of `element`.
 /// INTEROP: The text of a text field scrolls in a box inside the field, which other engines scroll for the field's
 ///          scrollTop, scrollLeft, scroll(), scrollTo() and scrollBy().
@@ -593,12 +589,7 @@ fn element_for_scrolling(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
     }
     // NB: A field makes the box its text is in as layout is brought up to date for it.
     hooks::prepare_geometry_read(main_thread, element, GeometryRead::ScrollLeft);
-    // SAFETY: The element is a live input element, and the call is made on the main thread.
-    let inner = unsafe { web_html_input_element_scrolling_box_element(NonNull::from(element.cell())) };
-    // SAFETY: The input element keeps its inner text element alive.
-    inner.map_or(element, |inner| unsafe {
-        NodeRef::from_cell(inner.as_ref(), main_thread)
-    })
+    input_shadow_tree::inner_text_element(element).unwrap_or(element)
 }
 
 /// The host and row of the scrolling box of `element`, its effective zoom and whether it has a committed box, or none if

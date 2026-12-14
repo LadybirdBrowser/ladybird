@@ -1839,16 +1839,9 @@ pub(crate) fn perform_history_action(main_thread: &mut MainThread<'_>, document:
 }
 
 /// Forgets the undo and redo steps of `editing_host`, e.g. when a script sets the value of a text control.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_history_forget_steps_for(editing_host: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, editing_host) = unsafe { main_thread_and_node(editing_host) };
+pub(crate) fn forget_steps_for(main_thread: &mut MainThread<'_>, editing_host: NodeRef) {
     if let Some(history) = history_of(&editing_host.document()) {
-        history.forget_steps_for(&mut main_thread, editing_host);
+        history.forget_steps_for(main_thread, editing_host);
     }
 }
 

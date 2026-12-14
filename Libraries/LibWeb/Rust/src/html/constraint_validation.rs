@@ -364,7 +364,7 @@ pub(crate) fn report_validity_steps(main_thread: &mut MainThread<'_>, element: N
         //    element to the user's attention. User agents may report more than one constraint violation, if element
         //    suffers from multiple problems at once.
         if report {
-            hooks::form_step(main_thread, element, FormStep::ShowValidationMessage, None, false);
+            hooks::form_step(main_thread, element, FormStep::ShowValidationMessage, None);
         }
 
         // 3. Return false.

@@ -128,17 +128,6 @@ HTMLInputElement::HTMLInputElement(DOM::RustMadePrefix prefix)
 
 HTMLInputElement::~HTMLInputElement() = default;
 
-// `:user-valid` and `:user-invalid` turn on the first time the user has interacted with the
-// control, which no attribute and no value says. The style engine is told what the element now
-// holds rather than asking.
-void HTMLInputElement::set_user_validity(bool flag)
-{
-    if (has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY) == flag)
-        return;
-    set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY, flag);
-    CSS::Invalidation::invalidate_style_after_validity_change(*this);
-}
-
 void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
@@ -478,13 +467,8 @@ Utf16String HTMLInputElement::value() const
 bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, DOM::Node* other)
 {
     switch (step) {
-    case DOM::RustFFI::InputStep::ValueParsesAsAURL:
-        return DOMURL::parse(m_text_control_core.value.utf16_view()).has_value();
     case DOM::RustFFI::InputStep::RemoveShadowRoot:
         set_shadow_root(nullptr);
-        return false;
-    case DOM::RustFFI::InputStep::RecordBoxKind:
-        CSS::StyleEngineFFI::style_engine_record_element_facts(this, CSS::StyleEngineFFI::ELEMENT_FACTS_BOX_KIND);
         return false;
     case DOM::RustFFI::InputStep::RecordReplacedContentInput:
         CSS::record_element_replaced_content_input(*this);
@@ -572,10 +556,6 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
     case DOM::RustFFI::InputStep::ClearSelectedFiles:
         if (auto* state = m_type_specific_state.ptr())
             state->selected_files = nullptr;
-        return false;
-    case DOM::RustFFI::InputStep::ForgetUndoHistory:
-        if (document().has_editing_history())
-            DOM::RustFFI::rust_editing_history_forget_steps_for(this);
         return false;
     case DOM::RustFFI::InputStep::ShowPicker:
         show_picker_of_supported_type();
@@ -1262,15 +1242,6 @@ Bindings::RustInterfaceCell* web_html_input_element_files(HTMLInputElement* elem
 void web_html_input_element_set_files(HTMLInputElement* element, Bindings::RustInterfaceCell* files)
 {
     element->set_files(static_cast<FileAPI::FileList*>(files));
-}
-
-}
-
-namespace Web::DOM::RustFFI {
-
-DOM::Node* web_html_input_element_scrolling_box_element(DOM::Node* element)
-{
-    return as<HTML::HTMLInputElement>(*element).text_control_scroll_container().ptr();
 }
 
 }

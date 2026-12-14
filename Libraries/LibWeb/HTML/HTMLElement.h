@@ -104,7 +104,6 @@ public:
     // NB: libweb_rust works out the value of the elements of a class whose C++ class does not override these, see
     //     form_value in Rust/src/dom/element_steps.rs.
     virtual Utf16String form_value() const { return optional_value_from_rust().value_or({}); }
-    virtual Optional<Utf16String> optional_value() const { return optional_value_from_rust(); }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset-control
     // NB: libweb_rust invokes the reset algorithm of an element, and calls this only for an element whose class

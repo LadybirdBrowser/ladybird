@@ -32,7 +32,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_TIME;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
 use crate::dom::element_core::INPUT_TYPE_STATE_WEEK;
 use crate::dom::hooks;
-use crate::dom::hooks::InputStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::editing::algorithms::string;
@@ -44,6 +43,7 @@ use crate::html::dates::MS_PER_DAY;
 use crate::html::dates::MS_PER_HOUR;
 use crate::html::dates::MS_PER_MINUTE;
 use crate::html::dates::MS_PER_SECOND;
+use crate::html::hyperlink::url_input;
 use crate::html::input_state;
 use crate::html::input_state::type_state;
 use crate::html::microsyntaxes::CodeUnits;
@@ -61,6 +61,7 @@ use ak::time::civil_from_days;
 use ak::time::days_since_epoch;
 use ak::time::is_leap_year;
 use ak::time::iso8061_weeks_in_year;
+use liburl_rust::{BasicParseOptions, basic_parse};
 use libwebcommon_rust::infra::strings::strip_leading_and_trailing_ascii_whitespace;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -716,7 +717,8 @@ pub(crate) fn suffering_from_a_type_mismatch(main_thread: &mut MainThread<'_>, i
             // AD-HOC: https://github.com/whatwg/html/issues/11083 and https://github.com/web-platform-tests/wpt/pull/51011
             //         We intentionally don't check if the value is a "valid absolute URL", because that's not what other
             //         engines actually do. So we instead just implement what matches the behavior in existing engines.
-            !value(input).is_empty() && !hooks::input_step(main_thread, input, InputStep::ValueParsesAsAURL, false)
+            let value = value(input);
+            !value.is_empty() && basic_parse(url_input(value.as_units()), BasicParseOptions::new()).is_none()
         }
 
         // https://html.spec.whatwg.org/multipage/input.html#email-state-(type%3Demail)%3Asuffering-from-a-type-mismatch

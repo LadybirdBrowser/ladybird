@@ -1014,7 +1014,7 @@ pub(super) fn legacy_activation_behaviors(class: NodeClassId) -> Option<(LegacyA
 /// The activation behavior that Rust has for `element`, if it has any: that of its class, where the class says the
 /// element has it.
 #[inline(always)]
-pub(super) fn activation_behavior_of(main_thread: &MainThread<'_>, element: NodeRef) -> Option<ActivationBehaviorStep> {
+pub(crate) fn activation_behavior_of(main_thread: &MainThread<'_>, element: NodeRef) -> Option<ActivationBehaviorStep> {
     let steps = element_steps(element.class_id());
     let activation_behavior = steps.activation_behavior?;
     steps
