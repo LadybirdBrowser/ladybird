@@ -4,7 +4,9 @@
     // A script that a listener of webNavigation.onCommitted injects at document_start, from code or from a file, runs
     // before the first script of the page, in a tab and in a frame, also after another listener threw. A listener that
     // injects nothing, a navigation that no listener sees, a frame that a listener removes as the frame commits, or
-    // whose document the parent opens then, and an extension that unloads as its listener runs, let the page load.
+    // whose document the parent opens then, and an extension that unloads as its listener runs, let the page load. A
+    // listener whose regular expression matches injects too, and one whose regular expression does not match keeps
+    // no page waiting.
     promiseTest(async () => {
         // NB: Other copies of this test may run at the same time, so each loads an extension of its own, which acts
         //     only on the navigations that name its ID, and uses paths of its own.
@@ -65,6 +67,14 @@
         // NB: The listener that throws is called before the one that injects.
         const afterThrow = await page("throw-inject", firstScript("after throw"));
         println(`after a listener threw: "${await inPopup("after throw", afterThrow)}"`);
+
+        // NB: The injected script runs once the document has its document element, so it can add a script to it.
+        println(`script element: "${await inPopup("added", await page("add-script", firstScript("added")))}"`);
+
+        const regExpPage = (name, step) => page(name, firstScript(step), "page.regexphold.localhost");
+        println(`regular expression: "${await inPopup("regexp", await regExpPage("regexp-match", "regexp"))}"`);
+        const regExpMiss = await regExpPage("regexp-miss", "regexp miss");
+        println(`regular expression does not match: "${await inPopup("regexp miss", regExpMiss)}"`);
 
         println(`nothing injected: "${await inPopup("nothing", await page("plain", firstScript("nothing")))}"`);
         const unseen = await page("inject-unseen", firstScript("unseen"), "page.unseen.localhost");
