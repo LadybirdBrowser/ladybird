@@ -1,0 +1,6 @@
+Ladybird gives a dropped file the type its name stands for, and the
+empty string when the name doesn’t say, for both the drag data item
+and the File. Blink does the same, going by its source rather than a
+run: DataObjectItem::CreateFromFile() takes the item’s type from the
+File’s type(), which Blink sets from the extension. A native file drop
+can’t be scripted in the engine-compare harness, so no engine was run.
