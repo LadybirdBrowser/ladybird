@@ -61,6 +61,40 @@
                 (frame, html) => (frame.src = URL.createObjectURL(new Blob([html], { type: "text/html" })))
             )}`
         );
+
+        // NB: A navigation to a web accessible file is a probe too, in a frame or at the top level. The extension sends
+        //     the canceled top-level navigation on to the page with the secret, which loads itself in a frame as the
+        //     extension's own page, without the secret.
+        const messages = [];
+        const navigated = new Promise(resolve =>
+            addEventListener("message", event => {
+                messages.push(event.data);
+                if (event.data === "loaded ?nested" || event.data === "loaded ?top") resolve();
+            })
+        );
+        const navigator = await server.createEcho("GET", `/own-files-navigation-${crypto.randomUUID()}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+            body: `<script>
+                let popup;
+                addEventListener("message", event => {
+                    parent.postMessage(event.data, "*");
+                    if (event.data === "loaded ?nested" || event.data === "loaded ?top") popup.close();
+                });
+                const frame = document.createElement("iframe");
+                frame.onload = () => {
+                    parent.postMessage("frame navigation done", "*");
+                    popup = window.open("moz-extension://${uuid}/war/page.html?top");
+                };
+                frame.src = "moz-extension://${uuid}/war/page.html?frame";
+                document.documentElement.appendChild(frame);
+            <\/script>`,
+        });
+        const navigatorFrame = document.createElement("iframe");
+        navigatorFrame.src = navigator;
+        document.body.appendChild(navigatorFrame);
+        await navigated;
+        for (const message of messages) println(`navigation: ${message}`);
         println(`unload: "${await internals.unloadExtension(id)}"`);
     });
 </script>

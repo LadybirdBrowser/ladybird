@@ -1,7 +1,13 @@
 // Cancels each request for a web accessible file of the extension that does not carry the secret, as content blockers
-// do to keep pages from probing for their files.
+// do to keep pages from probing for their files. Once it cancels a top-level navigation, it sends the tab to the page
+// with the secret, so that a test sees the cancel before it.
 browser.webRequest.onBeforeRequest.addListener(
-    details => (details.url.endsWith("?secret=open") ? {} : { cancel: true }),
+    details => {
+        if (details.url.includes("secret=open")) return {};
+        if (details.type === "main_frame" && details.url.includes("?top"))
+            browser.tabs.update(details.tabId, { url: browser.runtime.getURL("war/page.html?secret=open&nest") });
+        return { cancel: true };
+    },
     { urls: [browser.runtime.getURL("war/*")] },
     ["blocking"]
 );

@@ -4264,19 +4264,19 @@ static ExtensionNavigationAccess extension_navigation_access(WebContentClient co
     using Scope = ExtensionNavigationAccess::Scope;
     // FIXME: Let extensions run in private sessions once the user can allow them to.
     if (requesting_client.is_private() == IsPrivate::Yes)
-        return { Scope::None, {}, {} };
+        return { Scope::None, {}, {}, {}, {} };
     if (started_in_browser_ui == StartedInBrowserUI::Yes)
-        return { Scope::EveryExtension, {}, {} };
+        return { Scope::EveryExtension, {}, {}, {}, {} };
     ExtensionResourceRequester requester;
     if (source.has_value())
         requester.origin = source->client_context->origin;
     if (held_extension_uuid.has_value())
-        return { Scope::OneExtension, *held_extension_uuid, move(requester) };
+        return { Scope::OneExtension, *held_extension_uuid, move(requester), {}, {} };
     if (source.has_value()) {
         if (auto extension = source->page->client().hosted_extension())
-            return { Scope::OneExtension, extension->uuid(), move(requester) };
+            return { Scope::OneExtension, extension->uuid(), move(requester), {}, {} };
     }
-    return { Scope::WebAccessibleResources, {}, move(requester) };
+    return { Scope::WebAccessibleResources, {}, move(requester), {}, {} };
 }
 
 RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_params(CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, OngoingNavigation expected_ongoing_navigation, Optional<SourceOfNavigation> const& given_source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, StartedInBrowserUI started_in_browser_ui, Optional<String> const& held_extension_uuid, NavigationParamsCreation::CompletionSteps completion_steps)
@@ -4287,7 +4287,10 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
     auto& session = client().session();
     // NB: The requests of the navigation are for the navigable, which the Hub names to extensions by its frame ID.
     auto network_loader = create_network_loader(may_read_local_file, navigable.navigation_frame());
-    network_loader->set_extension_access(extension_navigation_access(client(), started_in_browser_ui, source, held_extension_uuid));
+    auto extension_access = extension_navigation_access(client(), started_in_browser_ui, source, held_extension_uuid);
+    extension_access.tab_id = ExtensionTabs::tab_of_page(*this);
+    extension_access.frame = navigable.navigation_frame();
+    network_loader->set_extension_access(move(extension_access));
     NavigationParamsCreation::OtherProcessSteps other_process_steps;
     if (source.has_value()) {
         other_process_steps.report_source_violation = [source_page = source->page, environment_id = fetch_client->id](auto directive, u64 policy_index, URL::URL const& url) {
