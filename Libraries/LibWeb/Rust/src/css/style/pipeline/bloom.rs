@@ -31,6 +31,11 @@ fn hash_of(kind: u32, atom: StyleAtomID) -> u32 {
     ((mixed >> 32) as u32 & HASH_MASK).max(1)
 }
 
+/// One bit of the subject's Bloom filter for its namespace.
+pub(super) fn namespace_bit(namespace: StyleAtomID) -> u64 {
+    1_u64 << (hash_of(5, namespace) & 63)
+}
+
 pub(super) fn id_hash(atom: StyleAtomID) -> u32 {
     hash_of(1, atom)
 }

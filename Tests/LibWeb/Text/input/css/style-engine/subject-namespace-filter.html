@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    @namespace url(urn:first);
+    @namespace second url(urn:second);
+
+    * { margin-top: 1px }
+    :not(other) { margin-right: 2px }
+    second|* { margin-bottom: 3px }
+    |item { margin-left: 4px }
+    *|item:is(.test) { padding-top: 5px }
+</style>
+<body>
+<script>
+    test(() => {
+        for (const namespace of ["urn:first", "urn:second", null]) {
+            const item = document.createElementNS(namespace, "item");
+            item.setAttribute("class", "test");
+            document.body.append(item);
+            const style = getComputedStyle(item);
+            println([namespace ?? "none", style.marginTop, style.marginRight, style.marginBottom, style.marginLeft, style.paddingTop].join(" "));
+        }
+
+        // A default namespace doesn't constrain the shadow host.
+        const host = document.createElement("div");
+        document.body.append(host);
+        host.attachShadow({ mode: "open" }).innerHTML = `
+            <style>
+                @namespace url(urn:first);
+                :host { padding-top: 6px }
+            </style>`;
+        println(getComputedStyle(host).paddingTop);
+    });
+</script>
