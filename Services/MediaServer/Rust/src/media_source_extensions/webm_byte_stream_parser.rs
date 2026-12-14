@@ -193,6 +193,7 @@ impl WebMByteStreamParser {
         self.audio_tracks.clear();
         self.text_tracks.clear();
         self.track_block_contexts.clear();
+        let timestamp_scale = self.segment_information.as_ref().unwrap().timestamp_scale();
 
         for (track_number, track_entry) in self.track_entries.iter() {
             let maybe_tracks_for_type = match track_entry.track_type() {
@@ -206,8 +207,13 @@ impl WebMByteStreamParser {
             };
             let is_first_of_type = tracks_for_type.is_empty();
             tracks_for_type.push(track_from_track_entry(track_entry, is_first_of_type));
-            self.track_block_contexts
-                .insert(track_number, TrackBlockContext::from_track_entry(track_entry));
+            // AD-HOC: Round the default duration down to a whole timestamp tick. Otherwise, a block can end past the
+            //         next one, which would remove future GOPs that are contiguous in the source media.
+            let mut track_block_context = TrackBlockContext::from_track_entry(track_entry);
+            if let Some(remainder) = track_block_context.default_duration.checked_rem(timestamp_scale) {
+                track_block_context.default_duration = track_block_context.default_duration.wrapping_sub(remainder);
+            }
+            self.track_block_contexts.insert(track_number, track_block_context);
             self.track_parsing_states
                 .entry(track_number)
                 .or_default()
