@@ -107,12 +107,21 @@ impl<'w> Dominators<'w> {
         self.reachable.resize(count, false);
         self.idom.clear();
         self.idom.resize(count, None);
+        self.links.clear();
+        self.links.resize(count + 1, Links::EMPTY);
         if !self.try_compute_forward(graph) {
             self.reachable.fill(false);
             self.idom.fill(None);
             self.compute_iterative(graph);
+            // The forward walk linked children as it went. Rebuild the lists from the final
+            // dominators now that a backwards edge has changed the tree.
+            self.links.fill(Links::EMPTY);
+            for block in 0..count {
+                if self.reachable[block] {
+                    self.link_child(block, self.idom[block]);
+                }
+            }
         }
-        self.compute_children();
     }
 
     /// Compute the dominators using only forward edges. The blocks are then in topological order,
@@ -124,6 +133,14 @@ impl<'w> Dominators<'w> {
         }
         let rank = |block: BlockId| block.0 + 1;
         for (index, block) in graph.blocks.iter().enumerate() {
+            // The common case is a single edge from an earlier, reachable block.
+            if let [predecessor] = block.predecessors.as_slice()
+                && predecessor.index() < index
+                && self.reachable[predecessor.index()]
+            {
+                self.set_dominator(index, Some(*predecessor));
+                continue;
+            }
             let mut has_backwards_edge = false;
             let mut predecessors = block.predecessors.iter().copied().filter(|predecessor| {
                 if predecessor.index() >= index {
@@ -137,8 +154,9 @@ impl<'w> Dominators<'w> {
                 for predecessor in predecessors {
                     common = intersect(&self.idom, rank, common, Some(predecessor));
                 }
-                self.reachable[index] = true;
-                self.idom[index] = common;
+                self.set_dominator(index, common);
+            } else if self.reachable[index] {
+                self.link_child(index, None);
             }
             if has_backwards_edge {
                 self.order.push(BlockId::from_index(index));
@@ -234,18 +252,17 @@ impl<'w> Dominators<'w> {
         }
     }
 
-    fn compute_children(&mut self) {
-        let count = self.idom.len();
-        self.links.clear();
-        self.links.resize(count + 1, Links::EMPTY);
-        for block in 0..count {
-            if self.reachable[block] {
-                // Reachable blocks without an immediate dominator are children of the virtual root.
-                let parent = self.idom[block].map_or(count, BlockId::index);
-                self.links[block].previous_sibling =
-                    core::mem::replace(&mut self.links[parent].last_child, BlockId::from_index(block));
-            }
-        }
+    fn set_dominator(&mut self, block: usize, parent: Option<BlockId>) {
+        self.reachable[block] = true;
+        self.idom[block] = parent;
+        self.link_child(block, parent);
+    }
+
+    /// Reachable blocks without an immediate dominator are children of the virtual root.
+    fn link_child(&mut self, block: usize, parent: Option<BlockId>) {
+        let parent = parent.map_or(self.idom.len(), BlockId::index);
+        self.links[block].previous_sibling =
+            core::mem::replace(&mut self.links[parent].last_child, BlockId::from_index(block));
     }
 
     fn compute_tree_intervals(&mut self) {
