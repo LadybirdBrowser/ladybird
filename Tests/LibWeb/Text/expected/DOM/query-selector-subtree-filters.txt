@@ -1,0 +1,12 @@
+.a -> first / first, second, plain, foreign
+i -> first / first, third, plain, foreign
+i.a -> first / first, plain, foreign
+*.a -> first / first, second, plain, foreign
+*|i.a -> first / first, plain, foreign
+|i.a -> plain / plain
+|*.a -> plain / plain
+I.a -> first / first
+.a.b -> first / first
+section .a -> first / first, second
+i:not(.a) -> third / third
+i.a, b -> first / first, second, plain, foreign
