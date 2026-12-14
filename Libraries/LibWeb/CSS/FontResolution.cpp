@@ -709,6 +709,10 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
             .width = static_cast<u16>(font_width_bucket_from_percentage(font_width.value())),
             .slope = static_cast<u8>(slope),
             .shape_features = shape_features_for(key, nullptr).features,
+            .variations = move(variation),
+            .oblique_angle = synthesis_request.oblique_angle,
+            .allows_weight_synthesis = synthesis_request.allows_weight,
+            .allows_style_synthesis = synthesis_request.allows_style,
             .allows_small_caps_synthesis = synthesis_request.allows_small_caps,
         };
         font_list->set_system_fallback_request(move(request));

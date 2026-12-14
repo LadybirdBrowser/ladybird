@@ -96,6 +96,10 @@ public:
         u8 slope { 0 };
         // The features the cascade's request asks of every font, which a system fallback font applies as well.
         ShapeFeatures shape_features;
+        FontVariationSettings variations {};
+        float oblique_angle { 14 };
+        bool allows_weight_synthesis { true };
+        bool allows_style_synthesis { true };
         bool allows_small_caps_synthesis { true };
     };
 
