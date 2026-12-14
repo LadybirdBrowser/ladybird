@@ -234,3 +234,17 @@ test("character class searches honor start offsets, high bytes and partial final
         }
     }
 });
+
+test("a non-ASCII code unit cannot match an ASCII class through its low byte", () => {
+    for (const length of [7, 15, 16, 17, 31, 32, 33]) {
+        const filler = "x".repeat(length);
+        for (const unit of ["\u0141", "\u8030", "\uff78", "\ud841", "\uff7f"]) {
+            const text = filler + unit + filler;
+            expect(/[A-W0-9\x7f]/.test(text)).toBeFalse();
+            expect(/[^a-z]/.exec(text).index).toBe(length);
+            const pattern = /[A-W0-9\x7f]/g;
+            pattern.lastIndex = 1;
+            expect(pattern.exec("A" + text + "Q").index).toBe(1 + text.length);
+        }
+    }
+});

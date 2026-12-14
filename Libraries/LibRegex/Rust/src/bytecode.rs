@@ -296,20 +296,44 @@ impl CharRanges {
         crate::vm::char_in_ranges(code_point, &self.ranges)
     }
 
+    /// The first code unit that matches the class. In an ASCII class, non-ASCII units can
+    /// only match when the class is negated, so they never need a search through the ranges.
+    #[inline(always)]
+    pub(crate) fn find<T: Copy + Into<u16>>(&self, units: &[T], negated: bool) -> Option<usize> {
+        if self.last().is_none_or(|range| range.end < 128) {
+            #[cfg(all(target_arch = "x86_64", target_feature = "ssse3"))]
+            if units.len() >= 16 {
+                return self.find_ascii(units, negated);
+            }
+            return units.iter().position(|&unit| {
+                let code_point = u32::from(unit.into());
+                (code_point < 128 && self.contains(code_point)) != negated
+            });
+        }
+        units
+            .iter()
+            .position(|&unit| self.contains(u32::from(unit.into())) != negated)
+    }
+
     #[cfg(all(target_arch = "x86_64", target_feature = "ssse3"))]
-    pub(crate) fn find_ascii(&self, bytes: &[u8], negated: bool) -> Option<usize> {
+    #[inline(always)]
+    fn find_ascii<T: Copy + Into<u16>>(&self, units: &[T], negated: bool) -> Option<usize> {
         use core::arch::x86_64::*;
 
         debug_assert!(self.last().is_none_or(|range| range.end < 128));
-        let last = bytes.len().checked_sub(16)?;
-        // SAFETY: SSSE3 is enabled. Both the bitmap and each input block have 16 readable
-        // bytes. The last block can overlap the preceding one, which had no matches.
+        let last = units.len().checked_sub(16)?;
+        // SAFETY: SSSE3 is enabled. The bitmap and `bytes` each hold 16 bytes.
+        // `offset` never exceeds `last`, so there are at least 16 code units to read,
+        // with the same alignment as [T; 16]. The last block can overlap its predecessor.
         unsafe {
             let table = _mm_loadu_si128(self.ascii.as_ptr().cast());
             let bits = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, -128, 0, 0, 0, 0, 0, 0, 0, 0);
             let mut offset = 0;
             loop {
-                let input = _mm_loadu_si128(bytes.as_ptr().add(offset).cast());
+                // Saturate non-Latin-1 code units so their low bytes can't match an ASCII character.
+                let block = units.as_ptr().add(offset).cast::<[T; 16]>().read();
+                let bytes = block.map(|unit| unit.into().min(0xff) as u8);
+                let input = _mm_loadu_si128(bytes.as_ptr().cast());
                 // PSHUFB yields zero for a non-ASCII byte, which is outside this class.
                 let masks = _mm_shuffle_epi8(table, input);
                 let high = _mm_and_si128(_mm_srli_epi16::<4>(input), _mm_set1_epi8(15));

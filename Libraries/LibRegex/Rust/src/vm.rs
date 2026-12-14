@@ -131,6 +131,11 @@ impl Input for &[u16] {
     }
 
     #[inline(always)]
+    fn find_in_class(self, start: usize, ranges: &CharRanges, negated: bool) -> Option<usize> {
+        ranges.find(self.get(start..)?, negated).map(|pos| start + pos)
+    }
+
+    #[inline(always)]
     fn find_code_unit(self, start: usize, end: usize, ch16: u16) -> Option<usize> {
         let offset = self.get(start..end)?.iter().position(|&c| c == ch16)?;
         Some(start + offset)
@@ -163,17 +168,9 @@ impl Input for &[u8] {
         self[pos] as u16
     }
 
-    #[cfg(all(target_arch = "x86_64", target_feature = "ssse3"))]
     #[inline(always)]
     fn find_in_class(self, start: usize, ranges: &CharRanges, negated: bool) -> Option<usize> {
-        let bytes = self.get(start..)?;
-        if bytes.len() >= 16 && ranges.last().is_none_or(|range| range.end < 128) {
-            return ranges.find_ascii(bytes, negated).map(|pos| start + pos);
-        }
-        bytes
-            .iter()
-            .position(|&byte| ranges.contains(u32::from(byte)) != negated)
-            .map(|pos| start + pos)
+        ranges.find(self.get(start..)?, negated).map(|pos| start + pos)
     }
 
     #[inline(always)]
