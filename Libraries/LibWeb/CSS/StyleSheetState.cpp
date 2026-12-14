@@ -284,9 +284,7 @@ void StyleSheetState::remove_rule(u32 index)
         m_native_sheet.rules().remove(index);
         recalculate_rule_caches();
     }
-    record_style_rule_removed(*this, removed_rule, detached_import.ptr());
-    invalidate_owners();
-    synchronize_fonts_after_rule_change();
+    StyleEngineFFI::rust_sheet_rule_removed(m_native_sheet.handle(), removed_rule.handle(), detached_import ? detached_import->native_sheet().handle() : nullptr);
 }
 
 // https://drafts.csswg.org/cssom/#dom-cssstylesheet-replace
@@ -307,9 +305,7 @@ void StyleSheetState::replace(Utf16String text, GC::Ref<WebIDL::Promise> promise
         auto rules = CSS::Parser::Parser { state.make_parsing_params() }.parse_as_stylesheet_contents(text);
         rules.remove_imports();
         state.set_rules(move(rules));
-        record_stylesheet_rules_replaced(state);
-        state.invalidate_owners();
-        state.synchronize_fonts_after_rule_change();
+        StyleEngineFFI::rust_sheet_rules_replaced(state.native_sheet().handle());
 
         // 4. Unset sheet’s disallow modification flag.
         state.set_disallow_modification(false);
@@ -329,9 +325,7 @@ void StyleSheetState::replace_rules(Utf16View text)
     // 4. Set sheet’s CSS rules to rules.
     set_rules(move(rules));
 
-    record_stylesheet_rules_replaced(*this);
-    invalidate_owners();
-    synchronize_fonts_after_rule_change();
+    StyleEngineFFI::rust_sheet_rules_replaced(m_native_sheet.handle());
 }
 
 void StyleSheetState::for_each_effective_rule_data(TraversalOrder order, Function<void(RustRuleView const&, Utf16View)> const& callback) const
@@ -737,7 +731,7 @@ GC::Ref<MediaList> StyleSheetState::media() const
 void StyleSheetState::set_media(Utf16View text)
 {
     native_media_list().set_text(text);
-    invalidate_style_sheet_for_media_change(*this);
+    StyleEngineFFI::rust_sheet_media_changed(m_native_sheet.handle());
 }
 
 Optional<String> StyleSheetState::href() const

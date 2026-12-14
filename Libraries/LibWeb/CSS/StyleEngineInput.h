@@ -108,14 +108,10 @@ WEB_API TreeScopeID style_engine_tree_scope_for(DOM::Node&);
 // being rebuilt. Patching what moved is the point: retiring identities that did not change would
 // turn an `insertRule` into a program change over the whole sheet.
 WEB_API void record_imported_style_sheet_loaded(u64 import_rule_identity, StyleSheetState&);
-WEB_API void record_style_rule_removed(StyleSheetState&, RustRule const&, StyleSheetState const* detached_import = nullptr);
-WEB_API void record_style_rule_selector_changed(CSSStyleRule&);
-WEB_API void record_style_rule_declarations_changed(CSSRule&);
 
 // `replace()` is the exception: it swaps the whole rule list, so there is nothing to keep.
 WEB_API void record_stylesheet_rules_replaced(StyleSheetState&);
 WEB_API void record_stylesheet_detached(StyleSheetState&, DOM::Node& document_or_shadow_root);
-WEB_API bool stop_sharing_compiled_style_sheet(StyleSheetState&);
 
 // Called once a sheet's media queries have been evaluated.
 WEB_API void record_stylesheet_conditions(StyleSheetState&, DOM::Node& document_or_shadow_root, bool conditions_hold);

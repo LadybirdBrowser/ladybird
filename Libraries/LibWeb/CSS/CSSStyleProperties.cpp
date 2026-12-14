@@ -32,6 +32,7 @@
 #include <LibWeb/Painting/BoxModelMetrics.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/SVG/TagNames.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWebCommon/Infra/Strings.h>
 
 namespace Web::CSS {
@@ -1076,24 +1077,8 @@ void CSSStyleProperties::declarations_changed()
 void CSSStyleProperties::invalidate_owners()
 {
     if (auto rule = parent_rule()) {
-        if (auto sheet = rule->parent_style_sheet()) {
-            record_style_rule_declarations_changed(*rule);
-
-            // What a style rule's declarations say is published for the rule itself, so the scope's rule cache is
-            // still good: the rules it holds have not moved. Any other rule kind can change what the cascade builds
-            // from, and the sheet has to say so.
-            if (rule->type() == CSSRule::Type::Style || rule->type() == CSSRule::Type::NestedDeclarations)
-                return;
-
-            sheet->invalidate_owners();
-            if (rule->type() == CSSRule::Type::FontFace)
-                sheet->synchronize_fonts_after_rule_change();
-
-            // NB: The position options of boxes are made from the @position-try rules a scope publishes as it builds
-            //     its rule cache, and a change to a rule's declarations leaves no other style work that would build it.
-            if (rule->type() == CSSRule::Type::PositionTry)
-                sheet->for_each_owning_style_scope([](StyleScope& style_scope) { style_scope.build_rule_cache_if_needed(); });
-        }
+        if (auto sheet = rule->parent_style_sheet())
+            StyleEngineFFI::rust_sheet_rule_declarations_changed(sheet->native_sheet().handle(), rule->native_rule().handle());
     }
 }
 

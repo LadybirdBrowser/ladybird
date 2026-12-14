@@ -6,21 +6,14 @@
 
 //! MediaList, https://drafts.csswg.org/cssom/#the-medialist-interface
 
-use core::ffi::c_void;
-use core::ptr::null_mut;
-
 use ak::Utf16String;
 use libjs_rust::api::{DeferGc, GcRefCell, Trace, Vm};
 use libweb_rust::{MediaListDeleteResult, NativeMediaList};
 
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::interface::Wrappable;
+use crate::bindings::interface::{InterfaceCell, Wrappable};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
-
-unsafe extern "C" {
-    fn web_css_media_list_changed(style_sheet: *mut c_void, rule: *mut c_void);
-}
 
 /// A media list belongs to a sheet, to an `@media` or `@import` rule inside one, or to both, when the sheet of an
 /// `@import` rule arrives after its list was asked for. Both are gates on whether rules apply, so both have to say when
@@ -37,10 +30,6 @@ pub(crate) struct MediaList {
 }
 
 impl Wrappable for MediaList {}
-
-fn cell_pointer(cell: &GcRefCell<Option<CppCell>>) -> *mut c_void {
-    cell.borrow().as_ref().map_or(null_mut(), CppCell::as_ptr)
-}
 
 impl MediaList {
     pub(crate) fn new(_: &DeferGc<'_>, media: NativeMediaList) -> Self {
@@ -64,10 +53,20 @@ impl MediaList {
     }
 
     fn media_changed(&self) {
-        let style_sheet = cell_pointer(&self.associated_style_sheet);
-        let rule = cell_pointer(&self.associated_rule);
-        // SAFETY: The cells are a CSSStyleSheet and a CSSRule, or null, and the list keeps them alive.
-        unsafe { web_css_media_list_changed(style_sheet, rule) };
+        let rule = self.associated_rule.borrow().clone();
+        let rule_sheet = || {
+            // SAFETY: The cell is that of a CSSRule, which the list keeps alive.
+            let rule = super::exports::rule_from_abi(unsafe { InterfaceCell::from_raw(rule.as_ref()?.as_ptr()) });
+            rule.parent_sheet()
+        };
+        let Some(sheet) = self.associated_style_sheet.borrow().clone().or_else(rule_sheet) else {
+            return;
+        };
+        libweb_rust::sheet_input::media_changed(
+            super::css_rule::on_main_thread(),
+            super::css_rule::css_style_sheet(&sheet).native(),
+            rule.is_some(),
+        );
     }
 
     // https://drafts.csswg.org/cssom/#dom-medialist-mediatext
