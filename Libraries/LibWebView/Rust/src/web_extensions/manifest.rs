@@ -95,6 +95,14 @@ pub struct BrowserAction {
     pub browser_style: Option<bool>,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SidebarAction {
+    pub default_panel: String,
+    pub default_title: Option<String>,
+    pub default_icon: Option<Icon>,
+    pub open_at_install: bool,
+}
+
 /// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/commands
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Command {
@@ -485,7 +493,7 @@ pub struct Manifest {
     pub content_security_policy_error: Option<String>,
     // What `content_security_policy()` gives.
     extension_pages_content_security_policy: String,
-    pub sidebar_action: Option<Value>,
+    pub sidebar_action: Option<SidebarAction>,
     /// The legacy user scripts of Manifest V2.
     pub user_scripts: Option<UserScripts>,
     /// The keys of the manifest that are not modeled above, as the manifest has them.
@@ -807,7 +815,7 @@ impl Manifest {
             content_security_policy: None,
             content_security_policy_error: None,
             extension_pages_content_security_policy: String::new(),
-            sidebar_action: None,
+            sidebar_action: read_sidebar_action(&reader)?,
             user_scripts: if manifest_version >= 3 {
                 None
             } else {
@@ -864,13 +872,6 @@ impl Manifest {
         manifest.drop_invalid_host_permissions();
         manifest.check_match_patterns()?;
         manifest.grant_hosts_of_content_scripts();
-
-        if let Some(sidebar_action) = reader.value("sidebar_action") {
-            if !sidebar_action.is_object() {
-                return Err(ManifestError::new("sidebar_action", "Expected an object"));
-            }
-            manifest.sidebar_action = Some(sidebar_action.clone());
-        }
 
         for (key, value) in object {
             if !MODELED_KEYS.contains(&key.as_str()) {
@@ -1087,6 +1088,25 @@ fn read_browser_action(reader: &Reader<'_>, manifest_version: u64) -> Result<Opt
         default_popup: action.string("default_popup")?,
         default_area: action.string("default_area")?,
         browser_style: action.boolean("browser_style")?,
+    }))
+}
+
+fn panel_path(reader: &Reader<'_>, key: &str) -> Result<String> {
+    let path = reader.required_string(key)?;
+    super::popup::popup_url_path_of(&path)
+        .map_err(|_| ManifestError::new(reader.key_path(key), "Expected a path inside the extension"))?;
+    Ok(path)
+}
+
+fn read_sidebar_action(reader: &Reader<'_>) -> Result<Option<SidebarAction>> {
+    let Some(action) = reader.object("sidebar_action")? else {
+        return Ok(None);
+    };
+    Ok(Some(SidebarAction {
+        default_panel: panel_path(&action, "default_panel")?,
+        default_title: action.string("default_title")?,
+        default_icon: read_icon(&action, "default_icon")?,
+        open_at_install: action.boolean("open_at_install")?.unwrap_or(true),
     }))
 }
 
@@ -1900,6 +1920,53 @@ mod tests {
         let mut unrecorded = manifest;
         unrecorded.keep_approved_hosts(None);
         assert_eq!(unrecorded.permissions.hosts, ["https://example.com/*"]);
+    }
+
+    #[test]
+    fn sidebar_action_defaults() {
+        let sidebar = manifest_v3(r#""sidebar_action": { "default_panel": "panel.html" }"#)
+            .unwrap()
+            .sidebar_action
+            .unwrap();
+        assert_eq!(sidebar.default_panel, "panel.html");
+        assert!(sidebar.open_at_install);
+        assert_eq!(sidebar.default_title, None);
+        assert_eq!(sidebar.default_icon, None);
+
+        let sidebar = parse(
+            r#"{
+            "manifest_version": 2, "name": "T", "version": "1",
+            "sidebar_action": {
+                "default_panel": "/panel.html?view=reading",
+                "default_title": "Reading list",
+                "default_icon": { "32": "icon.png" },
+                "open_at_install": false
+            }
+        }"#,
+        )
+        .unwrap()
+        .sidebar_action
+        .unwrap();
+        assert_eq!(
+            sidebar.default_icon,
+            Some(Icon::Sizes(vec![(32, "icon.png".to_owned())]))
+        );
+        assert_eq!(sidebar.default_title.as_deref(), Some("Reading list"));
+        assert!(!sidebar.open_at_install);
+    }
+
+    #[test]
+    fn sidebar_action_requires_a_panel_of_the_extension() {
+        for (action, key) in [
+            (r#"{}"#, "default_panel"),
+            (r#"{ "default_panel": "https://example.org/" }"#, "default_panel"),
+            (r#"{ "default_panel": "a", "default_title": false }"#, "default_title"),
+            (r#"{ "default_panel": "a", "default_icon": [] }"#, "default_icon"),
+            (r#"{ "default_panel": "a", "open_at_install": 1 }"#, "open_at_install"),
+        ] {
+            let error = manifest_v3(&format!(r#""sidebar_action": {action}"#)).unwrap_err();
+            assert_eq!(error.key, format!("sidebar_action.{key}"));
+        }
     }
 
     #[test]
