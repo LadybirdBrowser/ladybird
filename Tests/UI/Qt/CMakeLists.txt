@@ -39,6 +39,7 @@ set(TEST_SOURCES
     TestNativeTextEditingLineEdit.cpp
     TestNativeWindowContainerFocus.cpp
     TestPermissionPromptPopover.cpp
+    TestPopoverFading.cpp
     TestPopoverScrolling.cpp
     TestProcessManagerWindow.cpp
     TestScreenshotSelectionOverlay.cpp
