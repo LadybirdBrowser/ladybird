@@ -1,0 +1,41 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // runtime.setUninstallURL() keeps an http or https URL of at most 1023 characters in the Hub, which opens it once
+    // the user removes the extension. The empty string clears it.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("uninstall-url"));
+        let onMessage;
+        addEventListener("message", event => onMessage(event.data));
+        const nextMessage = () => new Promise(resolve => (onMessage = resolve));
+        const ready = nextMessage();
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://${uuid}/war/page.html`;
+        document.body.appendChild(iframe);
+        await ready;
+        const set = async url => {
+            const settled = nextMessage();
+            iframe.contentWindow.postMessage(url, "*");
+            const result = await settled;
+            const label =
+                typeof url === "string" && url.length > 100 ? `${url.length} characters` : JSON.stringify(url);
+            const opens = await internals.extensionUninstallURL(id);
+            println(
+                `${label}: ${result}, opens ${opens.length > 100 ? `${opens.length} characters` : JSON.stringify(opens)}`
+            );
+        };
+        await set("https://example.com/goodbye");
+        await set("ftp://example.com/");
+        await set("not a URL");
+        await set(`https://example.com/${"a".repeat(1004)}`);
+        await set(`https://example.com/${"a".repeat(1003)}`);
+        await set(1);
+        await set("toJSON");
+        // NB: Each of these characters takes six bytes of JSON.
+        await set(`https://example.com/#${"\u0001".repeat(1002)}`);
+        await set("");
+        await set(null);
+        await internals.unloadExtension(id);
+    });
+</script>
