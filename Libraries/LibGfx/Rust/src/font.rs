@@ -659,6 +659,7 @@ pub struct FfiCascadeSnapshotEntry {
     /// Zero unless the entry is a face that waits on its load: the number the document knows the face by.
     pub face_id: u64,
     pub pending_state: u8,
+    pub is_generic: bool,
     /// What makes the font of such a face once it has loaded, or null. The list takes it over.
     pub pending_font: *mut c_void,
 }
@@ -700,6 +701,7 @@ struct UnicodeRange {
 
 /// One entry of a frozen cascade, in the order the lookup visits it.
 struct FrozenEntry {
+    is_generic: bool,
     /// The font this entry contributes, or `None` for a face still waiting on its load.
     font: Option<FontHandle>,
     /// The entry's `unicode-range` as an index range into [`FrozenFontList::ranges`]. An empty
@@ -749,6 +751,7 @@ impl Drop for PendingFaceFont {
 /// waits on a load.
 #[derive(Clone, Copy)]
 struct EntrySelection<'a> {
+    is_generic: bool,
     font: Option<&'a FontHandle>,
     pending: Option<(u64, PendingFontState)>,
     ranges: &'a [UnicodeRange],
@@ -1057,6 +1060,7 @@ impl FrozenEntry {
     fn selection<'a>(&'a self, ranges: &'a [UnicodeRange]) -> EntrySelection<'a> {
         EntrySelection {
             font: self.font(),
+            is_generic: self.is_generic,
             pending: self.pending(),
             ranges: &ranges[self.ranges.clone()],
         }
@@ -1071,7 +1075,10 @@ fn selections_resolve_alike<'a>(
     let mut has_earlier_pending_selection = false;
     entries.len() == other_entries.len()
         && entries.zip(other_entries).all(|(entry, other_entry)| {
-            if entry.font != other_entry.font || entry.ranges != other_entry.ranges {
+            if entry.font != other_entry.font
+                || entry.ranges != other_entry.ranges
+                || entry.is_generic != other_entry.is_generic
+            {
                 return false;
             }
             if entry.font.is_some() {
@@ -1242,6 +1249,7 @@ impl FrozenFontList {
                     );
                     FrozenEntry {
                         font,
+                        is_generic: entry.is_generic,
                         ranges: range_span,
                         enclosing: if entry.range_count == 0 {
                             UnicodeRange::EVERYTHING
@@ -1619,7 +1627,8 @@ impl FrozenFontList {
                 continue;
             }
             let font = entry.font().expect("an entry with a glyph has a font");
-            if !presentation.forced || presentation_matches(font) {
+            let prefer_emoji = entry.is_generic && presentation.is_emoji;
+            if !(presentation.forced || prefer_emoji) || presentation_matches(font) {
                 selected = Some(font);
                 break;
             }

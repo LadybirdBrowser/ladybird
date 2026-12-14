@@ -69,8 +69,12 @@ void FontCascadeListBuilder::add_pending_face(Vector<UnicodeRange> unicode_range
         m_pending_faces.append({ m_fonts.size(), move(unicode_ranges), face_id, state, move(font) });
 }
 
-void FontCascadeListBuilder::extend(FontCascadeListBuilder&& other)
+void FontCascadeListBuilder::extend(FontCascadeListBuilder&& other, FamilyKind kind)
 {
+    if (kind == FamilyKind::Generic) {
+        for (auto& entry : other.m_fonts)
+            entry.is_generic = true;
+    }
     for (auto& pending : other.m_pending_faces) {
         pending.font_index += m_fonts.size();
         m_pending_faces.append(move(pending));
@@ -102,8 +106,8 @@ NonnullRefPtr<FontCascadeList const> FontCascadeListBuilder::build()
     // The entries as flat arrays, in the order that a lookup visits them.
     auto flatten = [&](Vector<Entry> const& fonts, Vector<PendingEntry>& pending_faces, Vector<FFI::FfiCascadeSnapshotRange>& ranges) {
         Vector<FFI::FfiCascadeSnapshotEntry> entries;
-        auto append = [&](Font const* font, ReadonlySpan<UnicodeRange> unicode_ranges, u64 face_id = 0, PendingFontState state = PendingFontState::Visible, PendingFaceFont* pending_font = nullptr) {
-            entries.append({ .font = font, .range_offset = ranges.size(), .range_count = unicode_ranges.size(), .face_id = face_id, .pending_state = to_underlying(state), .pending_font = pending_font });
+        auto append = [&](Font const* font, ReadonlySpan<UnicodeRange> unicode_ranges, bool is_generic, u64 face_id = 0, PendingFontState state = PendingFontState::Visible, PendingFaceFont* pending_font = nullptr) {
+            entries.append({ .font = font, .range_offset = ranges.size(), .range_count = unicode_ranges.size(), .face_id = face_id, .pending_state = to_underlying(state), .is_generic = is_generic, .pending_font = pending_font });
             for (auto const& range : unicode_ranges)
                 ranges.append({ range.min_code_point(), range.max_code_point() });
         };
@@ -114,12 +118,12 @@ NonnullRefPtr<FontCascadeList const> FontCascadeListBuilder::build()
                 // A face whose display period has failed never contributes a glyph and never blocks the faces after it.
                 // Only a live lookup still asks the document for it.
                 pending_fonts.append(face.state == PendingFontState::Failed || !face.font ? nullptr : face.font());
-                append(pending_fonts.last().ptr(), face.unicode_ranges, face.face_id, face.state, face.font ? new PendingFaceFont(move(face.font)) : nullptr);
+                append(pending_fonts.last().ptr(), face.unicode_ranges, false, face.face_id, face.state, face.font ? new PendingFaceFont(move(face.font)) : nullptr);
             }
         };
         for (size_t font_index = 0; font_index < fonts.size(); ++font_index) {
             take_pending_faces_up_to(font_index);
-            append(fonts[font_index].font.ptr(), fonts[font_index].unicode_ranges);
+            append(fonts[font_index].font.ptr(), fonts[font_index].unicode_ranges, fonts[font_index].is_generic);
         }
         take_pending_faces_up_to(fonts.size());
         return entries;
