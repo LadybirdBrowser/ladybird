@@ -1332,45 +1332,29 @@ fn record_move_damage(
                 animated[usize::from(index) / 64] |= 1 << (index % 64);
             }
         }
-        let is_animated = |property: u16| {
-            property
-                .checked_sub(FIRST_LONGHAND_PROPERTY_ID)
-                .is_some_and(|index| animated[usize::from(index) / 64] & (1 << (index % 64)) != 0)
-        };
-        let mut effective_changed = [false; NUMBER_OF_LONGHAND_PROPERTIES];
-        let mut to_compare = shared.map_or(
+        let to_compare = shared.map_or(
             [u64::MAX; crate::css::property_metadata::LONGHAND_WORD_COUNT],
-            super::computed::SharedLonghands::longhands_to_compare,
+            |shared| shared.longhands_to_compare(animated),
         );
-        for (word, animated_word) in to_compare.iter_mut().zip(animated) {
-            *word |= animated_word;
-        }
         for index in longhand_indices(to_compare) {
-            let changed = &mut effective_changed[index];
             let property = FIRST_LONGHAND_PROPERTY_ID + index as u16;
-            let old_physical = if property_metadata::longhand_is_logical_alias(property) {
-                crate::css::style_compute::map_logical_alias_to_physical(property, old_writing_mode, old_direction)
+            let (old_physical, new_physical) = if property_metadata::longhand_is_logical_alias(property) {
+                use crate::css::style_compute::map_logical_alias_to_physical;
+                (
+                    map_logical_alias_to_physical(property, old_writing_mode, old_direction),
+                    map_logical_alias_to_physical(property, new_writing_mode, new_direction),
+                )
             } else {
-                property
+                (property, property)
             };
-            let new_physical = if property_metadata::longhand_is_logical_alias(property) {
-                crate::css::style_compute::map_logical_alias_to_physical(property, new_writing_mode, new_direction)
-            } else {
-                property
-            };
-            if shared.is_some_and(|shared| shared.holds(new_physical))
-                && !is_animated(property)
-                && !is_animated(old_physical)
-                && !is_animated(new_physical)
-            {
-                continue;
-            }
             let old_value = effective_value(&old_record, old_table, old_physical);
             let new_value = effective_value(&new_record, new_table, new_physical);
             if same_value(old_value, new_value) {
                 continue;
             }
-            *changed = true;
+            // Only the animated longhands whose effective values stayed the same
+            // still need their underlying values compared below.
+            animated[index / 64] &= !(1 << (index % 64));
             result.any_computed_value_changed = true;
             if property_metadata::property_is_inherited(property) {
                 match property_metadata::property_style_group_index(new_physical) {
@@ -1398,9 +1382,6 @@ fn record_move_damage(
         result.merge(baked_filter_color_damage(old_values, new_values));
         if old_overlay.is_some() || new_overlay.is_some() {
             for index in longhand_indices(animated) {
-                if effective_changed[index] {
-                    continue;
-                }
                 let property = FIRST_LONGHAND_PROPERTY_ID + index as u16;
                 let old_physical =
                     crate::css::style_compute::map_logical_alias_to_physical(property, old_writing_mode, old_direction);

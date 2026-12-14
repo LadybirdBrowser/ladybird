@@ -16,6 +16,7 @@ use super::index::StyleAtomID;
 use super::installed_records::{InstalledRecord, InstalledRecordID, InstalledRecords};
 use super::tree::StyleNodeID;
 use crate::css::computed_longhand_table::DEPENDS_ON_VIEWPORT_METRICS;
+use crate::css::computed_values::LonghandMask;
 use crate::css::host_shared::HostShared;
 use crate::css::style_value::RetainedStyleValueData;
 use crate::css::style_value::ShadowPayload;
@@ -107,24 +108,13 @@ impl SharedLonghands {
         layout.holds_value(longhand) && self.shared_groups & (1 << place.group()) != 0
     }
 
-    /// The longhands still to compare, one bit per longhand from the first. Logical aliases
-    /// still need to be mapped to the physical longhands whose values they take.
-    pub(crate) fn longhands_to_compare(self) -> [u64; crate::css::property_metadata::LONGHAND_WORD_COUNT] {
-        use crate::css::property_metadata::LONGHAND_WORD_COUNT;
-        let group_longhands = crate::css::computed_values::GroupValueLayout::group_longhands();
-        let mut longhands = if self.shared_bits {
-            crate::css::computed_values::StyleBitField::LONGHANDS.map(|word| !word)
-        } else {
-            [u64::MAX; LONGHAND_WORD_COUNT]
-        };
-        for (group, group_words) in group_longhands.iter().enumerate() {
-            if self.shared_groups & (1 << group) != 0 {
-                for (word, group_word) in longhands.iter_mut().zip(group_words) {
-                    *word &= !group_word;
-                }
-            }
-        }
-        longhands
+    /// The longhands still to compare, one bit per longhand from the first.
+    pub(crate) fn longhands_to_compare(self, animated: LonghandMask) -> LonghandMask {
+        crate::css::computed_values::GroupValueLayout::longhands_to_compare(
+            self.shared_groups,
+            self.shared_bits,
+            animated,
+        )
     }
 }
 
@@ -1998,6 +1988,43 @@ mod tests {
     }
 
     #[test]
+    fn skipping_a_longhand_requires_sharing_its_value_in_every_flow() {
+        use crate::css::property_metadata::{
+            FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID, longhand_is_logical_alias,
+        };
+        use crate::css::style_compute::{DIRECTION_COUNT, WRITING_MODE_COUNT, map_logical_alias_to_physical};
+        use crate::css::table_group_builder::group_index;
+        for group in 0..=group_index::COUNT {
+            // Leave one group unshared, or just the packed longhands on the last iteration.
+            let shared = SharedLonghands {
+                shared_groups: !(1 << group),
+                shared_bits: group != group_index::COUNT,
+            };
+            let compare = shared.longhands_to_compare(LonghandMask::default());
+            let mut overlay = LonghandMask::default();
+            overlay[0] = 1;
+            let animated = shared.longhands_to_compare(overlay);
+            assert_ne!(animated[0] & 1, 0);
+            for property in FIRST_LONGHAND_PROPERTY_ID..=LAST_LONGHAND_PROPERTY_ID {
+                let index = usize::from(property - FIRST_LONGHAND_PROPERTY_ID);
+                let bit = 1 << (index % 64);
+                let held = (0..WRITING_MODE_COUNT as u8).all(|mode| {
+                    (0..DIRECTION_COUNT as u8)
+                        .all(|direction| shared.holds(map_logical_alias_to_physical(property, mode, direction)))
+                });
+                assert_eq!(
+                    compare[index / 64] & bit == 0,
+                    held,
+                    "property {property}, group {group}"
+                );
+                if longhand_is_logical_alias(property) {
+                    assert_ne!(animated[index / 64] & bit, 0);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn compares_a_packed_longhand_when_its_word_changes() {
         use crate::css::css_enums::keyword;
         use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, property_id};
@@ -2012,7 +2039,8 @@ mod tests {
             let index = usize::from(property - FIRST_LONGHAND_PROPERTY_ID);
             let skipped = |other| {
                 old.shared_with(other).is_some_and(|shared| {
-                    let compares = shared.longhands_to_compare()[index / 64] & (1 << (index % 64)) != 0;
+                    let compares =
+                        shared.longhands_to_compare(LonghandMask::default())[index / 64] & (1 << (index % 64)) != 0;
                     assert_eq!(shared.holds(property), !compares);
                     !compares
                 })
