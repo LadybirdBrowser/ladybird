@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<input id="field" type="text" />
+<div id="plain" style="width: 200px; height: 50px">Not focusable</div>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        const field = document.getElementById("field");
+        const plain = document.getElementById("plain");
+        const rect = plain.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+
+        field.addEventListener("blur", () => println("  blur"));
+
+        const press = async pointerType => {
+            if (pointerType === "mouse") {
+                internals.mouseDown(x, y);
+                internals.mouseUp(x, y);
+                return;
+            }
+            const pointer = { pointerType, pointerId: pointerType === "pen" ? 2 : 3 };
+            await internals.mouseEventThroughUIProcess("mousedown", x, y, { pointer });
+            await internals.mouseEventThroughUIProcess("mouseup", x, y, { pointer });
+        };
+
+        const run = async (label, pointerType, canceledEvent) => {
+            println(label);
+            field.focus();
+            getSelection().removeAllRanges();
+            const cancel = event => event.preventDefault();
+            if (canceledEvent) plain.addEventListener(canceledEvent, cancel);
+            await press(pointerType);
+            if (canceledEvent) plain.removeEventListener(canceledEvent, cancel);
+            println(`  active element: ${document.activeElement.tagName}`);
+            println(`  selection: ${getSelection().type}`);
+        };
+
+        await run("mouse press", "mouse");
+        await run("touch tap", "touch");
+        await run("pen press", "pen");
+        await run("mouse press with mousedown canceled", "mouse", "mousedown");
+        await run("touch tap with touchstart canceled", "touch", "touchstart");
+        await run("pen press with pointerdown canceled", "pen", "pointerdown");
+    });
+</script>
