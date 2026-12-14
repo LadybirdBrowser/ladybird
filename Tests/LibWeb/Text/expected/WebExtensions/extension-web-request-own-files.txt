@@ -7,4 +7,6 @@ from blob: failed
 navigation: frame navigation done
 navigation: loaded ?secret=open&nest
 navigation: loaded ?nested
+load held for ever: no event waits once its tab closed
+navigation held for ever: no event waits once its tab closed
 unload: ""

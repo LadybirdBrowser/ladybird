@@ -81,8 +81,8 @@ RequestFrame frame_of_document(WebContentPage const&, Web::HTML::CrossProcessId 
 bool is_request_of_background_page(int client_id, Optional<u64> page_id);
 
 // A process of a session that is not private asks for the file of an extension that the request is for, which the
-// extension's own blocking listeners may cancel first.
-void will_load_extension_resource(ExtensionWebRequest, Function<void(bool may_load)>);
+// extension's own blocking listeners may cancel first. The requester is the page, worker or navigation that asks.
+void will_load_extension_resource(ExtensionWebRequest, ResourceRequesterID, Function<void(bool may_load)>);
 
 // The request of a RequestServer client of the session is about to start, and waits for the decision.
 void will_start_request(RefPtr<BrowsingSession> const&, int client_id, DecisionID, u64 web_request_chain_id, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
@@ -103,8 +103,11 @@ enum class WasStopped : u8 {
 };
 void request_did_finish(RefPtr<BrowsingSession> const&, ExtensionWebRequest, Optional<Requests::NetworkError>, WasStopped, DecisionID awaited);
 
-// The documents of the page answer none of the events they got.
+// The documents of the page answer none of the events they got, and the page waits for no resource load.
 void page_did_close(WebContentPage&);
+
+// The page, worker or navigation waits for no resource load any more.
+void requester_did_close(ResourceRequesterID);
 
 // The extension unloads, so the requests that wait for its blocking listeners go on as if it had none, and what it
 // answered no longer counts. listeners_may_have_changed() is for once it is gone.

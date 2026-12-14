@@ -67,6 +67,7 @@ void WebWorkerClient::die()
     remove_blob_url_entries();
     release_file_system_handles();
     IndexedDBRegistry::the().remove_owner(*this);
+    ExtensionWebRequests::requester_did_close(m_resource_requester_id);
     if (auto session = m_session.strong_ref())
         session->service_worker_registry->service_worker_process_did_exit(m_agent_id);
     WorkerAgentManager::the().worker_did_die(m_agent_id);
@@ -81,11 +82,13 @@ void WebWorkerClient::die()
 void WebWorkerClient::did_close_worker()
 {
     forget_inside_settings_of_closing_worker();
+    ExtensionWebRequests::requester_did_close(m_resource_requester_id);
     WorkerAgentManager::the().worker_did_close(m_agent_id);
 }
 
 void WebWorkerClient::did_close_shared_worker()
 {
+    ExtensionWebRequests::requester_did_close(m_resource_requester_id);
     WorkerAgentManager::the().shared_worker_did_close(m_agent_id);
 }
 
@@ -287,7 +290,7 @@ void WebWorkerClient::did_request_extension_resource(URL::URL url, Optional<URL:
     // NB: A worker has no document that the Hub knows, so it is told of as one of no document, as RequestServer tells of
     //     its other requests.
     ExtensionWebRequest web_request { .id = 0, .url = url, .method = "GET"sv, .resource_type = move(web_request_type), .document_url = {}, .request_headers = {}, .status_code = {}, .response_headers = {}, .from_cache = false, .tab_id = {}, .redirect_url = {}, .error = {}, .frame_id = 0, .parent_frame_id = -1, .is_of_background_page = false };
-    ExtensionWebRequests::will_load_extension_resource(move(web_request), [client = NonnullRefPtr { *this }, extension = extension.release_nonnull(), path = url.serialize_path(), access, requester, request_id](bool may_load) {
+    ExtensionWebRequests::will_load_extension_resource(move(web_request), m_resource_requester_id, [client = NonnullRefPtr { *this }, extension = extension.release_nonnull(), path = url.serialize_path(), access, requester, request_id](bool may_load) {
         if (!client->is_open())
             return;
         if (!may_load) {

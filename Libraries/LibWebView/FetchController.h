@@ -90,6 +90,7 @@ public:
     void set_uses_proxy_autoconfig() { m_uses_proxy_autoconfig = true; }
 
     void set_extension_access(ExtensionNavigationAccess access) { m_extension_access = move(access); }
+    ResourceRequesterID resource_requester_id() const { return m_resource_requester_id; }
 
     // The content blocker does not filter a request whose top-level creation URL's site is one of these hosts.
     void set_sites_without_content_blocking(HashTable<String> sites) { m_sites_without_content_blocking = move(sites); }
@@ -117,6 +118,7 @@ private:
     ContentBlocking m_content_blocking { ContentBlocking::Disabled };
     MayReadLocalFile m_may_read_local_file { MayReadLocalFile::No };
     ExtensionNavigationAccess m_extension_access;
+    ResourceRequesterID m_resource_requester_id { next_resource_requester_id() };
     RefPtr<PartitionedRequestServerClient> m_client;
     bool m_disk_cache_enabled_for_testing { false };
     bool m_uses_proxy_autoconfig { false };
@@ -190,6 +192,8 @@ private:
     NonnullRefPtr<BiDiObservedFetch> m_bidi_observation;
     Optional<Web::Fetch::Engine::Event::ObservedRequest> m_observed_request;
     bool m_cancelled { false };
+    // The requester of the extension files that the fetch loads.
+    Optional<ResourceRequesterID> m_resource_requester_id;
 };
 
 // https://fetch.spec.whatwg.org/#concept-fetch

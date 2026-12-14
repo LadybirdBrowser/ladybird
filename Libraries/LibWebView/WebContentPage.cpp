@@ -1907,7 +1907,7 @@ void WebContentPage::did_request_extension_resource(URL::URL url, Optional<Web::
         async_handle_extension_resource_return(request_id, {}, {});
         return;
     }
-    ExtensionWebRequests::will_load_extension_resource(move(web_request), [page = NonnullRefPtr { *this }, extension = extension.release_nonnull(), path = url.serialize_path(), access, requester, request_id](bool may_load) {
+    ExtensionWebRequests::will_load_extension_resource(move(web_request), m_resource_requester_id, [page = NonnullRefPtr { *this }, extension = extension.release_nonnull(), path = url.serialize_path(), access, requester, request_id](bool may_load) {
         if (!page->is_open())
             return;
         if (!may_load) {

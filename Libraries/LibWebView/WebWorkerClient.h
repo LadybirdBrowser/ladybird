@@ -135,6 +135,7 @@ private:
     WeakPtr<WebContentClient> m_host;
     Optional<u64> m_image_decoder_client_generation;
     Web::HTML::WorkerAgentId m_agent_id { 0 };
+    ResourceRequesterID m_resource_requester_id { next_resource_requester_id() };
     Web::HTML::AgentType m_agent_type;
     Vector<URL::Origin> m_permission_origins;
 

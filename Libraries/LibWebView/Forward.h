@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/DistinctNumeric.h>
 #include <AK/Platform.h>
 #include <AK/Traits.h>
 #include <LibWebCommon/Forward.h>
@@ -114,6 +115,11 @@ enum class MayReadLocalFile : u8;
 enum class ProfileOwnership : u8;
 enum class StartedInBrowserUI : u8;
 enum class UpdateCheckTrigger : u8;
+
+// Names a page, worker or navigation that loads the files of extensions. An ID is never given out twice, so that one of
+// a requester that is gone never names a newer one.
+AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, ResourceRequesterID);
+WEBVIEW_API ResourceRequesterID next_resource_requester_id();
 
 }
 
