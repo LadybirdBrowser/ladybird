@@ -24,6 +24,11 @@ if (NOT "${VCPKG_INSTALLED_DIR}" STREQUAL "" AND NOT "${VCPKG_TARGET_TRIPLET}" S
     list(APPEND licenses_dependencies "${VCPKG_INSTALLED_DIR}/vcpkg/status")
 endif()
 
+if (NOTO_EMOJI_LICENSE)
+    list(APPEND licenses_arguments --noto-emoji-license "${NOTO_EMOJI_LICENSE}")
+    list(APPEND licenses_dependencies "${NOTO_EMOJI_LICENSE}")
+endif()
+
 if (NOT ENABLE_NETWORK_DOWNLOADS)
     list(APPEND licenses_arguments --offline)
 endif()

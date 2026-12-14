@@ -771,6 +771,10 @@ def generate(args: argparse.Namespace) -> str:
 
     output = ["\n".join(introduction) + "\n"]
     output.append(section("Ladybird", read_text(args.source_dir / "LICENSE")))
+    if args.noto_emoji_license:
+        output.append(
+            section("Noto Color Emoji", "Copyright 2022 Google Inc.\n\n" + read_text(args.noto_emoji_license))
+        )
 
     for port in ports:
         output.append(section(f"{port.name} {port.version}", port.copyright))
@@ -790,6 +794,7 @@ def main() -> int:
         description="Collects the licenses of Ladybird and of the third-party software a build of it includes"
     )
     parser.add_argument("--output", "-o", type=pathlib.Path)
+    parser.add_argument("--noto-emoji-license", type=pathlib.Path)
     parser.add_argument("--source-dir", type=pathlib.Path, default=LADYBIRD_SOURCE_DIR)
     parser.add_argument("--vcpkg-installed-dir", type=pathlib.Path)
     parser.add_argument("--vcpkg-triplet")
