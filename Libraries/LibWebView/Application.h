@@ -384,7 +384,7 @@ public:
     // A remote layer shows one of the contexts that belong to it, and keeps the frame it shows until that context
     // presents one.
     void set_remote_layer_of_context(Web::CompositorContextId, Optional<u64> remote_layer_id);
-    void show_context_in_remote_layer(u64 remote_layer_id, Optional<Web::CompositorContextId>);
+    void show_context_in_remote_layer(u64 remote_layer_id, Optional<Web::CompositorContextId>, Compositing::RemoteLayerWaitForFrame);
     void set_remote_layer_fit(u64 remote_layer_id, Optional<Gfx::IntSize> fit_within);
     void begin_synchronized_resize(u64 remote_layer_id, u64 token);
     void await_synchronized_resize_frame(u64 remote_layer_id, u64 token, Gfx::IntSize);

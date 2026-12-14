@@ -2094,13 +2094,13 @@ void Application::set_remote_layer_of_context(Web::CompositorContextId context_i
     m_compositor_client->async_set_remote_layer_of_context(context_id, remote_layer_id);
 }
 
-void Application::show_context_in_remote_layer(u64 remote_layer_id, Optional<Web::CompositorContextId> context_id)
+void Application::show_context_in_remote_layer(u64 remote_layer_id, Optional<Web::CompositorContextId> context_id, Compositing::RemoteLayerWaitForFrame wait_for_frame)
 {
     if (!can_send_compositor_process_ipc(m_compositor_client))
         return;
     VERIFY(m_compositor_client);
 
-    m_compositor_client->async_show_context_in_remote_layer(remote_layer_id, context_id);
+    m_compositor_client->async_show_context_in_remote_layer(remote_layer_id, context_id, wait_for_frame);
 }
 
 void Application::set_remote_layer_fit(u64 remote_layer_id, Optional<Gfx::IntSize> fit_within)

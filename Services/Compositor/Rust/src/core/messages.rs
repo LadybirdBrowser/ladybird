@@ -1183,8 +1183,12 @@ impl compositor_control_server::Stub for MessagesFromControl<'_> {
     }
 
     fn show_context_in_remote_layer(&mut self, message: ShowContextInRemoteLayer) -> Result<(), Misbehavior> {
-        self.core
-            .show_context_in_remote_layer(message.remote_layer_id, message.context_id, self.now);
+        self.core.show_context_in_remote_layer(
+            message.remote_layer_id,
+            message.context_id,
+            message.wait_for_frame,
+            self.now,
+        );
         Ok(())
     }
 

@@ -423,9 +423,12 @@ impl CompositorCore {
         let _entered = self.enter();
 
         let was_holding_changes = self.remote_layers.borrow().is_holding_changes();
-        let left = self.remote_layers.borrow_mut().unregister_presentation(presentation_id);
+        let destroyed = self.remote_layers.borrow_mut().unregister_presentation(presentation_id);
         self.update_synchronized_resize_hold_timer(was_holding_changes);
-        for context_id in left {
+        self.host.destroy_timers(
+            |timer| matches!(timer, Timer::RemoteLayerAwaitsFrame(id) if destroyed.remote_layer_ids.contains(id)),
+        );
+        for context_id in destroyed.contexts {
             self.context_left_remote_layer(context_id, now);
         }
 
@@ -890,6 +893,9 @@ impl CompositorCore {
             Some(Timer::Context(context_id, timer)) => self.context_timer_fired(context_id, timer, now),
             Some(Timer::SynchronizedResizeHold) => self.synchronized_resize_hold_timed_out(),
             Some(Timer::ReleaseContentWindowServerLetGoOf) => self.release_content_window_server_let_go_of(),
+            Some(Timer::RemoteLayerAwaitsFrame(remote_layer_id)) => {
+                self.remote_layer_awaited_frame_too_long(remote_layer_id);
+            }
             Some(Timer::CanvasesComeToRest) => self.canvases_coming_to_rest_timer_fired(now),
             None => {}
         }

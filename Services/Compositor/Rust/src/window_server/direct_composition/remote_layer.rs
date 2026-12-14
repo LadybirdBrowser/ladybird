@@ -316,6 +316,10 @@ impl RemoteLayer for DirectCompositionRemoteLayer {
         state.lay_out_frame(fit_within);
         state.show_changes_unless_held();
     }
+
+    fn show_nothing(&self) {
+        self.state.borrow_mut().stop_showing_frame();
+    }
 }
 
 impl LayerState {

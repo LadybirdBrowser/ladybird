@@ -26,6 +26,13 @@ enum Compositing::RenderingOpportunityFrameTime : u8 {
     BetweenDisplayTicks,
 }
 
+// How long a remote layer keeps the frame it shows while it waits for the first frame of the context it was given to
+// show: briefly where the frame is of another tab, and until that frame comes where the context takes the tab over.
+enum Compositing::RemoteLayerWaitForFrame : u8 {
+    Briefly,
+    UntilItComes,
+}
+
 enum Compositing::RemoteLayerHostKind : u8 {
     None,
     CoreAnimationContext,
