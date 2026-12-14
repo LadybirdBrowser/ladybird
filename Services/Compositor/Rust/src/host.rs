@@ -97,6 +97,8 @@ pub enum Timer {
     SynchronizedResizeHold,
     /// Lets go of what remote layers stopped showing once the window server can no longer be reading it.
     ReleaseContentWindowServerLetGoOf,
+    /// Has the remote layer show nothing where the context it was given to show has not presented a frame yet.
+    RemoteLayerAwaitsFrame(u64),
     CanvasesComeToRest,
 }
 

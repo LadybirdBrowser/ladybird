@@ -644,7 +644,7 @@ void ViewImplementation::set_hosts_remote_layer(bool hosts_remote_layer)
     m_remote_layer_id = remote_layer->id;
     update_remote_layer_fit();
     Application::the().set_remote_layer_of_context(page().compositor_context_id(), remote_layer->id);
-    Application::the().show_context_in_remote_layer(remote_layer->id, page().compositor_context_id());
+    Application::the().show_context_in_remote_layer(remote_layer->id, page().compositor_context_id(), Compositing::RemoteLayerWaitForFrame::UntilItComes);
     did_create_remote_layer(remote_layer->host_handle);
 }
 
@@ -4837,7 +4837,7 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
     // The remote layer goes on showing the outgoing page's last frame until the page presents its first one.
     if (m_remote_layer_id.has_value()) {
         Application::the().set_remote_layer_of_context(compositor_context_id, *m_remote_layer_id);
-        Application::the().show_context_in_remote_layer(*m_remote_layer_id, compositor_context_id);
+        Application::the().show_context_in_remote_layer(*m_remote_layer_id, compositor_context_id, Compositing::RemoteLayerWaitForFrame::UntilItComes);
     }
     Application::the().update_compositor_viewport(compositor_context_id, viewport_size().to_type<int>(), m_device_pixel_ratio);
     Application::the().update_compositor_context_visibility(compositor_context_id, traversable().system_visibility_state());

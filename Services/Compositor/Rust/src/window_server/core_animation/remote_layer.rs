@@ -335,6 +335,19 @@ impl RemoteLayer for CoreAnimationRemoteLayer {
         commit_layer_changes(|| state.lay_out_frame(fit_within));
     }
 
+    fn show_nothing(&self) {
+        let mut state = self.state.borrow_mut();
+        let state = &mut *state;
+        commit_layer_changes(|| {
+            let content_layer = &state.natives.content_layer;
+            if content_layer.has_contents() {
+                content_layer.set_contents(std::ptr::null());
+            }
+            state.sublayers.stop_showing_all(&mut state.natives);
+        });
+        state.painted_size = IntSize::default();
+    }
+
     fn release_content_window_server_let_go_of(&self) -> Option<Duration> {
         self.state
             .borrow_mut()

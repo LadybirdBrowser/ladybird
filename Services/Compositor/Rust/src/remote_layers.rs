@@ -11,7 +11,10 @@
 use crate::host::PresentationId;
 use crate::window_server::{RemoteLayer as WindowServerLayer, WindowServer};
 use libcompositing_rust::display_list::commands::CompositorContextId;
-use libcompositing_rust::ipc_types::{Compositing_RemoteLayerHostHandle, Compositing_RemoteLayerHostKind};
+use libcompositing_rust::ipc_types::{
+    Compositing_RemoteLayerHostHandle, Compositing_RemoteLayerHostKind,
+    Compositing_RemoteLayerWaitForFrame as RemoteLayerWaitForFrame,
+};
 use libgfx_rust::IntSize;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -35,6 +38,36 @@ pub enum LayerOfContextChange {
     Left,
 }
 
+/// What a layer does once it is told which of its contexts to show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShownContextChange {
+    Unchanged,
+    /// The layer shows no context, and nothing.
+    ShowsNothing,
+    /// The layer shows the context once the context presents a frame. Until then it keeps the frame it shows, where
+    /// it shows one, which is of a context it showed before, for as long as given.
+    AwaitsFrameOfContext {
+        keeps_frame_meanwhile: Option<RemoteLayerWaitForFrame>,
+    },
+}
+
+/// What a layer has on screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ShownFrame {
+    None,
+    OfShownContext,
+    /// Kept until the context that the layer shows presents a frame, so that the layer is not empty meanwhile, and
+    /// only briefly where it is the frame of another tab.
+    OfContextShownBefore(RemoteLayerWaitForFrame),
+}
+
+/// The layers that a presentation had, and the contexts that belonged to them.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct DestroyedLayers {
+    pub remote_layer_ids: Vec<u64>,
+    pub contexts: Vec<CompositorContextId>,
+}
+
 /// The layer that a context belongs to, and the window server it is in.
 #[derive(Clone)]
 pub struct LayerOfContext {
@@ -47,9 +80,7 @@ pub struct RemoteLayer {
     layer: Rc<dyn WindowServerLayer>,
     window_server: Rc<dyn WindowServer>,
     shown_context: Option<CompositorContextId>,
-    // False from when the layer is given another context to show until it shows a frame of it. The frame it shows
-    // meanwhile is of the context it showed before.
-    shows_frame_of_shown_context: bool,
+    shown_frame: ShownFrame,
     fit_within: Option<IntSize>,
     // The size of the frame shown, where the page laid it out at that size.
     size_of_shown_frame_laid_out_by_page: Option<IntSize>,
@@ -57,7 +88,15 @@ pub struct RemoteLayer {
 
 impl RemoteLayer {
     pub fn shows_frame_of_shown_context(&self) -> bool {
-        self.shows_frame_of_shown_context
+        self.shown_frame == ShownFrame::OfShownContext
+    }
+
+    fn show_nothing(&mut self) {
+        if self.shown_frame != ShownFrame::None {
+            self.layer.show_nothing();
+        }
+        self.shown_frame = ShownFrame::None;
+        self.size_of_shown_frame_laid_out_by_page = None;
     }
 
     pub fn layer_of_context(&self) -> LayerOfContext {
@@ -108,8 +147,8 @@ impl RemoteLayers {
         }
     }
 
-    /// Destroys the layers of the presentation, answering the contexts that belonged to them.
-    pub fn unregister_presentation(&mut self, presentation: PresentationId) -> Vec<CompositorContextId> {
+    /// Destroys the layers of the presentation.
+    pub fn unregister_presentation(&mut self, presentation: PresentationId) -> DestroyedLayers {
         let mut remote_layer_ids: Vec<u64> = self
             .layers
             .iter()
@@ -117,9 +156,9 @@ impl RemoteLayers {
             .map(|(&id, _)| id)
             .collect();
         remote_layer_ids.sort_unstable();
-        let left = remote_layer_ids
-            .into_iter()
-            .flat_map(|remote_layer_id| self.destroy_remote_layer(remote_layer_id))
+        let contexts = remote_layer_ids
+            .iter()
+            .flat_map(|&remote_layer_id| self.destroy_remote_layer(remote_layer_id))
             .collect();
         if let Some(window_server) = self.window_servers.remove(&presentation)
             && let Some(index) = self
@@ -130,7 +169,10 @@ impl RemoteLayers {
             self.window_servers_holding_changes.remove(index);
             window_server.release_changes_held_off_screen();
         }
-        left
+        DestroyedLayers {
+            remote_layer_ids,
+            contexts,
+        }
     }
 
     /// The host handle that the presentation shows the layer by, whose kind is none where the presentation has no
@@ -157,7 +199,7 @@ impl RemoteLayers {
                 layer,
                 window_server,
                 shown_context: None,
-                shows_frame_of_shown_context: false,
+                shown_frame: ShownFrame::None,
                 fit_within: None,
                 size_of_shown_frame_laid_out_by_page: None,
             },
@@ -188,7 +230,7 @@ impl RemoteLayers {
     }
 
     /// Makes the context belong to the layer, where `can_belong` lets it, or to none. A layer that the context leaves
-    /// while it shows it keeps the last frame of the context until it shows another context.
+    /// while it shows it shows nothing from then on, as whoever shows the context next shows its frames elsewhere.
     pub fn set_remote_layer_of_context(
         &mut self,
         context_id: CompositorContextId,
@@ -211,42 +253,85 @@ impl RemoteLayers {
         }
     }
 
-    /// Has the layer show the context, which belongs to it, instead of the one it showed, and answers whether it does.
-    /// The layer keeps the frame it shows until it shows one of the context. Without a context, it goes on showing
-    /// that frame.
+    /// Has the layer show the context instead of the one it showed. The layer keeps the frame it shows until the
+    /// context presents one: for as long as that takes where `wait_for_frame` says so, and otherwise no longer than
+    /// `stop_showing_frame_awaited_too_long` lets it. Without a context it shows nothing at once, and so it does with
+    /// a context that does not belong to it, as the frames of that one are shown elsewhere.
     pub fn show_context_in_remote_layer(
         &mut self,
         remote_layer_id: u64,
         context_id: Option<CompositorContextId>,
-    ) -> bool {
-        if context_id.is_some_and(|context_id| self.layer_of_context.get(&context_id) != Some(&remote_layer_id)) {
-            return false;
-        }
+        wait_for_frame: RemoteLayerWaitForFrame,
+    ) -> ShownContextChange {
+        let context_id =
+            context_id.filter(|context_id| self.layer_of_context.get(context_id) == Some(&remote_layer_id));
         let Some(layer) = self.layers.get_mut(&remote_layer_id) else {
-            return false;
+            return ShownContextChange::Unchanged;
         };
-        if layer.shown_context == context_id {
-            return false;
+        let Some(context_id) = context_id else {
+            // A layer without a context still shows the last frame of one that is gone.
+            if layer.shown_context.is_none() && layer.shown_frame == ShownFrame::None {
+                return ShownContextChange::Unchanged;
+            }
+            layer.shown_context = None;
+            layer.show_nothing();
+            return ShownContextChange::ShowsNothing;
+        };
+        if layer.shown_context == Some(context_id) {
+            return ShownContextChange::Unchanged;
         }
-        layer.shown_context = context_id;
-        layer.shows_frame_of_shown_context = false;
+        layer.shown_context = Some(context_id);
         layer.size_of_shown_frame_laid_out_by_page = None;
-        context_id.is_some()
+        let keeps_frame_meanwhile = match layer.shown_frame {
+            ShownFrame::None => None,
+            // The frame of another tab stays one, whichever page the tab that is shown now displays next.
+            ShownFrame::OfContextShownBefore(RemoteLayerWaitForFrame::Briefly) => {
+                Some(RemoteLayerWaitForFrame::Briefly)
+            }
+            ShownFrame::OfShownContext | ShownFrame::OfContextShownBefore(RemoteLayerWaitForFrame::UntilItComes) => {
+                Some(wait_for_frame)
+            }
+        };
+        if let Some(wait_for_frame) = keeps_frame_meanwhile {
+            layer.shown_frame = ShownFrame::OfContextShownBefore(wait_for_frame);
+        }
+        ShownContextChange::AwaitsFrameOfContext { keeps_frame_meanwhile }
     }
 
-    /// The layer keeps the last frame of a context that is gone until another context is shown in it.
+    /// The layer showed the frame of another tab for as long as it may, so it shows nothing until the context it
+    /// shows presents a frame. That context may be gone by now, with its page moving to another one.
+    pub fn stop_showing_frame_awaited_too_long(&mut self, remote_layer_id: u64) {
+        if let Some(layer) = self.layers.get_mut(&remote_layer_id)
+            && layer.shown_frame == ShownFrame::OfContextShownBefore(RemoteLayerWaitForFrame::Briefly)
+        {
+            layer.show_nothing();
+        }
+    }
+
+    /// The layer keeps the last frame of a context that is gone until another context is shown in it, as a page that
+    /// another process takes over is replaced by a new context.
     pub fn context_destroyed(&mut self, context_id: CompositorContextId) {
-        self.remove_context_from_its_layer(context_id);
-    }
-
-    /// The context no longer belongs to the layer it belonged to, as when the layer could not show its frame.
-    pub fn remove_context_from_its_layer(&mut self, context_id: CompositorContextId) {
         if let Some(remote_layer_id) = self.layer_of_context.remove(&context_id)
             && let Some(layer) = self.layers.get_mut(&remote_layer_id)
             && layer.shown_context == Some(context_id)
         {
             layer.shown_context = None;
             layer.size_of_shown_frame_laid_out_by_page = None;
+            if layer.shown_frame == ShownFrame::OfShownContext {
+                layer.shown_frame = ShownFrame::OfContextShownBefore(RemoteLayerWaitForFrame::UntilItComes);
+            }
+        }
+    }
+
+    /// The context no longer belongs to the layer it belonged to, as when the layer could not show its frame. The
+    /// layer shows nothing from then on if it showed the context.
+    pub fn remove_context_from_its_layer(&mut self, context_id: CompositorContextId) {
+        if let Some(remote_layer_id) = self.layer_of_context.remove(&context_id)
+            && let Some(layer) = self.layers.get_mut(&remote_layer_id)
+            && layer.shown_context == Some(context_id)
+        {
+            layer.shown_context = None;
+            layer.show_nothing();
         }
     }
 
@@ -382,7 +467,7 @@ impl RemoteLayers {
         else {
             return Vec::new();
         };
-        layer.shows_frame_of_shown_context = true;
+        layer.shown_frame = ShownFrame::OfShownContext;
         layer.size_of_shown_frame_laid_out_by_page = laid_out_by_page.then_some(painted_size);
         self.held_synchronized_resize_frames(remote_layer_id)
     }
@@ -403,6 +488,7 @@ mod tests {
         holds: Cell<usize>,
         releases: Cell<usize>,
         placed: RefCell<Vec<Option<IntSize>>>,
+        times_shown_nothing: Cell<usize>,
     }
 
     struct RecordingWindowServer(Rc<Recording>);
@@ -458,6 +544,12 @@ mod tests {
         fn place_frame(&self, fit_within: Option<IntSize>) {
             self.recording.placed.borrow_mut().push(fit_within);
         }
+
+        fn show_nothing(&self) {
+            self.recording
+                .times_shown_nothing
+                .set(self.recording.times_shown_nothing.get() + 1);
+        }
     }
 
     const PRESENTATION: PresentationId = PresentationId(1);
@@ -494,6 +586,18 @@ mod tests {
         layers.set_remote_layer_of_context(context_id, Some(remote_layer_id), |_| true)
     }
 
+    const BRIEFLY: RemoteLayerWaitForFrame = RemoteLayerWaitForFrame::Briefly;
+    const UNTIL_IT_COMES: RemoteLayerWaitForFrame = RemoteLayerWaitForFrame::UntilItComes;
+    const AWAITS_FIRST_FRAME: ShownContextChange = ShownContextChange::AwaitsFrameOfContext {
+        keeps_frame_meanwhile: None,
+    };
+    const KEEPS_FRAME_BRIEFLY: ShownContextChange = ShownContextChange::AwaitsFrameOfContext {
+        keeps_frame_meanwhile: Some(BRIEFLY),
+    };
+    const KEEPS_FRAME_UNTIL_NEXT_COMES: ShownContextChange = ShownContextChange::AwaitsFrameOfContext {
+        keeps_frame_meanwhile: Some(UNTIL_IT_COMES),
+    };
+
     #[test]
     fn a_layer_shows_one_of_the_contexts_that_belong_to_it() {
         let recording = Rc::new(Recording::default());
@@ -504,11 +608,20 @@ mod tests {
         assert!(layers.layer_of(CONTEXT).is_some());
         assert!(layers.layer_showing(CONTEXT).is_none());
 
-        assert!(layers.show_context_in_remote_layer(1, Some(CONTEXT)));
-        assert!(!layers.show_context_in_remote_layer(1, Some(CONTEXT)));
+        assert_eq!(
+            layers.show_context_in_remote_layer(1, Some(CONTEXT), BRIEFLY),
+            AWAITS_FIRST_FRAME
+        );
+        assert_eq!(
+            layers.show_context_in_remote_layer(1, Some(CONTEXT), BRIEFLY),
+            ShownContextChange::Unchanged
+        );
         assert!(layers.layer_showing(CONTEXT).is_some());
 
-        assert!(layers.show_context_in_remote_layer(1, Some(OTHER_CONTEXT)));
+        assert_eq!(
+            layers.show_context_in_remote_layer(1, Some(OTHER_CONTEXT), BRIEFLY),
+            AWAITS_FIRST_FRAME
+        );
         assert!(layers.layer_showing(CONTEXT).is_none());
         assert!(layers.layer_of(CONTEXT).is_some());
         assert!(layers.layer_showing(OTHER_CONTEXT).is_some());
@@ -520,12 +633,15 @@ mod tests {
         let mut layers = layers_with_one_layer(&recording);
         join(&mut layers, CONTEXT, 1);
         join(&mut layers, OTHER_CONTEXT, 1);
-        layers.show_context_in_remote_layer(1, Some(CONTEXT));
+        layers.show_context_in_remote_layer(1, Some(CONTEXT), BRIEFLY);
         assert!(!layers.layer_showing(CONTEXT).unwrap().shows_frame_of_shown_context());
         layers.did_show_frame(CONTEXT, SIZE, true);
         assert!(layers.layer_showing(CONTEXT).unwrap().shows_frame_of_shown_context());
 
-        layers.show_context_in_remote_layer(1, Some(OTHER_CONTEXT));
+        assert_eq!(
+            layers.show_context_in_remote_layer(1, Some(OTHER_CONTEXT), BRIEFLY),
+            KEEPS_FRAME_BRIEFLY
+        );
         assert!(
             !layers
                 .layer_showing(OTHER_CONTEXT)
@@ -540,6 +656,175 @@ mod tests {
                 .unwrap()
                 .shows_frame_of_shown_context()
         );
+        assert_eq!(recording.times_shown_nothing.get(), 0);
+    }
+
+    #[test]
+    fn a_layer_stops_showing_the_frame_of_the_context_before_once_it_awaited_a_frame_too_long() {
+        let recording = Rc::new(Recording::default());
+        let mut layers = layers_with_one_layer(&recording);
+        join(&mut layers, CONTEXT, 1);
+        join(&mut layers, OTHER_CONTEXT, 1);
+        layers.show_context_in_remote_layer(1, Some(CONTEXT), BRIEFLY);
+        // A layer that shows nothing yet has nothing to stop showing.
+        layers.stop_showing_frame_awaited_too_long(1);
+        assert_eq!(recording.times_shown_nothing.get(), 0);
+        layers.did_show_frame(CONTEXT, SIZE, true);
+        // Nor does a layer that shows a frame of its context.
+        layers.stop_showing_frame_awaited_too_long(1);
+        assert_eq!(recording.times_shown_nothing.get(), 0);
+
+        layers.show_context_in_remote_layer(1, Some(OTHER_CONTEXT), BRIEFLY);
+        layers.stop_showing_frame_awaited_too_long(1);
+        assert_eq!(recording.times_shown_nothing.get(), 1);
+        layers.stop_showing_frame_awaited_too_long(1);
+        assert_eq!(recording.times_shown_nothing.get(), 1);
+        // The layer is empty, so the context it showed before has no frame in it to keep either.
+        assert_eq!(
+            layers.show_context_in_remote_layer(1, Some(CONTEXT), BRIEFLY),
+            AWAITS_FIRST_FRAME
+        );
+    }
+
+    #[test]
+    fn a_layer_keeps_the_frame_of_the_page_before_in_the_same_tab_until_the_next_comes() {
+        let recording = Rc::new(Recording::default());
+        let mut layers = layers_with_one_layer(&recording);
+        join(&mut layers, CONTEXT, 1);
+        join(&mut layers, OTHER_CONTEXT, 1);
+        layers.show_context_in_remote_layer(1, Some(CONTEXT), BRIEFLY);
+        layers.did_show_frame(CONTEXT, SIZE, true);
+
+        assert_eq!(
+            layers.show_context_in_remote_layer(1, Some(OTHER_CONTEXT), UNTIL_IT_COMES),
+            KEEPS_FRAME_UNTIL_NEXT_COMES
+        );
+        layers.stop_showing_frame_awaited_too_long(1);
+        assert_eq!(recording.times_shown_nothing.get(), 0);
+    }
+
+    #[test]
+    fn a_frame_of_another_tab_is_kept_briefly_whichever_page_the_shown_tab_displays_next() {
+        const THIRD_CONTEXT: CompositorContextId = CompositorContextId(9);
+        let recording = Rc::new(Recording::default());
+        let mut layers = layers_with_one_layer(&recording);
+        join(&mut layers, CONTEXT, 1);
+        join(&mut layers, OTHER_CONTEXT, 1);
+        join(&mut layers, THIRD_CONTEXT, 1);
+        layers.show_context_in_remote_layer(1, Some(CONTEXT), BRIEFLY);
+        layers.did_show_frame(CONTEXT, SIZE, true);
+
+        // Another tab is selected, and another page comes to display it before its first page presented a frame.
+        layers.show_context_in_remote_layer(1, Some(OTHER_CONTEXT), BRIEFLY);
+        assert_eq!(
+            layers.show_context_in_remote_layer(1, Some(THIRD_CONTEXT), UNTIL_IT_COMES),
+            KEEPS_FRAME_BRIEFLY
+        );
+        layers.stop_showing_frame_awaited_too_long(1);
+        assert_eq!(recording.times_shown_nothing.get(), 1);
+    }
+
+    #[test]
+    fn the_frame_of_a_page_that_is_being_replaced_is_kept_briefly_once_another_tab_is_selected() {
+        const THIRD_CONTEXT: CompositorContextId = CompositorContextId(9);
+        let recording = Rc::new(Recording::default());
+        let mut layers = layers_with_one_layer(&recording);
+        join(&mut layers, CONTEXT, 1);
+        join(&mut layers, OTHER_CONTEXT, 1);
+        join(&mut layers, THIRD_CONTEXT, 1);
+        layers.show_context_in_remote_layer(1, Some(CONTEXT), BRIEFLY);
+        layers.did_show_frame(CONTEXT, SIZE, true);
+
+        layers.show_context_in_remote_layer(1, Some(OTHER_CONTEXT), UNTIL_IT_COMES);
+        assert_eq!(
+            layers.show_context_in_remote_layer(1, Some(THIRD_CONTEXT), BRIEFLY),
+            KEEPS_FRAME_BRIEFLY
+        );
+    }
+
+    #[test]
+    fn a_layer_without_a_context_to_show_shows_nothing() {
+        let recording = Rc::new(Recording::default());
+        let mut layers = layers_with_one_layer(&recording);
+        join(&mut layers, CONTEXT, 1);
+        layers.show_context_in_remote_layer(1, Some(CONTEXT), BRIEFLY);
+        layers.did_show_frame(CONTEXT, SIZE, true);
+        assert_eq!(
+            layers.show_context_in_remote_layer(1, None, BRIEFLY),
+            ShownContextChange::ShowsNothing
+        );
+        assert_eq!(recording.times_shown_nothing.get(), 1);
+        assert!(layers.layer_of(CONTEXT).is_some());
+    }
+
+    #[test]
+    fn a_layer_keeps_the_frame_of_a_context_that_is_gone_and_not_that_of_one_that_left() {
+        let recording = Rc::new(Recording::default());
+        let mut layers = layers_with_one_layer(&recording);
+        join(&mut layers, CONTEXT, 1);
+        join(&mut layers, OTHER_CONTEXT, 1);
+        layers.show_context_in_remote_layer(1, Some(CONTEXT), BRIEFLY);
+        layers.did_show_frame(CONTEXT, SIZE, true);
+        layers.context_destroyed(CONTEXT);
+        assert_eq!(recording.times_shown_nothing.get(), 0);
+        assert_eq!(
+            layers.show_context_in_remote_layer(1, Some(OTHER_CONTEXT), BRIEFLY),
+            KEEPS_FRAME_BRIEFLY
+        );
+        layers.did_show_frame(OTHER_CONTEXT, SIZE, true);
+
+        layers.set_remote_layer_of_context(OTHER_CONTEXT, None, |_| true);
+        assert_eq!(recording.times_shown_nothing.get(), 1);
+    }
+
+    #[test]
+    fn a_layer_told_to_show_nothing_lets_go_of_the_frame_of_a_context_that_is_gone() {
+        let recording = Rc::new(Recording::default());
+        let mut layers = layers_with_one_layer(&recording);
+        join(&mut layers, CONTEXT, 1);
+        layers.show_context_in_remote_layer(1, Some(CONTEXT), BRIEFLY);
+        layers.did_show_frame(CONTEXT, SIZE, true);
+        layers.context_destroyed(CONTEXT);
+        assert_eq!(
+            layers.show_context_in_remote_layer(1, None, BRIEFLY),
+            ShownContextChange::ShowsNothing
+        );
+        assert_eq!(recording.times_shown_nothing.get(), 1);
+        assert_eq!(
+            layers.show_context_in_remote_layer(1, None, BRIEFLY),
+            ShownContextChange::Unchanged
+        );
+    }
+
+    #[test]
+    fn a_frame_of_another_tab_goes_once_awaited_too_long_though_the_awaited_context_is_gone() {
+        let recording = Rc::new(Recording::default());
+        let mut layers = layers_with_one_layer(&recording);
+        join(&mut layers, CONTEXT, 1);
+        join(&mut layers, OTHER_CONTEXT, 1);
+        layers.show_context_in_remote_layer(1, Some(CONTEXT), BRIEFLY);
+        layers.did_show_frame(CONTEXT, SIZE, true);
+        layers.show_context_in_remote_layer(1, Some(OTHER_CONTEXT), BRIEFLY);
+        layers.context_destroyed(OTHER_CONTEXT);
+        layers.stop_showing_frame_awaited_too_long(1);
+        assert_eq!(recording.times_shown_nothing.get(), 1);
+    }
+
+    #[test]
+    fn a_layer_told_to_show_a_context_that_left_it_shows_nothing() {
+        let recording = Rc::new(Recording::default());
+        let mut layers = layers_with_one_layer(&recording);
+        join(&mut layers, CONTEXT, 1);
+        join(&mut layers, OTHER_CONTEXT, 1);
+        layers.show_context_in_remote_layer(1, Some(CONTEXT), BRIEFLY);
+        layers.did_show_frame(CONTEXT, SIZE, true);
+        layers.set_remote_layer_of_context(OTHER_CONTEXT, None, |_| true);
+        assert_eq!(
+            layers.show_context_in_remote_layer(1, Some(OTHER_CONTEXT), BRIEFLY),
+            ShownContextChange::ShowsNothing
+        );
+        assert_eq!(recording.times_shown_nothing.get(), 1);
+        assert!(layers.layer_showing(CONTEXT).is_none());
     }
 
     #[test]
@@ -548,7 +833,10 @@ mod tests {
         let mut layers = layers_with_one_layer(&recording);
         layers.create_remote_layer(PRESENTATION, 2);
         join(&mut layers, CONTEXT, 1);
-        assert!(!layers.show_context_in_remote_layer(2, Some(CONTEXT)));
+        assert_eq!(
+            layers.show_context_in_remote_layer(2, Some(CONTEXT), BRIEFLY),
+            ShownContextChange::Unchanged
+        );
         assert!(layers.layer_showing(CONTEXT).is_none());
     }
 
@@ -558,11 +846,11 @@ mod tests {
         let mut layers = layers_with_one_layer(&recording);
         layers.create_remote_layer(PRESENTATION, 2);
         join(&mut layers, CONTEXT, 1);
-        layers.show_context_in_remote_layer(1, Some(CONTEXT));
+        layers.show_context_in_remote_layer(1, Some(CONTEXT), BRIEFLY);
         assert_eq!(join(&mut layers, CONTEXT, 2), LayerOfContextChange::Joined);
         assert_eq!(layers.layers[&1].shown_context, None);
         assert!(layers.layer_showing(CONTEXT).is_none());
-        layers.show_context_in_remote_layer(2, Some(CONTEXT));
+        layers.show_context_in_remote_layer(2, Some(CONTEXT), BRIEFLY);
         assert!(layers.layer_showing(CONTEXT).is_some());
         assert_eq!(layers.destroy_remote_layer(2), vec![CONTEXT]);
         assert!(layers.layer_of(CONTEXT).is_none());
@@ -573,7 +861,7 @@ mod tests {
         let recording = Rc::new(Recording::default());
         let mut layers = layers_with_one_layer(&recording);
         join(&mut layers, CONTEXT, 1);
-        layers.show_context_in_remote_layer(1, Some(CONTEXT));
+        layers.show_context_in_remote_layer(1, Some(CONTEXT), BRIEFLY);
         assert_eq!(
             layers.set_remote_layer_of_context(CONTEXT, None, |_| true),
             LayerOfContextChange::Left
@@ -605,7 +893,7 @@ mod tests {
         let recording = Rc::new(Recording::default());
         let mut layers = layers_with_one_layer(&recording);
         join(&mut layers, CONTEXT, 1);
-        layers.show_context_in_remote_layer(1, Some(CONTEXT));
+        layers.show_context_in_remote_layer(1, Some(CONTEXT), BRIEFLY);
         layers.begin_synchronized_resize(1, 5);
         assert!(layers.is_holding_changes());
         assert_eq!(recording.holds.get(), 1);
@@ -626,9 +914,15 @@ mod tests {
         let recording = Rc::new(Recording::default());
         let mut layers = layers_with_one_layer(&recording);
         join(&mut layers, CONTEXT, 1);
-        layers.show_context_in_remote_layer(1, Some(CONTEXT));
+        layers.show_context_in_remote_layer(1, Some(CONTEXT), BRIEFLY);
         layers.begin_synchronized_resize(1, 5);
-        assert_eq!(layers.unregister_presentation(PRESENTATION), vec![CONTEXT]);
+        assert_eq!(
+            layers.unregister_presentation(PRESENTATION),
+            DestroyedLayers {
+                remote_layer_ids: vec![1],
+                contexts: vec![CONTEXT],
+            }
+        );
         assert!(!layers.is_holding_changes());
         assert_eq!(recording.releases.get(), 1);
     }
