@@ -49,6 +49,7 @@
     const StringPrototypeStartsWith = String.prototype.startsWith;
     const StringPrototypeToLowerCase = String.prototype.toLowerCase;
     const StringPrototypeToUpperCase = String.prototype.toUpperCase;
+    const StringPrototypeToWellFormed = String.prototype.toWellFormed;
     const TypeErrorConstructor = TypeError;
     const URLConstructor = URL;
     const consoleError = console.error;
@@ -1940,14 +1941,19 @@
             runtime.reload = () => requestWithoutAnswer("reload", "[]");
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/setUninstallURL
             // NB: The Hub checks the URL, and opens it once the user removes the extension.
-            // NB: The type is checked here, as serializing an object could turn it into a string.
+            // NB: The type is checked here, as serializing an object could turn it into a string. Lone surrogates become
+            //     U+FFFD, as URL parsing does.
             runtime.setUninstallURL = promiseFunction(takesCallbacks, args => {
                 const url = args[0] ?? "";
                 if (typeof url !== "string")
                     return new PromiseConstructor((_, reject) =>
                         reject(new TypeErrorConstructor("The URL is not a string"))
                     );
-                return call(PromisePrototypeThen, request("runtime", "setUninstallURL", [url]), nothing);
+                return call(
+                    PromisePrototypeThen,
+                    request("runtime", "setUninstallURL", [call(StringPrototypeToWellFormed, url)]),
+                    nothing
+                );
             });
             if (bootstrap.nativeMessaging === true) {
                 runtime.connectNative = name => connectNative(name, takesCallbacks);
