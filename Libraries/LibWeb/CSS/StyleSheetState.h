@@ -140,8 +140,8 @@ public:
     bool constructed() const { return m_native_sheet.flag(RustStyleSheet::Flag::Constructed); }
 
     // Whether the sheet was injected into its document from outside of it, as by a WebExtension. See StyleScope.
-    bool is_injected() const { return m_is_injected; }
-    void set_injected() { m_is_injected = true; }
+    bool is_injected() const { return m_native_sheet.flag(RustStyleSheet::Flag::Injected); }
+    void set_injected() { m_native_sheet.set_flag(RustStyleSheet::Flag::Injected, true); }
 
     GC::Ptr<DOM::Document const> constructor_document() const;
     void set_constructor_document(GC::Ptr<DOM::Document const>);
@@ -242,7 +242,6 @@ private:
 
     Vector<StyleSheetImport&> m_critical_subresources;
 
-    bool m_is_injected { false };
     bool m_visiting_edges { false };
 };
 

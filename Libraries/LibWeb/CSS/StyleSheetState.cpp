@@ -566,7 +566,7 @@ Optional<::URL::URL> StyleSheetState::style_resource_base_url() const
 // `invalidate_owners` resets that baseline first and compares for itself.
 void StyleSheetState::record_conditions_for_owners()
 {
-    record_stylesheet_conditions_for_owners(*this, native_media_list().matches() && !disabled());
+    record_stylesheet_conditions_for_owners(*this);
 }
 
 bool StyleSheetState::evaluate_media_queries(DOM::Document const& document)

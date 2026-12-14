@@ -719,38 +719,10 @@ void publish_user_agent_sheet(StyleSheetState const& sheet, DOM::Document const&
     StyleEngineFFI::rust_sheet_publish_user_agent_sheet(native_of(&sheet), &document);
 }
 
-// The sheet a rule's compiled rules belong to. An imported sheet's rules cascade in the importing
-// sheet's program, so the handle to compile into is the outermost sheet's. A constructed sheet is
-// always its own engine sheet: its ids are held per adopting document, so its raw id member being 0
-// does not mean its rules live in another sheet's program.
-static StyleSheetState* owning_compiled_sheet(StyleSheetState* sheet)
-{
-    while (sheet && !sheet->constructed() && sheet->style_engine_sheet_id() == 0) {
-        auto* owner = sheet->owner_import();
-        if (!owner)
-            return nullptr;
-        sheet = owner->parent_style_sheet();
-    }
-    return sheet;
-}
-
-static StyleSheetState* owning_compiled_sheet(CSSRule& rule)
-{
-    return owning_compiled_sheet(rule.parent_style_sheet());
-}
-
 void flush_deferred_style_change_events_for_rule(CSSRule& rule)
 {
-    auto* sheet = owning_compiled_sheet(rule);
-    if (!sheet)
-        return;
-    // NB: Every other sheet than a constructed one has exactly one owning document.
-    if (sheet->constructed()) {
+    if (auto* sheet = rule.parent_style_sheet())
         StyleEngineFFI::rust_sheet_flush_deferred_style_change_events(native_of(sheet));
-        return;
-    }
-    if (auto document = sheet->owning_document())
-        document->flush_deferred_style_change_event();
 }
 
 bool stop_sharing_compiled_style_sheet(StyleSheetState& sheet)
@@ -766,31 +738,30 @@ void record_style_rule_inserted(CSSRule& rule)
 
 void record_style_rule_inserted(RustRule const& rule, StyleSheetState& source_sheet)
 {
-    StyleEngineFFI::rust_sheet_record_rule_inserted(native_of(owning_compiled_sheet(&source_sheet)), rule.handle(), 0);
+    StyleEngineFFI::rust_sheet_record_rule_inserted(native_of(&source_sheet), rule.handle(), 0);
 }
 
 void record_imported_style_sheet_loaded(u64 import_rule_identity, StyleSheetState& source_sheet)
 {
-    StyleEngineFFI::rust_sheet_record_rule_inserted(native_of(owning_compiled_sheet(&source_sheet)), nullptr, import_rule_identity);
+    StyleEngineFFI::rust_sheet_record_rule_inserted(native_of(&source_sheet), nullptr, import_rule_identity);
 }
 
 // The sheet is named rather than asked for, because removing a rule from its list detaches it: by
 // the time this runs the rule no longer knows where it was.
 void record_style_rule_removed(CSSRule& rule)
 {
-    if (auto* sheet = owning_compiled_sheet(rule))
+    if (auto* sheet = rule.parent_style_sheet())
         record_style_rule_removed(*sheet, rule.native_rule());
 }
 
 void record_style_rule_removed(StyleSheetState& sheet_it_left, RustRule const& rule, StyleSheetState const* detached_import)
 {
-    // An imported sheet's rules were compiled into the sheet that imports it.
-    StyleEngineFFI::rust_sheet_record_rule_removed(native_of(&sheet_it_left), native_of(owning_compiled_sheet(&sheet_it_left)), rule.handle(), native_of(detached_import));
+    StyleEngineFFI::rust_sheet_record_rule_removed(native_of(&sheet_it_left), rule.handle(), native_of(detached_import));
 }
 
 void record_style_rule_selector_changed(CSSStyleRule& rule)
 {
-    StyleEngineFFI::rust_sheet_record_rule_selector_changed(native_of(owning_compiled_sheet(rule)), rule.native_rule().handle());
+    StyleEngineFFI::rust_sheet_record_rule_selector_changed(native_of(rule.parent_style_sheet()), rule.native_rule().handle());
 }
 
 void record_style_rule_declarations_changed(CSSRule& rule)
@@ -801,7 +772,7 @@ void record_style_rule_declarations_changed(CSSRule& rule)
 
 void record_style_rule_declarations_changed(RustRule const& rule, StyleSheetState& source_sheet)
 {
-    StyleEngineFFI::rust_sheet_record_rule_declarations_changed(native_of(owning_compiled_sheet(&source_sheet)), rule.handle());
+    StyleEngineFFI::rust_sheet_record_rule_declarations_changed(native_of(&source_sheet), rule.handle());
 }
 
 void record_stylesheet_rules_replaced(StyleSheetState& sheet)
@@ -811,8 +782,7 @@ void record_stylesheet_rules_replaced(StyleSheetState& sheet)
 
 void record_stylesheet_attached(StyleSheetState& sheet, DOM::Node& document_or_shadow_root, StyleSheetState* before)
 {
-    auto is_in_import_graph = sheet.owner_import() || sheet.parent_style_sheet() || !sheet.import_rules().is_empty();
-    StyleEngineFFI::rust_sheet_record_attached(native_of(&sheet), &document_or_shadow_root, native_of(before), is_in_import_graph);
+    StyleEngineFFI::rust_sheet_record_attached(native_of(&sheet), &document_or_shadow_root, native_of(before));
 }
 
 // The key the document's user-agent and user sheets are collected under: its mode, whether it holds MathML or SVG, its
@@ -869,27 +839,22 @@ void record_non_author_stylesheets(DOM::Document& document)
 
 void record_stylesheet_rule_conditions(StyleSheetState& sheet)
 {
-    if (auto* engine_sheet = owning_compiled_sheet(&sheet))
-        StyleEngineFFI::rust_sheet_record_rule_conditions(native_of(engine_sheet), nullptr, false);
+    StyleEngineFFI::rust_sheet_record_rule_conditions(native_of(&sheet), nullptr, false);
 }
 
 void record_stylesheet_rule_conditions(StyleSheetState& sheet, DOM::Document& document, GatesNonAuthorSheet gates_non_author_sheet)
 {
-    if (auto* engine_sheet = sheet.owner_import() ? owning_compiled_sheet(&sheet) : &sheet)
-        StyleEngineFFI::rust_sheet_record_rule_conditions(native_of(engine_sheet), &document, gates_non_author_sheet == GatesNonAuthorSheet::Yes);
+    StyleEngineFFI::rust_sheet_record_rule_conditions(native_of(&sheet), &document, gates_non_author_sheet == GatesNonAuthorSheet::Yes);
 }
 
 void record_stylesheet_conditions(StyleSheetState& sheet, DOM::Node& document_or_shadow_root, bool conditions_hold)
 {
-    document_or_shadow_root.document().flush_deferred_style_change_event();
-    StyleEngineFFI::rust_sheet_record_conditions(native_of(owning_compiled_sheet(&sheet)), native_of(&sheet), &document_or_shadow_root, conditions_hold);
+    StyleEngineFFI::rust_sheet_record_conditions(native_of(&sheet), &document_or_shadow_root, conditions_hold);
 }
 
-void record_stylesheet_conditions_for_owners(StyleSheetState& sheet, bool conditions_hold)
+void record_stylesheet_conditions_for_owners(StyleSheetState& sheet)
 {
-    if (auto document = sheet.owning_document())
-        document->flush_deferred_style_change_event();
-    StyleEngineFFI::rust_sheet_record_conditions_for_owners(native_of(owning_compiled_sheet(&sheet)), native_of(&sheet), conditions_hold);
+    StyleEngineFFI::rust_sheet_record_conditions_for_owners(native_of(&sheet));
 }
 
 void record_stylesheet_detached(StyleSheetState& sheet, DOM::Node& document_or_shadow_root)

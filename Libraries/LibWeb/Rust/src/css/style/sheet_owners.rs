@@ -6,6 +6,7 @@
 
 //! What a native sheet keeps of the documents and shadow roots that hold it, which C++ reads in place.
 
+use crate::css::rule::NativeRuleType;
 use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
 use crate::dom::bindings::OnMainThread;
 use crate::dom::node::NodeCell;
@@ -14,6 +15,8 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::slots::NodeListField;
 use crate::dom::strings::StringField;
 use std::cell::Cell;
+use std::ops::ControlFlow;
+use std::rc::Rc;
 
 /// SheetEngineState::flags: whether the sheet's rules are compiled in a program the document's sheets with the same
 /// contents share.
@@ -172,6 +175,32 @@ impl NativeStyleSheet {
             }
         }
         self.owner_positions.set(positions);
+    }
+
+    /// The sheet whose program the rules of this one are compiled in: an imported sheet's rules cascade in the program
+    /// of the outermost sheet importing it. A constructed sheet keeps its numbers per document, so it is its own.
+    pub(super) fn compiled_sheet(&self) -> Option<Rc<NativeStyleSheet>> {
+        // SAFETY: Every native sheet is one an Rc owns.
+        let mut sheet = unsafe { NativeStyleSheet::retained_from_raw(self) };
+        while !sheet.constructed() && sheet.engine.engine_sheet_id.get() == 0 {
+            sheet = sheet.parent()?;
+        }
+        Some(sheet)
+    }
+
+    /// Whether the sheet imports, or is imported by, another.
+    pub(super) fn is_in_import_graph(&self) -> bool {
+        // NB: Imports come before every rule but the layer statements among them.
+        let mut has_import = false;
+        let _ = self.rules().visit_rules(&mut |rule| match rule.rule_type() {
+            NativeRuleType::Import => {
+                has_import = true;
+                ControlFlow::Break(())
+            }
+            NativeRuleType::LayerStatement => ControlFlow::Continue(()),
+            _ => ControlFlow::Break(()),
+        });
+        has_import || self.parent().is_some()
     }
 
     /// The document of the first owner, or else of the owner node, or none.

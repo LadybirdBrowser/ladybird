@@ -17,7 +17,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ops::ControlFlow;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -31,6 +31,8 @@ pub enum NativeStyleSheetFlag {
     OriginClean = 4,
     Constructed = 8,
     DisallowModification = 16,
+    /// Whether the sheet was injected into its document from outside of it, as by a WebExtension.
+    Injected = 32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -98,6 +100,8 @@ pub struct NativeStyleSheet {
     pub(crate) owner_positions: Cell<Option<Box<FastMap<u32, u32>>>>,
     /// The CSS::StyleSheetState of the sheet, or null for a sheet C++ does not know or once the state died.
     companion: Cell<*const c_void>,
+    /// The sheet whose loaded import rule imports this one.
+    parent: Cell<Weak<NativeStyleSheet>>,
     flags: Cell<u8>,
     media_state: Cell<NativeStyleSheetMediaState>,
 }
@@ -147,14 +151,31 @@ impl NativeStyleSheet {
     /// Attach a loaded sheet to the import rule `rule_identity` names, or remove the edge when
     /// the rule is detached. The imported sheet must not transitively import this one.
     pub(crate) fn set_import(&self, rule_identity: u64, imported: Option<Rc<NativeStyleSheet>>) {
-        match imported {
-            None => {
-                self.imports.borrow_mut().remove(&rule_identity);
-            }
+        let removed = match imported {
+            None => self.imports.borrow_mut().remove(&rule_identity),
             Some(imported) => {
+                // SAFETY: Every native sheet is one an Rc owns.
+                imported
+                    .parent
+                    .set(Rc::downgrade(&unsafe { Self::retained_from_raw(self) }));
                 self.imports.borrow_mut().insert(rule_identity, imported);
+                None
             }
+        };
+        if let Some(removed) = removed
+            && removed
+                .parent()
+                .is_some_and(|parent| std::ptr::eq(Rc::as_ptr(&parent), self))
+        {
+            removed.parent.set(Weak::new());
         }
+    }
+
+    /// The sheet that imports this one, while its state lives.
+    pub(crate) fn parent(&self) -> Option<Rc<Self>> {
+        let parent = self.parent.take();
+        self.parent.set(parent.clone());
+        parent.upgrade().filter(|parent| !parent.companion().is_null())
     }
 
     pub(crate) fn identity(&self) -> u64 {
@@ -505,6 +526,7 @@ impl NativeStyleSheet {
             engine: SheetEngineState::new(identity),
             owner_positions: Cell::new(None),
             companion: Cell::new(std::ptr::null()),
+            parent: Cell::new(Weak::new()),
         })
     }
 }
