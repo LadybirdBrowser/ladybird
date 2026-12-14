@@ -202,6 +202,17 @@ fn incoming_edges<'w>(graph: &Graph, work: &'w Zone) -> &'w [Option<usize>] {
 
 /// Drops the blocks no entry reaches, if there are any.
 pub fn remove_unreachable_blocks(graph: &mut Graph, work: &Zone) {
+    // Block zero is an entry. If every later block lists an earlier one as its first predecessor,
+    // they're all reachable. This suffices for most graphs in the order the builder makes them.
+    if graph.blocks.iter().enumerate().skip(1).all(|(index, block)| {
+        block
+            .predecessors
+            .first()
+            .is_some_and(|predecessor| predecessor.index() < index)
+    }) {
+        return;
+    }
+
     let incoming = incoming_edges(graph, work);
     if incoming.iter().any(Option::is_none) {
         remove_edges_and_blocks(graph, incoming, work);
