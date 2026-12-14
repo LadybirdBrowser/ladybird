@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<style>
+    #target {
+        direction: rtl;
+        padding: 10px;
+        transition: padding 8s, all 3s linear, padding-inline-start 6s linear;
+    }
+</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const style = getComputedStyle(target);
+        void style.paddingRight;
+        target.style.paddingInline = "70px 40px";
+        const transitions = target.getAnimations();
+        const names = transitions.map(animation => `${animation.transitionProperty} ${animation.effect.getTiming().duration}ms`);
+        println(names.sort().join(", "));
+        for (const transition of transitions)
+            transition.currentTime = 1500;
+        println(`${style.paddingLeft}, ${style.paddingRight}`);
+
+        target.style.opacity = "0.5";
+        const next = target.getAnimations();
+        println(next.map(animation => animation.transitionProperty).sort().join(", "));
+        println(`Kept both padding transitions: ${transitions.every(transition => next.includes(transition))}`);
+    });
+</script>

@@ -5421,8 +5421,10 @@ pub(crate) fn transition_values_declare_transitions(
 
 /// The `transition-*` values of `longhands`, per physical longhand they name: shorthands expanded,
 /// logical aliases mapped, and a longhand named more than once taking its last entry.
+/// When given, the mask limits the expansion of `all` to the longhands the caller needs.
 pub(crate) fn transition_entries(
     longhands: crate::css::style::ViewLonghands<'_>,
+    for_all: impl Fn() -> Option<crate::css::computed_values::LonghandMask>,
 ) -> Vec<crate::css::transition::TransitionEntry> {
     use crate::css::property_metadata::property_id as prop;
 
@@ -5449,6 +5451,14 @@ pub(crate) fn transition_entries(
         };
         properties.clear();
         append_transition_longhands(&mut properties, transition_property, &mut || (writing_mode, direction));
+        if transition_property == prop::ALL
+            && let Some(mask) = for_all()
+        {
+            properties.retain(|&property| {
+                let index = usize::from(property - crate::css::property_metadata::FIRST_LONGHAND_PROPERTY_ID);
+                mask[index / 64] & (1 << (index % 64)) != 0
+            });
+        }
         // A `transition: all` entry names every longhand, and each takes the same attributes.
         let delay = time_value_to_milliseconds(delay_values[index % delay_values.len()].data());
         let duration = time_value_to_milliseconds(duration_values[index % duration_values.len()].data());

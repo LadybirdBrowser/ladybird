@@ -584,19 +584,7 @@ impl TransitionDecision {
         {
             return Vec::new();
         }
-        let entries = crate::css::style_compute::transition_entries(after_longhands);
-        self.decide_entries(engine, reference_box, &entries, existing)
-    }
-
-    /// As `decide`, for the after-change style's `entries`.
-    fn decide_entries(
-        &self,
-        engine: &crate::css::style::StyleEngine,
-        reference_box: Option<crate::css::css_pixels::CssPixelRect>,
-        entries: &[TransitionEntry],
-        existing: &[FfiExistingTransition],
-    ) -> Vec<FfiTransitionAction> {
-        self.decide_over(engine, reference_box, None, entries, existing)
+        self.decide_over(engine, reference_box, None, None, existing)
     }
 
     /// What the values of the decision interpolate in, with `after_overlay` over the after-change record.
@@ -704,14 +692,14 @@ impl TransitionDecision {
         decisions
     }
 
-    /// As `decide_entries`, with `after_overlay` in place of the after-change record's overlay where it is given: the
-    /// current values of the target's running transitions, which the record holds none of.
+    /// As `decide`, using the caller's transition entries and animated values where given. A hover step has
+    /// already expanded the entries and sampled the running transitions over the after-change record.
     fn decide_over(
         &self,
         engine: &crate::css::style::StyleEngine,
         reference_box: Option<crate::css::css_pixels::CssPixelRect>,
         after_overlay: Option<&crate::css::animated_overlay::AnimatedOverlay>,
-        entries: &[TransitionEntry],
+        entries: Option<&[TransitionEntry]>,
         existing: &[FfiExistingTransition],
     ) -> Vec<FfiTransitionAction> {
         let element = self.element;
@@ -728,6 +716,29 @@ impl TransitionDecision {
         let inherits_animated_values = |element: crate::css::style::tree::StyleNodeID| {
             *ancestors_hold_animated_values.get_or_init(|| engine.ancestors_hold_animated_values(element))
         };
+        let shared_longhands = before_longhands.shared_with(after_longhands);
+        let filtered_entries;
+        let entries = if let Some(entries) = entries {
+            entries
+        } else {
+            // OPTIMIZATION: Avoid expanding `all` into hundreds of entries that the filter below would
+            //               discard. Keep shared values where an animation may change them or there's a
+            //               transition to act on.
+            filtered_entries = crate::css::style_compute::transition_entries(after_longhands, || {
+                let shared = shared_longhands?;
+                if element.is_some_and(inherits_animated_values) {
+                    return None;
+                }
+                let animated = before_overlay
+                    .into_iter()
+                    .chain(after_overlay)
+                    .flat_map(|overlay| overlay.entries())
+                    .map(|entry| entry.property);
+                let active = animated.chain(existing.iter().map(|transition| transition.property_id));
+                Some(shared.longhands_to_compare(crate::css::computed_values::longhand_mask(active)))
+            });
+            &filtered_entries
+        };
         let matched = entries
             .iter()
             .map(|entry| (entry.property_id, Some(entry), existing_for(entry.property_id)));
@@ -740,7 +751,6 @@ impl TransitionDecision {
         // OPTIMIZATION: A `transition: all` entry names every longhand, and a style change moves few of them. A
         //               longhand that both records hold the very same value of, with no overlay entry for it, no
         //               animated value to inherit and no transition to act on, is one the step leaves alone.
-        let shared_longhands = before_longhands.shared_with(after_longhands);
         matched
             .chain(unmatched)
             .filter(|&(property_id, _, existing)| {
@@ -1061,7 +1071,7 @@ impl RowTransitions {
         {
             Vec::new()
         } else {
-            crate::css::style_compute::transition_entries(after_longhands)
+            crate::css::style_compute::transition_entries(after_longhands, || None)
         };
         // The host holds the custom property values a transition runs over.
         if !crate::css::style_compute::custom_property_transition_entries(after_longhands).is_empty()
@@ -1132,7 +1142,13 @@ impl RowTransitions {
             after,
             element: Some(node),
         };
-        let actions = decision.decide_over(engine, reference_box, after_overlay.as_deref(), &entries, &existing);
+        let actions = decision.decide_over(
+            engine,
+            reference_box,
+            after_overlay.as_deref(),
+            Some(&entries),
+            &existing,
+        );
         let TransitionDecision { before, after, .. } = decision;
         Ok(Self {
             node,
@@ -2008,7 +2024,7 @@ mod tests {
                 timing_function_output: 0.0,
                 reversing_shortening_factor: 1.0,
             };
-            let actions = decision.decide_over(&engine, None, None, std::slice::from_ref(&entry), &[existing]);
+            let actions = decision.decide_over(&engine, None, None, Some(std::slice::from_ref(&entry)), &[existing]);
             assert_eq!(actions[0].kind, FfiTransitionActionKind::RemoveAndStart);
             actions[0].start_value
         };
