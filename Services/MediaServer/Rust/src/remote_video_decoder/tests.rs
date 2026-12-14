@@ -624,6 +624,13 @@ impl DecoderSessionThread {
     }
 
     fn send_frame(&mut self, frame: Arc<VideoFrame>) {
+        if FAIL_INSTEAD_OF_SENDING_THE_NEXT_FRAME_AS_ABORTED.swap(false, Ordering::SeqCst) {
+            self.fail(DecoderError::with_description(
+                DecoderErrorCategory::Aborted,
+                "A failure that only a media stream reports",
+            ));
+            return;
+        }
         let metadata = VideoFrameMetadata::for_frame(&frame);
         let mut pixels = frame.storage().pixels().duplicate().unwrap();
         if SEND_THE_NEXT_FRAME_WITHOUT_ITS_PIXELS.swap(false, Ordering::SeqCst) {
@@ -878,6 +885,7 @@ static SERVER_LOG: Mutex<ServerLog> = Mutex::new(ServerLog {
 
 static MISREPORT_THE_NEXT_CREATED_DECODER_INDEX: AtomicBool = AtomicBool::new(false);
 static SEND_THE_NEXT_FRAME_WITHOUT_ITS_PIXELS: AtomicBool = AtomicBool::new(false);
+static FAIL_INSTEAD_OF_SENDING_THE_NEXT_FRAME_AS_ABORTED: AtomicBool = AtomicBool::new(false);
 
 static SERVER_LAUNCH_COUNT: AtomicU32 = AtomicU32::new(0);
 // The broker refuses to launch a server once this runs out, as the Browser does after losing servers too often.
@@ -1217,6 +1225,7 @@ fn set_up() -> MutexGuard<'static, ()> {
     ECHOING_DECODER_IS_HOSTED.store(false, Ordering::SeqCst);
     MISREPORT_THE_NEXT_CREATED_DECODER_INDEX.store(false, Ordering::SeqCst);
     SEND_THE_NEXT_FRAME_WITHOUT_ITS_PIXELS.store(false, Ordering::SeqCst);
+    FAIL_INSTEAD_OF_SENDING_THE_NEXT_FRAME_AS_ABORTED.store(false, Ordering::SeqCst);
     WithholdingVideoDecoder::set_withheld_outputs_for_new_decoders(None);
     RemoteVideoDecoder::set_time_without_progress_until_server_is_stuck(Duration::from_seconds(10));
     guard
@@ -1997,6 +2006,24 @@ fn a_server_that_sends_a_frame_its_pixels_cannot_hold_is_treated_as_lost() {
     let mut decoder = create_remote_decoder(&stream).decoder;
     let launches_before = SERVER_LAUNCH_COUNT.load(Ordering::SeqCst);
     SEND_THE_NEXT_FRAME_WITHOUT_ITS_PIXELS.store(true, Ordering::SeqCst);
+    decoder.receive_coded_data(&stream[0], DecodeIntent::Output).unwrap();
+    take_output_until_answered(&mut *decoder, DecoderErrorCategory::NeedsResubmission);
+    decoder.flush();
+
+    let mut next_frame_index = 0;
+    assert_eq!(take_frame(&mut *decoder, &stream, &mut next_frame_index), expected[0]);
+    assert_eq!(SERVER_LAUNCH_COUNT.load(Ordering::SeqCst) - launches_before, 1);
+}
+
+#[test]
+fn a_server_that_fails_with_a_media_stream_category_is_treated_as_lost() {
+    let _guard = set_up();
+    let stream = test_stream();
+    let expected = decode_every_frame_locally(&stream[..1]);
+
+    let mut decoder = create_remote_decoder(&stream).decoder;
+    let launches_before = SERVER_LAUNCH_COUNT.load(Ordering::SeqCst);
+    FAIL_INSTEAD_OF_SENDING_THE_NEXT_FRAME_AS_ABORTED.store(true, Ordering::SeqCst);
     decoder.receive_coded_data(&stream[0], DecodeIntent::Output).unwrap();
     take_output_until_answered(&mut *decoder, DecoderErrorCategory::NeedsResubmission);
     decoder.flush();
