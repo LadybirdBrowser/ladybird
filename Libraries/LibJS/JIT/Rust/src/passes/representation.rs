@@ -137,31 +137,6 @@ fn spread_over_phis(graph: &Graph, phis: &ZoneBitSet, marked: &mut ZoneBitSet) {
     }
 }
 
-/// The phis of `phis` whose values the code checks with `Unboxed::check_op`
-/// somewhere, and the phis connected to them, through which the same values
-/// flow. Their tagged inputs are worth checking where they enter (see
-/// `checkable_inputs()`): the values already have to pass the check, so
-/// checking them once where they enter, rather than wherever they are used
-/// (like loop invariant values carried around loops entered at their header
-/// and at an on-stack replacement entry), at worst exits before the check
-/// would, once.
-fn checked_phis<'w>(graph: &Graph, unboxed: &Unboxed, phis: &ZoneBitSet, work: &'w Zone) -> ZoneBitSet<'w> {
-    let mut checked = ZoneBitSet::new_in(graph.nodes.len(), work);
-    let Some(check) = &unboxed.check_op else {
-        return checked;
-    };
-    for block in &graph.blocks {
-        for node in &block.body {
-            let data = graph.node(*node);
-            if data.op == *check && is_candidate(phis, data.inputs[0]) {
-                checked.insert(data.inputs[0].index());
-            }
-        }
-    }
-    spread_over_phis(graph, phis, &mut checked);
-    checked
-}
-
 /// The block and entering frame states of each phi we can check.
 /// Its tagged inputs can be checked at the end of predecessors that
 /// only jump to its block, if that block starts a bytecode block the
@@ -252,21 +227,33 @@ fn unbox_phis(graph: &mut Graph, unboxed: &Unboxed, work: &Zone) {
             benefiting.insert(phi);
         }
     }
+    let mut checked = ZoneBitSet::new_in(count, work);
     for block in &graph.blocks {
         for node in block.body.iter().chain(&block.control) {
             let data = graph.node(*node);
-            if (unboxed.wants_unboxed)(&data.op)
-                && let Some(input) = data.inputs.first()
-                && is_candidate(&candidates, *input)
-            {
+            let Some(&input) = data.inputs.first() else {
+                continue;
+            };
+            if !is_candidate(&candidates, input) {
+                continue;
+            }
+            if (unboxed.wants_unboxed)(&data.op) {
                 benefiting.insert(input.index());
+            }
+            if unboxed.check_op.as_ref() == Some(&data.op) {
+                checked.insert(input.index());
             }
         }
     }
     if benefiting.is_empty() {
         return;
     }
-    let checked = checked_phis(graph, unboxed, &candidates, work);
+    // A check of a phi is a reason to check the inputs of all phis
+    // connected to it. Checking them once where they enter can save
+    // checking them each time around a loop.
+    if !checked.is_empty() {
+        spread_over_phis(graph, &candidates, &mut checked);
+    }
     let checkable = checkable_inputs(graph, unboxed, &checked, work);
     // Drop phis with an input that cannot be unboxed until none is left.
     let mut changed = true;
