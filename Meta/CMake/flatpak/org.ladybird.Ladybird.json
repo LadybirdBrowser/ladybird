@@ -536,6 +536,7 @@
         "-DMI_BUILD_STATIC=OFF",
         "-DMI_BUILD_SHARED=ON",
         "-DMI_INSTALL_TOPLEVEL=ON",
+        "-DMI_NO_OPT_ARCH=ON",
         "-DMI_OVERRIDE=OFF",
         "-DMI_SECURE=ON",
         "-DMI_USE_CXX=ON"
