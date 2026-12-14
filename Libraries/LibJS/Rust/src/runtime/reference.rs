@@ -100,10 +100,6 @@ impl Reference {
         &self.name
     }
 
-    pub fn is_strict(&self) -> bool {
-        self.strict == Strict::Yes
-    }
-
     // 6.2.4.2 IsUnresolvableReference ( V ), https://tc39.es/ecma262/#sec-isunresolvablereference
     pub fn is_unresolvable(&self) -> bool {
         self.base_type == BaseType::Unresolvable
@@ -123,10 +119,6 @@ impl Reference {
     // Note: Non-standard helper.
     pub fn is_environment_reference(&self) -> bool {
         self.base_type == BaseType::Environment
-    }
-
-    pub fn is_valid_reference(&self) -> bool {
-        true
     }
 
     pub fn environment_coordinate(&self) -> Option<EnvironmentCoordinate> {
@@ -150,9 +142,7 @@ impl Reference {
         // 2. ReturnIfAbrupt(W).
 
         // 3. If V is not a Reference Record, throw a ReferenceError exception.
-        if !self.is_valid_reference() {
-            return vm.throw_completion(ErrorKind::ReferenceError, ErrorType::InvalidLeftHandAssignment, &[]);
-        }
+        // NB: The bytecode generator emits the throw.
 
         // 4. If IsUnresolvableReference(V) is true, then
         if self.is_unresolvable() {
@@ -202,18 +192,14 @@ impl Reference {
         base_environment.set_mutable_binding(vm, self.name().as_string(), value, self.strict == Strict::Yes)
     }
 
-    fn throw_reference_error<T>(&self, vm: &Vm) -> ThrowCompletionOr<T> {
-        vm.throw_completion(ErrorKind::ReferenceError, ErrorType::UnknownIdentifier, &[self.name()])
-    }
-
     // 6.2.4.5 GetValue ( V ), https://tc39.es/ecma262/#sec-getvalue
     pub fn get_value(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. ReturnIfAbrupt(V).
         // 2. If V is not a Reference Record, return V.
 
         // 3. If IsUnresolvableReference(V) is true, throw a ReferenceError exception.
-        if !self.is_valid_reference() || self.is_unresolvable() {
-            return self.throw_reference_error(vm);
+        if self.is_unresolvable() {
+            return vm.throw_completion(ErrorKind::ReferenceError, ErrorType::UnknownIdentifier, &[self.name()]);
         }
 
         // 4. If IsPropertyReference(V) is true, then
