@@ -595,7 +595,7 @@ impl<'w> Allocator<'_, 'w> {
         for (index, block) in self.graph.blocks.iter().enumerate() {
             // NB: The phis of merges with a state predecessor get their
             //     locations when it ends (see `place_merge_phis()`).
-            if state_predecessor(self.graph, BlockId::from_index(index)).is_some() {
+            if block.phis.is_empty() || state_predecessor(self.graph, BlockId::from_index(index)).is_some() {
                 continue;
             }
             let is_loop_header = block
