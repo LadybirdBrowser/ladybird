@@ -5,7 +5,7 @@ interface Event {
 
     [ImplementedIn=Rust] readonly attribute [FlyString] DOMString type;
     [DirectGetter, ImplementedIn=Rust, ReturnsJSValue] readonly attribute EventTarget? target;
-    [DirectGetter=target, ImplementedIn=Rust, ReturnsJSValue] readonly attribute EventTarget? srcElement; // legacy
+    [DirectGetter=event_target, ImplementedIn=Rust, ReturnsJSValue] readonly attribute EventTarget? srcElement; // legacy
     [DirectGetter, ImplementedIn=Rust, ReturnsJSValue] readonly attribute EventTarget? currentTarget;
     [ImplementedIn=Rust, ReturnsJSValue] sequence<EventTarget> composedPath();
 

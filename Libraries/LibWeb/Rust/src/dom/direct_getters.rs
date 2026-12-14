@@ -11,6 +11,7 @@
 use core::mem::offset_of;
 
 use super::attr::AttrCore;
+use super::collection::{RARE_DATA_CHILD_NODES_OFFSET, RARE_DATA_CHILDREN_OFFSET};
 use super::event::EVENT_TARGET_MEMBER_OFFSET;
 use super::node_class::NodeClassId;
 use super::node_core::{DocumentCore, NODE_IS_CONNECTED, NodeCore};
@@ -28,8 +29,17 @@ pub enum Field {
     Pointer(usize),
     /// Like Member, but return null for a link to the receiver itself.
     MemberOtherThanSelf(usize),
-    /// Like Member, but return null for nodes outside the given class.
-    MemberOfClass(usize, NodeClassId),
+    /// Like Member, skipping nodes outside the given class if there is another link to follow.
+    MemberOfClass {
+        offset: usize,
+        class: NodeClassId,
+        next: Option<usize>,
+    },
+    /// A lazily created member in out-of-line storage.
+    LazyMember {
+        storage: usize,
+        offset: usize,
+    },
     /// A single bit in a byte.
     Flag(usize, u8),
     Uint8(usize),
@@ -54,6 +64,7 @@ pub const fn node_class_id_range(class: NodeClassId) -> (u16, u16) {
 }
 
 const NODE_CORE: usize = offset_of!(NodePrefix, core);
+const RARE_DATA: usize = offset_of!(NodePrefix, rare_data);
 const INPUT_FLAGS: usize = TEXT_CONTROL_CORE_OFFSET + offset_of!(TextControlCore, flags);
 
 impl Field {
@@ -85,13 +96,42 @@ impl Field {
     pub const NODE_IS_CONNECTED: Field = Field::Flag(NODE_CORE + NodeCore::FLAGS_OFFSET, NODE_IS_CONNECTED);
     pub const NODE_OWNER_DOCUMENT: Field = Field::MemberOtherThanSelf(NODE_CORE + NodeCore::DOCUMENT_OFFSET);
     pub const NODE_PARENT_NODE: Field = Field::Member(NODE_CORE + NodeCore::PARENT_OFFSET);
-    pub const NODE_PARENT_ELEMENT: Field =
-        Field::MemberOfClass(NODE_CORE + NodeCore::PARENT_OFFSET, NodeClassId::Element);
+    pub const NODE_PARENT_ELEMENT: Field = Field::MemberOfClass {
+        offset: NODE_CORE + NodeCore::PARENT_OFFSET,
+        class: NodeClassId::Element,
+        next: None,
+    };
+    pub const NODE_CHILD_NODES: Field = Field::LazyMember {
+        storage: RARE_DATA,
+        offset: RARE_DATA_CHILD_NODES_OFFSET,
+    };
     pub const NODE_FIRST_CHILD: Field = Field::Member(NODE_CORE + NodeCore::FIRST_CHILD_OFFSET);
     pub const NODE_HAS_CHILD_NODES: Field = Field::HasMember(NODE_CORE + NodeCore::FIRST_CHILD_OFFSET);
     pub const NODE_LAST_CHILD: Field = Field::Member(NODE_CORE + NodeCore::LAST_CHILD_OFFSET);
     pub const NODE_PREVIOUS_SIBLING: Field = Field::Member(NODE_CORE + NodeCore::PREVIOUS_SIBLING_OFFSET);
     pub const NODE_NEXT_SIBLING: Field = Field::Member(NODE_CORE + NodeCore::NEXT_SIBLING_OFFSET);
+
+    const fn element_link(start: usize, next: usize) -> Field {
+        Self::MemberOfClass {
+            offset: NODE_CORE + start,
+            class: NodeClassId::Element,
+            next: Some(NODE_CORE + next),
+        }
+    }
+
+    pub const NODE_CHILDREN: Field = Field::LazyMember {
+        storage: RARE_DATA,
+        offset: RARE_DATA_CHILDREN_OFFSET,
+    };
+    pub const FIRST_ELEMENT_CHILD: Field =
+        Self::element_link(NodeCore::FIRST_CHILD_OFFSET, NodeCore::NEXT_SIBLING_OFFSET);
+    pub const LAST_ELEMENT_CHILD: Field =
+        Self::element_link(NodeCore::LAST_CHILD_OFFSET, NodeCore::PREVIOUS_SIBLING_OFFSET);
+    pub const PREVIOUS_ELEMENT_SIBLING: Field =
+        Self::element_link(NodeCore::PREVIOUS_SIBLING_OFFSET, NodeCore::PREVIOUS_SIBLING_OFFSET);
+    pub const NEXT_ELEMENT_SIBLING: Field =
+        Self::element_link(NodeCore::NEXT_SIBLING_OFFSET, NodeCore::NEXT_SIBLING_OFFSET);
+
     pub const DOCUMENT_CURRENT_SCRIPT: Field =
         Field::Member(offset_of!(DocumentPrefix, core) + DocumentCore::CURRENT_SCRIPT_OFFSET);
     pub const ATTR_OWNER_ELEMENT: Field = Field::Member(offset_of!(AttrPrefix, core) + AttrCore::OWNER_ELEMENT_OFFSET);

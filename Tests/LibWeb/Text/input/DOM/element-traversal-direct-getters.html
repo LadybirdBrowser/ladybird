@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function first(parent) {
+        return parent.firstElementChild;
+    }
+
+    function last(parent) {
+        return parent.lastElementChild;
+    }
+
+    function next(node) {
+        return node.nextElementSibling;
+    }
+
+    function previous(node) {
+        return node.previousElementSibling;
+    }
+
+    function documentElement(doc) {
+        return doc.documentElement;
+    }
+
+    function children(parent) {
+        return parent.children;
+    }
+
+    function childNodes(node) {
+        return node.childNodes;
+    }
+
+    test(() => {
+        const parent = document.createElement("section");
+        parent.innerHTML = "text<!--x--><p></p>text<!--y--><a></a><!--z-->text";
+        const p = parent.querySelector("p");
+        const a = parent.querySelector("a");
+        const middle = p.nextSibling;
+        const doc = document.implementation.createHTMLDocument();
+        const fragment = document.createDocumentFragment();
+        fragment.append("text", document.createComment("x"), document.createElement("span"));
+        // Keep references through the loop to test the identity of the two live collections.
+        const elements = parent.children;
+        const nodes = parent.childNodes;
+
+        let matches = true;
+        for (let i = 0; i < 1000; ++i) {
+            matches &&= first(parent) === p && last(parent) === a;
+            matches &&= next(p) === a && previous(a) === p;
+            matches &&= next(middle) === a && previous(middle) === p;
+            matches &&= first(fragment) === fragment.lastChild && last(fragment) === fragment.lastChild;
+            matches &&= first(doc) === documentElement(doc) && last(doc) === doc.documentElement;
+            matches &&= children(parent) === elements && childNodes(parent) === nodes;
+        }
+        println(`skip text, comments and doctype: ${matches}`);
+        println(`ends of list: ${previous(p) === null && next(a) === null}`);
+        p.remove();
+        println(`after removing the first element: ${first(parent) === a && previous(middle) === null}`);
+        a.remove();
+        println(`only text and comments: ${first(parent) === null && last(parent) === null && next(middle) === null}`);
+        println(`live collections: ${children(parent).length}, ${childNodes(parent).length}`);
+        doc.documentElement.remove();
+        println(`only a doctype: ${documentElement(doc) === null}`);
+
+        const fresh = document.createElement("section");
+        println(`first access: ${children(fresh).length}, ${childNodes(fresh).length}`);
+        fresh.append("text", p, a);
+        println(`after append: ${children(fresh).length}, ${childNodes(fresh).length}`);
+        withCollectedWrapper(() => {
+            const list = children(fragment);
+            list.marker = "preserved";
+            return list;
+        }, () => children(fragment), list => println(`after GC: ${list.marker}`));
+
+        Object.defineProperty(parent, "children", { value: "own property" });
+        println(`override: ${children(parent)}`);
+    });
+</script>

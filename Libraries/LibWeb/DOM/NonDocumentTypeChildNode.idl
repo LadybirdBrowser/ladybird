@@ -1,7 +1,7 @@
 // https://dom.spec.whatwg.org/#nondocumenttypechildnode
 interface mixin NonDocumentTypeChildNode {
-    [ImplementedIn=Rust] readonly attribute Element? previousElementSibling;
-    [ImplementedIn=Rust] readonly attribute Element? nextElementSibling;
+    [ImplementedIn=Rust, DirectGetter=previous_element_sibling] readonly attribute Element? previousElementSibling;
+    [ImplementedIn=Rust, DirectGetter=next_element_sibling] readonly attribute Element? nextElementSibling;
 };
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-parsing-and-serialization

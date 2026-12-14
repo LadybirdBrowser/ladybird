@@ -3477,7 +3477,7 @@ fn direct_getters_check_the_host_class_and_unsigned_range() {
 }
 
 fn get_by_id_reads_direct_getter_wrappers_inline_from(compressed_field: bool) {
-    use crate::snapshot::{DirectGetterFields, DirectGetterValue, PropertyCacheKind, WrapperFilter};
+    use crate::snapshot::{DirectGetterFields, DirectGetterValue, PropertyCacheKind, WrapperLink};
 
     // A wrapper whose implementation is in its word 10, with an accessor
     // property 1 whose getter reads the implementation's word 2 (or, as a
@@ -3506,8 +3506,11 @@ fn get_by_id_reads_direct_getter_wrappers_inline_from(compressed_field: bool) {
         implementation_value: if compressed_field { 20 } else { 16 },
         class: None,
         value: DirectGetterValue::Wrapper {
-            filter: WrapperFilter::None,
-            compressed: compressed_field,
+            link: if compressed_field {
+                WrapperLink::CompressedPointer
+            } else {
+                WrapperLink::Pointer
+            },
             main_world_wrapper: 8,
             weak_impl_value: 8,
         },

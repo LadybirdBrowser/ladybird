@@ -33,12 +33,21 @@ pub enum DirectGetterClass {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WrapperFilter {
-    None,
-    /// Return null for a link to the receiver itself.
+pub enum WrapperLink {
+    Pointer,
+    CompressedPointer,
+    /// A compressed pointer. Return null for a link to the receiver itself.
     OtherThanSelf,
-    /// Return null outside a range of class ids.
-    Class(ClassIdRange),
+    /// A compressed pointer. Skip cells outside the given class by following their compressed
+    /// pointer at `next`, or return null if there is no such link.
+    OfClass {
+        class: ClassIdRange,
+        next: Option<u32>,
+    },
+    /// A pointer to storage containing a compressed pointer. Run the getter if either is missing.
+    Lazy {
+        offset: u32,
+    },
 }
 
 /// An implementation with this bit set stores a fixed value at a different offset.
@@ -61,12 +70,11 @@ pub struct Uint32Cache {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DirectGetterValue {
-    /// The main world wrapper of a cell pointer, or null for a null field.
+    /// The main world wrapper of a linked cell.
     Wrapper {
-        compressed: bool,
+        link: WrapperLink,
         main_world_wrapper: u32,
         weak_impl_value: u32,
-        filter: WrapperFilter,
     },
     /// One bit of a byte, given by a mask.
     Flag(u8),

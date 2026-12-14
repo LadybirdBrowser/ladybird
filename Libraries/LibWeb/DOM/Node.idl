@@ -13,7 +13,7 @@ interface Node : EventTarget {
     const unsigned short DOCUMENT_TYPE_NODE = 10;
     const unsigned short DOCUMENT_FRAGMENT_NODE = 11;
     const unsigned short NOTATION_NODE = 12; // legacy
-    [ImplementedIn=Rust, DirectGetter=type] readonly attribute unsigned short nodeType;
+    [ImplementedIn=Rust, DirectGetter=node_type] readonly attribute unsigned short nodeType;
     [ImplementedIn=Rust] readonly attribute DOMString nodeName;
 
     [ImplementedIn=Rust] readonly attribute USVString baseURI;
@@ -24,7 +24,7 @@ interface Node : EventTarget {
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node? parentNode;
     [ImplementedIn=Rust, DirectGetter] readonly attribute Element? parentElement;
     [ImplementedIn=Rust, DirectGetter] boolean hasChildNodes();
-    [SameObject, ImplementedIn=Rust] readonly attribute NodeList childNodes;
+    [SameObject, ImplementedIn=Rust, DirectGetter] readonly attribute NodeList childNodes;
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node? firstChild;
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node? lastChild;
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node? previousSibling;

@@ -252,9 +252,11 @@ size_t Node::RareData::external_memory_size() const
 
 OwnPtr<Node::RareData> Node::create_rare_data() const
 {
-    // NB: libweb_rust reads the registered observer list where the rare data keeps it.
+    // NB: libweb_rust reads these fields directly from the node's rare data.
     static_assert(offsetof(RareData, registered_observer_list) == RustFFI::RARE_DATA_REGISTERED_OBSERVER_LIST_OFFSET);
     static_assert(offsetof(RareData, rust_extras) == RustFFI::RARE_DATA_EXTRAS_OFFSET);
+    static_assert(offsetof(RareData, child_nodes) == RustFFI::RARE_DATA_CHILD_NODES_OFFSET);
+    static_assert(offsetof(RareData, children) == RustFFI::RARE_DATA_CHILDREN_OFFSET);
     return make<RareData>();
 }
 

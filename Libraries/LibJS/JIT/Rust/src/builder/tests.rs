@@ -1234,8 +1234,7 @@ pub(crate) mod property_access {
                             implementation_value: 16,
                             class: None,
                             value: crate::snapshot::DirectGetterValue::Wrapper {
-                                filter: crate::snapshot::WrapperFilter::None,
-                                compressed: false,
+                                link: crate::snapshot::WrapperLink::Pointer,
                                 main_world_wrapper: 24,
                                 weak_impl_value: 32,
                             },

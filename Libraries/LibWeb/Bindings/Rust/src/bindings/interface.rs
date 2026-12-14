@@ -26,8 +26,8 @@ use libjs_rust::api::{
     DirectGetterValue, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, ExternalMemorySize,
     FunctionObject, Gc, HostObject, JS_HOST_OBJECT_HOST_DATA_OFFSET, JS_HOST_OBJECT_WRAPPABLE_OFFSET, JSHostClass,
     Object, PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm,
-    ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, WrapperFilter, get_function_realm, host_class_of,
-    host_data_of, is_host_instance_of,
+    ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, WrapperLink, get_function_realm, host_class_of, host_data_of,
+    is_host_instance_of,
 };
 
 use libweb_rust::dom::direct_getters::{self, Field};
@@ -948,12 +948,11 @@ fn node_class_range(class: NodeClassId) -> ClassIdRange {
     }
 }
 
-fn wrapper_value(compressed: bool, filter: WrapperFilter) -> DirectGetterValue {
+fn wrapper_value(link: WrapperLink) -> DirectGetterValue {
     DirectGetterValue::Wrapper {
-        compressed,
+        link,
         main_world_wrapper: direct_getters::MAIN_WORLD_WRAPPER_OFFSET as u32,
         weak_impl_value: libgc_api::layout::WEAK_IMPL_POINTER_OFFSET as u32,
-        filter,
     }
 }
 
@@ -961,13 +960,17 @@ fn wrapper_value(compressed: bool, filter: WrapperFilter) -> DirectGetterValue {
 /// errors, creating missing wrappers and values that the fast path cannot represent.
 fn direct_getter(field: Field, class: DirectGetterClass, wrapper_offset: usize, base: usize) -> DirectGetterFields {
     let (offset, value) = match field {
-        Field::Member(offset) => (offset, wrapper_value(true, WrapperFilter::None)),
+        Field::Member(offset) => (offset, wrapper_value(WrapperLink::CompressedPointer)),
         Field::HasMember(offset) => (offset, DirectGetterValue::HasCompressedPointer),
-        Field::Pointer(offset) => (offset, wrapper_value(false, WrapperFilter::None)),
-        Field::MemberOtherThanSelf(offset) => (offset, wrapper_value(true, WrapperFilter::OtherThanSelf)),
-        Field::MemberOfClass(offset, class) => (
+        Field::Pointer(offset) => (offset, wrapper_value(WrapperLink::Pointer)),
+        Field::MemberOtherThanSelf(offset) => (offset, wrapper_value(WrapperLink::OtherThanSelf)),
+        Field::LazyMember { storage, offset } => (storage, wrapper_value(WrapperLink::Lazy { offset: offset as u32 })),
+        Field::MemberOfClass { offset, class, next } => (
             offset,
-            wrapper_value(true, WrapperFilter::Class(node_class_range(class))),
+            wrapper_value(WrapperLink::OfClass {
+                class: node_class_range(class),
+                next: next.map(|offset| offset as u32),
+            }),
         ),
         Field::Flag(offset, mask) => (offset, DirectGetterValue::Flag(mask)),
         Field::Uint8(offset) => (offset, DirectGetterValue::Uint8),
