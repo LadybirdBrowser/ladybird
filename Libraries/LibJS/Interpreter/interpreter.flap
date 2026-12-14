@@ -13,7 +13,7 @@ inline fn max(lhs: u32, rhs: u32) -> u32 {
 
 inline fn call_length(count: u32) -> u32 {
     # NB: 7 is what a Call takes up before its arguments, which are a byte each. Any call breaks if it goes out of date.
-    let length: u32 = 7 + count;
+    let length: u32 = count + 7;
     length
 }
 
@@ -3410,12 +3410,10 @@ handler GetById(
         let native_frame_end: u64 = frame_base + SIZEOF_EXECUTION_CONTEXT;
         assert(native_frame_end >= frame_base);
         guard native_frame_end <= native_stack_limit else invoke_accessor_slow;
-        let native_limit_vm = current_vm();
-        let machine_stack_limit: u64 = native_limit_vm.stack_base + VM_STACK_SPACE_LIMIT;
-        assert(machine_stack_limit >= native_limit_vm.stack_base);
+        let machine_stack_limit: u64 = native_stack_vm.stack_base + VM_STACK_SPACE_LIMIT;
+        assert(machine_stack_limit >= native_stack_vm.stack_base);
         guard machine_stack_limit <= fp else invoke_accessor_slow;
-        let native_stack_update_vm = current_vm();
-        native_stack_update_vm.interpreter_stack_top = native_frame_end;
+        native_stack_vm.interpreter_stack_top = native_frame_end;
         # RawNativeFunction is the zero-valued native function table type.
         native_frame.slot_count = native_function_type;
         native_frame.argument_count = native_function_type;
@@ -3444,11 +3442,10 @@ handler GetById(
         # The exception helper only needs a PC within the current instruction.
         native_frame.caller_return_pc = native_pc + 1;
         native_frame.caller_dst_raw = destination_offset;
-        let native_running_vm = current_vm();
-        native_running_vm.running_execution_context = native_frame;
+        native_stack_vm.running_execution_context = native_frame;
         # The getter runs in its own realm, as in call_raw_native_function().
-        native_frame.realm_without_function = native_running_vm.current_realm;
-        native_running_vm.current_realm = function.shape.realm;
+        native_frame.realm_without_function = native_stack_vm.current_realm;
+        native_stack_vm.current_realm = function.shape.realm;
         exec_ctx = native_frame;
         values = exec_ctx.slots;
         let native_function = native_function_entry.function;
@@ -4176,11 +4173,13 @@ inline fn enter_ecmascript_function_call(
     let slot_address: u64 = frame_end - alias(formal_count) * SIZEOF_VALUE;
     let argument_slots: Sequence<Value> = alias(slot_address);
     copy_call_arguments(argument_slots, argument_operand_indices, actual_argument_count);
-    let mut argument_index: u32 = actual_argument_count;
-    let undefined_slot: Value = Value<Undefined>;
-    while argument_index < formal_count {
-        argument_slots[argument_index] = undefined_slot;
-        argument_index = argument_index + 1;
+    if actual_argument_count < formal_count {
+        let undefined_slot: Value = Value<Undefined>;
+        let mut argument_index: u32 = actual_argument_count;
+        do {
+            argument_slots[argument_index] = undefined_slot;
+            argument_index = argument_index + 1;
+        } while argument_index < formal_count;
     }
     pb = executable_pointer.bytecode_data;
     switch_dispatch_table(executable_pointer);
@@ -4213,12 +4212,10 @@ inline fn call_raw_native_function(
     let native_frame_end: u64 = frame_base + native_frame_size;
     assert(native_frame_end >= frame_base);
     guard native_frame_end <= native_stack_limit else slow;
-    let native_limit_vm = current_vm();
-    let machine_stack_limit: u64 = native_limit_vm.stack_base + VM_STACK_SPACE_LIMIT;
-    assert(machine_stack_limit >= native_limit_vm.stack_base);
+    let machine_stack_limit: u64 = native_stack_vm.stack_base + VM_STACK_SPACE_LIMIT;
+    assert(machine_stack_limit >= native_stack_vm.stack_base);
     guard machine_stack_limit <= fp else slow;
-    let native_stack_update_vm = current_vm();
-    native_stack_update_vm.interpreter_stack_top = native_frame_end;
+    native_stack_vm.interpreter_stack_top = native_frame_end;
     native_frame.slot_count = actual_argument_count;
     native_frame.argument_count = actual_argument_count;
     native_frame.passed_argument_count = actual_argument_count;
@@ -4246,16 +4243,15 @@ inline fn call_raw_native_function(
     native_frame.caller_dst_raw = destination_offset;
     let native_frame_values = native_frame.slots;
     copy_call_arguments(native_frame_values, argument_operand_indices, actual_argument_count);
-    let native_running_vm = current_vm();
-    native_running_vm.running_execution_context = native_frame;
+    native_stack_vm.running_execution_context = native_frame;
     # The function runs in its own realm, which may be another one. The
     # frame keeps the caller's realm, which the return makes current again,
     # as does the runtime when it unwinds the frame of a function that threw.
-    native_frame.realm_without_function = native_running_vm.current_realm;
-    native_running_vm.current_realm = function.shape.realm;
+    native_frame.realm_without_function = native_stack_vm.current_realm;
+    native_stack_vm.current_realm = function.shape.realm;
     exec_ctx = native_frame;
     values = exec_ctx.slots;
-    let native_function_entry = &native_running_vm.native_function_table[native_function_index & NATIVE_FUNCTION_TABLE_INDEX_MASK];
+    let native_function_entry = &native_stack_vm.native_function_table[native_function_index & NATIVE_FUNCTION_TABLE_INDEX_MASK];
     assert(native_function_entry.type < NATIVE_FUNCTION_TYPE_COUNT);
     let native_function = native_function_entry.function;
     # FIXME: Bind native_payload directly once the allocator can keep the
