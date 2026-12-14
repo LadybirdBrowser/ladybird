@@ -573,6 +573,7 @@ protected:
     Main::Arguments& arguments() { return m_arguments; }
 
     bool has_spare_web_content_process() const { return m_spare_web_content_process; }
+    bool keeps_spare_web_content_process() const;
 
 private:
     ErrorOr<void> create_profile(Optional<StringView> profile_name, Optional<StringView> profile_path, bool temporary_profile);

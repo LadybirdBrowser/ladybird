@@ -36,6 +36,14 @@ public:
     }
 };
 
+// NB: Spare processes are off by default, and these tests are about them.
+void keep_spare_web_content_process(TestApplication& app)
+{
+    auto tab_settings = app.settings().tab_settings();
+    tab_settings.keep_spare_web_content_process = true;
+    app.settings().set_tab_settings(tab_settings);
+}
+
 Core::AnonymousBuffer load_theme()
 {
     auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
@@ -91,6 +99,7 @@ TEST_CASE(spare_is_dropped_when_its_process_exits)
     Test::HeadlessTestEnvironment environment { "TestSpareWebContentProcess"sv };
     HashTable<pid_t> exited_pids;
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    keep_spare_web_content_process(*app);
     auto theme = load_theme();
 
     auto& process_manager = WebView::Application::process_manager();
@@ -118,6 +127,7 @@ TEST_CASE(spare_is_not_taken_once_its_connection_closed)
     Optional<WebView::Process> held_spare_exit;
     Optional<int> held_spare_exit_status;
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    keep_spare_web_content_process(*app);
     auto theme = load_theme();
 
     auto first_tab = WebView::HeadlessWebView::create(theme, { 800, 600 });

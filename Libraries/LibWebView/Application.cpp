@@ -2324,19 +2324,27 @@ ErrorOr<Application::ChildFrameWebContentProcess> Application::launch_child_fram
     };
 }
 
-void Application::launch_spare_web_content_process()
+bool Application::keeps_spare_web_content_process() const
 {
     // Spare WebContent processes inherit the active WebDriver endpoint, but they are not part of the
     // session and can race browser shutdown while bootstrapping.
     if (browser_options().webdriver_browser_endpoint.has_value())
-        return;
+        return false;
 
     // Disable spare processes when debugging WebContent. Otherwise, it breaks running
     // `gdb attach -p $(pidof ladybird-render)`.
     if (browser_options().debug_helper_processes.contains_slow(ProcessType::WebContent))
-        return;
+        return false;
     // Disable spare processes when profiling WebContent. This reduces callgrind logging we are not interested in.
     if (browser_options().profile_helper_process == ProcessType::WebContent)
+        return false;
+
+    return m_settings->tab_settings().keep_spare_web_content_process;
+}
+
+void Application::launch_spare_web_content_process()
+{
+    if (!keeps_spare_web_content_process())
         return;
 
     if (m_spare_web_content_process || m_has_queued_task_to_launch_spare_web_content_process)
@@ -2345,6 +2353,9 @@ void Application::launch_spare_web_content_process()
 
     Core::deferred_invoke([this]() {
         m_has_queued_task_to_launch_spare_web_content_process = false;
+        // NB: The user may have turned spare processes off since the launch was queued.
+        if (!keeps_spare_web_content_process())
+            return;
 
         auto web_content_client = create_web_content_client(default_session(), allocate_page_id());
         if (web_content_client.is_error()) {
@@ -4024,6 +4035,15 @@ void Application::appearance_changed(Badge<ApplicationSettingsObserver>)
 void Application::tab_settings_changed(Badge<ApplicationSettingsObserver>)
 {
     update_tabs_display();
+
+    if (keeps_spare_web_content_process()) {
+        launch_spare_web_content_process();
+        return;
+    }
+
+    // A spare hosts no page, so it closes as the process of a tab does once its last page is closed.
+    if (auto spare = move(m_spare_web_content_process); spare && spare->is_open())
+        spare->close_server_if_unused();
 }
 
 void Application::background_networking_settings_changed(Badge<ApplicationSettingsObserver>)

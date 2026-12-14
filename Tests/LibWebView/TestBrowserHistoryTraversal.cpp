@@ -104,6 +104,11 @@ TEST_CASE(browser_history_traversal)
 
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
 
+    // NB: Spare processes are off by default, and this test checks how a view adopts one.
+    auto tab_settings = app->settings().tab_settings();
+    tab_settings.keep_spare_web_content_process = true;
+    app->settings().set_tab_settings(tab_settings);
+
     auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
     auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
 
