@@ -9,11 +9,11 @@
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleScope.h>
-#include <LibWeb/CSS/StyleSheetInvalidation.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 
 namespace Web::CSS::Invalidation {
 
@@ -40,10 +40,10 @@ void evaluate_media_rules_and_publish_conditions(DOM::Document& document)
         if (result.font_rule_inputs_changed)
             style_sheet.reload_fonts_after_media_query_change();
         // The evaluation recorded the changed rule conditions already; publish the sheet gate too.
-        style_sheet.record_conditions_for_owners();
+        StyleEngineFFI::rust_sheet_record_conditions_for_owners(style_sheet.native_sheet().handle());
         style_sheet.for_each_owning_style_scope([&](StyleScope& style_scope) {
             if (result.style_cache_inputs_changed)
-                invalidate_rule_cache_after_style_sheet_change(style_scope, style_sheet);
+                StyleEngineFFI::web_css_scope_sheet_changed(&style_scope.node(), style_sheet.has_counter_style_rules());
             if (result.layer_order_inputs_changed)
                 scopes_with_changed_layer_order.set(&style_scope);
         });

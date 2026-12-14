@@ -111,7 +111,6 @@ public:
     void reload_fonts_after_media_query_change();
     void synchronize_fonts_after_rule_change();
     void recalculate_rule_caches();
-    void record_conditions_for_owners();
 
     ReadonlySpan<GC::Member<DOM::Node>> owning_documents_or_shadow_roots() const;
     void invalidate_owners();
