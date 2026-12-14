@@ -1,0 +1,5 @@
+written: localStorage: 1, IndexedDB: [site-data], caches: [site-data]
+open connection: held
+forget and load again: ""
+after: localStorage: 0, IndexedDB: [], caches: []
+unload: ""

@@ -1,0 +1,7 @@
+{
+    "manifest_version": 2,
+    "name": "Site data test extension",
+    "version": "1.0",
+    "background": { "scripts": ["background.js"] },
+    "web_accessible_resources": ["war/*"]
+}

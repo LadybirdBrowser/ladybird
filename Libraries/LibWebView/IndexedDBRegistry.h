@@ -47,11 +47,14 @@ public:
     void remove_session(u64 session_id);
 
     void clear_site_data_since(BrowsingSession&, UnixDateTime);
+    void clear_site_data_of(BrowsingSession&, String const& storage_key);
 
     u64 usage(BrowsingSession&, String const& storage_key);
 
 private:
     IndexedDBRegistry() = default;
+
+    void clear_storage_keys(BrowsingSession&, ReadonlySpan<String> storage_keys);
 
     struct Client {
         u64 session_id { 0 };

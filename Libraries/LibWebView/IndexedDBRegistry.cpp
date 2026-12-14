@@ -107,13 +107,25 @@ void IndexedDBRegistry::clear_site_data_since(BrowsingSession& session, UnixDate
     if (session.indexed_db_store)
         storage_keys = session.indexed_db_store->storage_keys_written_since(since);
 
-    // NB: A session that no agent used IndexedDB in yet has no backend, and only rows from earlier runs.
-    Vector<String> kept;
     if (auto backend = m_backends.get(session.id()); backend.has_value()) {
         for (auto& storage_key : (*backend)->storage_keys_written_since(since)) {
             if (!storage_keys.contains_slow(storage_key))
                 storage_keys.append(move(storage_key));
         }
+    }
+    clear_storage_keys(session, storage_keys);
+}
+
+void IndexedDBRegistry::clear_site_data_of(BrowsingSession& session, String const& storage_key)
+{
+    clear_storage_keys(session, ReadonlySpan<String> { &storage_key, 1 });
+}
+
+void IndexedDBRegistry::clear_storage_keys(BrowsingSession& session, ReadonlySpan<String> storage_keys)
+{
+    // NB: A session that no agent used IndexedDB in yet has no backend, and only rows from earlier runs.
+    Vector<String> kept;
+    if (auto backend = m_backends.get(session.id()); backend.has_value()) {
         for (auto const& storage_key : storage_keys) {
             if (!(*backend)->clear_storage_key(storage_key)) {
                 warnln("Unable to delete the IndexedDB databases of {} from the profile; they stay", storage_key);
