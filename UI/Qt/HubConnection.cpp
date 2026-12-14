@@ -153,10 +153,10 @@ void HubConnection::view_clear_backing_stores(u64 view_id)
         view->did_clear_backing_stores();
 }
 
-void HubConnection::view_set_remote_layer(u64 view_id, Compositing::RemoteLayerHostHandle host_handle)
+void HubConnection::page_host_set_remote_layer(u64 page_host_id, Compositing::RemoteLayerHostHandle host_handle)
 {
-    if (auto* view = RemoteView::find(view_id))
-        view->did_set_remote_layer(host_handle);
+    if (auto* page_host = PageHost::find(page_host_id))
+        page_host->did_set_remote_layer(host_handle);
 }
 
 void HubConnection::view_did_present_frame_in_remote_layer(u64 view_id, Gfx::IntSize size, double device_pixel_ratio)

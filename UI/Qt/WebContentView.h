@@ -29,6 +29,7 @@
 #include <LibWebView/WebCompatReport.h>
 #include <UI/Qt/BackingStoreRelease.h>
 #include <UI/Qt/CompositorLayerPicker.h>
+#include <UI/Qt/PageHost.h>
 #include <UI/Qt/RemoteView.h>
 #include <UI/Qt/ScreenshotSelectionOverlay.h>
 
@@ -41,14 +42,6 @@
 #include <QUrl>
 #include <QVariant>
 #include <memory>
-
-#ifdef AK_OS_MACOS
-#    define LADYBIRD_QT_USE_IOSURFACE_LAYER 1
-#elif defined(USE_DIRECTX)
-#    define LADYBIRD_QT_USE_WIN32_PAGE_WINDOW 1
-#elif defined(USE_VULKAN_DMABUF_IMAGES)
-#    define LADYBIRD_QT_USE_VULKAN_WINDOW 1
-#endif
 
 #include <QWidget>
 
@@ -71,7 +64,6 @@ namespace Ladybird {
 
 class WaylandPageSurface;
 class WaylandPointerLock;
-enum class LayerUpdateStage : u8;
 
 }
 
@@ -144,6 +136,13 @@ public:
     virtual void focusOutEvent(QFocusEvent*) override;
     void update_page_focus();
     virtual bool event(QEvent*) override;
+
+    // The page host that the view belongs to, which shows the view's page while it shows the view.
+    PageHost* page_host() const { return m_page_host; }
+    void set_page_host(Badge<PageHost>, PageHost* page_host) { m_page_host = page_host; }
+    bool is_shown_by_page_host() const;
+    // Gives the view a page host that shows nothing but the view.
+    void show_in_page_host_of_its_own();
 
     void set_viewport_rect(Gfx::IntRect);
     void push_viewport_size();
@@ -387,9 +386,6 @@ private:
 
 #ifdef AK_OS_MACOS
     void track_scroll_gesture_as_swipe(Web::MouseEvent const&, u64 appkit_gesture);
-    void show_swipe_indicator(bool swipes_back, qreal progress);
-    void confirm_swipe_indicator();
-    void hide_swipe_indicator(bool swipes_back);
 
     NativeTextEditingBindings m_native_text_editing_bindings;
 
@@ -411,55 +407,22 @@ private:
     Vector<QPointer<QWidget>> m_watched_ancestors;
 #endif
 
-#ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
+    friend class PageHost;
+    void did_change_whether_page_host_shows_view();
+    PageHost* m_page_host { nullptr };
+    OwnPtr<PageHost> m_page_host_of_its_own;
 
-    bool ensure_iosurface_layer_attached_to_native_view();
-    void present_current_paintable_as_layer_contents();
-    void update_iosurface_layer_frame();
-    void update_iosurface_layer_background_color();
-    void detach_iosurface_layer_from_native_view();
-    void destroy_iosurface_layer();
+#ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
     void update_whether_qt_paints_view();
     virtual QPaintEngine* paintEngine() const override;
     virtual void childEvent(QChildEvent*) override;
-
-    void* m_iosurface_layer { nullptr };
-    void* m_page_dim_layer { nullptr };
-    void* m_swipe_indicator_layer { nullptr };
-    enum class SwipeIndicatorState : u8 {
-        Hidden,
-        Shown,
-        Activated,
-    };
-    SwipeIndicatorState m_swipe_indicator_state { SwipeIndicatorState::Hidden };
-
-    // The Compositor commits the page's frames into a remote layer, which this layer shows by the ID of its context.
-    static bool can_host_remote_layers();
-    virtual void remote_layer_changed(Compositing::RemoteLayerHostHandle) override;
-    void update_remote_layer_host();
-    void synchronize_resize_with_remote_layer();
-    void await_resized_frame_before_commit(u64 token);
-    void release_resized_frame_with_commit(u64 token);
-    Optional<u64> m_synchronized_resize_token;
-    MonotonicTime m_last_resize_time { MonotonicTime::now_coarse() };
-    bool m_page_lags_behind_resize { false };
-    void* m_remote_layer_host { nullptr };
-    u32 m_remote_layer_context_id { 0 };
-    bool m_asked_for_remote_layer { false };
 #endif
 
 #ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-    virtual void remote_layer_changed(Compositing::RemoteLayerHostHandle) override;
     virtual void childEvent(QChildEvent*) override;
     virtual bool eventFilter(QObject*, QEvent*) override;
     bool has_visible_child_over_page() const;
-    void update_whether_view_hosts_remote_layer();
-    void update_remote_layer_window_position();
-    void place_remote_layer_window(LayerUpdateStage);
-    bool m_hosts_remote_layer { false };
-    void* m_remote_layer_window { nullptr };
-    WId m_remote_layer_window_parent { 0 };
-    Optional<QPoint> m_remote_layer_window_position;
+    void update_whether_page_is_shown_in_window_of_its_own();
 
     // The pixels of the frame on screen, read back from GPU memory once for each frame that Qt paints itself.
     struct FrameReadFromGpu {

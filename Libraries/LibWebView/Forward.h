@@ -64,6 +64,7 @@ class NetworkLoader;
 class OutOfProcessWebView;
 class NotificationBackend;
 class NotificationManager;
+class PageHost;
 class PageTranslation;
 class PictureInPictureManager;
 class RecordingNotificationBackend;

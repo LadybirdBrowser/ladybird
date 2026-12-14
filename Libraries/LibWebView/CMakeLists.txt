@@ -75,6 +75,7 @@ set(SOURCES
     NotificationManager.cpp
     NowPlayingInfo.cpp
     PageBackingStores.cpp
+    PageHost.cpp
     PageTranslation.cpp
     PartitionedRequestServerClient.cpp
     PictureInPictureManager.cpp

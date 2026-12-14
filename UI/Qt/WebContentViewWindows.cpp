@@ -138,7 +138,7 @@ RefPtr<Gfx::Bitmap const> WebContentView::cpu_bitmap_of(Paintable const& paintab
 // The page's window covers the view while it shows the page, so there is nothing of the frame for Qt to paint then.
 RefPtr<Gfx::Bitmap const> WebContentView::cpu_bitmap_to_paint(Paintable const& paintable) const
 {
-    if (m_hosts_remote_layer && m_remote_layer_window)
+    if (is_shown_by_page_host() && m_page_host->covers_widget_with_page_window())
         return {};
     return cpu_bitmap_of(paintable);
 }
@@ -165,90 +165,23 @@ bool WebContentView::has_visible_child_over_page() const
 
 // Surfaces that float over the page are in layers of the window's composition tree, which lie above the page's
 // window, so the page does not step aside for them.
-void WebContentView::update_whether_view_hosts_remote_layer()
+void WebContentView::update_whether_page_is_shown_in_window_of_its_own()
 {
-    // The page's window lies in the browser window, so a view that moves to another window needs a page window there.
-    if (m_remote_layer_window && m_remote_layer_window_parent != window()->internalWinId()) {
-        if (m_hosts_remote_layer) {
-            m_hosts_remote_layer = false;
-            set_hosts_remote_layer(false);
-        }
-        // The old window still lies in the old browser window until the Compositor lets go of it, so it is not moved.
-        m_remote_layer_window = nullptr;
-        m_remote_layer_window_parent = 0;
-        m_remote_layer_window_position = {};
-    }
+    if (!is_shown_by_page_host())
+        return;
 
     // Without layers, everything that floats over the page is painted by Qt, so the page is as well. Every view checks
     // again once layers become unavailable.
     [[maybe_unused]] static bool const s_watches_layer_availability = [] {
         FloatingSurfaceLayer::on_unavailable([] {
             RemoteView::for_each([](RemoteView& view) {
-                static_cast<WebContentView&>(view).update_whether_view_hosts_remote_layer();
+                static_cast<WebContentView&>(view).update_whether_page_is_shown_in_window_of_its_own();
             });
         });
         return true;
     }();
-    auto should_host = window()->internalWinId() != 0 && isVisible() && !has_visible_child_over_page() && FloatingSurfaceLayer::are_available();
-    if (m_hosts_remote_layer == should_host)
-        return;
-    m_hosts_remote_layer = should_host;
-    set_hosts_remote_layer(should_host);
-}
-
-void WebContentView::remote_layer_changed(Compositing::RemoteLayerHostHandle host_handle)
-{
-    m_remote_layer_window = nullptr;
-    m_remote_layer_window_parent = 0;
-    m_remote_layer_window_position = {};
-    // A window that arrives after the view stopped hosting the page stays where the Compositor keeps it until it goes.
-    if (m_hosts_remote_layer && host_handle.kind == Compositing::RemoteLayerHostKind::Win32ChildWindow && window()->internalWinId() != 0) {
-        auto remote_layer_window = reinterpret_cast<HWND>(static_cast<uintptr_t>(host_handle.id));
-        auto parent = reinterpret_cast<HWND>(window()->internalWinId());
-        SetParent(remote_layer_window, parent);
-        // The Compositor's window may already be gone, which leaves the page for Qt to paint.
-        if (GetAncestor(remote_layer_window, GA_PARENT) != parent) {
-            schedule_repaint();
-            return;
-        }
-        m_remote_layer_window = remote_layer_window;
-        m_remote_layer_window_parent = window()->internalWinId();
-        // The page's window lies in the browser window, so it moves along with any widget the view lies in.
-        for (QWidget* ancestor = parentWidget(); ancestor && !ancestor->isWindow(); ancestor = ancestor->parentWidget())
-            ancestor->installEventFilter(this);
-        place_remote_layer_window(LayerUpdateStage::AfterLayers);
-    }
-    schedule_repaint();
-}
-
-// The page's window moves in the same update as the layers over it, once the layout has settled, as a layout can place
-// the view somewhere else on its way.
-void WebContentView::update_remote_layer_window_position()
-{
-    if (!m_remote_layer_window)
-        return;
-    FloatingSurfaceLayer::schedule_alongside_layer_updates(*this, [this](auto stage) { place_remote_layer_window(stage); });
-}
-
-// The chrome that floats beside the page lies above it and to its left. Moving toward that chrome, the page's window
-// moves before the layers do, and moving away from it, after them, so that the window's empty background never shows
-// between the page and a layer.
-void WebContentView::place_remote_layer_window(LayerUpdateStage stage)
-{
-    if (!m_remote_layer_window)
-        return;
-    auto position = mapTo(window(), QPoint { 0, 0 }) * device_pixel_ratio();
-    // Placing a window of another process waits for that process, so the page's window is only placed when it moves.
-    if (m_remote_layer_window_position == position)
-        return;
-    auto moves_toward_chrome = m_remote_layer_window_position.has_value()
-        && (position.x() < m_remote_layer_window_position.value().x() || position.y() < m_remote_layer_window_position.value().y());
-    auto stage_to_move_in = moves_toward_chrome ? LayerUpdateStage::BeforeLayers : LayerUpdateStage::AfterLayers;
-    if (stage != stage_to_move_in)
-        return;
-    // The page's window lies under the chrome's native windows, which overlay the page.
-    if (SetWindowPos(static_cast<HWND>(m_remote_layer_window), HWND_BOTTOM, position.x(), position.y(), 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOCOPYBITS))
-        m_remote_layer_window_position = position;
+    auto shows_page_in_window_of_its_own = window()->internalWinId() != 0 && isVisible() && !has_visible_child_over_page() && FloatingSurfaceLayer::are_available();
+    m_page_host->set_shows_page_in_window_of_its_own(shows_page_in_window_of_its_own);
 }
 
 void WebContentView::childEvent(QChildEvent* event)
@@ -257,15 +190,13 @@ void WebContentView::childEvent(QChildEvent* event)
     if (event->added() && event->child()->isWidgetType())
         event->child()->installEventFilter(this);
     if (event->removed())
-        update_whether_view_hosts_remote_layer();
+        update_whether_page_is_shown_in_window_of_its_own();
 }
 
 bool WebContentView::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched->parent() == this && (event->type() == QEvent::Show || event->type() == QEvent::Hide))
-        update_whether_view_hosts_remote_layer();
-    if (watched->parent() != this && (event->type() == QEvent::Move || event->type() == QEvent::Resize))
-        update_remote_layer_window_position();
+        update_whether_page_is_shown_in_window_of_its_own();
     return WebContentViewBase::eventFilter(watched, event);
 }
 
