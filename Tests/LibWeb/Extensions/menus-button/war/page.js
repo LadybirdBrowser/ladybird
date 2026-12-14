@@ -1,0 +1,47 @@
+// Makes menu items for the menu of the toolbar button, and answers the commands of the test that framed this page.
+const describe = async promise => {
+    try {
+        return JSON.stringify(await promise);
+    } catch (error) {
+        return `error: ${error.message}`;
+    }
+};
+
+browser.menus.onClicked.addListener((info, tab) => {
+    parent.postMessage({ clicked: info, tabIsNumber: typeof tab?.id === "number" }, "*");
+});
+
+const commands = {
+    async create() {
+        const create = properties => new Promise(resolve => browser.menus.create(properties, resolve));
+        await create({ id: "box", type: "checkbox", title: "Box", contexts: ["action"] });
+        await create({ id: "first", type: "radio", title: "First", contexts: ["action"] });
+        await create({ id: "second", type: "radio", title: "Second", contexts: ["action"] });
+        await create({ id: "separator", type: "separator", contexts: ["action"] });
+        await create({ id: "parent", title: "Parent", contexts: ["action"] });
+        await create({ id: "child", parentId: "parent", title: "Child" });
+        await create({ id: "off", title: "Off", enabled: false, contexts: ["action"] });
+        await create({ id: "hidden", title: "Hidden", visible: false, contexts: ["action"] });
+        await create({ id: "page", title: "Page", contexts: ["page"] });
+        await create({ id: "all", title: "All", contexts: ["all"] });
+        await create({ id: "browser-action", title: "Browser action", contexts: ["browser_action"] });
+        await create({ id: "seventh", title: "Seventh", contexts: ["action"] });
+        return [];
+    },
+    async update() {
+        return [
+            `update box: ${await describe(browser.menus.update("box", { title: "Box again" }))}`,
+            `remove first: ${await describe(browser.menus.remove("first"))}`,
+        ];
+    },
+    async removeAll() {
+        return [`removeAll: ${await describe(browser.menus.removeAll())}`];
+    },
+};
+
+addEventListener("message", async event => {
+    const command = event.data.command;
+    if (!commands[command]) return;
+    parent.postMessage({ command, lines: await commands[command]() }, "*");
+});
+parent.postMessage({ ready: true }, "*");

@@ -372,42 +372,46 @@ static QMenu& create_media_context_menu(WebContentView& view, ContextMenuRequest
     return *menu;
 }
 
+void add_extension_menu_items(QMenu& menu, u64 view_id, Vector<WebView::ExtensionMenuItem> const& items)
+{
+    HashMap<u64, QMenu*> submenus;
+    for (auto const& item : items) {
+        auto* target = item.parent_id.has_value() ? submenus.get(*item.parent_id).value_or(nullptr) : &menu;
+        if (!target)
+            continue;
+        if (item.type == "separator"sv) {
+            target->addSeparator();
+            continue;
+        }
+        auto has_children = any_of(items, [&](auto const& other) { return other.parent_id == item.id; });
+        if (has_children) {
+            auto* submenu = target->addMenu(qstring_from_ak_string(item.title));
+            submenu->setEnabled(item.enabled);
+            submenus.set(item.id, submenu);
+            continue;
+        }
+        auto* action = add_menu_action(*target, item.title, [view_id, item_id = item.id] {
+            HubConnection::the().async_view_click_extension_menu_item(view_id, item_id);
+        });
+        action->setEnabled(item.enabled);
+        if (item.type.is_one_of("checkbox"sv, "radio"sv)) {
+            action->setCheckable(true);
+            action->setChecked(item.checked);
+        }
+    }
+}
+
 // NB: An extension with one top-level item shows it in the menu itself, and one with more shows them in a submenu of its
 //     name, as other browsers do.
 static void add_extension_items(QMenu& menu, u64 view_id, ContextMenuRequest const& request)
 {
     for (auto const& extension_menu : request.extension_menus) {
-        auto const& items = extension_menu.items;
         size_t top_level_count = 0;
-        for (auto const& item : items)
+        for (auto const& item : extension_menu.items)
             top_level_count += item.parent_id.has_value() ? 0 : 1;
         menu.addSeparator();
         auto* top_level_menu = top_level_count > 1 ? menu.addMenu(escape_ampersands(qstring_from_ak_string(extension_menu.extension_name))) : &menu;
-        HashMap<u64, QMenu*> submenus;
-        for (auto const& item : items) {
-            auto* target = item.parent_id.has_value() ? submenus.get(*item.parent_id).value_or(nullptr) : top_level_menu;
-            if (!target)
-                continue;
-            if (item.type == "separator"sv) {
-                target->addSeparator();
-                continue;
-            }
-            auto has_children = any_of(items, [&](auto const& other) { return other.parent_id == item.id; });
-            if (has_children) {
-                auto* submenu = target->addMenu(qstring_from_ak_string(item.title));
-                submenu->setEnabled(item.enabled);
-                submenus.set(item.id, submenu);
-                continue;
-            }
-            auto* action = add_menu_action(*target, item.title, [view_id, item_id = item.id] {
-                HubConnection::the().async_view_click_extension_menu_item(view_id, item_id);
-            });
-            action->setEnabled(item.enabled);
-            if (item.type.is_one_of("checkbox"sv, "radio"sv)) {
-                action->setCheckable(true);
-                action->setChecked(item.checked);
-            }
-        }
+        add_extension_menu_items(*top_level_menu, view_id, extension_menu.items);
     }
 }
 

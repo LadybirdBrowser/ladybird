@@ -17,6 +17,7 @@
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/ContextMenus.h>
 #include <UI/Qt/DownloadPresentation.h>
 #include <UI/Qt/ElidedLabel.h>
 #include <UI/Qt/ExtensionPopover.h>
@@ -2347,6 +2348,15 @@ void WindowToolbar::show_extension_button_menu(String const& extension_id)
     QObject::connect(menu->addAction("Manage Extensions"), &QAction::triggered, this, [this] {
         open_extensions_page();
     });
+    // NB: The items that the extension made for the menu of its button come after those of the browser, in the menu
+    //     itself, as other browsers show them.
+    if (m_tab && m_tab->is_loaded()) {
+        auto view_id = m_tab->view().view_id();
+        for (auto const& extension_menu : HubConnection::the().extension_button_menu_items(view_id, extension_id)) {
+            menu->addSeparator();
+            add_extension_menu_items(*menu, view_id, extension_menu.items);
+        }
+    }
     menu->popup(QCursor::pos());
 }
 
