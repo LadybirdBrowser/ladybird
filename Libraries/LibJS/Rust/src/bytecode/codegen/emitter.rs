@@ -8,6 +8,7 @@
 
 use super::ConstantTable;
 use crate::bytecode::executable_data::{ExceptionHandler, StrictRange};
+use crate::bytecode::operand::IdentifierTableIndex;
 use crate::bytecode::operand::Operand;
 use crate::bytecode::operand::OperandType;
 use crate::layout::buffer::BlockSlice;
@@ -18,6 +19,8 @@ pub struct AssembledBytecode {
     pub bytecode: BlockSlice<u8>,
     pub strict_ranges: Box<[StrictRange]>,
     pub source_map: BlockSlice<u8>,
+    /// See `ExecutableData::binding_names()`.
+    pub binding_names: Box<[IdentifierTableIndex]>,
     pub exception_handlers: Box<[ExceptionHandler]>,
     pub number_of_registers: u32,
     /// One past the highest `Operand::argument` index referenced by any

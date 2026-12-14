@@ -12,7 +12,7 @@ block0:
   [  13] End value:reg5
 
 
-f$a04678e1 annexb-var-coordinate-with-default-param.js:3:12
+f$e0f77525 annexb-var-coordinate-with-default-param.js:3:12
   Registers: 7
   Blocks:    3
   Locals:    g~0, g~1
@@ -32,24 +32,24 @@ block1:
 
 block2:
   [  16] InitializeLexicalBinding `x`, src:arg0
-  [  1d] CreateVariableEnvironment capacity:1
-  [  22] GetLexicalEnvironment dst:reg5
-  [  24] Mov dst:g~0, src:Undefined
-  [  27] CreateVariable `y`, is_immutable:false, is_strict:false
-  [  2d] InitializeLexicalBinding `y`, src:Int32(2)
-  [  34] NewFunction dst:g~1, shared_function_data_index:0 (g)
-  [  39] Mov dst:g~0, src:g~1
-  [  3c] Call call_feedback:0, dst:reg6, callee:g~0, this_value:Undefined
-  [  43] Return value:reg6
+  [  1b] CreateVariableEnvironment capacity:1
+  [  20] GetLexicalEnvironment dst:reg5
+  [  22] Mov dst:g~0, src:Undefined
+  [  25] CreateVariable `y`, is_immutable:false, is_strict:false
+  [  2b] InitializeLexicalBinding `y`, src:Int32(2)
+  [  30] NewFunction dst:g~1, shared_function_data_index:0 (g)
+  [  35] Mov dst:g~0, src:g~1
+  [  38] Call call_feedback:0, dst:reg6, callee:g~0, this_value:Undefined
+  [  3f] Return value:reg6
 
 
-g$a2230483 annexb-var-coordinate-with-default-param.js:7:13
+g$6435f94f annexb-var-coordinate-with-default-param.js:7:13
   Registers: 7
   Blocks:    1
 
 block0:
   [   0] Enter
   [   1] GetBinding value_feedback:0, dst:reg5, `x`
-  [   a] GetBinding value_feedback:1, dst:reg6, `y`
-  [  13] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
-  [  19] Return value:reg5
+  [   8] GetBinding value_feedback:1, dst:reg6, `y`
+  [   f] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
+  [  15] Return value:reg5

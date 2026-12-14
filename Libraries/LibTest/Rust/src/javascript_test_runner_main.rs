@@ -12,7 +12,7 @@ use std::ffi::CStr;
 use std::io::Write;
 
 use libcore_rust::args_parser::{ArgsParser, OptionDescription, PositionalArgument, option, option_with_value};
-use libjs_rust::interpreter::run::set_dump_bytecode;
+use libjs_rust::bytecode::dump_options::set_dump_bytecode;
 use libjs_rust::interpreter::vm::Vm;
 
 use libjs_rust::utilities::js::system_error_string;

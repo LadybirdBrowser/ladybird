@@ -1962,6 +1962,10 @@ impl Executable {
         &self.code.identifier_table
     }
 
+    pub fn binding_names(&self) -> &[crate::bytecode::operand::IdentifierTableIndex] {
+        self.code.binding_names()
+    }
+
     pub fn string_table(&self) -> &[Utf16FlyString] {
         self.code.string_table()
     }

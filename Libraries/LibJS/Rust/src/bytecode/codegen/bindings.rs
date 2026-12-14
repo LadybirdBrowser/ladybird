@@ -43,19 +43,19 @@ pub(super) fn emit_get_binding_at(
         }),
         (Some(BindingLocation::Environment(cache)), true) => {
             let value_feedback = generator.next_value_feedback();
+            generator.note_binding_name(identifier);
             generator.put(op::GetInitializedBinding {
                 value_feedback,
                 dst,
-                identifier,
                 cache,
             });
         }
         (Some(BindingLocation::Environment(cache)), false) => {
             let value_feedback = generator.next_value_feedback();
+            generator.note_binding_name(identifier);
             generator.put(op::GetBinding {
                 value_feedback,
                 dst,
-                identifier,
                 cache,
             });
         }
@@ -105,7 +105,8 @@ pub(super) fn emit_initialize_lexical_binding(
     src: Operand,
 ) {
     if let Some(cache) = generator.environment_coordinate_for_identifier(identifier) {
-        generator.put(op::InitializeLexicalBinding { identifier, src, cache });
+        generator.note_binding_name(identifier);
+        generator.put(op::InitializeLexicalBinding { cache, src });
     } else {
         let cache = generator.next_environment_coordinate_cache();
         generator.put(op::DynamicInitializeLexicalBinding { identifier, src, cache });
@@ -121,7 +122,8 @@ pub(super) fn emit_initialize_variable_binding(
     // current lexical environment. Use the generator's variable-environment
     // anchor so nested lexical scopes do not affect the coordinate hops.
     if let Some(cache) = generator.variable_environment_coordinate_for_identifier(identifier) {
-        generator.put(op::InitializeVariableBinding { identifier, src, cache });
+        generator.note_binding_name(identifier);
+        generator.put(op::InitializeVariableBinding { cache, src });
     } else {
         let cache = generator.next_environment_coordinate_cache();
         generator.put(op::DynamicInitializeVariableBinding { identifier, src, cache });
@@ -130,7 +132,8 @@ pub(super) fn emit_initialize_variable_binding(
 
 pub(super) fn emit_set_lexical_binding(generator: &mut Generator<'_>, identifier: IdentifierTableIndex, src: Operand) {
     if let Some(cache) = generator.environment_coordinate_for_identifier(identifier) {
-        generator.put(op::SetLexicalBinding { identifier, src, cache });
+        generator.note_binding_name(identifier);
+        generator.put(op::SetLexicalBinding { cache, src });
     } else {
         let cache = generator.next_environment_coordinate_cache();
         generator.put(op::DynamicSetLexicalBinding { identifier, src, cache });
@@ -141,7 +144,8 @@ pub(super) fn emit_set_variable_binding(generator: &mut Generator<'_>, identifie
     // See emit_initialize_variable_binding for why var coordinates use a
     // different lookup anchor than ordinary lexical operations.
     if let Some(cache) = generator.variable_environment_coordinate_for_identifier(identifier) {
-        generator.put(op::SetVariableBinding { identifier, src, cache });
+        generator.note_binding_name(identifier);
+        generator.put(op::SetVariableBinding { cache, src });
     } else {
         let cache = generator.next_environment_coordinate_cache();
         generator.put(op::DynamicSetVariableBinding { identifier, src, cache });

@@ -135,11 +135,13 @@ fn generate_instruction_dump_from_bytes(
         writeln!(w, "            dumper.begin_instruction(\"{}\");", op.name)?;
 
         for (index, f) in op.fields.iter().enumerate() {
-            if f.name == "m_cache" || op.array.as_ref().is_some_and(|array| array.count_field_index == index) {
+            let ty = f.ty.trim();
+            if (f.name == "m_cache" && ty != "EnvironmentCoordinate")
+                || op.array.as_ref().is_some_and(|array| array.count_field_index == index)
+            {
                 continue;
             }
 
-            let ty = f.ty.trim();
             let rname = rust_field_name(&f.name);
             if f.is_array {
                 let array = op.array.as_ref().expect("Flap validates the trailing array");
@@ -216,6 +218,10 @@ fn generate_instruction_dump_from_bytes(
                     )?;
                     writeln!(w, "            }}")?;
                 }
+                "EnvironmentCoordinate" => writeln!(
+                    w,
+                    "            dumper.append_piece(|dumper| dumper.append_binding_name_quoted());"
+                )?,
                 "bool" => writeln!(
                     w,
                     "            dumper.append_piece(|dumper| dumper.append_bool(\"{rname}\", {rname}));"

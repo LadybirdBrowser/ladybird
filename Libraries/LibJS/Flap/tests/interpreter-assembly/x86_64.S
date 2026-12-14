@@ -3552,7 +3552,7 @@ asm_handler_SetLexicalEnvironment_hot_end:
 .p2align 6
 asm_handler_GetBinding:
     mov rax, QWORD PTR [rbx - 104]
-    lea rdx, [r14 + r13 + 6]
+    lea rdx, [r14 + r13 + 4]
     movzx ecx, BYTE PTR [rdx]
     movzx edx, WORD PTR [rdx + 1]
     test rax, rax
@@ -3582,7 +3582,7 @@ asm_handler_GetBinding:
     je .Lasm_GetBinding.ssa_block_1
     movzx r11d, BYTE PTR [r14 + r13 + 3]
     mov QWORD PTR [rbx + r11 * 8], rax
-    add r13d, 9
+    add r13d, 7
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 asm_handler_GetBinding_hot_end:
@@ -3641,7 +3641,7 @@ asm_handler_DynamicGetBinding_hot_end:
 .p2align 6
 asm_handler_GetInitializedBinding:
     mov rax, QWORD PTR [rbx - 104]
-    lea rdx, [r14 + r13 + 6]
+    lea rdx, [r14 + r13 + 4]
     movzx ecx, BYTE PTR [rdx]
     movzx edx, WORD PTR [rdx + 1]
     test rax, rax
@@ -3667,7 +3667,7 @@ asm_handler_GetInitializedBinding:
     mov rax, QWORD PTR [rax + rdx * 8]
     movzx r11d, BYTE PTR [r14 + r13 + 3]
     mov QWORD PTR [rbx + r11 * 8], rax
-    add r13d, 9
+    add r13d, 7
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 asm_handler_GetInitializedBinding_hot_end:
@@ -3722,7 +3722,7 @@ asm_handler_DynamicGetInitializedBinding_hot_end:
 .p2align 6
 asm_handler_InitializeLexicalBinding:
     mov rax, QWORD PTR [rbx - 104]
-    lea rdx, [r14 + r13 + 4]
+    lea rdx, [r14 + r13 + 1]
     movzx ecx, BYTE PTR [rdx]
     movzx edx, WORD PTR [rdx + 1]
     test rax, rax
@@ -3745,10 +3745,10 @@ asm_handler_InitializeLexicalBinding:
     mov rax, QWORD PTR [rax + 24]
     test rax, rax
     jz .Lasm_InitializeLexicalBinding.assert_failure_0
-    movzx ecx, BYTE PTR [r14 + r13 + 3]
+    movzx ecx, BYTE PTR [r14 + r13 + 4]
     mov rcx, QWORD PTR [rbx + rcx * 8]
     mov QWORD PTR [rax + rdx * 8], rcx
-    add r13d, 7
+    add r13d, 5
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 asm_handler_InitializeLexicalBinding_hot_end:
@@ -3756,7 +3756,7 @@ asm_handler_InitializeLexicalBinding_hot_end:
 .p2align 6
 asm_handler_InitializeVariableBinding:
     mov rax, QWORD PTR [rbx - 96]
-    lea rdx, [r14 + r13 + 4]
+    lea rdx, [r14 + r13 + 1]
     movzx ecx, BYTE PTR [rdx]
     movzx edx, WORD PTR [rdx + 1]
     test rax, rax
@@ -3779,10 +3779,10 @@ asm_handler_InitializeVariableBinding:
     mov rax, QWORD PTR [rax + 24]
     test rax, rax
     jz .Lasm_InitializeVariableBinding.assert_failure_0
-    movzx ecx, BYTE PTR [r14 + r13 + 3]
+    movzx ecx, BYTE PTR [r14 + r13 + 4]
     mov rcx, QWORD PTR [rbx + rcx * 8]
     mov QWORD PTR [rax + rdx * 8], rcx
-    add r13d, 7
+    add r13d, 5
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 asm_handler_InitializeVariableBinding_hot_end:
@@ -3884,7 +3884,7 @@ asm_handler_DynamicInitializeVariableBinding_hot_end:
 .p2align 6
 asm_handler_SetLexicalBinding:
     mov rcx, QWORD PTR [rbx - 104]
-    lea rax, [r14 + r13 + 4]
+    lea rax, [r14 + r13 + 1]
     movzx edx, BYTE PTR [rax]
     movzx eax, WORD PTR [rax + 1]
     test rcx, rcx
@@ -3950,10 +3950,10 @@ asm_handler_SetLexicalBinding:
 .Lasm_SetLexicalBinding.ssa_block_10:
     test ecx, 2
     jz .Lasm_SetLexicalBinding.ssa_block_1
-    movzx ecx, BYTE PTR [r14 + r13 + 3]
+    movzx ecx, BYTE PTR [r14 + r13 + 4]
     mov rcx, QWORD PTR [rbx + rcx * 8]
     mov QWORD PTR [rsi + rax * 8], rcx
-    add r13d, 7
+    add r13d, 5
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 asm_handler_SetLexicalBinding_hot_end:
@@ -3961,7 +3961,7 @@ asm_handler_SetLexicalBinding_hot_end:
 .p2align 6
 asm_handler_SetVariableBinding:
     mov rcx, QWORD PTR [rbx - 96]
-    lea rax, [r14 + r13 + 4]
+    lea rax, [r14 + r13 + 1]
     movzx edx, BYTE PTR [rax]
     movzx eax, WORD PTR [rax + 1]
     test rcx, rcx
@@ -4027,10 +4027,10 @@ asm_handler_SetVariableBinding:
 .Lasm_SetVariableBinding.ssa_block_10:
     test ecx, 2
     jz .Lasm_SetVariableBinding.ssa_block_1
-    movzx ecx, BYTE PTR [r14 + r13 + 3]
+    movzx ecx, BYTE PTR [r14 + r13 + 4]
     mov rcx, QWORD PTR [rbx + rcx * 8]
     mov QWORD PTR [rsi + rax * 8], rcx
-    add r13d, 7
+    add r13d, 5
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 asm_handler_SetVariableBinding_hot_end:
@@ -11318,7 +11318,7 @@ asm_handler_SetLexicalBinding_cold:
 .Lasm_SetLexicalBinding.ssa_block_1:
     mov DWORD PTR [rbx + -72], r13d
     lea r11, [r14 + r13]
-    movzx r10d, BYTE PTR [r11 + 3]
+    movzx r10d, BYTE PTR [r11 + 4]
     mov rax, QWORD PTR [rbx + r10 * 8]
 .Lasm_SetLexicalBinding.scalar_value_ready_4:
     mov rcx, rax
@@ -11356,7 +11356,7 @@ asm_handler_SetVariableBinding_cold:
 .Lasm_SetVariableBinding.ssa_block_1:
     mov DWORD PTR [rbx + -72], r13d
     lea r11, [r14 + r13]
-    movzx r10d, BYTE PTR [r11 + 3]
+    movzx r10d, BYTE PTR [r11 + 4]
     mov rax, QWORD PTR [rbx + r10 * 8]
 .Lasm_SetVariableBinding.scalar_value_ready_4:
     mov rcx, rax

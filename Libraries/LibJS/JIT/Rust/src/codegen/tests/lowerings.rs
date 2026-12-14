@@ -2131,14 +2131,12 @@ fn bindings() {
             Instruction::GetInitializedBinding {
                 value_feedback: 0,
                 dst: r(5),
-                identifier: crate::bytecode::IdentifierTableIndex(0),
                 cache: coordinate(hops, index),
             }
         } else {
             Instruction::GetBinding {
                 value_feedback: 0,
                 dst: r(5),
-                identifier: crate::bytecode::IdentifierTableIndex(0),
                 cache: coordinate(hops, index),
             }
         };
@@ -2169,12 +2167,10 @@ fn bindings() {
     let set = |environment_kind: crate::ir::FrameField, hops, index| {
         let set = match environment_kind {
             crate::ir::FrameField::LexicalEnvironment => Instruction::SetLexicalBinding {
-                identifier: crate::bytecode::IdentifierTableIndex(0),
                 src: argument(0),
                 cache: coordinate(hops, index),
             },
             _ => Instruction::SetVariableBinding {
-                identifier: crate::bytecode::IdentifierTableIndex(0),
                 src: argument(0),
                 cache: coordinate(hops, index),
             },
@@ -2205,12 +2201,10 @@ fn bindings() {
         vec![
             Instruction::Enter,
             Instruction::InitializeVariableBinding {
-                identifier: crate::bytecode::IdentifierTableIndex(0),
                 src: argument(0),
                 cache: coordinate(0, 1),
             },
             Instruction::InitializeLexicalBinding {
-                identifier: crate::bytecode::IdentifierTableIndex(0),
                 src: argument(1),
                 cache: coordinate(1, 0),
             },
@@ -2922,16 +2916,13 @@ fn every_fast_path_compiles_for_both_architectures() {
             Instruction::GetBinding {
                 value_feedback: 0,
                 dst,
-                identifier,
                 cache: coordinate(2, 300),
             },
             Instruction::SetLexicalBinding {
-                identifier,
                 src,
                 cache: coordinate(1, 2),
             },
             Instruction::InitializeVariableBinding {
-                identifier,
                 src,
                 cache: coordinate(0, 3),
             },

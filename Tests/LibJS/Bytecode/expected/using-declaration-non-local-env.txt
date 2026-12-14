@@ -29,7 +29,7 @@ Exception handlers:
   [   7 ..   18] => handler block2
 
 
-$a8524459 using-declaration-non-local-env.js:1:19
+$48aac27b using-declaration-non-local-env.js:1:19
   Registers: 10
   Blocks:    4
   Constants:
@@ -48,20 +48,20 @@ block1:
   [  17] NewObject dst:reg9
   [  1b] AddDisposableResource stack:reg6, value:reg9, hint:0
   [  22] InitializeLexicalBinding `x`, src:reg9
-  [  29] NewFunction dst:reg9, shared_function_data_index:0
-  [  2e] Call call_feedback:0, dst:reg9, callee:reg9, this_value:Undefined
-  [  35] Mov dst:reg7, src:Int32(0)
-  [  38] Jump target:block3
+  [  27] NewFunction dst:reg9, shared_function_data_index:0
+  [  2c] Call call_feedback:0, dst:reg9, callee:reg9, this_value:Undefined
+  [  33] Mov dst:reg7, src:Int32(0)
+  [  36] Jump target:block3
 
 block2:
-  [  3d] Catch value_feedback:0, dst:reg8
-  [  41] SetLexicalEnvironment environment:reg5
-  [  43] Mov dst:reg7, src:Int32(1)
+  [  3b] Catch value_feedback:0, dst:reg8
+  [  3f] SetLexicalEnvironment environment:reg5
+  [  41] Mov dst:reg7, src:Int32(1)
 
 block3:
-  [  46] DisposeResources stack:reg6, completion_type:reg7, completion_value:reg8
-  [  4a] SetLexicalEnvironment environment:reg4
-  [  4c] End value:Undefined
+  [  44] DisposeResources stack:reg6, completion_type:reg7, completion_value:reg8
+  [  48] SetLexicalEnvironment environment:reg4
+  [  4a] End value:Undefined
 
 Exception handlers:
-  [  17 ..   3d] => handler block2
+  [  17 ..   3b] => handler block2

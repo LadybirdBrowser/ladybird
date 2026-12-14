@@ -8,7 +8,7 @@ block0:
   [   6] Return value:reg5
 
 
-inner$6ae7982c module-level-bindings.mjs:7:18
+inner$ec4990b4 module-level-bindings.mjs:7:18
   Registers: 7
   Blocks:    1
   Constants:
@@ -17,20 +17,20 @@ inner$6ae7982c module-level-bindings.mjs:7:18
 block0:
   [   0] Enter
   [   1] GetBinding value_feedback:0, dst:reg5, `lexical`
-  [   a] GetBinding value_feedback:1, dst:reg6, `constant`
-  [  13] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
-  [  19] SetLexicalBinding `variable`, src:reg5
-  [  20] GetBinding value_feedback:2, dst:reg5, `declared`
-  [  29] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined
-  [  30] Return value:reg5
+  [   8] GetBinding value_feedback:1, dst:reg6, `constant`
+  [   f] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
+  [  15] SetLexicalBinding `variable`, src:reg5
+  [  1a] GetBinding value_feedback:2, dst:reg5, `declared`
+  [  21] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined
+  [  28] Return value:reg5
 
 
-declared$ee848746 module-level-bindings.mjs:13:5
+declared$4e2c0924 module-level-bindings.mjs:13:5
   Registers: 6
   Blocks:    1
 
 block0:
   [   0] Enter
   [   1] GetBinding value_feedback:0, dst:reg5, `lexical`
-  [   a] Typeof dst:reg5, src:reg5
-  [   d] Return value:reg5
+  [   8] Typeof dst:reg5, src:reg5
+  [   b] Return value:reg5

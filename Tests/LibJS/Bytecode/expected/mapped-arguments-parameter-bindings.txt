@@ -15,7 +15,7 @@ block0:
   [  16] End value:reg5
 
 
-forward$8c1280a9 mapped-arguments-parameter-bindings.js:2:5
+forward$29a70dbb mapped-arguments-parameter-bindings.js:2:5
   Registers: 7
   Blocks:    1
   Locals:    arguments~0
@@ -26,13 +26,13 @@ block0:
   [   0] Enter
   [   1] CreateArguments dst:arguments~0, is_immutable:false, creates_parameter_bindings:true
   [   6] InitializeLexicalBinding `a`, src:Undefined
-  [   d] SetLexicalBinding `a`, src:arg0
-  [  14] InitializeLexicalBinding `b`, src:Undefined
-  [  1b] SetLexicalBinding `b`, src:arg1
-  [  22] SetLexicalBinding `a`, src:arg2
-  [  29] GetById dst:reg5, base:arguments~0, `foo`
-  [  30] GetInitializedBinding value_feedback:0, dst:reg6, `a`
-  [  39] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
-  [  3f] GetInitializedBinding value_feedback:1, dst:reg6, `b`
-  [  48] Add arith_feedback:1, dst:reg5, lhs:reg5, rhs:reg6
-  [  4e] Return value:reg5
+  [   b] SetLexicalBinding `a`, src:arg0
+  [  10] InitializeLexicalBinding `b`, src:Undefined
+  [  15] SetLexicalBinding `b`, src:arg1
+  [  1a] SetLexicalBinding `a`, src:arg2
+  [  1f] GetById dst:reg5, base:arguments~0, `foo`
+  [  26] GetInitializedBinding value_feedback:0, dst:reg6, `a`
+  [  2d] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
+  [  33] GetInitializedBinding value_feedback:1, dst:reg6, `b`
+  [  3a] Add arith_feedback:1, dst:reg5, lhs:reg5, rhs:reg6
+  [  40] Return value:reg5

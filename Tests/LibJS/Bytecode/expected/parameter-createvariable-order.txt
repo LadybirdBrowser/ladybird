@@ -15,7 +15,7 @@ block0:
   [  16] End value:reg5
 
 
-f$552b4ce9 parameter-createvariable-order.js:2:9
+f$7421d283 parameter-createvariable-order.js:2:9
   Registers: 6
   Blocks:    1
   Locals:    inner~0
@@ -26,25 +26,25 @@ block0:
   [   0] Enter
   [   1] CreateVariable `a`, is_immutable:false, is_strict:false
   [   7] InitializeLexicalBinding `a`, src:arg0
-  [   e] CreateVariable `b`, is_immutable:false, is_strict:false
-  [  14] InitializeLexicalBinding `b`, src:arg1
-  [  1b] CreateVariable `c`, is_immutable:false, is_strict:false
-  [  21] InitializeLexicalBinding `c`, src:arg2
-  [  28] Mov dst:inner~0, src:Undefined
-  [  2b] NewFunction dst:inner~0, shared_function_data_index:0 (inner)
-  [  30] Call call_feedback:0, dst:reg5, callee:inner~0, this_value:Undefined
-  [  37] Return value:reg5
+  [   c] CreateVariable `b`, is_immutable:false, is_strict:false
+  [  12] InitializeLexicalBinding `b`, src:arg1
+  [  17] CreateVariable `c`, is_immutable:false, is_strict:false
+  [  1d] InitializeLexicalBinding `c`, src:arg2
+  [  22] Mov dst:inner~0, src:Undefined
+  [  25] NewFunction dst:inner~0, shared_function_data_index:0 (inner)
+  [  2a] Call call_feedback:0, dst:reg5, callee:inner~0, this_value:Undefined
+  [  31] Return value:reg5
 
 
-inner$b7faaecb parameter-createvariable-order.js:3:9
+inner$d6f13465 parameter-createvariable-order.js:3:9
   Registers: 7
   Blocks:    1
 
 block0:
   [   0] Enter
   [   1] GetInitializedBinding value_feedback:0, dst:reg5, `a`
-  [   a] GetInitializedBinding value_feedback:1, dst:reg6, `b`
-  [  13] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
-  [  19] GetInitializedBinding value_feedback:2, dst:reg6, `c`
-  [  22] Add arith_feedback:1, dst:reg5, lhs:reg5, rhs:reg6
-  [  28] Return value:reg5
+  [   8] GetInitializedBinding value_feedback:1, dst:reg6, `b`
+  [   f] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
+  [  15] GetInitializedBinding value_feedback:2, dst:reg6, `c`
+  [  1c] Add arith_feedback:1, dst:reg5, lhs:reg5, rhs:reg6
+  [  22] Return value:reg5
