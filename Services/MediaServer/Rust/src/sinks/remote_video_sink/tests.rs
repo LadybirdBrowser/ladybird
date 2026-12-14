@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::tests::*;
+use std::sync::mpsc;
 
 fn spin_until_with_default_timeout(event_loop: &ManuallyPumpedEventLoop, condition: impl FnMut() -> bool) -> bool {
     event_loop.pump_until(condition, Duration::from_seconds(2))
@@ -59,6 +60,55 @@ fn make_recorded_sink(recorder: &Arc<LentFrameRecorder>) -> Arc<RemoteVideoSink>
     // The consumer these sinks stand in for ticks.
     sink.set_ticking(true);
     sink
+}
+
+// Holds the pump thread where it lends a frame, which is outside the sink's lock, until the test lets it go on.
+struct HeldLend {
+    reached: mpsc::Receiver<()>,
+    resume: mpsc::Sender<()>,
+}
+
+impl HeldLend {
+    fn wait_until_reached(&self) {
+        self.reached.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
+    }
+
+    fn resume(self) {
+        self.resume.send(()).unwrap();
+    }
+}
+
+fn make_recorded_sink_holding_lend(
+    recorder: &Arc<LentFrameRecorder>,
+    index_of_held_lend: usize,
+) -> (Arc<RemoteVideoSink>, HeldLend) {
+    let (reached_sender, reached) = mpsc::channel();
+    let (resume, resume_receiver) = mpsc::channel();
+    let resume_receiver = Mutex::new(resume_receiver);
+    let delegates = Delegates {
+        send_frame: {
+            let recorder = recorder.clone();
+            Box::new(move |lent_frame| {
+                let index = {
+                    let mut lent_frames = recorder.lent_frames.lock().unwrap();
+                    lent_frames.push(lent_frame);
+                    lent_frames.len() - 1
+                };
+                if index == index_of_held_lend {
+                    reached_sender.send(()).unwrap();
+                    let _ = resume_receiver.lock().unwrap().recv();
+                }
+            })
+        },
+        send_status: Box::new(|_, _, _| {}),
+        notify_clock_resumed: Box::new(|| {}),
+        transmit_seek: Box::new(|_| {}),
+        transmit_time_reader: Box::new(|_| {}),
+        transmit_ticking: Box::new(|_| {}),
+    };
+    let sink = RemoteVideoSink::create(delegates).unwrap();
+    sink.set_ticking(true);
+    (sink, HeldLend { reached, resume })
 }
 
 fn make_sink_with_inert_delegates() -> Arc<RemoteVideoSink> {
@@ -314,6 +364,31 @@ fn stopped_pump_keeps_its_lent_frames_until_they_are_released() {
     assert!(sink.has_lent_frames());
     sink.release_frame(recorder.lend_id_at(1));
     assert!(!sink.has_lent_frames());
+}
+
+// A lent frame is consumed from the input it came from. An input that replaces that one before then keeps its frames.
+#[test]
+fn a_frame_lent_from_an_input_that_is_replaced_is_not_consumed_from_its_replacement() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let recorder = Arc::new(LentFrameRecorder::default());
+    let (sink, held_lend) = make_recorded_sink_holding_lend(&recorder, 0);
+
+    let producer = ScriptedVideoProducer::create();
+    producer.append_frame(create_pooled_frame(Duration::zero()));
+    sink.connect_input(&as_input(&producer)).unwrap();
+    sink.start_input();
+    held_lend.wait_until_reached();
+
+    let replacement = ScriptedVideoProducer::create();
+    replacement.append_frame(create_pooled_frame(Duration::from_seconds(1)));
+    replacement.append_frame(create_pooled_frame(Duration::from_seconds(2)));
+    sink.disconnect_input(&as_input(&producer));
+    sink.connect_input(&as_input(&replacement)).unwrap();
+    held_lend.resume();
+
+    assert!(spin_until_with_default_timeout(&event_loop, || recorder.count() == 3));
+    assert_eq!(recorder.timestamp_at(1), Duration::from_seconds(1));
+    assert_eq!(recorder.timestamp_at(2), Duration::from_seconds(2));
 }
 
 #[cfg(cpp_media_libraries)]

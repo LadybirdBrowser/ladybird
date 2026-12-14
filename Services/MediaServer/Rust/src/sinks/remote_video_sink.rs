@@ -21,7 +21,7 @@ use libmedia_rust::video_frame::{VideoFrame, VideoFramePixels};
 use libmedia_rust::video_frame_metadata::VideoFrameMetadata;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 
 pub struct LentFrame {
     pub lend_id: u64,
@@ -70,6 +70,12 @@ struct State {
     // Lent again under the next seek's stamp before anything newer is taken from the input.
     frames_to_lend_again: Vec<Arc<VideoFrame>>,
     published_status: Option<PublishedStatus>,
+}
+
+// A frame that has been lent, while it has yet to be consumed from the input it was peeked from.
+struct UnconsumedLentFrame {
+    seek_id: u32,
+    input: Weak<dyn VideoProducer>,
 }
 
 struct LentFrames {
@@ -513,12 +519,12 @@ impl ThreadData {
     }
 
     fn pump_thread_loop(&self) {
-        // The seek ID a frame was lent under, while it has yet to be consumed from the input.
-        let mut lent_frame_seek_id: Option<u32> = None;
+        let mut unconsumed_lent_frame: Option<UnconsumedLentFrame> = None;
         let mut input_checkpoint: PipelineCheckpoint = 0;
 
         loop {
-            if let Some(lent_seek_id) = lent_frame_seek_id {
+            if let Some(lent_frame) = &unconsumed_lent_frame {
+                let lent_seek_id = lent_frame.seek_id;
                 {
                     let mut state = self.mutex.lock().unwrap();
                     state.peeked_frame = None;
@@ -528,14 +534,16 @@ impl ThreadData {
                     if state.actual_seek_id != lent_seek_id {
                         // A seek was applied since the peek, so the input's head is re-peeked; if unchanged, it is lent
                         // again under the new stamp and the consumer drops the old copy.
-                        lent_frame_seek_id = None;
+                        unconsumed_lent_frame = None;
                         continue;
                     }
                     if state.direct_seek_timestamp.is_some() {
                         drop(self.wait_on_pump_thread(state));
                         continue;
                     }
-                    if let Some(input) = &state.input {
+                    if let Some(input) = &state.input
+                        && Weak::ptr_eq(&Arc::downgrade(input), &lent_frame.input)
+                    {
                         input.consume();
                     }
                 }
@@ -544,12 +552,13 @@ impl ThreadData {
                     seek_id: lent_seek_id,
                     checkpoint: input_checkpoint,
                 });
-                lent_frame_seek_id = None;
+                unconsumed_lent_frame = None;
                 continue;
             }
 
             let seek_id;
             let mut frames_to_lend_again;
+            let mut peeked_input: Option<Weak<dyn VideoProducer>> = None;
             let mut output = VideoProducerOutput {
                 frame: None,
                 status: PipelineStatus::Pending,
@@ -575,7 +584,9 @@ impl ThreadData {
                         drop(self.wait_on_pump_thread(state));
                         continue;
                     }
-                    output = state.input.as_ref().expect("an input to peek").peek();
+                    let input = state.input.as_ref().expect("an input to peek");
+                    output = input.peek();
+                    peeked_input = Some(Arc::downgrade(input));
                     input_checkpoint = output.checkpoint;
                     if output.status == PipelineStatus::HaveData {
                         state.peeked_frame = output.frame.clone();
@@ -613,7 +624,10 @@ impl ThreadData {
                     drop(self.wait_on_pump_thread(state));
                     continue;
                 }
-                lent_frame_seek_id = Some(seek_id);
+                unconsumed_lent_frame = Some(UnconsumedLentFrame {
+                    seek_id,
+                    input: peeked_input.expect("the input that the frame was peeked from"),
+                });
                 continue;
             }
 
