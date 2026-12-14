@@ -794,13 +794,18 @@ const ASCII_ALPHANUMERIC: u128 = {
 };
 
 /// Between two ASCII letters or digits in the first font there's no font change, grapheme continuation
-/// or soft wrap opportunity (see ascii_line_break_at()). Visit the last character normally, since what
-/// follows it can select another font or extend its grapheme.
+/// or soft wrap opportunity (see ascii_line_break_at()). An ASCII character after the word can't change
+/// its last character's font or join its grapheme. Otherwise leave that character to the chunker.
 fn ascii_word_prefix_to_skip(text: &[u16], word_characters: u128) -> usize {
-    text.iter()
+    let length = text
+        .iter()
         .take_while(|&&unit| unit < 128 && word_characters & (1 << unit) != 0)
-        .count()
-        .saturating_sub(1)
+        .count();
+    if text.get(length).is_some_and(|&unit| unit > 0x7f) {
+        length.saturating_sub(1)
+    } else {
+        length
+    }
 }
 
 fn is_interword_space(code_point: u32) -> bool {
@@ -1809,13 +1814,14 @@ mod tests {
     }
 
     #[test]
-    fn ascii_words_leave_the_last_character_to_the_chunker() {
+    fn skip_whole_ascii_words_unless_a_non_ascii_character_follows() {
         let skip = |text: &str, mask| ascii_word_prefix_to_skip(&text.encode_utf16().collect::<Vec<_>>(), mask);
-        assert_eq!(skip("Ab12 def", ASCII_ALPHANUMERIC), 3);
-        assert_eq!(skip("abc-def", ASCII_ALPHANUMERIC), 2);
+        assert_eq!(skip("Ab12 def", ASCII_ALPHANUMERIC), 4);
+        assert_eq!(skip("abc-def", ASCII_ALPHANUMERIC), 3);
         assert_eq!(skip("abc\u{0301}d", ASCII_ALPHANUMERIC), 2);
         assert_eq!(skip("ab1\u{fe0f}\u{20e3}", ASCII_ALPHANUMERIC), 2);
-        assert_eq!(skip("abcde", ASCII_ALPHANUMERIC & !(1 << b'c')), 1);
+        assert_eq!(skip("abcde", ASCII_ALPHANUMERIC & !(1 << b'c')), 2);
+        assert_eq!(skip("abcde", ASCII_ALPHANUMERIC), 5);
         assert_eq!(skip("abcde", 0), 0);
         assert_eq!(skip("école", ASCII_ALPHANUMERIC), 0);
     }
