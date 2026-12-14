@@ -197,14 +197,14 @@ pub fn run(graph: &mut Graph, work: &Zone) {
         // NB: Code that runs may write anything. Calls of runtime helpers
         //     that run no code write what they say they do.
         let mut writes = Locations::NONE;
-        for block in loop_.blocks.iter() {
+        'blocks: for block in loop_.blocks.iter() {
             for node in graph.block_nodes(BlockId::from_index(block)) {
                 let properties = graph.node(node).op.properties();
-                writes |= if properties.runs_code {
-                    Locations::ALL
-                } else {
-                    properties.writes
-                };
+                writes |= properties.writes;
+                if properties.runs_code || writes == Locations::ALL {
+                    writes = Locations::ALL;
+                    break 'blocks;
+                }
             }
         }
         let header_state = graph.block(loop_.header).start_frame_state;
