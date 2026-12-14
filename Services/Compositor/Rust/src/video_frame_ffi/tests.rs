@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn view_of(frame: &Arc<VideoFrame>) -> VideoFrameView {
     let mut view = MaybeUninit::<VideoFrameView>::uninit();
-    // SAFETY: The frame is alive, and the function writes the view.
+    // SAFETY: `frame` borrows an `Arc` of the frame for the call, and the function writes the view.
     unsafe {
         ladybird_media_rust_video_frame_view(Arc::as_ptr(frame), view.as_mut_ptr());
         view.assume_init()
@@ -54,7 +54,7 @@ fn a_reference_that_cpp_holds_keeps_the_frame_alive() {
 
     let handed_over = Arc::into_raw(frame.clone());
     assert_eq!(Arc::strong_count(&frame), 2);
-    // SAFETY: The pointer is one that Arc::into_raw() gave, to a frame that is alive.
+    // SAFETY: `handed_over` came from Arc::into_raw(), and `frame` still holds a reference to the frame.
     unsafe { ladybird_media_rust_video_frame_retain(handed_over) };
     assert_eq!(Arc::strong_count(&frame), 3);
     drop(frame);

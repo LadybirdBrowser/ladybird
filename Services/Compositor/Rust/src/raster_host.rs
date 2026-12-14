@@ -1156,7 +1156,7 @@ impl WebGLHost for RasterHost {
 
     fn video_frame_image(&self, frame: &Arc<VideoFrame>) -> Option<CppObject> {
         let mut image = FfiCppObject::default();
-        // SAFETY: The host outlives this, the frame is alive for the call, and it writes an image or null.
+        // SAFETY: The host outlives this, `frame` borrows an `Arc` of the frame, and the host writes an image or null.
         unsafe { (self.0.video_frame_image)(self.host(), Arc::as_ptr(frame), &raw mut image) };
         // SAFETY: The host handed the image over, if there is one.
         unsafe { CppObject::adopt(image) }
