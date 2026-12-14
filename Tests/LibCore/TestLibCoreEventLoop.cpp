@@ -11,6 +11,7 @@
 #include <AK/Time.h>
 #include <AK/Vector.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/EventLoopClock.h>
 #include <LibCore/Timer.h>
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>
@@ -269,21 +270,36 @@ TEST_CASE(zero_interval_repeating_timer)
 
 TEST_CASE(repeating_timer_keeps_cadence)
 {
+    Core::ControlledEventLoopClock clock { AK::Duration::from_milliseconds(3) };
     Core::EventLoop loop;
     int count = 0;
-    auto start = MonotonicTime::now();
+    auto start = Core::EventLoopClock::now();
     auto timer = Core::Timer::create_repeating(AK::Duration::from_milliseconds(10), [&] {
         if (++count == 20)
             loop.quit(0);
     });
     timer->start();
     loop.exec();
-    auto elapsed_ms = (MonotonicTime::now() - start).to_milliseconds();
     EXPECT_EQ(count, 20);
-    // 20 fires at a fixed 10ms cadence take ~200ms; rescheduling from the processing time
-    // instead of the previous deadline accumulates latency and overshoots substantially.
-    EXPECT(elapsed_ms >= 190);
-    EXPECT(elapsed_ms <= 350);
+    EXPECT_EQ(Core::EventLoopClock::now() - start, AK::Duration::from_milliseconds(20 * 10 + 3));
+}
+
+TEST_CASE(repeating_timer_that_falls_behind_skips_its_missed_ticks)
+{
+    Core::ControlledEventLoopClock clock;
+    Core::EventLoop loop;
+    auto start = Core::EventLoopClock::now();
+    Vector<i64> tick_times;
+    auto timer = Core::Timer::create_repeating(AK::Duration::from_milliseconds(10), [&] {
+        tick_times.append((Core::EventLoopClock::now() - start).to_milliseconds());
+        if (tick_times.size() == 1)
+            clock.advance(AK::Duration::from_milliseconds(20));
+        if (tick_times.size() == 3)
+            loop.quit(0);
+    });
+    timer->start();
+    loop.exec();
+    EXPECT_EQ(tick_times, (Vector<i64> { 10, 30, 40 }));
 }
 
 TEST_CASE(equal_deadlines_fire_in_registration_order)
