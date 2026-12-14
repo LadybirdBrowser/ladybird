@@ -65,7 +65,7 @@ impl Drop for FFmpegAudioConverter {
 
 impl AudioConverter for FFmpegAudioConverter {
     fn set_output_sample_specification(&mut self, sample_specification: SampleSpecification) -> ErrorOr<()> {
-        // SAFETY: The converter is alive, and the specification has the layout of the C++ SampleSpecification.
+        // SAFETY: `self` owns the converter until Drop, and the specification has the C++ SampleSpecification's layout.
         result_from_ffi(&unsafe {
             ladybird_media_ffmpeg_audio_converter_set_output_sample_specification(
                 self.converter.as_ptr(),
@@ -75,14 +75,14 @@ impl AudioConverter for FFmpegAudioConverter {
     }
 
     fn push_block(&mut self, block: &AudioBlock) -> ErrorOr<()> {
-        // SAFETY: The converter is alive, and the block has the layout of the C++ AudioBlock.
+        // SAFETY: `self` owns the converter until Drop, and the block has the layout of the C++ AudioBlock.
         result_from_ffi(&unsafe {
             ladybird_media_ffmpeg_audio_converter_push_block(self.converter.as_ptr(), &raw const *block)
         })
     }
 
     fn retrieve_block(&mut self, into: &mut AudioBlock) -> DecoderErrorOr<()> {
-        // SAFETY: The converter is alive, and the block has the layout of the C++ AudioBlock.
+        // SAFETY: `self` owns the converter until Drop, and the block has the layout of the C++ AudioBlock.
         unsafe {
             decoder_result_from_ffi(ladybird_media_ffmpeg_audio_converter_retrieve_block(
                 self.converter.as_ptr(),
@@ -92,12 +92,12 @@ impl AudioConverter for FFmpegAudioConverter {
     }
 
     fn signal_end_of_stream(&mut self) {
-        // SAFETY: The converter is alive.
+        // SAFETY: `self` owns the converter, which only Drop destroys.
         unsafe { ladybird_media_ffmpeg_audio_converter_signal_end_of_stream(self.converter.as_ptr()) };
     }
 
     fn flush(&mut self) {
-        // SAFETY: The converter is alive.
+        // SAFETY: `self` owns the converter, which only Drop destroys.
         unsafe { ladybird_media_ffmpeg_audio_converter_flush(self.converter.as_ptr()) };
     }
 }

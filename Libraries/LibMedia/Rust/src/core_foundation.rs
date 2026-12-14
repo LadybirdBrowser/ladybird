@@ -178,7 +178,7 @@ impl CfRetained {
 
     // An array of the objects, each of which it retains.
     pub fn array(objects: &[CFTypeRef]) -> CfRetained {
-        // SAFETY: The objects are live, the callbacks retain them, and the answer is a new array the caller owns.
+        // SAFETY: Callers hold the objects, the callbacks retain them, and the answer is a new array the caller owns.
         unsafe {
             CfRetained::adopt(CFArrayCreate(
                 std::ptr::null(),
@@ -194,8 +194,7 @@ impl CfRetained {
     pub fn dictionary(entries: &[(CFTypeRef, CFTypeRef)]) -> CfRetained {
         let keys: Vec<CFTypeRef> = entries.iter().map(|(key, _)| *key).collect();
         let values: Vec<CFTypeRef> = entries.iter().map(|(_, value)| *value).collect();
-        // SAFETY: The keys and values are live, the callbacks retain them, and the answer is a new dictionary the
-        // caller owns.
+        // SAFETY: Callers hold the keys and values, and this adopts the new dictionary that the call creates.
         unsafe {
             CfRetained::adopt(CFDictionaryCreate(
                 std::ptr::null(),
