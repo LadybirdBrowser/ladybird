@@ -1,0 +1,44 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A synchronous request of a background script goes on without the blocking listener of its own page, so that the
+    // scripts finish, also when the extension starts as at browser start, and the requests of pages go on. Another
+    // request of the page still waits for that listener. Another page of the extension shares its event loop, so its
+    // synchronous request goes on without the listener too.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("sync-request"));
+        println("loaded");
+        println(`restart: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
+        println(`start: "${await internals.startExtensionBackgroundPage(id)}"`);
+        println(`background page: "${await internals.extensionBackgroundPageLoaded(id)}"`);
+        const server = httpTestServer();
+        const url = await server.createEcho("GET", `/sync-request-${crypto.randomUUID()}`, {
+            status: 200,
+            headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "Content-Type": "text/plain" },
+            body: "page",
+        });
+        println(`page: ${await (await fetch(url)).text()}`);
+        // NB: The report goes through only if the listener cancelled the request that started before the synchronous one.
+        const report = await server.createEcho("GET", `/sync-request-report-${crypto.randomUUID()}`, {
+            status: 200,
+            headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "Content-Type": "text/plain" },
+            body: "cancelled",
+        });
+        println(
+            `earlier request: ${await fetch(report).then(
+                response => response.text(),
+                () => "not cancelled"
+            )}`
+        );
+        const pageDone = new Promise(resolve =>
+            addEventListener("message", event => resolve(event.data), { once: true })
+        );
+        const frame = document.createElement("iframe");
+        frame.src = `moz-extension://${uuid}/page.html`;
+        document.body.appendChild(frame);
+        println(`extension page: ${await pageDone}`);
+        println(`page after it: ${await (await fetch(url)).text()}`);
+        println(`unload: "${await internals.unloadExtension(id)}"`);
+    });
+</script>

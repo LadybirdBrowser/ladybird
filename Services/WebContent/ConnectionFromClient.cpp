@@ -3797,6 +3797,13 @@ void ConnectionFromClient::deliver_extension_event(Web::PageId page_id, Web::HTM
         async_did_reply_to_extension_event(page_id, document_id, move(content_script_extension_uuid), token, false, false, {}, {});
 }
 
+void ConnectionFromClient::deliver_extension_web_request_event(Web::PageId page_id, Web::HTML::CrossProcessId document_id, u64 token, String event_name, String arguments_json, bool is_request_of_this_process)
+{
+    auto request_of_this_process = is_request_of_this_process ? Web::WebExtensions::RequestOfThisProcess::Yes : Web::WebExtensions::RequestOfThisProcess::No;
+    if (!Web::WebExtensions::deliver_event(document_id, {}, token, move(event_name), move(arguments_json), request_of_this_process) && token != 0)
+        async_did_reply_to_extension_event(page_id, document_id, {}, token, false, false, {}, {});
+}
+
 // NB: The answer goes out once the process handles the message, which it cannot while a script runs for ever.
 void ConnectionFromClient::check_responsiveness(Web::PageId page_id, u64 token)
 {
