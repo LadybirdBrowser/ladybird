@@ -16,10 +16,10 @@ void invalidate_style_after_adopting_style_sheet(DOM::Node& document_or_shadow_r
 {
     style_sheet.add_owning_document_or_shadow_root(document_or_shadow_root);
 
-    // Evaluate the sheet's media queries before the next style update so the cascade can see its rules. Otherwise the
-    // rule cache may be rebuilt (e.g. via a :has() invalidation pass) before Document::evaluate_media_rules has a
-    // chance to populate MediaList::m_matches.
-    style_sheet.evaluate_media_queries(document_or_shadow_root.document());
+    // record_stylesheet_attached() already evaluated constructed sheets. A shadow root's
+    // list can also contain a non-constructed sheet put there via Object.defineProperty().
+    if (!style_sheet.constructed())
+        style_sheet.evaluate_media_queries(document_or_shadow_root.document());
 
     invalidate_rule_cache_after_style_sheet_change(document_or_shadow_root, style_sheet);
 }
