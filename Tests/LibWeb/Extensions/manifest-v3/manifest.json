@@ -16,6 +16,7 @@
         "default_popup": "popup.html"
     },
     "host_permissions": ["http://localhost/*"],
+    "content_scripts": [{ "matches": ["*://*.content-script-host.localhost/path/*"], "js": ["content.js"] }],
     "web_accessible_resources": [
         { "resources": ["war/*"], "matches": ["http://localhost/*"] },
         { "resources": ["probe/*"], "matches": ["<all_urls>"] }
