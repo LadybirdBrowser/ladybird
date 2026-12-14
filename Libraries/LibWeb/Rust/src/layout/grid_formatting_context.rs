@@ -7261,10 +7261,10 @@ fn distribute_base_sizes_for_span_group(
     }
 }
 
-/// The growth-limit counterpart of distribute_base_sizes_for_span_group. The up-to-limits limit is
-/// infinity for infinite or infinitely-growable growth limits, the fit-content() argument for
-/// fit-content() tracks, and the growth limit itself otherwise; the beyond-limits step reaches any
-/// affected track with an intrinsic max track sizing function.
+/// The growth-limit counterpart of distribute_base_sizes_for_span_group. The up-to-limits limit is the growth limit
+/// itself where it is finite and not infinitely growable, the fit-content() argument otherwise for fit-content()
+/// tracks, and infinity otherwise; the beyond-limits step reaches any affected track with an intrinsic max track sizing
+/// function.
 fn distribute_growth_limits_for_span_group(
     tracks: &mut [Track<'_>],
     group: &[ItemContribution],
@@ -7313,18 +7313,23 @@ fn distribute_growth_limits_for_span_group(
                     continue;
                 }
                 let mut increase = per_track.min(space);
-                if !track.infinitely_growable
-                    && let Some(limit) = track.growth_limit
-                {
-                    let room = if track.max_sizing.is_fit_content() {
-                        CssPixels::default().max(track.max_sizing.resolve(available) - limit)
-                    } else {
+                // https://drafts.csswg.org/css-grid-2/#extra-space
+                // For growth limits, the limit is the growth limit if the growth limit is finite and the track is not
+                // infinitely growable, otherwise its fit-content() argument if it has a fit-content() track sizing
+                // function, and infinity otherwise.
+                let room = match track.growth_limit {
+                    Some(_) if !track.infinitely_growable => Some(CssPixels::default()),
+                    affected_size if track.max_sizing.is_fit_content() => Some(
                         CssPixels::default()
-                    };
-                    if track.sizing.incurred + increase >= room {
-                        track.sizing.frozen = true;
-                        increase = CssPixels::default().max(room - track.sizing.incurred);
-                    }
+                            .max(track.max_sizing.resolve(available) - affected_size.unwrap_or(track.base_size)),
+                    ),
+                    _ => None,
+                };
+                if let Some(room) = room
+                    && track.sizing.incurred + increase >= room
+                {
+                    track.sizing.frozen = true;
+                    increase = CssPixels::default().max(room - track.sizing.incurred);
                 }
                 track.sizing.incurred += increase;
                 space -= increase;
