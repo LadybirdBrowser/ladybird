@@ -69,7 +69,6 @@
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/DOMURL/DOMURL.h>
-#include <LibWeb/Editing/ClipboardSanitizer.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/Editing/TextReplacement.h>
@@ -4601,7 +4600,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .editing_services = Editing::editing_services,
         .input_type_name = UIEvents::InputTypes::input_type_name,
         .replace_word_after_typing = Editing::replace_word_after_typing,
-        .sanitize_clipboard_html = Editing::sanitize_clipboard_html,
         .event_handler_step = Web::EventHandler::key_input_step,
         .content_navigable_event_handler = Web::EventHandler::content_navigable_event_handler,
         .hosted_focused_navigable_event_handler = Web::EventHandler::hosted_focused_navigable_event_handler,
