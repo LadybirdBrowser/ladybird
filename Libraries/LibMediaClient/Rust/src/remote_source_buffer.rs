@@ -142,6 +142,15 @@ impl RemoteSourceBuffer {
         published_state.evictable_bytes
     }
 
+    pub fn buffered_bytes_upper_bound_after_append(&self, new_data_size: usize) -> u64 {
+        let evictable_bytes = self.evictable_bytes_lower_bound();
+        self.published_state
+            .borrow()
+            .buffered_bytes
+            .saturating_sub(evictable_bytes)
+            .saturating_add(new_data_size as u64)
+    }
+
     fn set_published_state(&self, state: PublishedState) {
         *self.published_state.borrow_mut() = state;
         self.notify_playback_manager_of_state_change();
