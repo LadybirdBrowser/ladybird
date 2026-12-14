@@ -122,6 +122,47 @@ pub(crate) enum TokenizerInput<'a> {
     Utf16(&'a [u16]),
 }
 
+impl PartialEq for TokenizerInput<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        match (*self, *other) {
+            (TokenizerInput::Latin1(first), TokenizerInput::Latin1(second)) => first == second,
+            (TokenizerInput::Utf16(first), TokenizerInput::Utf16(second)) => first == second,
+            // NB: Text up to U+00FF may be kept as bytes or as UTF-16, whichever it arrived as.
+            (TokenizerInput::Latin1(bytes), TokenizerInput::Utf16(units))
+            | (TokenizerInput::Utf16(units), TokenizerInput::Latin1(bytes)) => {
+                bytes.iter().copied().map(u16::from).eq(units.iter().copied())
+            }
+        }
+    }
+}
+
+impl Eq for TokenizerInput<'_> {}
+
+impl std::hash::Hash for TokenizerInput<'_> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        // Equal inputs must make the same calls to the hasher, regardless of their storage width.
+        // Widen Latin-1 in chunks so neither encoding needs an allocation or a write per character.
+        const CHUNK: usize = 64;
+        self.len().hash(state);
+        match self {
+            Self::Latin1(units) => {
+                let mut widened = [0u16; CHUNK];
+                for chunk in units.chunks(CHUNK) {
+                    for (unit, destination) in chunk.iter().zip(widened.iter_mut()) {
+                        *destination = u16::from(*unit);
+                    }
+                    u16::hash_slice(&widened[..chunk.len()], state);
+                }
+            }
+            Self::Utf16(units) => {
+                for chunk in units.chunks(CHUNK) {
+                    u16::hash_slice(chunk, state);
+                }
+            }
+        }
+    }
+}
+
 impl Default for TokenizerInput<'_> {
     fn default() -> Self {
         Self::Latin1(&[])
