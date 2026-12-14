@@ -2,7 +2,7 @@
 // frame without the secret, as the extension's own page.
 const query = location.search;
 (top.opener ?? top).postMessage(`loaded ${query}`, "*");
-if (query.includes("nest")) {
+if (new URLSearchParams(query).has("nest")) {
     const frame = document.createElement("iframe");
     frame.src = "page.html?nested";
     document.documentElement.appendChild(frame);
