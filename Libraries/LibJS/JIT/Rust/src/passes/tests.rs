@@ -1165,6 +1165,48 @@ fn control_flow_cleanup_preserves_duplicate_edges_and_phi_input_order() {
     assert_eq!(graph.node(phi).inputs, values[..2]);
 }
 
+#[test]
+fn control_flow_cleanup_counts_edges_from_all_entries() {
+    // The branch at b0 used to have two edges to b2. Only one remains.
+    // The OSR entry at b1 still reaches b2. Nothing reaches b3 even
+    // though its back edge to itself gives it a predecessor.
+    let mut graph = Graph::default();
+    for predecessors in [
+        vec![],
+        vec![],
+        vec![BlockId(0), BlockId(1), BlockId(0)],
+        vec![BlockId(3)],
+    ] {
+        graph.add_block(Block {
+            predecessors: graph.list(&predecessors),
+            ..Block::default()
+        });
+    }
+    graph.osr_entries.push((7, BlockId(1)));
+    for (block, target) in [(0, 2), (1, 2), (3, 3)] {
+        let jump = node(
+            &mut graph,
+            Op::Jump {
+                target: BlockId(target),
+            },
+            vec![],
+            None,
+        );
+        graph.blocks[block].control = Some(jump);
+    }
+    let values = (0..3)
+        .map(|bits| node(&mut graph, Op::Constant(bits), vec![], Some(Repr::Int32)))
+        .collect::<Vec<_>>();
+    let phi = node(&mut graph, Op::Phi, values.clone(), Some(Repr::Int32));
+    graph.blocks[2].phis.push(phi);
+    let returned = node(&mut graph, Op::Return, vec![phi], None);
+    graph.blocks[2].control = Some(returned);
+    super::edit::clean_up_control_flow(&mut graph, crate::test_zone());
+    assert_eq!(graph.blocks.len(), 3);
+    assert_eq!(graph.blocks[2].predecessors, [BlockId(0), BlockId(1)]);
+    assert_eq!(graph.node(phi).inputs, values[..2]);
+}
+
 /// An addition whose operand a bounds check keeps below a count, where the
 /// count is a loop counter that an on-stack replacement entry brings, relies
 /// on the counter being below the loop's bound where it enters: it stops

@@ -178,32 +178,33 @@ impl<'w> Constants<'w> {
     }
 }
 
-/// Whether an entry reaches each block over the edges the control nodes
-/// have.
-fn reachable_blocks<'w>(graph: &Graph, work: &'w Zone) -> ZoneVec<'w, bool> {
-    let block_count = graph.blocks.len();
-    let mut reachable = ZoneVec::from_elem_in(false, block_count, work);
-    // NB: A loop header that only its back edges would reach has no
-    //     predecessors if none of them was built, but is no entry.
-    let mut pending = ZoneVec::from_iter_in(graph.entries().map(BlockId::index), work);
-    while let Some(block) = pending.pop() {
-        if core::mem::replace(&mut reachable[block], true) {
-            continue;
+/// The number of incoming edges of each block reachable from an entry.
+/// An entry may have none, so only unreached blocks have no count.
+fn incoming_edges<'w>(graph: &Graph, work: &'w Zone) -> &'w [Option<usize>] {
+    let incoming = work.alloc_slice_fill(graph.blocks.len(), None);
+    let mut pending = ZoneVec::new_in(work);
+    for entry in graph.entries() {
+        if incoming[entry.index()].replace(0).is_none() {
+            pending.push(entry);
         }
-        pending.extend(
-            graph
-                .successors(BlockId::from_index(block))
-                .iter()
-                .map(|successor| successor.index()),
-        );
     }
-    reachable
+    while let Some(block) = pending.pop() {
+        graph.control(block).op.for_each_successor(|successor| {
+            let count = incoming[successor.index()].get_or_insert_with(|| {
+                pending.push(successor);
+                0
+            });
+            *count += 1;
+        });
+    }
+    incoming
 }
 
 /// Drops the blocks no entry reaches, if there are any.
 pub fn remove_unreachable_blocks(graph: &mut Graph, work: &Zone) {
-    if reachable_blocks(graph, work).iter().any(|reachable| !reachable) {
-        clean_up_control_flow(graph, work);
+    let incoming = incoming_edges(graph, work);
+    if incoming.iter().any(Option::is_none) {
+        remove_edges_and_blocks(graph, incoming, work);
     }
 }
 
@@ -211,36 +212,46 @@ pub fn remove_unreachable_blocks(graph: &mut Graph, work: &Zone) {
 /// passes changed them to branch to fewer blocks, then drops the blocks no
 /// entry reaches anymore and the phis left with a single distinct input.
 pub fn clean_up_control_flow(graph: &mut Graph, work: &Zone) {
-    let block_count = graph.blocks.len();
-    let reachable = reachable_blocks(graph, work);
+    remove_edges_and_blocks(graph, incoming_edges(graph, work), work);
+}
 
-    // Keep the predecessor entries (and their phi inputs) of reachable
-    // blocks that still branch here, as many times as they do.
-    let mut remaining_edges = ZoneVec::from_iter_in(
-        (0..block_count).map(|block| ZoneVec::from_slice_in(&graph.successors(BlockId::from_index(block)), work)),
-        work,
-    );
+fn remove_edges_and_blocks(graph: &mut Graph, incoming: &[Option<usize>], work: &Zone) {
+    let block_count = graph.blocks.len();
+    let remaining_edges = work.alloc_slice_fill(block_count, (None, 0usize));
     let mut keep = ZoneVec::new_in(work);
-    for block in 0..block_count {
-        if !reachable[block] {
+    for (block, count) in incoming.iter().enumerate() {
+        let Some(count) = count else {
+            continue;
+        };
+        // Edges can only disappear. If the count hasn't changed, neither
+        // the predecessors nor any of the phi inputs need filtering.
+        let predecessors = &graph.blocks[block].predecessors;
+        if *count == predecessors.len() {
             continue;
         }
-        let predecessors = &graph.blocks[block].predecessors;
         keep.clear();
         keep.extend(predecessors.iter().map(|predecessor| {
-            if !reachable[predecessor.index()] {
+            if incoming[predecessor.index()].is_none() {
                 return false;
             }
-            let successors = &mut remaining_edges[predecessor.index()];
-            let Some(index) = successors.iter().position(|successor| successor.index() == block) else {
+            // Keep the first n occurrences of a predecessor that still
+            // has n edges here, along with the corresponding phi inputs.
+            let (target, remaining) = &mut remaining_edges[predecessor.index()];
+            if *target != Some(BlockId::from_index(block)) {
+                *target = Some(BlockId::from_index(block));
+                *remaining = graph
+                    .successors(*predecessor)
+                    .iter()
+                    .filter(|to| to.index() == block)
+                    .count();
+            }
+            if *remaining == 0 {
                 return false;
-            };
-            successors.swap_remove(index);
+            }
+            *remaining -= 1;
             true
         }));
-        if keep.iter().all(|keep| *keep) {
-            continue;
-        }
+        debug_assert_eq!(keep.iter().filter(|keep| **keep).count(), *count);
         let mut index = 0;
         graph.blocks[block].predecessors.retain(|_| {
             let retained = keep[index];
@@ -257,13 +268,13 @@ pub fn clean_up_control_flow(graph: &mut Graph, work: &Zone) {
         }
     }
 
-    let order = ZoneVec::from_iter_in(
-        (0..block_count)
-            .filter(|block| reachable[*block])
-            .map(BlockId::from_index),
-        work,
-    );
-    if order.len() != block_count {
+    if incoming.iter().any(Option::is_none) {
+        let order = ZoneVec::from_iter_in(
+            (0..block_count)
+                .filter(|block| incoming[*block].is_some())
+                .map(BlockId::from_index),
+            work,
+        );
         graph.reorder_blocks(&order, work);
     }
     remove_trivial_phis(graph, work);
