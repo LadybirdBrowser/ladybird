@@ -1629,13 +1629,12 @@ impl<'pass> InlineContentPreparer<'pass> {
                     }
                     *follows_collapsible_space = true;
                 } else if item.length_in_node() > 0 {
-                    let text = &self.pass.text_content(item.node()).text;
-                    let last_code_unit = text[item.offset_in_node() + item.length_in_node() - 1];
-                    *follows_collapsible_space = is_ascii_space(last_code_unit)
-                        && matches!(
-                            self.style(self.pass.parent(item.node())).white_space_collapse(),
-                            white_space_collapse::COLLAPSE | white_space_collapse::PRESERVE_BREAKS
-                        );
+                    let context = self
+                        .text_node_context
+                        .as_ref()
+                        .expect("a text item keeps its node's context");
+                    *follows_collapsible_space = context.should_collapse_whitespace
+                        && is_ascii_space(context.text[item.offset_in_node() + item.length_in_node() - 1]);
                 }
             }
             ItemType::AbsolutelyPositionedElement | ItemType::FloatingElement => {}
