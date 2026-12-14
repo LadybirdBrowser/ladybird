@@ -1663,7 +1663,7 @@ impl<'z> Block<'z> {
     }
 
     /// The block's nodes, in order: its phis, its body and its control node.
-    pub fn nodes(&self) -> impl Iterator<Item = NodeId> + '_ {
+    pub fn nodes(&self) -> impl DoubleEndedIterator<Item = NodeId> + '_ {
         self.phis.iter().chain(&self.body).chain(&self.control).copied()
     }
 }
