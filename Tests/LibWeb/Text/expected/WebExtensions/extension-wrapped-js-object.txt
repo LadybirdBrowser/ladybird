@@ -1,0 +1,38 @@
+same on self, window and globalThis: true
+document has it: false
+prototype: null
+number: 42
+string: "text"
+null: null
+bigint: 7
+has number: true
+descriptor of string: "{\"value\":\"text\",\"writable\":true,\"enumerable\":true,\"configurable\":true}"
+object: undefined
+has object: false
+function: undefined
+symbol: undefined
+getter: undefined
+descriptor of getter: undefined
+getter of Object.prototype: undefined
+getter of the global's prototype: undefined
+missing: undefined
+own keys: 0
+strict set: "TypeError"
+define: "TypeError"
+set prototype: "TypeError"
+prevent extensions: "TypeError"
+delete number: true
+number after delete: undefined
+delete object: false
+delete missing: true
+delete non-configurable: false
+marker before: undefined
+marker after: true
+delete marker: true
+marker after delete: undefined
+page's world has it: false
+getters called: 0
+page sees number: undefined
+page keeps object: object
+page sees marker: undefined
+extension page has it: false

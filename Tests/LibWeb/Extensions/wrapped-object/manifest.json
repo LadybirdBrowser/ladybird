@@ -1,0 +1,26 @@
+{
+    "manifest_version": 2,
+    "name": "Wrapped object test extension",
+    "version": "1.0",
+    "browser_specific_settings": {
+        "gecko": {
+            "id": "wrapped-object@extensions.tests.ladybird.org"
+        }
+    },
+    "web_accessible_resources": ["war/*"],
+    "content_scripts": [
+        {
+            "matches": ["*://*.wrapped.localhost/*"],
+            "js": ["content/isolated.js"],
+            "run_at": "document_end",
+            "all_frames": true
+        },
+        {
+            "matches": ["*://*.wrapped.localhost/*"],
+            "js": ["content/main.js"],
+            "run_at": "document_end",
+            "world": "MAIN",
+            "all_frames": true
+        }
+    ]
+}

@@ -21,6 +21,8 @@ use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::window_proxy_of_realm;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::current_settings_object;
+use crate::bindings::world_realms::window_of_realm;
+use crate::bindings::wrapper::main_world_wrapper;
 use crate::html::exception_reporting::report_the_exception;
 use crate::html::scripts::javascript_state_of;
 
@@ -292,6 +294,85 @@ fn views(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
     ))
 }
 
+// pageGlobal(operation, key): what wrappedJSObject of the global object of a content script sees of the page's global
+// object, the main-world wrapper of the same Window, for a string key. Operation 0 gives the value of the own data
+// property whose value is a primitive, or undefined. Operation 1 gives -1 without such a property, else whether it is
+// writable (1) and enumerable (2) as bits. Operation 2 deletes such a property if it is configurable, and gives whether
+// no such property is left.
+// NB: This is the only way from a content script to the page's objects. It reads the own properties of the page's
+//     global object only, so that no getter, Proxy trap or other code of the page runs, and it gives and takes
+//     primitives only, so that no object crosses between the worlds.
+#[derive(Clone, Copy)]
+enum Operation {
+    Get,
+    Describe,
+    Delete,
+}
+
+fn page_global(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
+    const GET: f64 = 0.0;
+    const DESCRIBE: f64 = 1.0;
+    const DELETE: f64 = 2.0;
+    let operation = vm.argument(0);
+    let key = vm.argument(1);
+    if !operation.is_number() || !key.is_string() {
+        return vm.throw_completion_with_utf16_message(
+            ErrorKind::TypeError,
+            Utf16String::from_utf8("The operation or the key is not one"),
+        );
+    }
+    let operation = match operation.as_f64() {
+        number if number == GET => Operation::Get,
+        number if number == DESCRIBE => Operation::Describe,
+        number if number == DELETE => Operation::Delete,
+        _ => {
+            return vm.throw_completion_with_utf16_message(
+                ErrorKind::TypeError,
+                Utf16String::from_utf8("The operation or the key is not one"),
+            );
+        }
+    };
+    let absent = |operation: Operation| {
+        Ok(match operation {
+            Operation::Get => Value::UNDEFINED,
+            Operation::Describe => Value::from_f64(-1.0),
+            Operation::Delete => Value::from_bool(true),
+        })
+    };
+    let realm = vm.current_realm().expect("a native function runs in a realm");
+    let Some(window) = window_of_realm(realm) else {
+        return absent(operation);
+    };
+    // SAFETY: The global object of the realm keeps the Window alive.
+    let Some(page_global) = (unsafe { main_world_wrapper(window) }) else {
+        return absent(operation);
+    };
+    let key = PropertyKey::from_utf16_string(&key.to_utf16_string(vm)?);
+    let Some(descriptor) = page_global.internal_get_own_property(vm, &key)? else {
+        return absent(operation);
+    };
+    let value = descriptor.value.unwrap_or(Value::UNDEFINED);
+    if !descriptor.is_data_descriptor() || value.is_object() || value.is_symbol() {
+        return Ok(match operation {
+            Operation::Get => Value::UNDEFINED,
+            Operation::Describe => Value::from_f64(-1.0),
+            Operation::Delete => Value::from_bool(false),
+        });
+    }
+    match operation {
+        Operation::Get => Ok(value),
+        Operation::Describe => {
+            let writable = if descriptor.writable == Some(true) { 1.0 } else { 0.0 };
+            let enumerable = if descriptor.enumerable == Some(true) { 2.0 } else { 0.0 };
+            Ok(Value::from_f64(writable + enumerable))
+        }
+        Operation::Delete if descriptor.configurable == Some(true) => {
+            Ok(Value::from_bool(page_global.internal_delete(vm, &key)?))
+        }
+        Operation::Delete => Ok(Value::from_bool(false)),
+    }
+}
+
 /// Runs the surface script, an HTML::ClassicScript of the realm of the running execution context, or of the realm of a
 /// wrapper world for content scripts, and calls the function that it evaluates to with the native functions of the
 /// context, the bootstrap data, which the caller gives up, the global object of that realm, and whether it builds the
@@ -382,7 +463,7 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
         arguments.push(Value::from_object(views.upcast::<Object>()));
         let next_menu_item_id = NativeFunction::create(
             vm,
-            context,
+            context.clone(),
             next_menu_item_id,
             0,
             &PropertyKey::from_utf8("nextMenuItemId"),
@@ -391,6 +472,20 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
             None,
         );
         arguments.push(Value::from_object(next_menu_item_id.upcast::<Object>()));
+        // NB: Only the scripts of a content script's world reach the page's global object.
+        if is_content_script {
+            let page_global = NativeFunction::create(
+                vm,
+                context,
+                page_global,
+                2,
+                &PropertyKey::from_utf8("pageGlobal"),
+                Some(realm),
+                None,
+                None,
+            );
+            arguments.push(Value::from_object(page_global.upcast::<Object>()));
+        }
         call(vm, function, Value::UNDEFINED, &arguments.values())
     });
     if let Err(throw) = result {

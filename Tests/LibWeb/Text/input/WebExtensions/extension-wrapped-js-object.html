@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The global object of a content script has wrappedJSObject, through which the script reads the own data
+    // properties of the page's global object whose values are primitives, and deletes them. No code of the page runs,
+    // no object crosses between the worlds, and nothing can be set. The page's world and extension pages have none.
+    promiseTest(async () => {
+        // NB: Copies of this test that run at the same time take turns, as each loads the same extension.
+        await httpTestServer().withLock("wrapped-object", run);
+    });
+
+    async function run() {
+        const extension = JSON.parse(await internals.loadTestExtension("wrapped-object"));
+        const messages = new Map();
+        addEventListener("message", event => {
+            for (const [key, resolve] of messages) {
+                if (event.data && key in event.data) resolve(event.data[key]);
+            }
+        });
+        const message = key => new Promise(resolve => messages.set(key, resolve));
+
+        // NB: The content scripts act only in a page whose path names the UUID of their copy of the extension.
+        const url = new URL(
+            await httpTestServer().createEcho("GET", `/wrapped-${extension.uuid}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>
+                    window.getterCalls = 0;
+                    window.pageNumber = 42;
+                    window.pageString = "text";
+                    window.pageNull = null;
+                    window.pageBigInt = 7n;
+                    window.pageObject = { secret: 1 };
+                    window.pageFunction = function () {};
+                    window.pageSymbol = Symbol("page");
+                    Object.defineProperty(window, "pageFixed", { value: "fixed", configurable: false });
+                    const count = value => ({ get() { ++window.getterCalls; return value; }, configurable: true });
+                    Object.defineProperty(window, "pageGetter", count("from a getter"));
+                    Object.defineProperty(Object.prototype, "inheritedGetter", count("inherited"));
+                    Object.defineProperty(Object.getPrototypeOf(window), "prototypeGetter", count("from the prototype"));
+                <\/script>`,
+            })
+        );
+        url.hostname = "page.wrapped.localhost";
+        const report = message("wrapped");
+        const frame = document.createElement("iframe");
+        frame.src = url.href;
+        document.body.appendChild(frame);
+        const { seen, mainWorldHas, getterCalls, number, objectKept, marker } = await report;
+        for (const line of seen) println(line);
+        println(`page's world has it: ${mainWorldHas}`);
+        println(`getters called: ${getterCalls}`);
+        println(`page sees number: ${number}`);
+        println(`page keeps object: ${objectKept}`);
+        println(`page sees marker: ${marker}`);
+
+        const extensionPage = message("extensionPageHas");
+        const extensionFrame = document.createElement("iframe");
+        extensionFrame.src = `moz-extension://${extension.uuid}/war/page.html`;
+        document.body.appendChild(extensionFrame);
+        println(`extension page has it: ${await extensionPage}`);
+        await internals.unloadExtension(extension.id);
+    }
+</script>

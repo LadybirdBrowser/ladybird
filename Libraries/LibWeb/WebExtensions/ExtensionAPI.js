@@ -12,7 +12,18 @@
 // For content scripts, it runs in the realm of the extension's wrapper world instead, and builds only the API of
 // content scripts.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Content_scripts#webextension_apis
-(function (send, reply, setHandler, bootstrapJSON, globalObject, isContentScript, publicSuffix, views, nextMenuItemId) {
+(function (
+    send,
+    reply,
+    setHandler,
+    bootstrapJSON,
+    globalObject,
+    isContentScript,
+    publicSuffix,
+    views,
+    nextMenuItemId,
+    pageGlobal
+) {
     "use strict";
 
     const ArrayIsArray = Array.isArray;
@@ -39,6 +50,7 @@
     const ObjectFreeze = Object.freeze;
     const ObjectKeys = Object.keys;
     const PromiseConstructor = Promise;
+    const ProxyConstructor = Proxy;
     const PromisePrototypeThen = Promise.prototype.then;
     const ReflectApply = Reflect.apply;
     const StringConstructor = String;
@@ -2352,6 +2364,40 @@
             return publicSuffixQuery(2, hostname, bits);
         },
     };
+
+    // NB: The global object of a content script has wrappedJSObject, as in other browsers, through which it reads the own
+    //     data properties of the page's global object whose values are primitives, and deletes them. Nothing of the page
+    //     runs and no object crosses between the worlds, see pageGlobal(). Nothing can be set or defined through it.
+    if (isContentScript) {
+        const isString = key => typeof key === "string";
+        const handler = ObjectFreeze({
+            __proto__: null,
+            get: (target, key) => (isString(key) ? pageGlobal(0, key) : undefined),
+            has: (target, key) => isString(key) && pageGlobal(1, key) >= 0,
+            getOwnPropertyDescriptor(target, key) {
+                const bits = isString(key) ? pageGlobal(1, key) : -1;
+                if (bits < 0) return undefined;
+                // NB: A property that the target does not have can only be reported as configurable.
+                return {
+                    __proto__: null,
+                    value: pageGlobal(0, key),
+                    writable: (bits & 1) !== 0,
+                    enumerable: (bits & 2) !== 0,
+                    configurable: true,
+                };
+            },
+            deleteProperty: (target, key) => !isString(key) || pageGlobal(2, key),
+            set: () => false,
+            defineProperty: () => false,
+            setPrototypeOf: () => false,
+            preventExtensions: () => false,
+            ownKeys: () => [],
+        });
+        ObjectDefineProperty(globalObject, "wrappedJSObject", {
+            value: new ProxyConstructor(ObjectCreate(null), handler),
+            configurable: true,
+        });
+    }
 
     const namespaces = [
         ["browser", false],
