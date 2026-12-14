@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
 use libgfx_rust::IntPoint;
-use libjs_rust::api::{GcRefCell, Must, Object, Trace, Utf16View, Value, Vm};
+use libjs_rust::api::{GcRefCell, MarkedVec, Must, Object, Trace, Utf16View, Value, Vm};
 
 use super::data_transfer_item::DataTransferItem;
 use super::data_transfer_item_list::DataTransferItemList;
@@ -22,6 +22,7 @@ use crate::bindings::conversions::{CppInterface, ToJs, frozen_array_to_js, seque
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::world::BrandedCallContext;
+use crate::file_api::file::File;
 use crate::file_api::file_list::FileList;
 
 #[derive(Trace)]
@@ -34,6 +35,9 @@ pub(crate) struct DataTransfer {
     effect_allowed: RefCell<Utf16FlyString>,
     items: Cell<Option<Ref<DataTransferItemList>>>,
     item_list: GcRefCell<Vec<Ref<DataTransferItem>>>,
+    files: Cell<Option<Ref<FileList>>>,
+    /// The file items in the drag data store that `files` holds the files of, with their File objects.
+    item_files: GcRefCell<Vec<(Ref<DataTransferItem>, Ref<File>)>>,
     #[gc(untraced)]
     types: RefCell<Vec<Utf16String>>,
     types_arrays: WorldEntries<Object>,
@@ -52,6 +56,8 @@ impl DataTransfer {
             effect_allowed: RefCell::new(Utf16FlyString::from_utf8("none")),
             items: Cell::default(),
             item_list: GcRefCell::new(Vec::with_capacity(count)),
+            files: Cell::default(),
+            item_files: GcRefCell::new(Vec::new()),
             types: RefCell::default(),
             types_arrays: WorldEntries::default(),
             was_constructed: Cell::new(false),
@@ -191,9 +197,10 @@ impl DataTransfer {
         self.effect_allowed.borrow().clone()
     }
 
-    pub(super) fn disassociate_from_store(&self) {
+    pub(super) fn disassociate_from_store(&self, vm: &Vm) {
         self.store.borrow_mut().take();
         self.update_types();
+        self.refresh_files(vm);
     }
 
     pub(super) fn store(&self) -> Option<cell::Ref<'_, DragDataStore>> {
@@ -329,35 +336,62 @@ impl DataTransfer {
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransfer-files
+    // NB: The attribute is [SameObject], so the same FileList is returned each time. It is live: every change to the
+    //     drag data store refreshes it.
     pub(crate) fn files(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<FileList>> {
         let vm = cx.vm();
+        let files = self.files.get().unwrap_or_else(|| {
+            let files = allocate(vm, |defer_gc| FileList::new(defer_gc, &[]));
+            self.files.set(Some(files));
+            files
+        });
+        self.refresh_files(vm);
+        Ok(files)
+    }
+
+    /// Refreshes the FileList the files attribute returned, if any, to the files of the drag data store. The file of an
+    /// item keeps its File object for as long as the item stays in the store.
+    fn refresh_files(&self, vm: &Vm) {
+        let Some(files) = self.files.get() else {
+            return;
+        };
+        let item_files = MarkedVec::new(vm);
 
         // 1. Start with an empty list L.
-        let files = allocate(vm, |defer_gc| FileList::new(defer_gc, &[]));
-
         // 2. If the DataTransfer object is no longer associated with a drag data store, the FileList is empty. Return
         //    the empty list L.
-        let store = self.store.borrow();
-        let Some(store) = store.as_ref() else {
-            return Ok(files);
-        };
-
         // 3. If the drag data store's mode is the protected mode, return the empty list L.
-        if store.mode() == Mode::Protected {
-            return Ok(files);
-        }
-
-        // 4. For each item in the drag data store item list whose kind is File, add the item's data (the file, in
-        //    particular its name and contents, as well as its type) to the list L.
-        for index in 0..store.len() {
-            let (is_file, _, _) = store.item(index);
-            if is_file {
-                files.add_file(vm, store.create_file(vm, index));
+        let store = self.store.borrow();
+        if let Some(store) = store.as_ref().filter(|store| store.mode() != Mode::Protected) {
+            // 4. For each item in the drag data store item list whose kind is File, add the item's data (the file, in
+            //    particular its name and contents, as well as its type) to the list L.
+            // NB: The cached files are of a subsequence of the items in the same order, as items are only appended or
+            //     removed, so one pass over both finds the file of each item that still has one.
+            let cached = self.item_files.borrow();
+            let mut cached = cached.iter().peekable();
+            for (index, &item) in self.item_list.borrow().iter().enumerate() {
+                if !store.item(index).0 {
+                    continue;
+                }
+                while cached
+                    .next_if(|(cached_item, _)| *cached_item != item && cached_item.was_removed())
+                    .is_some()
+                {}
+                let file = match cached.next_if(|(cached_item, _)| *cached_item == item) {
+                    Some(&(_, file)) => file,
+                    None => store.create_file(vm, index),
+                };
+                item_files.push((item, file));
             }
         }
+        drop(store);
 
         // 5. The files found by these steps are those in the list L.
-        Ok(files)
+        files.clear(vm);
+        for index in 0..item_files.len() {
+            files.add_file(vm, item_files.get(index).expect("the index is in range").1);
+        }
+        *self.item_files.borrow_mut(vm) = item_files.to_vec();
     }
 
     fn append_item(this: &Ref<Self>, vm: &Vm, index: usize) -> Ref<DataTransferItem> {
@@ -370,6 +404,7 @@ impl DataTransfer {
         let index = this.item_list.borrow().len();
         let item = Self::append_item(this, vm, index);
         this.update_types();
+        this.refresh_files(vm);
         item
     }
 
@@ -383,6 +418,7 @@ impl DataTransfer {
         }
         drop(items);
         self.update_types();
+        self.refresh_files(vm);
     }
 
     fn remove_text_items(&self, vm: &Vm, store: &DragDataStore, matches: impl Fn(&Utf16FlyString) -> bool) {

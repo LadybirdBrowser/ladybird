@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 24 tests
 
-23 Pass
-1 Fail
+24 Pass
 Pass	files for input type=hidden
 Pass	files for input type=text
 Pass	files for input type=search
@@ -27,4 +26,4 @@ Pass	files for input type=reset
 Pass	files for input type=button
 Pass	files for input type=file
 Pass	setting <input type=file>.files
-Fail	setting <input type=file>.files from DataTransfer
+Pass	setting <input type=file>.files from DataTransfer

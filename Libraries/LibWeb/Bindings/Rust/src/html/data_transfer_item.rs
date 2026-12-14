@@ -43,6 +43,11 @@ impl DataTransferItem {
         self.index.set(index);
     }
 
+    /// Whether the item was removed from its drag data store.
+    pub(super) fn was_removed(&self) -> bool {
+        self.index.get().is_none()
+    }
+
     fn store_and_index(&self) -> Option<(cell::Ref<'_, DragDataStore>, usize)> {
         let index = self.index.get()?;
         Some((self.data_transfer.store()?, index))

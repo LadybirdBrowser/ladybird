@@ -284,7 +284,7 @@ impl DragAndDropOperation {
             unsafe { web_bindings_dispatch_event(target.as_ptr(), event.as_ptr()) };
         }
 
-        drag_event.finish();
+        drag_event.finish(vm);
         drag_event
     }
 

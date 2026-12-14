@@ -34,6 +34,10 @@ impl FileList {
         self.files.borrow_mut(vm).push(file);
     }
 
+    pub(crate) fn clear(&self, vm: &Vm) {
+        self.files.borrow_mut(vm).clear();
+    }
+
     pub(crate) fn file_count(&self) -> u32 {
         u32::try_from(self.files.borrow().len()).expect("a list has fewer than 2^32 files")
     }
