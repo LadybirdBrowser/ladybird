@@ -281,7 +281,7 @@ fn new_mutable_dictionary(capacity: isize) -> RetainedRef {
 
 // The dictionary must be mutable, and the key and value must be live.
 unsafe fn set_dictionary_value(dictionary: &RetainedRef, key: CFTypeRef, value: CFTypeRef) {
-    // SAFETY: The dictionary is a live mutable dictionary, and the key and value are live objects that it retains.
+    // SAFETY: `dictionary` holds a reference, and the caller guarantees mutability and a live key and value.
     unsafe { CFDictionarySetValue(dictionary.reference().cast_mut(), key, value) };
 }
 
