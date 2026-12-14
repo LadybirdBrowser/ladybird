@@ -15,8 +15,31 @@ use ak::ZoneVec;
 
 use crate::ir::BlockId;
 use crate::ir::Graph;
-use crate::tables::Lists;
 use ak::ZoneBitSet;
+
+/// A block's children in reverse block order, as GVN pushes them onto its stack.
+#[derive(Clone, Copy)]
+struct Links {
+    last_child: BlockId,
+    previous_sibling: BlockId,
+}
+
+// MAX_BLOCKS leaves this value unused. Keep both links in eight bytes per block.
+const NO_BLOCK: BlockId = BlockId(u32::MAX);
+
+impl Links {
+    const EMPTY: Self = Self {
+        last_child: NO_BLOCK,
+        previous_sibling: NO_BLOCK,
+    };
+
+    fn children(links: &[Self], parent: usize) -> impl Iterator<Item = BlockId> + '_ {
+        let linked = |block| (block != NO_BLOCK).then_some(block);
+        core::iter::successors(linked(links[parent].last_child), move |child| {
+            linked(links[child.index()].previous_sibling)
+        })
+    }
+}
 
 /// The dominator tree of a graph, in lists of a work zone. `compute()` makes them anew for the graph as it is then,
 /// in the memory they have where it is enough.
@@ -28,9 +51,8 @@ pub struct Dominators<'w> {
     /// When a depth first walk of the dominator tree enters and leaves each reachable block. A block dominates those
     /// it enters and leaves while it is entered.
     tree_intervals: ZoneVec<'w, (u32, u32)>,
-    /// The children of each block in the dominator tree, in linear order. The last list holds the
-    /// children of the virtual root.
-    children: Lists<'w, BlockId>,
+    /// One entry per block and one for the virtual root.
+    links: ZoneVec<'w, Links>,
     /// The targets of edges that go backwards in block order. For the iterative algorithm,
     /// the reachable blocks in reverse postorder, then just those with several predecessors.
     order: ZoneVec<'w, BlockId>,
@@ -51,7 +73,7 @@ impl<'w> Dominators<'w> {
             idom: ZoneVec::new_in(work),
             reachable: ZoneVec::new_in(work),
             tree_intervals: ZoneVec::new_in(work),
-            children: Lists::new_in(work),
+            links: ZoneVec::new_in(work),
             order: ZoneVec::new_in(work),
             ranks: ZoneVec::new_in(work),
             pending: ZoneVec::new_in(work),
@@ -214,21 +236,16 @@ impl<'w> Dominators<'w> {
 
     fn compute_children(&mut self) {
         let count = self.idom.len();
-        // A reachable block with no immediate dominator is a child of the virtual root.
-        let parent = |block: usize| self.idom[block].map_or(count, BlockId::index);
-        self.children.begin_counts(count + 1);
+        self.links.clear();
+        self.links.resize(count + 1, Links::EMPTY);
         for block in 0..count {
             if self.reachable[block] {
-                self.children.count(parent(block));
+                // Reachable blocks without an immediate dominator are children of the virtual root.
+                let parent = self.idom[block].map_or(count, BlockId::index);
+                self.links[block].previous_sibling =
+                    core::mem::replace(&mut self.links[parent].last_child, BlockId::from_index(block));
             }
         }
-        self.children.end_counts(BlockId(0));
-        for block in 0..count {
-            if self.reachable[block] {
-                self.children.fill(parent(block), BlockId::from_index(block));
-            }
-        }
-        self.children.end_fill();
     }
 
     fn compute_tree_intervals(&mut self) {
@@ -237,7 +254,7 @@ impl<'w> Dominators<'w> {
         self.tree_intervals.resize(count, (0, 0));
         let mut time = 0;
         self.pending.clear();
-        for &root in self.children.get(count) {
+        for root in Links::children(&self.links, count) {
             self.pending.push((root, false));
         }
         while let Some((block, leaving)) = self.pending.pop() {
@@ -248,8 +265,8 @@ impl<'w> Dominators<'w> {
             }
             self.tree_intervals[block.index()].0 = time;
             self.pending.push((block, true));
-            for child in self.children.get(block.index()) {
-                self.pending.push((*child, false));
+            for child in Links::children(&self.links, block.index()) {
+                self.pending.push((child, false));
             }
         }
     }
@@ -325,14 +342,14 @@ impl<'w> Dominators<'w> {
         false
     }
 
-    /// The roots of the dominator forest, in linear order.
-    pub fn roots(&self) -> &[BlockId] {
-        self.children.get(self.idom.len())
+    /// The roots of the dominator forest, in reverse linear order.
+    pub fn roots_in_reverse(&self) -> impl Iterator<Item = BlockId> + '_ {
+        Links::children(&self.links, self.idom.len())
     }
 
-    /// The children of `block` in the dominator tree, in linear order.
-    pub fn children(&self, block: BlockId) -> &[BlockId] {
-        self.children.get(block.index())
+    /// The children of `block` in the dominator tree, in reverse linear order.
+    pub fn children_in_reverse(&self, block: BlockId) -> impl Iterator<Item = BlockId> + '_ {
+        Links::children(&self.links, block.index())
     }
 }
 
@@ -488,19 +505,20 @@ mod tests {
                         "seed {seed}, block {block:?}, candidate {candidate}"
                     );
                 }
-                if let Some(parent) = dominators.idom(block) {
-                    assert!(dominators.children(parent).contains(&block));
-                }
             }
-            let roots = (0..count)
+            let reachable = (0..count)
+                .rev()
                 .map(BlockId::from_index)
-                .filter(|&block| dominators.is_reachable(block) && dominators.idom(block).is_none());
-            assert!(dominators.roots().iter().copied().eq(roots));
-            assert_eq!(dominators.roots(), tree.roots());
-            for block in 0..count {
-                let children = dominators.children(BlockId::from_index(block));
-                assert_eq!(children, tree.children(BlockId::from_index(block)));
-                assert!(children.windows(2).all(|pair| pair[0].index() < pair[1].index()));
+                .filter(|&block| dominators.is_reachable(block));
+            let roots = reachable.clone().filter(|&block| dominators.idom(block).is_none());
+            assert!(dominators.roots_in_reverse().eq(roots.clone()));
+            assert!(tree.roots_in_reverse().eq(roots));
+            for parent in (0..count).map(BlockId::from_index) {
+                let children = reachable
+                    .clone()
+                    .filter(|&block| dominators.idom(block) == Some(parent));
+                assert!(dominators.children_in_reverse(parent).eq(children.clone()));
+                assert!(tree.children_in_reverse(parent).eq(children));
             }
         }
     }

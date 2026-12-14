@@ -77,7 +77,7 @@ fn run_with_hash(graph: &mut Graph, work: &Zone, hash: impl Fn(&Node, &Replaceme
 
     // Visit each block with the entries available at the end of its immediate dominator.
     // Back up to that checkpoint when we cross from one subtree to the next.
-    let mut steps = ZoneVec::from_iter_in(dominators.roots().iter().rev().copied().map(|block| (block, 0)), work);
+    let mut steps = ZoneVec::from_iter_in(dominators.roots_in_reverse().map(|block| (block, 0)), work);
     while let Some((block, checkpoint)) = steps.pop() {
         while added.len() > checkpoint {
             let (key, _, previous) = added.pop().expect("the scope added a node");
@@ -122,8 +122,8 @@ fn run_with_hash(graph: &mut Graph, work: &Zone, hash: impl Fn(&Node, &Replaceme
             added.push((key, node_id, *head));
             *head = added.len();
         }
-        for child in dominators.children(block).iter().rev() {
-            steps.push((*child, added.len()));
+        for child in dominators.children_in_reverse(block) {
+            steps.push((child, added.len()));
         }
     }
     if !changed {
