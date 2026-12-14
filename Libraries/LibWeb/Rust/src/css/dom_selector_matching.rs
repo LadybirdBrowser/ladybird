@@ -217,6 +217,8 @@ pub struct DomSelectorProgram {
     required_attribute_names: Box<[usize]>,
     /// The raw identity of every attribute local name the selectors compare, sorted.
     attribute_names: Box<[usize]>,
+    /// Whether the local name and first class tests cover the entire query.
+    covered_by_walk: bool,
     /// Whether matching one element can ask the same question twice, which is only worth remembering answers for.
     lone_match_repeats_questions: bool,
     /// The `:has()` argument lists whose every selector starts with a descendant combinator, which match under no
@@ -321,6 +323,28 @@ struct SubjectRequirements {
     local_name: usize,
     classes: Vec<usize>,
     attribute_names: Vec<usize>,
+}
+
+impl SubjectRequirements {
+    /// Whether next_element_in_subtree() already checks every simple selector,
+    /// provided it can compare classes case sensitively. Selector queries have
+    /// no default namespace.
+    fn covers(&self, selector: crate::css::selector::Selector<'_>) -> bool {
+        use crate::css::selector::NamespaceType;
+
+        let any_namespace = |namespace| matches!(namespace, NamespaceType::Default | NamespaceType::Any);
+        selector.left().is_none()
+            && selector
+                .first_compound()
+                .simple_selectors
+                .iter()
+                .all(|simple| match simple {
+                    SimpleSelector::Class(name) => self.classes.first() == Some(&raw_of(name.name)),
+                    SimpleSelector::TagName(name) => self.local_name != 0 && any_namespace(name.namespace_type),
+                    SimpleSelector::Universal(name) => any_namespace(name.namespace_type),
+                    _ => false,
+                })
+    }
 }
 
 /// Whether `attribute` names an attribute every element carrying it carries under that name, as the filter of names in
@@ -468,9 +492,12 @@ pub unsafe extern "C" fn rust_dom_selector_program_create(
         .map(|selector| names_in_the_tree_of(selector.view()))
         .collect();
     // NB: Of several selectors, each could find its matches by another id, which the walk does better than lookups.
-    let id_lookup = match selectors.as_slice() {
-        [selector] => FfiDomIdLookup::of(selector.view(), raw_of),
-        _ => FfiDomIdLookup::NONE,
+    let (id_lookup, covered_by_walk) = match selectors.as_slice() {
+        [selector] => (
+            FfiDomIdLookup::of(selector.view(), raw_of),
+            subject.covers(selector.view()),
+        ),
+        _ => (FfiDomIdLookup::NONE, false),
     };
     // SAFETY: The caller passes zero or the raw identity of a live fly string.
     let html_namespace = (html_namespace != 0).then(|| unsafe {
@@ -494,6 +521,7 @@ pub unsafe extern "C" fn rust_dom_selector_program_create(
         lone_match_repeats_questions,
         descendant_lists: descendant_lists.into_boxed_slice(),
         id_lookup,
+        covered_by_walk,
         sources: selectors.into_boxed_slice(),
         html_namespace,
     }))
@@ -1397,6 +1425,8 @@ unsafe fn query_subtree(
         true => 0,
         false => query_run.query.subject_classes.first().copied().unwrap_or(0),
     };
+    let walk_proves_match =
+        query_run.query.covered_by_walk && (!ignore_case || query_run.query.subject_classes.is_empty());
     let names = query_run.query.required_name_bits(dom, ignore_case);
     let next = |node| next_element_in_subtree(node, root, local_name, class_name, names);
     let mut candidate = match from {
@@ -1405,7 +1435,12 @@ unsafe fn query_subtree(
         None => next(root),
     };
     while let Some(element) = candidate {
-        match query_run.matches(element.node()) {
+        let matches = if walk_proves_match {
+            Ok(true)
+        } else {
+            query_run.matches(element.node())
+        };
+        match matches {
             Ok(true) => {
                 if unsafe { found(context, element.node().cell()) } {
                     return Ok(());

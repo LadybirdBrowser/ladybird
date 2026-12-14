@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const root = document.createDocumentFragment();
+        const section = document.createElement("section");
+        section.innerHTML = '<i id="first" class="a b"></i><b id="second" class="a"></b><i id="third" class="A"></i>';
+        root.append(section);
+
+        const plain = document.createElementNS(null, "i");
+        plain.id = "plain";
+        plain.setAttribute("class", "a");
+        root.append(plain);
+
+        const foreign = document.createElementNS("urn:test", "i");
+        foreign.id = "foreign";
+        foreign.setAttribute("class", "a");
+        root.append(foreign);
+
+        for (const selector of [".a", "i", "i.a", "*.a", "*|i.a", "|i.a", "|*.a", "I.a", ".a.b", "section .a", "i:not(.a)", "i.a, b"]) {
+            const first = root.querySelector(selector);
+            const all = Array.from(root.querySelectorAll(selector), element => element.id);
+            println(`${selector} -> ${first?.id} / ${all.join(", ")}`);
+        }
+    });
+</script>
