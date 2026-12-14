@@ -1,0 +1,2 @@
+page that made the extension's page reload: loaded
+page that loaded meanwhile: loaded

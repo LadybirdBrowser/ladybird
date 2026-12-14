@@ -1,0 +1,10 @@
+{
+    "manifest_version": 3,
+    "name": "Committed hold test extension for Manifest V3",
+    "version": "1.0",
+    "permissions": ["webNavigation", "scripting"],
+    "host_permissions": ["*://*.committedhold.localhost/*"],
+    "background": {
+        "scripts": ["background.js"]
+    }
+}

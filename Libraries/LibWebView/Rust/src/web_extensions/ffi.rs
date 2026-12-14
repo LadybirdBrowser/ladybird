@@ -1766,6 +1766,46 @@ pub unsafe extern "C" fn web_extensions_extension_web_navigation_recipients(
     });
 }
 
+/// Whether the parser start of the document of a navigation of the tab to the URL waits for the onCommitted listeners
+/// of the extension, see web_navigation::holds_parser_start(). `documents` are as for
+/// web_extensions_extension_web_navigation_recipients().
+///
+/// # Safety
+/// `extension` must be live, the URL must lend its bytes for the call, and `documents` must point to `document_count`
+/// pairs.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_holds_parser_start(
+    extension: &mut FfiExtension,
+    url: FfiBytes,
+    tab_id: u64,
+    documents: *const u64,
+    document_count: usize,
+) -> bool {
+    abort_on_panic(|| {
+        let Some(web_navigation) = extension.web_navigation.as_mut() else {
+            return false;
+        };
+        // SAFETY: The caller lends the bytes and the pairs.
+        let (url, documents) = unsafe {
+            (
+                url.to_string_lossy(),
+                ak::slice_from_raw_parts(documents, document_count.saturating_mul(2)),
+            )
+        };
+        let documents: Vec<DocumentKey> = documents
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&[namespace_id, local_id]| (namespace_id, local_id))
+            .collect();
+        web_navigation.retain_documents(&documents);
+        let tabs = &extension.tabs;
+        super::web_navigation::holds_parser_start(web_navigation, &url, || {
+            tabs.may_inject_into(&url, None, false, Some(tab_id))
+        })
+    })
+}
+
 /// A frame of a tab, for webNavigation.getFrame() and webNavigation.getAllFrames().
 #[repr(C)]
 pub struct FfiFrame {

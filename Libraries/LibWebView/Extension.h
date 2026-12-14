@@ -438,6 +438,9 @@ public:
     // the JSON of the event's arguments. The documents are those of the extension that are active, and it forgets the
     // listeners of any other.
     void for_each_web_navigation_recipient(StringView event_name, ExtensionNavigation const&, ReadonlySpan<Web::HTML::CrossProcessId> documents, Function<void(Web::HTML::CrossProcessId, String arguments_json)> const&);
+    // Whether the parser start of the document of a navigation of the tab to the URL waits for the onCommitted listeners
+    // of the extension's documents, which are its active ones.
+    bool holds_parser_start(URL::URL const&, u64 tab_id, ReadonlySpan<Web::HTML::CrossProcessId> documents);
     // Runs webNavigation.getFrame() or webNavigation.getAllFrames() for a document of the extension, with its arguments
     // as a JSON array, on the frames of all tabs. Gives the JSON of the result, or the error.
     ExtensionAPIAnswer handle_web_navigation_frames_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionFrame>) const;

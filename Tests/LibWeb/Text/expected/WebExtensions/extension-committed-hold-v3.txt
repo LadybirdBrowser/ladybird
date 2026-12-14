@@ -1,0 +1,4 @@
+tab: "injected"
+frame: "injected"
+file in tab: "file"
+file in frame: "file"
