@@ -91,7 +91,6 @@ public:
     void cancel_navigation_preload(NavigationFetchEventId);
     Optional<Web::ServiceWorker::ServiceWorkerControllerMatch> match_reserved_client_of_worker(ServiceWorkerClientEnvironment const&, URL::URL const& url);
     static Optional<Web::ServiceWorker::ServiceWorkerDescriptor> reserved_client_became_window(Web::HTML::EnvironmentId const& reserved_client_id, Web::HTML::EnvironmentId const& window_id);
-    static Optional<Web::ServiceWorker::ServiceWorkerDescriptor> active_service_worker_of_client(Web::HTML::EnvironmentId const&);
     static void environment_became_execution_ready(Web::HTML::EnvironmentId const&);
     static void navigable_did_activate_document(CanonicalNavigable const&, Optional<Utf16String const&> navigation_id);
     static Optional<Web::ServiceWorker::ServiceWorkerDescriptor> client_inherits_active_service_worker(Web::HTML::EnvironmentId const& client_id, Web::HTML::EnvironmentId const& creator_id);

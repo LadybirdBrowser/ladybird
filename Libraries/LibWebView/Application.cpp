@@ -3473,11 +3473,6 @@ void Application::set_clipboard_text(String text, ClipboardType)
     };
 }
 
-void Application::insert_clipboard_entry(Web::Clipboard::SystemClipboardRepresentation entry)
-{
-    insert_clipboard_item({ { move(entry) } });
-}
-
 NonnullRefPtr<Core::Promise<Application::BrowsingDataSizes>> Application::estimate_browsing_data_size_accessed_since(UnixDateTime since)
 {
     auto promise = Core::Promise<BrowsingDataSizes>::construct();
