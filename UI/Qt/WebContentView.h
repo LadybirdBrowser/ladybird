@@ -24,6 +24,7 @@
 #include <LibURL/URL.h>
 #include <LibWebCommon/Forward.h>
 #include <LibWebCommon/Page/PageId.h>
+#include <LibWebCommon/UIEvents/KeyCode.h>
 #include <LibWebView/AccessibilityTreeManager.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/WebCompatReport.h>
@@ -78,6 +79,8 @@ enum class LayerUpdateStage : u8;
 namespace Ladybird {
 
 using WebContentViewBase = QWidget;
+
+Web::UIEvents::KeyModifier get_modifiers_from_qt_keyboard_modifiers(Qt::KeyboardModifiers);
 
 class CrashOverlayUrlLabel;
 class CrashReportReviewWidget;

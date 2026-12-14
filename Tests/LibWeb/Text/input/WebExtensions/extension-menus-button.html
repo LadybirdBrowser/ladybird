@@ -25,8 +25,9 @@
                 if (context.buttonOf) println(`    of other extensions: ${all.some(item => item.extension !== id)}`);
                 return all;
             };
-            const click = async (all, title) => {
-                const answer = await internals.extensionMenuItemClickForTesting(all.find(item => item.title === title).id);
+            const click = async (all, title, modifiers = 0) => {
+                const item = all.find(item => item.title === title);
+                const answer = await internals.extensionMenuItemClickForTesting(item.id, modifiers);
                 println(`click ${title}: "${answer}"`);
                 const { clicked, tabIsNumber } = await nextMessage(message => message.clicked !== undefined);
                 println(`onClicked: ${JSON.stringify(clicked)}, tab: ${tabIsNumber}`);
@@ -37,7 +38,8 @@
             // NB: A click names an item of the last menu.
             const button = await items("button", { buttonOf: id });
             await click(button, "Box");
-            await click(button, "Second");
+            // NB: The modifiers are Alt, Shift and Super, which name the same keys on every platform.
+            await click(button, "Second", 1 | 4 | 8);
             await click(await items("button after clicks", { buttonOf: id }), "Child");
             await run("update");
             await items("button after update", { buttonOf: id });

@@ -1408,10 +1408,10 @@ void ConnectionFromUI::view_copy_context_menu_image(u64 view_id)
         view->copy_context_menu_image();
 }
 
-void ConnectionFromUI::view_click_extension_menu_item(u64 view_id, u64 item_id)
+void ConnectionFromUI::view_click_extension_menu_item(u64 view_id, u64 item_id, u32 modifiers)
 {
     if (auto* view = find_view_accepting_input(view_id))
-        WebView::ExtensionMenus::click(*view, item_id);
+        WebView::ExtensionMenus::click(*view, item_id, modifiers);
 }
 
 void ConnectionFromUI::view_set_context_menu_media_playback_rate(u64 view_id, double playback_rate)

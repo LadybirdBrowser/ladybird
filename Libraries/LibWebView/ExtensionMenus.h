@@ -37,15 +37,15 @@ Vector<ExtensionMenu> menus_for(ViewImplementation&, ContextMenuRequest const&, 
 // items of the browser, which the view keeps as those of its last context menu.
 WEBVIEW_API Vector<ExtensionMenu> button_menu_for(ViewImplementation&, StringView extension_id);
 
-// The user clicked the item with the ID in the last context menu of the view, which fires menus.onClicked in the pages
-// of its extension.
-WEBVIEW_API void click(ViewImplementation&, u64 item_id);
+// The user clicked the item with the ID in the last context menu of the view, with the keyboard modifiers as the bits of
+// Web::UIEvents::KeyModifier, which fires menus.onClicked in the pages of its extension.
+WEBVIEW_API void click(ViewImplementation&, u64 item_id, u32 modifiers);
 
 // What the test of the tab asked for: the items for a context menu for the context as JSON, of the menu of the toolbar
 // button of the extension that a context {"buttonOf": ID} names, or of the last menu for the empty string, and a click
 // on one of them.
 String items_for_testing(ViewImplementation&, StringView context_json);
-String click_for_testing(ViewImplementation&, StringView item_id);
+String click_for_testing(ViewImplementation&, StringView item_id_and_modifiers);
 
 void view_will_close(ViewImplementation const&);
 
