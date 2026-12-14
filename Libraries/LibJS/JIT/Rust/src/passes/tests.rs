@@ -1340,3 +1340,45 @@ fn overflow_checks_removed_by_bounds_checks_check_the_counters_of_their_counts()
         assert_eq!(wrapping, !failed_before);
     }
 }
+
+#[test]
+fn another_dead_code_sweep_depends_on_changes_to_the_graph() {
+    use super::{Run, run_pass};
+    let mut work = crate::test_work();
+    let mut steps = crate::test_steps();
+    let mut sweep = |graph: &mut Graph, pass, mut needed| {
+        run_pass(pass, graph, &mut work, &mut steps, &mut needed).unwrap();
+        needed
+    };
+    let (mut graph, condition) = diamond();
+    let needed = sweep(&mut graph, Run::DeadCodeElimination, true);
+    assert!(!needed);
+    assert!(!sweep(&mut graph, Run::EscapeAnalysis, needed));
+
+    let allocation = graph.add(
+        Op::AllocateObject {
+            shape: crate::snapshot::CellId::from_address(1),
+            property_count: 0,
+            reserve: 0,
+        },
+        &[],
+        Some(Repr::Tagged),
+        0,
+    );
+    graph.blocks[0].body.push(allocation);
+    assert!(sweep(&mut graph, Run::EscapeAnalysis, false));
+    assert!(!graph.blocks[0].body.contains(&allocation));
+
+    let guard = graph.add(Op::AssumeLegacyArgumentsUnread, &[], None, 0);
+    graph.blocks[0].body.push(guard);
+    graph.legacy_arguments_guards.push((guard, graph.list(&[condition])));
+    assert!(sweep(&mut graph, Run::EscapeAnalysis, false));
+    assert!(!graph.blocks[0].body.contains(&guard));
+
+    // Returning the condition makes both arms of the diamond redundant.
+    graph.blocks[3].control = Some(graph.add(Op::Return, &[condition], None, 0));
+    let needed = sweep(&mut graph, Run::DeadCodeElimination, true);
+    assert!(needed);
+    assert!(sweep(&mut graph, Run::EscapeAnalysis, needed));
+    assert!(!sweep(&mut graph, Run::DeadCodeElimination, needed));
+}
