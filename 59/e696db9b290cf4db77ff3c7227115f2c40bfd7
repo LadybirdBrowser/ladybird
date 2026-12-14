@@ -1,0 +1,6 @@
+Ladybird gives a file input’s ::file-selector-button the
+“box-sizing: border-box” of its other buttons. So do Chrome 159,
+Firefox 151, and WebKit 26.5, which all size the test’s input 38px
+tall. Blink’s html.css lists the button in its button rule, and so
+does Gecko’s forms.css. whatwg/html#6452 tracks the UA style rules
+for file inputs that the spec still lacks.
