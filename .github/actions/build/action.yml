@@ -27,6 +27,14 @@ inputs:
     description: 'Whether to restore and save caches of downloaded files and build artifacts'
     required: false
     default: 'true'
+  pgo_generate:
+    description: 'Whether to build only the browser, instrumented to record a profile for profile-guided optimization'
+    required: false
+    default: 'false'
+  pgo_profile:
+    description: 'The profile to optimize the build with, if any, relative to the workspace'
+    required: false
+    default: ''
 
 runs:
   using: 'composite'
@@ -85,6 +93,12 @@ runs:
         elif ${{ inputs.os == 'macOS' }} ; then
           echo "host_cc=$(xcrun --find clang)" >> "$GITHUB_OUTPUT"
           echo "host_cxx=$(xcrun --find clang++)" >> "$GITHUB_OUTPUT"
+        fi
+
+        if ${{ inputs.pgo_generate == 'true' }} ; then
+          CMAKE_OPTIONS="$CMAKE_OPTIONS -DLADYBIRD_PGO_GENERATE=ON"
+        elif [[ -n "${{ inputs.pgo_profile }}" ]]; then
+          CMAKE_OPTIONS="$CMAKE_OPTIONS -DLADYBIRD_PGO_PROFILE=$(realpath "${{ inputs.pgo_profile }}")"
         fi
 
         if ${{ inputs.clang_plugins == 'true' }} ; then
@@ -167,9 +181,10 @@ runs:
     - name: Build
       working-directory: ${{ github.workspace }}/Build
       shell: bash
-      run: cmake --build .
+      run: cmake --build . ${{ inputs.pgo_generate == 'true' && '--target ladybird' || '' }}
 
     - name: Install
+      if: ${{ inputs.pgo_generate != 'true' }}
       working-directory: ${{ github.workspace }}/Build
       shell: bash
       run: cmake --install . --strip --prefix "${{ github.workspace }}/Install"
