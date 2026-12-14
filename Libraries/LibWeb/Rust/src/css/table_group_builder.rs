@@ -1062,6 +1062,11 @@ fn length_to_px_unrounded(data: &StyleValueData) -> f64 {
 
 /// The C++ Length::absolute_length_to_px: the unrounded pixels quantized to
 /// CSSPixels.
+/// A length in pixels for a transform matrix, unsnapped and clamped to the finite range of a float.
+fn transform_length_px(data: &StyleValueData) -> f32 {
+    length_to_px_unrounded(data).clamp(f64::from(f32::MIN), f64::from(f32::MAX)) as f32
+}
+
 fn length_to_css_pixels(data: &StyleValueData) -> CssPixels {
     CssPixels::nearest_value_for(length_to_px_unrounded(data))
 }
@@ -1163,7 +1168,7 @@ pub(crate) fn transformation_to_matrix(
         match parameters[index] {
             TRANSFORM_PARAMETER_ANGLE => transform_angle_radians(data) as f32,
             TRANSFORM_PARAMETER_LENGTH | TRANSFORM_PARAMETER_LENGTH_NONE | TRANSFORM_PARAMETER_LENGTH_PERCENTAGE => {
-                length_to_css_pixels(data).to_float()
+                transform_length_px(data)
             }
             TRANSFORM_PARAMETER_NUMBER | TRANSFORM_PARAMETER_NUMBER_PERCENTAGE => transform_number(data) as f32,
             _ => unreachable!("the parameter table holds only known parameter types"),
@@ -1467,10 +1472,7 @@ fn lower_transformation(data: &StyleValueData) -> ComputedResolvedTransform {
         if axis_needs_reference_box(index) {
             return (0.0, ComputedStyleValueHandle::from_retained(value));
         }
-        (
-            length_to_css_pixels(value.data()).to_float(),
-            ComputedStyleValueHandle::empty(),
-        )
+        (transform_length_px(value.data()), ComputedStyleValueHandle::empty())
     };
     let translate_entry =
         |x: (f32, ComputedStyleValueHandle), y: (f32, ComputedStyleValueHandle), z: f32| ComputedResolvedTransform {
@@ -1492,7 +1494,7 @@ fn lower_transformation(data: &StyleValueData) -> ComputedResolvedTransform {
         }
         functions::TRANSLATE3D => {
             if values.len() == 3 && (axis_needs_reference_box(0) || axis_needs_reference_box(1)) {
-                let z = length_to_css_pixels(values[2].data()).to_float();
+                let z = transform_length_px(values[2].data());
                 return translate_entry(lower_axis(0), lower_axis(1), z);
             }
         }
