@@ -1314,6 +1314,10 @@ void BookmarksBar::changeEvent(QEvent* event)
 
 bool BookmarksBar::handle_middle_mouse_click(QMouseEvent* event, QObject* item)
 {
+    auto* view = current_view();
+    if (!view)
+        return true;
+
     auto activate_tab = event->modifiers().testFlag(Qt::ShiftModifier) ? Web::HTML::ActivateTab::No : Web::HTML::ActivateTab::Yes;
 
     if (auto* button = as_if<QToolButton>(item)) {
@@ -1321,13 +1325,13 @@ bool BookmarksBar::handle_middle_mouse_click(QMouseEvent* event, QObject* item)
         extract_item_properties(action);
 
         if (m_selected_bookmark_menu_item_type == "bookmark")
-            Application::bookmarks().open_in_new_tab(m_selected_bookmark_menu_item_id, activate_tab);
+            Application::bookmarks().open_in_new_tab(m_selected_bookmark_menu_item_id, activate_tab, view);
     } else if (auto* menu = as_if<QMenu>(item)) {
         if (auto* action = menu->actionAt(event->pos())) {
             extract_item_properties(action);
 
             if (m_selected_bookmark_menu_item_type == "bookmark") {
-                Application::bookmarks().open_in_new_tab(m_selected_bookmark_menu_item_id, activate_tab);
+                Application::bookmarks().open_in_new_tab(m_selected_bookmark_menu_item_id, activate_tab, view);
                 m_opened_new_tab_on_menu_press = true;
             }
         }

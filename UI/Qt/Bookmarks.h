@@ -23,6 +23,8 @@ class QWidget;
 
 namespace Ladybird {
 
+class WebContentView;
+
 // Everything about bookmarks: they are a feature of this application, of which the Hub knows nothing.
 class Bookmarks final
     : public BookmarkStoreObserver
@@ -49,7 +51,7 @@ public:
 
     QAction* toggle_bookmark_bar_action() { return m_toggle_bookmark_bar_action; }
     void update_toggle_bookmark_action();
-    void open_in_new_tab(String const& bookmark_id, Web::HTML::ActivateTab);
+    void open_in_new_tab(String const& bookmark_id, Web::HTML::ActivateTab, WebContentView* source_view = nullptr);
 
 private:
     virtual void bookmarks_changed() override;
