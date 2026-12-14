@@ -108,10 +108,15 @@ impl DataTransferItemList {
         // Add an item to the drag data store item list whose kind is File, whose type string is the type of the File,
         // converted to ASCII lowercase, and whose data is the same as the File's data.
         store.add_file(file);
+        drop(store);
 
         // 3. Determine the value of the indexed property corresponding to the newly added item, and return that value (a
         //    newly created DataTransferItem object).
-        Ok(Some(DataTransfer::did_add_item(&self.data_transfer, cx.vm())))
+        Ok(Some(DataTransfer::did_add_file_item(
+            &self.data_transfer,
+            cx.vm(),
+            file,
+        )))
     }
 
     // https://html.spec.whatwg.org/multipage/dnd.html#dom-datatransferitemlist-remove

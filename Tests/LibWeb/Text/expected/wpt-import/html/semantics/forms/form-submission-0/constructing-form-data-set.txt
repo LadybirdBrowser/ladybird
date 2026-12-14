@@ -1,0 +1,19 @@
+Harness status: OK
+
+Found 13 tests
+
+10 Pass
+3 Fail
+Pass	FormData constructor always produces UTF-8 _charset_ value.
+Fail	_charset_ control sets the expected encoding name.
+Fail	The button cannot be setted if it is not a submitter.
+Pass	"formdata" event bubbles, and is not cancelable.
+Pass	"formdata" event bubbles in an orphan tree.
+Pass	Files in a application/x-www-form-urlencoded form show up as File objects in the "formData" IDL attribute
+Pass	Files in a multipart/form-data form show up as File objects in the "formData" IDL attribute
+Pass	Files in a text/plain form show up as File objects in the "formData" IDL attribute
+Pass	"formData" IDL attribute should have entries for form-associated elements in the first event handler, and the second handler can read entries set by the first handler.
+Fail	Entries added to "formData" IDL attribute should be submitted.
+Pass	Entries added to the "formdata" IDL attribute shouldn't be newline normalized in the resulting FormData
+Pass	The constructed FormData object should not contain an entry for the submit button that was used to submit the form.
+Pass	The constructed FormData object should not contain an entry for the image submit button that was used to submit the form.
