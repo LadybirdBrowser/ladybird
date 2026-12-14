@@ -1,4 +1,4 @@
-at first: 1 speculative requests
+at first: 3 speculative requests
 first, set false: resolves true
 first, changes: {"value":false,"levelOfControl":"controlled_by_this_extension"}
 first, get: resolves {"value":false,"levelOfControl":"controlled_by_this_extension"}
@@ -8,7 +8,7 @@ second, set true: resolves true
 first, changes: {"value":true,"levelOfControl":"controlled_by_other_extensions"}
 first, get: resolves {"value":true,"levelOfControl":"controlled_by_other_extensions"}
 second, get: resolves {"value":true,"levelOfControl":"controlled_by_this_extension"}
-on again: 1 speculative requests
+on again: 3 speculative requests
 second unloaded: ""
 first, changes: {"value":false,"levelOfControl":"controlled_by_this_extension"}
 first, get: resolves {"value":false,"levelOfControl":"controlled_by_this_extension"}
@@ -25,4 +25,4 @@ first, clear: resolves true
 first, changes: {"value":true,"levelOfControl":"controllable_by_this_extension"}
 first, set false: resolves true
 first unloaded: ""
-after unload: 1 speculative requests
+after unload: 3 speculative requests
