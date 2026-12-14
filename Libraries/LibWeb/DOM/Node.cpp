@@ -1541,7 +1541,7 @@ void Node::removed_from(IsSubtreeRoot, Node* old_parent, Node& old_root)
         // NB: The shadow hosts that had the focus as removedNode was in their shadow trees no longer have it, which the
         //     focused area no longer tells as it has left their trees.
         if (auto* shadow_root = as_if<ShadowRoot>(old_root); shadow_root && shadow_root->host())
-            CSS::StyleEngineFFI::style_engine_record_focus_of_elements_that_have_the_focus(shadow_root->host(), false);
+            CSS::StyleEngineFFI::style_engine_invalidate_after_pseudo_class_state_change(CSS::StyleEngineFFI::FfiStateFact::Focus, shadow_root->host(), nullptr);
         document.set_focused_area(nullptr);
         HTML::relevant_window(document).navigation()->set_focus_changed_during_ongoing_navigation(false);
     }

@@ -352,22 +352,6 @@ pub unsafe extern "C" fn style_engine_record_validity_state_facts(element: &Node
     record_validity_state_facts(&mut main_thread, element);
 }
 
-/// Has the style engine hear whether each element that has the focus while `focused_area` is the focused area matches
-/// `:focus`, for C++.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_focus_of_elements_that_have_the_focus(
-    focused_area: &NodeCell,
-    focused: bool,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, focused_area) = unsafe { main_thread_and_node(focused_area) };
-    record_focus_of_elements_that_have_the_focus(focused_area, focused);
-}
-
 /// Has the style engine hear the state `fact` of each element whose state moved as the node it is about moved from
 /// `old_state` to `new_state`, either of which may be null, for C++.
 ///
