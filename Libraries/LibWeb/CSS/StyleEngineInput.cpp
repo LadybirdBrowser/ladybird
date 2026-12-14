@@ -462,9 +462,14 @@ void StyleEngineFFI::web_css_publish_dom_paint_facts_of_arrivals(DOM::Node const
         auto const& node = nodes[index];
         if (index + nodes_ahead < count)
             prefetch_node(*nodes[index + nodes_ahead]);
-        // Inertness, editability and the wheel handler state are inherited from the place the node arrived in.
-        node->publish_dom_paint_facts();
-        // As is being in the shadow tree of the focused text control.
+        // A node arriving with a fresh identity has no paint facts yet and no box to mark. Publish
+        // only non-default facts for the layout tree builder to pick up when it creates a box.
+        if (auto facts = Layout::Node::dom_paint_facts_of(node.ptr()); facts != 0 && node->style_node_id() != 0) {
+            auto& owner = node->document();
+            owner.set_may_have_dom_paint_facts();
+            style_engine_set_node_dom_paint_facts(owner.style_computer().style_engine().host(), node->style_node_id(), facts);
+        }
+        // The node may also be in the shadow tree of the focused text control.
         if (focused_text_control) {
             if (auto* shadow_root = as_if<DOM::ShadowRoot>(node->root()); shadow_root && shadow_root->host() == focused_text_control)
                 DOM::RustFFI::rust_html_publish_is_in_focused_text_control(node.ptr(), true);
