@@ -67,6 +67,10 @@ pub(crate) trait PaintRow<'a>: NodeShape + Copy {
         node_facts::node_is_floating(&self, self.style())
     }
 
+    fn is_flex_or_grid_item(self) -> bool {
+        self.flags() & (NodeFlag::IsFlexItem as u32 | NodeFlag::IsGridItem as u32) != 0
+    }
+
     fn is_fragmented_inline(self) -> bool {
         node_facts::node_is_fragmented_inline(&self, self.style())
     }

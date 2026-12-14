@@ -804,10 +804,6 @@ pub(crate) fn display(arena: &impl PaintRead, node: NodeSlotId) -> crate::css::d
     node_facts::node_display(arena.node_style_if_live(node))
 }
 
-pub(crate) fn is_flex_or_grid_item(arena: &impl PaintRead, node: NodeSlotId) -> bool {
-    has_flag(arena, node, NodeFlag::IsFlexItem) || has_flag(arena, node, NodeFlag::IsGridItem)
-}
-
 pub(crate) fn is_anonymous(arena: &impl PaintRead, node: NodeSlotId) -> bool {
     has_flag(arena, node, NodeFlag::Anonymous)
 }
