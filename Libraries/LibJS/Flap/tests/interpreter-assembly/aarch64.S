@@ -1676,19 +1676,19 @@ asm_handler_Enter:
     b.hs .Lasm_Enter.ssa_block_7
     str x3, [x27, x1, lsl #3]
 .Lasm_Enter.ssa_block_7:
-    ldr w3, [x0, #16]
-    ldr x1, [x0, #32]
-    subs x3, x3, x2
+    ldr w1, [x0, #16]
+    subs x1, x1, x2
+    cbz w1, .Lasm_Enter.ssa_block_9
+    ldr x3, [x0, #32]
+    cbz x3, .Lasm_Enter.assert_predicate_failure_29
     mov x0, #0
 .Lasm_Enter.ssa_block_10:
-    cmp x0, x3
-    b.hs .Lasm_Enter.ssa_block_9
-    cbz x1, .Lasm_Enter.assert_predicate_failure_29
-    ldr x4, [x1, x0, lsl #3]
+    ldr x4, [x3, x0, lsl #3]
     str x4, [x27, x2, lsl #3]
     add x0, x0, #1
     add x2, x2, #1
-    b .Lasm_Enter.ssa_block_10
+    cmp x0, x1
+    b.lo .Lasm_Enter.ssa_block_10
 .Lasm_Enter.ssa_block_9:
     mov w9, #1
     strb w9, [x28, #79]
@@ -1746,19 +1746,19 @@ asm_handler_EnterCoercingThis:
     b.hs .Lasm_EnterCoercingThis.ssa_block_12
     str x3, [x27, x1, lsl #3]
 .Lasm_EnterCoercingThis.ssa_block_12:
-    ldr w3, [x0, #16]
-    ldr x1, [x0, #32]
-    subs x3, x3, x2
+    ldr w1, [x0, #16]
+    subs x1, x1, x2
+    cbz w1, .Lasm_EnterCoercingThis.ssa_block_14
+    ldr x3, [x0, #32]
+    cbz x3, .Lasm_EnterCoercingThis.assert_predicate_failure_54
     mov x0, #0
 .Lasm_EnterCoercingThis.ssa_block_15:
-    cmp x0, x3
-    b.hs .Lasm_EnterCoercingThis.ssa_block_14
-    cbz x1, .Lasm_EnterCoercingThis.assert_predicate_failure_54
-    ldr x4, [x1, x0, lsl #3]
+    ldr x4, [x3, x0, lsl #3]
     str x4, [x27, x2, lsl #3]
     add x0, x0, #1
     add x2, x2, #1
-    b .Lasm_EnterCoercingThis.ssa_block_15
+    cmp x0, x1
+    b.lo .Lasm_EnterCoercingThis.ssa_block_15
 .Lasm_EnterCoercingThis.ssa_block_14:
     mov w9, #1
     strb w9, [x28, #79]
@@ -1824,19 +1824,19 @@ asm_handler_EnterWithOwnEnvironments:
     b.hs .Lasm_EnterWithOwnEnvironments.ssa_block_19
     str x3, [x27, x1, lsl #3]
 .Lasm_EnterWithOwnEnvironments.ssa_block_19:
-    ldr w3, [x0, #16]
-    ldr x1, [x0, #32]
-    subs x3, x3, x2
+    ldr w1, [x0, #16]
+    subs x1, x1, x2
+    cbz w1, .Lasm_EnterWithOwnEnvironments.ssa_block_21
+    ldr x3, [x0, #32]
+    cbz x3, .Lasm_EnterWithOwnEnvironments.assert_predicate_failure_62
     mov x0, #0
 .Lasm_EnterWithOwnEnvironments.ssa_block_22:
-    cmp x0, x3
-    b.hs .Lasm_EnterWithOwnEnvironments.ssa_block_21
-    cbz x1, .Lasm_EnterWithOwnEnvironments.assert_predicate_failure_62
-    ldr x4, [x1, x0, lsl #3]
+    ldr x4, [x3, x0, lsl #3]
     str x4, [x27, x2, lsl #3]
     add x0, x0, #1
     add x2, x2, #1
-    b .Lasm_EnterWithOwnEnvironments.ssa_block_22
+    cmp x0, x1
+    b.lo .Lasm_EnterWithOwnEnvironments.ssa_block_22
 .Lasm_EnterWithOwnEnvironments.ssa_block_21:
     mov w9, #1
     strb w9, [x28, #79]
@@ -6512,10 +6512,10 @@ asm_handler_Call:
     ldr w0, [x1, #68]
     cbz x0, .Lasm_Call.assert_failure_0
     add x0, x24, w0, uxtw #3
-    ldr w2, [x0, #12]
-    add x9, x24, w2, uxtw #3
-    cmp w2, #0
-    csel x2, x9, xzr, ne
+    ldr w3, [x0, #12]
+    add x9, x24, w3, uxtw #3
+    cmp w3, #0
+    csel x3, x9, xzr, ne
     ldr x6, [x0, #16]
     tbnz x6, #32, 1f
     b .Lasm_Call.ssa_block_1
@@ -6527,56 +6527,56 @@ asm_handler_Call:
     ldr w0, [x0, #12]
     cbz x0, .Lasm_Call.assert_failure_2
     add x0, x24, w0, uxtw #3
-    mov x3, x20
-    ldr x9, [x3, #208]
+    mov x2, x20
+    ldr x9, [x2, #208]
     cmp x9, x0
     b.ne .Lasm_Call.ssa_block_1
-    ldrb w4, [x21, #6]
-    mov w3, w6
-    cmp x4, x3
+    ldrb w2, [x21, #6]
+    mov w4, w6
+    cmp x2, x4
     b.ls .Lasm_Call.ssa_block_15
-    mov x3, x4
+    mov x4, x2
 .Lasm_Call.ssa_block_15:
-    cbz x2, .Lasm_Call.assert_predicate_failure_195
-    ldp w0, w7, [x2, #12]
+    cbz x3, .Lasm_Call.assert_predicate_failure_196
+    ldp w0, w7, [x3, #12]
     cmp x7, x0
-    b.lo .Lasm_Call.assert_predicate_failure_201
+    b.lo .Lasm_Call.assert_predicate_failure_202
     movn w0, #0
     subs x0, x0, x7
-    cmp x0, x3
+    cmp x0, x4
     b.lo .Lasm_Call.ssa_block_1
     mov x0, x20
     ldp x0, x8, [x0, #16]
     cbz x0, .Lasm_Call.assert_failure_3
     cbz x8, .Lasm_Call.assert_failure_4
-    adds x7, x7, x3
+    adds x7, x7, x4
     lsl x5, x7, #3
     add x5, x5, #136
     adds x5, x5, x0
     cmp x5, x0
-    b.lo .Lasm_Call.assert_predicate_failure_215
+    b.lo .Lasm_Call.assert_predicate_failure_216
     cmp x5, x8
     b.hi .Lasm_Call.ssa_block_1
     mov x8, x20
     str x5, [x8, #16]
     str w7, [x0, #116]
-    cmp x3, x4
-    b.lo .Lasm_Call.assert_predicate_failure_223
-    str w3, [x0, #120]
-    str w4, [x0, #104]
+    cmp x4, x2
+    b.lo .Lasm_Call.assert_predicate_failure_224
+    str w4, [x0, #120]
+    str w2, [x0, #104]
     str x1, [x0]
     ldr w1, [x1, #72]
     add x9, x24, w1, uxtw #3
     cmp w1, #0
     csel x1, x9, xzr, ne
-    cbz x1, .Lasm_Call.assert_predicate_failure_233
+    cbz x1, .Lasm_Call.assert_predicate_failure_234
     str x1, [x0, #32]
     movz x7, #0x7ffb, lsl #48
     tbz x6, #34, .Lasm_Call.ssa_block_19
     ldrb w1, [x21, #5]
     ldr x7, [x27, x1, lsl #3]
 .Lasm_Call.ssa_block_19:
-    stp x7, x2, [x0, #80]
+    stp x7, x3, [x0, #80]
     movz x1, #0x7ffb, lsl #48
     stp x1, x1, [x0, #136]
     str x7, [x0, #152]
@@ -6592,34 +6592,34 @@ asm_handler_Call:
     str x1, [x0, #128]
     str x28, [x0, #96]
     mov w1, #7
-    adds x1, x1, x4
+    adds x1, x1, x2
     ldrb w7, [x21, #3]
     sub w6, w21, w26
     adds x1, x1, x6
     str w6, [x28, #64]
     stp w1, w7, [x0, #108]
-    lsl x1, x3, #3
+    lsl x1, x4, #3
     subs x5, x5, x1
+    cbz w2, .Lasm_Call.ssa_block_24
     add x6, x21, #7
     mov x1, #0
 .Lasm_Call.ssa_block_25:
-    cmp x1, x4
-    b.hs .Lasm_Call.ssa_block_24
     ldrb w7, [x6, x1]
     ldr x7, [x27, x7, lsl #3]
     str x7, [x5, x1, lsl #3]
     add x1, x1, #1
-    b .Lasm_Call.ssa_block_25
+    cmp x1, x2
+    b.lo .Lasm_Call.ssa_block_25
 .Lasm_Call.ssa_block_24:
     movz x1, #0x7ffe, lsl #48
 .Lasm_Call.ssa_block_22:
-    cmp x4, x3
+    cmp x2, x4
     b.hs .Lasm_Call.ssa_block_21
-    str x1, [x5, x4, lsl #3]
-    add x4, x4, #1
+    str x1, [x5, x2, lsl #3]
+    add x2, x2, #1
     b .Lasm_Call.ssa_block_22
 .Lasm_Call.ssa_block_21:
-    ldr x26, [x2, #40]
+    ldr x26, [x3, #40]
     cbz x26, .Lasm_Call.assert_failure_5
     mov x1, x20
     str x0, [x1]
@@ -6684,18 +6684,18 @@ asm_handler_Call:
     str w5, [x28, #64]
     str x28, [x0, #96]
     stp w3, w6, [x0, #108]
+    cbz w2, .Lasm_Call.ssa_block_28
     add x5, x21, #7
     add x6, x0, #136
     mov x3, #0
-.Lasm_Call.ssa_block_28:
-    cmp x3, x2
-    b.hs .Lasm_Call.ssa_block_27
+.Lasm_Call.ssa_block_29:
     ldrb w7, [x5, x3]
     ldr x7, [x27, x7, lsl #3]
     str x7, [x6, x3, lsl #3]
     add x3, x3, #1
-    b .Lasm_Call.ssa_block_28
-.Lasm_Call.ssa_block_27:
+    cmp x3, x2
+    b.lo .Lasm_Call.ssa_block_29
+.Lasm_Call.ssa_block_28:
     mov x2, x20
     str x0, [x2]
     ldr x3, [x2, #208]
@@ -6716,7 +6716,7 @@ asm_handler_Call:
     adds x4, x4, x0
     ldr w0, [x4, #8]
     cmp x0, #1
-    b.hs .Lasm_Call.assert_predicate_failure_347
+    b.hs .Lasm_Call.assert_predicate_failure_341
     ldr x2, [x4]
     cbz x2, .Lasm_Call.assert_failure_11
     mov x9, x2
@@ -6724,10 +6724,10 @@ asm_handler_Call:
     blr x9
     and x1, x1, #0xff
     cmp x1, #2
-    b.hs .Lasm_Call.assert_predicate_failure_354
+    b.hs .Lasm_Call.assert_predicate_failure_348
     cbnz x1, .Lasm_Call.ssa_block_9
     ldr x1, [x28, #96]
-    cbz x1, .Lasm_Call.assert_predicate_failure_173
+    cbz x1, .Lasm_Call.assert_predicate_failure_174
     mov x2, x20
     str x1, [x2]
     ldr x3, [x28, #8]
@@ -21923,19 +21923,19 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_Call.assert_failure_2:
     brk #0
-.Lasm_Call.assert_predicate_failure_195:
+.Lasm_Call.assert_predicate_failure_196:
     brk #0
-.Lasm_Call.assert_predicate_failure_201:
+.Lasm_Call.assert_predicate_failure_202:
     brk #0
 .Lasm_Call.assert_failure_3:
     brk #0
 .Lasm_Call.assert_failure_4:
     brk #0
-.Lasm_Call.assert_predicate_failure_215:
+.Lasm_Call.assert_predicate_failure_216:
     brk #0
-.Lasm_Call.assert_predicate_failure_223:
+.Lasm_Call.assert_predicate_failure_224:
     brk #0
-.Lasm_Call.assert_predicate_failure_233:
+.Lasm_Call.assert_predicate_failure_234:
     brk #0
 .Lasm_Call.assert_failure_5:
     brk #0
@@ -21955,13 +21955,13 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_Call.assert_failure_10:
     brk #0
-.Lasm_Call.assert_predicate_failure_347:
+.Lasm_Call.assert_predicate_failure_341:
     brk #0
 .Lasm_Call.assert_failure_11:
     brk #0
-.Lasm_Call.assert_predicate_failure_354:
+.Lasm_Call.assert_predicate_failure_348:
     brk #0
-.Lasm_Call.assert_predicate_failure_173:
+.Lasm_Call.assert_predicate_failure_174:
     brk #0
 .Lasm_Call.assert_predicate_failure_43:
     brk #0
