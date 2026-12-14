@@ -567,6 +567,17 @@ fn h264_max_num_reorder_frames_falls_back_to_the_level_when_unstated() {
 }
 
 #[test]
+fn h264_max_num_reorder_frames_is_zero_for_a_frame_of_over_four_billion_macroblocks() {
+    // A Baseline profile sequence parameter set with no video usability information, 65536 by 65536 macroblocks
+    // at level 3.0. No frame of that size fits in the decoded picture buffer of the level.
+    let nal_unit: [u8; 15] = [
+        0x67, 0x42, 0x00, 0x1e, 0xda, 0x00, 0x00, 0x40, 0x00, 0x00, 0x03, 0x00, 0x20, 0x00, 0x19,
+    ];
+
+    assert_eq!(parsed_max_num_reorder_frames(&nal_unit), Some(0));
+}
+
+#[test]
 fn h264_max_num_reorder_frames_infers_zero_from_profile_constraints() {
     // ITU-T H.264 (08/2024), E.2.1: With no stated max_num_reorder_frames, constraint_set3_flag
     // implies zero only for the listed profiles. These SPSs describe 54 by 30 macroblocks at level 3.0,
