@@ -3,10 +3,12 @@ mouse press
   active element: BODY
   selection: Caret
 touch tap
-  active element: INPUT
+  blur
+  active element: BODY
   selection: None
 pen press
-  active element: INPUT
+  blur
+  active element: BODY
   selection: None
 mouse press with mousedown canceled
   active element: INPUT

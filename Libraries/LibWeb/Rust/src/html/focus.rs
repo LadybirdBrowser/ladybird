@@ -2329,19 +2329,6 @@ pub(crate) fn focus_candidate_inclusive_ancestor(main_thread: &mut MainThread<'_
     None
 }
 
-/// See focus_candidate_inclusive_ancestor().
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_focus_candidate_inclusive_ancestor(node: &NodeCell) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
-    focus_candidate_inclusive_ancestor(&mut main_thread, node)
-        .map_or(core::ptr::null(), |candidate| core::ptr::from_ref(candidate.cell()))
-}
-
 /// The element that a press of Space, or of Enter where `key_is_space` is false, activates as its key events are
 /// dispatched at `target`, or none.
 pub(crate) fn keyboard_activation_target(
