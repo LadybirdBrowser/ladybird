@@ -27,7 +27,6 @@
 #include <LibWebView/AccessibilityTreeManager.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/WebCompatReport.h>
-#include <UI/Qt/BackingStoreRelease.h>
 #include <UI/Qt/CompositorLayerPicker.h>
 #include <UI/Qt/PageHost.h>
 #include <UI/Qt/RemoteView.h>
@@ -62,7 +61,6 @@ class QCursor;
 
 namespace Ladybird {
 
-class WaylandPageSurface;
 class WaylandPointerLock;
 
 }
@@ -102,12 +100,6 @@ public:
 
     WebContentView(QWidget* window, Optional<u64> hub_view_id = {}, WebContentViewInitialState initial_state = {});
     virtual ~WebContentView() override;
-
-#ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
-    // The GPU that the views present on, when the window system says which one it presents on.
-    static Optional<Gfx::GpuDeviceIdentity> presentation_gpu_device();
-    static Vector<u64> presentation_drm_format_modifiers();
-#endif
 
     // Shows an image over the page, at a position in the view, where the window system can stack it above the page
     // itself. Returns false where it cannot, and Qt has to show the image some other way.
@@ -401,7 +393,7 @@ private:
     quint64 m_last_wheel_event_timestamp { 0 };
 #endif
 
-#if defined(LADYBIRD_QT_USE_IOSURFACE_LAYER) || defined(LADYBIRD_HAS_WAYLAND_GPU_QUERY)
+#ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
     virtual bool eventFilter(QObject*, QEvent*) override;
     void watch_ancestors_for_moves();
     void place_native_view_again();
@@ -435,89 +427,12 @@ private:
 #endif
 
 #ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
-    struct VulkanRenderer;
-    struct VulkanWindow;
-    struct VulkanWindowRenderer;
-    friend struct VulkanWindow;
-    friend struct VulkanWindowRenderer;
-
-    void create_vulkan_window();
-    void release_vulkan_window_surface_for_move();
-    void destroy_vulkan_window();
-    void update_vulkan_window_mask();
-    void update_vulkan_alpha_blending_support();
-    bool current_paintable_can_use_vulkan_window() const;
-    void schedule_vulkan_window_update();
-    void update_vulkan_window_geometry();
-    void set_vulkan_window_container_visible(bool);
-    void fall_back_to_bitmap_rendering();
-    void fall_back_from_vulkan_window();
-    void vulkan_window_exposure_changed();
     QRect rect_covered_by_page_window() const;
-    bool vulkan_window_update_would_only_resize() const;
-    void remap_unexposed_vulkan_window();
-
-    virtual void release_backing_store(u64 page_id, i32 bitmap_id) override;
 
 #    ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
+    virtual void release_backing_store(u64 page_id, i32 bitmap_id) override;
     virtual void backing_stores_were_retired() override;
-
-    bool create_page_surface();
-    enum class PageSurfaceContent {
-        Unchanged,
-        MayHaveChanged,
-    };
-    void update_page_surface(PageSurfaceContent);
-    void hide_page_surface();
-    bool page_surface_can_show_frames() const;
-    void give_up_on_page_surface();
-    void fall_back_from_page_surface();
-    void destroy_page_surface();
-    void release_retired_backing_stores_no_longer_painted();
-    void release_all_retired_backing_stores();
-    QRect rect_shown_in_window() const;
-    QPoint position_in_surface_of(QWindow const& parent, QPoint) const;
-
-    // Shows the page's frames on Wayland by handing their dma-bufs to the compositor of the desktop. Without it, the
-    // page's window draws them in a swap chain of its own.
-    OwnPtr<WaylandPageSurface> m_page_surface;
-
-    bool m_page_surface_failed { false };
-    // Where the page surface shows a frame, in device pixels of the view.
-    QRect m_page_surface_rect;
-    // Where the page surface last showed a frame, in the logical coordinates of the browser window's surface.
-    QPoint m_page_surface_position;
-    // The backing stores the view is done with that the compositor of the desktop may still read. The page they belong
-    // to can stop displaying the tab before the compositor is done.
-    struct BackingStoreWaitingForRelease {
-        u64 page_id { 0 };
-        i32 bitmap_id { -1 };
-    };
-    Vector<BackingStoreWaitingForRelease> m_backing_stores_waiting_for_release;
-    struct RetiredBackingStore {
-        u64 page_id;
-        i32 bitmap_id;
-        u64 device;
-        u64 inode;
-        NonnullRefPtr<BackingStoreRelease> release;
-    };
-    Vector<RetiredBackingStore> m_retired_backing_stores;
 #    endif
-
-    VulkanWindow* m_vulkan_window { nullptr };
-    QWidget* m_vulkan_window_container { nullptr };
-    Optional<bool> m_vulkan_window_supports_alpha_blending;
-    // Whether frames come in a format or layout that the page's window can never import.
-    bool m_vulkan_window_cannot_import_frames { false };
-    bool m_remapped_unexposed_vulkan_window { false };
-    QTimer m_unexposed_vulkan_window_timer;
-    // Waits for the browser window to be exposed again, before the page's window is mapped again.
-    QObject* m_top_level_expose_watcher { nullptr };
-    // The size of the page's last frame on screen, in device pixels.
-    QSize m_presented_page_window_size;
-    // Counts the changes to what the page's window shows, so that a present that would only resize it can be skipped.
-    u64 m_page_window_content_serial { 0 };
-    u64 m_presented_page_window_content_serial { 0 };
 
     // The pixels of the frame on screen, read back from GPU memory once for each frame that Qt paints itself.
     struct FrameReadFromGpu {
