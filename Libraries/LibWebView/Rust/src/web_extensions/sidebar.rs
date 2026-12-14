@@ -32,16 +32,19 @@ pub struct Sidebar {
 impl Sidebar {
     pub fn new(extension: &Extension) -> Option<Self> {
         let manifest = &extension.manifest;
-        let action = manifest.sidebar_action.as_ref()?;
+        let action = manifest.sidebar_action.as_ref();
+        let path = manifest
+            .side_panel
+            .as_deref()
+            .or_else(|| action.map(|a| a.default_panel.as_str()))?;
         Some(Self {
             extension_name: sanitize_ui_text(&manifest.name, MAX_TITLE_LENGTH),
             default_title: action
-                .default_title
-                .as_ref()
+                .and_then(|a| a.default_title.as_ref())
                 .filter(|s| !s.is_empty())
                 .unwrap_or(&manifest.name)
                 .clone(),
-            default_path: popup_file_url_path(extension, &action.default_panel).ok(),
+            default_path: popup_file_url_path(extension, path).ok(),
             global: Values::default(),
             tabs: HashMap::new(),
         })

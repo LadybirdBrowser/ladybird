@@ -68,6 +68,7 @@ Extension::Extension(FFI::FfiExtension* extension)
     m_content_security_policy = string_of(info.content_security_policy);
     m_has_browser_action = info.has_browser_action;
     m_has_sidebar_action = info.has_sidebar_action;
+    m_has_sidebar = info.has_sidebar;
     if (info.action_icon_url_path.length != 0)
         m_action_icon_url_path = string_of(info.action_icon_url_path);
     if (info.sidebar_icon_url_path.length != 0)
