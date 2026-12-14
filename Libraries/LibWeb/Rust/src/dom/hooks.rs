@@ -907,7 +907,7 @@ pub struct ElementStepHooks {
     /// See [`drop_image_client_set`].
     pub drop_image_client_set: unsafe extern "C" fn(resources: NonNull<c_void>, id: u64),
     /// See [`link_step`].
-    pub link_step: unsafe extern "C" fn(link: RawNodeRef, step: LinkStep, argument: usize) -> bool,
+    pub link_step: unsafe extern "C" fn(link: RawNodeRef, step: LinkStep, argument: usize),
     /// See [`issue_speculative_fetch`].
     pub issue_speculative_fetch: unsafe extern "C" fn(document: RawNodeRef, fetch: &SpeculativeFetch<'_>),
     /// See [`rendered_text_box`].
@@ -2798,27 +2798,13 @@ pub(crate) fn image_step(
     unsafe { (hooks(main_thread).element_steps.image_step)(node, step, string, other.into()) }
 }
 
-/// A step that C++ takes for a link element, whose fetches, style sheets and icons C++ keeps, see [`link_step`].
+/// A step that C++ takes for a link element, whose fetches and icons C++ keeps, see [`link_step`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkStep {
     /// Cancels the processing of the style sheet resource of the element that is pending, if any, which then stops
     /// blocking scripts, rendering and the load event on it.
     CancelPendingStyleSheetProcessing,
-    /// For a change of the disabled attribute of the element, to which the stylesheet link type applies: removes the
-    /// style sheet associated with the element, if any, and keeps it aside where it comes from the latest fetch of the
-    /// element.
-    RemoveStyleSheetOfDisabledLink,
-    /// Sets the media of the style sheet associated with the element, if any, to the argument, the raw word of a live
-    /// string.
-    SetStyleSheetMedia,
-    /// Takes the style sheet that the element kept aside while it was disabled, if any, and associates it with the
-    /// element again where the argument is 1 and the sheet still belongs with the current fetch of the element. Answers
-    /// whether it did.
-    RestoreStyleSheetKeptWhileDisabled,
-    /// Has the style sheet that the element keeps aside while it is disabled, if any, belong with the current fetch of
-    /// the element.
-    KeepStyleSheetKeptWhileDisabledForCurrentFetch,
     /// Fetching and processing the linked resource of the element ends with one of the steps from here on, which C++
     /// takes after it cancels the pending processing of the style sheet resource of the element, which keeps blocking
     /// rendering, and stops the fetch of the element, if any, which then stops blocking scripts. After the step, it
@@ -2855,11 +2841,11 @@ pub enum LinkStep {
     FetchAndProcessPrefetch,
 }
 
-/// Runs `step` for `link`, a link element, with `argument` as `step` says, and answers what the step asks, or false.
+/// Runs `step` for `link`, a link element, with `argument` as `step` says.
 ///
 /// Can allocate and start fetches. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn link_step(main_thread: &mut MainThread<'_>, link: NodeRef, step: LinkStep, argument: usize) -> bool {
+pub(crate) fn link_step(main_thread: &mut MainThread<'_>, link: NodeRef, step: LinkStep, argument: usize) {
     // SAFETY: The callback is called on the main thread with a live element, and the caller keeps a string it names
     //         alive.
     unsafe { (hooks(main_thread).element_steps.link_step)(link, step, argument) }

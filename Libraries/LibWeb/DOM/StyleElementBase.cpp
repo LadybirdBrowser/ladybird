@@ -10,8 +10,6 @@
 #include <LibWeb/CSS/CSSStyleSheet.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleEngineInput.h>
-#include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
@@ -19,7 +17,6 @@
 #include <LibWeb/DOM/StyleElementBase.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/HTML/HTMLStyleElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
@@ -62,13 +59,8 @@ void StyleElementBase::style_element_attribute_changed(Utf16FlyString const& nam
 
 void StyleElementBase::style_element_moved()
 {
-    if (!m_associated_css_style_sheet)
-        return;
-
-    VERIFY(m_style_sheet_scope);
-    auto& destination = as_element().document_or_shadow_root_style_scope();
-    CSS::StyleEngineFFI::rust_style_scope_move_sheet(&m_style_sheet_scope->node(), m_associated_css_style_sheet->native_sheet().handle(), &destination.node());
-    m_style_sheet_scope = &destination;
+    if (m_associated_css_style_sheet)
+        CSS::StyleEngineFFI::rust_style_scope_move_sheet(m_associated_css_style_sheet->native_sheet().handle());
 }
 
 bool StyleElementBase::style_element_was_created_by_parser() const
@@ -97,25 +89,18 @@ void StyleElementBase::update_a_style_block(UpdateSource update_source)
 
     // 1. Let element be the style element.
     // 2. If element has an associated CSS style sheet, remove the CSS style sheet in question.
-    Optional<RefPtr<CSS::StyleSheetState>> replaced_sheet;
-    Optional<GC::Root<Node>> replaced_sheet_root;
-    bool defer_style_engine_update = false;
+    RefPtr<CSS::StyleSheetState> replaced_sheet;
+    GC::Ptr<Node> replaced_sheet_scope;
     if (m_associated_css_style_sheet) {
-        defer_style_engine_update = m_associated_css_style_sheet->style_engine_sheet_id() != 0 && !m_associated_css_style_sheet->shares_compiled_style_sheet();
         replaced_sheet = m_associated_css_style_sheet;
-        replaced_sheet_root = GC::Root { m_style_sheet_scope->node() };
-        CSS::StyleEngineFFI::rust_style_scope_remove_sheet(&m_style_sheet_scope->node(), m_associated_css_style_sheet->native_sheet().handle(),
-            defer_style_engine_update ? CSS::StyleEngineFFI::RecordInEngine::No : CSS::StyleEngineFFI::RecordInEngine::Yes);
-        m_style_sheet_scope = nullptr;
+        replaced_sheet_scope = const_cast<Node*>(CSS::StyleEngineFFI::rust_style_element_remove_sheet(replaced_sheet->native_sheet().handle()));
 
         // FIXME: This should probably be handled by StyleSheet::set_owner_node().
         m_associated_css_style_sheet = nullptr;
     }
     auto record_deferred_detachment = [&] {
-        if (!defer_style_engine_update)
-            return;
-        CSS::record_stylesheet_detached(**replaced_sheet, **replaced_sheet_root);
-        defer_style_engine_update = false;
+        if (replaced_sheet_scope)
+            CSS::StyleEngineFFI::rust_sheet_record_detached(replaced_sheet->native_sheet().handle(), replaced_sheet_scope.ptr());
     };
 
     // AD-HOC: The script-blocking style sheet set tracks elements, but a style element's associated sheet can be
@@ -173,29 +158,10 @@ void StyleElementBase::update_a_style_block(UpdateSource update_source)
     //            Left at its default value.
     //        CSS rules
     //          Left uninitialized.
-    auto media_attribute = style_element.attribute(HTML::AttributeNames::media);
-    auto media_attribute_view = media_attribute.has_value() ? media_attribute->utf16_view() : u""sv;
-    auto title_attribute = style_element.in_a_document_tree() ? style_element.attribute(HTML::AttributeNames::title) : Optional<Utf16String> {};
-    m_style_sheet_scope = &style_element.document_or_shadow_root_style_scope();
     // AD-HOC: The spec never tells us when to parse this style sheet, but the most logical place is here.
     m_associated_css_style_sheet = parse_css_stylesheet(CSS::Parser::ParsingParams { style_element.document() }, child_text.utf16_view(), {});
-    m_style_sheet_scope->initialize_a_css_style_sheet(
-        *m_associated_css_style_sheet,
-        style_element,
-        media_attribute_view,
-        title_attribute.has_value() ? title_attribute.release_value() : Utf16String {},
-        CSS::StyleScope::Alternate::No,
-        CSS::StyleScope::OriginClean::Yes,
-        defer_style_engine_update ? CSS::StyleEngineFFI::RecordInEngine::No : CSS::StyleEngineFFI::RecordInEngine::Yes);
-
-    if (defer_style_engine_update) {
-        m_associated_css_style_sheet->set_style_engine_sheet_id((*replaced_sheet)->style_engine_sheet_id());
-        m_associated_css_style_sheet->set_style_engine_occurrence_id((*replaced_sheet)->style_engine_occurrence_id());
-        CSS::record_stylesheet_rules_replaced(*m_associated_css_style_sheet);
-        m_associated_css_style_sheet->evaluate_media_queries(style_element.document());
-        CSS::record_stylesheet_conditions(*m_associated_css_style_sheet, m_style_sheet_scope->node());
-        defer_style_engine_update = false;
-    }
+    CSS::StyleEngineFFI::rust_style_element_add_sheet(&style_element, m_associated_css_style_sheet->native_sheet().handle(),
+        replaced_sheet_scope ? replaced_sheet->native_sheet().handle() : nullptr);
 
     evaluate_associated_style_sheet_media_queries();
     if (update_source == UpdateSource::ParserPop) {
@@ -379,8 +345,6 @@ CSS::StyleSheetState const* StyleElementBase::sheet() const
 void StyleElementBase::visit_style_element_edges(GC::Cell::Visitor& visitor)
 {
     visitor.visit(m_associated_css_style_sheet);
-    if (m_style_sheet_scope)
-        visitor.visit(m_style_sheet_scope->node());
 }
 
 // The steps that the Rust implementation of LinkStyle and of the style elements runs in C++, as link_style.rs numbers
@@ -403,11 +367,7 @@ FlatPtr web_link_style_steps(Node* node, LinkStyleSteps steps, bool value)
 {
     switch (steps) {
     case LinkStyleSteps::Sheet: {
-        CSS::StyleSheetState* sheet = nullptr;
-        if (auto* style_element = node->fast_as<StyleElementBase>())
-            sheet = style_element->sheet();
-        else
-            sheet = as<HTML::HTMLLinkElement>(*node).sheet().ptr();
+        auto* sheet = node->fast_as<StyleElementBase>()->sheet();
         return sheet ? bit_cast<FlatPtr>(&sheet->cssom_sheet()) : 0;
     }
     case LinkStyleSteps::SheetDisabled: {

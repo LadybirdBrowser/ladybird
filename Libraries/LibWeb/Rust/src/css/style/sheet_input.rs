@@ -761,17 +761,6 @@ pub(super) fn record_stylesheet_detached(sheet: &NativeStyleSheet, node: NodeRef
     }
 }
 
-/// Records whether the conditions of `sheet` hold in `document_or_shadow_root`.
-///
-/// # Safety
-///
-/// As for [`rust_sheet_record_detached`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_record_conditions(sheet: &NativeStyleSheet, document_or_shadow_root: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    record_stylesheet_conditions_in_scope(sheet, unsafe { node(document_or_shadow_root) });
-}
-
 pub(super) fn record_stylesheet_conditions_in_scope(sheet: &NativeStyleSheet, node: NodeRef) {
     flush_deferred_style_change_event(node.document());
     record_stylesheet_conditions(sheet.compiled_sheet().as_deref(), sheet, node, sheet.conditions_hold());
@@ -1292,17 +1281,7 @@ pub fn counter_style_rule_changed(_: impl OnMainThread, sheet: &NativeStyleSheet
     record_rule_declarations_changed(sheet, rule);
 }
 
-/// `replace()` swaps a sheet's whole rule list, so there is nothing of the old one to keep.
-///
-/// # Safety
-///
-/// As for [`rust_sheet_record_detached`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_record_rules_replaced(sheet: &NativeStyleSheet) {
-    record_rules_replaced(sheet);
-}
-
-fn record_rules_replaced(sheet: &NativeStyleSheet) {
+pub(super) fn record_rules_replaced(sheet: &NativeStyleSheet) {
     for_each_engine_copy(sheet, |host, document, sheet_id| {
         super::rule_writes::begin_sheet_rules_replacement(host, sheet_id);
         compile_rules_into(

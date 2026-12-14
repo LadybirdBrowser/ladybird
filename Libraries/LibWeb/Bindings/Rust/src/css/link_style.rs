@@ -9,6 +9,10 @@
 
 use core::ffi::c_void;
 
+use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::node_class::NodeClassId;
+use libweb_rust::html::link::associated_css_style_sheet;
+
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, cell_from_abi};
@@ -26,6 +30,7 @@ enum LinkStyleSteps {
 
 unsafe extern "C" {
     fn web_link_style_steps(node: *mut c_void, steps: LinkStyleSteps, value: bool) -> usize;
+    fn web_css_sheet_state_cssom_sheet(companion: *const c_void) -> *mut c_void;
 }
 
 fn steps(this: &DomNode, steps: LinkStyleSteps, value: bool) -> usize {
@@ -34,10 +39,20 @@ fn steps(this: &DomNode, steps: LinkStyleSteps, value: bool) -> usize {
 }
 
 /// https://drafts.csswg.org/cssom/#dom-linkstyle-sheet
-pub(crate) fn sheet(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
+pub(crate) fn sheet(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
     // The sheet attribute must return the associated CSS style sheet for the node or null if there is no associated
     // CSS style sheet.
-    let sheet = steps(this, LinkStyleSteps::Sheet, false);
+    let sheet = if dom_bindings::node_is_a(cx, this.cell(), NodeClassId::HTMLLinkElement) {
+        let state = associated_css_style_sheet(cx, this.cell());
+        if state.is_null() {
+            0
+        } else {
+            // SAFETY: The link holds the state.
+            unsafe { web_css_sheet_state_cssom_sheet(state) as usize }
+        }
+    } else {
+        steps(this, LinkStyleSteps::Sheet, false)
+    };
     // SAFETY: C++ returns a live CSSStyleSheet, which nothing collects before the stack-held reference is wrapped.
     Ok((sheet != 0).then(|| unsafe { cell_from_abi(sheet as *mut c_void) }))
 }

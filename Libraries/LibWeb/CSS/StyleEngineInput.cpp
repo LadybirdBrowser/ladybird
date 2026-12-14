@@ -776,11 +776,6 @@ void record_imported_style_sheet_loaded(u64 import_rule_identity, StyleSheetStat
 
 // The sheet is named rather than asked for, because removing a rule from its list detaches it: by
 // the time this runs the rule no longer knows where it was.
-void record_stylesheet_rules_replaced(StyleSheetState& sheet)
-{
-    StyleEngineFFI::rust_sheet_record_rules_replaced(native_of(&sheet));
-}
-
 // The key the document's user-agent and user sheets are collected under: its mode, whether it holds MathML or SVG, its
 // kind, and its user sheet, which is rebuilt rather than edited.
 static StyleEngineFFI::FfiNonAuthorSheetsKey non_author_style_sheets_key(DOM::Document& document)
@@ -839,19 +834,9 @@ void record_non_author_stylesheet_rule_conditions(StyleSheetState& sheet, DOM::D
     StyleEngineFFI::rust_sheet_record_rule_conditions(native_of(&sheet), &document);
 }
 
-void record_stylesheet_conditions(StyleSheetState& sheet, DOM::Node& document_or_shadow_root)
-{
-    StyleEngineFFI::rust_sheet_record_conditions(native_of(&sheet), &document_or_shadow_root);
-}
-
 void record_stylesheet_conditions_for_owners(StyleSheetState& sheet)
 {
     StyleEngineFFI::rust_sheet_record_conditions_for_owners(native_of(&sheet));
-}
-
-void record_stylesheet_detached(StyleSheetState& sheet, DOM::Node& document_or_shadow_root)
-{
-    StyleEngineFFI::rust_sheet_record_detached(native_of(&sheet), &document_or_shadow_root);
 }
 
 bool element_validity_is_withheld(DOM::Element& element)

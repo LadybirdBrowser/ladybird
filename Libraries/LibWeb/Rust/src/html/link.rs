@@ -9,21 +9,30 @@
 //! insertion steps, and fetching and processing their linked resources up to where fetching starts.
 //! https://html.spec.whatwg.org/multipage/semantics.html#the-link-element
 //!
-//! A link element keeps the state of these algorithms that is no cell in a LinkCore, which C++ embeds in
-//! HTMLLinkElement right after its HTMLElement base. The fetches, the style sheets and the icons that a link element
-//! has stay in C++, which hooks::link_step() reaches.
+//! A link element keeps the state of these algorithms that is no cell, and its style sheets, in a LinkCore, which C++
+//! embeds in HTMLLinkElement right after its HTMLElement base. The fetches and the icons that a link element has stay
+//! in C++, which hooks::link_step() reaches.
 
 use core::cell::Cell;
+use core::ffi::c_void;
+use core::marker::PhantomData;
 use core::ptr::NonNull;
+use libgc_api::Trace;
+use std::rc::Rc;
 
 use ak::Utf16StringUnits;
 
+use crate::css::style::scope_sheets::{self, RawSheet, ScopeSheet};
+use crate::css::style::sheet_input::{self, RecordInEngine};
+use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
 use crate::dom::bindings::OnMainThread;
+use crate::dom::bindings::OnMainThreadByContract;
 use crate::dom::bindings::node;
 use crate::dom::element::as_element;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::hooks;
 use crate::dom::hooks::ImageStep;
+use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::hooks::LinkStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -64,6 +73,65 @@ pub struct LinkCore {
     pub relationship: Cell<u8>,
     /// The LINK_* flags of the link element.
     pub flags: Cell<u8>,
+    /// The sheet associated with the link, a HeldSheet<Rc<NativeStyleSheet>>, which the list of its document or shadow
+    /// root holds while the link holds it.
+    loaded_style_sheet: SheetSlot,
+    /// The style sheet the link had when it was disabled, a HeldSheet<ScopeSheet>, and the fetch generation then:
+    /// enabling the link again before it starts another fetch puts the sheet back.
+    style_sheet_kept_while_disabled: SheetSlot,
+    pub loaded_style_sheet_fetch_generation: Cell<u64>,
+    style_sheet_kept_while_disabled_fetch_generation: Cell<u64>,
+}
+
+// SAFETY: Visits the sheets the link element holds.
+unsafe impl Trace for LinkCore {
+    fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
+        self.loaded_style_sheet().trace(visitor);
+        self.style_sheet_kept_while_disabled().trace(visitor);
+    }
+}
+
+/// A pointer to a sheet whose references the field holds, seen through a HeldSheet.
+#[repr(transparent)]
+pub struct SheetSlot(Cell<*const c_void>);
+
+/// A sheet an element holds, as an `Rc` or as a [`ScopeSheet`], which also keeps the state of the sheet alive.
+#[repr(transparent)]
+struct HeldSheet<T: RawSheet>(Cell<*const NativeStyleSheet>, PhantomData<T>);
+
+impl<T: RawSheet> HeldSheet<T> {
+    fn get(&self) -> Option<Rc<NativeStyleSheet>> {
+        let sheet = self.0.get();
+        // SAFETY: A held sheet is a live sheet that an Rc owns.
+        (!sheet.is_null()).then(|| unsafe { NativeStyleSheet::retained_from_raw(sheet) })
+    }
+
+    fn is_some(&self) -> bool {
+        !self.0.get().is_null()
+    }
+
+    fn take(&self) -> Option<T> {
+        let sheet = self.0.replace(std::ptr::null());
+        // SAFETY: The field owned what into_raw() left.
+        (!sheet.is_null()).then(|| unsafe { T::from_raw(sheet) })
+    }
+
+    fn set(&self, sheet: Option<T>) {
+        drop(self.take());
+        if let Some(sheet) = sheet {
+            self.0.set(sheet.into_raw());
+        }
+    }
+}
+
+// SAFETY: Visits the state of the sheet, which traces the sheet.
+unsafe impl<T: RawSheet> Trace for HeldSheet<T> {
+    fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
+        // SAFETY: A held sheet is a live sheet.
+        if let (Some(raw_visitor), Some(sheet)) = (visitor.as_raw(), unsafe { self.0.get().as_ref() }) {
+            scope_sheets::visit(sheet, raw_visitor);
+        }
+    }
 }
 
 /// Whether the preload of the link element was not obtained due to its media attribute not matching the environment.
@@ -76,6 +144,16 @@ pub const LINK_EXPLICITLY_ENABLED: u8 = 1 << 1;
 const LINK_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET;
 
 impl LinkCore {
+    fn loaded_style_sheet(&self) -> &HeldSheet<Rc<NativeStyleSheet>> {
+        // SAFETY: A HeldSheet is a transparent SheetSlot, and this field only ever holds an Rc.
+        unsafe { &*(&raw const self.loaded_style_sheet).cast() }
+    }
+
+    fn style_sheet_kept_while_disabled(&self) -> &HeldSheet<ScopeSheet> {
+        // SAFETY: A HeldSheet is a transparent SheetSlot, and this field only ever holds a ScopeSheet.
+        unsafe { &*(&raw const self.style_sheet_kept_while_disabled).cast() }
+    }
+
     fn has(&self, flag: u8) -> bool {
         self.flags.get() & flag != 0
     }
@@ -426,22 +504,26 @@ pub(crate) fn attribute_change_steps(
 
     if relationship & LINK_TYPE_STYLESHEET != 0 {
         if is_disabled {
-            hooks::link_step(main_thread, link, LinkStep::RemoveStyleSheetOfDisabledLink, 0);
-        } else if is("media") {
-            let media =
-                changed_attribute_value(main_thread, link, name, StringField::to_utf16_string).unwrap_or_default();
-            hooks::link_step(main_thread, link, LinkStep::SetStyleSheetMedia, media.raw_identity());
+            remove_style_sheet_of_disabled_link(link);
+        } else if is("media")
+            && let Some(sheet) = core.loaded_style_sheet().get()
+        {
+            changed_attribute_value(main_thread, link, name, |media| {
+                sheet.media().set_media_text(media.units());
+            })
+            .unwrap_or_else(|| sheet.media().set_media_text(Utf16StringUnits::Ascii(&[])));
+            // SAFETY: The steps run on the main thread.
+            sheet_input::media_changed(unsafe { OnMainThreadByContract::new() }, &sheet, false);
         }
     }
 
-    if disabled_was_removed {
+    if disabled_was_removed && let Some(sheet) = core.style_sheet_kept_while_disabled().take() {
         let may_associate = relationship & LINK_TYPE_STYLESHEET != 0 && is_browsing_context_connected(link);
-        if hooks::link_step(
-            main_thread,
-            link,
-            LinkStep::RestoreStyleSheetKeptWhileDisabled,
-            usize::from(may_associate),
-        ) {
+        if may_associate
+            && core.style_sheet_kept_while_disabled_fetch_generation.get() == core.current_fetch_generation.get()
+        {
+            let origin_clean = sheet.flag(NativeStyleSheetFlag::OriginClean);
+            associate_style_sheet(link, sheet, origin_clean);
             return;
         }
     }
@@ -480,14 +562,120 @@ pub(crate) fn attribute_change_steps(
 
     // NB: Disabling the link starts a fetch, which its setup steps end right away, so the kept sheet belongs with the
     //     generation that leaves.
-    if is_disabled && !disabled_was_removed {
-        hooks::link_step(
-            main_thread,
-            link,
-            LinkStep::KeepStyleSheetKeptWhileDisabledForCurrentFetch,
-            0,
-        );
+    if is_disabled && !disabled_was_removed && core.style_sheet_kept_while_disabled().is_some() {
+        core.style_sheet_kept_while_disabled_fetch_generation
+            .set(core.current_fetch_generation.get());
     }
+}
+
+fn remove_style_sheet_of_disabled_link(link: NodeRef) {
+    let core = link_core(&link);
+    let Some(sheet) = core.loaded_style_sheet().get() else {
+        return;
+    };
+    let entry = scope_sheets::remove_a_css_style_sheet(scope_sheets::style_scope_of(link), &sheet, RecordInEngine::Yes);
+    // AD-HOC: The link keeps the sheet aside while it's disabled, so that enabling it again before anything
+    //         else about it changes puts the sheet back at once, rather than leaving the link without a sheet
+    //         until a new fetch completes. Only a sheet from the link's latest fetch is kept.
+    core.loaded_style_sheet().set(None);
+    if core.loaded_style_sheet_fetch_generation.get() == core.current_fetch_generation.get() {
+        core.style_sheet_kept_while_disabled().set(Some(entry));
+    }
+}
+
+pub(crate) fn associate_style_sheet(link: NodeRef, entry: ScopeSheet, origin_clean: bool) {
+    let core = link_core(&link);
+    let sheet = entry.retained();
+    core.loaded_style_sheet().set(Some(sheet.clone()));
+    let alternate = core.relationship.get() & LINK_TYPE_ALTERNATE != 0 && !core.has(LINK_EXPLICITLY_ENABLED);
+    // SAFETY: The steps run on the main thread.
+    let cx = unsafe { OnMainThreadByContract::new() };
+    scope_sheets::initialize_a_css_style_sheet(cx, link, entry, alternate, origin_clean, RecordInEngine::Yes);
+    core.loaded_style_sheet_fetch_generation
+        .set(core.current_fetch_generation.get());
+
+    // NB: Removing disabled explicitly enables the sheet, even if its title would disable it.
+    if core.has(LINK_EXPLICITLY_ENABLED) {
+        sheet_input::set_disabled(cx, &sheet, false);
+    }
+}
+
+/// Removes the style sheet associated with `link`, a link element, if any.
+pub fn remove_associated_css_style_sheet(cx: impl OnMainThread, link: &NodeCell) {
+    let link = node(cx, link);
+    let core = link_core(&link);
+    if let Some(sheet) = core.loaded_style_sheet().get() {
+        scope_sheets::remove_a_css_style_sheet(scope_sheets::style_scope_of(link), &sheet, RecordInEngine::Yes);
+        core.loaded_style_sheet().set(None);
+    }
+}
+
+/// The state of the style sheet associated with `link`, a link element, or null.
+pub fn associated_css_style_sheet(cx: impl OnMainThread, link: &NodeCell) -> *const c_void {
+    link_core(&node(cx, link))
+        .loaded_style_sheet()
+        .get()
+        .map_or(core::ptr::null(), |sheet| sheet.companion())
+}
+
+/// The removing steps of a link element.
+pub(crate) fn removing_steps(_: &mut MainThread<'_>, link: NodeRef, _: IsSubtreeRoot, _: NodeRef, _: NodeRef) {
+    let core = link_core(&link);
+    core.style_sheet_kept_while_disabled().set(None);
+    if let Some(sheet) = core.loaded_style_sheet().get() {
+        // NB: We can't use `old_root` here. When this link element is nested
+        //     inside a shadow tree within a larger removed subtree, `old_root`
+        //     is the outer subtree's root, not the shadow root that actually
+        //     contains our stylesheet. Use the sheet's own tracked owning
+        //     root, which is the one whose style scope owns it.
+        scope_sheets::remove_from_its_list(&sheet);
+        core.loaded_style_sheet().set(None);
+    }
+}
+
+/// The moving steps of a link element.
+pub(crate) fn moving_steps(_: &mut MainThread<'_>, link: NodeRef, _: IsSubtreeRoot, _: NodeRef) {
+    if let Some(sheet) = link_core(&link).loaded_style_sheet().get() {
+        scope_sheets::move_sheet(&sheet);
+    }
+}
+
+/// Releases the sheets of `link`, a link element, as it dies.
+pub(crate) fn release(main_thread: &MainThread<'_>, link: &NodeCell) {
+    // SAFETY: The element is live until it is destroyed, which is now.
+    let link = unsafe { NodeRef::from_cell(link, main_thread) };
+    let core = link_core(&link);
+    core.loaded_style_sheet().set(None);
+    core.style_sheet_kept_while_disabled().set(None);
+}
+
+/// # Safety
+///
+/// The link must be live, and the call made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_link_associated_css_style_sheet(link: &NodeCell) -> *const c_void {
+    // SAFETY: Guaranteed by the caller.
+    associated_css_style_sheet(unsafe { OnMainThreadByContract::new() }, link)
+}
+
+/// # Safety
+///
+/// As for [`rust_link_associated_css_style_sheet`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_link_remove_associated_css_style_sheet(link: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    remove_associated_css_style_sheet(unsafe { OnMainThreadByContract::new() }, link);
+}
+
+/// Traces the sheets of the link element whose LinkCore is `core`.
+///
+/// # Safety
+///
+/// `core` must be the core of a live link element, and `visitor` a visitor LibGC passed its visit_edges().
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_trace_link_core(core: &LinkCore, visitor: *mut libgc_api::capi::GCVisitor) {
+    // SAFETY: Guaranteed by the caller.
+    core.trace(&mut unsafe { libgc_api::Visitor::from_raw(visitor) });
 }
 
 /// The insertion steps of a link element.

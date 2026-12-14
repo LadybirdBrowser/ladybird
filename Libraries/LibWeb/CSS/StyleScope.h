@@ -105,16 +105,10 @@ public:
     // Calls the callback with each of those sheets, then with each adopted sheet.
     WEB_API void for_each_css_and_adopted_style_sheet(Function<void(StyleSheetState&)> const&) const;
 
-    enum class Alternate : u8 {
-        No,
-        Yes,
-    };
     enum class OriginClean : u8 {
         No,
         Yes,
     };
-    // https://www.w3.org/TR/cssom/#create-a-css-style-sheet
-    void initialize_a_css_style_sheet(StyleSheetState&, DOM::Element& owner_node, Utf16View media, Utf16String title, Alternate, OriginClean, StyleEngineFFI::RecordInEngine);
 
     [[nodiscard]] StyleRuleCache const& rule_cache() const;
     void invalidate_style_cache();

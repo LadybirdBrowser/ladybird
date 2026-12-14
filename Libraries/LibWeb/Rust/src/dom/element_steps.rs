@@ -575,7 +575,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         NodeClassId::HTMLLinkElement,
         ElementSteps::NONE
             .with_attribute_change_steps(link::attribute_change_steps)
-            .with_insertion_steps(link::insertion_steps),
+            .with_insertion_steps(link::insertion_steps)
+            .with_removing_steps(link::removing_steps)
+            .with_moving_steps(link::moving_steps),
     ),
     (
         NodeClassId::HTMLMapElement,
