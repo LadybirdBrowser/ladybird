@@ -245,16 +245,20 @@
                 if (call(MapPrototypeHas, ids, listener)) return;
                 const id = nextHubListenerId++;
                 // NB: The arguments are serialized once, before the listener counts as added, as serializing them runs
-                //     code of the extension, which may remove the listener again.
+                //     code of the extension, which may remove the listener again. argumentsOfId() may give their JSON.
                 let argumentsJSON;
                 try {
-                    argumentsJSON = serialize(argumentsOfId(id));
+                    const args = argumentsOfId(id);
+                    argumentsJSON = typeof args === "string" ? args : serialize(args);
                 } catch (error) {
                     if (forgetId !== null) forgetId(id);
                     call(consoleError, console, `${namespaceName}.${eventName}.addListener(): ${errorMessage(error)}`);
                     return;
                 }
-                if (call(MapPrototypeHas, ids, listener)) return;
+                if (call(MapPrototypeHas, ids, listener)) {
+                    if (forgetId !== null) forgetId(id);
+                    return;
+                }
                 call(MapPrototypeSet, ids, listener, id);
                 call(MapPrototypeSet, listenersById, id, listener);
                 call(
@@ -408,9 +412,20 @@
                         urlFilter.url = urls;
                     }
                 }
+                // NB: The filter is serialized as it is read, so that the code of the extension that serializing it may
+                //     run, such as a toJSON() of a nested value, runs before the listener has an ID. A filter that
+                //     cannot be serialized fails as the arguments of other listeners do.
+                let urlFilterJSON = null;
+                let serializationError = null;
+                try {
+                    urlFilterJSON = serialize(urlFilter);
+                } catch (error) {
+                    serializationError = error;
+                }
                 return id => {
+                    if (serializationError !== null) throw serializationError;
                     call(MapPrototypeSet, webNavigationRegExps, id, regExps);
-                    return [eventName, id, urlFilter];
+                    return `[${serialize(eventName)},${id},${urlFilterJSON}]`;
                 };
             },
             id => call(MapPrototypeDelete, webNavigationRegExps, id)
