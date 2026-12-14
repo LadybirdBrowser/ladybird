@@ -1,4 +1,4 @@
-$707cd032 postfix-increment-private-member.js:1:1
+$c0a90f43 postfix-increment-private-member.js:1:1
   Registers: 8
   Blocks:    1
   Environment layout 0:
@@ -10,18 +10,18 @@ block0:
   [   0] EnterWithOwnEnvironments
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:reg5, src:Undefined
-  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, layout:0, is_catch_environment:false
-  [   e] CreatePrivateEnvironment
-  [   f] AddPrivateName `#c`
-  [  12] SetLexicalEnvironment environment:reg4
-  [  14] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
-  [  22] LeavePrivateEnvironment
-  [  23] DynamicInitializeLexicalBinding `C`, src:reg6
-  [  29] GetGlobal value_feedback:0, dst:reg6, `C`
-  [  31] CallConstruct call_feedback:0, dst:reg6, callee:reg6
-  [  37] GetById dst:reg7, base:reg6, `nextId`
-  [  3e] Call call_feedback:1, dst:reg5, callee:reg7, this_value:reg6
-  [  45] End value:reg5
+  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, layout:0
+  [   d] CreatePrivateEnvironment
+  [   e] AddPrivateName `#c`
+  [  11] SetLexicalEnvironment environment:reg4
+  [  13] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
+  [  21] LeavePrivateEnvironment
+  [  22] DynamicInitializeLexicalBinding `C`, src:reg6
+  [  28] GetGlobal value_feedback:0, dst:reg6, `C`
+  [  30] CallConstruct call_feedback:0, dst:reg6, callee:reg6
+  [  36] GetById dst:reg7, base:reg6, `nextId`
+  [  3d] Call call_feedback:1, dst:reg5, callee:reg7, this_value:reg6
+  [  44] End value:reg5
 
 
 C$16234245

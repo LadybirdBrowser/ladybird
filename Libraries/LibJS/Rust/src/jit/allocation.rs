@@ -555,7 +555,7 @@ pub fn lexical_environment_templates(
     snapshot.end(templates)
 }
 
-/// `Environment* libjs_jit_create_lexical_environment(VM*, Environment* parent, Executable*, u32 layout)`: what CreateLexicalEnvironment without a catch environment creates, for JIT code.
+/// `Environment* libjs_jit_create_lexical_environment(VM*, Environment* parent, Executable*, u32 layout)`: what CreateLexicalEnvironment creates, for JIT code.
 ///
 /// JIT code calls this with its VM, a live parent environment and the executable of its frame.
 #[jit_abi]

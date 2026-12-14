@@ -85,7 +85,6 @@ pub struct EnvironmentMethods {
     pub is_global_environment: bool,
     pub is_function_environment: bool,
     pub is_object_environment: bool,
-    pub is_catch_environment: fn(&Environment) -> bool,
 }
 
 fn pure_virtual(method: &str) -> ! {
@@ -107,7 +106,6 @@ pub const ENVIRONMENT_METHODS: EnvironmentMethods = EnvironmentMethods {
     is_global_environment: false,
     is_function_environment: false,
     is_object_environment: false,
-    is_catch_environment: |_| false,
 };
 
 define_cell!(Environment, Other);
@@ -243,7 +241,7 @@ impl Environment {
     }
 
     pub fn is_catch_environment(&self) -> bool {
-        (self.methods().is_catch_environment)(self)
+        self.shape.get().is_some_and(|shape| shape.is_catch_environment())
     }
 
     // This flag is set on environments within a function when direct eval() is performed in that function.

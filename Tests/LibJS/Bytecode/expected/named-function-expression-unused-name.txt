@@ -15,7 +15,7 @@ block0:
   [  23] End value:reg5
 
 
-outer$c222fc2d named-function-expression-unused-name.js:6:20
+outer$627b7a4f named-function-expression-unused-name.js:6:20
   Registers: 7
   Blocks:    1
   Locals:    unused~0, used~1, nested~2
@@ -31,21 +31,21 @@ block0:
   [   1] InitializeLexicalBinding `x`, src:arg0
   [   6] GetLexicalEnvironment dst:reg4
   [   8] NewFunction dst:unused~0, shared_function_data_index:0 (f)
-  [   d] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:0, is_catch_environment:false
-  [  15] NewFunction dst:reg5, shared_function_data_index:1 (g)
-  [  1a] InitializeLexicalBinding `g`, src:reg5
-  [  1f] SetLexicalEnvironment environment:reg4
-  [  21] Mov dst:used~1, src:reg5
-  [  24] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:1, is_catch_environment:false
-  [  2c] NewFunction dst:reg5, shared_function_data_index:2 (h)
-  [  31] InitializeLexicalBinding `h`, src:reg5
-  [  36] SetLexicalEnvironment environment:reg4
-  [  38] Mov dst:nested~2, src:reg5
-  [  3b] NewArray dst:reg5, elements:[unused~0, used~1, nested~2]
-  [  41] Return value:reg5
+  [   d] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:0
+  [  14] NewFunction dst:reg5, shared_function_data_index:1 (g)
+  [  19] InitializeLexicalBinding `g`, src:reg5
+  [  1e] SetLexicalEnvironment environment:reg4
+  [  20] Mov dst:used~1, src:reg5
+  [  23] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:1
+  [  2a] NewFunction dst:reg5, shared_function_data_index:2 (h)
+  [  2f] InitializeLexicalBinding `h`, src:reg5
+  [  34] SetLexicalEnvironment environment:reg4
+  [  36] Mov dst:nested~2, src:reg5
+  [  39] NewArray dst:reg5, elements:[unused~0, used~1, nested~2]
+  [  3f] Return value:reg5
 
 
-outerWithEval$4857d927 named-function-expression-unused-name.js:19:5
+outerWithEval$f82b9a16 named-function-expression-unused-name.js:19:5
   Registers: 7
   Blocks:    1
   Function environment: (empty)
@@ -55,8 +55,8 @@ outerWithEval$4857d927 named-function-expression-unused-name.js:19:5
 block0:
   [   0] Enter
   [   1] GetLexicalEnvironment dst:reg4
-  [   3] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:0, is_catch_environment:false
-  [   b] NewFunction dst:reg5, shared_function_data_index:0 (i)
-  [  10] InitializeLexicalBinding `i`, src:reg5
-  [  15] SetLexicalEnvironment environment:reg4
-  [  17] Return value:reg5
+  [   3] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:0
+  [   a] NewFunction dst:reg5, shared_function_data_index:0 (i)
+  [   f] InitializeLexicalBinding `i`, src:reg5
+  [  14] SetLexicalEnvironment environment:reg4
+  [  16] Return value:reg5

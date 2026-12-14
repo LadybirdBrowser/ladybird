@@ -1,4 +1,4 @@
-$20cf77bf parameter-environment-capacity.js:10:1
+$d0a338ae parameter-environment-capacity.js:10:1
   Registers: 8
   Blocks:    1
   Environment layout 0:
@@ -10,17 +10,17 @@ block0:
   [   0] Enter
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:reg5, src:Undefined
-  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, layout:0, is_catch_environment:false
-  [   e] SetLexicalEnvironment environment:reg4
-  [  10] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
-  [  1e] DynamicInitializeLexicalBinding `Strict`, src:reg6
-  [  24] GetGlobal value_feedback:0, dst:reg6, `sloppy`
-  [  2c] Call call_feedback:0, dst:reg5, callee:reg6, this_value:Undefined
-  [  33] GetGlobal value_feedback:1, dst:reg6, `Strict`
-  [  3b] CallConstruct call_feedback:1, dst:reg6, callee:reg6
-  [  41] GetById dst:reg7, base:reg6, `method`
-  [  48] Call call_feedback:2, dst:reg5, callee:reg7, this_value:reg6
-  [  4f] End value:reg5
+  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, layout:0
+  [   d] SetLexicalEnvironment environment:reg4
+  [   f] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
+  [  1d] DynamicInitializeLexicalBinding `Strict`, src:reg6
+  [  23] GetGlobal value_feedback:0, dst:reg6, `sloppy`
+  [  2b] Call call_feedback:0, dst:reg5, callee:reg6, this_value:Undefined
+  [  32] GetGlobal value_feedback:1, dst:reg6, `Strict`
+  [  3a] CallConstruct call_feedback:1, dst:reg6, callee:reg6
+  [  40] GetById dst:reg7, base:reg6, `method`
+  [  47] Call call_feedback:2, dst:reg5, callee:reg7, this_value:reg6
+  [  4e] End value:reg5
 
 
 sloppy$a138e4ce parameter-environment-capacity.js:6:17

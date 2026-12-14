@@ -16,7 +16,7 @@ block0:
   [  31] End value:reg5
 
 
-array_destructuring_with_class_default$30e229ee destructuring-assignment.js:5:9
+array_destructuring_with_class_default$1ea2f611 destructuring-assignment.js:5:9
   Registers: 13
   Blocks:    10
   Locals:    x~0
@@ -37,37 +37,37 @@ block1:
   [  17] JumpUndefined condition:reg10, true_target:block2, false_target:block3
 
 block2:
-  [  21] CreateLexicalEnvironment dst:reg12, parent:reg4, layout:0, is_catch_environment:false
-  [  29] SetLexicalEnvironment environment:reg4
-  [  2b] NewClass dst:reg11, class_environment:reg12, class_blueprint_index:0, element_keys_are_in_array:false
-  [  39] Mov dst:reg10, src:reg11
+  [  21] CreateLexicalEnvironment dst:reg12, parent:reg4, layout:0
+  [  28] SetLexicalEnvironment environment:reg4
+  [  2a] NewClass dst:reg11, class_environment:reg12, class_blueprint_index:0, element_keys_are_in_array:false
+  [  38] Mov dst:reg10, src:reg11
 
 block3:
-  [  3c] Mov dst:x~0, src:reg10
+  [  3b] Mov dst:x~0, src:reg10
 
 block4:
-  [  3f] JumpTrue condition:reg9, target:block9
+  [  3e] JumpTrue condition:reg9, target:block9
 
 block5:
-  [  45] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
-  [  4c] Jump target:block9
+  [  44] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
+  [  4b] Jump target:block9
 
 block6:
-  [  51] Catch value_feedback:0, dst:reg10
-  [  55] SetLexicalEnvironment environment:reg4
-  [  57] JumpTrue condition:reg9, target:block8
+  [  50] Catch value_feedback:0, dst:reg10
+  [  54] SetLexicalEnvironment environment:reg4
+  [  56] JumpTrue condition:reg9, target:block8
 
 block7:
-  [  5d] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:reg10
+  [  5c] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:reg10
 
 block8:
-  [  64] Throw src:reg10
+  [  63] Throw src:reg10
 
 block9:
-  [  66] Return value:x~0
+  [  65] Return value:x~0
 
 Exception handlers:
-  [  17 ..   3f] => handler block6
+  [  17 ..   3e] => handler block6
 
 
 object_destructuring_with_function_default$4db42250 destructuring-assignment.js:11:9

@@ -76,7 +76,7 @@ block0:
   [   8] Return value:reg5
 
 
-blockFunctions$b4c24476 enclosing-function-bindings.js:16:9
+blockFunctions$64960565 enclosing-function-bindings.js:16:9
   Registers: 7
   Blocks:    1
   Locals:    first~0
@@ -92,13 +92,13 @@ block0:
   [   0] Enter
   [   1] GetLexicalEnvironment dst:reg4
   [   3] InitializeLexicalBinding `c`, src:Int32(1)
-  [   8] CreateLexicalEnvironment dst:reg5, parent:reg4, layout:0, is_catch_environment:false
-  [  10] NewFunction dst:first~0, shared_function_data_index:0 (first)
-  [  15] NewFunction dst:reg6, shared_function_data_index:1 (second)
-  [  1a] InitializeLexicalBinding `second`, src:reg6
-  [  1f] Call call_feedback:0, dst:reg6, callee:first~0, this_value:Undefined
-  [  26] SetLexicalEnvironment environment:reg4
-  [  28] Return value:reg6
+  [   8] CreateLexicalEnvironment dst:reg5, parent:reg4, layout:0
+  [   f] NewFunction dst:first~0, shared_function_data_index:0 (first)
+  [  14] NewFunction dst:reg6, shared_function_data_index:1 (second)
+  [  19] InitializeLexicalBinding `second`, src:reg6
+  [  1e] Call call_feedback:0, dst:reg6, callee:first~0, this_value:Undefined
+  [  25] SetLexicalEnvironment environment:reg4
+  [  27] Return value:reg6
 
 
 first$2914dd03 enclosing-function-bindings.js:19:13

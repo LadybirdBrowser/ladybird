@@ -352,13 +352,11 @@ mod tests {
                     dst: r(6),
                     parent: r(5),
                     layout: 0,
-                    is_catch_environment: false,
                 },
                 Instruction::CreateLexicalEnvironment {
                     dst: r(7),
                     parent: r(6),
                     layout: 1,
-                    is_catch_environment: false,
                 },
                 Instruction::Return { value: r(7) },
             ]

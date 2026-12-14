@@ -53,6 +53,10 @@ impl EnvironmentShape {
         self.binding_count as usize
     }
 
+    pub fn is_catch_environment(&self) -> bool {
+        self.storage.is_catch_environment
+    }
+
     pub fn binding_name(&self, index: usize) -> &Utf16FlyString {
         &self.storage.names[index]
     }

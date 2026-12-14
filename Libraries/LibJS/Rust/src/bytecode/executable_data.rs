@@ -72,6 +72,7 @@ const _: () = assert!(size_of::<PendingSharedFunctionData>() == 40);
 pub struct EnvironmentLayout {
     pub names: indexmap::IndexSet<ak::Utf16FlyString, foldhash::quality::RandomState>,
     pub flags: smallvec::SmallVec<[u8; 8]>,
+    pub is_catch_environment: bool,
 }
 
 impl EnvironmentLayout {

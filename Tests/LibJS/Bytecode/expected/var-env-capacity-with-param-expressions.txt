@@ -12,7 +12,7 @@ block0:
   [  13] End value:reg5
 
 
-f$816c0fd4 var-env-capacity-with-param-expressions.js:1:12
+f$21c48df6 var-env-capacity-with-param-expressions.js:1:12
   Registers: 10
   Blocks:    3
   Function environment: (empty)
@@ -32,21 +32,21 @@ f$816c0fd4 var-env-capacity-with-param-expressions.js:1:12
 block0:
   [   0] EnterWithOwnEnvironments
   [   1] GetLexicalEnvironment dst:reg4
-  [   3] CreateLexicalEnvironment dst:reg5, parent:reg4, layout:0, is_catch_environment:false
-  [   b] CreateArguments kind:Unmapped
-  [   e] JumpUndefined condition:arg0, true_target:block1, false_target:block2
+  [   3] CreateLexicalEnvironment dst:reg5, parent:reg4, layout:0
+  [   a] CreateArguments kind:Unmapped
+  [   d] JumpUndefined condition:arg0, true_target:block1, false_target:block2
 
 block1:
-  [  18] Mov dst:arg0, src:Int32(1)
+  [  17] Mov dst:arg0, src:Int32(1)
 
 block2:
-  [  1b] InitializeLexicalBinding `x`, src:arg0
-  [  20] CreateVariableEnvironment layout:1
-  [  25] GetLexicalEnvironment dst:reg6
-  [  27] CreateLexicalEnvironment dst:reg7, parent:reg6, layout:2, is_catch_environment:false
-  [  2f] DynamicGetCalleeAndThisFromEnvironment value_feedback:0, callee:reg8, this_value:reg9, `eval`
-  [  38] CallDirectEval call_feedback:0, dst:reg8, callee:reg8, this_value:reg9, arguments:[String("")]
-  [  40] End value:Undefined
+  [  1a] InitializeLexicalBinding `x`, src:arg0
+  [  1f] CreateVariableEnvironment layout:1
+  [  24] GetLexicalEnvironment dst:reg6
+  [  26] CreateLexicalEnvironment dst:reg7, parent:reg6, layout:2
+  [  2d] DynamicGetCalleeAndThisFromEnvironment value_feedback:0, callee:reg8, this_value:reg9, `eval`
+  [  36] CallDirectEval call_feedback:0, dst:reg8, callee:reg8, this_value:reg9, arguments:[String("")]
+  [  3e] End value:Undefined
 
 
 eval$d8dbb89d
