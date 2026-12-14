@@ -200,7 +200,7 @@ impl LineBoxData {
         leading_margin: CssPixels,
         trailing_margin: CssPixels,
         content_inline_size: CssPixels,
-        content_block_size: CssPixels,
+        content_block_size: impl FnOnce() -> CssPixels,
         border_box_block_start: CssPixels,
         border_box_block_end: CssPixels,
         glyphs: Option<line_box_fragment::ItemGlyphRun<'_>>,
@@ -240,6 +240,7 @@ impl LineBoxData {
         });
         if can_merge {
             let last = self.fragments.last_mut().unwrap();
+            debug_assert_eq!(last.block_length, content_block_size());
             last.length_in_code_units += length;
             last.append_glyph_run(&glyphs.unwrap(), content_inline_size, start - last.start);
             last.bidi_edges.1 += trailing_size + trailing_margin;
@@ -258,6 +259,12 @@ impl LineBoxData {
                 last.trailing_whitespace = trailing_whitespace;
             }
         } else {
+            // Merging more text from the same node in the same font doesn't
+            // change the fragment's height. Only measure it when we start one.
+            let content_block_size = content_block_size();
+            self.block_length = self
+                .block_length
+                .max(content_block_size + border_box_block_start + border_box_block_end);
             let inline_offset = leading_margin + leading_size + self.record.inline_length;
             let mut fragment = line_box_fragment::LineBoxFragmentData::new(
                 layout_node,
@@ -287,9 +294,6 @@ impl LineBoxData {
             trailing_size,
             trailing_margin,
         );
-        self.block_length = self
-            .block_length
-            .max(content_block_size + border_box_block_start + border_box_block_end);
     }
 
     pub(super) fn reorder_bidi_fragments(&mut self, context: &inline_formatting_context::InlineFormattingContext<'_>) {

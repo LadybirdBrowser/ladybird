@@ -719,7 +719,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             item.margin_start,
             item.margin_end,
             content_inline,
-            content_block,
+            || content_block,
             border_start,
             border_end,
             None,
@@ -806,7 +806,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             edges.leading_margin,
             edges.trailing_margin,
             CssPixels::default(),
-            block_size,
+            || block_size,
             CssPixels::default(),
             CssPixels::default(),
             None,
@@ -904,8 +904,13 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
     ) {
         let glyphs = item.take_glyph_run(prepared);
         let text_type = glyphs.text_type;
-        let content_block_size = TextLayoutBounds::new(style, Some(glyphs.font)).block_size();
-        self.append_text_chunk(
+        let font = glyphs.font;
+        self.prepare_to_append_inline_content();
+        let line_index = self.ensure_last_line_index();
+        let facts = self.fragment_facts(item.node);
+        let text_align_is_justify = may_justify_lines(self.containing_style());
+        let bidi = self.bidi_for_position(item.bidi_position(prepared));
+        self.line_mut(line_index).add_fragment(
             item.node,
             item.offset_in_node,
             item.length_in_node,
@@ -914,71 +919,29 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             item.margin_start,
             item.margin_end,
             item.inline_size,
-            content_block_size,
-            glyphs,
+            || TextLayoutBounds::new(style, Some(font)).block_size(),
+            CssPixels::default(),
+            CssPixels::default(),
+            Some(glyphs),
+            facts,
+            text_align_is_justify,
             item.trailing_whitespace,
-            item.bidi_position(prepared),
+            bidi,
             item.bidi_start_edges_on_left + item.bidi_end_edges_on_left,
             item.bidi_inline_box_edges.take(),
         );
+        let line_block_length = self.line(line_index).block_length;
+        self.max_block_size_on_current_line = self.max_block_size_on_current_line.max(line_block_length);
         // https://drafts.csswg.org/css-overflow-4/#block-ellipsis
         // AD-HOC: Block ellipses displace content at soft wraps. Legacy clamping preserves glyph-based truncation
         //         inside shaped runs, so only standard clamping keeps these internal opportunities.
         if self.context().parent.has_line_clamp() && !self.context().parent.clamped_content_is_scrollable_overflow() {
-            let line_index = self.line_count() - 1;
             let mut line = self.line_mut(line_index);
             let fragment = line.fragments.last_mut().unwrap();
             let text = fragment.block_ellipsis_text.get_or_insert_default();
             text.runs.push((item.offset_in_node + item.length_in_node, text_type));
             text.soft_wrap_offsets.extend(item.soft_wrap_offsets(prepared));
         }
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn append_text_chunk(
-        &mut self,
-        node: Node,
-        offset_in_node: usize,
-        length_in_node: usize,
-        leading_size: CssPixels,
-        trailing_size: CssPixels,
-        leading_margin: CssPixels,
-        trailing_margin: CssPixels,
-        content_inline_size: CssPixels,
-        content_block_size: CssPixels,
-        glyphs: line_box_fragment::ItemGlyphRun<'_>,
-        trailing_whitespace: line_box_fragment::TrailingWhitespace,
-        bidi_position: Option<bidi::Position>,
-        bidi_edges_on_left: CssPixels,
-        bidi_inline_box_edges: Option<Box<bidi::InlineBoxEdges>>,
-    ) {
-        self.prepare_to_append_inline_content();
-        let line_index = self.ensure_last_line_index();
-        let facts = self.fragment_facts(node);
-        let text_align_is_justify = may_justify_lines(self.containing_style());
-        let bidi = self.bidi_for_position(bidi_position);
-        self.line_mut(line_index).add_fragment(
-            node,
-            offset_in_node,
-            length_in_node,
-            leading_size,
-            trailing_size,
-            leading_margin,
-            trailing_margin,
-            content_inline_size,
-            content_block_size,
-            CssPixels::default(),
-            CssPixels::default(),
-            Some(glyphs),
-            facts,
-            text_align_is_justify,
-            trailing_whitespace,
-            bidi,
-            bidi_edges_on_left,
-            bidi_inline_box_edges,
-        );
-        let line_block_length = self.line(line_index).block_length;
-        self.max_block_size_on_current_line = self.max_block_size_on_current_line.max(line_block_length);
     }
 
     fn bidi_for_position(&self, position: Option<bidi::Position>) -> Option<(bidi::Position, &bidi::Paragraph)> {
