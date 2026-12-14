@@ -1,0 +1,17 @@
+Ladybird checks a service worker’s imports concurrently when its
+main script matches. WebKit’s SWServer::refreshImportedScripts()
+starts the requests together, and RefreshImportedScriptsHandler::
+add() waits for all of them. Gecko’s CompareManager::ManageOldKeys()
+calls FetchScript() for the main script and its imports together,
+and ComparisonFinished() waits for mPendingCount to reach zero.
+
+Chromium’s ServiceWorkerUpdateChecker::OnOneUpdateCheckFinished()
+calls CheckOneScript() for the next URL. Ladybird follows WebKit
+and Gecko here so that each import doesn’t add a round trip to a
+register() call queued behind an update.
+
+With two module responses blocked on the server during update(),
+Firefox 151.0 and WebKit 26.5 requested both imports before either
+response arrived. Chrome 159.0.8154.58 requested one. All three
+returned the same registration without fetching the main script
+again, kept the worker after a 404, and picked up a changed import.
