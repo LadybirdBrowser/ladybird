@@ -26,7 +26,7 @@ use crate::layout::value::*;
 use crate::layout::vm::*;
 use crate::layout_forward::Utf16StringDataHeader;
 use libjs_abi::direct_getter::{DirectGetter, FieldKind};
-use libjs_abi::{EnvironmentMode, PutKind, register, value as nan_box};
+use libjs_abi::{PutKind, register, value as nan_box};
 
 /// The imports the static assertions need to name the same types as the table.
 const STATIC_ASSERTIONS_PREAMBLE: &str = "\
@@ -447,8 +447,6 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     w.line("field Executable.environment_coordinate_caches Sequence<EnvironmentCoordinateEntry> EXECUTABLE_ENVIRONMENT_COORDINATE_CACHES_DATA nullable scalar");
     field!(w, "EXECUTABLE_CALL_CACHES", "Executable.call_caches", "u64", ExecutableHead, call_caches, 8, "nullable", "scalar");
     field!(w, "EXECUTABLE_CALL_METADATA", "Executable.call_metadata", "u64", ExecutableHead, call_metadata, 8, "nullable", "scalar");
-    offset!(w, "EXECUTABLE_IDENTIFIER_TABLE", ExecutableHead, identifier_table);
-    w.line("field Executable.identifier_table Sequence<u64> EXECUTABLE_IDENTIFIER_TABLE nonnull scalar");
     w.section("ObjectShapeCache layout");
     offset!(w, "EXECUTABLE_OBJECT_SHAPE_CACHES", ExecutableHead, object_shape_caches.data);
     w.line("field Executable.object_shape_caches u64 EXECUTABLE_OBJECT_SHAPE_CACHES nonnull scalar");
@@ -605,24 +603,10 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     w.line("field DeclarativeEnvironment.binding_values BindingValues BINDING_VALUES_DATA_PTR nonnull scalar");
     offset!(w, "BINDING_FLAGS_DATA_PTR", DeclarativeEnvironmentRareData, binding_flags.data);
     w.line("field DeclarativeEnvironmentRareData.binding_flags BindingFlags BINDING_FLAGS_DATA_PTR nonnull scalar");
-    offset!(w, "ENVIRONMENT_SHAPE_BINDING_FLAGS_DATA_PTR", EnvironmentShape, binding_flags.data);
-    offset!(w, "ENVIRONMENT_SHAPE_BINDING_FLAGS_SIZE", EnvironmentShape, binding_flags.size);
+    offset!(w, "ENVIRONMENT_SHAPE_BINDING_FLAGS_DATA_PTR", EnvironmentShape, binding_flags);
+    offset!(w, "ENVIRONMENT_SHAPE_BINDING_FLAGS_SIZE", EnvironmentShape, binding_flags_size);
     w.line("field EnvironmentShape.binding_flags_size u32 ENVIRONMENT_SHAPE_BINDING_FLAGS_SIZE nullable scalar");
     w.line("field EnvironmentShape.binding_flags BindingFlags ENVIRONMENT_SHAPE_BINDING_FLAGS_DATA_PTR nonnull scalar");
-
-    offset!(w, "DECLARATIVE_ENVIRONMENT_BINDING_COUNT", DeclarativeEnvironment, binding_count);
-    w.line("field DeclarativeEnvironment.binding_count u32 DECLARATIVE_ENVIRONMENT_BINDING_COUNT nullable scalar");
-    field!(w, "ENVIRONMENT_INLINE_BINDING_CAPACITY", "DeclarativeEnvironment.inline_binding_capacity", "u8", Environment, inline_binding_capacity, 1, "nullable", "scalar");
-    w.line("field DeclarativeEnvironment.binding_values_or_null BindingValues BINDING_VALUES_DATA_PTR nullable scalar");
-    // NB: Binding values outside of the cell are in value storage, like indexed elements.
-    w.line("field BindingValues.capacity u32 INDEXED_ELEMENTS_CAPACITY nullable scalar");
-    offset!(w, "ENVIRONMENT_SHAPE_BINDING_NAMES", EnvironmentShape, binding_names);
-    w.line("field EnvironmentShape.binding_names Sequence<u64> ENVIRONMENT_SHAPE_BINDING_NAMES nonnull scalar");
-    field!(w, "ENVIRONMENT_SHAPE_HAS_UNIQUE_BINDING_NAMES", "EnvironmentShape.has_unique_binding_names", "bool", EnvironmentShape, has_unique_binding_names, 1, "nullable", "scalar");
-    w.constant("BINDING_FLAG_STRICT", BINDING_FLAG_STRICT);
-    w.constant("BINDING_FLAG_CAN_BE_DELETED", BINDING_FLAG_CAN_BE_DELETED);
-    w.constant("ENVIRONMENT_MODE_LEXICAL", EnvironmentMode::Lexical as u8);
-    w.constant("WIDE_NAME_INDEX_MARK", WIDE_NAME_INDEX_MARK);
 
     w.section("EnvironmentCoordinate layout");
     offset!(w, "ENVIRONMENT_COORDINATE_HOPS", EnvironmentCoordinate, hops);

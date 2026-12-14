@@ -22,10 +22,13 @@ block0:
   [  52] End value:reg5
 
 
-switchWithBlockDecl$7b2126ac switch-scoping.js:2:9
+switchWithBlockDecl$785d359c switch-scoping.js:2:9
   Registers: 8
   Blocks:    5
   Locals:    result~0
+  Environment layout 0:
+    [0] `a` Mutable = <Empty>
+    [1] `b` Mutable = <Empty>
   Constants:
     [0] = Undefined
     [1] = String("one")
@@ -36,27 +39,25 @@ block0:
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:result~0, src:Undefined
   [   6] Mov dst:reg5, src:arg0
-  [   9] CreateLexicalEnvironment dst:reg6, parent:reg4, capacity:2, is_catch_environment:false
-  [  15] CreateVariable `a`, is_immutable:false, is_strict:false
-  [  1b] CreateVariable `b`, is_immutable:false, is_strict:false
-  [  21] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:1, true_target:block2, false_target:block1
+  [   9] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:0, is_catch_environment:false
+  [  11] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:1, true_target:block2, false_target:block1
 
 block1:
-  [  31] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg5, rhs:2, true_target:block3, false_target:block4
+  [  21] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg5, rhs:2, true_target:block3, false_target:block4
 
 block2:
-  [  41] InitializeLexicalBinding `a`, src:String("one")
-  [  46] NewFunction dst:result~0, shared_function_data_index:0 (result)
-  [  4b] Jump target:block4
+  [  31] InitializeLexicalBinding `a`, src:String("one")
+  [  36] NewFunction dst:result~0, shared_function_data_index:0 (result)
+  [  3b] Jump target:block4
 
 block3:
-  [  50] InitializeLexicalBinding `b`, src:String("two")
-  [  55] NewFunction dst:result~0, shared_function_data_index:1 (result)
+  [  40] InitializeLexicalBinding `b`, src:String("two")
+  [  45] NewFunction dst:result~0, shared_function_data_index:1 (result)
 
 block4:
-  [  5a] SetLexicalEnvironment environment:reg4
-  [  5c] Call call_feedback:0, dst:reg5, callee:result~0, this_value:Undefined
-  [  63] Return value:reg5
+  [  4a] SetLexicalEnvironment environment:reg4
+  [  4c] Call call_feedback:0, dst:reg5, callee:result~0, this_value:Undefined
+  [  53] Return value:reg5
 
 
 result$5d2f3c46 switch-scoping.js:6:22

@@ -1,6 +1,8 @@
-$0e115d44 private-method-call-description.js:1:1
+$707cd032 private-method-call-description.js:1:1
   Registers: 8
   Blocks:    1
+  Environment layout 0:
+    [0] `C` StrictImmutable = <Empty>
   Constants:
     [0] = Undefined
 
@@ -8,19 +10,18 @@ block0:
   [   0] EnterWithOwnEnvironments
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:reg5, src:Undefined
-  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, capacity:1, is_catch_environment:false
-  [  12] CreateVariable `C`, is_immutable:true, is_strict:true
-  [  18] CreatePrivateEnvironment
-  [  19] AddPrivateName `#m`
-  [  1c] SetLexicalEnvironment environment:reg4
-  [  1e] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
-  [  2c] LeavePrivateEnvironment
-  [  2d] DynamicInitializeLexicalBinding `C`, src:reg6
-  [  33] GetGlobal value_feedback:0, dst:reg6, `C`
-  [  3b] CallConstruct call_feedback:0, dst:reg6, callee:reg6
-  [  41] GetById dst:reg7, base:reg6, `call`
-  [  48] Call call_feedback:1, dst:reg5, callee:reg7, this_value:reg6
-  [  4f] End value:reg5
+  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, layout:0, is_catch_environment:false
+  [   e] CreatePrivateEnvironment
+  [   f] AddPrivateName `#m`
+  [  12] SetLexicalEnvironment environment:reg4
+  [  14] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
+  [  22] LeavePrivateEnvironment
+  [  23] DynamicInitializeLexicalBinding `C`, src:reg6
+  [  29] GetGlobal value_feedback:0, dst:reg6, `C`
+  [  31] CallConstruct call_feedback:0, dst:reg6, callee:reg6
+  [  37] GetById dst:reg7, base:reg6, `call`
+  [  3e] Call call_feedback:1, dst:reg5, callee:reg7, this_value:reg6
+  [  45] End value:reg5
 
 
 C$16234245

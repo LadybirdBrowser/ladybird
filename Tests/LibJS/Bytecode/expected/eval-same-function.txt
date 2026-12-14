@@ -12,21 +12,23 @@ block0:
   [  13] End value:reg5
 
 
-foo$59dd5e24 eval-same-function.js:6:9
+foo$3ae6d88a eval-same-function.js:6:9
   Registers: 7
   Blocks:    1
+  Function environment:
+    [0] `arguments` Mutable = <Empty>
   Constants:
     [0] = String("var x = 1")
     [1] = Int32(42)
 
 block0:
   [   0] EnterCoercingThis
-  [   1] CreateArguments is_immutable:false, creates_parameter_bindings:false
-  [   6] DynamicGetCalleeAndThisFromEnvironment value_feedback:0, callee:reg5, this_value:reg6, `eval`
-  [   f] CallDirectEval call_feedback:0, dst:reg5, callee:reg5, this_value:reg6, arguments:[String("var x = 1")]
-  [  17] DynamicGetBinding value_feedback:1, dst:reg5, `Number`
-  [  1f] CallConstruct call_feedback:1, dst:reg5, callee:reg5, arguments:[Int32(42)]
-  [  26] Return value:reg5
+  [   1] CreateArguments kind:Mapped
+  [   4] DynamicGetCalleeAndThisFromEnvironment value_feedback:0, callee:reg5, this_value:reg6, `eval`
+  [   d] CallDirectEval call_feedback:0, dst:reg5, callee:reg5, this_value:reg6, arguments:[String("var x = 1")]
+  [  15] DynamicGetBinding value_feedback:1, dst:reg5, `Number`
+  [  1d] CallConstruct call_feedback:1, dst:reg5, callee:reg5, arguments:[Int32(42)]
+  [  24] Return value:reg5
 
 
 eval$1ffbe850 line 1, column 5

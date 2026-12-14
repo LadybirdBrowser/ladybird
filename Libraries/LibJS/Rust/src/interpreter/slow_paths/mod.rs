@@ -948,15 +948,6 @@ impl RuntimeFunctions for Runtime {
         bindings::create_variable_environment_slow_path(vm, pc, instruction, values)
     }
 
-    fn create_variable(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::CreateVariable,
-        values: &mut op::CreateVariableValues,
-    ) -> SlowPathControl {
-        bindings::create_variable_slow_path(vm, pc, instruction, values)
-    }
-
     fn create_private_environment(
         vm: &Vm,
         pc: u32,
@@ -1003,15 +994,6 @@ impl RuntimeFunctions for Runtime {
         values: &mut op::DynamicInitializeLexicalBindingValues,
     ) -> SlowPathControl {
         bindings::dynamic_initialize_lexical_binding(vm, pc, instruction, values)
-    }
-
-    fn dynamic_initialize_variable_binding(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::DynamicInitializeVariableBinding,
-        values: &mut op::DynamicInitializeVariableBindingValues,
-    ) -> SlowPathControl {
-        bindings::dynamic_initialize_variable_binding(vm, pc, instruction, values)
     }
 
     fn dynamic_set_lexical_binding(
@@ -1085,15 +1067,6 @@ impl RuntimeFunctions for Runtime {
         values: &mut op::InitializeLexicalBindingValues,
     ) -> SlowPathControl {
         bindings::initialize_lexical_binding(vm, pc, instruction, values)
-    }
-
-    fn initialize_variable_binding(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::InitializeVariableBinding,
-        values: &mut op::InitializeVariableBindingValues,
-    ) -> SlowPathControl {
-        bindings::initialize_variable_binding(vm, pc, instruction, values)
     }
 
     fn get_global(vm: &Vm, pc: u32, instruction: &op::GetGlobal, values: &mut op::GetGlobalValues) -> SlowPathControl {

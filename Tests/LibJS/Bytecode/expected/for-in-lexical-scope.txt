@@ -1,7 +1,11 @@
-$d5edc20a for-in-lexical-scope.js:1:5
+$9800b6d6 for-in-lexical-scope.js:1:5
   Registers: 12
   Blocks:    5
   Locals:    probeDecl~0
+  Environment layout 0:
+    [0] `x` Mutable = <Empty>
+  Environment layout 1:
+    [0] `x` Mutable = <Empty>
   Constants:
     [0] = Undefined
     [1] = Int32(0)
@@ -10,31 +14,29 @@ block0:
   [   0] Enter
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:reg5, src:Undefined
-  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, capacity:1, is_catch_environment:false
-  [  12] CreateVariable `x`, is_immutable:false, is_strict:false
-  [  18] NewObject dst:reg8
-  [  1c] InitObjectLiteralProperty object:reg8, `i`, src:Int32(0), shape_cache_index:0, property_slot:0
-  [  25] Mov dst:reg6, src:reg8
-  [  28] SetLexicalEnvironment environment:reg4
-  [  2a] Mov dst:reg5, src:Undefined
-  [  2d] JumpNullish condition:reg6, true_target:block4, false_target:block1
+  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, layout:0, is_catch_environment:false
+  [   e] NewObject dst:reg8
+  [  12] InitObjectLiteralProperty object:reg8, `i`, src:Int32(0), shape_cache_index:0, property_slot:0
+  [  1b] Mov dst:reg6, src:reg8
+  [  1e] SetLexicalEnvironment environment:reg4
+  [  20] Mov dst:reg5, src:Undefined
+  [  23] JumpNullish condition:reg6, true_target:block4, false_target:block1
 
 block1:
-  [  37] GetObjectPropertyIterator dst_keys:reg8, dst_receiver:reg7, object:reg6
-  [  3f] Mov dst:reg9, src:Int32(0)
+  [  2d] GetObjectPropertyIterator dst_keys:reg8, dst_receiver:reg7, object:reg6
+  [  35] Mov dst:reg9, src:Int32(0)
 
 block2:
-  [  42] ObjectPropertyIteratorNext dst_value:reg6, dst_done:reg10, receiver:reg7, keys:reg8, cursor:reg9
-  [  48] JumpTrue condition:reg10, target:block4
+  [  38] ObjectPropertyIteratorNext dst_value:reg6, dst_done:reg10, receiver:reg7, keys:reg8, cursor:reg9
+  [  3e] JumpTrue condition:reg10, target:block4
 
 block3:
-  [  4e] CreateLexicalEnvironment dst:reg11, parent:reg4, capacity:1, is_catch_environment:false
-  [  5a] CreateVariable `x`, is_immutable:false, is_strict:false
-  [  60] InitializeLexicalBinding `x`, src:reg6
-  [  65] NewFunction dst:probeDecl~0, shared_function_data_index:0 (probeDecl)
-  [  6a] SetVariableBindingOfBlockFunction `probeDecl`, src:probeDecl~0, candidate:0
-  [  72] SetLexicalEnvironment environment:reg4
-  [  74] JumpLoop target:block2
+  [  44] CreateLexicalEnvironment dst:reg11, parent:reg4, layout:1, is_catch_environment:false
+  [  4c] InitializeLexicalBinding `x`, src:reg6
+  [  51] NewFunction dst:probeDecl~0, shared_function_data_index:0 (probeDecl)
+  [  56] SetVariableBindingOfBlockFunction `probeDecl`, src:probeDecl~0, candidate:0
+  [  5e] SetLexicalEnvironment environment:reg4
+  [  60] JumpLoop target:block2
 
 block4:
-  [  79] End value:reg5
+  [  65] End value:reg5

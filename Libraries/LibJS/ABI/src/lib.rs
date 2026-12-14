@@ -121,13 +121,6 @@ pub enum PutKind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
-pub enum EnvironmentMode {
-    Lexical,
-    Var,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u32)]
 pub enum ArgumentsKind {
     Mapped,
     Unmapped,

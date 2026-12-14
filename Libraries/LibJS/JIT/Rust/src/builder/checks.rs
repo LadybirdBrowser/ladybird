@@ -43,9 +43,7 @@ impl<'a> GraphBuilder<'a, '_> {
             | Instruction::GetInitializedBinding { .. }
             | Instruction::SetLexicalBinding { .. }
             | Instruction::SetVariableBinding { .. }
-            | Instruction::InitializeLexicalBinding { .. }
-            | Instruction::InitializeVariableBinding { .. }
-            | Instruction::CreateVariable { .. } => match self.try_build_binding(instruction)? {
+            | Instruction::InitializeLexicalBinding { .. } => match self.try_build_binding(instruction)? {
                 Some(flow) => Ok(flow),
                 None => self.build_generic(instruction, info),
             },

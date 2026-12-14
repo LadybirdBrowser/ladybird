@@ -4,130 +4,66 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::collections::HashMap;
+use std::sync::Arc;
 
 use ak::Utf16FlyString;
 use libgc_api::Trace;
 
-use crate::bytecode::executable::Executable;
-use crate::gc::class::{Finalize, GcCell, define_cell};
+use crate::bytecode::executable_data::EnvironmentLayout;
+use crate::gc::class::{GcCell, define_cell};
 use crate::gc::visitor::Visitor;
 use crate::interpreter::vm::Vm;
-use crate::layout::buffer::InterpreterBuffer;
 use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::environment::BINDING_FLAG_INITIALIZED_TO_UNDEFINED;
 pub use crate::layout::environment::EnvironmentShape;
-use crate::layout::environment::{BINDING_FLAG_CAN_BE_DELETED, BINDING_FLAG_MUTABLE, BINDING_FLAG_STRICT};
-use crate::layout::member::NullableMember;
-use crate::runtime::shared_function_instance_data::SharedFunctionInstanceData;
+use crate::runtime::declarative_environment::INLINE_BINDING_CAPACITIES;
+use crate::u32_from_usize;
 
-/// The names of an environment shape's bindings, whose flags the interpreter reads from the shape itself.
-pub struct EnvironmentShapeStorage {
-    binding_names: Vec<Utf16FlyString>,
-    binding_indices: HashMap<Utf16FlyString, usize, foldhash::fast::RandomState>,
-}
+pub type EnvironmentShapeStorage = Arc<EnvironmentLayout>;
 
-define_cell!(EnvironmentShape, Other, finalize: finalize);
+define_cell!(EnvironmentShape, Other);
 
-// SAFETY: A shape holds binding names and flags, and no cells.
+// SAFETY: The immutable layout holds names and flags, and no cells.
 unsafe impl Trace for EnvironmentShape {
     fn trace(&self, _: &mut Visitor) {}
 }
 
-impl Finalize for EnvironmentShape {
-    fn finalize(&self) {
-        self.binding_flags.clear();
-    }
-}
-
 impl EnvironmentShape {
-    pub const BINDING_FLAG_STRICT: u8 = BINDING_FLAG_STRICT;
-    pub const BINDING_FLAG_MUTABLE: u8 = BINDING_FLAG_MUTABLE;
-    pub const BINDING_FLAG_CAN_BE_DELETED: u8 = BINDING_FLAG_CAN_BE_DELETED;
-
-    fn new(
-        binding_names: Vec<Utf16FlyString>,
-        binding_flags: InterpreterBuffer<u8>,
-        binding_indices: HashMap<Utf16FlyString, usize, foldhash::fast::RandomState>,
-    ) -> Self {
-        Self {
-            header: CellHeader::for_class(Self::CLASS),
-            binding_flags,
-            // NB: The names stay where they are when the storage moves into the cell.
-            binding_names: binding_names.as_ptr().cast(),
-            has_unique_binding_names: binding_indices.len() == binding_names.len(),
-            storage: EnvironmentShapeStorage {
-                binding_names,
-                binding_indices,
-            },
-        }
-    }
-
-    pub fn create(vm: &Vm, names: &[Utf16FlyString], flags: &[u8]) -> Gc<EnvironmentShape> {
-        assert!(names.len() == flags.len());
-
-        let mut binding_names = Vec::with_capacity(names.len());
-
-        let binding_flags = InterpreterBuffer::new();
-        binding_flags.ensure_capacity(flags.len());
-
-        let mut binding_indices = HashMap::with_capacity_and_hasher(names.len(), Default::default());
-
-        for (index, (name, flags)) in names.iter().zip(flags).enumerate() {
-            binding_names.push(name.clone());
-            binding_flags.append(*flags);
-
-            if !name.is_empty() {
-                binding_indices.insert(name.clone(), index);
+    pub fn create(vm: &Vm, layout: &Arc<EnvironmentLayout>) -> Gc<Self> {
+        assert_eq!(layout.names.len(), layout.flags.len());
+        let mut inline_undefined_mask = 0;
+        const MAX_INLINE: usize = INLINE_BINDING_CAPACITIES[INLINE_BINDING_CAPACITIES.len() - 1] as usize;
+        const { assert!(MAX_INLINE < u32::BITS as usize) };
+        if layout.flags.len() <= MAX_INLINE {
+            for (index, flags) in layout.flags.iter().enumerate() {
+                if flags & BINDING_FLAG_INITIALIZED_TO_UNDEFINED != 0 {
+                    inline_undefined_mask |= 1 << index;
+                }
             }
         }
-
-        vm.heap()
-            .allocate(|_| Self::new(binding_names, binding_flags, binding_indices))
+        vm.heap().allocate(|_| Self {
+            inline_undefined_mask,
+            header: CellHeader::for_class(Self::CLASS),
+            // The Arc keeps the flags at a stable address, including across moving collections.
+            binding_flags: layout.flags.as_ptr(),
+            binding_flags_size: u32_from_usize(layout.flags.len()),
+            storage: layout.clone(),
+        })
     }
 
     pub fn size(&self) -> usize {
-        self.storage.binding_names.len()
+        self.binding_flags_size as usize
     }
 
     pub fn binding_name(&self, index: usize) -> &Utf16FlyString {
-        &self.storage.binding_names[index]
+        &self.storage.names[index]
     }
 
     pub fn binding_flags(&self, index: usize) -> u8 {
-        self.binding_flags.get(index)
+        self.storage.flags[index]
     }
 
     pub fn find_binding(&self, name: &Utf16FlyString) -> Option<usize> {
-        self.storage.binding_indices.get(name).copied()
-    }
-}
-
-/// The slot where the environments one piece of code creates find their shape, which this keeps alive along with the
-/// cell that owns it.
-#[derive(Clone, Copy, Trace)]
-pub enum EnvironmentShapeCache {
-    /// An entry of an executable's environment shape caches.
-    Executable(Gc<Executable>, #[gc(untraced)] u32),
-    /// The function environment shape of a function's shared data.
-    FunctionEnvironment(Gc<SharedFunctionInstanceData>),
-    /// The var environment shape of a function's shared data.
-    VarEnvironment(Gc<SharedFunctionInstanceData>),
-}
-
-impl EnvironmentShapeCache {
-    fn slot(&self) -> &NullableMember<EnvironmentShape> {
-        match self {
-            Self::Executable(executable, index) => executable.environment_shape_cache_slot(*index),
-            Self::FunctionEnvironment(shared_data) => shared_data.function_environment_shape_slot(),
-            Self::VarEnvironment(shared_data) => shared_data.var_environment_shape_slot(),
-        }
-    }
-
-    pub fn shape(&self) -> Option<Gc<EnvironmentShape>> {
-        self.slot().get()
-    }
-
-    pub fn set_shape(&self, shape: Gc<EnvironmentShape>) {
-        self.slot().set(Some(shape));
+        self.storage.names.get_index_of(name)
     }
 }

@@ -55,7 +55,7 @@ use crate::layout::value::Value;
 use crate::layout_forward::FlyStringSlot;
 use crate::runtime::array::Array;
 use crate::runtime::big_int::{BigInt, SignedBigInteger};
-use crate::runtime::environment_shape::{EnvironmentShape, EnvironmentShapeCache};
+use crate::runtime::environment_shape::EnvironmentShape;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::shape::ShapeKey;
@@ -1416,7 +1416,7 @@ struct ExecutableRareData {
     template_object_caches: ThinSlice<Gc<TemplateObjectCache>>,
     object_property_iterator_caches: ThinSlice<ObjectPropertyIteratorCache>,
     class_blueprints: ThinSlice<ClassBlueprint>,
-    environment_shape_caches: ThinSlice<NullableMember<EnvironmentShape>>,
+    environment_shapes: ThinSlice<NullableMember<EnvironmentShape>>,
     /// Whether LIBJS_JIT=dump-feedback printed the executable's feedback already.
     has_dumped_feedback: Cell<bool>,
 }
@@ -1449,7 +1449,7 @@ pub struct Executable {
 }
 
 // NB: Every function that was called has these bytes.
-const _: () = assert!(size_of::<Executable>() == 208);
+const _: () = assert!(size_of::<Executable>() == 200);
 
 define_cell!(Executable, Other, external_memory_size: external_memory_size);
 
@@ -1640,7 +1640,6 @@ impl Executable {
             call_caches: Cell::new(core::ptr::null()),
             call_metadata: Cell::new(0),
             object_shape_caches: tables.slice((0..cache_counts.object_shape).map(|_| ObjectShapeCache::default())),
-            identifier_table: Cell::new(code.identifier_table.as_ptr().cast()),
         };
         Self {
             head,
@@ -1790,7 +1789,11 @@ impl Executable {
                 .collect(),
         };
         let object_property_iterator_caches = data.cache_counts().object_property_iterator;
-        let environment_shape_caches = data.cache_counts().environment_shape;
+        let environment_shapes: ThinSlice<NullableMember<EnvironmentShape>> = data
+            .environment_layouts()
+            .iter()
+            .map(|layout| NullableMember::new(layout.as_ref().map(|layout| EnvironmentShape::create(vm, layout))))
+            .collect();
 
         let mut executable =
             Self::new_with_code(data, tables, constants, property_keys, shared_function_data, defer_gc);
@@ -1803,9 +1806,8 @@ impl Executable {
         if !template_object_caches.is_empty() {
             executable.rare_data_mut().template_object_caches = template_object_caches;
         }
-        if environment_shape_caches != 0 {
-            executable.rare_data_mut().environment_shape_caches =
-                (0..environment_shape_caches).map(|_| NullableMember::null()).collect();
+        if !environment_shapes.is_empty() {
+            executable.rare_data_mut().environment_shapes = environment_shapes;
         }
         if object_property_iterator_caches != 0 {
             executable.rare_data_mut().object_property_iterator_caches = (0..object_property_iterator_caches)
@@ -2265,23 +2267,18 @@ impl Executable {
         self.jit.get_or_init(Box::default)
     }
 
-    fn environment_shape_caches(&self) -> &[NullableMember<EnvironmentShape>] {
+    fn environment_shapes(&self) -> &[NullableMember<EnvironmentShape>] {
         self.rare_data
             .get()
-            .map_or(&[], |rare_data| &rare_data.environment_shape_caches)
+            .map_or(&[], |rare_data| &rare_data.environment_shapes)
     }
 
-    pub fn environment_shape_cache_count(&self) -> u32 {
-        u32::try_from(self.environment_shape_caches().len()).expect("the cache count fits in u32")
+    pub fn environment_shape_count(&self) -> u32 {
+        u32::try_from(self.environment_shapes().len()).expect("the shape count fits in u32")
     }
 
-    pub fn environment_shape_cache(&self, index: u32) -> EnvironmentShapeCache {
-        assert!((index as usize) < self.environment_shape_caches().len());
-        EnvironmentShapeCache::Executable(Gc::from_ref(self), index)
-    }
-
-    pub(crate) fn environment_shape_cache_slot(&self, index: u32) -> &NullableMember<EnvironmentShape> {
-        &self.environment_shape_caches()[index as usize]
+    pub fn environment_shape(&self, index: u32) -> Option<Gc<EnvironmentShape>> {
+        self.environment_shapes()[index as usize].get()
     }
 
     pub fn name(&self) -> Utf16FlyString {
@@ -2306,24 +2303,14 @@ impl Executable {
         self.head.registers_and_locals_and_constants_count.get()
     }
 
-    pub fn dump(&self) {
-        let mut output = self.dump_to_builder();
-        // warnln("{}", output.string_view());
-        output.push(b'\n');
-        let _ = std::io::stderr().write_all(&output);
-    }
-
-    /// The StringBuilder dump() builds before it writes it to the standard error.
-    fn dump_to_builder(&self) -> Vec<u8> {
+    pub fn dump(&self, function: Option<&SharedFunctionInstanceData>) {
         let mut output = Vec::new();
-
         dump_header(&mut output, self);
-        dump_metadata(&mut output, self);
+        dump_metadata(&mut output, self, function);
         output.push(b'\n');
         dump_bytecode(&mut output, self);
-
-        output.push(b'\n');
-        output
+        output.extend_from_slice(b"\n\n");
+        let _ = std::io::stderr().write_all(&output);
     }
 }
 
@@ -2402,7 +2389,7 @@ fn dump_header(output: &mut Vec<u8>, executable: &Executable) {
     output.push(b'\n');
 }
 
-fn dump_metadata(output: &mut Vec<u8>, executable: &Executable) {
+fn dump_metadata(output: &mut Vec<u8>, executable: &Executable, function: Option<&SharedFunctionInstanceData>) {
     const GREEN: &str = "\x1b[32m";
     const YELLOW: &str = "\x1b[33m";
     const BLUE: &str = "\x1b[34m";
@@ -2427,6 +2414,48 @@ fn dump_metadata(output: &mut Vec<u8>, executable: &Executable) {
             let _ = write!(output, "~{i}{RESET}");
         }
         output.push(b'\n');
+    }
+
+    fn dump_environment(output: &mut Vec<u8>, shape: Option<Gc<EnvironmentShape>>) {
+        use crate::layout::environment::{
+            BINDING_FLAG_INITIALIZED_TO_UNDEFINED, BINDING_FLAG_MUTABLE, BINDING_FLAG_STRICT,
+        };
+        let Some(shape) = shape else {
+            output.extend_from_slice(b" (empty)\n");
+            return;
+        };
+        output.push(b'\n');
+        for index in 0..shape.size() {
+            let flags = shape.binding_flags(index);
+            let kind = if flags & BINDING_FLAG_MUTABLE != 0 {
+                "Mutable"
+            } else if flags & BINDING_FLAG_STRICT != 0 {
+                "StrictImmutable"
+            } else {
+                "Immutable"
+            };
+            let _ = write!(output, "    {YELLOW}[{index}]{RESET} {CYAN}`");
+            Utf16View::of_fly_string(shape.binding_name(index)).append_as_wtf8_to(output);
+            let _ = write!(output, "`{RESET} {kind} = ");
+            append_constant(
+                output,
+                if flags & BINDING_FLAG_INITIALIZED_TO_UNDEFINED != 0 {
+                    Value::UNDEFINED
+                } else {
+                    Value::EMPTY
+                },
+            );
+            output.push(b'\n');
+        }
+    }
+
+    if let Some(function) = function.filter(|function| function.function_environment_needed()) {
+        let _ = write!(output, "  {GREEN}Function environment{RESET}:");
+        dump_environment(output, function.function_environment_shape());
+    }
+    for (index, shape) in executable.environment_shapes().iter().enumerate() {
+        let _ = write!(output, "  {GREEN}Environment layout {index}{RESET}:");
+        dump_environment(output, shape.get());
     }
 
     if !executable.head.constants.is_empty() {
@@ -2576,7 +2605,7 @@ unsafe impl Trace for ExecutableRareData {
             cache.data.trace(visitor);
         }
         self.class_blueprints.trace(visitor);
-        self.environment_shape_caches.trace(visitor);
+        self.environment_shapes.trace(visitor);
     }
 }
 

@@ -31,7 +31,7 @@ use crate::layout::function_object::{CallEnvironmentTemplate, FUNCTION_ENVIRONME
 pub use crate::layout::function_object::{SharedFunctionInstanceData, asm_call_metadata};
 use crate::layout::member::NullableMember;
 use crate::runtime::completion::ThrowCompletionOr;
-use crate::runtime::environment_shape::{EnvironmentShape, EnvironmentShapeCache};
+use crate::runtime::environment_shape::EnvironmentShape;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::property_key::PropertyKey;
@@ -153,10 +153,7 @@ impl Drop for CompileInputSlot {
 struct ParameterNames {
     /// The name each argument index of a mapped arguments object maps to, which is empty where a later parameter has
     /// the same name.
-    mapped_argument_names: Rc<[Utf16FlyString]>,
-    /// The names of the parameters without the ones that repeat, in the order the bindings of the parameters are
-    /// created in the function environment.
-    parameter_binding_names: Rc<[Utf16FlyString]>,
+    mapped_argument_names: Box<[Utf16FlyString]>,
 }
 
 /// The parts of the shared data of a function that few functions need.
@@ -167,9 +164,6 @@ struct SharedFunctionInstanceDataRareData {
     #[gc(untraced)]
     source_text_owner: RefCell<Utf16String>,
     class_field_initializer_name: GcRefCell<ClassFieldInitializerName>, // [[ClassFieldInitializerName]]
-    /// Functions with parameter expressions may have a separate var environment.
-    var_environment_bindings_count: Cell<u32>,
-    var_environment_shape: NullableMember<EnvironmentShape>,
     /// What the last executable of the function left for the next one, while its code is flushed.
     flushed_code: GcRefCell<Option<Box<FlushedCode>>>,
     /// How often the function was compiled again after a flush, in each `FlushLayer`.
@@ -207,7 +201,6 @@ pub struct SharedFunctionInstanceDataStorage {
     )]
     rare_data: OnceCell<Box<SharedFunctionInstanceDataRareData>>,
 
-    function_environment_bindings_count: Cell<u32>,
     function_environment_shape: NullableMember<EnvironmentShape>,
 }
 
@@ -290,45 +283,24 @@ fn parameter_names_of(parameter_names: &[Utf16FlyString]) -> Option<Box<Paramete
         let has_repeated_name =
             (1..parameter_names.len()).any(|index| parameter_names[..index].contains(&parameter_names[index]));
         if !has_repeated_name {
-            let names: Rc<[Utf16FlyString]> = parameter_names.into();
             return Some(Box::new(ParameterNames {
-                mapped_argument_names: names.clone(),
-                parameter_binding_names: names,
+                mapped_argument_names: parameter_names.into(),
             }));
         }
     }
     let mut seen_names = HashSet::with_capacity(parameter_names.len());
     let mut mapped_names: Vec<Utf16FlyString> = vec![Utf16FlyString::default(); parameter_names.len()];
-    let mut has_repeated_name = false;
 
     for index in (0..parameter_names.len()).rev() {
         let name = &parameter_names[index];
         // OPTIMIZATION: A hash set avoids scanning later parameters for every name.
         if !seen_names.insert(name) {
-            has_repeated_name = true;
             continue;
         }
         mapped_names[index] = name.clone();
     }
-    let mapped_argument_names: Rc<[Utf16FlyString]> = mapped_names.into();
-
-    // NB: Without repeated names, both lists are the parameter names.
-    let parameter_binding_names = if has_repeated_name {
-        let mut seen_names = HashSet::with_capacity(parameter_names.len());
-        let mut names: Vec<Utf16FlyString> = Vec::with_capacity(parameter_names.len());
-        for name in parameter_names {
-            if seen_names.insert(name) {
-                names.push(name.clone());
-            }
-        }
-        names.into()
-    } else {
-        mapped_argument_names.clone()
-    };
-
     Some(Box::new(ParameterNames {
-        mapped_argument_names,
-        parameter_binding_names,
+        mapped_argument_names: mapped_names.into(),
     }))
 }
 
@@ -377,7 +349,6 @@ impl SharedFunctionInstanceData {
                     .map_or_else(OnceCell::new, OnceCell::from),
                 compile_input: CompileInputSlot::new(payload.map_or(CompileInput::None, CompileInput::Unparsed)),
                 rare_data: OnceCell::new(),
-                function_environment_bindings_count: Cell::new(0),
                 function_environment_shape: NullableMember::null(),
             },
         }
@@ -634,13 +605,15 @@ impl SharedFunctionInstanceData {
             metadata.this_value_needs_environment_resolution,
         );
         self.set_function_environment_needed(metadata.function_environment_needed);
-        self.storage
-            .function_environment_bindings_count
-            .set(metadata.function_environment_bindings_count);
-        if metadata.var_environment_bindings_count != 0 || self.storage.rare_data.get().is_some() {
-            self.rare_data()
-                .var_environment_bindings_count
-                .set(metadata.var_environment_bindings_count);
+        // The shared data and any existing call template survive a bytecode flush.
+        if let Some(layout) = &metadata.function_environment_layout {
+            if let Some(shape) = self.function_environment_shape() {
+                debug_assert_eq!(shape.storage.flags, layout.flags);
+                debug_assert!(shape.storage.names.iter().eq(layout.names.iter()));
+            } else {
+                let shape = EnvironmentShape::create(Vm::of_cell(self), layout);
+                self.storage.function_environment_shape.set(Some(shape));
+            }
         }
         self.set_metadata_bit(asm_call_metadata::CONTAINS_DIRECT_CALL_TO_EVAL, metadata.contains_eval);
     }
@@ -804,13 +777,6 @@ impl SharedFunctionInstanceData {
             .map_or(&[], |names| &names.mapped_argument_names)
     }
 
-    pub fn parameter_binding_names(&self) -> &[Utf16FlyString] {
-        self.storage
-            .parameter_names
-            .get()
-            .map_or(&[], |names| &names.parameter_binding_names)
-    }
-
     pub fn strict(&self) -> bool {
         self.metadata_bit(asm_call_metadata::STRICT)
     }
@@ -928,32 +894,11 @@ impl SharedFunctionInstanceData {
     }
 
     pub fn function_environment_bindings_count(&self) -> usize {
-        self.storage.function_environment_bindings_count.get() as usize
+        self.function_environment_shape().map_or(0, |shape| shape.size())
     }
 
-    pub fn var_environment_bindings_count(&self) -> usize {
-        self.storage
-            .rare_data
-            .get()
-            .map_or(0, |rare_data| rare_data.var_environment_bindings_count.get() as usize)
-    }
-
-    /// Where the function environments of calls to the function find their shape.
-    pub fn function_environment_shape_cache(&self) -> EnvironmentShapeCache {
-        EnvironmentShapeCache::FunctionEnvironment(Gc::from_ref(self))
-    }
-
-    /// Where the separate var environments of calls to the function find their shape.
-    pub fn var_environment_shape_cache(&self) -> EnvironmentShapeCache {
-        EnvironmentShapeCache::VarEnvironment(Gc::from_ref(self))
-    }
-
-    pub(crate) fn function_environment_shape_slot(&self) -> &NullableMember<EnvironmentShape> {
-        &self.storage.function_environment_shape
-    }
-
-    pub(crate) fn var_environment_shape_slot(&self) -> &NullableMember<EnvironmentShape> {
-        &self.rare_data().var_environment_shape
+    pub fn function_environment_shape(&self) -> Option<Gc<EnvironmentShape>> {
+        self.storage.function_environment_shape.get()
     }
 
     /// The payload the function compiles from, if it has one.

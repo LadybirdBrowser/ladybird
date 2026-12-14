@@ -307,8 +307,6 @@ impl Op<'_> {
                 .with_properties(P::reading(Locations::BINDINGS.union(Locations::GLOBAL_BINDINGS))),
             Op::StoreEnvironmentBinding { .. } => OpInfo::pure(I::Exactly(&[Repr::Pointer, Repr::Tagged]))
                 .with_properties(P::writing(Locations::BINDINGS.union(Locations::GLOBAL_BINDINGS))),
-            Op::AppendEnvironmentBinding => OpInfo::pure(I::POINTER)
-                .with_properties(P::writing(Locations::BINDINGS.union(Locations::GLOBAL_BINDINGS))),
             Op::SetLexicalEnvironment => OpInfo::pure(I::TAGGED).with_properties(P {
                 reads: Locations::FRAME,
                 writes: Locations::FRAME,
@@ -725,8 +723,7 @@ impl BranchCondition {
             | BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties
             | BranchCondition::HoldsValidWatchpointSet
             | BranchCondition::ResolvedString
-            | BranchCondition::BindingMutable { .. }
-            | BranchCondition::NextBindingOfShape { .. } => &[Repr::Pointer],
+            | BranchCondition::BindingMutable { .. } => &[Repr::Pointer],
             BranchCondition::Shape(_) | BranchCondition::PropertyIteratorCacheValid => &[Repr::Tagged, Repr::Pointer],
             BranchCondition::Float64(_) => &[Repr::Float64, Repr::Float64],
             BranchCondition::TaggedEquals { .. } | BranchCondition::IdentityComparable => &[Repr::Tagged, Repr::Tagged],

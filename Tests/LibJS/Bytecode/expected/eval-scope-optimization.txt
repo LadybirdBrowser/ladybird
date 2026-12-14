@@ -12,19 +12,18 @@ block0:
   [  13] End value:reg5
 
 
-outer$62dd0cb8 eval-scope-optimization.js:6:5
+outer$c9b3fe33 eval-scope-optimization.js:6:5
   Registers: 7
   Blocks:    1
+  Function environment:
+    [0] `inner` Mutable = Undefined
   Constants:
-    [0] = Undefined
-    [1] = Int32(42)
+    [0] = Int32(42)
 
 block0:
   [   0] Enter
-  [   1] CreateVariable `inner`, is_immutable:false, is_strict:false
-  [   7] InitializeVariableBinding `inner`, src:Undefined
-  [   c] NewFunction dst:reg5, shared_function_data_index:0 (inner)
-  [  11] SetVariableBinding `inner`, src:reg5
-  [  16] GetGlobal value_feedback:0, dst:reg6, `Number`
-  [  1e] CallConstruct call_feedback:0, dst:reg6, callee:reg6, arguments:[Int32(42)]
-  [  25] Return value:reg6
+  [   1] NewFunction dst:reg5, shared_function_data_index:0 (inner)
+  [   6] SetVariableBinding `inner`, src:reg5
+  [   b] GetGlobal value_feedback:0, dst:reg6, `Number`
+  [  13] CallConstruct call_feedback:0, dst:reg6, callee:reg6, arguments:[Int32(42)]
+  [  1a] Return value:reg6

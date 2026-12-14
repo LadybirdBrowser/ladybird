@@ -28,9 +28,6 @@ use crate::ir::value;
 /// The coordinate of an instruction whose binding is not known statically.
 const INVALID_HOPS: u32 = 0xFFFF_FFFE;
 
-/// `JS::EnvironmentMode::Lexical`.
-const ENVIRONMENT_MODE_LEXICAL: u8 = 0;
-
 impl GraphBuilder<'_, '_> {
     /// `field` of the running execution context. Inlined callees need no
     /// function environment and never change their environments, so their
@@ -121,25 +118,7 @@ impl GraphBuilder<'_, '_> {
             Instruction::SetVariableBinding { src, cache, .. } => {
                 self.build_set_binding(FrameField::VariableEnvironment, src, cache)
             }
-            Instruction::InitializeLexicalBinding { src, cache, .. } => {
-                self.build_initialize_binding(FrameField::LexicalEnvironment, src, cache)
-            }
-            Instruction::InitializeVariableBinding { src, cache, .. } => {
-                self.build_initialize_binding(FrameField::VariableEnvironment, src, cache)
-            }
-            Instruction::CreateVariable {
-                identifier,
-                mode,
-                is_immutable,
-                is_strict,
-            } if !self.function.is_virtual() => {
-                let field = if mode == ENVIRONMENT_MODE_LEXICAL {
-                    FrameField::LexicalEnvironment
-                } else {
-                    FrameField::VariableEnvironment
-                };
-                self.build_create_variable(field, identifier.0, is_immutable, is_strict)
-            }
+            Instruction::InitializeLexicalBinding { src, cache, .. } => self.build_initialize_binding(src, cache),
             _ => Ok(None),
         }
     }
@@ -253,60 +232,14 @@ impl GraphBuilder<'_, '_> {
         Ok(Some(Flow::Continue))
     }
 
-    /// CreateVariable in a declarative environment, the lexical or variable
-    /// one (`field`): appends the binding the environment's shape has next,
-    /// uninitialized, where it is the identifier's binding with the flags
-    /// the instruction creates (like
-    /// `DeclarativeEnvironment::create_next_binding_of_shape()`), and the
-    /// slow path creates the binding otherwise.
-    fn build_create_variable(
-        &mut self,
-        field: FrameField,
-        identifier: u32,
-        is_immutable: bool,
-        is_strict: bool,
-    ) -> Result<Option<Flow>, CompileFailure> {
-        let Some(name) = self.snapshot[self.function.executable.identifiers]
-            .get(identifier as usize)
-            .copied()
-        else {
-            return Err(CompileFailure::InvalidBytecode {
-                pc: self.function.pc,
-                reason: "identifier out of range",
-            });
-        };
-        let layout = self.runtime.layout;
-        // NB: The flags of CreateImmutableBinding(name, is_strict) or
-        //     CreateMutableBinding(name, is_strict).
-        let flags = match (is_immutable, is_strict) {
-            (true, true) => layout.binding_flag_strict,
-            (true, false) => 0,
-            (false, true) => layout.binding_flag_mutable | layout.binding_flag_can_be_deleted,
-            (false, false) => layout.binding_flag_mutable,
-        };
-        let environment = self.frame_field(field)?;
-        let mut slow_paths = self.start_slow_paths(None)?;
-        self.branch_to_slow_path(
-            &mut slow_paths,
-            BranchCondition::NextBindingOfShape { name, flags },
-            &[environment],
-            true,
-        );
-        self.emit(Op::AppendEnvironmentBinding, &[environment], None);
-        self.join_slow_paths(slow_paths, None);
-        Ok(Some(Flow::Continue))
-    }
-
-    /// InitializeLexicalBinding and InitializeVariableBinding: `src` into
-    /// the binding at `coordinate` from the environment in `field`, which
-    /// never fails.
+    /// InitializeLexicalBinding: `src` into the binding at `coordinate` from
+    /// the lexical environment, which never fails.
     fn build_initialize_binding(
         &mut self,
-        field: FrameField,
         src: Operand,
         coordinate: EnvironmentCoordinate,
     ) -> Result<Option<Flow>, CompileFailure> {
-        let Some(environment) = self.coordinate_environment(field, coordinate)? else {
+        let Some(environment) = self.coordinate_environment(FrameField::LexicalEnvironment, coordinate)? else {
             return Ok(None);
         };
         let value = self.read(src)?;

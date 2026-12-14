@@ -29,9 +29,11 @@ Exception handlers:
   [   7 ..   18] => handler block2
 
 
-$48aac27b using-declaration-non-local-env.js:1:19
+$67a14815 using-declaration-non-local-env.js:1:19
   Registers: 10
   Blocks:    4
+  Environment layout 0:
+    [0] `x` StrictImmutable = <Empty>
   Constants:
     [0] = Undefined
     [1] = Int32(0)
@@ -40,28 +42,27 @@ $48aac27b using-declaration-non-local-env.js:1:19
 block0:
   [   0] Enter
   [   1] GetLexicalEnvironment dst:reg4
-  [   3] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
-  [   f] CreateVariable `x`, is_immutable:true, is_strict:true
-  [  15] NewDisposableResourceStack dst:reg6
+  [   3] CreateLexicalEnvironment dst:reg5, parent:reg4, layout:0, is_catch_environment:false
+  [   b] NewDisposableResourceStack dst:reg6
 
 block1:
-  [  17] NewObject dst:reg9
-  [  1b] AddDisposableResource stack:reg6, value:reg9, hint:0
-  [  22] InitializeLexicalBinding `x`, src:reg9
-  [  27] NewFunction dst:reg9, shared_function_data_index:0
-  [  2c] Call call_feedback:0, dst:reg9, callee:reg9, this_value:Undefined
-  [  33] Mov dst:reg7, src:Int32(0)
-  [  36] Jump target:block3
+  [   d] NewObject dst:reg9
+  [  11] AddDisposableResource stack:reg6, value:reg9, hint:0
+  [  18] InitializeLexicalBinding `x`, src:reg9
+  [  1d] NewFunction dst:reg9, shared_function_data_index:0
+  [  22] Call call_feedback:0, dst:reg9, callee:reg9, this_value:Undefined
+  [  29] Mov dst:reg7, src:Int32(0)
+  [  2c] Jump target:block3
 
 block2:
-  [  3b] Catch value_feedback:0, dst:reg8
-  [  3f] SetLexicalEnvironment environment:reg5
-  [  41] Mov dst:reg7, src:Int32(1)
+  [  31] Catch value_feedback:0, dst:reg8
+  [  35] SetLexicalEnvironment environment:reg5
+  [  37] Mov dst:reg7, src:Int32(1)
 
 block3:
-  [  44] DisposeResources stack:reg6, completion_type:reg7, completion_value:reg8
-  [  48] SetLexicalEnvironment environment:reg4
-  [  4a] End value:Undefined
+  [  3a] DisposeResources stack:reg6, completion_type:reg7, completion_value:reg8
+  [  3e] SetLexicalEnvironment environment:reg4
+  [  40] End value:Undefined
 
 Exception handlers:
-  [  17 ..   3b] => handler block2
+  [   d ..   31] => handler block2

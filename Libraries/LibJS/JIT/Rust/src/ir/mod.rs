@@ -209,14 +209,6 @@ pub enum BranchCondition {
     /// Input 0 is a declarative environment (a `Repr::Pointer`): is its
     /// binding `index` mutable? Bindings keep their mutability.
     BindingMutable { index: u32 },
-    /// Input 0 is an environment (a `Repr::Pointer`): is the binding its
-    /// shape has next, after the ones it has, the binding `name` (an
-    /// identifier of the executable, see `ExecutableSnapshot::identifiers`)
-    /// with `flags`, which `Op::AppendEnvironmentBinding` can append, because it
-    /// is a declarative environment (no module environment) whose shape
-    /// gives every binding a different name, and its binding values have
-    /// room for it?
-    NextBindingOfShape { name: u64, flags: u8 },
     /// Input 0 is an object, input 1 the address of the property iterator cache of a for-in
     /// loop over it (`ObjectPropertyIteratorCacheData`): are the keys the
     /// cache holds still those of the object, because it has the shape (and
@@ -567,10 +559,6 @@ define_ops! {
         StoreEnvironmentBinding {
             index: u32,
         },
-        /// Appends the binding the shape of the declarative environment at the
-        /// `Repr::Pointer` input 0 has next to its bindings, uninitialized,
-        /// where a branch on `BranchCondition::NextBindingOfShape` found room.
-        AppendEnvironmentBinding,
         /// The tagged cell value of the cell at the `Repr::Pointer` input 0,
         /// which is no object: an environment, as bytecode registers hold it.
         BoxCell,
@@ -903,14 +891,12 @@ define_ops! {
             legacy_caller: bool,
         },
         /// A new lexical environment of the compiled function's
-        /// `CreateLexicalEnvironment` with environment shape cache `shape_cache`
-        /// and `capacity` bindings, from its template (see
+        /// `CreateLexicalEnvironment` with `layout`, from its template (see
         /// `LexicalEnvironmentTemplateSnapshot`), with the environment (a cell
         /// value) in input 0 as its parent. Like `AllocateObject`, the node only
         /// allocates.
         AllocateEnvironment {
-            shape_cache: u32,
-            capacity: u32,
+            layout: u32,
         },
         /// `Array.prototype.slice.call(arguments, start)` with the running
         /// frame's arguments object, which was never created, and the start in

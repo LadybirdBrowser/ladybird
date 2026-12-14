@@ -299,7 +299,7 @@ fn set_marker_runtime(snapshot: &mut Snapshot) {
     }
     runtime.jit_call = marker_call as *const () as u64;
     runtime.float64_functions = crate::snapshot::Float64FunctionAddresses(fake_float64_function);
-    for opcode in [O::ObjectPropertyIteratorNext, O::ResolveThisBinding, O::CreateVariable] {
+    for opcode in [O::ObjectPropertyIteratorNext, O::ResolveThisBinding] {
         set(opcode, marker_put as *const () as u64);
     }
     for opcode in [O::ThrowIfTDZ, O::ThrowIfNotObject, O::ThrowIfNullish] {
@@ -1376,8 +1376,6 @@ fn fake_object_layout() -> RuntimeLayout {
         environment_outer: 16,
         native_function_realm: 16,
         realm_random_number_generator_state: 8,
-        environment_declarative: 13,
-        module_environment_class: MODULE_ENVIRONMENT_CLASS,
         array_iterator_class: 0,
         array_iterator_array: 0,
         array_iterator_index: 0,
@@ -1387,10 +1385,6 @@ fn fake_object_layout() -> RuntimeLayout {
         generator_object_pending_completion_value: 0,
         generator_object_pending_completion_type: 0,
         proxy_object_class: 0,
-        declarative_environment_binding_values_size: 32,
-        declarative_environment_inline_binding_capacity: 40,
-        environment_shape_binding_names: 48,
-        environment_shape_has_unique_binding_names: 32,
         declarative_environment_shape: 24,
         declarative_environment_binding_values: 48,
         declarative_environment_rare_data: 56,
@@ -1399,8 +1393,6 @@ fn fake_object_layout() -> RuntimeLayout {
         environment_shape_binding_flags_size: 40,
         environment_shape_binding_flags: 56,
         binding_flag_mutable: BINDING_MUTABLE,
-        binding_flag_strict: 1,
-        binding_flag_can_be_deleted: 4,
         realm_global_object: 24,
         realm_global_declarative_environment: 32,
         executable_global_variable_caches: 8,
@@ -2200,105 +2192,19 @@ fn bindings() {
     let (result, _) = run_with_environments(
         vec![
             Instruction::Enter,
-            Instruction::InitializeVariableBinding {
-                src: argument(0),
-                cache: coordinate(0, 1),
-            },
             Instruction::InitializeLexicalBinding {
-                src: argument(1),
+                src: argument(0),
                 cache: coordinate(1, 0),
             },
             Instruction::Return { value: c(0) },
         ],
-        &[value::int32(8), value::TRUE],
+        &[value::TRUE],
         &inner,
         &outer,
         &[],
     );
     assert_eq!(result, returned(value::int32(0)));
-    assert_eq!(outer.values[1], value::int32(8));
     assert_eq!(middle.values[0], value::TRUE);
-}
-
-/// Word 0 of fake module environments, like the class of real ones.
-const MODULE_ENVIRONMENT_CLASS: u64 = 0x7100;
-
-#[test]
-fn create_variable() {
-    // The identifiers, which the environment's shape names its two
-    // bindings, a mutable one and a strict immutable one.
-    const NAMES: [u64; 2] = [0x100, 0x200];
-    let flags = [BINDING_MUTABLE, 1];
-    let create = |environment: &FakeEnvironment, identifier: u32, mode: u8, is_immutable: bool, is_strict: bool| {
-        let program = assemble(|_| {
-            vec![
-                Instruction::Enter,
-                Instruction::CreateVariable {
-                    identifier: crate::bytecode::IdentifierTableIndex(identifier),
-                    mode,
-                    is_immutable,
-                    is_strict,
-                },
-                Instruction::Return { value: c(0) },
-            ]
-        });
-        let (result, machine) = run_program_with_snapshot(
-            &program,
-            &[],
-            |snapshot| {
-                snapshot.executables[0].identifiers = snapshot.add(&NAMES);
-                super::fake_heap::use_in(&mut snapshot.runtime);
-            },
-            |machine| {
-                machine.frame[1] = environment.address();
-                machine.frame[12] = environment.address();
-            },
-        );
-        assert_eq!(result.status, RETURNED);
-        machine.vm[VM_SLOW_PUTS_WORD]
-    };
-    // A declarative environment with room for `capacity` values, `size` of
-    // them bindings already.
-    let environment = |size: u64, capacity: usize| {
-        let environment = FakeEnvironment::new(&vec![value::int32(7); capacity], &flags, Some(2), None);
-        environment.words[1] = 1 << 40;
-        environment.words[4] = size;
-        environment.words[5] = capacity as u64;
-        environment.shape[4] = 1;
-        environment.shape[6] = NAMES.as_ptr() as u64;
-        environment
-    };
-
-    // The bindings of the shape, in order.
-    let lexical = environment(0, 2);
-    assert_eq!(create(&lexical, 0, 0, false, false), 0);
-    assert_eq!((lexical.words[4], lexical.values[0]), (1, value::EMPTY));
-    assert_eq!(create(&lexical, 1, 1, true, true), 0);
-    assert_eq!((lexical.words[4], lexical.values[1]), (2, value::EMPTY));
-    // No more bindings in the shape.
-    assert_eq!(create(&lexical, 1, 1, true, true), 1);
-
-    // Other names, other flags, names the shape has twice, no room for the
-    // value, module environments and environments that are not declarative
-    // take the slow path.
-    let slow = |environment: Box<FakeEnvironment>, identifier, is_immutable, is_strict| {
-        let count = create(&environment, identifier, 0, is_immutable, is_strict);
-        assert_eq!((count, environment.words[4]), (1, environment.words[4]));
-        environment.words[4]
-    };
-    assert_eq!(slow(environment(0, 2), 1, true, true), 0);
-    assert_eq!(slow(environment(0, 2), 0, true, false), 0);
-    assert_eq!(slow(environment(0, 2), 0, false, true), 0);
-    let duplicates = environment(0, 2);
-    duplicates.shape[4] = 0;
-    assert_eq!(slow(duplicates, 0, false, false), 0);
-    assert_eq!(slow(environment(1, 1), 1, true, true), 1);
-    let module = environment(0, 2);
-    module.words[0] = MODULE_ENVIRONMENT_CLASS;
-    assert_eq!(slow(module, 0, false, false), 0);
-    let object_environment = environment(0, 2);
-    object_environment.words[1] = 0;
-    assert_eq!(slow(object_environment, 0, false, false), 0);
 }
 
 /// A realm with a global object and a global declarative environment, and
@@ -2922,10 +2828,6 @@ fn every_fast_path_compiles_for_both_architectures() {
                 src,
                 cache: coordinate(1, 2),
             },
-            Instruction::InitializeVariableBinding {
-                src,
-                cache: coordinate(0, 3),
-            },
             Instruction::GetGlobal {
                 value_feedback: 0,
                 dst,
@@ -2962,9 +2864,7 @@ fn every_fast_path_compiles_for_both_architectures() {
     let mut snapshot = crate::builder::tests::snapshot_for(&program, layout());
     set_marker_runtime(&mut snapshot);
     let mut slow_paths = snapshot.runtime.slow_paths.to_vec();
-    for opcode in [OpCode::InitializeVariableBinding, OpCode::SetLexicalBinding] {
-        slow_paths[opcode as usize] = marker_put as *const () as u64;
-    }
+    slow_paths[OpCode::SetLexicalBinding as usize] = marker_put as *const () as u64;
     snapshot.runtime.slow_paths = slow_paths.leak();
     let compiled =
         compile_for::<crate::asm::aarch64::MacroAssembler>(&snapshot, &|_| true, &mut crate::scratch::Scratch::new())

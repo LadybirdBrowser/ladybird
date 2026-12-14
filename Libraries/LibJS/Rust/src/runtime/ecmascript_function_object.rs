@@ -638,7 +638,7 @@ impl EcmascriptFunctionObject {
         shared_data.set_executable(Some(rust_executable));
         rust_executable.set_name(self.name());
         if should_dump_bytecode() {
-            rust_executable.dump();
+            rust_executable.dump(Some(&shared_data));
         }
         Ok(rust_executable)
     }
@@ -866,13 +866,6 @@ impl EcmascriptFunctionObject {
             // 7. Let localEnv be NewFunctionEnvironment(F, newTarget).
             // NB: Or what the function's code needs of one.
             let local_environment = new_call_environment(vm, self.as_ecmascript_function_gc(), new_target);
-            let shared_data = self.shared_data();
-            let function_environment_bindings_count = shared_data.function_environment_bindings_count();
-            local_environment.set_environment_shape_cache(
-                shared_data.function_environment_shape_cache(),
-                function_environment_bindings_count,
-            );
-            local_environment.ensure_capacity(function_environment_bindings_count);
 
             // 8. Set the LexicalEnvironment of calleeContext to localEnv.
             callee_context.lexical_environment.set(Some(local_environment.upcast()));
@@ -979,13 +972,6 @@ impl EcmascriptFunctionObject {
             return self.environment();
         }
         let local_environment = new_call_environment(vm, self.as_ecmascript_function_gc(), new_target);
-        let shared_data = self.shared_data();
-        let function_environment_bindings_count = shared_data.function_environment_bindings_count();
-        local_environment.set_environment_shape_cache(
-            shared_data.function_environment_shape_cache(),
-            function_environment_bindings_count,
-        );
-        local_environment.ensure_capacity(function_environment_bindings_count);
         Some(local_environment.upcast())
     }
 

@@ -24,6 +24,10 @@ use crate::interpreter::vm::Vm;
 use crate::jit::dependencies::{CellId, Dependency};
 use crate::layout::buffer::InterpreterBuffer;
 use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::environment::{
+    BINDING_FLAG_CAN_BE_DELETED, BINDING_FLAG_INITIALIZED_TO_UNDEFINED, BINDING_FLAG_MUTABLE, BINDING_FLAG_STRICT,
+    EnvironmentShape,
+};
 pub use crate::layout::environment::{
     DeclarativeEnvironment, DeclarativeEnvironmentRareData, GlobalDeclarativeEnvironment,
 };
@@ -32,7 +36,6 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{DisposeCapability, add_disposable_resource};
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::environment::{ENVIRONMENT_METHODS, Environment, EnvironmentMethods, InitializeBindingHint};
-use crate::runtime::environment_shape::{EnvironmentShape, EnvironmentShapeCache};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::module_environment::ModuleEnvironment;
@@ -72,80 +75,20 @@ impl BindingAndIndex {
     }
 }
 
-/// Mirrors AK::Bitmap, as far as the deleted bindings of an environment use it.
-#[derive(Default)]
-struct Bitmap {
-    data: Option<Box<[u8]>>,
-    size: usize,
-}
-
-impl Bitmap {
-    fn create(size: usize, default_value: bool) -> Self {
-        assert!(size != 0);
-        let fill = if default_value { 0xff } else { 0 };
-        Self {
-            data: Some(vec![fill; size.div_ceil(8)].into_boxed_slice()),
-            size,
-        }
-    }
-
-    fn is_null(&self) -> bool {
-        self.data.is_none()
-    }
-
-    fn size(&self) -> usize {
-        self.size
-    }
-
-    fn get(&self, index: usize) -> bool {
-        assert!(index < self.size);
-        let data = self.data.as_ref().expect("a bitmap with bits has data");
-        data[index / 8] & (1 << (index % 8)) != 0
-    }
-
-    fn set(&mut self, index: usize, value: bool) {
-        assert!(index < self.size);
-        let byte = &mut self.data.as_mut().expect("a bitmap with bits has data")[index / 8];
-        if value {
-            *byte |= 1 << (index % 8);
-        } else {
-            *byte &= !(1 << (index % 8));
-        }
-    }
-
-    fn grow(&mut self, size: usize, default_value: bool) {
-        assert!(size > self.size);
-        let previous_size = self.size;
-        let mut data = vec![0; size.div_ceil(8)].into_boxed_slice();
-        if let Some(previous_data) = &self.data {
-            data[..previous_data.len()].copy_from_slice(previous_data);
-        }
-        self.data = Some(data);
-        self.size = size;
-        for index in previous_size..size {
-            self.set(index, default_value);
-        }
-    }
-}
-
 /// The part of DeclarativeEnvironment::RareData that the interpreter does not read.
 #[derive(Default, Trace)]
 pub struct DeclarativeEnvironmentRareDataStorage {
     #[gc(untraced)]
     binding_names: RefCell<Vec<Utf16FlyString>>,
     #[gc(untraced)]
-    deleted_bindings: RefCell<Bitmap>,
-    #[gc(untraced)]
     bindings_assoc: RefCell<HashMap<Utf16FlyString, usize, foldhash::fast::RandomState>>,
     dispose_capability: GcRefCell<DisposeCapability>,
-    environment_shape_cache: Cell<Option<EnvironmentShapeCache>>,
-    expected_binding_count: Cell<usize>,
     is_catch_environment: Cell<bool>,
     /// Whether the environment notes which bindings are assigned (see `track_binding_assignments()`).
     tracks_assignments: Cell<bool>,
     /// The bindings that were assigned since their initialization, if the environment tracks assignments.
     #[gc(untraced)]
-    assigned_bindings: RefCell<Bitmap>,
+    assigned_bindings: RefCell<Vec<u8>>,
     /// Whether JIT code depends on the environment getting no bindings and on its bindings staying unassigned.
     has_dependent_code: Cell<bool>,
 }
@@ -155,11 +98,8 @@ impl DeclarativeEnvironmentRareData {
         let storage = &self.storage;
         storage.binding_names.borrow().is_empty()
             && self.binding_flags.is_empty()
-            && storage.deleted_bindings.borrow().is_null()
             && storage.bindings_assoc.borrow().is_empty()
             && storage.dispose_capability.borrow().disposable_resource_stack.is_none()
-            && storage.environment_shape_cache.get().is_none()
-            && storage.expected_binding_count.get() == 0
             && !storage.is_catch_environment.get()
             && !storage.tracks_assignments.get()
             && !storage.has_dependent_code.get()
@@ -210,10 +150,6 @@ impl BindingValues<'_> {
         unsafe { value_storage::capacity(data) as usize }
     }
 
-    fn is_empty(&self) -> bool {
-        self.size() == 0
-    }
-
     fn get(&self, index: usize) -> Value {
         assert!(index < self.size(), "the binding exists");
         // SAFETY: The first `size` values are initialized.
@@ -238,22 +174,10 @@ impl BindingValues<'_> {
             .set(u32::try_from(size + 1).expect("the binding count fits in u32"));
     }
 
-    fn ensure_capacity(&self, needed_capacity: usize) {
-        if needed_capacity > self.capacity() {
-            self.reallocate(needed_capacity);
-        }
-    }
-
     fn shrink_to_fit(&self) {
         if self.size() != self.capacity() {
             self.reallocate(self.size());
         }
-    }
-
-    /// Moves the values from the cell to value storage, with room for at least `needed_capacity` values and as much more
-    /// as append() would make.
-    fn move_to_owned_storage(&self, needed_capacity: usize) {
-        self.reallocate(needed_capacity.max(padded_binding_capacity(self.size())));
     }
 
     fn reallocate(&self, new_capacity: usize) {
@@ -280,8 +204,7 @@ impl BindingValues<'_> {
 
 define_cell!(DeclarativeEnvironment, Other, extends: [Environment]);
 
-// SAFETY: Visits the outer environment and the shape (in the Environment), the rare data's dispose capability and shape
-// cache and every binding value.
+// SAFETY: Visits the outer environment and the shape (in the Environment), the rare data and every binding value.
 unsafe impl Trace for DeclarativeEnvironment {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.base.trace(visitor);
@@ -329,32 +252,56 @@ pub fn inline_binding_size_class(binding_capacity: usize) -> Option<usize> {
         .position(|&capacity| binding_capacity <= capacity as usize)
 }
 
-/// Moves `environment`, a new environment of class T without bindings, into the heap, with room for
-/// `binding_capacity` binding values in its cell if a size class of T (with `cell_sizes`, from
-/// inline_binding_cell_sizes()) has room for them.
+/// Allocate the entire record at once. The shape owns the static prefix, and sloppy
+/// eval can still append bindings in rare data after that prefix.
 pub fn allocate_environment<T: GcCell>(
     vm: &Vm,
     environment: T,
-    binding_capacity: usize,
+    shape: Option<Gc<EnvironmentShape>>,
     cell_sizes: &[u32; INLINE_BINDING_CAPACITIES.len()],
     declarative: fn(&T) -> &DeclarativeEnvironment,
 ) -> Gc<T> {
     let heap = vm.heap();
-    let Some(size_class) = inline_binding_size_class(binding_capacity) else {
+    let Some(shape) = shape else {
         return heap.allocate(|_| environment);
     };
-    let environment = heap.allocate_with_size_class(
-        heap.size_classes(T::CLASS, cell_sizes)[size_class],
-        |_| environment,
-        Value::EMPTY,
-    );
-    let declarative_environment = declarative(&environment);
-    // SAFETY: The cell has room for the size class's binding values after the fields of T, as long as it lives.
-    let inline_values = unsafe { environment.as_ptr().cast::<u8>().add(size_of::<T>()) }.cast::<Value>();
-    declarative_environment.binding_values.set(inline_values);
-    declarative_environment
-        .inline_binding_capacity
-        .set(INLINE_BINDING_CAPACITIES[size_class]);
+    let count = shape.binding_flags_size;
+    let environment = if let Some(size_class) = inline_binding_size_class(shape.size()) {
+        let environment = heap.allocate_with_size_class(
+            heap.size_classes(T::CLASS, cell_sizes)[size_class],
+            |_| environment,
+            Value::EMPTY,
+        );
+        let record = declarative(&environment);
+        // SAFETY: The size class has room for the bindings after T.
+        let values = unsafe { environment.as_ptr().cast::<u8>().add(size_of::<T>()) }.cast::<Value>();
+        record.binding_values.set(values);
+        record
+            .inline_binding_capacity
+            .set(INLINE_BINDING_CAPACITIES[size_class]);
+        let mut mask = shape.inline_undefined_mask;
+        while mask != 0 {
+            // SAFETY: Each set bit denotes one of the slots in this size class.
+            unsafe { values.add(mask.trailing_zeros() as usize).write(Value::UNDEFINED) };
+            mask &= mask - 1;
+        }
+        environment
+    } else {
+        let environment = heap.allocate(|_| environment);
+        // Value storage allocation does not collect.
+        let values = value_storage::allocate(heap, count, Value::EMPTY);
+        declarative(&environment).binding_values.set(values);
+        for (index, flags) in shape.storage.flags.iter().enumerate() {
+            if flags & BINDING_FLAG_INITIALIZED_TO_UNDEFINED != 0 {
+                // SAFETY: The storage has one slot per flag.
+                unsafe { values.add(index).write(Value::UNDEFINED) };
+            }
+        }
+        environment
+    };
+    let record = declarative(&environment);
+    record.shape.set(Some(shape));
+    record.binding_count.set(count);
     environment
 }
 
@@ -426,10 +373,6 @@ pub const DECLARATIVE_ENVIRONMENT_METHODS: EnvironmentMethods = EnvironmentMetho
 };
 
 impl DeclarativeEnvironment {
-    const BINDING_FLAG_STRICT: u8 = EnvironmentShape::BINDING_FLAG_STRICT;
-    const BINDING_FLAG_MUTABLE: u8 = EnvironmentShape::BINDING_FLAG_MUTABLE;
-    const BINDING_FLAG_CAN_BE_DELETED: u8 = EnvironmentShape::BINDING_FLAG_CAN_BE_DELETED;
-
     /// A new environment of `class`, which is DeclarativeEnvironment or a class that extends it, with no bindings.
     pub fn new(class: &'static Class, outer_environment: Option<Gc<Environment>>) -> Self {
         Self {
@@ -444,16 +387,15 @@ impl DeclarativeEnvironment {
         vm.heap().allocate(|_| Self::new(Self::CLASS, outer_environment))
     }
 
-    /// A new environment with room for `binding_capacity` bindings in its cell, if a size class has that much.
-    pub fn create_with_binding_capacity(
+    pub fn create_with_shape(
         vm: &Vm,
         outer_environment: Option<Gc<Environment>>,
-        binding_capacity: usize,
+        shape: Option<Gc<EnvironmentShape>>,
     ) -> Gc<DeclarativeEnvironment> {
         allocate_environment(
             vm,
             Self::new(Self::CLASS, outer_environment),
-            binding_capacity,
+            shape,
             &DECLARATIVE_ENVIRONMENT_CELL_SIZES,
             |environment| environment,
         )
@@ -495,15 +437,6 @@ impl DeclarativeEnvironment {
     }
 
     fn increment_environment_serial_number(&self, vm: &Vm) {
-        if self.shape.get().is_some() {
-            return;
-        }
-        if self
-            .rare_data()
-            .is_some_and(|rare_data| rare_data.storage.environment_shape_cache.get().is_some())
-        {
-            return;
-        }
         let Some(global_environment) = self.downcast_ref::<GlobalDeclarativeEnvironment>() else {
             return;
         };
@@ -537,7 +470,9 @@ impl DeclarativeEnvironment {
             return true;
         };
         let assigned = rare_data.storage.assigned_bindings.borrow();
-        index < assigned.size() && assigned.get(index)
+        assigned
+            .get(index / 8)
+            .is_some_and(|byte| byte & (1 << (index % 8)) != 0)
     }
 
     /// Notes that binding `index` is assigned, or is about to be by code that does not tell the environment, which
@@ -551,14 +486,14 @@ impl DeclarativeEnvironment {
         };
         {
             let mut assigned = rare_data.storage.assigned_bindings.borrow_mut();
-            if index < assigned.size() && assigned.get(index) {
+            let byte = index / 8;
+            let bit = 1 << (index % 8);
+            if byte >= assigned.len() {
+                assigned.resize(byte + 1, 0);
+            } else if assigned[byte] & bit != 0 {
                 return;
             }
-            if index >= assigned.size() {
-                let size = (index + 1).next_power_of_two().max(64);
-                assigned.grow(size, false);
-            }
-            assigned.set(index, true);
+            assigned[byte] |= bit;
         }
         if rare_data.storage.has_dependent_code.get() {
             crate::jit::dependencies::invalidate_dependents(
@@ -628,57 +563,24 @@ impl DeclarativeEnvironment {
         index - self.shape_binding_count()
     }
 
-    fn append_binding(&self, binding: Binding) {
+    fn append_binding(&self, name: &Utf16FlyString, flags: u8) {
         let index = self.binding_values().size();
+        debug_assert!(index >= self.shape_binding_count());
+        let rare_data = self.ensure_rare_data();
+        rare_data
+            .storage
+            .bindings_assoc
+            .borrow_mut()
+            .insert(name.clone(), index);
+        rare_data.storage.binding_names.borrow_mut().push(name.clone());
+        rare_data.binding_flags.append(flags);
 
-        let mut flags = 0;
-        if binding.strict {
-            flags |= Self::BINDING_FLAG_STRICT;
-        }
-        if binding.mutable {
-            flags |= Self::BINDING_FLAG_MUTABLE;
-        }
-        if binding.can_be_deleted {
-            flags |= Self::BINDING_FLAG_CAN_BE_DELETED;
-        }
-
-        if let Some(shape) = self.shape.get()
-            && index < shape.size()
-        {
-            assert!(shape.binding_name(index) == &binding.name);
-            assert!(shape.binding_flags(index) == flags);
-        } else {
-            let rare_data = self.ensure_rare_data();
-            rare_data
-                .storage
-                .bindings_assoc
-                .borrow_mut()
-                .insert(binding.name.clone(), index);
-            rare_data.storage.binding_names.borrow_mut().push(binding.name);
-            rare_data.binding_flags.append(flags);
-        }
-
-        if self.binding_values_are_inline() && index == self.binding_values().capacity() {
-            self.move_binding_values_out_of_cell(index + 1);
-        }
-        self.binding_values().append(if binding.initialized {
-            binding.value
-        } else {
-            Value::EMPTY
-        });
+        self.binding_values().append(Value::EMPTY);
     }
 
     fn clear_binding(&self, name: &Utf16FlyString, index: usize) {
-        if index < self.shape_binding_count() {
-            self.ensure_deleted_bindings_capacity(index + 1);
-            let rare_data = self
-                .rare_data()
-                .expect("ensure_deleted_bindings_capacity allocates the rare data");
-            rare_data.storage.deleted_bindings.borrow_mut().set(index, true);
-            self.binding_values().set(index, Value::EMPTY);
-            return;
-        }
-
+        // Bindings declared by the compiler cannot be deleted.
+        assert!(index >= self.shape_binding_count());
         let rare_data = self
             .rare_data()
             .expect("bindings outside the shape are in the rare data");
@@ -687,15 +589,6 @@ impl DeclarativeEnvironment {
         rare_data.storage.binding_names.borrow_mut()[local_index] = Utf16FlyString::default();
         self.binding_values().set(index, Value::EMPTY);
         rare_data.binding_flags.set(local_index, 0);
-    }
-
-    fn ensure_deleted_bindings_capacity(&self, needed_capacity: usize) {
-        let rare_data = self.ensure_rare_data();
-        let mut deleted_bindings = rare_data.storage.deleted_bindings.borrow_mut();
-        if needed_capacity <= deleted_bindings.size() {
-            return;
-        }
-        deleted_bindings.grow(needed_capacity.div_ceil(8) * 8, false);
     }
 
     fn binding_at(&self, index: usize) -> Binding {
@@ -734,11 +627,11 @@ impl DeclarativeEnvironment {
     }
 
     fn binding_is_strict(&self, index: usize) -> bool {
-        (self.binding_flags(index) & Self::BINDING_FLAG_STRICT) != 0
+        (self.binding_flags(index) & BINDING_FLAG_STRICT) != 0
     }
 
     pub(crate) fn binding_is_mutable(&self, index: usize) -> bool {
-        (self.binding_flags(index) & Self::BINDING_FLAG_MUTABLE) != 0
+        (self.binding_flags(index) & BINDING_FLAG_MUTABLE) != 0
     }
 
     /// Whether binding `index` is one the environment's shape declares mutable and never deleted, which every
@@ -752,88 +645,15 @@ impl DeclarativeEnvironment {
             return false;
         }
         let flags = shape.binding_flags(index);
-        flags & Self::BINDING_FLAG_MUTABLE != 0 && flags & Self::BINDING_FLAG_CAN_BE_DELETED == 0
+        flags & BINDING_FLAG_MUTABLE != 0
     }
 
     fn binding_can_be_deleted(&self, index: usize) -> bool {
-        (self.binding_flags(index) & Self::BINDING_FLAG_CAN_BE_DELETED) != 0
+        (self.binding_flags(index) & BINDING_FLAG_CAN_BE_DELETED) != 0
     }
 
     fn binding_is_initialized(&self, index: usize) -> bool {
         !self.binding_values().get(index).is_empty()
-    }
-
-    fn binding_is_deleted(&self, index: usize) -> bool {
-        self.rare_data().is_some_and(|rare_data| {
-            let deleted_bindings = rare_data.storage.deleted_bindings.borrow();
-            !deleted_bindings.is_null() && deleted_bindings.get(index)
-        })
-    }
-
-    pub fn set_environment_shape_cache(&self, cache: EnvironmentShapeCache, expected_binding_count: usize) {
-        if expected_binding_count == 0 {
-            return;
-        }
-
-        if let Some(shape) = cache.shape() {
-            assert!(shape.size() == expected_binding_count);
-            self.set_environment_shape(shape);
-            return;
-        }
-
-        let rare_data = self.ensure_rare_data();
-        rare_data.storage.environment_shape_cache.set(Some(cache));
-        rare_data.storage.expected_binding_count.set(expected_binding_count);
-    }
-
-    fn set_environment_shape(&self, shape: Gc<EnvironmentShape>) {
-        assert!(self.shape.get().is_none());
-        assert!(self.binding_values().size() <= shape.size());
-        // NB: A module environment finds bindings its shape would not have.
-        debug_assert!(self.class().id != ClassId::ModuleEnvironment);
-
-        self.shape.set(Some(shape));
-        if let Some(rare_data) = self.rare_data() {
-            rare_data.storage.binding_names.replace(Vec::new());
-            rare_data.binding_flags.clear();
-            rare_data.storage.bindings_assoc.replace(HashMap::default());
-            rare_data.storage.environment_shape_cache.set(None);
-            rare_data.storage.expected_binding_count.set(0);
-            self.drop_rare_data_if_empty();
-        }
-    }
-
-    fn maybe_finalize_environment_shape(&self, vm: &Vm) {
-        let Some(rare_data) = self.rare_data() else {
-            return;
-        };
-        let Some(cache) = rare_data.storage.environment_shape_cache.get() else {
-            return;
-        };
-        let expected_binding_count = rare_data.storage.expected_binding_count.get();
-        if self.shape.get().is_some() || expected_binding_count == 0 || self.binding_count() != expected_binding_count {
-            return;
-        }
-
-        if let Some(shape) = cache.shape() {
-            assert!(shape.size() == self.binding_count());
-            {
-                let binding_names = rare_data.storage.binding_names.borrow();
-                for (index, binding_name) in binding_names.iter().enumerate().take(self.binding_count()) {
-                    assert!(shape.binding_name(index) == binding_name);
-                    assert!(shape.binding_flags(index) == rare_data.binding_flags.get(index));
-                }
-            }
-            self.set_environment_shape(shape);
-            return;
-        }
-
-        // The names and flags are copied out, since creating the shape allocates.
-        let binding_names = rare_data.storage.binding_names.borrow().clone();
-        let binding_flags = rare_data.binding_flags.to_vec();
-        let shape = EnvironmentShape::create(vm, &binding_names, &binding_flags);
-        cache.set_shape(shape);
-        self.set_environment_shape(shape);
     }
 
     /// Finds a binding the way the class of the environment does; ModuleEnvironment overrides this.
@@ -851,8 +671,6 @@ impl DeclarativeEnvironment {
     pub(crate) fn declarative_find_binding_and_index(&self, name: &Utf16FlyString) -> Option<BindingAndIndex> {
         if let Some(shape) = self.shape.get()
             && let Some(index) = shape.find_binding(name)
-            && index < self.binding_count()
-            && !self.binding_is_deleted(index)
         {
             return Some(BindingAndIndex::Index(index));
         }
@@ -888,19 +706,13 @@ impl DeclarativeEnvironment {
         can_be_deleted: bool,
     ) -> ThrowCompletionOr<()> {
         // 1. Assert: envRec does not already have a binding for N.
-        // NOTE: We skip this to avoid O(n) traversal of m_binding_names.
+        debug_assert!(self.find_binding_and_index(name).is_none());
 
         // 2. Create a mutable binding in envRec for N and record that it is uninitialized. If D is true, record that the newly created binding may be deleted by a subsequent DeleteBinding call.
-        self.append_binding(Binding {
-            name: name.clone(),
-            value: Value::UNDEFINED,
-            strict: false,
-            mutable: true,
-            can_be_deleted,
-            initialized: false,
-        });
-        self.maybe_finalize_environment_shape(vm);
-
+        self.append_binding(
+            name,
+            BINDING_FLAG_MUTABLE | if can_be_deleted { BINDING_FLAG_CAN_BE_DELETED } else { 0 },
+        );
         self.increment_environment_serial_number(vm);
 
         // 3. Return unused.
@@ -910,19 +722,10 @@ impl DeclarativeEnvironment {
     // 9.1.1.1.3 CreateImmutableBinding ( N, S ), https://tc39.es/ecma262/#sec-declarative-environment-records-createimmutablebinding-n-s
     pub fn create_immutable_binding(&self, vm: &Vm, name: &Utf16FlyString, strict: bool) -> ThrowCompletionOr<()> {
         // 1. Assert: envRec does not already have a binding for N.
-        // NOTE: We skip this to avoid O(n) traversal of m_binding_names.
+        debug_assert!(self.find_binding_and_index(name).is_none());
 
         // 2. Create an immutable binding in envRec for N and record that it is uninitialized. If S is true, record that the newly created binding is a strict binding.
-        self.append_binding(Binding {
-            name: name.clone(),
-            value: Value::UNDEFINED,
-            strict,
-            mutable: false,
-            can_be_deleted: false,
-            initialized: false,
-        });
-        self.maybe_finalize_environment_shape(vm);
-
+        self.append_binding(name, if strict { BINDING_FLAG_STRICT } else { 0 });
         self.increment_environment_serial_number(vm);
 
         // 3. Return unused.
@@ -1141,14 +944,8 @@ impl DeclarativeEnvironment {
     pub fn bindings(&self) -> Vec<Utf16FlyString> {
         let mut names = Vec::with_capacity(self.binding_count());
 
-        let shape_bindings_to_visit = self.shape_binding_count().min(self.binding_count());
         if let Some(shape) = self.shape.get() {
-            for index in 0..shape_bindings_to_visit {
-                let name = shape.binding_name(index);
-                if !self.binding_is_deleted(index) && !name.is_empty() {
-                    names.push(name.clone());
-                }
-            }
+            names.extend(shape.storage.names.iter().cloned());
         }
 
         if let Some(rare_data) = self.rare_data() {
@@ -1169,52 +966,6 @@ impl DeclarativeEnvironment {
         binding.binding(self).mutable
     }
 
-    /// Creates the binding the environment's shape has next, with Value::EMPTY, if the shape names it `name` with
-    /// `flags` and has no other binding of that name, and returns whether it did. The binding is then the one
-    /// CreateMutableBinding or CreateImmutableBinding would create, and HasBinding(name) would have returned false
-    /// before. This is how the bindings of an environment that has its final shape from the start get created.
-    pub fn create_next_binding_of_shape(&self, name: &Utf16FlyString, flags: u8) -> bool {
-        let Some(shape) = self.shape.get() else {
-            return false;
-        };
-        let index = self.binding_values().size();
-        if !shape.has_unique_binding_names
-            || index >= shape.size()
-            || shape.binding_name(index) != name
-            || shape.binding_flags(index) != flags
-            || self.class().id == ClassId::ModuleEnvironment
-        {
-            return false;
-        }
-        if self.binding_values_are_inline() && index == self.binding_values().capacity() {
-            self.move_binding_values_out_of_cell(index + 1);
-        }
-        self.binding_values().append(Value::EMPTY);
-        true
-    }
-
-    fn move_binding_values_out_of_cell(&self, needed_capacity: usize) {
-        self.binding_values().move_to_owned_storage(needed_capacity);
-    }
-
-    pub fn ensure_capacity(&self, needed_capacity: usize) {
-        if needed_capacity > self.binding_values().capacity() && self.binding_values_are_inline() {
-            self.move_binding_values_out_of_cell(needed_capacity);
-        }
-        self.binding_values().ensure_capacity(needed_capacity);
-        if self.shape.get().is_some() || needed_capacity == 0 {
-            return;
-        }
-
-        let rare_data = self.ensure_rare_data();
-        {
-            let mut binding_names = rare_data.storage.binding_names.borrow_mut();
-            let additional_capacity = needed_capacity.saturating_sub(binding_names.len());
-            binding_names.reserve_exact(additional_capacity);
-        }
-        rare_data.binding_flags.ensure_capacity(needed_capacity);
-    }
-
     pub fn shrink_to_fit(&self) {
         if !self.binding_values_are_inline() {
             self.binding_values().shrink_to_fit();
@@ -1227,22 +978,6 @@ impl DeclarativeEnvironment {
         rare_data.storage.binding_names.borrow_mut().shrink_to_fit();
         rare_data.binding_flags.shrink_to_fit();
 
-        if self.binding_values().is_empty() {
-            rare_data.storage.deleted_bindings.replace(Bitmap::default());
-            self.drop_rare_data_if_empty();
-            return;
-        }
-
-        if rare_data.storage.deleted_bindings.borrow().is_null() {
-            self.drop_rare_data_if_empty();
-            return;
-        }
-
-        let mut deleted_bindings = Bitmap::create(self.binding_values().size(), false);
-        for index in 0..self.binding_values().size() {
-            deleted_bindings.set(index, self.binding_is_deleted(index));
-        }
-        rare_data.storage.deleted_bindings.replace(deleted_bindings);
         self.drop_rare_data_if_empty();
     }
 }

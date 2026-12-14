@@ -15,6 +15,7 @@ block0:
 foo$4335f0bb resolve-this-caching.js:2:5
   Registers: 6
   Blocks:    1
+  Function environment: (empty)
   Constants:
     [0] = Undefined
 

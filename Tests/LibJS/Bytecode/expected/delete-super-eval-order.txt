@@ -1,6 +1,8 @@
-$8b41006e delete-super-eval-order.js:4:1
+$698689c4 delete-super-eval-order.js:4:1
   Registers: 8
   Blocks:    4
+  Environment layout 0:
+    [0] `A` StrictImmutable = <Empty>
   Constants:
     [0] = Undefined
     [1] = String("x")
@@ -9,30 +11,29 @@ block0:
   [   0] Enter
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:reg5, src:Undefined
-  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, capacity:1, is_catch_environment:false
-  [  12] CreateVariable `A`, is_immutable:true, is_strict:true
-  [  18] SetLexicalEnvironment environment:reg4
-  [  1a] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
-  [  28] DynamicInitializeLexicalBinding `A`, src:reg6
-  [  2e] Mov dst:reg5, src:Undefined
+  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, layout:0, is_catch_environment:false
+  [   e] SetLexicalEnvironment environment:reg4
+  [  10] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
+  [  1e] DynamicInitializeLexicalBinding `A`, src:reg6
+  [  24] Mov dst:reg5, src:Undefined
 
 block1:
-  [  31] GetGlobal value_feedback:0, dst:reg6, `A`
-  [  39] CallConstruct call_feedback:0, dst:reg6, callee:reg6
-  [  3f] GetById dst:reg7, base:reg6, `m`
-  [  46] Call call_feedback:1, dst:reg5, callee:reg7, this_value:reg6, arguments:[String("x")]
-  [  4e] Jump target:block3
+  [  27] GetGlobal value_feedback:0, dst:reg6, `A`
+  [  2f] CallConstruct call_feedback:0, dst:reg6, callee:reg6
+  [  35] GetById dst:reg7, base:reg6, `m`
+  [  3c] Call call_feedback:1, dst:reg5, callee:reg7, this_value:reg6, arguments:[String("x")]
+  [  44] Jump target:block3
 
 block2:
-  [  53] Catch value_feedback:1, dst:reg6
-  [  57] SetLexicalEnvironment environment:reg4
-  [  59] Mov dst:reg5, src:Undefined
+  [  49] Catch value_feedback:1, dst:reg6
+  [  4d] SetLexicalEnvironment environment:reg4
+  [  4f] Mov dst:reg5, src:Undefined
 
 block3:
-  [  5c] End value:reg5
+  [  52] End value:reg5
 
 Exception handlers:
-  [  31 ..   53] => handler block2
+  [  27 ..   49] => handler block2
 
 
 A$5e284e97

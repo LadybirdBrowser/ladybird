@@ -1666,10 +1666,6 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.masm
                     .store64(&Address::new(values, checked_i32(8 * u64::from(*index))?), value);
             }
-            Op::AppendEnvironmentBinding => {
-                let environment = self.input(node_id, 0);
-                self.emit_append_environment_binding(node_id, environment);
-            }
             Op::BoxCell => {
                 let (output, input) = (self.output(node_id), self.input(node_id, 0));
                 self.box_cell(output, input);
@@ -1901,8 +1897,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 shared_function_data_index,
                 ..
             } => self.emit_allocate_function(node_id, *executable, *shared_function_data_index)?,
-            Op::AllocateEnvironment { shape_cache, capacity } => {
-                self.emit_allocate_environment(node_id, *shape_cache, *capacity)?;
+            Op::AllocateEnvironment { layout } => {
+                self.emit_allocate_environment(node_id, *layout)?;
             }
             Op::InitializeElement { index } => self.emit_initialize_element(node_id, *index)?,
             Op::LoadFrameField { field } => self.emit_load_frame_field(node_id, *field),
@@ -2883,11 +2879,6 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 let (index_register, temp) = (self.temp(node, 0), self.temp(node, 1));
                 self.masm.move_imm32(index_register, index);
                 self.branch_unless_binding_mutable(input, index_register, temp, self.label(if_false));
-                self.jump_to(if_true);
-                return;
-            }
-            BranchCondition::NextBindingOfShape { name, flags } => {
-                self.emit_next_binding_of_shape_test(node, input, name, flags, self.label(if_false));
                 self.jump_to(if_true);
                 return;
             }

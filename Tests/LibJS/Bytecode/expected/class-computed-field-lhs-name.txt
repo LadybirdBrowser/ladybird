@@ -29,6 +29,7 @@ block0:
 field$0637c7b4 class-computed-field-lhs-name.js:2:15
   Registers: 7
   Blocks:    1
+  Function environment: (empty)
 
 block0:
   [   0] Enter

@@ -298,7 +298,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.store64(&at(cell, 8 * index), scratch);
         }
         let outside_the_cell = self.masm.new_label();
-        self.masm.load64(
+        self.masm.load32(
             scratch,
             &at(template, layout.call_environment_template_binding_values_offset),
         );
@@ -307,6 +307,22 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.add64(scratch, scratch, cell);
         self.masm
             .store64(&at(cell, layout.function_environment_binding_values), scratch);
+        // The low bits describe the slots in order. A final one bit marks the end.
+        let initialize = self.masm.new_label();
+        let undefined = self.masm.new_label();
+        let next = self.masm.new_label();
+        self.masm
+            .load32(heap, &at(template, layout.call_environment_template_initial_values));
+        self.masm.bind(initialize);
+        self.masm.branch_test64(Condition::NonZero, heap, 1, undefined);
+        self.masm.store_imm64(&at(scratch, 0), value::EMPTY);
+        self.masm.jump(next);
+        self.masm.bind(undefined);
+        self.masm.store_imm64(&at(scratch, 0), value::UNDEFINED);
+        self.masm.bind(next);
+        self.masm.add64_imm(scratch, scratch, 8);
+        self.masm.shr64_imm(heap, heap, 1);
+        self.masm.branch64_imm(Condition::NotEqual, heap, 1, initialize);
         self.masm.bind(outside_the_cell);
         // NB: The outer environment is the callee's environment, which stays
         //     compressed on the way.

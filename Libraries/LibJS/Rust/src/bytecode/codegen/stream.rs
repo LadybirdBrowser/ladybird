@@ -1444,8 +1444,6 @@ impl Generator<'_> {
         self.put(op::CreateArguments {
             dst: Some(dst),
             kind: kind as u8,
-            is_immutable: false,
-            creates_parameter_bindings: false,
         });
         dst
     }

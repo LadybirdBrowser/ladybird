@@ -166,9 +166,7 @@ fn bytecode_field_type_matches(field: &crate::metadata::Field, parameter_type: &
         "bool" => *parameter_type == Type::Bool || *parameter_type == Type::U8,
         "u8" => *parameter_type == Type::U8,
         "u16" => *parameter_type == Type::U16,
-        "u32" | "EnvironmentShapeCacheIndex" | "ObjectPropertyIteratorCacheIndex" | "TemplateObjectCacheIndex" => {
-            *parameter_type == Type::U32
-        }
+        "u32" | "ObjectPropertyIteratorCacheIndex" | "TemplateObjectCacheIndex" => *parameter_type == Type::U32,
         "IdentifierTableIndex"
         | "PropertyKeyTableIndex"
         | "StringTableIndex"
@@ -188,8 +186,9 @@ fn bytecode_field_type_matches(field: &crate::metadata::Field, parameter_type: &
         "GlobalVariableCacheIndex" => *parameter_type == Type::GlobalVariableCacheIndex,
         "PropertyLookupCacheIndex" => *parameter_type == Type::PropertyLookupCacheIndex,
         "ProfiledPropertyLookupCacheIndex" => *parameter_type == Type::ProfiledPropertyLookupCacheIndex,
-        "Completion::Type" | "IteratorHint" | "EnvironmentMode" | "PutKind" | "ArgumentsKind"
-        | "FunctionNamePrefix" => *parameter_type == Type::U8,
+        "Completion::Type" | "IteratorHint" | "PutKind" | "ArgumentsKind" | "FunctionNamePrefix" => {
+            *parameter_type == Type::U8
+        }
         _ => false,
     }
 }

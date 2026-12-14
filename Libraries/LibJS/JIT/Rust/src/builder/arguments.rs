@@ -41,11 +41,12 @@
 //! without the entries: the frame already looping stays in the interpreter,
 //! and every later call runs without an arguments object.
 
+use libjs_abi::ArgumentsKind;
+
 use super::GraphBuilder;
 use super::inlining::InlineValue;
 use crate::CompileFailure;
 use crate::bytecode::Instruction;
-use crate::bytecode::MAPPED_ARGUMENTS;
 use crate::bytecode::OpCode;
 use crate::bytecode::Operand;
 use crate::bytecode::SlotKind;
@@ -68,9 +69,7 @@ pub(super) fn may_write_parameter_bindings(opcode: OpCode) -> bool {
         O::NewFunction
             | O::NewFunctionWide
             | O::NewClass
-            | O::InitializeVariableBinding
             | O::DynamicInitializeLexicalBinding
-            | O::DynamicInitializeVariableBinding
             | O::SetLexicalBinding
             | O::SetVariableBinding
             | O::DynamicSetLexicalBinding
@@ -87,20 +86,12 @@ pub(super) fn may_write_parameter_bindings(opcode: OpCode) -> bool {
 /// Whether `instruction` of `function` is a `CreateArguments` that can build a
 /// virtual arguments object, as far as the function itself can tell.
 pub(super) fn can_create_virtual_arguments(function: &super::Function<'_>, instruction: &Instruction) -> bool {
-    let Instruction::CreateArguments {
-        dst,
-        kind,
-        creates_parameter_bindings,
-        ..
-    } = *instruction
-    else {
+    let Instruction::CreateArguments { dst, kind } = *instruction else {
         return false;
     };
-    // NB: Creating the parameter bindings is a side effect that a virtual arguments object would skip.
     dst.is_some()
-        && !creates_parameter_bindings
         && !function.writes_arguments
-        && !(kind == MAPPED_ARGUMENTS
+        && !(kind == ArgumentsKind::Mapped as u8
             && function.executable.mapped_arguments_alias_parameters
             && function.may_write_parameter_bindings)
 }
@@ -174,10 +165,7 @@ impl<'a> GraphBuilder<'a, '_> {
     /// Builds `CreateArguments` as a virtual arguments object, if it can be
     /// one. Returns false, having built nothing, otherwise.
     pub(super) fn try_build_virtual_arguments(&mut self, instruction: &Instruction) -> Result<bool, CompileFailure> {
-        let Instruction::CreateArguments {
-            dst: Some(dst), kind, ..
-        } = *instruction
-        else {
+        let Instruction::CreateArguments { dst: Some(dst), kind } = *instruction else {
             return Ok(false);
         };
         let virtualization = self.virtualize_arguments;
@@ -190,7 +178,7 @@ impl<'a> GraphBuilder<'a, '_> {
         if self.function.is_virtual() {
             virtualization.inlined_callees_virtualized.set(true);
         }
-        let bits = if kind == MAPPED_ARGUMENTS {
+        let bits = if kind == ArgumentsKind::Mapped as u8 {
             value::VIRTUAL_MAPPED_ARGUMENTS
         } else {
             value::VIRTUAL_UNMAPPED_ARGUMENTS

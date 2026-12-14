@@ -44,8 +44,8 @@ pub(super) enum AllocationCall {
     /// the environments in the node's inputs.
     Function(SampleSlot),
     /// `RuntimeInfo::create_lexical_environment` with the parent in the
-    /// node's input, the environment shape cache and the capacity.
-    Environment(u32, u32),
+    /// node's input and the environment layout index.
+    Environment(u32),
     /// `RopeAllocationInfo::slow_path` with the strings in the node's
     /// inputs.
     Rope,
@@ -238,7 +238,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                     self.masm.move_imm64(arguments[1], sample_slot.0);
                     self.masm.call_absolute(self.runtime.function_allocation.slow_path);
                 }
-                AllocationCall::Environment(shape_cache, capacity) => {
+                AllocationCall::Environment(layout) => {
                     let parent = self.input(allocation.node, 0);
                     let scratch = self.pinned.scratch;
                     self.emit_unbox_cell(scratch, parent);
@@ -248,8 +248,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                     //     move it.
                     let running = self.frame_field(self.runtime.offsets.execution_context_executable);
                     self.masm.load64(arguments[2], &running);
-                    self.masm.move_imm32(arguments[3], shape_cache);
-                    self.masm.move_imm32(arguments[4], capacity);
+                    self.masm.move_imm32(arguments[3], layout);
                     self.masm.call_absolute(self.runtime.create_lexical_environment);
                 }
                 AllocationCall::Rope => {
@@ -531,20 +530,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     }
 
     /// A lexical environment of the compiled function's
-    /// `CreateLexicalEnvironment` with environment shape cache `shape_cache`
+    /// `CreateLexicalEnvironment` with layout `layout`
     /// (see `LexicalEnvironmentTemplateSnapshot`).
-    pub(super) fn emit_allocate_environment(
-        &mut self,
-        node: NodeId,
-        shape_cache: u32,
-        capacity: u32,
-    ) -> Result<(), CompileFailure> {
+    pub(super) fn emit_allocate_environment(&mut self, node: NodeId, layout: u32) -> Result<(), CompileFailure> {
         let template = self.snapshot[self.snapshot.executables[0].lexical_environment_templates]
-            .get(shape_cache as usize)
+            .get(layout as usize)
             .copied()
             .flatten()
             .ok_or(CompileFailure::CodeGeneration)?;
-        let (entry, resume) = self.defer_allocation(node, AllocationCall::Environment(shape_cache, capacity));
+        let (entry, resume) = self.defer_allocation(node, AllocationCall::Environment(layout));
         // NB: The fallback to the runtime call takes no temps, but the lowering declares them for the fast path.
         let (environment, temp) = (self.temp(node, 0), self.temp(node, 1));
         let template_bytes = 8 * template.words.len() as u64;
@@ -576,9 +570,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         )?;
         self.emit_constant_fields(environment, temp, &mut fields)?;
         self.spare_fields = fields;
-        if template.inline_binding_values {
+        if template.inline_values_offset != 0 {
             self.masm
-                .load_effective_address(temp, &Address::new(environment, super::checked_i32(template_bytes)?));
+                .load_effective_address(temp, &Address::new(environment, template.inline_values_offset as i32));
             self.masm
                 .store64(&at(environment, template.binding_values_offset), temp);
         } else {

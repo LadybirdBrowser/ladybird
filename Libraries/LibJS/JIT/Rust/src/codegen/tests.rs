@@ -3516,9 +3516,7 @@ mod virtual_arguments {
                 Instruction::Enter,
                 Instruction::CreateArguments {
                     dst: Some(l(0)),
-                    kind: 1,
-                    is_immutable: false,
-                    creates_parameter_bindings: false,
+                    kind: libjs_abi::ArgumentsKind::Unmapped as u8,
                 },
                 Instruction::GetLength {
                     keyed_feedback: 0,
@@ -4042,9 +4040,14 @@ mod direct_calls {
                 let template = |snapshot: &mut Snapshot| crate::snapshot::EnvironmentTemplateSnapshot {
                     allocator,
                     cell_size: 14 * 8,
-                    words: snapshot.add(&(0..12).map(|index| 0x1000 + index).collect::<Vec<_>>()),
+                    words: snapshot.add(
+                        &(0..12)
+                            .map(|index| 0x1000 + index)
+                            .chain([value::EMPTY, value::UNDEFINED])
+                            .collect::<Vec<_>>(),
+                    ),
                     slots: crate::snapshot::List::default(),
-                    inline_binding_values: true,
+                    inline_values_offset: 96,
                     binding_values_offset: 48,
                     binds_this: true,
                     this_value_offset: 72,
@@ -4113,6 +4116,7 @@ mod direct_calls {
                 expected[6] = address + 96;
                 expected[9] = value::TRUE;
                 assert_eq!(cell[..12], expected[..]);
+                assert_eq!(&cell[12..14], &[value::EMPTY, value::UNDEFINED]);
                 assert_eq!(heap, [100 + 112, 10_000, 1000 + 112]);
                 if free_cell == FreeCell::InList {
                     assert_eq!(free_list[0], block.address(), "the end of the free list");
@@ -4519,7 +4523,7 @@ mod direct_calls {
                 let mut template = vec![
                     6,
                     64,
-                    if case.inline { 48 } else { 0 },
+                    if case.inline { 48 | (0b110u64 << 32) } else { 0 }, // Empty, undefined, end.
                     u64::from(case.binds_this),
                     u64::from(case.function_fields),
                 ];
@@ -4545,6 +4549,7 @@ mod direct_calls {
                     layout.call_environment_template_binding_values_offset = 16;
                     layout.call_environment_template_binds_this = 24;
                     layout.call_environment_template_has_function_fields = 32;
+                    layout.call_environment_template_initial_values = 20;
                     layout.call_environment_template_words = 40;
                     layout.function_environment_words = 6;
                     layout.declarative_environment_words = 4;
@@ -4611,6 +4616,9 @@ mod direct_calls {
                 assert_eq!(frame[120 / 8], this, "this");
                 assert_eq!(&cell[..2], &[0x1000, 0x1001]);
                 assert_eq!(cell[2], if in_cell { address + 48 } else { 0 });
+                if in_cell {
+                    assert_eq!(&cell[6..8], &[value::EMPTY, value::UNDEFINED]);
+                }
                 assert_eq!(cell[3] as u32, FUNCTION_WORDS[0] as u32, "compressed outer environment");
                 assert_eq!(
                     cell[4] as u32,

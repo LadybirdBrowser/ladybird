@@ -292,7 +292,6 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         // The environment's binding values.
         Op::StoreEnvironmentBinding { .. } => plain.with_temps(1),
         // The index of the appended binding.
-        Op::AppendEnvironmentBinding => plain.with_temps(1),
         Op::BoxCell | Op::SetLexicalEnvironment | Op::LeavePrivateEnvironment | Op::IsCallable => plain,
         // The function, besides the scratch register.
         Op::KeepOwnEnvironments => plain.with_temps(1),
@@ -615,8 +614,6 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         BranchCondition::Builtin(_) => plain.with_temps(1),
         // The binding's index, and a temp.
         BranchCondition::BindingMutable { .. } => plain.with_temps(2),
-        // The environment's shape and the binding's index.
-        BranchCondition::NextBindingOfShape { .. } => plain.with_temps(2),
         // The object, the property iterator cache, and a temp.
         BranchCondition::PropertyIteratorCacheValid => plain.with_temps(2),
     }

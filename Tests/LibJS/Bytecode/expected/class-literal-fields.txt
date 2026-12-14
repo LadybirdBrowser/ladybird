@@ -28,22 +28,23 @@ block0:
   [  8f] End value:reg5
 
 
-test$034b55ee class-literal-fields.js:2:5
+test$e454d054 class-literal-fields.js:2:5
   Registers: 7
   Blocks:    1
   Locals:    A~0
+  Environment layout 0:
+    [0] `A` StrictImmutable = <Empty>
 
 block0:
   [   0] Enter
   [   1] GetLexicalEnvironment dst:reg4
-  [   3] CreateLexicalEnvironment dst:reg6, parent:reg4, capacity:1, is_catch_environment:false
-  [   f] CreateVariable `A`, is_immutable:true, is_strict:true
-  [  15] SetLexicalEnvironment environment:reg4
-  [  17] NewClass dst:reg5, class_environment:reg6, class_blueprint_index:0, element_keys_are_in_array:false
-  [  25] Mov dst:A~0, src:reg5
-  [  28] ThrowIfTDZ src:A~0
-  [  2a] CallConstruct call_feedback:0, dst:reg5, callee:A~0
-  [  30] Return value:reg5
+  [   3] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:0, is_catch_environment:false
+  [   b] SetLexicalEnvironment environment:reg4
+  [   d] NewClass dst:reg5, class_environment:reg6, class_blueprint_index:0, element_keys_are_in_array:false
+  [  1b] Mov dst:A~0, src:reg5
+  [  1e] ThrowIfTDZ src:A~0
+  [  20] CallConstruct call_feedback:0, dst:reg5, callee:A~0
+  [  26] Return value:reg5
 
 
 A$5e284e97
@@ -60,6 +61,7 @@ block0:
 field$a1a4da9a class-literal-fields.js:8:22
   Registers: 5
   Blocks:    1
+  Function environment: (empty)
   Constants:
     [0] = Int32(3)
 

@@ -230,7 +230,6 @@ Exits: E = eager, L = lazy. Every node that can exit has a frame state. "Call" m
 | LoadOuterEnvironment | The outer environment of an environment, which never changes. | | | | cse |
 | LoadEnvironmentBinding | A binding of a declarative environment, or the empty value while it is uninitialized. | | Bindings | | |
 | StoreEnvironmentBinding | Stores a binding of a declarative environment. | | | Bindings | |
-| AppendEnvironmentBinding | Appends the uninitialized binding a declarative environment's shape has next, where a branch on `NextBindingOfShape` found room. | | | Bindings | |
 | ArgumentCount | The running frame's passed argument count. | | Frame | | cse |
 | LoadArgument | `arguments[i]` of an arguments object never created; exits out of range. | E | Frame | | cse |
 | SliceArguments | `Array.prototype.slice.call(arguments, start)` of an arguments object never created. | E | Frame | | call, allocates |
@@ -243,7 +242,7 @@ Exits: E = eager, L = lazy. Every node that can exit has a frame state. "Call" m
 | SlowPathOutput | A further output of the `CallSlowPath` right before it, which is its input (the verifier checks that it follows it). | | | | |
 | Generic | One instruction through its slow path, on frame memory only. Left for instructions that read the whole frame (`eval`, `CreateArguments`, ...) and reads of an arguments object never created. | L, throws per opcode | Any | Any | call, allocates |
 | **Control** | | | | | |
-| Jump, Branch, BranchTruthy, BranchOnPc | Unconditional and conditional control flow. `Branch` conditions include `ElementsKind` (as `CheckElements` checks), `IndexInBounds` (as `CheckBounds` checks), `MagicalLength`, `Extensible`, `ArrayIterator` (whether an object is an array iterator over values), `ProxyObject`, `BindingMutable` (whether a binding of a declarative environment is mutable, which never changes) and `NextBindingOfShape` (whether an environment can append the binding its shape has next). Code generation fuses a probe with the branch on its result where the result is not live into the branch's target for failure. | | | | |
+| Jump, Branch, BranchTruthy, BranchOnPc | Unconditional and conditional control flow. `Branch` conditions include `ElementsKind` (as `CheckElements` checks), `IndexInBounds` (as `CheckBounds` checks), `MagicalLength`, `Extensible`, `ArrayIterator` (whether an object is an array iterator over values), `ProxyObject` and `BindingMutable` (whether a binding of a declarative environment is mutable, which never changes). Code generation fuses a probe with the branch on its result where the result is not live into the branch's target for failure. | | | | |
 | ShapeSwitch | Continues at the case of the object's shape; exits for other shapes. Each case starts with a `Refine` on `Shape` of the object. | E | Named | | |
 | Return | Returns input 0. | | | | |
 | Exit | Exits to the interpreter unconditionally. | E | | | |

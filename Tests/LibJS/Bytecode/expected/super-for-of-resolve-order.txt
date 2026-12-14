@@ -1,6 +1,8 @@
-$4fdebd1b super-for-of-resolve-order.js:1:1
+$2e244671 super-for-of-resolve-order.js:1:1
   Registers: 8
   Blocks:    1
+  Environment layout 0:
+    [0] `C` StrictImmutable = <Empty>
   Constants:
     [0] = Undefined
 
@@ -8,14 +10,13 @@ block0:
   [   0] Enter
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:reg5, src:Undefined
-  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, capacity:1, is_catch_environment:false
-  [  12] CreateVariable `C`, is_immutable:true, is_strict:true
-  [  18] SetLexicalEnvironment environment:reg4
-  [  1a] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
-  [  28] DynamicInitializeLexicalBinding `C`, src:reg6
-  [  2e] GetGlobal value_feedback:0, dst:reg6, `C`
-  [  36] CallConstruct call_feedback:0, dst:reg5, callee:reg6
-  [  3c] End value:reg5
+  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, layout:0, is_catch_environment:false
+  [   e] SetLexicalEnvironment environment:reg4
+  [  10] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
+  [  1e] DynamicInitializeLexicalBinding `C`, src:reg6
+  [  24] GetGlobal value_feedback:0, dst:reg6, `C`
+  [  2c] CallConstruct call_feedback:0, dst:reg5, callee:reg6
+  [  32] End value:reg5
 
 
 C$94834ddb super-for-of-resolve-order.js:3:20

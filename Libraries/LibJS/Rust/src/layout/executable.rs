@@ -51,11 +51,9 @@ pub struct ExecutableHead {
     /// counts can be behind those of the function, as calls do not read them.
     pub call_metadata: Cell<u64>,
     pub object_shape_caches: BlockSlice<ObjectShapeCache>,
-    /// The first of the names the bytecode refers to by index, each a one-word Utf16FlyString.
-    pub identifier_table: Cell<*const usize>,
 }
 
-const _: () = assert!(size_of::<ExecutableHead>() == 128);
+const _: () = assert!(size_of::<ExecutableHead>() == 120);
 
 /// The first value of a name table index field that is not an index itself. From there up to
 /// `bytecode::operand::NO_NAME_INDEX`, the field holds how many bytes back from it the index is, in the
