@@ -2210,6 +2210,15 @@ fn coded_frames_are_written_where_no_frame_in_flight_lies() {
 }
 
 #[test]
+fn a_replaced_ring_grows_no_larger_than_the_maximum() {
+    assert_eq!(size_of_ring_to_replace(0, 0), MINIMUM_RING_SIZE);
+    assert_eq!(size_of_ring_to_replace(MINIMUM_RING_SIZE, 0), 2 * MINIMUM_RING_SIZE);
+    assert_eq!(size_of_ring_to_replace(MAXIMUM_RING_SIZE / 2, 0), MAXIMUM_RING_SIZE);
+    assert_eq!(size_of_ring_to_replace(MAXIMUM_RING_SIZE, 0), MAXIMUM_RING_SIZE);
+    assert_eq!(size_of_ring_to_replace(0, MAXIMUM_RING_SIZE), MAXIMUM_RING_SIZE);
+}
+
+#[test]
 fn tasks_posted_to_a_connection_event_loop_run_in_the_order_posted() {
     let (event_loop, task_receiver) = ConnectionEventLoop::new();
     let tasks_run = Arc::new(Mutex::new(Vec::new()));
