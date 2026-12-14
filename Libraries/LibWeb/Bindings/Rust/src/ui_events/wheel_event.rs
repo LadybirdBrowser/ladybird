@@ -11,10 +11,12 @@
 //! create_wheel_event_from_platform_event() of UIEvents/MouseEvent.h, which calls into this module.
 
 use core::ffi::c_void;
+use core::mem::offset_of;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libweb_rust::dom::direct_getters::Field;
 
 use super::mouse_event::{MouseEvent, MouseEventData, MouseEventInit};
 use crate::bindings::WebIdlResult;
@@ -91,6 +93,10 @@ fn legacy_wheel_delta_from_wheel_tick_120ths(wheel_tick_120ths: f64) -> i32 {
 }
 
 impl WheelEvent {
+    pub(crate) const DELTA_MODE_GETTER: Field = Field::Uint32(offset_of!(Self, delta_mode));
+    pub(crate) const WHEEL_DELTA_X_GETTER: Field = Field::Int32(offset_of!(Self, wheel_delta_x));
+    pub(crate) const WHEEL_DELTA_Y_GETTER: Field = Field::Int32(offset_of!(Self, wheel_delta_y));
+
     #[allow(clippy::too_many_arguments, reason = "the state of a WheelEvent")]
     fn create(
         vm: &Vm,

@@ -80,6 +80,8 @@ pub enum DirectGetterValue {
     Flag(u8),
     /// Whether a compressed cell pointer is non-null.
     HasCompressedPointer,
+    Int16,
+    Int32,
     Uint8,
     Uint16,
     Uint32,

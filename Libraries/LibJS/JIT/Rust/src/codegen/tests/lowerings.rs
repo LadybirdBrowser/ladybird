@@ -3457,6 +3457,16 @@ fn direct_getters_check_the_host_class_and_unsigned_range() {
         value::int32(0x84)
     );
     assert_eq!(read(&[1], true, DirectGetterValue::Uint8, None), EXITED);
+    implementation[0] = u32::MAX;
+    assert_eq!(
+        read(&host_class, false, DirectGetterValue::Int16, None),
+        value::int32(-1)
+    );
+    implementation[0] = i32::MIN as u32;
+    assert_eq!(
+        read(&host_class, false, DirectGetterValue::Int32, None),
+        value::int32(i32::MIN)
+    );
     implementation[0] = i32::MAX as u32;
     assert_eq!(
         read(&host_class, false, DirectGetterValue::Uint32, None),

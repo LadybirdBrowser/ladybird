@@ -12,10 +12,12 @@
 
 use core::f64::consts::PI;
 use core::ffi::c_void;
+use core::mem::offset_of;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{MarkedVec, Trace, Vm};
+use libweb_rust::dom::direct_getters::Field;
 
 use super::mouse_event::{MouseEvent, MouseEventData, MouseEventInit};
 use crate::bindings::WebIdlResult;
@@ -262,6 +264,16 @@ impl PointerEventInit<'_> {
 }
 
 impl PointerEvent {
+    pub(crate) const POINTER_ID_GETTER: Field =
+        Field::Int32(offset_of!(Self, data) + offset_of!(PointerEventData, pointer_id));
+    pub(crate) const TILT_X_GETTER: Field = Field::Int32(offset_of!(Self, data) + offset_of!(PointerEventData, tilt_x));
+    pub(crate) const TILT_Y_GETTER: Field = Field::Int32(offset_of!(Self, data) + offset_of!(PointerEventData, tilt_y));
+    pub(crate) const TWIST_GETTER: Field = Field::Int32(offset_of!(Self, data) + offset_of!(PointerEventData, twist));
+    pub(crate) const IS_PRIMARY_GETTER: Field =
+        Field::Flag(offset_of!(Self, data) + offset_of!(PointerEventData, is_primary), 1);
+    pub(crate) const PERSISTENT_DEVICE_ID_GETTER: Field =
+        Field::Int32(offset_of!(Self, data) + offset_of!(PointerEventData, persistent_device_id));
+
     fn create(
         vm: &Vm,
         event: CppEvent,

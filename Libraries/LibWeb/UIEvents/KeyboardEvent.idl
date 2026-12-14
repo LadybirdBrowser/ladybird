@@ -12,18 +12,18 @@ interface KeyboardEvent : UIEvent {
 
     readonly attribute DOMString key;
     readonly attribute [FlyString] DOMString code;
-    readonly attribute unsigned long location;
+    [DirectGetter] readonly attribute unsigned long location;
 
-    readonly attribute boolean ctrlKey;
-    readonly attribute boolean shiftKey;
-    readonly attribute boolean altKey;
-    readonly attribute boolean metaKey;
+    [DirectGetter] readonly attribute boolean ctrlKey;
+    [DirectGetter] readonly attribute boolean shiftKey;
+    [DirectGetter] readonly attribute boolean altKey;
+    [DirectGetter] readonly attribute boolean metaKey;
 
-    readonly attribute boolean repeat;
-    readonly attribute boolean isComposing;
+    [DirectGetter] readonly attribute boolean repeat;
+    [DirectGetter] readonly attribute boolean isComposing;
 
-    readonly attribute unsigned long charCode;
-    readonly attribute unsigned long keyCode;
+    [DirectGetter] readonly attribute unsigned long charCode;
+    [DirectGetter] readonly attribute unsigned long keyCode;
 
     boolean getModifierState(DOMString keyArg);
 

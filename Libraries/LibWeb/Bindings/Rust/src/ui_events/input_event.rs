@@ -10,6 +10,7 @@
 //! that it fires with create_input_event_from_platform_event() of UIEvents/InputEvent.h, which calls into this module.
 
 use core::ffi::c_void;
+use core::mem::offset_of;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
@@ -19,6 +20,7 @@ use super::ui_event::UIEventInit;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use libweb_rust::dom::bindings::{InputType, PlatformInputEvent, UserInputEventType};
+use libweb_rust::dom::direct_getters::Field;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_ref::NodeRef;
 
@@ -65,6 +67,8 @@ impl Wrappable for InputEvent {
 }
 
 impl InputEvent {
+    pub(crate) const IS_COMPOSING_GETTER: Field = Field::Flag(offset_of!(Self, is_composing), 1);
+
     /// Makes the object of `event`, a RustUIEvent, an InputEvent.
     fn create(
         vm: &Vm,

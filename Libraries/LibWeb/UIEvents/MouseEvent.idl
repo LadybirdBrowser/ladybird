@@ -24,7 +24,7 @@ interface MouseEvent : UIEvent {
     readonly attribute double movementX;
     readonly attribute double movementY;
 
-    readonly attribute short button;
+    [DirectGetter] readonly attribute short button;
     [DirectGetter] readonly attribute unsigned short buttons;
 
     readonly attribute EventTarget? relatedTarget;

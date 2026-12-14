@@ -3,7 +3,7 @@
 interface InputEvent : UIEvent {
     constructor(DOMString type, optional InputEventInit eventInitDict = {});
     readonly attribute DOMString? data;
-    readonly attribute boolean isComposing;
+    [DirectGetter] readonly attribute boolean isComposing;
     readonly attribute DOMString inputType;
 
     // https://w3c.github.io/input-events/#interface-InputEvent

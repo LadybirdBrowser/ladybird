@@ -42,6 +42,8 @@ pub enum Field {
     },
     /// A single bit in a byte.
     Flag(usize, u8),
+    Int16(usize),
+    Int32(usize),
     Uint8(usize),
     Uint16(usize),
     Uint32(usize),
