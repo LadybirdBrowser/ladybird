@@ -2743,9 +2743,8 @@ impl<'context> InlineFormattingContext<'context> {
         let containing_style = self.style(self.containing_block);
         let text_indentation =
             TextIndentation::of(containing_style, self.input.containing_block_constraints.inline_basis());
-        let mut max_content_lines =
-            ContentSizingLines::new(LinesWithoutLineBoxes::indented_by(false, text_indentation));
-        let mut min_content_lines = ContentSizingLines::new(LinesWithoutLineBoxes::indented_by(true, text_indentation));
+        let mut max_content_lines = ContentSizingLines::<false>::new(text_indentation);
+        let mut min_content_lines = ContentSizingLines::<true>::new(text_indentation);
         for index in 0..items.len() {
             max_content_lines.append(self, items, prepared, index);
             min_content_lines.append(self, items, prepared, index);
@@ -5066,8 +5065,7 @@ impl FloatsBesideLine {
 }
 
 #[derive(Default)]
-pub(super) struct LinesWithoutLineBoxes {
-    breaks_at_every_opportunity: bool,
+struct LinesWithoutLineBoxes<const MIN_CONTENT: bool> {
     text_indentation: TextIndentation,
     greatest_inline_size: CssPixels,
     first_line: Option<FirstLineMaxContent>,
@@ -5081,10 +5079,9 @@ pub(super) struct LinesWithoutLineBoxes {
     floats_beside_line: FloatsBesideLine,
 }
 
-impl LinesWithoutLineBoxes {
-    fn indented_by(breaks_at_every_opportunity: bool, text_indentation: TextIndentation) -> Self {
+impl<const MIN_CONTENT: bool> LinesWithoutLineBoxes<MIN_CONTENT> {
+    fn indented_by(text_indentation: TextIndentation) -> Self {
         Self {
-            breaks_at_every_opportunity,
             text_indentation,
             ..Self::default()
         }
@@ -5120,7 +5117,7 @@ impl LinesWithoutLineBoxes {
     }
 
     fn breaks_before_next_fragment(&self) -> bool {
-        self.breaks_at_every_opportunity && self.has_fragments
+        MIN_CONTENT && self.has_fragments
     }
 
     fn start_line_if_empty(&mut self) {
@@ -5209,27 +5206,23 @@ impl LinesWithoutLineBoxes {
     }
 }
 
-struct ContentSizingLines {
-    lines: LinesWithoutLineBoxes,
+struct ContentSizingLines<const MIN_CONTENT: bool> {
+    lines: LinesWithoutLineBoxes<MIN_CONTENT>,
     pending_start_margin: CssPixels,
     pending_start_border: CssPixels,
     pending_start_padding: CssPixels,
     previous_text_item_breaks_between_graphemes: bool,
 }
 
-impl ContentSizingLines {
-    fn new(lines: LinesWithoutLineBoxes) -> Self {
+impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
+    fn new(text_indentation: TextIndentation) -> Self {
         Self {
-            lines,
+            lines: LinesWithoutLineBoxes::indented_by(text_indentation),
             pending_start_margin: CssPixels::default(),
             pending_start_border: CssPixels::default(),
             pending_start_padding: CssPixels::default(),
             previous_text_item_breaks_between_graphemes: false,
         }
-    }
-
-    fn measures_min_content(&self) -> bool {
-        self.lines.breaks_at_every_opportunity
     }
 
     fn append(
@@ -5274,7 +5267,7 @@ impl ContentSizingLines {
             self.pending_start_padding += item.padding_start;
             return;
         }
-        let content_inline_size = if self.measures_min_content() {
+        let content_inline_size = if MIN_CONTENT {
             item.min_content_inline_size().unwrap_or(item.inline_size)
         } else {
             item.inline_size
@@ -5335,7 +5328,7 @@ impl ContentSizingLines {
                 let trailing_whitespace_inline_size = if matches!(
                     style.white_space_collapse(),
                     white_space_collapse::COLLAPSE | white_space_collapse::PRESERVE_BREAKS
-                ) || (self.measures_min_content()
+                ) || (MIN_CONTENT
                     && style.white_space_collapse() == white_space_collapse::PRESERVE
                     && style.text_wrap_mode() == text_wrap_mode::WRAP)
                 {
@@ -5346,7 +5339,7 @@ impl ContentSizingLines {
                 };
                 // Max-content never takes a soft wrap. Whether the text ends in space matters only
                 // when the entire advance can join a preceding sequence of trailing whitespace.
-                if !self.measures_min_content() {
+                if !MIN_CONTENT {
                     let joins_trailing_whitespace = border_box_inline_size == trailing_whitespace_inline_size
                         && ((style.text_wrap_mode() == text_wrap_mode::WRAP
                             && (item.is_collapsible_whitespace || item.is_ascii_whitespace(context)))
@@ -5478,7 +5471,7 @@ impl ContentSizingLines {
                 item.margin_end,
             )
         };
-        if self.measures_min_content() {
+        if MIN_CONTENT {
             self.lines.note_float_on_line_of_its_own(margin_box_inline_size(
                 item.min_content_inline_size().unwrap_or(item.inline_size),
             ));
