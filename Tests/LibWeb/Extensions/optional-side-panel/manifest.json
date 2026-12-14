@@ -1,0 +1,7 @@
+{
+    "manifest_version": 3,
+    "name": "Optional side panel",
+    "version": "1",
+    "optional_permissions": ["sidePanel"],
+    "web_accessible_resources": [{ "resources": ["page.html"], "matches": ["<all_urls>"] }]
+}

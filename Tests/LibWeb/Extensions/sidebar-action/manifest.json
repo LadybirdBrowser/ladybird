@@ -12,5 +12,8 @@
             "matches": ["<all_urls>"]
         }
     ],
+    "background": { "scripts": ["background.js"] },
+    "permissions": ["menus"],
+    "optional_permissions": ["sidePanel"],
     "action": {}
 }

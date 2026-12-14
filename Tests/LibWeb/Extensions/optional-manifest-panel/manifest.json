@@ -1,0 +1,8 @@
+{
+    "manifest_version": 3,
+    "name": "Optional manifest panel",
+    "version": "1",
+    "optional_permissions": ["sidePanel"],
+    "side_panel": { "default_path": "page.html?default" },
+    "web_accessible_resources": [{ "resources": ["page.html"], "matches": ["<all_urls>"] }]
+}

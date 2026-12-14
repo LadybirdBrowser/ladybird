@@ -1,0 +1,21 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("side-panel"));
+        try {
+            const { nextMessage } = messageQueue();
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${uuid}/war/activation.html`;
+            document.body.appendChild(frame);
+            const ready = await nextMessage(() => true);
+            if (ready.error) throw new Error(ready.error);
+            const error = await internals.clickExtensionAction(id);
+            if (error) throw new Error(error);
+            println(JSON.stringify(await nextMessage(() => true)));
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

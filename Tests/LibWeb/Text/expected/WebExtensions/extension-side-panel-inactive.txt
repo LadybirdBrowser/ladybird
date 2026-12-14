@@ -1,0 +1,5 @@
+{"panels":[],"events":[]}
+{"panels":[],"events":[]}
+{"panels":[],"events":[]}
+Selected tab loaded /tab.html
+{"panels":[["/tab.html","visible",0]],"events":[["onOpened","/tab.html",true]]}

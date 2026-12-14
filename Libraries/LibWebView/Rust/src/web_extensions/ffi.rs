@@ -257,7 +257,6 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
     let tabs = TabAccess::new(&extension.manifest, extension.flavor, &extension.uuid);
     let content_scripts = ContentScripts::new(extension.content_scripts.iter().map(|script| &script.entry));
     let action = ActionState::new(&extension);
-    let sidebar = super::sidebar::Sidebar::new(&extension);
     let mut extension = FfiExtension {
         extension,
         base_url,
@@ -273,7 +272,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         content_scripts,
         registered_content_scripts: None,
         action,
-        sidebar,
+        sidebar: None,
         menus: None,
         cookies: None,
         downloads: ExtensionDownloads::default(),
@@ -322,6 +321,11 @@ fn permissions_did_change(registry: &ExtensionRegistry, ffi_extension: &mut FfiE
         permissions.has("webNavigation"),
         || Some(WebNavigationListeners::default()),
     );
+    if permissions.has("sidePanel") || extension.manifest.sidebar_action.is_some() {
+        ffi_extension
+            .sidebar
+            .get_or_insert_with(|| super::sidebar::Sidebar::new(extension));
+    }
     ffi_extension.tabs.permissions_did_change(&extension.manifest);
     browser_settings::permissions_did_change(&extension.id, permissions);
     // NB: The scripting API keeps the content scripts that persist across sessions. Those of contentScripts, of
@@ -994,7 +998,7 @@ pub struct FfiExtensionInfo {
     pub background_page_url_path: FfiBytes,
     pub has_browser_action: bool,
     pub has_sidebar_action: bool,
-    pub has_sidebar: bool,
+    pub has_side_panel_permission: bool,
     /// The path of the extension URL of the icon that the extension's toolbar button shows, or empty if it has none.
     pub action_icon_url_path: FfiBytes,
     pub sidebar_icon_url_path: FfiBytes,
@@ -1026,7 +1030,7 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
             background_page_url_path: bytes(extension.background_page_url_path.as_deref().unwrap_or("")),
             has_browser_action: inner.manifest.browser_action.is_some(),
             has_sidebar_action: inner.manifest.sidebar_action.is_some(),
-            has_sidebar: extension.sidebar.is_some(),
+            has_side_panel_permission: inner.manifest.permissions.has("sidePanel"),
             action_icon_url_path: bytes(extension.action_icon_url_path.as_deref().unwrap_or("")),
             sidebar_icon_url_path: bytes(extension.sidebar_icon_url_path.as_deref().unwrap_or("")),
             options_url_path: bytes(extension.options_url_path.as_deref().unwrap_or("")),
@@ -3261,6 +3265,12 @@ pub extern "C" fn web_extensions_window_model_strip_position(
 
 /// 0 if there is none.
 #[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_key_of(model: &WindowModel, window_id: u64) -> u64 {
+    abort_on_panic(|| model.key_of(window_id).unwrap_or(0))
+}
+
+/// 0 if there is none.
+#[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_window_model_window_with_key(model: &WindowModel, key: u64) -> u64 {
     abort_on_panic(|| model.window_with_key(key).map_or(0, |window| window.id))
 }
@@ -3281,6 +3291,15 @@ pub extern "C" fn web_extensions_window_model_focused_window(model: &WindowModel
 #[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_window_model_last_focused_window(model: &WindowModel) -> u64 {
     abort_on_panic(|| windows::last_focused_window_id(model.windows()).unwrap_or(0))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_last_focused_window_for_testing(
+    model: &WindowModel,
+    test_view_id: u64,
+    owns: extern "C" fn(u64, u64) -> bool,
+) -> u64 {
+    abort_on_panic(|| model.last_focused_window_in(|key| owns(test_view_id, key)).unwrap_or(0))
 }
 
 /// What C++ does for a request of the tabs API, see tabs::Action.
@@ -4031,6 +4050,25 @@ pub unsafe extern "C" fn web_extensions_extension_tab_did_change(
     });
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_extension_has_side_panel(
+    extension: &FfiExtension,
+    has_tab: bool,
+    tab_id: u64,
+) -> bool {
+    abort_on_panic(|| {
+        extension
+            .sidebar
+            .as_ref()
+            .is_some_and(|sidebar| sidebar.has_panel(has_tab.then_some(tab_id)))
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_extension_opens_sidebar_on_click(extension: &FfiExtension) -> bool {
+    abort_on_panic(|| extension.sidebar.as_ref().is_some_and(|sidebar| sidebar.open_on_click))
+}
+
 /// # Safety
 /// The caller lends the extension and accepts the title and path for the duration of the callback.
 #[unsafe(no_mangle)]
@@ -4052,6 +4090,9 @@ pub unsafe extern "C" fn web_extensions_extension_sidebar_state(
     abort_on_panic(|| {
         let Some(sidebar) = &extension.sidebar else { return };
         let tab = has_tab.then_some(tab_id);
+        if !sidebar.enabled(tab) {
+            return;
+        }
         let Some(path) = sidebar.path(tab) else { return };
         let title = sidebar.shown_title(tab);
         let icon = sidebar.icon(tab);
@@ -4082,6 +4123,7 @@ pub struct FfiActionState {
     pub badge_text_color: [u8; 4],
     pub badge_text_color_is_set: bool,
     pub enabled: bool,
+    pub opens_sidebar: bool,
     /// Empty if a click on the button opens no popup.
     pub popup_url_path: FfiBytes,
     /// Whether the popup is one that the extension set, rather than that of the manifest.
@@ -4125,7 +4167,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_action_request(
                 tab_ids,
             };
             let unavailable = || format!("The extension has no {namespace} API");
-            if namespace == "sidebarAction" {
+            if namespace == "sidebarAction" || namespace == "sidePanel" {
                 extension
                     .sidebar
                     .as_mut()
@@ -4168,6 +4210,10 @@ pub unsafe extern "C" fn web_extensions_extension_action_state(
         let resolved = state.resolved(tab_id);
         let shown = state.shown(tab_id);
         let icon = resolved.icon;
+        let opens_sidebar = extension
+            .sidebar
+            .as_ref()
+            .is_some_and(|sidebar| sidebar.open_on_click && sidebar.enabled(tab_id) && sidebar.path(tab_id).is_some());
         let ffi_state = FfiActionState {
             title: FfiBytes::from_slice(shown.title.as_bytes()),
             badge_text: FfiBytes::from_slice(shown.badge_text.as_bytes()),
@@ -4176,6 +4222,7 @@ pub unsafe extern "C" fn web_extensions_extension_action_state(
             badge_text_color: resolved.badge_text_color.unwrap_or_default(),
             badge_text_color_is_set: resolved.badge_text_color.is_some(),
             enabled: resolved.enabled,
+            opens_sidebar,
             popup_url_path: FfiBytes::from_slice(resolved.popup_url_path.unwrap_or_default().as_bytes()),
             popup_is_set: resolved.popup_is_set,
             icon_serial: icon.map_or(0, |icon| icon.serial),

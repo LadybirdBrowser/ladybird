@@ -1,0 +1,45 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="contextual-panel.js"></script>
+<script>
+    promiseTest(async () => {
+        const { nextMessage } = messageQueue();
+        const report = async data => JSON.parse(await internals.reportWindowForTesting(JSON.stringify(data)));
+        const { window: key, tabs } = await report({ tabs: ["this", "new"], current: 0 });
+        const panel = await loadPanel("A", nextMessage);
+        try {
+            await panel.state({ toolbar: true });
+            const enabled = async () => JSON.parse(await internals.extensionActionState(panel.id)).enabled;
+            const withoutPanel = await enabled();
+            println(`Enabled without a panel: ${withoutPanel}`);
+            if (!withoutPanel) return;
+            const error = await internals.clickExtensionAction(panel.id);
+            if (error) throw new Error(error);
+            println(`onClicked: ${(await nextMessage(message => message.clicked)).clicked}`);
+            await panel.state({ popup: "global.html" });
+            await panel.click();
+            println(`Popup open: ${internals.extensionPopupState() !== "null"}`);
+            await panel.state({ enabled: false });
+            println(`Disabled action without a panel: ${await enabled()}`);
+            await panel.state({ options: { tabId: tabs[0], path: "tab.html", enabled: true } });
+            println(`Disabled action with a tab panel: ${await enabled()}`);
+            await panel.click();
+            println(JSON.stringify(await panel.state()));
+            await internals.clickExtensionAction(panel.id);
+            await panel.state({ enabled: true });
+            println(`Enabled with a tab panel: ${await enabled()}`);
+            await panel.click();
+            println(JSON.stringify(await panel.state()));
+            await internals.clickExtensionAction(panel.id);
+            await panel.state({ options: { path: "global.html" } });
+            await panel.click();
+            println(JSON.stringify(await panel.state()));
+            await report({ window: key, tabs, current: 1 });
+            println(`Other tab loaded ${await panel.loaded()}`);
+            println(JSON.stringify(await panel.state()));
+        } finally {
+            await panel.unload();
+        }
+    });
+</script>

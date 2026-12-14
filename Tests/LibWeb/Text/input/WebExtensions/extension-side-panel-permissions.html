@@ -1,0 +1,58 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { nextMessage } = messageQueue();
+        for (const name of ["optional-side-panel", "optional-manifest-panel"]) {
+            const { id, uuid } = JSON.parse(await internals.loadTestExtension(name));
+            const frame = document.createElement("iframe");
+            try {
+                const result = async () => {
+                    const message = await nextMessage(() => true);
+                    if (message.error) throw new Error(message.error);
+                    println(JSON.stringify(message));
+                };
+                const click = async () => {
+                    frame.scrollIntoView();
+                    const rect = frame.getBoundingClientRect();
+                    const x = rect.left + frame.clientLeft + 5;
+                    const y = rect.top + frame.clientTop + 5;
+                    await internals.mouseEventThroughUIProcess("mousedown", x, y);
+                    await internals.mouseEventThroughUIProcess("mouseup", x, y);
+                    await result();
+                };
+                const button = async () => {
+                    const present = (await internals.extensionActionState(id)) !== "null";
+                    println(`Sidebar button: ${present}`);
+                    if (!present && !(await internals.clickExtensionAction(id)))
+                        throw new Error("A missing button still toggled the panel");
+                };
+                println(name);
+                frame.src = `moz-extension://${uuid}/page.html`;
+                document.body.appendChild(frame);
+                await result();
+                await button();
+                await internals.answerNextExtensionPermissionPrompt(id, "allow");
+                await click();
+                await button();
+                if (name === "optional-side-panel") {
+                    await click();
+                } else {
+                    const error = await internals.clickExtensionAction(id);
+                    if (error) throw new Error(error);
+                    await result();
+                }
+                frame.contentWindow.postMessage("remove", "*");
+                await result();
+                await button();
+                await internals.answerNextExtensionPermissionPrompt(id, "allow");
+                await click();
+                await button();
+            } finally {
+                frame.remove();
+                await internals.unloadExtension(id);
+            }
+        }
+    });
+</script>

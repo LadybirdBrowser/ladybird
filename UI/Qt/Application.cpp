@@ -2164,7 +2164,7 @@ static BrowserWindow* window_for_view(RemoteView const& view)
 }
 
 // The window that reported to the Hub with the key, which is never a private one.
-static HubWindow* window_with_hub_key(u64 key)
+HubWindow* Application::window_with_hub_key(u64 key)
 {
     for (auto* widget : QApplication::topLevelWidgets()) {
         if (auto* browser_window = as_if<BrowserWindow>(widget); browser_window && browser_window->is_private() == WebView::IsPrivate::Yes)
@@ -2197,15 +2197,15 @@ static Optional<String> move_tabs_for_extension(Vector<WebView::TabMove> const& 
     //     nothing.
     for (auto const& tab_move : moves) {
         BrowserWindow* window = nullptr;
-        if (extension_window_with_view(tab_move.view_id) || is<ExtensionWindow>(window_with_hub_key(tab_move.window_key)))
+        if (extension_window_with_view(tab_move.view_id) || is<ExtensionWindow>(Application::window_with_hub_key(tab_move.window_key)))
             return "Tabs can only be moved to and from normal windows"_string;
-        if (!tab_with_view(tab_move.view_id, window) || !window_with_hub_key(tab_move.window_key))
+        if (!tab_with_view(tab_move.view_id, window) || !Application::window_with_hub_key(tab_move.window_key))
             return "The tab or the window is gone"_string;
     }
     for (auto const& tab_move : moves) {
         BrowserWindow* window = nullptr;
         auto* tab = tab_with_view(tab_move.view_id, window);
-        auto* target = as_if<BrowserWindow>(window_with_hub_key(tab_move.window_key));
+        auto* target = as_if<BrowserWindow>(Application::window_with_hub_key(tab_move.window_key));
         if (!tab || !target)
             continue;
         auto index = static_cast<int>(min(tab_move.index, static_cast<u32>(NumericLimits<int>::max())));

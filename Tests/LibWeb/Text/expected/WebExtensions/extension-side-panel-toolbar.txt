@@ -1,0 +1,15 @@
+Enabled without a panel: true
+onClicked: true
+A loaded /global.html
+Popup open: true
+Disabled action without a panel: false
+Disabled action with a tab panel: true
+A loaded /tab.html
+{"panels":[["/tab.html","visible",0]],"events":[["onOpened","/tab.html",true]]}
+Enabled with a tab panel: true
+A loaded /tab.html
+{"panels":[["/tab.html","visible",0]],"events":[["onClosed","/tab.html",true],["onOpened","/tab.html",true]]}
+A loaded /tab.html
+{"panels":[["/tab.html","visible",0]],"events":[["onClosed","/tab.html",true],["onOpened","/tab.html",true]]}
+Other tab loaded /global.html
+{"panels":[["/global.html","visible",0],["/tab.html","hidden",1]],"events":[["onOpened","/global.html",false]]}

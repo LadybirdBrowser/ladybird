@@ -1038,9 +1038,10 @@ ErrorOr<void, String> Application::unload_extension(StringView id)
     ExtensionDownloads::extension_did_unload(uuid);
     for (auto owner_view_id : popups_to_close)
         close_extension_popup(owner_view_id);
-    for (auto window_id : m_extension_sidebars.keys()) {
-        if (extension_sidebar_is_open(window_id, id))
-            close_extension_sidebar(window_id);
+    m_extension_sidebars_to_open_on_activation.remove_all_matching([&](auto, auto const& extension_id) { return extension_id == id; });
+    for (auto view_id : m_extension_sidebars.keys()) {
+        if (m_extension_sidebars.get(view_id).value()->extension_id() == id)
+            close_extension_sidebar_view(view_id);
     }
     m_extension_registry->unload(*extension);
     // NB: The settings that the extension controlled go back to what they were without it.
@@ -1116,7 +1117,7 @@ void Application::did_load_extension(NonnullRefPtr<Extension> const& extension)
 {
     // NB: An extension that loads again sets the URL anew, if it sets one.
     m_uninstall_urls_of_removed_extensions.remove(extension->id());
-    ExtensionTabs::extension_did_load();
+    ExtensionTabs::extension_did_load(*extension);
     ExtensionWebNavigation::extension_did_load(*extension);
     if (extension->background_page_url().has_value()) {
         // NB: As other browsers do, the blocking webRequest listeners of the last session hold the requests they match
@@ -1293,6 +1294,7 @@ void Application::answer_next_extension_permission_prompt_for_testing(String ext
 //     of the pages they create from now on with them too, and the open pages hear of the change and rebuild theirs.
 bool Application::extension_permissions_did_change(Extension& extension, String const& permissions_json, StringView event_name)
 {
+    auto had_side_panel_permission = extension.has_side_panel_permission();
     auto changed = m_extension_registry->change_granted_permissions(extension, permissions_json, event_name == "permissions.onAdded"sv);
     if (changed.is_error())
         return false;
@@ -1304,6 +1306,11 @@ bool Application::extension_permissions_did_change(Extension& extension, String 
         return IterationDecision::Continue;
     });
     ExtensionWebRequests::extension_permissions_did_change(extension);
+    if (had_side_panel_permission != extension.has_side_panel_permission()) {
+        if (!extension.has_sidebar())
+            m_extension_sidebars_to_open_on_activation.remove_all_matching([&](auto, auto const& id) { return id == extension.id(); });
+        extensions_did_change();
+    }
     extension.schedule_alarms();
     // NB: Settings that the extension controlled through a permission it gave up go back.
     extension_settings_may_have_changed();

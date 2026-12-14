@@ -9,4 +9,14 @@ true
 ["open",true]
 ?second
 ["close",false]
+[["open","close"],false]
+[["toggle","toggle"],false]
+"sidebarAction.open may only be called from a user input handler"
+["open",true]
+?second
+["toggle",false]
+["menu",true]
+?second
+["close",false]
 ["Override","?tab"]
+[true,"panel.html?optional",true,"undefined","The extension has no sidePanel API","?optional","Global"]

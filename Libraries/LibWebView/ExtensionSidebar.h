@@ -24,16 +24,23 @@ public:
     }
     virtual ~ExtensionSidebar() = default;
     virtual ViewImplementation& view() = 0;
-    virtual void set_title(String const&) { }
     String const& extension_id() const { return m_extension_id; }
+    u64 window_id();
+    Optional<u64> tab_id;
+    bool presented { false };
+    bool follows_active_tab { false };
     URL::URL const& url() const { return m_url; }
     void attach();
-    void show(URL::URL, String title);
+    bool visible() const { return m_visible; }
+    void set_visible(bool);
+    void show(URL::URL);
 
 private:
+    virtual void set_view_visible(bool);
+    bool m_visible { true };
     String m_extension_id;
     URL::URL m_url;
-    String m_title;
+    bool m_loaded { false };
 };
 
 }

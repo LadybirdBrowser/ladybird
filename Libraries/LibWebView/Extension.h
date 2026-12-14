@@ -11,6 +11,7 @@
 #include <AK/ByteBuffer.h>
 #include <AK/ByteString.h>
 #include <AK/Function.h>
+#include <AK/HashTable.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/OwnPtr.h>
@@ -137,6 +138,7 @@ struct ExtensionActionState {
     Optional<Array<u8, 4>> badge_background_color;
     Optional<Array<u8, 4>> badge_text_color;
     bool enabled { true };
+    bool opens_sidebar { false };
     // The path of the extension URL of the popup that a click opens, if one does.
     Optional<String> popup_url_path;
     // Whether the popup is one that the extension set, rather than that of the manifest.
@@ -385,7 +387,12 @@ public:
 
     bool has_browser_action() const { return m_has_browser_action; }
     bool has_sidebar_action() const { return m_has_sidebar_action; }
-    bool has_sidebar() const { return m_has_sidebar; }
+    bool has_side_panel_permission() const { return m_has_side_panel_permission; }
+    bool opens_sidebar_on_click() const;
+    void register_side_panel(u64 window_id, u64 tab_id);
+    void update_side_panel_registration(FFI::FfiPlacementEvent const&);
+    bool has_side_panel_registration(u64 window_id, Optional<u64> tab_id) const;
+    bool has_sidebar() const { return has_sidebar_action() || has_side_panel_permission(); }
     Optional<String> const& action_icon_url_path() const { return m_action_icon_url_path; }
     Optional<String> const& sidebar_icon_url_path() const { return m_sidebar_icon_url_path; }
     // The URL of the page that the extension's toolbar button opens in a popup for the tab, or for any tab without
@@ -403,6 +410,7 @@ public:
     Optional<String> uninstall_url() const;
     // What the extension's toolbar button shows for the tab, or for any tab without values of its own.
     Optional<ExtensionActionState> toolbar_state(Optional<u64> tab_id, bool sidebar) const;
+    bool has_side_panel(Optional<u64> tab_id) const;
     Optional<ExtensionSidebarState> sidebar_state(Optional<u64> tab_id) const;
     Optional<ExtensionActionState> action_state(Optional<u64> tab_id) const;
     Vector<u64> action_tabs() const;
@@ -616,7 +624,9 @@ private:
     Optional<URL::URL> m_background_page_url;
     bool m_has_browser_action { false };
     bool m_has_sidebar_action { false };
-    bool m_has_sidebar { false };
+    bool m_has_side_panel_permission { false };
+    HashTable<u64> m_side_panel_windows;
+    HashTable<u64> m_side_panel_tabs;
     Optional<String> m_action_icon_url_path;
     Optional<String> m_sidebar_icon_url_path;
     Optional<String> m_options_url_path;

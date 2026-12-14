@@ -1,0 +1,28 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("side-panel"));
+        try {
+            const { nextMessage } = messageQueue();
+            const take = async key => {
+                const message = await nextMessage(message => key in message || "error" in message);
+                if (message.error) throw new Error(message.error);
+                println(JSON.stringify(message));
+            };
+            await internals.holdTabPlacementForTesting();
+            try {
+                const iframe = document.createElement("iframe");
+                iframe.src = `moz-extension://${uuid}/war/unplaced.html`;
+                document.body.appendChild(iframe);
+                await take("settled");
+            } finally {
+                await internals.releaseTabPlacementForTesting();
+            }
+            await take("results");
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

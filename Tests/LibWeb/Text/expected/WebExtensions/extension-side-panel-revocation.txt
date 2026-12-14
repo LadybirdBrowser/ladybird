@@ -1,0 +1,8 @@
+Removed: true
+Existing window: ?global
+Tab URL after toggle: false
+Disabled action enabled: false
+Tab URL after ordinary click: true
+Tab URL in onClicked: true
+Popup open: true
+Panels closed in the new window: []

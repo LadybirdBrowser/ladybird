@@ -832,6 +832,7 @@ TEST_CASE(extension_side_panel_shares_the_page_row_across_tabs)
     EXPECT(QTest::qWaitFor([&] { return window.view().width() == page_width - 200; }));
     auto* close_button = panel.findChild<QToolButton*>("closeButton");
     VERIFY(close_button);
+    EXPECT_EQ(close_button->focusPolicy(), Qt::NoFocus);
     close_button->click();
     EXPECT(QTest::qWaitFor([&] { return window.view().width() == page_width; }));
     auto& reopened = window.open_extension_side_panel({}, "example"_string);

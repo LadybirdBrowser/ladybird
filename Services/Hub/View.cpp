@@ -243,7 +243,7 @@ void View::forward_callbacks_to_ui(bool is_tab)
     });
 
     // NB: What the view does differs on whether it has these, so a view that the UI will not answer for must not.
-    if (is_tab) {
+    if (is_tab || extension_sidebar_window().has_value()) {
         on_request_before_unload = [this](String const& source, Function<void(bool)> on_complete) {
             auto* ui = ConnectionFromUI::the();
             if (!ui) {
@@ -344,7 +344,9 @@ void View::forward_callbacks_to_ui(bool is_tab)
                 ui->async_view_request_date_picker(view_id(), arguments...);
             }
         };
+    }
 
+    if (is_tab) {
         on_new_web_view = [this](Web::HTML::ActivateTab activate_tab, Web::HTML::WebViewHints hints, WebView::CanonicalTraversable& traversable) {
             auto& view = Application::the().create_view(initial_state_for_related_view(), traversable);
             if (auto* ui = ConnectionFromUI::the()) {

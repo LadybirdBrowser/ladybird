@@ -1200,6 +1200,8 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
             answer(loaded.serialized());
             return;
         }
+        if (view_id.has_value())
+            ExtensionTabs::register_extension_for_testing(*view_id, extension.value()->uuid());
         background_page->when_loaded_for_testing([loaded = loaded.serialized(), answer = move(answer)](Optional<String> error) {
             answer(error.has_value() ? error.release_value() : loaded);
         });

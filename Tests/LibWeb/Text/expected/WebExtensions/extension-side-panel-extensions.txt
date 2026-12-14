@@ -1,0 +1,13 @@
+A loaded /tab.html
+[{"panels":[["/tab.html","visible",0]],"events":[["onOpened","/tab.html",true]]},{"panels":[],"events":[]}]
+B loaded /tab.html
+[{"panels":[["/tab.html","hidden",1]],"events":[]},{"panels":[["/tab.html","visible",0]],"events":[["onOpened","/tab.html",true]]}]
+[{"panels":[["/tab.html","visible",1]],"events":[]},{"panels":[["/tab.html","hidden",1]],"events":[]}]
+A loaded /global.html
+[{"panels":[["/global.html","visible",0],["/tab.html","hidden",2]],"events":[["onOpened","/global.html",false]]},{"panels":[],"events":[["onClosed","/tab.html",true]]}]
+B loaded /tab.html
+[{"panels":[["/global.html","hidden",1],["/tab.html","hidden",2]],"events":[]},{"panels":[["/tab.html","visible",0]],"events":[["onOpened","/tab.html",true]]}]
+[{"panels":[["/global.html","visible",1],["/tab.html","hidden",2]],"events":[]},{"panels":[["/tab.html","hidden",1]],"events":[]}]
+B loaded /global.html
+[{"panels":[["/tab.html","hidden",2]],"events":[["onClosed","/global.html",false]]},{"panels":[["/global.html","visible",0],["/tab.html","hidden",1]],"events":[["onOpened","/global.html",false]]}]
+[{"panels":[["/tab.html","visible",2]],"events":[]},{"panels":[["/global.html","hidden",1],["/tab.html","hidden",1]],"events":[]}]

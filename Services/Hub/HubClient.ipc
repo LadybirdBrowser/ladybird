@@ -398,8 +398,8 @@ endpoint HubClient
     pip_set_video_size(u64 view_id, Gfx::IntSize video_size) =|
     pip_close(u64 view_id) =|
     extension_actions_changed(Vector<Hub::ExtensionAction> actions, bool has_loaded_extensions) =|
-    extension_sidebar_open(u64 view_id, u64 tab_id) =|
-    extension_sidebar_title(u64 view_id, String title) =|
+    extension_sidebar_open(u64 view_id, u64 window_key, String extension_id) =|
+    extension_sidebar_visibility(u64 view_id, bool visible) =|
     extension_sidebar_close(u64 view_id) =|
     extension_popup_open(u64 view_id, u64 owner_view_id, String extension_id, Gfx::IntSize size) =|
     extension_popup_resize(u64 view_id, Gfx::IntSize size) =|

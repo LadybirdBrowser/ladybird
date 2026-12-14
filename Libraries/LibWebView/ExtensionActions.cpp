@@ -61,10 +61,53 @@ static bool shows_the_same(Vector<Optional<ExtensionActionState>> const& a, Vect
 
 ErrorOr<Optional<String>, String> handle_sidebar_request(Extension& extension, Optional<u64> current_window, bool user_activation, StringView namespace_name, StringView function_name, StringView arguments_json)
 {
-    if (!extension.is_loaded() || !extension.has_sidebar_action())
-        return "The extension has no sidebarAction API"_string;
+    auto side_panel = namespace_name == "sidePanel"sv;
+    if (!extension.is_loaded() || !(side_panel ? extension.has_side_panel_permission() : extension.has_sidebar_action()))
+        return MUST(String::formatted("The extension has no {} API", namespace_name));
     auto& app = Application::the();
     if (function_name.is_one_of("open"sv, "close"sv, "toggle"sv, "isOpen"sv)) {
+        if (side_panel) {
+            if (function_name == "open"sv && !user_activation)
+                return "`sidePanel.open()` may only be called in response to a user gesture."_string;
+            auto arguments = JsonValue::from_string(arguments_json);
+            if (arguments.is_error() || !arguments.value().is_array() || arguments.value().as_array().size() != 1 || !arguments.value().as_array().at(0).is_object())
+                return "Invalid arguments"_string;
+            auto const& options = arguments.value().as_array().at(0).as_object();
+            auto window_id = options.get_i64("windowId"sv);
+            auto tab_id = options.get_u64("tabId"sv);
+            if (options.has("windowId"sv) && !window_id.has_value())
+                return "Invalid arguments"_string;
+            if (options.has("tabId"sv) && !tab_id.has_value()) {
+                if (auto id = options.get_i64("tabId"sv); id.has_value())
+                    return MUST(String::formatted("No tab with id: {}.", *id));
+                return "Invalid arguments"_string;
+            }
+            Optional<u64> window;
+            if (window_id.has_value()) {
+                if (*window_id == -2)
+                    window = current_window;
+                else if (*window_id >= 0)
+                    window = *window_id;
+                if (!window.has_value() || !ExtensionTabs::active_tab_of(*window).has_value())
+                    return MUST(String::formatted("No window with id: {}.", *window_id));
+            }
+            if (tab_id.has_value()) {
+                auto tab = ViewImplementation::find_view_by_id(*tab_id);
+                auto owner = tab.has_value() && ExtensionTabs::is_tab(*tab) ? ExtensionTabs::window_id_of(*tab) : Optional<u64> {};
+                if (!owner.has_value())
+                    return MUST(String::formatted("No tab with id: {}.", *tab_id));
+                if (window.has_value() && window != owner)
+                    return "The specified tab does not belong to the specified window."_string;
+                window = owner;
+            }
+            if (!window.has_value())
+                return "At least one of `tabId` and `windowId` must be provided"_string;
+            if (function_name == "open"sv)
+                TRY(app.open_extension_sidebar(*window, extension, tab_id));
+            else
+                TRY(app.close_extension_side_panel(*window, extension, tab_id));
+            return Optional<String> {};
+        }
         auto window = current_window;
         if (function_name == "isOpen"sv) {
             auto arguments = JsonValue::from_string(arguments_json);
@@ -87,11 +130,12 @@ ErrorOr<Optional<String>, String> handle_sidebar_request(Extension& extension, O
             return MUST(String::formatted("sidebarAction.{} may only be called from a user input handler", function_name));
         if (!window.has_value())
             return "No current window"_string;
-        auto open = app.extension_sidebar_is_open(*window, extension.id());
-        if (function_name == "open"sv || (function_name == "toggle"sv && !open))
-            TRY(app.open_extension_sidebar(*window, extension));
-        else if (open)
-            app.close_extension_sidebar(*window);
+        if (function_name != "open"sv) {
+            auto closed = app.close_extension_sidebar(*window, extension.id());
+            if (closed || function_name == "close"sv)
+                return Optional<String> {};
+        }
+        TRY(app.open_extension_sidebar(*window, extension));
         return Optional<String> {};
     }
     auto tab_ids = ExtensionTabs::tab_ids();
@@ -181,13 +225,14 @@ ErrorOr<void, String> toggle_sidebar(ViewImplementation& tab, StringView extensi
 {
     auto extension = loaded_extension(extension_id);
     auto window = ExtensionTabs::window_id_of(tab);
-    if (!extension || !ExtensionTabs::is_tab(tab) || !window.has_value() || !extension->sidebar_state(tab.view_id()).has_value())
+    if (!extension || !ExtensionTabs::is_tab(tab) || !window.has_value()
+        || (!extension->has_sidebar() && !(extension->has_browser_action() && extension->opens_sidebar_on_click()))
+        || !extension->sidebar_state(tab.view_id()).has_value())
         return "The extension has no toolbar button"_string;
     auto& app = Application::the();
-    if (!app.extension_sidebar_is_open(*window, extension_id))
-        return app.open_extension_sidebar(*window, *extension);
-    app.close_extension_sidebar(*window);
-    return {};
+    if (app.close_extension_sidebar(*window, extension_id))
+        return {};
+    return app.open_extension_sidebar(*window, *extension);
 }
 
 ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
@@ -200,7 +245,7 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
     if (!ExtensionTabs::tab_json(*extension, tab).has_value())
         return "The tab is in no window yet"_string;
     auto state = extension->action_state(tab.view_id());
-    if (!state.has_value())
+    if (!state.has_value() || state->opens_sidebar)
         return toggle_sidebar(tab, extension_id);
     // NB: A disabled button does nothing, as a page action that is not shown for the tab does.
     if (!state->enabled)
@@ -323,7 +368,7 @@ void tab_did_become_shown(u64 tab_id)
         return;
     }
     for (auto const& extension : Application::extension_registry().extensions()) {
-        if (extension->is_loaded() && (extension->has_sidebar() || extension->action_tabs().contains_slow(tab_id))) {
+        if (extension->is_loaded() && (extension->has_sidebar() || extension->opens_sidebar_on_click() || extension->action_tabs().contains_slow(tab_id))) {
             Application::the().extensions_did_change();
             return;
         }

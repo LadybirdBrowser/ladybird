@@ -11,6 +11,7 @@
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/UIEvents/InputEvent.h>
+#include <LibWebView/ExtensionSidebar.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/Utilities.h>
 #include <stdlib.h>
@@ -161,4 +162,72 @@ TEST_CASE(before_unload)
     Core::EventLoop::current().spin_until([&] { return closed; });
 
     outln("PASS: beforeunload prompt handling");
+}
+
+TEST_CASE(sidebar_denies_fullscreen_and_retries_a_canceled_navigation)
+{
+    Test::HeadlessTestEnvironment environment { "TestSidebarNavigation"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(path.string()));
+    auto view = WebView::HeadlessWebView::create(move(theme), { 800, 600 });
+    class Sidebar final : public WebView::ExtensionSidebar {
+    public:
+        explicit Sidebar(WebView::ViewImplementation& view)
+            : ExtensionSidebar("example"_string)
+            , m_view(view)
+        {
+        }
+
+        virtual WebView::ViewImplementation& view() override { return m_view; }
+
+    private:
+        WebView::ViewImplementation& m_view;
+    } sidebar(*view);
+    sidebar.attach();
+    auto fullscreen_page = URL::Parser::basic_parse("data:text/html,<script>onclick=()=>document.documentElement.requestFullscreen().then(()=>document.title='entered',()=>document.title='denied')</script>"sv).release_value();
+
+    bool finished = false;
+    view->on_load_finish = [&](auto const&) { finished = true; };
+    auto wait_for_load = [&] {
+        Core::EventLoop::current().spin_until([&] { return finished; });
+        finished = false;
+    };
+    wait_for_load();
+    sidebar.show(fullscreen_page);
+    wait_for_load();
+    Optional<bool> denied;
+    view->on_title_change = [&](auto const& title) {
+        if (title == "entered"sv || title == "denied"sv)
+            denied = title == "denied"sv;
+    };
+    click(*view);
+    Core::EventLoop::current().spin_until([&] { return denied.has_value(); });
+    EXPECT(*denied);
+    EXPECT(view->is_fullscreen() == Web::ViewportIsFullscreen::No);
+
+    auto source = URL::Parser::basic_parse("data:text/html,<script>onbeforeunload=e=>e.preventDefault();onclick=()=>document.title='activated'</script>"sv).release_value();
+    auto destination = URL::Parser::basic_parse("data:text/html,Destination"sv).release_value();
+    sidebar.show(source);
+    wait_for_load();
+    bool activated = false;
+    view->on_title_change = [&](auto const& title) { activated = title == "activated"sv; };
+    click(*view);
+    Core::EventLoop::current().spin_until([&] { return activated; });
+
+    size_t prompts = 0;
+    view->on_request_before_unload = [&](auto const&, auto answer) { answer(++prompts == 2); };
+    sidebar.show(destination);
+    wait_for_load();
+    EXPECT_EQ(prompts, 1u);
+    EXPECT(view->url() == source);
+    sidebar.show(destination);
+    EXPECT(view->is_loading());
+    if (!view->is_loading())
+        return;
+    wait_for_load();
+    EXPECT_EQ(prompts, 2u);
+    EXPECT(view->url() == destination);
+    sidebar.show(destination);
+    EXPECT(!view->is_loading());
 }

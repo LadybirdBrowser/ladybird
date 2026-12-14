@@ -1,0 +1,8 @@
+{
+    "manifest_version": 3,
+    "name": "Contextual panel",
+    "version": "1",
+    "action": {},
+    "permissions": ["sidePanel"],
+    "web_accessible_resources": [{ "resources": ["war/*"], "matches": ["<all_urls>"] }]
+}

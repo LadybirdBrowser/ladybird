@@ -1,3 +1,4 @@
 Sidebar title: Reading list
-{"panel":"?first","onlyView":true,"outsideTabs":true}
+{"panel":"?first","listedAsTab":false,"listedInWindow":false,"onlyView":true,"outsideTabs":true}
+Panel shares the tab's window: true
 Link opened in a tab that outlives the sidebar: true

@@ -312,6 +312,8 @@
     // The functions that only throw that a permission is missing, which a permission change replaces.
     const missingPermissionFunctions = new WeakSetConstructor();
     const onActionClicked = makeEvent();
+    const onPanelOpened = makeEvent();
+    const onPanelClosed = makeEvent();
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/onClicked
     // NB: The browser and chrome namespaces share the menu items that this page made, with their onclick functions.
     const onMenuClicked = makeEvent();
@@ -1387,6 +1389,10 @@
             dispatchClick(id, onActionClicked, JSONParse(json));
             return;
         }
+        if (text === "sidePanel.onOpened" || text === "sidePanel.onClosed") {
+            dispatchEvent(text === "sidePanel.onOpened" ? onPanelOpened : onPanelClosed, JSONParse(json));
+            return;
+        }
         if (text === "menus.onClicked") {
             const parsed = JSONParse(json);
             const args = [parsed[0], parsed[1]];
@@ -2436,7 +2442,7 @@
         };
     }
 
-    function buildAPI(takesCallbacks) {
+    function buildAPI(takesCallbacks, previousNames = []) {
         const runtimeFunction = hubFunctions("runtime", takesCallbacks);
         const tabsFunction = hubFunctions("tabs", takesCallbacks);
         const windowsFunction = hubFunctions("windows", takesCallbacks);
@@ -2812,6 +2818,42 @@
         // NB: Only an extension with a toolbar button has the API of the button.
         if (bootstrap.action !== null) api[bootstrap.action] = buildAction(bootstrap.action, takesCallbacks);
         if (bootstrap.sidebarAction) api.sidebarAction = buildSidebarAction(takesCallbacks);
+        if (
+            hasPermission("sidePanel") ||
+            (takesCallbacks && call(ArrayPrototypeIncludes, previousNames, "sidePanel"))
+        ) {
+            const panel = hubFunctions("sidePanel", takesCallbacks);
+            api.sidePanel = {
+                setOptions: panel("setOptions", firstArgument, nothing),
+                getOptions: panel("getOptions", args => [args[0] ?? {}]),
+                setPanelBehavior: panel("setPanelBehavior", firstArgument, nothing),
+                getPanelBehavior: panel("getPanelBehavior", () => []),
+                getLayout: panel("getLayout", () => []),
+                open: promiseFunction(takesCallbacks, async args => {
+                    if (!handlingClick && !call(isActive, activation))
+                        throw new ErrorConstructor(
+                            "`sidePanel.open()` may only be called in response to a user gesture."
+                        );
+                    await request("sidePanel", "open", [args[0] ?? {}]);
+                }),
+                close: panel("close", args => [args[0] ?? {}], nothing),
+                onOpened: onPanelOpened.event,
+                onClosed: onPanelClosed.event,
+            };
+            if (takesCallbacks) {
+                const names = ObjectKeys(api.sidePanel);
+                for (let i = 0; i < names.length; ++i) {
+                    const name = names[i];
+                    const method = api.sidePanel[name];
+                    if (typeof method !== "function") continue;
+                    api.sidePanel[name] = function (...args) {
+                        if (!hasPermission("sidePanel"))
+                            throw new ErrorConstructor(`'sidePanel.${name}' is not available in this context.`);
+                        return ReflectApply(method, this, args);
+                    };
+                }
+            }
+        }
         // NB: Only an extension with the publicSuffix permission has the publicSuffix API.
         if (bootstrap.publicSuffix === true) api.publicSuffix = publicSuffixAPI;
         addSchemaEnums(api, false);
@@ -3176,7 +3218,7 @@
         for (let i = 0; i < keys.length; ++i) bootstrap[keys[i]] = newBootstrap[keys[i]];
         for (let i = 0; i < builtAPIs.length; ++i) {
             const built = builtAPIs[i];
-            const fresh = buildAPI(built.takesCallbacks);
+            const fresh = buildAPI(built.takesCallbacks, built.names);
             // NB: The page may have frozen these objects or put accessors on them that throw. What cannot change is
             //     left as it is, and the other object is still updated.
             try {

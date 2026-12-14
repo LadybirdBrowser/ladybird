@@ -105,11 +105,13 @@ namespace WebView::ExtensionTabs {
 bool is_tab(ViewImplementation const&);
 
 WEBVIEW_API Vector<u64> tab_ids();
+bool when_placed(WebContentPage&, ReadonlySpan<u64> tab_ids, Function<void()> callback);
 
 // The window of the view that extensions see: the window of a tab or of the tab of an extension's popup, or for a
 // background page, the window that had the focus last, which it acts from.
 Optional<ViewImplementation&> active_tab_of(u64 window_id);
-Optional<u64> window_id_of(ViewImplementation const&);
+WEBVIEW_API Optional<u64> window_id_of(ViewImplementation const&);
+WEBVIEW_API Optional<u64> window_key_of(u64 window_id);
 
 // The UI reported one of its windows. Returns whether the Hub took the report.
 WEBVIEW_API bool window_did_report(WindowReport const&);
@@ -128,6 +130,7 @@ WEBVIEW_API void window_request_done(u64 request_id, Optional<String> error, Opt
 // "tab-placement-hold", the tabs that the page opens from then on wait for their place in a window, as tabs wait for the
 // UI, until "tab-placement-release" places them, or only the one whose tab ID is the JSON if it is not empty.
 void play_ui_for_testing(ViewImplementation&, StringView action, StringView json, Function<void(String)> answer);
+void register_extension_for_testing(u64 test_view_id, String const&);
 // The view runs another test, which inherits neither the windows nor the requests of the test before.
 WEBVIEW_API void reset_test_ui_for_testing(ViewImplementation const&);
 
@@ -152,7 +155,7 @@ Optional<u64> tab_of_request(int client_id, Optional<u64> page_id);
 Optional<u64> tab_of_page(WebContentPage const&);
 
 // An extension loaded, whose documents may listen to the events of tabs.
-void extension_did_load();
+void extension_did_load(Extension&);
 
 // Runs the function of the tabs API that the document of the extension in the navigable called, with its arguments as
 // a JSON array, and answers the page.

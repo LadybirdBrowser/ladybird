@@ -17,6 +17,7 @@
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/ExtensionInstall.h>
 #include <UI/Qt/ExtensionPopover.h>
+#include <UI/Qt/ExtensionSidePanel.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/RemoteDownloads.h>
 #include <UI/Qt/RemoteView.h>
@@ -25,11 +26,7 @@
 #include <UI/Qt/Tab.h>
 #include <UI/Qt/WebContentView.h>
 #include <UI/Qt/WebUIPage.h>
-#include <UI/Qt/WindowScreenObserver.h>
 #include <UI/Qt/WindowToolbar.h>
-
-#include <QDockWidget>
-#include <QPointer>
 
 namespace Ladybird {
 
@@ -563,57 +560,44 @@ void HubConnection::extension_actions_changed(Vector<Hub::ExtensionAction> actio
 {
     set_extension_actions(move(actions), has_loaded_extensions);
     for (auto* widget : QApplication::topLevelWidgets()) {
-        if (auto* window = as_if<BrowserWindow>(widget))
+        if (auto* window = as_if<BrowserWindow>(widget)) {
             window->toolbar().update_extensions_button();
+            window->update_extension_side_panel_header();
+        }
     }
 }
 
-static HashMap<u64, QPointer<QDockWidget>> s_extension_sidebars;
-
-void HubConnection::extension_sidebar_open(u64 view_id, u64 tab_id)
+static ExtensionSidePanel* extension_side_panel(u64 view_id)
 {
-    auto* window = Application::the().window_of_view(tab_id);
-    auto* tab = RemoteView::find(tab_id);
-    if (!window || !tab) {
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        if (auto* window = as_if<BrowserWindow>(widget)) {
+            if (auto* panel = window->extension_side_panel(view_id))
+                return panel;
+        }
+    }
+    return nullptr;
+}
+
+void HubConnection::extension_sidebar_open(u64 view_id, u64 window_key, String extension_id)
+{
+    if (auto* window = as_if<BrowserWindow>(Application::window_with_hub_key(window_key))) {
+        window->open_extension_side_panel(view_id, move(extension_id));
+        async_extension_sidebar_opened(view_id);
+    } else {
         async_destroy_view(view_id);
-        return;
     }
-    auto* dock = new QDockWidget(window);
-    dock->setFeatures(QDockWidget::DockWidgetClosable);
-    dock->setAttribute(Qt::WA_DeleteOnClose);
-    auto* screen = new WindowScreenObserver(*dock);
-    auto* view = new WebContentView(dock, view_id, WebContentViewInitialState {
-                                                       .is_private = tab->is_private(),
-                                                       .maximum_frames_per_second = screen->refresh_rate(),
-                                                       .display_id = screen->display_id(),
-                                                       .high_dynamic_range_headroom = screen->high_dynamic_range_headroom(),
-                                                       .owner_view_id = {},
-                                                       .id_of_page_host_in_hub = {},
-                                                       .is_tab = false,
-                                                   });
-    view->show_in_page_host_of_its_own();
-    screen->on_device_pixel_ratio_change = [view, screen] { view->set_device_pixel_ratio(screen->device_pixel_ratio()); };
-    screen->on_display_metadata_change = [view, screen] {
-        view->set_display_metadata(screen->display_id(), screen->refresh_rate(), screen->high_dynamic_range_headroom());
-    };
-    s_extension_sidebars.set(view_id, dock);
-    QObject::connect(dock, &QObject::destroyed, [view_id] { s_extension_sidebars.remove(view_id); });
-    dock->setWidget(view);
-    window->addDockWidget(Qt::RightDockWidgetArea, dock);
-    window->resizeDocks({ dock }, { 320 }, Qt::Horizontal);
-    dock->show();
 }
 
-void HubConnection::extension_sidebar_title(u64 view_id, String title)
+void HubConnection::extension_sidebar_visibility(u64 view_id, bool visible)
 {
-    if (auto dock = s_extension_sidebars.get(view_id); dock.has_value() && *dock)
-        (*dock)->setWindowTitle(qstring_from_ak_string(title));
+    if (auto* panel = extension_side_panel(view_id))
+        panel->browser_window().set_extension_side_panel_visible(*panel, visible);
 }
 
 void HubConnection::extension_sidebar_close(u64 view_id)
 {
-    if (auto dock = s_extension_sidebars.take(view_id); dock.has_value() && *dock)
-        (*dock)->close();
+    if (auto* panel = extension_side_panel(view_id))
+        panel->browser_window().close_extension_side_panel(*panel);
 }
 
 // The popup shows in the window of the tab that it is part of, while that window shows the tab. Otherwise, the user has
