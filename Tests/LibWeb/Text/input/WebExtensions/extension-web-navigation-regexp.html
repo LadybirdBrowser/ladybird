@@ -1,0 +1,30 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The urlMatches and originAndPathMatches conditions of URL filters of webNavigation events are regular
+    // expressions, matched against the URL without its fragment and the URL without its query and fragment.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // NB: Other copies of this test may run at the same time, so each copy navigates to a host of its own.
+        const url = new URL(
+            await server.createEcho("GET", "/regexp", {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: "<!DOCTYPE html>",
+            })
+        );
+        url.hostname = `${crypto.randomUUID()}.webnavigation.localhost`;
+        url.search = "?q=1";
+        url.hash = "fragment";
+
+        const report = new Promise(resolve =>
+            addEventListener("message", event => {
+                if (Array.isArray(event.data)) resolve(event.data);
+            })
+        );
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://c0ffee00-0000-4000-8000-000000000001/war/web-navigation-regexp-page.html#${url.href}`;
+        document.body.appendChild(iframe);
+        for (const line of await report) println(line);
+    });
+</script>
