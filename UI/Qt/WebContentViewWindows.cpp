@@ -138,7 +138,7 @@ RefPtr<Gfx::Bitmap const> WebContentView::cpu_bitmap_of(Paintable const& paintab
 // The page's window covers the view while it shows the page, so there is nothing of the frame for Qt to paint then.
 RefPtr<Gfx::Bitmap const> WebContentView::cpu_bitmap_to_paint(Paintable const& paintable) const
 {
-    if (is_shown_by_page_host() && m_page_host->covers_widget_with_page_window())
+    if (m_page_host && m_page_host->page_window_shows_page_of(*this))
         return {};
     return cpu_bitmap_of(paintable);
 }
@@ -163,25 +163,11 @@ bool WebContentView::has_visible_child_over_page() const
     return has_visible_child_outside_layer(*this);
 }
 
-// Surfaces that float over the page are in layers of the window's composition tree, which lie above the page's
-// window, so the page does not step aside for them.
-void WebContentView::update_whether_page_is_shown_in_window_of_its_own()
+// A child that Qt paints lies under the page's window, so Qt paints the page as well while such a child shows.
+void WebContentView::update_whether_qt_paints_over_page()
 {
-    if (!is_shown_by_page_host())
-        return;
-
-    // Without layers, everything that floats over the page is painted by Qt, so the page is as well. Every view checks
-    // again once layers become unavailable.
-    [[maybe_unused]] static bool const s_watches_layer_availability = [] {
-        FloatingSurfaceLayer::on_unavailable([] {
-            RemoteView::for_each([](RemoteView& view) {
-                static_cast<WebContentView&>(view).update_whether_page_is_shown_in_window_of_its_own();
-            });
-        });
-        return true;
-    }();
-    auto shows_page_in_window_of_its_own = window()->internalWinId() != 0 && isVisible() && !has_visible_child_over_page() && FloatingSurfaceLayer::are_available();
-    m_page_host->set_shows_page_in_window_of_its_own(shows_page_in_window_of_its_own);
+    if (m_page_host)
+        m_page_host->view_changed_whether_qt_paints_over_its_page(*this);
 }
 
 void WebContentView::childEvent(QChildEvent* event)
@@ -190,13 +176,13 @@ void WebContentView::childEvent(QChildEvent* event)
     if (event->added() && event->child()->isWidgetType())
         event->child()->installEventFilter(this);
     if (event->removed())
-        update_whether_page_is_shown_in_window_of_its_own();
+        update_whether_qt_paints_over_page();
 }
 
 bool WebContentView::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched->parent() == this && (event->type() == QEvent::Show || event->type() == QEvent::Hide))
-        update_whether_page_is_shown_in_window_of_its_own();
+        update_whether_qt_paints_over_page();
     return WebContentViewBase::eventFilter(watched, event);
 }
 

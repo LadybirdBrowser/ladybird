@@ -38,6 +38,9 @@ PageHost::PageHost(QWidget& covered_widget)
         present_frame_of_shown_view();
     });
     watch_widgets_that_place_the_page();
+#elif defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW)
+    watch_widgets_that_place_the_page();
+    update_whether_host_has_page_window();
 #endif
 }
 
@@ -60,8 +63,7 @@ void PageHost::add_view(WebContentView& view)
         page_host->remove_view(view);
     m_views.append(&view);
     view.set_page_host({}, this);
-    if (m_exists_in_hub)
-        HubConnection::the().async_view_set_page_host(view.view_id(), m_id);
+    tell_hub_whether_view_belongs_to_host(view);
 }
 
 void PageHost::remove_view(WebContentView& view)
@@ -71,7 +73,7 @@ void PageHost::remove_view(WebContentView& view)
     if (m_shown_view == &view)
         show_view(nullptr);
     view.set_page_host({}, nullptr);
-    if (m_exists_in_hub)
+    if (m_views_that_belong_to_host_in_hub.remove(&view))
         HubConnection::the().async_view_set_page_host(view.view_id(), {});
 }
 
@@ -82,8 +84,7 @@ void PageHost::show_view(WebContentView* view)
     if (m_shown_view == view)
         return;
     auto* view_shown_before = exchange(m_shown_view, view);
-    if (m_exists_in_hub)
-        HubConnection::the().async_page_host_show_view(m_id, view ? Optional<u64> { view->view_id() } : Optional<u64> {});
+    tell_hub_which_view_to_show();
     if (view && view_shown_before)
         m_time_left_to_keep_frame_of_view_shown_before.start();
     else
@@ -106,9 +107,8 @@ void PageHost::create_in_hub()
     m_exists_in_hub = true;
     HubConnection::the().async_page_host_create(m_id);
     for (auto* view : m_views)
-        HubConnection::the().async_view_set_page_host(view->view_id(), m_id);
-    if (m_shown_view)
-        HubConnection::the().async_page_host_show_view(m_id, m_shown_view->view_id());
+        tell_hub_whether_view_belongs_to_host(*view);
+    tell_hub_which_view_to_show();
 }
 
 void PageHost::destroy_in_hub()
@@ -116,8 +116,72 @@ void PageHost::destroy_in_hub()
     if (!m_exists_in_hub)
         return;
     m_exists_in_hub = false;
+    m_views_that_belong_to_host_in_hub.clear();
+    m_view_shown_in_hub = nullptr;
     HubConnection::the().async_page_host_destroy(m_id);
 }
+
+void PageHost::view_was_opened_in_hub(WebContentView& view)
+{
+    tell_hub_whether_view_belongs_to_host(view);
+}
+
+void PageHost::tell_hub_whether_view_belongs_to_host(WebContentView& view)
+{
+    // The Hub knows nothing of a view that it could not open, until opening it again succeeds.
+    auto belongs_to_host = m_exists_in_hub && view.view_id() != 0;
+#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
+    // A child of the view that Qt paints lies under the page's window, so Qt paints the page as well meanwhile.
+    belongs_to_host = belongs_to_host && !view.has_visible_child_over_page();
+#endif
+    if (belongs_to_host == m_views_that_belong_to_host_in_hub.contains(&view))
+        return;
+    if (belongs_to_host) {
+        m_views_that_belong_to_host_in_hub.set(&view);
+        HubConnection::the().async_view_set_page_host(view.view_id(), m_id);
+    } else {
+        m_views_that_belong_to_host_in_hub.remove(&view);
+        HubConnection::the().async_view_set_page_host(view.view_id(), {});
+    }
+    if (&view == m_shown_view)
+        tell_hub_which_view_to_show();
+}
+
+void PageHost::tell_hub_which_view_to_show()
+{
+    if (!m_exists_in_hub)
+        return;
+    auto* view_to_show = m_shown_view && m_views_that_belong_to_host_in_hub.contains(m_shown_view) ? m_shown_view : nullptr;
+    if (view_to_show == m_view_shown_in_hub)
+        return;
+    m_view_shown_in_hub = view_to_show;
+    HubConnection::the().async_page_host_show_view(m_id, view_to_show ? Optional<u64> { view_to_show->view_id() } : Optional<u64> {});
+}
+
+#if defined(LADYBIRD_QT_USE_IOSURFACE_LAYER) || defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW)
+void PageHost::watch_widgets_that_place_the_page()
+{
+    for (auto& widget : m_widgets_that_place_the_page) {
+        if (widget)
+            widget->removeEventFilter(this);
+    }
+    m_widgets_that_place_the_page.clear();
+    for (QWidget* widget = m_covered_widget; widget; widget = widget->parentWidget()) {
+        widget->installEventFilter(this);
+        m_widgets_that_place_the_page.append(widget);
+        if (widget->isWindow())
+            break;
+    }
+}
+#endif
+
+#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
+void PageHost::for_each(Function<void(PageHost&)> const& callback)
+{
+    for (auto& [id, page_host] : all_page_hosts())
+        callback(*page_host);
+}
+#endif
 
 void PageHost::did_set_remote_layer([[maybe_unused]] Compositing::RemoteLayerHostHandle host_handle)
 {
