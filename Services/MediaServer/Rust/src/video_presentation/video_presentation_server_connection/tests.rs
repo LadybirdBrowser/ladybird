@@ -380,6 +380,18 @@ fn video_presentation_channel_lends_frames_and_takes_them_back() {
     assert!(!pump.has_lent_frames());
 }
 
+#[test]
+fn a_dropped_video_presentation_server_releases_its_edges() {
+    let manager = TestPlaybackManager::create();
+    let (handle, _) = manager.reserve_video_sink_handle();
+    let mut channel = TestChannel::create(&manager);
+    channel.client.create_edge(handle).unwrap();
+    assert!(channel.spin_until(|_| manager.track_is_enabled(handle)));
+
+    drop(channel);
+    assert!(!manager.track_is_enabled(handle));
+}
+
 // A peer that asks for an edge under an ID or for a handle that has one already loses its connection, which releases
 // the edges it had.
 #[test]
