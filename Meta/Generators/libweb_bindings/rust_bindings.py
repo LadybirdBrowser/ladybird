@@ -29,6 +29,7 @@ from typing import List
 from typing import Optional
 from typing import TextIO
 from typing import Tuple
+from typing import Union
 
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import is_string_type
@@ -242,22 +243,56 @@ def rust_wrapper_class_names(interface: Interface) -> tuple[str, str, str]:
     )
 
 
-def direct_getter_fields(
-    interface: Interface, member, context: GenerationContext, *, cpp_offset: Optional[str] = None
+def checked_direct_getter_field(
+    interface: Interface, member: Union[Attribute, Operation], context: GenerationContext, cpp_offset: Optional[str]
 ) -> str:
-    """The implementation describes the field. The interface determines how to check and unwrap the receiver."""
+    """Check that the fast path returns the same kind of value as the ordinary binding."""
+    module = "libweb_rust::dom::direct_getters"
+    result = member.type if isinstance(member, Attribute) else member.return_type
+    if all(member_type.name in context.interfaces for member_type in result.flattened_member_types()):
+        if cpp_offset is not None:
+            return f"{module}::Field::new(unsafe {{ {cpp_offset} }}, {module}::FieldKind::Pointer)"
+        pattern = "Pointer | CompressedPointer"
+    else:
+        pattern = {
+            "boolean": "Flag | HasCompressedPointer",
+            "octet": "Uint8",
+            "unsigned short": "Uint8 | Uint16",
+            "unsigned long": "Uint32 | IndexedLength",
+            "short": "Int16",
+            "long": "Int32",
+            "float": "Float32",
+            "double": "Float64",
+        }.get(str(result))
+        if pattern is None or cpp_offset is not None:
+            raise RuntimeError(f"Unsupported [DirectGetter] result {result} on {interface.name}.{member.name}")
+
     field = member.extended_attributes.get("DirectGetter")
     name = title_case_to_snake_case(member.name)
     if is_implemented_in_rust(interface):
-        descriptor = f"rust_direct_getter::<Implementation>(Implementation::{(field or name).upper()}_GETTER)"
+        value = f"Implementation::{(field or name).upper()}_GETTER"
     else:
-        module = "libweb_rust::dom::direct_getters"
-        if cpp_offset is not None:
-            value = f"{module}::Field::new(unsafe {{ {cpp_offset} }}, {module}::FieldKind::Pointer)"
-        else:
-            # Mixins and aliases can name a single field shared by several interfaces or attributes.
-            field = field or f"{title_case_to_snake_case(interface.name)}_{name}"
-            value = f"{module}::Fields::{field.upper()}"
+        # Mixins and aliases can name a single field shared by several interfaces or attributes.
+        field = field or f"{title_case_to_snake_case(interface.name)}_{name}"
+        value = f"{module}::Fields::{field.upper()}"
+    return (
+        f"const {{ use {module}::FieldKind::*; let field = {value}; "
+        f'assert!(matches!(field.kind, {pattern}), "Invalid [DirectGetter] field for {interface.name}.{member.name}"); field }}'
+    )
+
+
+def direct_getter_fields(
+    interface: Interface,
+    member: Union[Attribute, Operation],
+    context: GenerationContext,
+    *,
+    cpp_offset: Optional[str] = None,
+) -> str:
+    """The implementation describes the field. The interface determines how to check and unwrap the receiver."""
+    value = checked_direct_getter_field(interface, member, context, cpp_offset)
+    if is_implemented_in_rust(interface):
+        descriptor = f"rust_direct_getter::<Implementation>({value})"
+    else:
         node_class = node_class_name(interface, context)
         if node_class is not None:
             descriptor = f"crate::bindings::interface::node_direct_getter(libweb_rust::dom::node_class::NodeClassId::{node_class}, {value})"
