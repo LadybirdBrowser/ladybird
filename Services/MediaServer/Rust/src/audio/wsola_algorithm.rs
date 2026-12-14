@@ -266,16 +266,8 @@ impl WSOLAAlgorithm {
             let exclude_interval_low = last_optimal.wrapping_sub(EXCLUDE_INTERVAL_LENGTH_FRAMES / 2);
             let exclude_interval_high = last_optimal.wrapping_add(EXCLUDE_INTERVAL_LENGTH_FRAMES / 2);
             let exclude_interval = wsola_internals::Interval {
-                low: if exclude_interval_low <= 0 {
-                    0
-                } else {
-                    exclude_interval_low as usize
-                },
-                high: if exclude_interval_high <= 0 {
-                    0
-                } else {
-                    exclude_interval_high as usize
-                },
+                low: exclude_interval_low,
+                high: exclude_interval_high,
             };
 
             optimal_index =

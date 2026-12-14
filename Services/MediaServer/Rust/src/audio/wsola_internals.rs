@@ -11,11 +11,12 @@ use ak::math::clamp_to;
 
 #[derive(Clone, Copy)]
 pub struct Interval {
-    pub low: usize,
-    pub high: usize,
+    pub low: i64,
+    pub high: i64,
 }
 
 fn in_interval(n: usize, interval: Interval) -> bool {
+    let n = n as i64;
     n >= interval.low && n <= interval.high
 }
 
@@ -244,5 +245,41 @@ pub fn get_periodic_hanning_window(window: &mut [f32]) {
     let scale = 2.0f32 * std::f32::consts::PI / window.len() as f32;
     for (n, value) in window.iter_mut().enumerate() {
         *value = 0.5f32 * (1.0f32 - ak::math::cos(n as f32 * scale));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use libaudio_rust::channel_map::ChannelMap;
+    use libaudio_rust::sample_specification::SampleSpecification;
+
+    // The search block starts with the target block, so the first candidate is the most similar one.
+    #[test]
+    fn an_exclusion_interval_below_the_first_candidate_excludes_no_candidate() {
+        let specification = SampleSpecification::new(48_000, ChannelMap::stereo());
+        let mut target_block = AudioBuffer::new(specification, 32);
+        let mut search_block = AudioBuffer::new(specification, 48);
+        let mut noise: u32 = 1;
+        for channel in 0..2 {
+            for sample in search_block.channel_data_mut(channel) {
+                noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                *sample = (noise >> 8) as f32 / (1 << 23) as f32 - 1.0;
+            }
+            target_block
+                .channel_data_mut(channel)
+                .copy_from_slice(&search_block.channel_data(channel)[..32]);
+        }
+
+        let interval_ending_at_first_candidate = Interval { low: -160, high: 0 };
+        assert_ne!(
+            optimal_index(&search_block, &target_block, interval_ending_at_first_candidate),
+            0
+        );
+        let interval_below_first_candidate = Interval { low: -200, high: -40 };
+        assert_eq!(
+            optimal_index(&search_block, &target_block, interval_below_first_candidate),
+            0
+        );
     }
 }
