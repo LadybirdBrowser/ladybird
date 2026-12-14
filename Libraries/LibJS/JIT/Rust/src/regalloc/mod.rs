@@ -408,6 +408,30 @@ impl<'w> Allocation<'w> {
         }
     }
 
+    /// The registers used by the allocation, including moves at the ends of blocks.
+    pub(crate) fn used_registers(&self) -> RegisterMask {
+        // Visit the input and move tables directly. Each input and each move is in
+        // exactly one run, and it doesn't matter which node or block the run is for.
+        let mut registers = RegisterMask::default();
+        let mut add = |location: &Location| {
+            if let Location::Register(register) = location {
+                registers = registers.with(*register);
+            }
+        };
+        self.locations.iter().for_each(&mut add);
+        for m in &self.moves {
+            add(&m.from);
+            add(&m.to);
+        }
+        for node in &self.nodes {
+            node.output.iter().for_each(&mut add);
+            for &temp in &node.temps[..usize::from(node.temp_count)] {
+                add(&Location::Register(temp));
+            }
+        }
+        registers
+    }
+
     /// How many nodes have an allocation.
     pub fn node_count(&self) -> usize {
         self.nodes.len()
