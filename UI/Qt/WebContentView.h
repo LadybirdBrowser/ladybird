@@ -90,6 +90,8 @@ struct WebContentViewInitialState {
     Optional<u64> display_id;
     Optional<float> high_dynamic_range_headroom;
     Optional<u64> owner_view_id;
+    // The page host that the Hub makes the view in, which is the one that the view is added to afterwards.
+    Optional<u64> id_of_page_host_in_hub;
     bool is_tab { true };
 };
 

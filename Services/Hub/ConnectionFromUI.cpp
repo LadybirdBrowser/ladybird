@@ -749,6 +749,7 @@ Messages::HubServer::CreateViewResponse ConnectionFromUI::create_view(Hub::NewVi
         .system_theme = move(request.system_theme),
         .screen_rects = move(request.screen_rects),
         .owner_view_id = request.owner_view_id,
+        .page_host_id = request.page_host_id,
         .websites_prefer_dark = request.websites_prefer_dark,
         .is_tab = request.is_tab,
     });

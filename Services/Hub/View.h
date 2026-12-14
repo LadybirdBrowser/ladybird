@@ -25,6 +25,9 @@ public:
         Core::AnonymousBuffer system_theme;
         Optional<ScreenRects> screen_rects;
         Optional<u64> owner_view_id;
+        // The page host that the view belongs to from the start, so that its page never presents frames for anything
+        // else first.
+        Optional<u64> page_host_id;
         bool websites_prefer_dark { false };
         // The view of a tab can open others and ask the user about things, unlike that of a Picture-in-Picture window.
         bool is_tab { true };

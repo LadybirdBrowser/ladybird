@@ -159,6 +159,7 @@ ExtensionPopover::ExtensionPopover(QWidget* parent, RemoteView const& owner_view
         .display_id = m_screen_observer->display_id(),
         .high_dynamic_range_headroom = m_screen_observer->high_dynamic_range_headroom(),
         .owner_view_id = owner_view.view_id(),
+        .id_of_page_host_in_hub = {},
         .is_tab = false,
     };
     m_view = new WebContentView(&card(), view_id, view_initial_state);

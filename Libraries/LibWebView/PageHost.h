@@ -44,12 +44,17 @@ public:
 
     ~PageHost();
 
+    u64 id() const { return m_id; }
+
     void add_view(ViewImplementation&);
     void remove_view(ViewImplementation&);
     // Without a view, the host shows nothing.
     void show_view(ViewImplementation*);
     bool shows_in_remote_layer(ViewImplementation const&) const;
 
+    // A page gets its viewport, and with it the stores for its frames, before its view displays it. Its context
+    // belongs to the layer from then on, so that those stores are for the layer, which shows the page later.
+    void view_prepared_page(Badge<ViewImplementation>, WebContentPage&);
     void display_page_of_view_changed(Badge<ViewImplementation>, ViewImplementation&);
     void fit_of_view_changed(Badge<ViewImplementation>, ViewImplementation&);
     void view_reconnected_to_compositor(Badge<WebContentClient>, ViewImplementation&);
@@ -63,7 +68,7 @@ public:
     void synchronized_resize_committed(Badge<CompositorPresentationClient>, u64 token);
 
 private:
-    explicit PageHost(Callbacks);
+    PageHost(u64 id, Callbacks);
 
     void create_remote_layer();
     // The Compositor's remote layers went with its process, so the host asks the new one for another.
@@ -72,6 +77,7 @@ private:
     void show_display_page_of_shown_view(Compositing::RemoteLayerWaitForFrame);
     void update_remote_layer_fit();
 
+    u64 m_id { 0 };
     Callbacks m_callbacks;
     Optional<u64> m_remote_layer_id;
     u64 m_compositor_generation_of_remote_layer { 0 };

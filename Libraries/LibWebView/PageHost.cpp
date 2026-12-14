@@ -24,7 +24,7 @@ void PageHost::create(u64 id, Callbacks callbacks)
 {
     if (all_page_hosts().contains(id))
         return;
-    auto page_host = adopt_own(*new PageHost(move(callbacks)));
+    auto page_host = adopt_own(*new PageHost(id, move(callbacks)));
     auto& created = *page_host;
     all_page_hosts().set(id, move(page_host));
     created.create_remote_layer();
@@ -49,8 +49,9 @@ PageHost* PageHost::find_with_remote_layer(u64 remote_layer_id)
     return nullptr;
 }
 
-PageHost::PageHost(Callbacks callbacks)
-    : m_callbacks(move(callbacks))
+PageHost::PageHost(u64 id, Callbacks callbacks)
+    : m_id(id)
+    , m_callbacks(move(callbacks))
 {
 }
 
@@ -139,6 +140,12 @@ void PageHost::show_display_page_of_shown_view(Compositing::RemoteLayerWaitForFr
         context_id = m_shown_view->compositor_context_id_of_display_page();
     update_remote_layer_fit();
     Application::the().show_context_in_remote_layer(*m_remote_layer_id, context_id, wait_for_frame);
+}
+
+void PageHost::view_prepared_page(Badge<ViewImplementation>, WebContentPage& page)
+{
+    if (m_remote_layer_id.has_value())
+        Application::the().set_remote_layer_of_context(page.compositor_context_id(), m_remote_layer_id);
 }
 
 void PageHost::display_page_of_view_changed(Badge<ViewImplementation>, ViewImplementation& view)

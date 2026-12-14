@@ -135,6 +135,7 @@ struct Hub::NewViewRequest {
     Core::AnonymousBuffer system_theme;
     Optional<WebView::ViewImplementation::ScreenRects> screen_rects;
     Optional<u64> owner_view_id;
+    Optional<u64> page_host_id;
     bool websites_prefer_dark;
     bool is_tab;
 }

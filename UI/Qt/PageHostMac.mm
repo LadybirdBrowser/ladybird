@@ -436,10 +436,6 @@ bool PageHost::ensure_page_layer_attached_to_native_view()
         update_remote_layer_host();
     }
 
-    // The host has somewhere to show a remote layer from now on.
-    if (can_host_remote_layers())
-        create_in_hub();
-
     auto* layer = as_layer(m_page_layer);
     if (layer.superlayer != content_layer) {
         [layer removeFromSuperlayer];

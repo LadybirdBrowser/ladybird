@@ -47,7 +47,11 @@ PageHost::PageHost(QWidget& covered_widget)
 #if defined(LADYBIRD_QT_USE_IOSURFACE_LAYER) || defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW) || defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
     watch_widgets_that_place_the_page();
 #endif
-#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
+#ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
+    // The Hub knows the host before any view is made, so that it can make a view in it.
+    if (can_host_remote_layers())
+        create_in_hub();
+#elif defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW)
     update_whether_host_has_page_window();
 #elif defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
     create_page_window();

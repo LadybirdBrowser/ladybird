@@ -65,6 +65,8 @@ public:
     void show_view(WebContentView*);
     bool shows(WebContentView const& view) const { return m_shown_view == &view; }
     void view_was_opened_in_hub(WebContentView&);
+    // None while the Hub does not know the host.
+    Optional<u64> id_in_hub() const { return m_exists_in_hub ? Optional<u64> { m_id } : Optional<u64> {}; }
 
     // The handle's kind is None when the host has no remote layer, and goes on showing backing stores.
     void did_set_remote_layer(Compositing::RemoteLayerHostHandle);

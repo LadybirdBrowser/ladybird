@@ -4701,6 +4701,8 @@ void ViewImplementation::prepare_page_for_tab(WebContentPage& page)
     else if (ExtensionTabs::is_tab(*this))
         page.async_set_extension_view(Web::WebExtensions::ExtensionViewType::Tab, view_id(), ExtensionTabs::window_id_of(*this));
     Application::the().update_compositor_context_scales_frames_to_fit(page.compositor_context_id(), m_scales_frames_to_fit);
+    if (m_page_host)
+        m_page_host->view_prepared_page({}, page);
     page.async_set_viewport(viewport_size(), m_device_pixel_ratio, m_is_fullscreen);
     Application::the().update_compositor_viewport(page.compositor_context_id(), viewport_size().to_type<int>(), m_device_pixel_ratio);
 }
