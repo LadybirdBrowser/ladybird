@@ -175,12 +175,7 @@ unsafe fn record(
 }
 
 /// Records whether the conditions of the recorded sheet with the native identity `identity` hold, if one is recorded.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_set_non_author_sheet_conditions_hold(
-    host: &DocumentHost,
-    identity: u64,
-    conditions_hold: bool,
-) {
+pub(crate) fn set_conditions_hold(host: &DocumentHost, identity: u64, conditions_hold: bool) {
     let sheet = host
         .non_author_sheets()
         .recorded

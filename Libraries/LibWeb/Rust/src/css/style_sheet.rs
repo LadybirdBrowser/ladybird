@@ -582,28 +582,46 @@ pub extern "C" fn rust_style_sheet_evaluate_media_queries(
     result
 }
 
-/// Queue inherited condition gates for the document engine.
+/// Queue inherited condition gates for the document engine, and, where `gates_non_author_sheet`, whether the conditions of
+/// the sheet, a user-agent or user sheet, hold.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_style_sheet_publish_conditions(
     sheet: &NativeStyleSheet,
     host: &crate::render_state::DocumentHost,
     environment: FfiMediaEnvironment<'_>,
+    gates_non_author_sheet: bool,
 ) {
     let mut conditions = Vec::new();
     sheet.visit_conditions(environment.borrow(), true, &mut |identity, holds| {
         conditions.push((identity, holds));
     });
     write_rule_conditions(host, conditions);
+    if gates_non_author_sheet {
+        let conditions_hold = sheet.flags.get() & NativeStyleSheetFlag::Disabled as u8 == 0 && sheet.media.matches();
+        crate::css::style::non_author_sheets::set_conditions_hold(host, sheet.identity, conditions_hold);
+    }
 }
 
-/// Queue the rules of a user agent sheet a document just attached whose conditions do not hold in it: those of the
-/// others hold in a document until it hears otherwise.
+/// Adds a sheet to the document's style engine standing for `sheet`, a user agent sheet the process published, attaches
+/// it to the document before the sheet number `successor`, and answers the number the host gave it. The rules whose
+/// conditions do not hold in the document are queued as such: those of the others hold until it hears otherwise.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_publish_failing_conditions(
+pub extern "C" fn rust_user_agent_style_sheet_attach(
     sheet: &NativeStyleSheet,
     host: &crate::render_state::DocumentHost,
+    successor: u32,
     environment: FfiMediaEnvironment<'_>,
-) {
+) -> u32 {
+    let sheet_id = crate::css::style::rule_writes::add_user_agent_sheet(host, sheet.identity);
+    // SAFETY: The host is live and on its thread.
+    unsafe {
+        crate::css::style::boundary::attach_sheet(
+            host,
+            sheet_id,
+            crate::css::style::tree::TreeScopeID::DOCUMENT.0,
+            successor,
+        );
+    }
     let mut conditions = Vec::new();
     sheet.visit_conditions(environment.borrow(), true, &mut |identity, holds| {
         if !holds {
@@ -611,6 +629,7 @@ pub extern "C" fn rust_style_sheet_publish_failing_conditions(
         }
     });
     write_rule_conditions(host, conditions);
+    sheet_id
 }
 
 /// Have the process build the user agent index of the documents deciding with `sheet` alone, as `environment` says its

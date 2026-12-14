@@ -331,7 +331,6 @@ style_boundary! {
         attach_sheet_occurrence => AttachSheetOccurrence {
             sheet: SheetID, tree_scope: TreeScopeID, identity: u64, before: u64, conditions_hold: bool
         };
-        detach_sheet_occurrence => DetachSheetOccurrence { tree_scope: TreeScopeID, identity: u64 };
         set_sheet_occurrence_conditions => SetSheetOccurrenceConditions {
             tree_scope: TreeScopeID, identity: u64, conditions_hold: bool
         };
@@ -386,6 +385,8 @@ style_boundary! {
     // NB: The writes that only Rust makes, which the host has no entry for.
     rust_writes {
         DetachSheet { sheet: SheetID, tree_scope: TreeScopeID } => engine.detach_sheet(sheet, tree_scope);
+        DetachSheetOccurrence { tree_scope: TreeScopeID, identity: u64 } =>
+            engine.detach_sheet_occurrence(tree_scope, identity);
         SetSheetConditionsHold { sheet: SheetID, conditions_hold: bool } =>
             engine.set_sheet_conditions_hold(sheet, conditions_hold);
         ConsumeElementStyleInput { node: StyleNodeID } => engine.consume_element_style_input(node);

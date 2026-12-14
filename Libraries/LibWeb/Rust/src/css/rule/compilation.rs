@@ -328,8 +328,10 @@ pub(crate) unsafe fn style_sheet_visit_compilation(
     visit_compilation(sheet, rule_identity, purpose, source, environment, host, None);
 }
 
-/// Compile a native stylesheet or inserted subtree into its document's style program.
-/// Host callbacks receive completed rule identities, not instructions to compile individual rules.
+/// Compile a native stylesheet or inserted subtree into its document's style program, the subtree before the first
+/// rule after it that the host published, or, for the purpose of selectors, update the selectors of the style rule
+/// `rule_identity` and its descendants. Host callbacks receive completed rule identities, not instructions to compile
+/// individual rules.
 ///
 /// # Safety
 /// The graph and callback requirements of style_sheet_visit_compilation apply. Publication
@@ -339,13 +341,26 @@ pub(crate) unsafe fn style_sheet_visit_compilation(
 pub unsafe extern "C" fn rust_style_sheet_compile(
     sheet: &NativeStyleSheet,
     rule_identity: u64,
+    purpose: NativeCompilationPurpose,
     source: *const c_void,
     environment: FfiMediaEnvironment<'_>,
     callbacks: &NativeCompilationCallbacks,
     publication: &NativeStylePublication,
 ) {
+    if purpose == NativeCompilationPurpose::Selectors {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { replace_selectors(sheet, rule_identity, source, environment, callbacks, publication) };
+        return;
+    }
     // SAFETY: Guaranteed by the caller.
-    let publisher = unsafe { Publisher::new(publication) };
+    let mut publisher = unsafe { Publisher::new(publication) };
+    if rule_identity != 0 {
+        let successor = publisher
+            .host()
+            .published_rules()
+            .successor(publisher.sheet(), sheet, rule_identity);
+        publisher = publisher.before(successor);
+    }
     // SAFETY: Guaranteed by the caller.
     let (host, source) = unsafe { CompilationHost::new(callbacks, source) };
     // SAFETY: Guaranteed by the caller.
@@ -396,11 +411,7 @@ pub(crate) fn compile_shared_contents(
         implicit_scope_root,
         visit_rule,
     };
-    let publication = NativeStylePublication {
-        host,
-        sheet: sheet_id,
-        before: 0,
-    };
+    let publication = NativeStylePublication { host, sheet: sheet_id };
     // SAFETY: The publication names the live host and a sheet of its engine, and the callbacks touch no graph.
     let publisher = unsafe { Publisher::new(&publication) };
     // SAFETY: The callbacks are valid for the call.
@@ -455,8 +466,7 @@ pub unsafe extern "C" fn rust_user_agent_style_sheet_publish(
 ///
 /// # Safety
 /// The graph, callback, and publication requirements of rust_style_sheet_compile apply.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_sheet_replace_selectors(
+unsafe fn replace_selectors(
     sheet: &NativeStyleSheet,
     rule_identity: u64,
     source: *const c_void,
@@ -1390,7 +1400,6 @@ mod tests {
         let publication = NativeStylePublication {
             host: host.host(),
             sheet: compiled_sheet,
-            before: 0,
         };
         let environment = FfiMediaEnvironment::new(&[], None);
         let borrowed_environment = environment.borrow();
@@ -1424,6 +1433,7 @@ mod tests {
             rust_style_sheet_compile(
                 &source,
                 0,
+                NativeCompilationPurpose::Rules,
                 Rc::as_ptr(&source).cast(),
                 environment,
                 &callbacks,
@@ -1431,7 +1441,7 @@ mod tests {
             );
         }
         assert_eq!(compiled.get(), 9);
-        crate::css::style_sheet::rust_style_sheet_publish_conditions(&source, host.host(), environment);
+        crate::css::style_sheet::rust_style_sheet_publish_conditions(&source, host.host(), environment, false);
         unsafe extern "C" fn prepare(_: *mut c_void) {}
         let sheets = [Rc::as_ptr(&source)];
         assert!(unsafe {
@@ -1467,6 +1477,7 @@ mod tests {
             rust_style_sheet_compile(
                 &source,
                 import_identity,
+                NativeCompilationPurpose::Rules,
                 Rc::as_ptr(&source).cast(),
                 environment,
                 &callbacks,
@@ -1587,6 +1598,7 @@ mod tests {
             rust_style_sheet_compile(
                 &source,
                 0,
+                NativeCompilationPurpose::Rules,
                 Rc::as_ptr(&source).cast(),
                 environment,
                 &callbacks,

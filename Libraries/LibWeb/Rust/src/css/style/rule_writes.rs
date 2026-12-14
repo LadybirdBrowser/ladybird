@@ -359,11 +359,7 @@ pub(crate) fn publish_user_agent_sheet(source_identity: u64, rules: Vec<Compiled
 
 /// Adds a sheet to the document's style engine standing for the user agent sheet the process published from the native
 /// sheet `source_identity`, and answers the number the host gave it.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_add_user_agent_sheet(
-    host: &crate::render_state::DocumentHost,
-    source_identity: u64,
-) -> u32 {
+pub(crate) fn add_user_agent_sheet(host: &crate::render_state::DocumentHost, source_identity: u64) -> u32 {
     let sheet = host.published_rules().mint_sheet();
     host.write_rules(RuleWrite::AddUserAgentSheet { sheet, source_identity });
     sheet
