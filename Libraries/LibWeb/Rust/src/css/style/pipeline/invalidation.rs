@@ -1160,26 +1160,25 @@ impl InvalidationMap {
         self.memo_slot_count as usize
     }
 
-    /// The memo slot of the compound of `dependency`.
-    pub(super) fn compound_memo_slot(&self, dependency: Dependency) -> u32 {
+    /// The slots for the compound's own tests and, if there is a combinator to the left,
+    /// for the whole selector up to this compound. When matching depends on the shadow root,
+    /// keep both answers in the compound's own slot.
+    pub(super) fn memo_slots(&self, dependency: Dependency, share: bool) -> (u32, Option<u32>) {
         let (part, local) = split(dependency.compound.0);
-        self.memo_starts[part].0 + local
-    }
-
-    /// The memo slot of the own tests of the compound of `dependency`, which the compounds testing
-    /// the same facts alike share, where they share them.
-    pub(super) fn own_tests_memo_slot(&self, dependency: Dependency) -> Option<u32> {
-        let (part, _) = split(dependency.compound.0);
+        let (compounds, shapes, chains) = self.memo_starts[part];
+        let fallback = compounds + local;
         let (held, _) = self.held(dependency);
-        (held.shape != HeldCompound::NO_SHAPE).then(|| self.memo_starts[part].1 + held.shape)
-    }
-
-    /// The memo slot of the compound of `dependency` with what is left of it, which the
-    /// compounds whose chains are alike share, where they share it.
-    pub(super) fn chain_memo_slot(&self, dependency: Dependency) -> Option<u32> {
-        let (part, _) = split(dependency.compound.0);
-        let (held, _) = self.held(dependency);
-        (held.chain != HeldCompound::NO_SHAPE).then(|| self.memo_starts[part].2 + held.chain)
+        let own = if share && held.shape != HeldCompound::NO_SHAPE {
+            shapes + held.shape
+        } else {
+            fallback
+        };
+        let leftwards = if share && held.chain != HeldCompound::NO_SHAPE {
+            chains + held.chain
+        } else {
+            fallback
+        };
+        (own, (held.left != NO_COMPOUND).then_some(leftwards))
     }
 
     /// The names the compound of `dependency` tests, where it tests nothing else, or none.
