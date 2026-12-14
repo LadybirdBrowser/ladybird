@@ -43,9 +43,13 @@ pub fn run(graph: &mut Graph, work: &Zone) {
     run_with_hash(graph, work, |node, replacements| {
         let mut hash = FastHasher::default();
         discriminant(&node.op).hash(&mut hash);
-        node.inputs.len().hash(&mut hash);
-        for input in &node.inputs {
+        // Most numbered operations have just one input. We check the input counts on a hit.
+        if let [input] = node.inputs.as_slice() {
             replacements.resolve(*input).hash(&mut hash);
+        } else {
+            for input in &node.inputs {
+                replacements.resolve(*input).hash(&mut hash);
+            }
         }
         hash.finish()
     });
