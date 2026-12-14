@@ -240,17 +240,29 @@ impl RetainedState {
     /// of the pool where many move. Installing an element reads only its own records, which none of this changes.
     fn element_move_damages(&self, live: &Live, elements: &[StyleNodeID]) -> Vec<u32> {
         const ELEMENTS_PER_TASK: usize = 64;
-        let moves = |&(index, new): &(usize, &Arc<Record>)| {
-            let node = elements[index];
-            let old = self.computed_group_sets.assigned_style_record(node);
-            old.map_or(0, |old| self.element_record_damage_to(node, old.raw(), new))
+        // Restyling a list often moves many elements between the same two records. Compare each pair
+        // once per task, keeping elements whose boxes react differently to the same change apart.
+        let moves = || {
+            #[expect(
+                clippy::mutable_key_type,
+                reason = "only the address of the new record enters the key"
+            )]
+            let mut damages = HashMap::default();
+            move |&(index, old, new): &(usize, computed::FinalStyleRecordID, &Arc<Record>)| {
+                let facts = self.element_damage_facts(elements[index], false);
+                *damages
+                    .entry(PointerKey::new(new, (old, facts)))
+                    .or_insert_with(|| self.element_record_damage_to(facts, old, new))
+            }
         };
         // NB: An element's first style moves from nothing, which is every element of a page arriving.
-        let moving: Vec<(usize, &Arc<Record>)> = elements
+        let moving: Vec<_> = elements
             .iter()
             .enumerate()
-            .filter(|&(_, &node)| self.computed_group_sets.assigned_style_record(node).is_some())
-            .filter_map(|(index, &node)| Some((index, live.demanded_record(node)?)))
+            .filter_map(|(index, &node)| {
+                let old = self.computed_group_sets.assigned_style_record(node)?;
+                Some((index, old, live.demanded_record(node)?))
+            })
             .collect();
         let pool = self.style_layout_pool.as_ref().and_then(|pool| pool.started());
         let answers: Vec<u32> = match pool.as_deref() {
@@ -259,14 +271,17 @@ impl RetainedState {
                 pool.install(|| {
                     moving
                         .par_chunks(ELEMENTS_PER_TASK)
-                        .flat_map_iter(|chunk| chunk.iter().map(moves))
+                        .flat_map_iter(|chunk| chunk.iter().map(moves()))
                         .collect()
                 })
             }
-            _ => moving.iter().map(moves).collect(),
+            _ => moving
+                .chunks(ELEMENTS_PER_TASK)
+                .flat_map(|chunk| chunk.iter().map(moves()))
+                .collect(),
         };
         let mut damages = vec![0; elements.len()];
-        for (&(index, _), answer) in moving.iter().zip(answers) {
+        for (&(index, ..), answer) in moving.iter().zip(answers) {
             damages[index] = answer;
         }
         damages
@@ -1040,6 +1055,45 @@ mod tests {
     use super::super::super::custom_property_environments::environment_identity;
     use super::super::test_support::*;
     use std::collections::HashMap;
+
+    #[test]
+    fn only_a_fieldset_rebuilds_its_content_box_for_the_same_alignment_change() {
+        use super::super::super::bridge::{ElementBoxKind, MainEffects};
+        use super::super::super::style_invalidation::main_effects_of_damage;
+
+        let (mut engine, nodes) = linear_document();
+        let sheet = add_sheet(&mut engine, TreeScopeID::DOCUMENT);
+        add_rules(
+            &mut engine,
+            sheet,
+            "div { display: flex } .center { justify-content: center }",
+        );
+        add_class(&mut engine, nodes[1], "center");
+        add_class(&mut engine, nodes[2], "center");
+        start_live(&mut engine, nodes[0]);
+
+        // Both boxes move from the third child's style to the same centered style.
+        assert!(std::sync::Arc::ptr_eq(
+            &live_record(&engine, nodes[1]),
+            &live_record(&engine, nodes[2])
+        ));
+        engine.set_element_box_kind(nodes[2], ElementBoxKind::FieldSet);
+        let old = live_record(&engine, nodes[3]);
+        let state = &mut engine.retained;
+        let installed = state.install_record(&old, &mut Default::default());
+        let children = &nodes[1..=2];
+        for &node in children {
+            state.computed_group_sets.assign_installed_record(node, installed);
+        }
+        let damages = state.element_move_damages(state.live_style.as_ref().unwrap(), children);
+        let rebuilds = |damage| {
+            main_effects_of_damage(Some(damage), [])
+                .0
+                .intersects(MainEffects::REBUILD)
+        };
+        assert!(!rebuilds(damages[0]));
+        assert!(rebuilds(damages[1]));
+    }
 
     #[test]
     fn a_store_holding_what_the_record_of_an_element_holds_resolves_to_its_environment() {
