@@ -7,7 +7,7 @@
 //! The style sheets of a document or shadow root, in the order they cascade: its CSS style sheets in tree order, its
 //! adopted sheets, and a document's view transition sheet and injected author sheets.
 
-use super::sheet_input::{self, FfiSheetFontsChange, RecordInEngine};
+use super::sheet_input::{self, FfiSheetFontsChange, RecordInEngine, node};
 use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
 use crate::dom::bindings::{OnMainThread, OnMainThreadByContract};
 use crate::dom::element::as_element;
@@ -312,9 +312,9 @@ pub(super) fn invalidate_rule_caches_of_owners(sheet: &NativeStyleSheet) {
         return;
     }
     let has_counter_style_rules = has_counter_style_rules(sheet);
-    for index in 0..sheet.engine.owner_count() {
+    for index in 0..sheet.engine.owners.len() {
         // SAFETY: The owner is live.
-        unsafe { web_css_scope_sheet_changed(sheet.engine.owner(index).cell(), has_counter_style_rules) };
+        unsafe { web_css_scope_sheet_changed(sheet.engine.owners.get(index).cell(), has_counter_style_rules) };
     }
 }
 
@@ -397,14 +397,14 @@ pub(super) fn publish_cascade_layer_order(scope: NodeRef, mut pending_attachment
 
 fn insert_sheet_in_tree_order(sheets: &mut Vec<ScopeSheet>, sheet: ScopeSheet) {
     let owner_node = sheet
-        .0
+        .engine
         .owner_node()
         .expect("a sheet of a style sheet list has an owner node");
     let index = (0..sheets.len())
         .rev()
         .find(|&index| {
             let existing = sheets[index]
-                .0
+                .engine
                 .owner_node()
                 .expect("a sheet of a style sheet list has an owner node");
             compare_document_position(existing, owner_node) & DOCUMENT_POSITION_FOLLOWING != 0
@@ -413,10 +413,14 @@ fn insert_sheet_in_tree_order(sheets: &mut Vec<ScopeSheet>, sheet: ScopeSheet) {
     sheets.insert(index, sheet);
 }
 
-fn attach_after_adding(scope: NodeRef, sheet: &NativeStyleSheet, record: RecordInEngine) {
+fn add_sheet(scope: NodeRef, entry: ScopeSheet, record: RecordInEngine) {
+    let sheet = &*entry.0.clone();
+    sheet_input::add_owner(sheet, scope);
+    insert_sheet_in_tree_order(&mut data_of(scope).sheets.borrow_mut(), entry);
+    synchronize_css_connected_font_order(scope, sheet);
     if record == RecordInEngine::Yes {
         let following = following_sheet(scope, sheet);
-        sheet_input::record_stylesheet_attached(sheet, scope, following.as_deref(), sheet.is_in_import_graph());
+        sheet_input::record_stylesheet_attached(sheet, scope, following.as_deref());
     }
     // NOTE: We evaluate media queries immediately when adding a new sheet.
     //       This coalesces the full document style invalidations.
@@ -427,14 +431,6 @@ fn attach_after_adding(scope: NodeRef, sheet: &NativeStyleSheet, record: RecordI
         sheet_input::record_stylesheet_conditions_in_scope(sheet, scope);
     }
     invalidate_rule_cache_after_style_sheet_change(scope, sheet);
-}
-
-fn add_sheet(scope: NodeRef, entry: ScopeSheet, record: RecordInEngine) {
-    let sheet = &*entry.0.clone();
-    sheet_input::add_owner(sheet, scope);
-    insert_sheet_in_tree_order(&mut data_of(scope).sheets.borrow_mut(), entry);
-    synchronize_css_connected_font_order(scope, sheet);
-    attach_after_adding(scope, sheet, record);
 }
 
 fn take_sheet(scope: NodeRef, sheet: &NativeStyleSheet) -> ScopeSheet {
@@ -504,14 +500,6 @@ fn add_a_css_style_sheet(cx: impl OnMainThread, scope: NodeRef, entry: ScopeShee
     sheet_input::set_disabled(cx, sheet, true);
 }
 
-/// # Safety
-///
-/// `cell` must be a live node, and the call made on the main thread.
-unsafe fn node(cell: &NodeCell) -> NodeRef {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { NodeRef::from_cell(cell, &main_thread()) }
-}
-
 /// The document or shadow root whose CSS style sheets hold those of `element`.
 pub(crate) fn style_scope_of(element: NodeRef) -> NodeRef {
     let root = element.root();
@@ -524,8 +512,8 @@ pub(crate) fn style_scope_of(element: NodeRef) -> NodeRef {
 
 /// The document or shadow root whose list holds `sheet`, which has an owner node.
 fn single_owner(sheet: &NativeStyleSheet) -> NodeRef {
-    assert_eq!(sheet.engine.owner_count(), 1);
-    sheet.engine.owner(0)
+    assert_eq!(sheet.engine.owners.len(), 1);
+    sheet.engine.owners.get(0)
 }
 
 pub(crate) fn initialize_a_css_style_sheet(
@@ -578,7 +566,7 @@ pub(crate) fn remove_from_its_list(sheet: &NativeStyleSheet) {
 /// Moves `sheet`, whose owner node moved, from the list that holds it to its place in the list of its owner node.
 pub(crate) fn move_sheet(sheet: &NativeStyleSheet) {
     let source = single_owner(sheet);
-    let destination = style_scope_of(sheet.owner_node().expect("a sheet of a list has an owner node"));
+    let destination = style_scope_of(sheet.engine.owner_node().expect("a sheet of a list has an owner node"));
     if source != destination {
         let entry = remove_sheet(source, sheet, RecordInEngine::Yes);
         add_sheet(destination, entry, RecordInEngine::Yes);
@@ -588,7 +576,7 @@ pub(crate) fn move_sheet(sheet: &NativeStyleSheet) {
     insert_sheet_in_tree_order(&mut data_of(source).sheets.borrow_mut(), entry);
     synchronize_css_connected_font_order(source, sheet);
     let following = following_sheet(source, sheet);
-    sheet_input::record_stylesheet_attached(sheet, source, following.as_deref(), sheet.is_in_import_graph());
+    sheet_input::record_stylesheet_attached(sheet, source, following.as_deref());
     invalidate_rule_cache_after_style_sheet_change(source, sheet);
 }
 
@@ -715,22 +703,18 @@ pub unsafe extern "C" fn rust_style_scope_view_transition_sheet(
     // SAFETY: Guaranteed by the caller.
     let document = unsafe { node(document) };
     let field = field_of(document);
+    let Some(data) = (if sheet.is_some() {
+        Some(field.ensure())
+    } else {
+        field.get()
+    }) else {
+        return std::ptr::null();
+    };
+    let mut slot = data.view_transition_sheet.borrow_mut();
     if let Some(sheet) = sheet {
-        field
-            .ensure()
-            .view_transition_sheet
-            .borrow_mut()
-            .get_or_insert_with(|| ScopeSheet::new(sheet));
+        slot.get_or_insert_with(|| ScopeSheet::new(sheet));
     }
-    field
-        .get()
-        .and_then(|data| {
-            data.view_transition_sheet
-                .borrow()
-                .as_ref()
-                .map(|sheet| sheet.0.companion())
-        })
-        .unwrap_or(std::ptr::null())
+    slot.as_ref().map_or(std::ptr::null(), |sheet| sheet.0.companion())
 }
 
 /// Adds `sheet`, parsed from `text`, to the injected sheets of `document` with `handle` and `origin`. A sheet of the
@@ -764,7 +748,7 @@ pub unsafe extern "C" fn rust_style_scope_add_injected_sheet(
     //     injected author sheet, the sheet follows every other author sheet of the document.
     sheet_input::add_owner(sheet, document);
     synchronize_css_connected_font_order(document, sheet);
-    sheet_input::record_stylesheet_attached(sheet, document, None, sheet.is_in_import_graph());
+    sheet_input::record_stylesheet_attached(sheet, document, None);
     sheet_input::evaluate_media_queries(sheet, document);
     sheet_input::record_stylesheet_conditions_in_scope(sheet, document);
     invalidate_rule_cache_after_style_sheet_change(document, sheet);
@@ -872,7 +856,7 @@ pub fn adopted_sheet_attached(
         None if scope.is_document() => field_of(scope).get().and_then(first_injected_author_sheet),
         None => None,
     };
-    sheet_input::record_stylesheet_attached(sheet, scope, following.as_deref(), sheet.is_in_import_graph());
+    sheet_input::record_stylesheet_attached(sheet, scope, following.as_deref());
     invalidate_style_after_adopting_style_sheet(scope, sheet);
 }
 
@@ -902,7 +886,7 @@ pub(crate) fn shadow_root_adopted_sheets_moved(shadow_root: NodeRef, attach: boo
     };
     for_each_in(&data.adopted, live, &mut |sheet| {
         if attach {
-            sheet_input::record_stylesheet_attached(sheet, shadow_root, None, sheet.is_in_import_graph());
+            sheet_input::record_stylesheet_attached(sheet, shadow_root, None);
             invalidate_style_after_adopting_style_sheet(shadow_root, sheet);
         } else {
             sheet_input::record_stylesheet_detached(sheet, shadow_root);

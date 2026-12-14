@@ -78,14 +78,6 @@ impl SheetEngineState {
         self.flags.set(if value { flags | flag } else { flags });
     }
 
-    pub(super) fn owner_count(&self) -> usize {
-        self.owners.len()
-    }
-
-    pub(super) fn owner(&self, index: usize) -> NodeRef {
-        self.owners.get(index)
-    }
-
     pub(super) fn owner_node(&self) -> Option<NodeRef> {
         // SAFETY: The state of the sheet traces its owner node.
         unsafe { NodeRef::from_member(&self.owner_node) }
@@ -163,11 +155,11 @@ impl NativeStyleSheet {
         engine.owners.push(owner);
         let mut positions = self.owner_positions.take();
         if let Some(positions) = &mut positions {
-            positions.insert(owner.pointer().compressed(), (engine.owner_count() - 1) as u32);
-        } else if engine.owner_count() > OWNERS_FOUND_BY_WALKING {
+            positions.insert(owner.pointer().compressed(), (engine.owners.len() - 1) as u32);
+        } else if engine.owners.len() > OWNERS_FOUND_BY_WALKING {
             positions = Some(Box::new(
-                (0..engine.owner_count())
-                    .map(|index| (engine.owner(index).pointer().compressed(), index as u32))
+                (0..engine.owners.len())
+                    .map(|index| (engine.owners.get(index).pointer().compressed(), index as u32))
                     .collect(),
             ));
         }
@@ -179,7 +171,7 @@ impl NativeStyleSheet {
             return;
         };
         let engine = &self.engine;
-        let last = engine.owner(engine.owner_count() - 1);
+        let last = engine.owners.get(engine.owners.len() - 1);
         engine.owners.swap_remove(index);
         let mut positions = self.owner_positions.take();
         if let Some(map) = &mut positions {
@@ -187,7 +179,7 @@ impl NativeStyleSheet {
             if last != owner {
                 map.insert(last.pointer().compressed(), index as u32);
             }
-            if engine.owner_count() == 0 {
+            if engine.owners.is_empty() {
                 positions = None;
             }
         }
@@ -220,7 +212,7 @@ impl NativeStyleSheet {
     }
 
     pub(super) fn has_document_owner(&self) -> bool {
-        (0..self.engine.owner_count()).any(|index| self.engine.owner(index).is_document())
+        (0..self.engine.owners.len()).any(|index| self.engine.owners.get(index).is_document())
     }
 
     /// Calls `callback` with the sheet each import rule of the sheet in effect loaded, in order.
@@ -249,14 +241,10 @@ impl NativeStyleSheet {
 
     /// The document of the first owner, or else of the owner node, or none.
     pub(super) fn owning_document(&self) -> Option<NodeRef> {
-        if self.engine.owner_count() != 0 {
-            return Some(self.engine.owner(0).document());
+        if !self.engine.owners.is_empty() {
+            return Some(self.engine.owners.get(0).document());
         }
         self.engine.owner_node().map(NodeRef::document)
-    }
-
-    pub(super) fn owner_node(&self) -> Option<NodeRef> {
-        self.engine.owner_node()
     }
 
     pub(super) fn occurrence_id(&self) -> u64 {

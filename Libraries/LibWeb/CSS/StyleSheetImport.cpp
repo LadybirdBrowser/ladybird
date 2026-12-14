@@ -362,7 +362,7 @@ void StyleSheetImport::set_style_sheet(NonnullRefPtr<StyleSheetState> style_shee
 
     // The rules the import brings in arrive now, at the position the import already holds.
     if (m_parent_style_sheet)
-        record_imported_style_sheet_loaded(m_identity, *m_parent_style_sheet);
+        StyleEngineFFI::rust_sheet_record_rule_inserted(m_parent_style_sheet->native_sheet().handle(), nullptr, m_identity);
     m_style_sheet->invalidate_owners();
 }
 
