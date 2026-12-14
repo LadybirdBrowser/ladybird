@@ -460,8 +460,7 @@ pub(super) struct BucketEntry {
     /// The key every earlier sibling of a subject right of `~` carries one of, where
     /// [`Self::HAS_SIBLING_KEY`] says the entry has one.
     sibling_key: u32,
-    /// The dispatch bloom bits of the ids and classes the subject compound tests, which an element
-    /// lacking any of cannot match.
+    /// The Bloom bits an element has to carry to match the subject compound.
     subject_bloom: u64,
 }
 
@@ -523,7 +522,8 @@ impl BucketEntry {
             entry: entry | flags,
             selector: selector_ref,
             sibling_key: sibling_key.unwrap_or(0),
-            subject_bloom: subject.required_dispatch_bloom(),
+            subject_bloom: subject.required_dispatch_bloom()
+                | super::super::component_matching::subject_namespace(selector).map_or(0, super::bloom::namespace_bit),
         }
     }
 }
@@ -723,8 +723,7 @@ pub(super) struct BucketSlot<'a> {
 }
 
 impl BucketSlot<'_> {
-    /// The dispatch bloom bits of the ids and classes the subject compound tests, which an element
-    /// lacking any of cannot match.
+    /// The Bloom bits an element has to carry to match the subject compound.
     #[inline(always)]
     pub(super) fn subject_bloom(&self) -> u64 {
         u64::from(self.words[BUCKET_SLOT_BLOOM_LOW]) | u64::from(self.words[BUCKET_SLOT_BLOOM_HIGH]) << 32
