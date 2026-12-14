@@ -1167,21 +1167,18 @@ private:
             }
         }
         // NB: Every page is asked, as its report of a handler may still be on its way. A page without one answers at once.
-        //     A page whose process does not respond cannot prompt either, so the tab closes as if it had answered.
+        //     A page whose process does not respond cannot prompt either, so it counts as if it had let the tab close,
+        //     and the answers of the other pages still count.
         m_document_id = traversable.active_document().id();
+        m_check_id = {};
         m_responsiveness_watches.clear();
-        traversable.for_each_hosting_page([&](WebContentPage& page) {
-            m_responsiveness_watches.append(ResponsivenessWatch::create(page, [self = NonnullRefPtr { *this }] {
-                if (running_checks().get(self->m_view_id) == self.ptr())
-                    self->answer(true);
-            }));
-        });
+        traversable.for_each_hosting_page([&](WebContentPage& page) { watch(page); });
         Vector<Web::HTML::CrossProcessId> navigables;
         traversable.for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
             navigables.append(navigable.id());
             return IterationDecision::Continue;
         });
-        (void)traversable.check_if_unloading_is_canceled(move(navigables), {}, {}, {}, Web::HTML::UnloadPromptShown::No,
+        auto check_id = traversable.check_if_unloading_is_canceled(move(navigables), {}, {}, {}, Web::HTML::UnloadPromptShown::No,
             [self = NonnullRefPtr { *this }](Web::HTML::CheckIfUnloadingIsCanceledResult result, Web::HTML::UnloadPromptShown) {
                 // NB: A check that a process which stopped responding answered meanwhile is over.
                 if (running_checks().get(self->m_view_id) != self.ptr())
@@ -1201,6 +1198,21 @@ private:
                 }
                 self->answer(true);
             });
+        if (running_checks().get(m_view_id) == this)
+            m_check_id = check_id;
+    }
+
+    // NB: The pages are asked one after another, so a page whose process stops responding before it is asked is
+    //     watched again until it is.
+    void watch(WebContentPage& page)
+    {
+        m_responsiveness_watches.append(ResponsivenessWatch::create(page, [self = NonnullRefPtr { *this }, page = NonnullRefPtr { page }] {
+            if (running_checks().get(self->m_view_id) != self.ptr() || !self->m_check_id.has_value() || !self->m_view)
+                return;
+            self->m_view->traversable().did_receive_beforeunload_check_result(*page, *self->m_check_id, Web::HTML::CheckIfUnloadingIsCanceledResult::Continue, Web::HTML::UnloadPromptShown::No);
+            if (running_checks().get(self->m_view_id) == self.ptr() && page->is_open())
+                self->watch(*page);
+        }));
     }
 
     void answer(bool closes)
@@ -1217,6 +1229,7 @@ private:
     WeakPtr<ViewImplementation> m_view;
     u64 m_view_id { 0 };
     Web::HTML::CrossProcessId m_document_id;
+    Optional<Web::HTML::CrossProcessId> m_check_id;
     Vector<NonnullRefPtr<ResponsivenessWatch>> m_responsiveness_watches;
     Vector<OnAnswer> m_waiters;
 };
