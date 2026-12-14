@@ -183,6 +183,7 @@ impl<'w> ValueLiveness<'w> {
         Ok(liveness)
     }
 
+    #[inline]
     pub fn is_live_in(&self, block: BlockId, value: NodeId) -> bool {
         self.live_in.get(block.index()).binary_search(&value).is_ok()
     }
