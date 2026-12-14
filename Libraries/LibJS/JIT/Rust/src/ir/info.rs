@@ -45,6 +45,21 @@ impl NodeProperties {
         allocates: false,
     };
 
+    /// Effects of a call to a runtime helper.
+    fn for_helper(intrinsic: Intrinsic) -> Self {
+        let call = intrinsic
+            .helper_call()
+            .expect("intrinsics called through a helper have one");
+        // NB: Helpers that answer with a number or a boolean make no
+        //     cells.
+        Self {
+            allocates: matches!(call.result, HelperResult::String | HelperResult::Value),
+            reads: call.reads,
+            writes: call.writes,
+            ..Self::CALL
+        }
+    }
+
     /// Reads `reads` and has no other effect.
     const fn reading(reads: Locations) -> Self {
         Self { reads, ..Self::PURE }
@@ -178,7 +193,9 @@ impl Inputs {
 /// What the compiler knows about an op (see `Op::info()`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OpInfo {
-    pub properties: NodeProperties,
+    // For a helper call the signature supplies both its inputs and its effects.
+    // Look up the signature only for queries that need it.
+    fixed_properties: NodeProperties,
     /// Why the node exits to the interpreter, if it can exit eagerly: before its side effects, resuming at the
     /// current bytecode.
     pub exit_kind: Option<ExitKind>,
@@ -194,15 +211,31 @@ pub struct OpInfo {
 }
 
 impl OpInfo {
+    #[inline]
+    pub fn properties(&self) -> NodeProperties {
+        match self.inputs {
+            Inputs::HelperCall(intrinsic) => NodeProperties::for_helper(intrinsic),
+            _ => self.fixed_properties,
+        }
+    }
+
     /// An op without effects or exits, taking `inputs`.
     const fn pure(inputs: Inputs) -> Self {
         Self {
-            properties: NodeProperties::PURE,
+            fixed_properties: NodeProperties::PURE,
             exit_kind: None,
             refined_input: None,
             is_control: false,
             never_empty: false,
             inputs,
+        }
+    }
+
+    /// A helper call takes its effects from the signature in `properties()`.
+    const fn helper_call(intrinsic: Intrinsic) -> Self {
+        Self {
+            inputs: Inputs::HelperCall(intrinsic),
+            ..Self::pure(Inputs::NONE)
         }
     }
 
@@ -224,7 +257,10 @@ impl OpInfo {
     }
 
     const fn with_properties(self, properties: NodeProperties) -> Self {
-        Self { properties, ..self }
+        Self {
+            fixed_properties: properties,
+            ..self
+        }
     }
 
     const fn exiting(self, kind: ExitKind) -> Self {
@@ -286,20 +322,7 @@ impl Op<'_> {
             Op::IsCallable => OpInfo::pure(I::TAGGED).never_empty(),
             Op::ToBoolean => OpInfo::pure(I::TAGGED).with_properties(P::CALL),
             Op::PrimitiveToString => OpInfo::pure(I::TAGGED).with_properties(P::ALLOCATING_CALL),
-            Op::CallIntrinsic { intrinsic } => {
-                let call = intrinsic
-                    .helper_call()
-                    .expect("intrinsics called through a helper have one");
-                // NB: Helpers that answer with a number or a boolean make no
-                //     cells.
-                OpInfo::pure(I::HelperCall(*intrinsic)).with_properties(P {
-                    is_call: true,
-                    allocates: matches!(call.result, HelperResult::String | HelperResult::Value),
-                    reads: call.reads,
-                    writes: call.writes,
-                    ..P::PURE
-                })
-            }
+            Op::CallIntrinsic { intrinsic } => OpInfo::helper_call(*intrinsic),
             Op::CallArraySplice => OpInfo::pure(I::AtLeast(&[Repr::Tagged, Repr::Int32, Repr::Int32], Repr::Tagged))
                 .with_properties(P {
                     is_call: true,
@@ -636,7 +659,7 @@ impl Op<'_> {
     }
 
     pub fn properties(&self) -> NodeProperties {
-        self.info().properties
+        self.info().properties()
     }
 
     /// Why this node exits to the interpreter, if it can exit eagerly.
