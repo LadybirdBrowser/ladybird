@@ -41,7 +41,7 @@ use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::object::{IndexedStorageKind, Object, SeenObjects, WantedAccessorParts};
-use crate::runtime::private_environment::{PrivateEnvironment, PrivateName};
+use crate::runtime::private_environment::PrivateEnvironment;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 use crate::runtime::reference::Reference;
@@ -79,47 +79,6 @@ fn running_private_environment(vm: &Vm) -> Gc<PrivateEnvironment> {
 #[cold]
 fn throw_type_error(vm: &Vm, pc: u32, error_type: ErrorType) -> SlowPathControl {
     throw_error(vm, pc, ErrorKind::TypeError, error_type, &[])
-}
-
-// 6.2.4.9 MakePrivateReference ( baseValue, privateIdentifier ), https://tc39.es/ecma262/#sec-makeprivatereference
-/// The [[ReferencedName]] of the private reference, whose [[Base]] is the base value.
-fn make_private_reference(vm: &Vm, private_identifier: &Utf16FlyString) -> PrivateName {
-    // 1. Let privEnv be the running execution context's PrivateEnvironment.
-    // 2. Assert: privEnv is not null.
-    let private_environment = running_private_environment(vm);
-
-    // 3. Let privateName be ResolvePrivateIdentifier(privEnv, privateIdentifier).
-    // 4. Return the Reference Record { [[Base]]: baseValue, [[ReferencedName]]: privateName, [[Strict]]: true, [[ThisValue]]: empty }.
-    private_environment.resolve_private_identifier(private_identifier)
-}
-
-/// GetValue of a private reference, as Reference::get_value does it.
-// 6.2.4.5 GetValue ( V ), https://tc39.es/ecma262/#sec-getvalue
-fn get_private_reference_value(vm: &Vm, base_value: Value, private_name: &PrivateName) -> ThrowCompletionOr<Value> {
-    // 4. If IsPropertyReference(V) is true, then
-    // a. Let baseObj be ? ToObject(V.[[Base]]).
-    let base_obj = base_value.to_object(vm)?;
-
-    // b. If IsPrivateReference(V) is true, then
-    // i. Return ? PrivateGet(baseObj, V.[[ReferencedName]]).
-    base_obj.private_get(vm, private_name)
-}
-
-/// PutValue of a private reference, as Reference::put_value does it.
-// 6.2.4.6 PutValue ( V, W ), https://tc39.es/ecma262/#sec-putvalue
-fn put_private_reference_value(
-    vm: &Vm,
-    base_value: Value,
-    private_name: &PrivateName,
-    value: Value,
-) -> ThrowCompletionOr<()> {
-    // 5. If IsPropertyReference(V) is true, then
-    // a. Let baseObj be ? ToObject(V.[[Base]]).
-    let base_obj = base_value.to_object(vm)?;
-
-    // b. If IsPrivateReference(V) is true, then
-    // i. Return ? PrivateSet(baseObj, V.[[ReferencedName]], W).
-    base_obj.private_set(vm, private_name, value)
 }
 
 pub fn get_by_id(vm: &Vm, pc: u32, instruction: &op::GetById, values: &mut op::GetByIdValues) -> SlowPathControl {
@@ -873,56 +832,55 @@ pub fn add_private_name(vm: &Vm, pc: u32, instruction: &op::AddPrivateName) -> S
     SlowPathControl::continue_at(pc + op::AddPrivateName::LENGTH)
 }
 
-// Direct handler for GetPrivateById: bypasses Reference indirection.
 pub fn get_private_by_id(
     vm: &Vm,
     pc: u32,
     instruction: &op::GetPrivateById,
     values: &mut op::GetPrivateByIdValues,
 ) -> SlowPathControl {
-    let base_value = values.base;
-
-    if !base_value.is_object() {
-        asm_try!(vm, pc, base_value.to_object(vm));
-        let private_name = make_private_reference(vm, vm.current_executable().get_identifier(&instruction.property));
-        let result = asm_try!(vm, pc, get_private_reference_value(vm, base_value, &private_name));
-        values.dst = result;
-        return SlowPathControl::continue_at(pc + op::GetPrivateById::LENGTH);
-    }
-
+    // 6.2.4.9 MakePrivateReference ( baseValue, privateIdentifier ), https://tc39.es/ecma262/#sec-makeprivatereference
+    // 1. Let privEnv be the running execution context's PrivateEnvironment.
+    // 2. Assert: privEnv is not null.
     let private_environment = running_private_environment(vm);
+
+    // 3. Let privateName be ResolvePrivateIdentifier(privEnv, privateIdentifier).
     let private_name =
         private_environment.resolve_private_identifier(vm.current_executable().get_identifier(&instruction.property));
-    let result = asm_try!(vm, pc, base_value.as_object().private_get(vm, &private_name));
-    values.dst = result;
+
+    // 6.2.4.5 GetValue ( V ), https://tc39.es/ecma262/#sec-getvalue
+    // 4. If IsPropertyReference(V) is true, then
+    // a. Let baseObj be ? ToObject(V.[[Base]]).
+    let base_obj = asm_try!(vm, pc, values.base.to_object(vm));
+
+    // b. If IsPrivateReference(V) is true, then
+    // i. Return ? PrivateGet(baseObj, V.[[ReferencedName]]).
+    values.dst = asm_try!(vm, pc, base_obj.private_get(vm, &private_name));
     SlowPathControl::continue_at(pc + op::GetPrivateById::LENGTH)
 }
 
-// Direct handler for PutPrivateById: bypasses Reference indirection.
 pub fn put_private_by_id(
     vm: &Vm,
     pc: u32,
     instruction: &op::PutPrivateById,
     values: &mut op::PutPrivateByIdValues,
 ) -> SlowPathControl {
-    let base_value = values.base;
-    let value = values.src;
-
-    if !base_value.is_object() {
-        let object = asm_try!(vm, pc, base_value.to_object(vm));
-        let private_name = make_private_reference(vm, vm.current_executable().get_identifier(&instruction.property));
-        asm_try!(
-            vm,
-            pc,
-            put_private_reference_value(vm, Value::from_object(object), &private_name, value)
-        );
-        return SlowPathControl::continue_at(pc + op::PutPrivateById::LENGTH);
-    }
-
+    // 6.2.4.9 MakePrivateReference ( baseValue, privateIdentifier ), https://tc39.es/ecma262/#sec-makeprivatereference
+    // 1. Let privEnv be the running execution context's PrivateEnvironment.
+    // 2. Assert: privEnv is not null.
     let private_environment = running_private_environment(vm);
+
+    // 3. Let privateName be ResolvePrivateIdentifier(privEnv, privateIdentifier).
     let private_name =
         private_environment.resolve_private_identifier(vm.current_executable().get_identifier(&instruction.property));
-    asm_try!(vm, pc, base_value.as_object().private_set(vm, &private_name, value));
+
+    // 6.2.4.6 PutValue ( V, W ), https://tc39.es/ecma262/#sec-putvalue
+    // 5. If IsPropertyReference(V) is true, then
+    // a. Let baseObj be ? ToObject(V.[[Base]]).
+    let base_obj = asm_try!(vm, pc, values.base.to_object(vm));
+
+    // b. If IsPrivateReference(V) is true, then
+    // i. Return ? PrivateSet(baseObj, V.[[ReferencedName]], W).
+    asm_try!(vm, pc, base_obj.private_set(vm, &private_name, values.src));
     SlowPathControl::continue_at(pc + op::PutPrivateById::LENGTH)
 }
 
