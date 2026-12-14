@@ -386,8 +386,11 @@ impl Reader {
                         seek_position
                     );
                 }
-            } else if MATROSKA_TRACE_DEBUG {
-                dbgln!("Unknown SeekHead child element ID {:#010x}", seek_head_child_id);
+            } else {
+                if MATROSKA_TRACE_DEBUG {
+                    dbgln!("Unknown SeekHead child element ID {:#010x}", seek_head_child_id);
+                }
+                streamer.read_unknown_element()?;
             }
 
             Ok(ElementIterationDecision::Continue)
