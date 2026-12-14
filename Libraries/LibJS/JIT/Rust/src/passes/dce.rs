@@ -14,7 +14,6 @@ use super::edit;
 use crate::ir::Graph;
 use crate::ir::Op;
 use ak::Zone;
-use ak::ZoneBitSet;
 use ak::ZoneVec;
 
 /// Whether a node can be dropped when its value is unused.
@@ -42,14 +41,14 @@ pub fn run(graph: &mut Graph, work: &Zone) {
 
 fn remove_dead_nodes(graph: &mut Graph, work: &Zone) {
     let count = graph.nodes.len();
-    let mut live = ZoneBitSet::new_in(count, work);
-    let mut live_frames = ZoneBitSet::new_in(graph.frame_states.len(), work);
+    let live = work.alloc_slice_fill(count, false);
+    let live_frames = work.alloc_slice_fill(graph.frame_states.len(), false);
     let mut pending = ZoneVec::with_capacity_in(count.min(256), work);
     for block in &graph.blocks {
         for node in block.nodes() {
             let data = graph.node(node);
-            if (data.repr.is_none() || !is_removable(&data.op)) && !live.contains(node.index()) {
-                live.insert(node.index());
+            if (data.repr.is_none() || !is_removable(&data.op)) && !live[node.index()] {
+                live[node.index()] = true;
                 pending.push(node);
             }
         }
@@ -57,21 +56,21 @@ fn remove_dead_nodes(graph: &mut Graph, work: &Zone) {
     while let Some(node) = pending.pop() {
         let data = graph.node(node);
         for &input in &data.inputs {
-            if !live.contains(input.index()) {
-                live.insert(input.index());
+            if !live[input.index()] {
+                live[input.index()] = true;
                 pending.push(input);
             }
         }
         let mut frame = data.frame_state;
         while let Some(id) = frame {
-            if live_frames.contains(id.index()) {
+            if live_frames[id.index()] {
                 break;
             }
-            live_frames.insert(id.index());
+            live_frames[id.index()] = true;
             let state = graph.frame_state(id);
             for &(_, value) in &state.values {
-                if !live.contains(value.index()) {
-                    live.insert(value.index());
+                if !live[value.index()] {
+                    live[value.index()] = true;
                     pending.push(value);
                 }
             }
@@ -79,8 +78,8 @@ fn remove_dead_nodes(graph: &mut Graph, work: &Zone) {
         }
     }
     for block in &mut graph.blocks {
-        block.body.retain(|node| live.contains(node.index()));
-        block.phis.retain(|node| live.contains(node.index()));
+        block.body.retain(|node| live[node.index()]);
+        block.phis.retain(|node| live[node.index()]);
     }
 }
 
