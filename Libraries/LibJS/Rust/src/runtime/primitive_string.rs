@@ -218,8 +218,11 @@ impl PrimitiveString {
         characters: [u8; INLINE_STRING_CAPACITY],
         length: usize,
     ) -> Gc<PrimitiveString> {
+        // The callers already handled empty strings and single ASCII characters.
+        debug_assert!((2..=INLINE_STRING_CAPACITY).contains(&length));
         if length < size_of::<usize>() {
-            return Self::create(vm, Utf16String::from_ascii(&characters[..length]));
+            let string = Utf16String::from_ascii(&characters[..length]);
+            return Self::create_from_nontrivial_fly_string(vm, &to_utf16_fly_string(&string));
         }
         vm.heap().allocate(|_| InlineString::new(characters, length)).upcast()
     }
