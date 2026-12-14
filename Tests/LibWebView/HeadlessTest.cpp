@@ -14,6 +14,7 @@
 #include <LibFileSystem/FileSystem.h>
 #include <LibGamepad/SDLGamepadSource.h>
 #include <LibWebView/GamepadManager.h>
+#include <errno.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -39,7 +40,10 @@ HeadlessTestEnvironment::HeadlessTestEnvironment(StringView name, unsigned timeo
     alarm(timeout_seconds);
 
     MUST(Core::Directory::create(m_directory, Core::Directory::CreateDirectories::Yes));
-    MUST(Core::Environment::set("XDG_CONFIG_HOME"sv, m_directory, Core::Environment::Overwrite::Yes));
+    // NB: The browser and its helpers keep their settings, profiles and caches in the test's directory, so that no test
+    //     reads or writes the profile of the user, such as the extensions installed there.
+    for (auto name : { "XDG_CONFIG_HOME"sv, "XDG_DATA_HOME"sv, "XDG_CACHE_HOME"sv, "APPDATA"sv, "LOCALAPPDATA"sv })
+        MUST(Core::Environment::set(name, m_directory, Core::Environment::Overwrite::Yes));
 
     tzset();
     if (auto result = Core::System::set_resource_limits(RLIMIT_NOFILE, 65536); result.is_error())
@@ -49,7 +53,15 @@ HeadlessTestEnvironment::HeadlessTestEnvironment(StringView name, unsigned timeo
 HeadlessTestEnvironment::~HeadlessTestEnvironment()
 {
     Core::ThreadEventQueue::destroy_current();
-    MUST(FileSystem::remove(m_directory, FileSystem::RecursionMode::Allowed));
+    // NB: Helper processes that are still exiting may remove their own files from the directory as it is removed, which
+    //     ends that removal early, so it is tried again.
+    for (int attempt = 1;; ++attempt) {
+        auto result = FileSystem::remove(m_directory, FileSystem::RecursionMode::Allowed);
+        if (!result.is_error() || !FileSystem::exists(m_directory))
+            break;
+        if (attempt == 10 || result.error().code() != ENOENT)
+            MUST(move(result));
+    }
     alarm(0);
 }
 
