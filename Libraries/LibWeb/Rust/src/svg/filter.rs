@@ -498,8 +498,7 @@ fn filter_primitive(element: Element<'_>, dest_width: i32, dest_height: i32) -> 
     } else if class_id == NodeClassId::SVGFEMorphologyElement {
         values.kind = Kind::Morphology;
         // https://drafts.fxtf.org/filter-effects/#element-attrdef-femorphology-operator
-        // NB: The operator is the Gfx::MorphologyOperator: Erode is 1 and Dilate is 2. A value other than erode, which
-        //     matches without its case, dilates.
+        // NB: Erode is 1 and dilate is 2. A value other than erode, which matches without its case, dilates.
         values.morphology_operator = match attribute_in_no_namespace(element, "operator") {
             Some(value) if !equals_ignoring_case(value.units(), "erode") => 2,
             _ => 1,

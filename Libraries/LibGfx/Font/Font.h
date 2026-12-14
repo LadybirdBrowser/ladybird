@@ -113,8 +113,6 @@ public:
     FontSynthesis synthesis() const { return m_synthesis; }
     FontMetricsOverrides const& metrics_overrides() const { return m_metrics_overrides; }
     FontPalette const& palette() const { return m_palette; }
-    // This font, drawn with another palette.
-    NonnullRefPtr<Font> with_palette(FontPalette) const;
 
     bool is_emoji_font() const;
 

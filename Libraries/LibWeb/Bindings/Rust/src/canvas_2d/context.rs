@@ -959,7 +959,7 @@ pub(crate) fn multiply_transforms(transform: AffineTransform, other: AffineTrans
     )
 }
 
-/// The transform rotated by the angle in radians, as Gfx::AffineTransform::rotate_radians().
+/// The transform rotated by the angle in radians.
 pub(crate) fn rotated(transform: AffineTransform, radians: f32) -> AffineTransform {
     let (sin, cos) = math::sincos(radians);
     multiply_transforms(transform, AffineTransform::new(cos, sin, -sin, cos, 0.0, 0.0))
