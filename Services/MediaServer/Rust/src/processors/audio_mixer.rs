@@ -140,9 +140,17 @@ impl AudioMixer {
             if state.sample_specification == sample_specification {
                 return Ok(());
             }
+            if !state.output_block.is_empty() {
+                state.next_frame_to_write = state.output_block.first_frame_index();
+            }
+            let mut timestamp = Duration::zero();
+            if state.sample_specification.is_valid() {
+                timestamp = Self::mix_head_timestamp(&state);
+            }
             state.sample_specification = sample_specification;
+            state.next_frame_to_write = timestamp.to_time_units(1, sample_specification.sample_rate());
+            state.output_block.clear();
 
-            let timestamp = Self::mix_head_timestamp(&state);
             for input in &state.inputs {
                 if let Err(result_error) = input
                     .producer

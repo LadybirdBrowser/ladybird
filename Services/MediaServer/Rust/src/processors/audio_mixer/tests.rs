@@ -10,6 +10,7 @@ use super::*;
 #[cfg(cpp_media_libraries)]
 #[cfg(cpp_media_libraries)]
 use crate::producers::decoded_audio_producer::{DEFAULT_AUTO_SUSPEND_IDLE_TIMEOUT, DecodedAudioProducer};
+use crate::sinks::audio_output_factory::test_support::RecordingAudioProducer;
 #[cfg(cpp_media_libraries)]
 use crate::tests::streams::*;
 use crate::tests::*;
@@ -237,6 +238,39 @@ fn the_oldest_checkpoint_among_the_inputs_is_passed_on() {
     output = peek(&mixer);
     assert_eq!(output.status, PipelineStatus::Pending);
     assert_eq!(output.checkpoint, 3);
+}
+
+fn peek_first_frame_index_and_sample_rate(mixer: &AudioMixer) -> Option<(i64, u32)> {
+    let mut peeked = None;
+    mixer.peek(&mut |output| {
+        peeked = output
+            .block
+            .map(|block| (block.first_frame_index(), block.sample_specification().sample_rate()));
+    });
+    peeked
+}
+
+// The mixer stays at the same time when its sample rate changes, and it holds nothing that was mixed at the old rate.
+#[test]
+fn a_change_of_sample_rate_keeps_the_mix_head_at_the_same_time() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let mixer = AudioMixer::create(event_loop.handle());
+    let producer = RecordingAudioProducer::create();
+    mixer
+        .connect_input(&(producer.clone() as Arc<dyn AudioProducer>))
+        .unwrap();
+    mixer
+        .set_output_sample_specification(SampleSpecification::new(44_100, ChannelMap::stereo()))
+        .unwrap();
+    mixer.seek(Duration::from_seconds(10));
+    mixer.start();
+    assert_eq!(peek_first_frame_index_and_sample_rate(&mixer), Some((441_000, 44_100)));
+
+    mixer
+        .set_output_sample_specification(SampleSpecification::new(48_000, ChannelMap::stereo()))
+        .unwrap();
+    assert_eq!(producer.seeks().last().unwrap().timestamp, Duration::from_seconds(10));
+    assert_eq!(peek_first_frame_index_and_sample_rate(&mixer), Some((480_000, 48_000)));
 }
 
 #[cfg(cpp_media_libraries)]
