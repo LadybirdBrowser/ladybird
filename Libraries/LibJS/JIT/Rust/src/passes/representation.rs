@@ -385,7 +385,7 @@ fn unbox_phis(graph: &mut Graph, unboxed: &Unboxed, phis: &[NodeId], users: &[No
         }
     }
     replacements.apply(graph);
-    edit::remove_nodes(graph, &removed);
+    edit::remove_body_nodes(graph, &removed);
     true
 }
 

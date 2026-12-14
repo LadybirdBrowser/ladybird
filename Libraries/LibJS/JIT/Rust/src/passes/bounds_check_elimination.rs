@@ -747,5 +747,5 @@ pub fn run(graph: &mut Graph, work: &Zone) {
     for (guard, value) in guard_nodes.iter().copied() {
         graph.nodes[guard.index()].inputs[0] = value;
     }
-    super::edit::remove_nodes(graph, &removed);
+    super::edit::remove_body_nodes(graph, &removed);
 }

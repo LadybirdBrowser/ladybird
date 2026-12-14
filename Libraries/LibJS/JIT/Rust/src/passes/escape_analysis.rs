@@ -506,7 +506,7 @@ fn resolve_legacy_arguments_guards(graph: &mut Graph, work: &Zone) {
             removed.insert(guard.index());
         }
     }
-    edit::remove_nodes(graph, &removed);
+    edit::remove_body_nodes(graph, &removed);
 }
 
 /// Lists that `virtualize_frame_state()` uses for each frame state, which it
@@ -730,7 +730,7 @@ fn replace_objects<'w>(graph: &mut Graph, analysis: &Analysis, work: &'w Zone) -
         return Err(conflicts.into_slice());
     }
     replacements.apply(graph);
-    edit::remove_nodes(graph, &removed);
+    edit::remove_body_nodes(graph, &removed);
     edit::remove_trivial_phis(graph, work);
     Ok(())
 }
