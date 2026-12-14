@@ -72,6 +72,8 @@ pub struct Options {
     pub no_licm: bool,
     /// Refuse OSR compiles at loops in no other loop, so that tests reach the loops in them.
     pub stress_nested_osr: bool,
+    /// Compile atomic read-modify-writes as on AArch64 CPUs without LSE, also where the CPU has it.
+    pub no_lse: bool,
 }
 
 /// The addresses of the runtime compiled code reaches, which are constants of the process.
@@ -296,6 +298,7 @@ pub fn compile(context: &mut CompileContext, request: &CompileRequest) -> Result
         &context.allocation,
         &request.runtime,
         request.stack_limit,
+        &request.options,
         &mut context.code_memory,
     )?;
     lap(4, &mut stats);
