@@ -1,0 +1,7 @@
+getAll(), self: Management test extension, Management, Lists the extensions, 1.2, extension, development, true, false, <origin>/options.html, https://example.com/management, ["management"]
+getSelf() is get(): true
+getAll(), other extension: Basic test extension, true, development
+get(), other extension: Basic test extension
+get(), missing: rejected No such addon missing@example.com
+get(), not a string: rejected The ID is not a string
+setEnabled(): rejected management.setEnabled() is not supported
