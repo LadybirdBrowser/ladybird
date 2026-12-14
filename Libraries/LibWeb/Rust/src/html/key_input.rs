@@ -63,8 +63,8 @@ use crate::html::text_control::{self, SELECTION_DIRECTION_NONE, SelectionSource,
 use crate::html::text_control_editing;
 use crate::html::title::body_element;
 use crate::selection::caret_navigation::{
-    CharacterArrowStep, SelectionAlteration, SelectionDirection, SelectionGranularity, character_arrow_step,
-    grapheme_boundary, selection_runs_opposite,
+    CharacterArrowStep, SelectionAlteration, SelectionDirection, SelectionGranularity, character_arrow_origin,
+    character_arrow_step, grapheme_boundary, selection_runs_opposite,
 };
 use crate::selection::core::{BoundaryPoint, get_selection};
 use crate::selection::modifier::{collapsed_deletion_target, modify, move_editing_host_cursor, select_all};
@@ -1041,7 +1041,8 @@ impl InputEventsTarget {
                 .then_some(CharacterArrowStep::Reverse);
         }
         let downstream = affinity == text_control::TEXT_AFFINITY_DOWNSTREAM;
-        character_arrow_step(main_thread, (start.0, start.1 as usize, downstream), rtl, forward)
+        let caret = character_arrow_origin(main_thread, (start.0, start.1 as usize, downstream));
+        character_arrow_step(main_thread, caret, rtl, forward)
     }
 
     fn move_cursor(self, main_thread: &mut MainThread<'_>, movement: InputEventsTargetMovement, collapse: bool) {
@@ -2861,8 +2862,8 @@ impl KeyInput<'_, '_> {
             {
                 match step {
                     CharacterArrowStep::Reverse => forward = !forward,
-                    CharacterArrowStep::Position(node, offset) => {
-                        target.set_selection_anchor(self.main_thread, node, offset, forward);
+                    CharacterArrowStep::Position { node, offset, upstream } => {
+                        target.set_selection_anchor(self.main_thread, node, offset, upstream);
                         if !target.is_text_control() {
                             hooks::selection_moved_by_user(self.main_thread, document, false);
                         }

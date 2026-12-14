@@ -4,6 +4,11 @@
 <div contenteditable><span>&#1488;&#1489;</span><span>&#1490;&#1491;</span></div>
 <div contenteditable><span>&#1488;&#1489;&#1490;</span><b>&#1491;</b></div>
 <div contenteditable>ab <span>&#1488;&#1489;</span><b>&#1490;&#1491;</b> cd</div>
+<div contenteditable>ab &#1488;&#1489;&#1490;&#1491; cd</div>
+<div contenteditable>ab <span>&#1488;&#1489;&#1490;</span><b>&#1491;</b> cd</div>
+<div contenteditable>ab &#1488;&#1489;&#1490;&#1491; cd</div>
+<div contenteditable>&#1488;&#1489; <span>ab</span><b>cd</b> &#1490;&#1491;</div>
+<div contenteditable>&#1488;&#1489; abcd &#1490;&#1491;</div>
 <script src="../include.js"></script>
 <script>
     function run(log) {
@@ -27,7 +32,7 @@
             return stops.join(" ");
         }
 
-        const [whole, halves, styled, mixed] = document.querySelectorAll("div");
+        const [whole, halves, styled, mixed, unsplit, uneven, splitText, mirror, mirrorUnsplit] = document.querySelectorAll("div");
         function check(host, name, dir) {
             host.dir = dir;
             host.focus();
@@ -37,7 +42,7 @@
                     const keyboard = !!globalThis.internals?.sendKey;
                     const stops = walk(host, key, end, keyboard);
                     log(`${label}: ${stops}`);
-                    if (keyboard && host !== mixed) {
+                    if (keyboard) {
                         const modified = walk(host, key, end, false);
                         if (stops !== modified)
                             log(`modify: ${modified}`);
@@ -52,6 +57,12 @@
             check(styled, "3+1", dir);
         }
         check(mixed, "mixed", "ltr");
+        check(unsplit, "unsplit", "ltr");
+        check(uneven, "mixed 3+1", "ltr");
+        splitText.firstChild.splitText(5);
+        check(splitText, "split text", "ltr");
+        check(mirror, "mixed", "rtl");
+        check(mirrorUnsplit, "unsplit", "rtl");
         window.engineCompareDone = true;
     }
 

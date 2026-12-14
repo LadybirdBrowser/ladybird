@@ -730,30 +730,28 @@ impl<'m> Navigator<'_, 'm> {
         )
     }
 
-    fn adjacent_caret_host(
-        &self,
-        from: NodeRef,
-        editing_host: NodeRef,
-        direction: SelectionDirection,
-    ) -> Option<NodeRef> {
+    fn adjacent_caret_host(&self, from: NodeRef, scope: NodeRef, direction: SelectionDirection) -> Option<NodeRef> {
+        let editable = editability::is_in_editable_subtree(self.main_thread(), scope);
         let mut node = from;
         loop {
             node = match direction {
-                SelectionDirection::Forward => next_in_pre_order(node, Some(editing_host))?,
+                SelectionDirection::Forward => next_in_pre_order(node, Some(scope))?,
                 SelectionDirection::Backward => previous_in_pre_order(node)?,
             };
-            if node == editing_host || !editing_host.is_inclusive_ancestor_of(node) {
+            if node == scope || !scope.is_inclusive_ancestor_of(node) {
                 return None;
             }
             // Walking backwards visits ancestors of the origin; the caret is already inside those.
             if node.is_inclusive_ancestor_of(from) {
                 continue;
             }
-            if is_text(node) && self.is_editable(node) && self.text_node_has_rendered_text(node) {
-                return Some(node);
-            }
-            if self.is_atomic_inline_caret_host(node) || self.is_empty_line_host(node) || self.is_empty_line_break(node)
-            {
+            if editable {
+                if self.is_caret_host_child(node) {
+                    return Some(node);
+                }
+            } else if editability::is_in_editable_subtree(self.main_thread(), node) {
+                return None;
+            } else if is_text(node) && self.text_node_has_rendered_text(node) {
                 return Some(node);
             }
         }
@@ -1678,7 +1676,23 @@ impl<'m> Navigator<'_, 'm> {
                 {
                     return Some(position);
                 }
-                let adjacent = self.move_to_adjacent_caret_host(location, direction)?;
+                let adjacent = if let Some(text) = text
+                    && !self.is_editable(text)
+                {
+                    let block = self.block_node_of_node(text)?;
+                    if editability::is_in_editable_subtree(self.main_thread(), block) {
+                        return None;
+                    }
+                    self.update_layout_for(block);
+                    let target = self.adjacent_caret_host(text, block, direction)?;
+                    let (before, after) = if forward { (text, target) } else { (target, text) };
+                    if !self.boundary_visual_lines_share_inline_context(before, after) {
+                        return None;
+                    }
+                    self.text_edge_location(target, !forward)?
+                } else {
+                    self.move_to_adjacent_caret_host(location, direction)?
+                };
                 let adjacent_text = is_text(adjacent.node).then_some(adjacent.node);
                 // INTEROP: The parent boundary after an image is already the start of its following text. Advancing
                 //          into that text must cross a character instead of stopping again at the same rendered
@@ -1821,7 +1835,7 @@ fn navigate_for_editing<R>(
 
 pub(crate) enum CharacterArrowStep {
     Reverse,
-    Position(NodeRef, u32),
+    Position { node: NodeRef, offset: u32, upstream: bool },
 }
 
 pub(crate) fn selection_runs_opposite(
@@ -1845,6 +1859,20 @@ pub(crate) fn selection_runs_opposite(
     .unwrap_or(false)
 }
 
+pub(crate) fn character_arrow_origin(
+    main_thread: &mut MainThread<'_>,
+    location: EditingCaretLocation,
+) -> EditingCaretLocation {
+    let (focus, _, downstream) = location;
+    if focus.is_element() {
+        let (node, offset) = canonical_location_for_editing(main_thread, focus.document(), location);
+        if is_text(node) {
+            return (node, offset, downstream);
+        }
+    }
+    location
+}
+
 pub(crate) fn character_arrow_step(
     main_thread: &mut MainThread<'_>,
     location: EditingCaretLocation,
@@ -1865,15 +1893,21 @@ pub(crate) fn character_arrow_step(
         let (row, from) = if run.caret == run.entry { run.exit } else { run.caret };
         let node = navigator.dom_node_of_row(row, Some(text))?;
         let next = grapheme_boundary(navigator.main_thread, node, from, !forward)?;
-        let (node, offset) = if (row, next) == run.entry {
-            (navigator.dom_node_of_row(run.exit.0, Some(text))?, run.exit.1)
+        let (node, offset, upstream) = if (row, next) == run.entry {
+            // At the exit, associate the caret with the text outside the run, unless that would leave the line.
+            let upstream = if run.exit_at_line_edge { forward } else { !forward };
+            (navigator.dom_node_of_row(run.exit.0, Some(text))?, run.exit.1, upstream)
         } else {
-            (node, next)
+            (node, next, forward)
         };
         if node != text && navigator.editing_host(node) != navigator.editing_host(text) {
             return None;
         }
-        Some(CharacterArrowStep::Position(node, u32::try_from(offset).ok()?))
+        Some(CharacterArrowStep::Position {
+            node,
+            offset: u32::try_from(offset).ok()?,
+            upstream,
+        })
     })?
 }
 

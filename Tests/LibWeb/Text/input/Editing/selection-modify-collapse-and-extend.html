@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<div id="separate" contenteditable dir="ltr">&#1488;&#1489;X&#1490;&#1491;</div>
+<div id="single" contenteditable dir="ltr">a&#1488;&#1489;&#1490;b</div>
+<div id="rtl" contenteditable dir="rtl">abc</div>
+<div id="ltr" contenteditable dir="ltr">abc</div>
+<p id="mixed" contenteditable dir="ltr">x&#1488;&#1489;&#1490;y</p>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const selection = getSelection();
+        for (const id of ["separate", "single"]) {
+            const editor = document.getElementById(id);
+            editor.focus();
+            const text = editor.firstChild;
+            for (const [anchor, focus] of [[1, 4], [4, 1]]) {
+                for (const key of ["left", "right"]) {
+                    selection.setBaseAndExtent(text, anchor, text, focus);
+                    selection.modify("move", key, "character");
+                    println(`${id} ${anchor} to ${focus} ${key}: ${selection.anchorOffset} ${selection.focusOffset}`);
+                }
+            }
+        }
+        for (const id of ["rtl", "ltr"]) {
+            const editor = document.getElementById(id);
+            editor.focus();
+            selection.collapse(editor.firstChild, 1);
+            for (const key of ["right", "right", "left", "left", "left"]) {
+                selection.modify("extend", key, "character");
+                println(`${id} extend ${key}: ${selection.anchorOffset} ${selection.focusOffset} "${selection}"`);
+            }
+        }
+        const mixed = document.getElementById("mixed");
+        mixed.focus();
+        selection.collapse(mixed.firstChild, 2);
+        for (const key of ["left", "right"]) {
+            selection.modify("extend", key, "character");
+            println(`mixed extend ${key}: ${selection.anchorOffset} ${selection.focusOffset}`);
+        }
+    });
+</script>

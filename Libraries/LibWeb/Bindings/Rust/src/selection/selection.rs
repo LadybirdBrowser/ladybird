@@ -21,6 +21,7 @@ use ak::Utf16String;
 use libjs_rust::api::Trace;
 use libweb_rust::dom::bindings::{RangeCell, RangeException, RangeInterface};
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::selection::caret_navigation::SelectionAlteration;
 use libweb_rust::selection::core::{
     self as selection_core, SELECTION_CORE_OFFSET, SelectionCore, SelectionDirection, SelectionError,
     SelectionException, SelectionResult,
@@ -359,7 +360,7 @@ impl Selection {
     // https://w3c.github.io/selection-api/#dom-selection-modify
     pub(crate) fn modify(
         this: &Ref<Self>,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         alter: Option<Utf16String>,
         direction: Option<Utf16String>,
         granularity: Option<Utf16String>,
@@ -408,6 +409,15 @@ impl Selection {
         // TODO: Implement the sentence, paragraph, and document granularity options.
         // NB: The hook runs steps 5 to 11, for the granularities that come first above.
         if granularity > 3 {
+            return Ok(());
+        }
+        if matches!(direction, 2 | 3) && granularity == 0 {
+            let alteration = if alter == 1 {
+                SelectionAlteration::Move
+            } else {
+                SelectionAlteration::Extend
+            };
+            libweb_rust::selection::modifier::modify_character_visually(cx, &this.core, alteration, direction == 2);
             return Ok(());
         }
         // SAFETY: The selection is live.

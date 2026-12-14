@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<div contenteditable dir="rtl"><p dir="ltr">abc</p></div>
+<div contenteditable dir="ltr"><p dir="rtl">&#1488;&#1489;&#1490;</p></div>
+<div contenteditable dir="rtl"><p dir="ltr"><b><i>abc</i></b></p></div>
+<div contenteditable dir="ltr"><p dir="ltr"><span>abc</span><b>&#1488;&#1489;&#1490;</b>xyz</p></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const selection = getSelection();
+        function check(node, offset) {
+            const host = node.parentElement.closest("[contenteditable]");
+            host.focus();
+            function position() {
+                return `${selection.focusNode.data ?? selection.focusNode.nodeName}:${selection.focusOffset}`;
+            }
+            for (const key of ["Left", "Right"]) {
+                selection.collapse(node, offset);
+                selection.modify("move", key.toLowerCase(), "character");
+                const modified = position();
+                selection.collapse(node, offset);
+                internals.sendKey(host, key);
+                println(`${host.dir} host, ${node.nodeName}:${offset} ${key}: ${position()}`);
+                if (position() !== modified)
+                    println(`modify: ${modified}`);
+            }
+        }
+
+        const [ltr, rtl, nested, mixed] = document.querySelectorAll("p");
+        for (const p of [ltr, rtl]) {
+            check(p, 0);
+            check(p, 1);
+            check(p.firstChild, 0);
+        }
+        check(nested.querySelector("i"), 0);
+        check(mixed, 1);
+        check(mixed, 2);
+    });
+</script>

@@ -1,0 +1,4 @@
+P left: P 0
+P right: #text 1
+#text left: #text 0
+#text right: #text 1
