@@ -61,6 +61,9 @@
             ["keep-all", "\u30d5\u30a9\u30d5"],
             // Alternate between ICU boundaries and runs handled by the ASCII rules.
             ["normal", "\u6587abc-def\u{20000}ghi-jkl\u5b57"],
+            ["normal", "Ab12c\u0301def"],
+            ["normal", "Ab12\uFE0F\u20E3cd"],
+            ["break-all", "Ab12c\u0301def"],
         ]) {
             text.style.wordBreak = wordBreak;
             if (splitAt === undefined) {

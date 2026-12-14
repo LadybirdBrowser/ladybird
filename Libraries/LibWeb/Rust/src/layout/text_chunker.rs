@@ -787,6 +787,22 @@ pub(crate) fn code_point_is_upright_in_mixed_orientation(code_point: u32) -> boo
     unicode_layout_vertical_orientation(code_point) != ROTATED
 }
 
+const ASCII_ALPHANUMERIC: u128 = {
+    const LETTERS: u128 = (1 << 26) - 1;
+    const DIGITS: u128 = (1 << 10) - 1;
+    (LETTERS << b'a') | (LETTERS << b'A') | (DIGITS << b'0')
+};
+
+/// Between two ASCII letters or digits in the first font there's no font change, grapheme continuation
+/// or soft wrap opportunity (see ascii_line_break_at()). Visit the last character normally, since what
+/// follows it can select another font or extend its grapheme.
+fn ascii_word_prefix_to_skip(text: &[u16], word_characters: u128) -> usize {
+    text.iter()
+        .take_while(|&&unit| unit < 128 && word_characters & (1 << unit) != 0)
+        .count()
+        .saturating_sub(1)
+}
+
 fn is_interword_space(code_point: u32) -> bool {
     code_point == 0x0020 || code_point == 0x00a0
 }
@@ -1191,6 +1207,8 @@ struct TextChunker<'text> {
     fonts: Vec<FontHandle>,
     first_font_and_ascii_code_points_it_resolves: Option<(&'text FontHandle, u128)>,
     font_for_every_space: Option<&'text FontHandle>,
+    /// ASCII letters and digits that can stay in a single chunk in the first font.
+    word_characters: u128,
 }
 
 impl<'text> TextChunker<'text> {
@@ -1209,6 +1227,15 @@ impl<'text> TextChunker<'text> {
             (code_points & space != 0 && every_code_point_but_spaces_and_line_feeds_resolves_to_first_font)
                 .then_some(font)
         });
+        let word_characters = if inputs.bidi_levels.is_some()
+            || inputs.splits_at_orientation_changes
+            || (inputs.should_wrap_lines
+                && (inputs.line_break == line_break::ANYWHERE || inputs.word_break == word_break::BREAK_ALL))
+        {
+            0
+        } else {
+            first_font_and_ascii_code_points_it_resolves.map_or(0, |(_, covered)| covered & ASCII_ALPHANUMERIC)
+        };
         Self {
             text: inputs.text,
             frozen_font_list: inputs.frozen_font_list,
@@ -1238,6 +1265,7 @@ impl<'text> TextChunker<'text> {
             fonts: Vec::new(),
             first_font_and_ascii_code_points_it_resolves,
             font_for_every_space,
+            word_characters,
         }
     }
 
@@ -1483,6 +1511,7 @@ impl<'text> TextChunker<'text> {
                 grapheme_end_at_start: self.grapheme_end,
             };
 
+            self.current_index += ascii_word_prefix_to_skip(&self.text[self.current_index..], self.word_characters);
             while self.current_index < self.text.len() {
                 let code_point = self.current_code_point();
 
@@ -1734,7 +1763,7 @@ fn tab_chunk_end(text: &[u16], start: usize, break_after_each_tab: bool) -> usiz
 #[cfg(test)]
 mod tests {
     use super::cjk_script_class::{CJK, NEUTRAL, OTHER};
-    use super::{resolve_cjk_script_runs, tab_chunk_end};
+    use super::{ASCII_ALPHANUMERIC, ascii_word_prefix_to_skip, resolve_cjk_script_runs, tab_chunk_end};
 
     fn classes(classes: &[u8]) -> Vec<(u8, i32)> {
         classes.iter().map(|class| (*class, 0)).collect()
@@ -1777,6 +1806,18 @@ mod tests {
         );
         // A closing bracket with no opening bracket before it takes the script before it.
         assert_eq!(resolve_cjk_script_runs(&[(OTHER, 0), (NEUTRAL, close)]), [false, false]);
+    }
+
+    #[test]
+    fn ascii_words_leave_the_last_character_to_the_chunker() {
+        let skip = |text: &str, mask| ascii_word_prefix_to_skip(&text.encode_utf16().collect::<Vec<_>>(), mask);
+        assert_eq!(skip("Ab12 def", ASCII_ALPHANUMERIC), 3);
+        assert_eq!(skip("abc-def", ASCII_ALPHANUMERIC), 2);
+        assert_eq!(skip("abc\u{0301}d", ASCII_ALPHANUMERIC), 2);
+        assert_eq!(skip("ab1\u{fe0f}\u{20e3}", ASCII_ALPHANUMERIC), 2);
+        assert_eq!(skip("abcde", ASCII_ALPHANUMERIC & !(1 << b'c')), 1);
+        assert_eq!(skip("abcde", 0), 0);
+        assert_eq!(skip("école", ASCII_ALPHANUMERIC), 0);
     }
 
     #[test]
