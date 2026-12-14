@@ -813,6 +813,7 @@ pub fn generate(
     allocation: &Allocation,
     runtime: &RuntimeInfo,
     stack_limit: u64,
+    _options: &crate::Options,
     memory: &mut crate::CodeMemory,
 ) -> Result<Generated, crate::CompileFailure> {
     CodeGenerator::new(func, allocation, runtime, stack_limit, memory).generate()

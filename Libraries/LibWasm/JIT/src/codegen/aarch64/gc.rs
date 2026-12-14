@@ -8,7 +8,7 @@
 //! references against heap types.
 
 use super::{ADDRESS, CodeGenerator, FP, SCRATCH, gpr};
-use crate::asm::aarch64::{AtomicRmw, AtomicSize, Cond, Extend, MemOperand, Shift};
+use crate::asm::aarch64::{AtomicRmw, AtomicSize, Cond, Extend, MemOperand, Shift, XZR};
 use crate::asm::{Gpr, Label, Width};
 use crate::convention::{self, Register};
 use crate::ir::{AtomicOp, CHECKED_ATOMIC, CHECKED_MEMORY64, HeapTest, Op, REF_TEST_CAST, REF_TEST_NULLABLE, Value};
@@ -47,6 +47,10 @@ impl CodeGenerator<'_> {
                 } else {
                     gpr(record.output)
                 };
+                if !self.lse {
+                    self.exclusive_rmw(AtomicOp::from_index(node.args[2]), size, operand, old, address);
+                    return;
+                }
                 // The acquire-release forms make every atomic access sequentially consistent with the others.
                 let (op, source) = match AtomicOp::from_index(node.args[2]) {
                     AtomicOp::Add => (AtomicRmw::Add, operand),
@@ -66,6 +70,10 @@ impl CodeGenerator<'_> {
             }
             Op::AtomicCompareExchange => {
                 let size = AtomicSize::from_log2(u32::from(node.flags));
+                if !self.lse {
+                    self.exclusive_compare_exchange(size, input(1), input(2), gpr(record.output), input(0));
+                    return;
+                }
                 // NB: Only the low bytes of the expected value are compared, which is the value wrapped at the access
                 //     width. The old value comes back zero-extended in its place.
                 self.asm.mov(Width::W64, SCRATCH, input(1));
@@ -127,6 +135,84 @@ impl CodeGenerator<'_> {
             Op::RefTest => self.ref_test(value),
             _ => unreachable!("{} is no GC or atomic operation", node.op.name()),
         }
+    }
+
+    /// An atomic read-modify-write without LSE: a loop of an exclusive load of the old value at [address] and an
+    /// exclusive store of the new one, which only stores if nothing else stored there in between. The new value goes
+    /// to x17 and the store's status to x16, where `old` may be too: only the status needs it once the new value is
+    /// formed.
+    ///
+    /// The acquire load and release store make the operation sequentially consistent with the other atomic accesses,
+    /// as the acquire-release LSE instructions do. The allocator never gives the output an input's register, so the
+    /// load of `old` leaves `operand` and `address` for the next try.
+    fn exclusive_rmw(&mut self, op: AtomicOp, size: AtomicSize, operand: Gpr, old: Gpr, address: Gpr) {
+        debug_assert!(old != operand && old != address);
+        let width = if size == AtomicSize::Double {
+            Width::W64
+        } else {
+            Width::W32
+        };
+        // NB: No veneer pool may go between the exclusive load and store, which take three instructions at most with
+        //     the operation between them.
+        self.asm.reserve_room(3 * 4);
+        let retry = self.asm.new_label();
+        self.asm.bind(retry);
+        self.asm.load_exclusive_acquire(size, old, address);
+        let new = match op {
+            AtomicOp::Add => {
+                self.asm.add(width, ADDRESS, old, operand, Shift::Lsl, 0);
+                ADDRESS
+            }
+            AtomicOp::Sub => {
+                self.asm.sub(width, ADDRESS, old, operand, Shift::Lsl, 0);
+                ADDRESS
+            }
+            AtomicOp::And => {
+                self.asm.and(width, ADDRESS, old, operand, Shift::Lsl, 0);
+                ADDRESS
+            }
+            AtomicOp::Or => {
+                self.asm.orr(width, ADDRESS, old, operand, Shift::Lsl, 0);
+                ADDRESS
+            }
+            AtomicOp::Xor => {
+                self.asm.eor(width, ADDRESS, old, operand, Shift::Lsl, 0);
+                ADDRESS
+            }
+            AtomicOp::Exchange => operand,
+        };
+        self.asm.store_exclusive_release(size, SCRATCH, new, address);
+        self.asm.cbnz(Width::W32, SCRATCH, retry);
+    }
+
+    /// An atomic compare-exchange without LSE: the loop of `exclusive_rmw()`, left without a store where the old value
+    /// differs from `expected`. As with `casal`, only the low bytes of `expected` are compared, and the old value
+    /// comes back zero-extended in `old`.
+    fn exclusive_compare_exchange(
+        &mut self,
+        size: AtomicSize,
+        expected: Gpr,
+        replacement: Gpr,
+        old: Gpr,
+        address: Gpr,
+    ) {
+        debug_assert!(old != expected && old != replacement && old != address);
+        // NB: No veneer pool may go between the exclusive load and store, which take four instructions with the
+        //     comparison between them, and the forward branch grows a pool by one veneer.
+        self.asm.reserve_room(5 * 4);
+        let (retry, done) = (self.asm.new_label(), self.asm.new_label());
+        self.asm.bind(retry);
+        self.asm.load_exclusive_acquire(size, old, address);
+        match size {
+            AtomicSize::Byte => self.asm.subs_extended(Width::W32, XZR, old, expected, Extend::Uxtb, 0),
+            AtomicSize::Half => self.asm.subs_extended(Width::W32, XZR, old, expected, Extend::Uxth, 0),
+            AtomicSize::Word => self.asm.cmp(Width::W32, old, expected),
+            AtomicSize::Double => self.asm.cmp(Width::W64, old, expected),
+        }
+        self.asm.b_cond(Cond::Ne, done);
+        self.asm.store_exclusive_release(size, SCRATCH, replacement, address);
+        self.asm.cbnz(Width::W32, SCRATCH, retry);
+        self.asm.bind(done);
     }
 
     /// `output` = the runtime types of the store, from `instance`.
