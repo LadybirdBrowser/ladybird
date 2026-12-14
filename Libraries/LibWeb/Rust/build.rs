@@ -3710,6 +3710,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         .push_str(
             "\nnamespace Web::CSS::StyleEngineFFI { struct Record; struct HeapSizer; }\nnamespace Web::CSS::ComputedValuesFFI { struct AnimatedOverlay; struct AnimationWorkingSet; struct FfiEffectiveColorSchemeInput; }",
         );
+    // A list style type is read as the style value header declares it.
+    style_engine_config.export.rename.insert(
+        "StyleValueData".to_string(),
+        "Web::CSS::StyleValueFFI::StyleValueData".to_string(),
+    );
+    style_engine_config
+        .after_includes
+        .get_or_insert_with(String::new)
+        .push_str("\nnamespace Web::CSS::StyleValueFFI { union StyleValueData; }");
     // So are the groups of a record, which a view of one names.
     declare_style_record_groups_of_computed_values_header(&mut style_engine_config);
 

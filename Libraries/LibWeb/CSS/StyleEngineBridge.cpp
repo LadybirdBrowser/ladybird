@@ -618,10 +618,10 @@ void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
     if (m_document_has_function_rules) {
         lent.custom_functions = StyleEngineFFI::style_engine_lent_custom_functions_create();
         auto publish_scope = [&](StyleScope const& scope) {
-            auto parent = scope.parent_style_scope();
+            auto const* parent = StyleEngineFFI::rust_style_scope_parent(&scope.node());
             StyleEngineFFI::style_engine_lent_custom_functions_add_scope(
                 lent.custom_functions, host(), scope.rule_cache(), bit_cast<FlatPtr>(&scope.node()),
-                parent.has_value() ? bit_cast<FlatPtr>(&parent->node()) : 0, scope.style_engine_tree_scope().value());
+                bit_cast<FlatPtr>(parent), scope.style_engine_tree_scope().value());
         };
         publish_scope(document.style_scope());
         document.for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) { publish_scope(shadow_root.style_scope()); });

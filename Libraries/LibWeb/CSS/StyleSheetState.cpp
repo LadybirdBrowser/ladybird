@@ -364,17 +364,6 @@ void StyleSheetState::for_each_owning_style_scope(Function<void(StyleScope const
     }
 }
 
-StyleEngineFFI::StyleRuleCache const* StyleSheetState::rule_cache()
-{
-    auto& cache = m_native_sheet.engine().rule_cache;
-    if (!cache) {
-        cache = StyleEngineFFI::style_engine_rule_cache_create();
-        // NB: Only a constructed sheet and a user-agent sheet are asked for this.
-        add_rules_from_sheet_to_rule_cache(*cache, *this, constructed() ? CascadeOrigin::Author : CascadeOrigin::UserAgent);
-    }
-    return cache;
-}
-
 void StyleSheetState::invalidate_owners()
 {
     StyleEngineFFI::rust_sheet_invalidate_owners(m_native_sheet.handle());

@@ -13,7 +13,6 @@
 
 use crate::css::css_enums::symbols_type;
 use crate::css::css_string::CssString;
-use crate::css::ffi_support::OwnedArc;
 use crate::css::style_value::CounterStylePayload;
 use crate::css::style_value::StyleValueData;
 use std::collections::HashMap;
@@ -968,30 +967,12 @@ pub(crate) fn generate_a_counter_representation<'a>(
     Vec::new()
 }
 
-// The FFI half: C++ style scopes hold their registered counter styles as `Arc` pointers, publish
-// them to the layout node arena, and ask what a list marker shows.
-
-/// Takes another reference to a scope's registered counter styles.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_counter_styles_retain(
-    styles: crate::css::ffi_support::ArcRef<'_, RegisteredCounterStyles>,
-) -> *const RegisteredCounterStyles {
-    Arc::into_raw(styles.to_arc())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_counter_styles_release(styles: OwnedArc<RegisteredCounterStyles>) {
-    drop(styles);
-}
-
 /// Whether the marker text of a list item whose `list-style-type` is `list_style_type` depends on
 /// its counter value, with counter style names looked up in `scopes`, nearest first.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_list_style_type_depends_on_counter_value(
+pub(crate) fn list_style_type_depends_on_counter_value(
     list_style_type: &StyleValueData,
-    scopes: ak::Span<'_, &RegisteredCounterStyles>,
+    scopes: &[&RegisteredCounterStyles],
 ) -> bool {
-    let scopes = scopes.as_slice();
     match list_style_type {
         // `none`, and a string marker, are the same for every item.
         StyleValueData::Keyword { .. } | StyleValueData::String { .. } => false,
@@ -1009,32 +990,17 @@ pub extern "C" fn rust_list_style_type_depends_on_counter_value(
     }
 }
 
-/// Replaces one tree scope's registered counter styles, and names the scope a name it does not
-/// register is looked for in next.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, and `styles` null, for a scope
-/// that registers none, or a live reference from `rust_counter_styles_resolve`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_publish_counter_styles(
+/// Replaces one tree scope's registered counter styles, `styles`, or none for a scope that registers none, and names
+/// the scope a name it does not register is looked for in next.
+pub(crate) fn publish_counter_styles(
     host: &crate::render_state::DocumentHost,
     tree_scope: u32,
-    parent_tree_scope: u32,
-    has_parent_tree_scope: bool,
-    styles: *const RegisteredCounterStyles,
+    parent: Option<u32>,
+    styles: Option<Arc<RegisteredCounterStyles>>,
 ) {
     let scope = CounterStyleScope {
-        parent: has_parent_tree_scope.then_some(parent_tree_scope),
-        // SAFETY: The caller keeps its own reference.
-        styles: if styles.is_null() {
-            Arc::default()
-        } else {
-            unsafe {
-                Arc::increment_strong_count(styles);
-                Arc::from_raw(styles)
-            }
-        },
+        parent,
+        styles: styles.unwrap_or_default(),
     };
     host.queue_change(crate::render_state::ArenaChange::Layout(
         crate::layout::layout_changes::LayoutChange::CounterStyles { tree_scope, scope },

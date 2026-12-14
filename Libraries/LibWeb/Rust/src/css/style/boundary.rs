@@ -355,9 +355,6 @@ style_boundary! {
         record_size_container_query_dependents => RecordSizeContainerQueryDependents { container: StyleNodeID };
         evaluate_size_containers_needing_evaluation_after_layout => @published
             EvaluateSizeContainersNeedingEvaluationAfterLayout;
-        set_counter_style_environment_identity => SetCounterStyleEnvironmentIdentity {
-            tree_scope: TreeScopeID, identity: u64
-        };
         set_held_style_record => SetHeldStyleRecord { node: StyleNodeID, record: HeldHostRecord }
             => engine.set_held_style_record(node, record.0);
         set_held_pseudo_style_record => SetHeldPseudoStyleRecord {
@@ -375,6 +372,8 @@ style_boundary! {
     // NB: The writes that only Rust makes, which the host has no entry for.
     rust_writes {
         SetHtmlElementNamespace { namespace_atom: StyleAtomID } => engine.set_html_element_namespace(namespace_atom);
+        SetCounterStyleEnvironmentIdentity { tree_scope: TreeScopeID, identity: u64 } =>
+            engine.set_counter_style_environment_identity(tree_scope, identity);
         FinishSheetRulesReplacement { sheet: SheetID, declaration_block: u32 } =>
             engine.finish_sheet_rules_replacement(sheet, declaration_block);
         AttachSheet { sheet: SheetID, tree_scope: TreeScopeID, before_sheet: Option<SheetID> } =>

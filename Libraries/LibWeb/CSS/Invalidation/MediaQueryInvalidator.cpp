@@ -44,7 +44,7 @@ void evaluate_media_rules_and_publish_conditions(DOM::Document& document)
         StyleEngineFFI::rust_sheet_record_conditions_for_owners(style_sheet.native_sheet().handle());
         style_sheet.for_each_owning_style_scope([&](StyleScope const& style_scope) {
             if (result.style_cache_inputs_changed)
-                StyleEngineFFI::web_css_scope_sheet_changed(&style_scope.node(), style_sheet.has_counter_style_rules());
+                StyleEngineFFI::rust_style_scope_sheet_changed(&style_scope.node(), style_sheet.has_counter_style_rules());
             if (result.layer_order_inputs_changed)
                 scopes_with_changed_layer_order.set(style_scope.node());
         });

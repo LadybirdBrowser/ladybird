@@ -389,12 +389,6 @@ public:
     // answers for nothing once it moves.
     u64 style_environment_version() const { return m_document_core.style_environment_version; }
     void bump_style_environment_version();
-    u64 next_counter_style_environment_identity()
-    {
-        auto identity = m_next_counter_style_environment_identity++;
-        VERIFY(identity != 0);
-        return identity;
-    }
 
     void populate_with_html_head_and_body();
 
@@ -2378,7 +2372,7 @@ private:
     Vector<GC::Ref<Element>> m_elements_whose_assigned_slot_changed;
     Vector<GC::Ref<Element>> m_elements_whose_assigned_slot_change_flew_past;
     // The `@keyframes` rows the style engine still holds for shadow roots that left this document.
-    Vector<CSS::StyleScope::DepartedAnimationKeyframes> m_departed_animation_keyframes;
+    Vector<CSS::StyleEngineFFI::FfiDepartedAnimationKeyframes> m_departed_animation_keyframes;
     // The style sheet set generation the `@keyframes` rows were last brought up to date at.
     Optional<u64> m_animation_keyframes_published_generation;
 
@@ -2398,8 +2392,6 @@ private:
     Optional<CSSPixelPoint> m_viewport_scroll_offset_after_element_fragment_scroll;
     mutable u64 m_label_elements_dom_tree_version { NumericLimits<u64>::max() };
     u64 m_option_selectedness_version { 0 };
-
-    u64 m_next_counter_style_environment_identity { 1 };
 
     Vector<GC::Ref<Element>> m_elements_with_pending_top_layer_membership_change;
 
