@@ -55,9 +55,6 @@ pub(super) struct ValueLiveness<'w> {
     /// is used at the control node of its predecessor, where the moves into the phis are.
     use_runs: ZoneVec<'w, Run>,
     uses: ZoneVec<'w, u32>,
-    /// The blocks each block continues at.
-    pub successors: Lists<'w, BlockId>,
-
     // NB: Only fill() reads what is below.
     /// The block of each node.
     blocks: ZoneVec<'w, u32>,
@@ -169,7 +166,6 @@ impl<'w> ValueLiveness<'w> {
             positions: ZoneVec::from_elem_in(0, size.nodes, work),
             use_runs: ZoneVec::from_elem_in(Run::default(), size.nodes, work),
             uses: ZoneVec::with_capacity_in(size.inputs, work),
-            successors: Lists::with_capacity_in(size.blocks, size.edges, work),
             blocks: ZoneVec::from_elem_in(0, size.nodes, work),
             use_pairs: ZoneVec::with_capacity_in(size.inputs, work),
             seeds: ZoneVec::with_capacity_in(size.inputs, work),
@@ -259,7 +255,6 @@ impl<'w> ValueLiveness<'w> {
     fn fill(&mut self, graph: &Graph, work: &Zone) -> Result<(), CompileFailure> {
         let block_count = graph.blocks.len();
 
-        self.successors.begin();
         let mut position = 0;
         for (index, block) in graph.blocks.iter().enumerate() {
             for node in block.nodes() {
@@ -267,11 +262,6 @@ impl<'w> ValueLiveness<'w> {
                 self.blocks[node.index()] = index as u32;
                 position += 1;
             }
-            graph
-                .control(BlockId::from_index(index))
-                .op
-                .for_each_successor(|successor| self.successors.push(successor));
-            self.successors.end_list();
         }
 
         // The uses of each value: where it is an input, and the blocks it is used in that are not its own.
@@ -293,9 +283,9 @@ impl<'w> ValueLiveness<'w> {
                 }
             }
             let block_id = BlockId::from_index(index);
-            let end = self.positions[graph.control_id(block_id).index()];
-            for successor_index in 0..self.successors.get(index).len() {
-                let successor = self.successors.get(index)[successor_index];
+            // The predecessor of a block with phis has only one outgoing edge (see verify_edges()).
+            if let [successor] = *graph.successors(block_id) {
+                let end = self.positions[graph.control_id(block_id).index()];
                 for (_, input) in phi_inputs_from(graph, block_id, successor) {
                     if is_allocated_value(graph, input) {
                         self.use_pairs.push(pair(input.0, end));

@@ -317,32 +317,23 @@ struct Size {
     frame_states: usize,
     /// The inputs of all the nodes.
     inputs: usize,
-    /// The edges from the blocks to the blocks they continue at.
-    edges: usize,
 }
 
 impl Size {
     /// The size of `graph`. A compile whose graph is larger than the allocator takes fails.
     fn of(graph: &Graph) -> Result<Self, CompileFailure> {
-        let mut edges = 0;
-        for index in 0..graph.blocks.len() {
-            graph
-                .control(BlockId::from_index(index))
-                .op
-                .for_each_successor(|_| edges += 1);
-        }
+        let edges: usize = graph.blocks.iter().map(|block| block.predecessors.len()).sum();
         let size = Self {
             nodes: graph.nodes.len(),
             blocks: graph.blocks.len(),
             frame_states: graph.frame_states.len(),
             inputs: graph.nodes.iter().map(|node| node.inputs.len()).sum(),
-            edges,
         };
         if size.nodes > Allocation::MAX_NODES
             || size.blocks > Allocation::MAX_BLOCKS
             || size.frame_states > Allocation::MAX_NODES
             || size.inputs > Allocation::MAX_ITEMS
-            || size.edges > Allocation::MAX_ITEMS
+            || edges > Allocation::MAX_ITEMS
         {
             return Err(CompileFailure::TooLarge);
         }
@@ -1099,22 +1090,24 @@ impl<'w> Allocator<'_, 'w> {
     /// The moves at the end of `block` that put the inputs of the phis of its
     /// successor in place, as a part of the moves of the allocation.
     fn phi_moves(&mut self, block: BlockId, cycle_temp: &mut Option<u32>) -> Run {
-        let liveness = self.liveness;
-        let successors = liveness.successors.get(block.index());
-        let [successor] = successors else {
-            for successor in successors {
-                debug_assert!(self.graph.block(*successor).phis.is_empty(), "critical edge into a phi");
-            }
+        let successors = self.graph.successors(block);
+        let [successor] = *successors else {
+            debug_assert!(
+                successors
+                    .iter()
+                    .all(|successor| self.graph.block(*successor).phis.is_empty()),
+                "critical edge into a phi"
+            );
             return Run::default();
         };
         self.parallel_moves.clear();
-        match state_predecessor(self.graph, *successor) {
-            Some(predecessor) if predecessor != block => self.add_merge_moves(block, *successor, predecessor),
+        match state_predecessor(self.graph, successor) {
+            Some(predecessor) if predecessor != block => self.add_merge_moves(block, successor, predecessor),
             merge => {
                 if merge.is_some() {
-                    self.place_merge_phis(block, *successor);
+                    self.place_merge_phis(block, successor);
                 }
-                self.add_phi_moves(block, *successor);
+                self.add_phi_moves(block, successor);
             }
         }
         if self.parallel_moves.is_empty() {
