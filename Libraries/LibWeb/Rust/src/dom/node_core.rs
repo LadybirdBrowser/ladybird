@@ -498,6 +498,8 @@ pub const DOCUMENT_EXTRA_HAD_USER_EDITS: u8 = 1 << 1;
 /// Whether the areas of the image maps of the document's images need to be published again before its next hit test,
 /// which Rust keeps.
 const DOCUMENT_EXTRA_IMAGE_MAP_AREAS_NEED_PUBLICATION: u8 = 1 << 2;
+/// Whether a scroll-state() query asked about a container of the document, which Rust keeps.
+pub const DOCUMENT_EXTRA_HAS_SCROLL_STATE_QUERY_CONTAINERS: u8 = 1 << 6;
 /// Whether the document was created by the algorithm for the appropriate template contents owner document of a document,
 /// which C++ sets as it creates it. It never changes.
 /// https://html.spec.whatwg.org/multipage/scripting.html#appropriate-template-contents-owner-document
@@ -1062,6 +1064,14 @@ impl DocumentCore {
     pub(crate) fn set_needs_registered_properties_cache_update(&self) {
         self.extra_flags
             .set(self.extra_flags.get() | DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE);
+    }
+
+    pub(crate) fn set_has_scroll_state_query_containers(&self, value: bool) {
+        let flags = self.extra_flags.get() & !DOCUMENT_EXTRA_HAS_SCROLL_STATE_QUERY_CONTAINERS;
+        self.extra_flags.set(match value {
+            true => flags | DOCUMENT_EXTRA_HAS_SCROLL_STATE_QUERY_CONTAINERS,
+            false => flags,
+        });
     }
 
     pub(crate) fn set_counter_style_scopes_need_update(&self) {

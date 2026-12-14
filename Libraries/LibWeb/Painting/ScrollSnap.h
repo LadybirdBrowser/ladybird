@@ -37,7 +37,7 @@ WEB_API void take_built_scroll_container(Layout::BegunRead const&, DOM::Document
 WEB_API Compositing::SnapDestination adjust_scroll_destination_for_snapping(Layout::Node const& snap_container, CSSPixelPoint destination, Compositing::SnapSelectionStrategy const& strategy = {});
 
 struct ResnapSelection {
-    Compositing::SnappedAreas const& snapped_areas;
+    Web::AsyncScrollNodeStableID scroll_container;
     GC::Ptr<DOM::Node const> focused_node;
     GC::Ptr<DOM::Element const> targeted_element;
 };

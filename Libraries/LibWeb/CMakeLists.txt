@@ -82,7 +82,6 @@ set(SOURCES
     CSS/Parser/SelectorParsing.cpp
     CSS/Resolution.cpp
     CSS/Screen.cpp
-    CSS/ScrollStateContainerQuery.cpp
     CSS/Selector.cpp
     CSS/Serialize.cpp
     CSS/Sizing.cpp

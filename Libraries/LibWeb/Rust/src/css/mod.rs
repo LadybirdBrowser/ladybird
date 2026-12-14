@@ -58,6 +58,7 @@ pub(crate) mod resolved_value;
 pub(crate) mod retained_fly_string;
 pub(crate) mod rule;
 pub(crate) mod scope_selectors;
+pub mod scroll_state;
 pub(crate) mod selector;
 mod selector_arena;
 mod selector_operations;

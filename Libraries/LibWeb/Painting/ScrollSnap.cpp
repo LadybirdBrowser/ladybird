@@ -39,7 +39,7 @@ void take_built_scroll_container(Layout::BegunRead const& read, DOM::Document& d
     }
     // A box that does not snap is snapped to no snap areas, so that a scroll it is given while it does not snap is not
     // undone by a re-snap once it snaps again.
-    document.forget_snapped_areas_of_scroll_container(*scroll_container);
+    DOM::RustFFI::rust_css_forget_snapped_areas(&document, scroll_container->document_host(), &scroll_container->held_read(), slot);
 }
 
 static Compositing::SnapAreaIdentity snap_area_identity(Layout::RustFFI::FfiSnapAreaIdentity area)
@@ -86,15 +86,8 @@ Compositing::SnapDestination select_resnap_destination(Layout::Node const& snap_
     Compositing::SnapDestination result { current_offset };
     if (!has_committed_box(snap_container))
         return result;
-    auto identities = [](auto const& areas) {
-        Vector<Layout::RustFFI::FfiSnapAreaIdentity> result;
-        for (auto const& area : areas)
-            result.append({ area.node_id.value(), area.pseudo_element_type });
-        return result;
-    };
-    auto x = identities(selection.snapped_areas.x);
-    auto y = identities(selection.snapped_areas.y);
-    Layout::RustFFI::render_state_select_resnap_destination(snap_container.document_host(), committed_row_slot(snap_container), current_offset, x.span(), y.span(), selection.focused_node.ptr(), selection.targeted_element.ptr(), &result, receive_snap_destination);
+    auto const& scroll_container = selection.scroll_container;
+    Layout::RustFFI::render_state_select_resnap_destination(snap_container.document_host(), committed_row_slot(snap_container), current_offset, &snap_container.document(), scroll_container.node_id.value(), to_underlying(scroll_container.kind), scroll_container.pseudo_element_type, selection.focused_node.ptr(), selection.targeted_element.ptr(), &result, receive_snap_destination);
     return result;
 }
 

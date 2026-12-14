@@ -29,11 +29,12 @@ use core::ffi::c_void;
 use libgc_api::Trace;
 
 use super::collection::CachedCollections;
-use super::cssom_view::{ElementScrollState, PendingScrollEventsField};
+use super::cssom_view::ElementScrollState;
 use super::fullscreen::PendingFullscreenEventsField;
 use super::hooks;
 use super::node_ref::NodeRef;
 use super::top_layer::TopLayerField;
+use crate::css::scroll_state::DocumentScrollStateField;
 use crate::css::style::element_parts::PartNamesField;
 use crate::html::attr_associated::ExplicitlySetAttrElements;
 use crate::html::constraint_validation::ConstraintValidationState;
@@ -134,8 +135,8 @@ pub(crate) struct RarerExtras {
     pub(crate) speculative_fetch_urls: SpeculativeFetchUrlsField,
     /// What an element has scrolled to.
     pub(crate) element_scroll: OnceCell<Box<ElementScrollState>>,
-    /// The pending scroll events of a document.
-    pub(crate) pending_scroll_events: PendingScrollEventsField,
+    /// The pending scroll events, the snapped areas and the scroll-state() query containers of a document.
+    pub(crate) document_scroll_state: DocumentScrollStateField,
 }
 
 impl RareExtras {
@@ -175,7 +176,7 @@ unsafe impl Trace for RareExtrasField {
                 rarer.svg_script_core.trace(visitor);
                 rarer.document_scripts.trace(visitor);
                 rarer.document_focus.trace(visitor);
-                rarer.pending_scroll_events.trace(visitor);
+                rarer.document_scroll_state.trace(visitor);
             }
         }
     }

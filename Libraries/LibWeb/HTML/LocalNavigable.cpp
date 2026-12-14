@@ -3546,7 +3546,7 @@ static void record_relative_scroll(DOM::Document& document, Web::AsyncScrollNode
     if (delta.is_zero())
         return;
     if (auto* scrolling_box = committed_scrolling_box_for_async_scroll_node(document, stable_node_id))
-        document.scroll_state_query_containers().did_scroll_relatively(*scrolling_box, delta);
+        DOM::RustFFI::rust_css_did_scroll_relatively(&document, scrolling_box->document_host(), &scrolling_box->held_read(), Painting::committed_row_slot(*scrolling_box), delta);
 }
 
 static void record_relative_scroll(DOM::Document& document, Web::AsyncScrollNodeStableID stable_node_id, Optional<CSSPixelPoint> old_offset, Optional<CSSPixelPoint> new_offset)
@@ -3555,20 +3555,22 @@ static void record_relative_scroll(DOM::Document& document, Web::AsyncScrollNode
         record_relative_scroll(document, stable_node_id, *new_offset - *old_offset);
 }
 
-static void record_snapped_areas_of_scroll_container(DOM::Document& document, Web::AsyncScrollNodeStableID stable_node_id, Compositing::SnapDestination& snap_destination)
-{
-    // https://drafts.csswg.org/css-scroll-snap-1/#re-snap
-    // If the scroll container was snapped before the content change and those same snap areas still exist (e.g. their
-    // associated elements were not deleted), the scroll container must be re-snapped to those same snap areas after the
-    // content change.
+static_assert(sizeof(Compositing::SnapAreaIdentity) == sizeof(Layout::RustFFI::FfiSnapAreaIdentity));
+static_assert(offsetof(Compositing::SnapAreaIdentity, pseudo_element_type) == offsetof(Layout::RustFFI::FfiSnapAreaIdentity, pseudo_element_type));
 
-    // NB: An axis the selection did not evaluate keeps the snap areas it is already snapped to.
-    Compositing::SnappedAreas snapped_areas = document.snapped_areas_of_scroll_container(stable_node_id);
-    if (snap_destination.evaluated_x)
-        snapped_areas.x = move(snap_destination.snapped_areas.x);
-    if (snap_destination.evaluated_y)
-        snapped_areas.y = move(snap_destination.snapped_areas.y);
-    document.set_snapped_areas_of_scroll_container(stable_node_id, move(snapped_areas));
+// NB: libweb_rust keeps the snap areas a scroll container is snapped to, see Rust/src/css/scroll_state.rs.
+static bool record_snapped_areas_of_scroll_container(DOM::Document& document, Web::AsyncScrollNodeStableID stable_node_id, Compositing::SnapDestination const& snap_destination, bool evaluated_x, bool evaluated_y)
+{
+    auto areas = [](Vector<Compositing::SnapAreaIdentity> const& areas) {
+        return ReadonlySpan<Layout::RustFFI::FfiSnapAreaIdentity> { reinterpret_cast<Layout::RustFFI::FfiSnapAreaIdentity const*>(areas.data()), areas.size() };
+    };
+    DOM::RustFFI::FfiAsyncScrollNodeStableId id { stable_node_id.node_id.value(), to_underlying(stable_node_id.kind), stable_node_id.pseudo_element_type };
+    return DOM::RustFFI::rust_css_record_snapped_areas(&document, &id, areas(snap_destination.snapped_areas.x), areas(snap_destination.snapped_areas.y), evaluated_x, evaluated_y);
+}
+
+static void record_snapped_areas_of_scroll_container(DOM::Document& document, Web::AsyncScrollNodeStableID stable_node_id, Compositing::SnapDestination const& snap_destination)
+{
+    (void)record_snapped_areas_of_scroll_container(document, stable_node_id, snap_destination, snap_destination.evaluated_x, snap_destination.evaluated_y);
 }
 
 static GC::Ptr<DOM::EventTarget> scroll_event_target_for_async_scroll_node(DOM::Document& document, Web::AsyncScrollNodeStableID stable_node_id)
@@ -3819,9 +3821,8 @@ void LocalNavigable::re_snap_scroll_containers_after_layout_change(Layout::Begun
         if (!current_scroll_offset.has_value())
             continue;
 
-        auto const& snapped_areas = document->snapped_areas_of_scroll_container(*stable_node_id);
         Painting::ResnapSelection resnap_selection {
-            .snapped_areas = snapped_areas,
+            .scroll_container = *stable_node_id,
             .focused_node = document->focused_area(),
             .targeted_element = document->target_element(),
         };
@@ -3832,14 +3833,7 @@ void LocalNavigable::re_snap_scroll_containers_after_layout_change(Layout::Begun
         // position as content is dynamically added earlier in the document in order to create the illusion of not
         // scrolling.
         // NB: Re-snapping to snap areas the container was already snapped to is therefore instant.
-        auto is_subset_of = [](Vector<Compositing::SnapAreaIdentity> const& areas, Vector<Compositing::SnapAreaIdentity> const& other_areas) {
-            return all_of(areas, [&](auto const& area) { return other_areas.contains_slow(area); });
-        };
-        bool re_snapped_to_same_areas = !snap_destination.snapped_areas.is_empty()
-            && is_subset_of(snap_destination.snapped_areas.x, snapped_areas.x)
-            && is_subset_of(snap_destination.snapped_areas.y, snapped_areas.y);
-
-        document->set_snapped_areas_of_scroll_container(*stable_node_id, move(snap_destination.snapped_areas));
+        bool re_snapped_to_same_areas = record_snapped_areas_of_scroll_container(*document, *stable_node_id, snap_destination, true, true);
 
         if (snap_destination.position == *current_scroll_offset)
             continue;

@@ -47,7 +47,10 @@ crate::stage::main_thread_ffi_entries!(without_host);
 unsafe extern "C" {
     /// Asks for a frame where `document` records its first input since its last style update, having flushed the
     /// transaction a geometry read deferred first where `flush_deferred_geometry_transaction`.
-    fn web_css_request_frame_for_first_recorded_input(document: &NodeCell, flush_deferred_geometry_transaction: bool);
+    pub(crate) fn web_css_request_frame_for_first_recorded_input(
+        document: &NodeCell,
+        flush_deferred_geometry_transaction: bool,
+    );
     fn web_css_is_in_style_stabilization_epoch(document: &NodeCell) -> bool;
 }
 

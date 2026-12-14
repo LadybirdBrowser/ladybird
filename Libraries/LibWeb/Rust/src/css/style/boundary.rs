@@ -343,9 +343,6 @@ style_boundary! {
         release_starting_style => ReleaseStartingStyle { node: StyleNodeID };
         begin_style_record_view_epoch => BeginStyleRecordViewEpoch;
         end_style_record_view_epoch => EndStyleRecordViewEpoch;
-        set_element_scroll_state => SetElementScrollState {
-            node: StyleNodeID, stuck: u8, snapped: u8, scrollable: u8, scrolled: u8
-        };
         set_element_size_container_query_facts => SetElementSizeContainerQueryFacts {
             node: StyleNodeID, is_queried_container: bool, depends_on_size_container_query: bool
         };
@@ -371,6 +368,8 @@ style_boundary! {
 
     // NB: The writes that only Rust makes, which the host has no entry for.
     rust_writes {
+        SetElementScrollState { node: StyleNodeID, stuck: u8, snapped: u8, scrollable: u8, scrolled: u8 } =>
+            engine.set_element_scroll_state(node, stuck, snapped, scrollable, scrolled);
         SetHtmlElementNamespace { namespace_atom: StyleAtomID } => engine.set_html_element_namespace(namespace_atom);
         SetCounterStyleEnvironmentIdentity { tree_scope: TreeScopeID, identity: u64 } =>
             engine.set_counter_style_environment_identity(tree_scope, identity);

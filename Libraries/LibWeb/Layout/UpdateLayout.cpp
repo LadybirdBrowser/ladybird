@@ -149,7 +149,7 @@ void Document::update_layout(UpdateLayoutReason reason, ThrottledAnimationSampli
     //         engines, take such a container's first snapshot as soon as its layout is known, so that the style it
     //         decides is right before the next rendering update. Later changes of its state wait for that update. A
     //         document no such query asked about has nothing to snapshot, which is known without asking for layout.
-    while (m_scroll_state_query_containers.has_containers() && layout_is_up_to_date() && m_scroll_state_query_containers.snapshot_post_layout_state(read, *this, CSS::ScrollStateQueryContainers::Snapshot::NewContainersOnly))
+    while (has_scroll_state_query_containers() && layout_is_up_to_date() && RustFFI::rust_css_snapshot_post_layout_state(this, read, true))
         update_style_and_layout();
 }
 
