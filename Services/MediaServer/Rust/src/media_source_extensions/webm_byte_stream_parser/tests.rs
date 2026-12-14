@@ -297,6 +297,17 @@ pub(crate) fn vp9_in_webm_initialization_segment_without_a_default_duration() ->
     data
 }
 
+fn vp9_in_webm_initialization_segment_with_a_default_duration_of_nanoseconds(default_duration: u32) -> Vec<u8> {
+    let mut data = vp9_in_webm_initialization_segment();
+    let default_duration_header = [0x23, 0xe3, 0x83, 0x84];
+    let offset = data
+        .windows(default_duration_header.len())
+        .position(|window| window == default_duration_header)
+        .unwrap();
+    data[offset + 4..offset + 8].copy_from_slice(&default_duration.to_be_bytes());
+    data
+}
+
 // A keyframe at an offset from the timecode of its cluster, with four bytes of data, which Opus reads as a 10ms packet.
 pub(crate) fn simple_block_element_at(track_number: u8, timestamp_offset: i16) -> Vec<u8> {
     let [offset_high, offset_low] = timestamp_offset.to_be_bytes();
@@ -464,6 +475,23 @@ fn a_block_with_a_default_duration_does_not_wait_for_the_next_block_of_its_track
         [
             (2, Duration::zero() - OPUS_CODEC_DELAY, Duration::from_milliseconds(10)),
             (1, Duration::zero(), Duration::from_milliseconds(40)),
+        ]
+    );
+}
+
+#[test]
+fn a_default_duration_is_rounded_down_to_a_whole_timestamp_tick() {
+    let mut data = vp9_in_webm_initialization_segment_with_a_default_duration_of_nanoseconds(33_366_666);
+    append_cluster_of_blocks(&mut data, 0, &[(2, 0), (1, 0), (1, 34)]);
+    let mut parser = WebMByteStreamParser::new();
+
+    let results = parse_every_media_segment(&mut parser, &data);
+    assert_eq!(
+        timestamps_and_durations(&results[0].coded_frames),
+        [
+            (2, Duration::zero() - OPUS_CODEC_DELAY, Duration::from_milliseconds(10)),
+            (1, Duration::zero(), Duration::from_milliseconds(33)),
+            (1, Duration::from_milliseconds(34), Duration::from_milliseconds(33)),
         ]
     );
 }

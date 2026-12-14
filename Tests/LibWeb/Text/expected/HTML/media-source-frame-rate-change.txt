@@ -1,2 +1,2 @@
-buffered: [0-1.999666666]
+buffered: [0-1.999]
 seeked to: 0.5
