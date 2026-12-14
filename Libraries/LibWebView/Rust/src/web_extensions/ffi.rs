@@ -2798,6 +2798,33 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                     index: step.index,
                 })
                 .collect(),
+            // NB: A move of tab 0 is that of the tab that Create opens. Its index counts the tabs that extensions see, as
+            //     that of tabs.move() does, so it becomes a position in the strip of the UI the same way.
+            Ok(tabs::Action::Create {
+                placement: Some(placement),
+                ..
+            }) => {
+                let mut moves: Vec<tabs::TabMove> = placement
+                    .index
+                    .map(|index| tabs::TabMove {
+                        tab_id: 0,
+                        from_key: placement.window_key,
+                        to_key: placement.window_key,
+                        index,
+                    })
+                    .into_iter()
+                    .collect();
+                model.to_strip_positions(&mut moves);
+                moves
+                    .iter()
+                    .map(|step| FfiTabMove {
+                        tab_id: step.tab_id,
+                        from_key: step.from_key,
+                        to_key: step.to_key,
+                        index: step.index,
+                    })
+                    .collect()
+            }
             _ => Vec::new(),
         };
         let urls: Vec<FfiBytes> = match &answer {
@@ -2826,12 +2853,21 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 active,
                 source_tab,
                 opens_window,
+                placement,
             }) => {
                 action.kind = FfiTabsActionKind::Create;
                 action.tab_id = source_tab.unwrap_or(0);
                 action.url = FfiBytes::from_slice(url.as_deref().unwrap_or_default().as_bytes());
                 action.active = i8::from(*active);
                 action.opens_window = *opens_window;
+                if let Some(placement) = placement {
+                    action.window_key = placement.window_key;
+                    if placement.pinned {
+                        action.pinned = 1;
+                    }
+                    action.moves = moves.as_ptr();
+                    action.move_count = moves.len();
+                }
             }
             Ok(tabs::Action::Update {
                 tab_id,

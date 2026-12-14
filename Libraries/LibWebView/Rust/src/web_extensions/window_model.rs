@@ -1277,6 +1277,21 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_that_is_yet_to_open_moves_as_others_do() {
+        let mut model = model_with_window();
+        model.report(report(10, &[9, 1, 2], Some(1), true), true, 0).unwrap();
+        // NB: Tab 0 is the tab that tabs.create() opens, which goes before tab 2, the second that extensions see.
+        let mut moves = vec![TabMove {
+            tab_id: 0,
+            from_key: 10,
+            to_key: 10,
+            index: 1,
+        }];
+        model.to_strip_positions(&mut moves);
+        assert_eq!(moves[0].index, 2);
+    }
+
+    #[test]
     fn a_report_that_names_a_view_twice_changes_nothing() {
         let mut model = model_with_window();
         model.tab_opened(3, true, 0);

@@ -184,6 +184,22 @@ addEventListener("message", async event => {
     report(`remove none: ${await describe(browser.tabs.remove([]))}`);
     report(`get not a tab: ${await describe(browser.tabs.get(-5))}`);
     report(`create javascript: ${await describe(browser.tabs.create({ url: "javascript:void 0" }))}`);
+    // Only a UI pins and moves tabs, so where none reports windows, as here, a tab opens without the pin and the index,
+    // and tells so.
+    const placed = async properties => {
+        const created = await describe(browser.tabs.create({ url: "about:blank", active: false, ...properties }));
+        if (typeof created === "string") return created;
+        await browser.tabs.remove(created.id);
+        return `in the window: ${created.windowId === current.windowId}, pinned: ${created.pinned}`;
+    };
+    report(`create from the opener: ${await placed({ openerTabId: current.id })}`);
+    report(`create in the window: ${await placed({ windowId: current.windowId, openerTabId: current.id })}`);
+    report(`create from no tab: ${await placed({ openerTabId: -5 })}`);
+    report(`create in no window: ${await placed({ windowId: 999999 })}`);
+    report(`create pinned: ${await placed({ pinned: true })}`);
+    report(`create at an index: ${await placed({ index: 0 })}`);
+    const highlighted = await describe(browser.tabs.update(current.id, { highlighted: true, active: false }));
+    report(`highlight not active: ${typeof highlighted === "string" ? highlighted : "done"}`);
     report(`query bad status: ${await describe(browser.tabs.query({ status: "done" }))}`);
     report(`TAB_ID_NONE: ${browser.tabs.TAB_ID_NONE}`);
     parent.postMessage(lines, "*");
