@@ -466,9 +466,10 @@ interface Internals {
     // window that the request opened. Resolves with the empty string, or with why the answer was not taken.
     Promise<DOMString> answerWindowRequestForTesting(DOMString answer);
     // The tabs that this page opens from now on wait for their place in a window, as tabs wait for the UI, until
-    // releaseTabPlacementForTesting() places them. Both resolve with the empty string once the browser took them.
+    // releaseTabPlacementForTesting() places them, or only the one with the tab ID if it is given. Both resolve with the
+    // empty string once the browser took them.
     Promise<DOMString> holdTabPlacementForTesting();
-    Promise<DOMString> releaseTabPlacementForTesting();
+    Promise<DOMString> releaseTabPlacementForTesting(optional DOMString tabId = "");
     // Resolves with the JSON list of the items of extensions that a context menu of the tab of this page would show, for
     // the context as JSON: {linkUrl, srcUrl, mediaType, selectionText, editable}, or of the last context menu of the tab
     // for the empty string. Each item has {id, parentId, extension (its ID), type, title, enabled, checked}, and the IDs

@@ -123,7 +123,7 @@ WEBVIEW_API void window_request_done(u64 request_id, Optional<String> error, Opt
 // "window-request", it answers with the JSON of the next request for its windows, once there is one. With
 // "window-request-done", it answers the request that the JSON names, as the UI does once it did it. With
 // "tab-placement-hold", the tabs that the page opens from then on wait for their place in a window, as tabs wait for the
-// UI, until "tab-placement-release" places them.
+// UI, until "tab-placement-release" places them, or only the one whose tab ID is the JSON if it is not empty.
 void play_ui_for_testing(ViewImplementation&, StringView action, StringView json, Function<void(String)> answer);
 // The view runs another test, which inherits neither the windows nor the requests of the test before.
 WEBVIEW_API void reset_test_ui_for_testing(ViewImplementation const&);
