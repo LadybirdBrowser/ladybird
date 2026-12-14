@@ -50,7 +50,7 @@ struct BlockLevelBoxOutcome {
     cells: used_values::RootInputCells,
     collapses_through: bool,
     is_invisible_for_line_clamp: bool,
-    can_break_inside: bool,
+    has_unbreakable_lines: bool,
     broken_inside: Option<BrokenInside>,
     /// The baselines the box gives its containing block, relative to the containing block's content box.
     baselines_in_containing_block: DerivedBaselines,
@@ -4811,7 +4811,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             cells,
             collapses_through: laid_out.collapses_through,
             is_invisible_for_line_clamp: laid_out.fragment_facts.show.is_invisible_for_line_clamp,
-            can_break_inside: self.box_can_break_inside(node, laid_out.has_unbreakable_lines),
+            has_unbreakable_lines: laid_out.has_unbreakable_lines,
             broken_inside: laid_out.broken_inside,
             baselines_in_containing_block,
             margin_box_block_end: laid_out.margin_box_block_end,
@@ -7522,7 +7522,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 + self.block_offset_adjustment_from_pending_ancestor_block_start_margins(block_container)
                 + outcome.content_offset.y
                 + outcome.content_block_size();
-            let is_breakable = outcome.can_break_inside
+            let is_breakable = self.box_can_break_inside(child, outcome.has_unbreakable_lines)
                 && !fragmentation::avoids_column_break_inside(self.style(child).break_inside());
             if !is_breakable {
                 fragmentainer.note_unbreakable_block_size(border_box_block_size);
