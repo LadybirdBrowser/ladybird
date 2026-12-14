@@ -119,6 +119,7 @@ ErrorOr<NonnullOwnPtr<ServiceWorkerStore>> ServiceWorkerStore::create(Database::
 
     Statements statements {};
 
+    statements.select_storage_keys_in_range = TRY(database.prepare_statement("SELECT storage_key FROM ServiceWorkerRegistrations WHERE storage_key >= ?1 AND storage_key < ?2 UNION SELECT storage_key FROM ServiceWorkerCaches WHERE storage_key >= ?1 AND storage_key < ?2;"sv));
     statements.select_registrations = TRY(database.prepare_statement("SELECT id, storage_key, top_level_site, has_cross_site_ancestor, scope_url, update_via_cache, last_write, navigation_preload_enabled, navigation_preload_header_value, last_update_check_time IS NOT NULL, COALESCE(last_update_check_time, 0) FROM ServiceWorkerRegistrations ORDER BY id;"sv));
     statements.select_workers = TRY(database.prepare_statement("SELECT id, registration_id, is_active, script_url, type, state, event_types_to_handle, top_level_origin FROM ServiceWorkers ORDER BY id;"sv));
     statements.select_greatest_registration_id = TRY(database.prepare_statement("SELECT COALESCE(MAX(id), 0) FROM ServiceWorkerRegistrations;"sv));
@@ -612,6 +613,21 @@ Requests::CacheSizes ServiceWorkerStore::estimate_size_written_since(UnixDateTim
     sizes.since_requested_time = estimate(since.milliseconds_since_epoch());
     sizes.total = estimate(0);
     return sizes;
+}
+
+Vector<String> ServiceWorkerStore::storage_keys_in_range(String const& first, String const& end) const
+{
+    Vector<String> storage_keys;
+    auto result = m_database->try_execute_statement(
+        m_statements.select_storage_keys_in_range,
+        [&](auto statement_id) -> ErrorOr<void> {
+            storage_keys.append(m_database->result_column<String>(statement_id, 0));
+            return {};
+        },
+        first, end);
+    if (result.is_error())
+        warnln("Unable to list the storage keys of service worker registrations and caches: {}", result.error());
+    return storage_keys;
 }
 
 }

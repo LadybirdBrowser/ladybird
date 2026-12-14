@@ -98,6 +98,8 @@ public:
 
     ErrorOr<void> delete_registration(Web::ServiceWorker::ServiceWorkerRegistrationId);
     Requests::CacheSizes estimate_size_written_since(UnixDateTime) const;
+    // The storage keys from the first up to the end, but not the end, that have a registration or a cache kept.
+    Vector<String> storage_keys_in_range(String const& first, String const& end) const;
 
 private:
     struct Statements {
@@ -121,6 +123,7 @@ private:
         Database::StatementID delete_workers_of_registration { 0 };
         Database::StatementID delete_registration { 0 };
         Database::StatementID estimate_size_written_since { 0 };
+        Database::StatementID select_storage_keys_in_range { 0 };
     };
 
     ServiceWorkerStore(NonnullRefPtr<Database::Database>, Statements, NonnullOwnPtr<ServiceWorkerStoredFiles> script_files);

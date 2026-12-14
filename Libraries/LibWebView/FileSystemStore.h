@@ -55,6 +55,7 @@ public:
     // cost for each entry and the bytes of its name, as the entries themselves take room.
     u64 usage(String const& storage_key);
     void clear_storage_key(String const& storage_key);
+    Vector<String> storage_keys_in_range(String const& first, String const& end) const;
 
     // Removes the file systems of the storage keys that have a file that was written since the time.
     void remove_storage_keys_modified_since(UnixDateTime since);
@@ -76,6 +77,7 @@ private:
         Database::StatementID files_of_storage_key { 0 };
         Database::StatementID remove_storage_key { 0 };
         Database::StatementID entries_of_all_storage_keys { 0 };
+        Database::StatementID storage_keys_in_range { 0 };
         Database::StatementID all_files { 0 };
         Database::StatementID cost_of_entries { 0 };
     };

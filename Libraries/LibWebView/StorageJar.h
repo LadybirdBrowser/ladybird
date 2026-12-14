@@ -85,6 +85,8 @@ public:
     void remove_item(StorageEndpointType storage_endpoint, String const& storage_key, Utf16String const& key);
     void remove_items_accessed_since(UnixDateTime);
     void clear_storage_key(StorageEndpointType storage_endpoint, String const& storage_key);
+    // The storage keys from the first up to the end, but not the end, that have local storage items kept on disk.
+    Vector<String> storage_keys_in_range(String const& first, String const& end) const;
     Vector<Utf16String> get_all_keys(StorageEndpointType storage_endpoint, String const& storage_key);
     // Reads don't reach the jar once a process mirrors a bottle, so a mirror marks the bottle accessed when it loads it.
     void mark_accessed(StorageEndpointType storage_endpoint, String const& storage_key);
@@ -109,6 +111,7 @@ private:
         Database::StatementID calculate_size { 0 };
         Database::StatementID calculate_bottle_size { 0 };
         Database::StatementID estimate_storage_size_accessed_since { 0 };
+        Database::StatementID storage_keys_in_range { 0 };
     };
 
     class TransientStorage {
@@ -156,6 +159,7 @@ private:
         u64 usage(String const& storage_key);
         u64 bottle_usage(StorageEndpointType storage_endpoint, String const& storage_key);
         Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
+        Vector<String> storage_keys_in_range(String const& first, String const& end) const;
 
         NonnullRefPtr<Database::Database> database;
         Statements statements;
