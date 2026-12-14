@@ -6,6 +6,7 @@
 
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::NodeSlotId;
+use crate::layout::node_facts::NodeShape;
 use crate::painting::node_painting;
 use crate::painting::paint_read::{PaintRead, PaintRow};
 use std::cmp::Ordering;
@@ -64,23 +65,23 @@ impl LayoutNodeArena {
 }
 
 pub(crate) fn paint_parent(layout_arena: &impl PaintRead, slot: NodeSlotId) -> Option<NodeSlotId> {
-    if !layout_arena.paintable_row_is_populated(slot)
-        || layout_arena
-            .node_kind_if_live(slot)
-            .is_some_and(crate::layout::node_facts::kind_is_svg_resource_box)
-    {
+    if !layout_arena.paintable_row_is_populated(slot) {
         return None;
     }
-
-    let mut ancestor = layout_arena.node_parent_if_live(slot);
-    while let Some(node) = ancestor {
+    let row = layout_arena.node(slot)?;
+    if crate::layout::node_facts::kind_is_svg_resource_box(row.kind()) {
+        return None;
+    }
+    let mut node = row.parent();
+    while !node.is_invalid() {
         if layout_arena.paintable_row_is_populated(node) {
             return Some(node);
         }
-        if !node_painting::is_fragmented_inline(layout_arena, node) {
+        let row = layout_arena.node(node)?;
+        if !row.is_fragmented_inline() {
             return None;
         }
-        ancestor = layout_arena.node_parent_if_live(node);
+        node = row.parent();
     }
     None
 }
