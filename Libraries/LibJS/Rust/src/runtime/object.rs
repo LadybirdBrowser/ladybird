@@ -4776,8 +4776,13 @@ impl Object {
             return;
         }
         let new_size = index.checked_add(1).expect("the new length fits in u32");
-        self.indexed_storage_kind.set(IndexedStorageKind::Packed);
-        self.ensure_indexed_elements(new_size);
+        if index >= self.indexed_elements_capacity() {
+            if self.indexed_storage_kind() == IndexedStorageKind::None {
+                self.make_room_for_indexed_storage();
+                self.indexed_storage_kind.set(IndexedStorageKind::Packed);
+            }
+            self.grow_indexed_elements(new_size);
+        }
         self.set_indexed_element(index, value);
         self.set_indexed_array_like_size_field(new_size);
     }
