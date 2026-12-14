@@ -524,7 +524,7 @@ static void refresh_default_browser_when_activated(Qt::ApplicationState state)
 }
 #endif
 
-ErrorOr<NonnullOwnPtr<Application>> Application::create(Main::Arguments const& arguments)
+ErrorOr<NonnullOwnPtr<Application>> Application::create(Main::Arguments const& arguments, [[maybe_unused]] Optional<ByteString> ladybird_binary_path)
 {
     auto application = adopt_own(*new Application);
     application->m_command_line = MUST(String::join(' ', arguments.strings));
@@ -536,7 +536,7 @@ ErrorOr<NonnullOwnPtr<Application>> Application::create(Main::Arguments const& a
     }
 
 #ifdef LADYBIRD_HUB_IN_OWN_PROCESS
-    WebView::platform_init();
+    WebView::platform_init(move(ladybird_binary_path));
     application->m_arguments_for_qt = arguments;
     application->will_create_event_loop(application->m_arguments_for_qt);
     application->m_event_loop = &Core::EventLoop::initialize_for_current_thread();

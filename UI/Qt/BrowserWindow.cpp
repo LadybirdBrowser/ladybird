@@ -706,7 +706,9 @@ void BrowserWindow::initialize_window_context_menu()
     m_window_context_menu = new QMenu(this);
 
     auto* new_tab_action = m_window_context_menu->addAction("New &Tab");
-    QObject::connect(new_tab_action, &QAction::triggered, this, &BrowserWindow::open_new_tab);
+    QObject::connect(new_tab_action, &QAction::triggered, this, [this] {
+        open_new_tab();
+    });
 
     m_reopen_closed_tab_action = m_window_context_menu->addAction("&Reopen Closed Tab");
     QObject::connect(m_reopen_closed_tab_action, &QAction::triggered, this, [this] {
@@ -815,12 +817,12 @@ Tab& BrowserWindow::new_tab_from_url(URL::URL const& url, Web::HTML::ActivateTab
     return tab;
 }
 
-void BrowserWindow::open_new_tab()
+void BrowserWindow::open_new_tab(TabLocation location)
 {
     // NB: With the focus already in the selected tab's address field, its focus ring moves to the new tab's field as it
     //     is, rather than fading in again.
     auto focus_ring_transition = focus_is_in_location_edit_of(*this) ? Tab::FocusRingTransition::Immediate : Tab::FocusRingTransition::FadeIn;
-    auto& tab = new_tab_from_url(Application::settings().new_tab_page_url(), Web::HTML::ActivateTab::Yes, TabLocation::end());
+    auto& tab = new_tab_from_url(Application::settings().new_tab_page_url(), Web::HTML::ActivateTab::Yes, location);
     tab.set_url_is_hidden(true);
     tab.focus_location_editor(focus_ring_transition);
 }
