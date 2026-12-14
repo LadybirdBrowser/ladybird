@@ -1035,6 +1035,20 @@ fn laced_frame_sizes_reaching_outside_the_block_are_corrupted() {
 }
 
 #[test]
+fn xiph_laced_frame_size_is_not_truncated_to_32_bits() {
+    // Two frames, the first 2^32 bytes long in a block of about 16 MiB.
+    let mut block_data = vec![0x01];
+    block_data.resize(block_data.len() + (u32::MAX / 255) as usize, 0xff);
+    block_data.push(0x01);
+    block_data.extend_from_slice(&[0x00; 4]);
+    let result = read_frames_of_laced_block(Lacing::XIPH, &block_data);
+    assert_eq!(
+        result.err().map(|error| error.category()),
+        Some(DecoderErrorCategory::Corrupted)
+    );
+}
+
+#[test]
 fn seeking() {
     let test_files = [
         "./test-matroska-seeking.mkv",

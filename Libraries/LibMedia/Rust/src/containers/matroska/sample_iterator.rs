@@ -218,15 +218,18 @@ impl SampleIterator {
 
             let mut frame_sizes: Vec<usize> = Vec::with_capacity(usize::from(frame_count_minus_one));
             for _ in 0..frame_count_minus_one {
-                let mut frame_size: i32 = 0;
+                let mut frame_size: usize = 0;
                 loop {
                     let octet = streamer.read_octet()?;
-                    frame_size = frame_size.wrapping_add(i32::from(octet));
+                    let Some(new_frame_size) = frame_size.checked_add(usize::from(octet)) else {
+                        return Err(DecoderError::corrupted("Laced frame size is too large"));
+                    };
+                    frame_size = new_frame_size;
                     if octet < 255 {
                         break;
                     }
                 }
-                frame_sizes.push(frame_size as usize);
+                frame_sizes.push(frame_size);
             }
 
             let lacing_header_size = streamer.position().wrapping_sub(frames_start_position);
