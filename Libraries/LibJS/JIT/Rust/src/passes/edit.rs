@@ -7,7 +7,6 @@
 //! Graph edits shared by the passes: replacing values, removing nodes, and
 //! cleaning up the control flow graph after control nodes lost successors.
 
-use crate::code::Repr;
 use crate::ir::BlockId;
 use crate::ir::FrameState;
 use crate::ir::FrameStateId;
@@ -16,7 +15,6 @@ use crate::ir::NodeId;
 use crate::ir::Op;
 use ak::Zone;
 use ak::ZoneBitSet;
-use ak::ZoneMap;
 use ak::ZoneVec;
 
 /// Values to replace by other values, as a pass decides them.
@@ -138,44 +136,6 @@ pub fn make_wrapping(graph: &mut Graph, node: NodeId) {
     };
     data.op = Op::Int32WrappingBinary { op };
     data.frame_state = None;
-}
-
-/// The constant nodes of a graph by their bits and representation, for
-/// passes that need constants: `get()` and `get_typed()` add those the
-/// graph does not have yet.
-pub struct Constants<'w> {
-    nodes: ZoneMap<'w, (u64, Repr), NodeId>,
-}
-
-impl<'w> Constants<'w> {
-    /// The constants of `graph`, with their table in `work`.
-    pub fn new(graph: &Graph, work: &'w Zone) -> Self {
-        let nodes = ZoneMap::from_iter_in(
-            graph
-                .nodes
-                .iter()
-                .enumerate()
-                .filter_map(|(index, node)| match (&node.op, node.repr) {
-                    (Op::Constant(bits), Some(repr)) => Some(((*bits, repr), NodeId::from_index(index))),
-                    _ => None,
-                }),
-            work,
-        );
-        Self { nodes }
-    }
-
-    /// The tagged constant node with `bits`.
-    pub fn get(&mut self, graph: &mut Graph, bits: u64) -> NodeId {
-        self.get_typed(graph, bits, Repr::Tagged)
-    }
-
-    /// The constant node with `bits` in representation `repr`.
-    pub fn get_typed(&mut self, graph: &mut Graph, bits: u64, repr: Repr) -> NodeId {
-        *self
-            .nodes
-            .entry((bits, repr))
-            .or_insert_with(|| graph.add(Op::Constant(bits), &[], Some(repr), 0))
-    }
 }
 
 /// The number of incoming edges of each block reachable from an entry.
@@ -505,6 +465,7 @@ pub fn remove_unused_frame_states(graph: &mut Graph, work: &Zone) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::code::Repr;
 
     #[test]
     fn replacements_allocate_lazily_and_follow_updated_chains() {

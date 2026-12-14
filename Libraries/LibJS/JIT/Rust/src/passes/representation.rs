@@ -20,7 +20,6 @@
 //! The boxings feeding it are left for dead code elimination.
 
 use super::edit;
-use super::edit::Constants;
 use super::edit::Replacements;
 use crate::code::Repr;
 use crate::ir::BlockId;
@@ -312,7 +311,6 @@ fn unbox_phis(graph: &mut Graph, unboxed: &Unboxed, phis: &[NodeId], users: &[No
     }
 
     // Unbox the phis in place.
-    let mut constants = Constants::new(graph, work);
     let mut conversions = ZoneMap::new_in(work);
     let mut checks = ZoneMap::new_in(work);
     let mut phi_inputs = ZoneVec::new_in(work);
@@ -324,11 +322,11 @@ fn unbox_phis(graph: &mut Graph, unboxed: &Unboxed, phis: &[NodeId], users: &[No
         for (index, input) in phi_inputs.iter().copied().enumerate() {
             let value = match unboxed_input(graph, unboxed, input, &candidates) {
                 Some(UnboxedInput::Value(value)) => value,
-                Some(UnboxedInput::Constant(bits)) => constants.get_typed(graph, bits, unboxed.repr),
+                Some(UnboxedInput::Constant(bits)) => graph.typed_constant(bits, unboxed.repr),
                 Some(UnboxedInput::Converted(integer)) => match graph.constant_value(integer) {
                     Some(bits) => {
                         let number = f64::from((bits as u32).cast_signed());
-                        constants.get_typed(graph, number.to_bits(), unboxed.repr)
+                        graph.typed_constant(number.to_bits(), unboxed.repr)
                     }
                     None => *conversions
                         .entry(integer)

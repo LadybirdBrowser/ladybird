@@ -642,8 +642,6 @@ struct GraphBuilder<'a, 'z> {
     work: &'a Zone,
     /// The blocks in linear order, as they are started.
     order: ZoneVec<'a, BlockId>,
-    /// The constant node of each value and representation.
-    constants: ZoneMap<'a, (u64, Repr), NodeId>,
 
     block: BlockId,
     frame: AbstractFrame<'a>,
@@ -718,7 +716,6 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             },
             work,
             order: ZoneVec::new_in(work),
-            constants: ZoneMap::new_in(work),
             block: BlockId(0),
             // NB: Replaced by the frame of the first block built.
             frame: AbstractFrame::filled(0, NodeId(0), work),
@@ -1352,12 +1349,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     }
 
     fn typed_constant(&mut self, bits: u64, repr: Repr) -> NodeId {
-        if let Some(node) = self.constants.get(&(bits, repr)) {
-            return *node;
-        }
-        let node = self.graph.add(Op::Constant(bits), &[], Some(repr), 0);
-        self.constants.insert((bits, repr), node);
-        node
+        self.graph.typed_constant(bits, repr)
     }
 
     /// The `CellAddress` of the cell `value`, a constant for constants.

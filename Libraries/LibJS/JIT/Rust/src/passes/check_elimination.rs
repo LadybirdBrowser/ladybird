@@ -37,7 +37,6 @@
 use core::ops::ControlFlow;
 
 use super::edit;
-use super::edit::Constants;
 use super::edit::Replacements;
 use super::facts::BranchKey;
 use super::facts::ElementCount;
@@ -195,7 +194,6 @@ fn move_limit(kept: usize) -> usize {
 }
 
 pub fn run(graph: &mut Graph, work: &Zone, steps: &mut [Zone; 2]) {
-    let mut constants = Constants::new(graph, work);
     // NB: The visits add no nodes to blocks, only constants.
     let mut decisions = Decisions {
         replacements: Replacements::new(graph, work),
@@ -206,7 +204,7 @@ pub fn run(graph: &mut Graph, work: &Zone, steps: &mut [Zone; 2]) {
         inputs: ZoneVec::new_in(work),
         possible: ZoneVec::new_in(work),
     };
-    let mut round = Round::new(graph, &mut constants, &mut decisions, work);
+    let mut round = Round::new(graph, &mut decisions, work);
     // NB: The facts of each block copy lists of the facts before it, which a zone takes back only all at once. So
     //     the visits stop when the store of the facts holds much more than after the last move, the facts in use
     //     move to the other step zone, and the zone they leave is reset.
@@ -261,7 +259,6 @@ pub fn run(graph: &mut Graph, work: &Zone, steps: &mut [Zone; 2]) {
 /// two visits.
 struct Round<'a, 'g, 'w> {
     graph: &'a mut Graph<'g>,
-    constants: &'a mut Constants<'w>,
     decisions: &'a mut Decisions<'w>,
     /// Edges out of each block. A successor takes the facts of a forward edge on its visit.
     /// The facts along a backward edge stay until its source can compare them with this round's.
@@ -275,16 +272,10 @@ struct Round<'a, 'g, 'w> {
 }
 
 impl<'a, 'g, 'w> Round<'a, 'g, 'w> {
-    fn new(
-        graph: &'a mut Graph<'g>,
-        constants: &'a mut Constants<'w>,
-        decisions: &'a mut Decisions<'w>,
-        work: &'w Zone,
-    ) -> Self {
+    fn new(graph: &'a mut Graph<'g>, decisions: &'a mut Decisions<'w>, work: &'w Zone) -> Self {
         let block_count = graph.blocks.len();
         Self {
             graph,
-            constants,
             decisions,
             edges: ZoneVec::from_iter_in((0..block_count).map(|_| ZoneVec::new_in(work)), work),
             free: ZoneVec::new_in(work),
@@ -339,14 +330,7 @@ impl<'a, 'g, 'w> Round<'a, 'g, 'w> {
             return;
         };
         let mut outgoing = store.outgoing.take();
-        visit_block(
-            self.graph,
-            self.constants,
-            block_id,
-            facts,
-            self.decisions,
-            &mut outgoing,
-        );
+        visit_block(self.graph, block_id, facts, self.decisions, &mut outgoing);
         // Only backward edges carry facts across rounds. If they bring the same facts,
         // every block would see the same inputs again. The forward edges from our last
         // visit have all been taken by now.
@@ -463,7 +447,6 @@ fn facts_at_entry<'f>(
 /// the facts flowing along each of its outgoing edges to `edges`.
 fn visit_block<'f>(
     graph: &mut Graph,
-    constants: &mut Constants,
     block: BlockId,
     mut facts: Facts<'f>,
     decisions: &mut Decisions,
@@ -480,7 +463,7 @@ fn visit_block<'f>(
     }
     for index in 0..graph.block(block).body.len() {
         let node = graph.block(block).body[index];
-        visit_node(graph, constants, node, &mut facts, decisions);
+        visit_node(graph, node, &mut facts, decisions);
     }
     let control = graph.control_id(block);
     // A branch on the kind of a value (or of the elements of an object)
@@ -642,13 +625,7 @@ fn accesses_properties(op: &Op, index: usize) -> bool {
     }
 }
 
-fn visit_node(
-    graph: &mut Graph,
-    constants: &mut Constants,
-    node_id: NodeId,
-    facts: &mut Facts,
-    decisions: &mut Decisions,
-) {
+fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: &mut Decisions) {
     let node = graph.node(node_id);
     let input = |index: usize| decisions.value(graph, node.inputs[index]);
     if facts.has_unexposed_objects() {
@@ -731,7 +708,7 @@ fn visit_node(
                     loaded_location(graph, decisions, value)
                     && facts.contents(location) == Some(value)
                 {
-                    let constant = constants.get(graph, expected);
+                    let constant = graph.constant(expected);
                     facts.set_contents(location, constant);
                 }
             }
@@ -812,7 +789,7 @@ fn visit_node(
                     dictionary_generation: None,
                 }],
             );
-            let undefined = constants.get(graph, crate::ir::value::UNDEFINED);
+            let undefined = graph.constant(crate::ir::value::UNDEFINED);
             for offset in 0..property_count {
                 facts.set_contents(
                     Location::Named {

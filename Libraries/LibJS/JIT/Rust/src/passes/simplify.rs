@@ -16,7 +16,6 @@
 //!   int32 values compare the unboxed value with 0.
 
 use super::edit;
-use super::edit::Constants;
 use super::edit::Replacements;
 use crate::code::Repr;
 use crate::ir::BinaryOp;
@@ -154,23 +153,16 @@ fn int32_term<'w>(graph: &Graph, value: NodeId, depth: u32, work: &'w Zone) -> O
 
 /// Adds the wrapping int32 arithmetic of `term` to `block` before
 /// `position`, returning its value and the position after it.
-fn build_int32_term(
-    graph: &mut Graph,
-    constants: &mut Constants,
-    term: &Int32Term,
-    block: BlockId,
-    position: usize,
-    pc: u32,
-) -> (NodeId, usize) {
+fn build_int32_term(graph: &mut Graph, term: &Int32Term, block: BlockId, position: usize, pc: u32) -> (NodeId, usize) {
     match term {
         Int32Term::Value(value) => (*value, position),
         Int32Term::Constant(integer) => (
-            constants.get_typed(graph, u64::from(integer.cast_unsigned()), Repr::Int32),
+            graph.typed_constant(u64::from(integer.cast_unsigned()), Repr::Int32),
             position,
         ),
         Int32Term::Binary(op, lhs, rhs) => {
-            let (lhs, position) = build_int32_term(graph, constants, lhs, block, position, pc);
-            let (rhs, position) = build_int32_term(graph, constants, rhs, block, position, pc);
+            let (lhs, position) = build_int32_term(graph, lhs, block, position, pc);
+            let (rhs, position) = build_int32_term(graph, rhs, block, position, pc);
             let node = graph.add(Op::Int32WrappingBinary { op: *op }, &[lhs, rhs], Some(Repr::Int32), pc);
             graph.blocks[block.index()].body.insert(position, node);
             (node, position + 1)
@@ -350,7 +342,6 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
             .then(|| checked_double(graph, value))
             .flatten()
     };
-    let mut constants = Constants::new(graph, work);
     let mut replacements = Replacements::new(graph, work);
     let mut removed = ZoneBitSet::new_in(graph.nodes.len(), work);
     let mut control_inputs = ZoneVec::new_in(work);
@@ -424,7 +415,7 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
             let folded = match graph.node(node).op {
                 // NB: Numeric constants are numbers.
                 Op::CheckNumber if let Some(number) = constant_number(graph, inputs[0]) => {
-                    Some(constants.get_typed(graph, number.to_bits(), Repr::Float64))
+                    Some(graph.typed_constant(number.to_bits(), Repr::Float64))
                 }
                 // NB: Unboxing a boxed value is the value (where a branch
                 //     established the box holds the kind it unboxes).
@@ -449,11 +440,10 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
                     _ => dissolved_double(graph, inputs[0]),
                 },
                 Op::Float64ToInt32 if let Some(number) = float64_of(graph, inputs[0]) => {
-                    Some(constants.get_typed(graph, u64::from(to_int32(number).cast_unsigned()), Repr::Int32))
+                    Some(graph.typed_constant(u64::from(to_int32(number).cast_unsigned()), Repr::Int32))
                 }
-                Op::Float64ToUint8Clamped => float64_of(graph, inputs[0]).map(|number| {
-                    constants.get_typed(graph, u64::from(to_uint8_clamp(number).cast_unsigned()), Repr::Int32)
-                }),
+                Op::Float64ToUint8Clamped => float64_of(graph, inputs[0])
+                    .map(|number| graph.typed_constant(u64::from(to_uint8_clamp(number).cast_unsigned()), Repr::Int32)),
                 // NB: Both signed and unsigned int32 values are exactly
                 //     representable as doubles. ToInt32 recovers their bits.
                 Op::Float64ToInt32 => match graph.node(inputs[0]).op {
@@ -465,11 +455,11 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
                 // NB: A boxed double checked to be an int32 is the boxing of the
                 //     int32, which needs no check.
                 Op::BoxInt32 => int32_of(graph, inputs[0])
-                    .map(|integer| constants.get(graph, value::int32(integer)))
+                    .map(|integer| graph.constant(value::int32(integer)))
                     .or_else(|| dissolved_double(graph, inputs[0]).map(|_| graph.node(inputs[0]).inputs[0])),
                 Op::BoxBool => constant_bits(graph, 0).map(|bits| {
                     let boolean = if bits != 0 { value::TRUE } else { value::FALSE };
-                    constants.get(graph, boolean)
+                    graph.constant(boolean)
                 }),
                 // NB: Boxing the double of an int32 boxes the int32.
                 Op::CheckInt32
@@ -481,10 +471,10 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
                 Op::CheckInt32 if let Some(integer) = boxed(Op::BoxInt32, inputs[0]) => Some(integer),
                 Op::CheckInt32 => constant_bits(graph, 0)
                     .filter(|bits| graph.node(inputs[0]).repr == Some(Repr::Tagged) && value::as_int32(*bits).is_some())
-                    .map(|bits| constants.get_typed(graph, bits & u64::from(u32::MAX), Repr::Int32)),
+                    .map(|bits| graph.typed_constant(bits & u64::from(u32::MAX), Repr::Int32)),
                 Op::Int32Binary { op } => match (int32_of(graph, inputs[0]), int32_of(graph, inputs[1])) {
                     (Some(lhs), Some(rhs)) => fold_int32_binary(op, lhs, rhs)
-                        .map(|result| constants.get_typed(graph, u64::from(result.cast_unsigned()), Repr::Int32)),
+                        .map(|result| graph.typed_constant(u64::from(result.cast_unsigned()), Repr::Int32)),
                     (None, Some(rhs))
                         if is_int32_identity(op, rhs, false) && may_stand_for_result(graph, inputs[0]) =>
                     {
@@ -495,7 +485,7 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
                 Op::Int32WrappingBinary { op } => match (int32_of(graph, inputs[0]), int32_of(graph, inputs[1])) {
                     (Some(lhs), Some(rhs)) => {
                         let result = fold_int32_wrapping_binary(op, lhs, rhs);
-                        Some(constants.get_typed(graph, u64::from(result.cast_unsigned()), Repr::Int32))
+                        Some(graph.typed_constant(u64::from(result.cast_unsigned()), Repr::Int32))
                     }
                     (None, Some(rhs)) if is_int32_identity(op, rhs, true) && may_stand_for_result(graph, inputs[0]) => {
                         Some(inputs[0])
@@ -511,14 +501,14 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
                                 Op::Int32Max => lhs.max(rhs),
                                 _ => lhs.cast_unsigned().min(rhs.cast_unsigned()).cast_signed(),
                             };
-                            Some(constants.get_typed(graph, u64::from(result.cast_unsigned()), Repr::Int32))
+                            Some(graph.typed_constant(u64::from(result.cast_unsigned()), Repr::Int32))
                         }
                         _ => None,
                     }
                 }
                 Op::Int32Compare { comparison } => match (int32_of(graph, inputs[0]), int32_of(graph, inputs[1])) {
                     (Some(lhs), Some(rhs)) => {
-                        Some(constants.get_typed(graph, u64::from(comparison.compare_int32(lhs, rhs)), Repr::Bool))
+                        Some(graph.typed_constant(u64::from(comparison.compare_int32(lhs, rhs)), Repr::Bool))
                     }
                     _ => None,
                 },
@@ -545,7 +535,7 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
             let folded = folded.or_else(|| {
                 let term = wrapping?;
                 let pc = graph.node(node).pc;
-                let (result, position) = build_int32_term(graph, &mut constants, &term, block, index - 1, pc);
+                let (result, position) = build_int32_term(graph, &term, block, index - 1, pc);
                 index = position + 1;
                 Some(result)
             });
@@ -640,7 +630,7 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
                     Comparison::GreaterThanEquals
                 };
                 control_inputs.push(graph.node(input).inputs[0]);
-                control_inputs.push(constants.get_typed(graph, 0, Repr::Int32));
+                control_inputs.push(graph.typed_constant(0, Repr::Int32));
                 Some(Op::Branch {
                     condition: BranchCondition::Int32(comparison),
                     if_true,
@@ -673,7 +663,7 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
                 if matches!(graph.node(graph.unrefined(input)).op, Op::ProbeHasProperty { .. }) =>
             {
                 control_inputs.push(input);
-                control_inputs.push(constants.get(graph, value::TRUE));
+                control_inputs.push(graph.constant(value::TRUE));
                 Some(Op::Branch {
                     condition: BranchCondition::TaggedEquals { equal: true },
                     if_true,
