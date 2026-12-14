@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(`
+            p { margin: 0; }
+            :host(.active) span { padding-left: 1px; }
+            :host([selected]) span::before { content: "x"; padding-left: 2px; }
+            span { margin-left: var(--indent, 0px); }
+        `);
+
+        const hosts = Array.from({ length: 4 }, () => {
+            const host = document.createElement("div");
+            const root = host.attachShadow({ mode: "open" });
+            root.adoptedStyleSheets = [sheet];
+            root.innerHTML = "<p><span>text</span></p>";
+            document.body.appendChild(host);
+            return host;
+        });
+
+        // The first three hosts and all their paragraphs look alike. A selector on the host
+        // can still distinguish a span or its pseudo-element in one tree from those in another.
+        hosts[1].className = "active";
+        hosts[2].toggleAttribute("selected");
+        hosts[3].style.setProperty("--indent", "3px");
+
+        function report() {
+            for (const host of hosts) {
+                const span = host.shadowRoot.querySelector("span");
+                const style = getComputedStyle(span);
+                const before = getComputedStyle(span, "::before");
+                println(`padding ${style.paddingLeft}, before ${before.paddingLeft}, margin ${style.marginLeft}`);
+            }
+        }
+
+        report();
+        hosts[0].className = "active";
+        hosts[1].toggleAttribute("selected");
+        hosts[2].removeAttribute("selected");
+        hosts[3].style.removeProperty("--indent");
+        report();
+    });
+</script>

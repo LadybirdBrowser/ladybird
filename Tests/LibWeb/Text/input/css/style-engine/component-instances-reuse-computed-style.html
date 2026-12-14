@@ -4,7 +4,7 @@
 <div id="list"></div>
 <script>
     // The instances of one component each have a shadow tree of their own that adopts the same sheets. An element of
-    // a later instance matches the rules the same element of an earlier one did, and takes its computed style.
+    // a later instance can share an earlier one's style without matching the same rules again.
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(`
         :host { display: block; color: rgb(0, 128, 0); }
