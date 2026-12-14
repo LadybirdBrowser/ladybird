@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="svg" width="200" height="100">
+    <rect id="box" width="10" height="10" stroke-dasharray="2px 2px">
+        <animate attributeName="stroke-dasharray" by="8px 8px" dur="1s" fill="freeze"/>
+        <animate attributeName="width" by="8px" dur="1s" fill="freeze"/>
+    </rect>
+    <rect id="replacement" width="10" height="10" stroke-dasharray="2px 2px">
+        <animate attributeName="stroke-dasharray" from="4px 6px" to="8px 10px" dur="1s" fill="freeze"/>
+    </rect>
+    <line id="longer" stroke-dasharray="2px 2px">
+        <animate attributeName="stroke-dasharray" by="8px 8px 8px 8px" dur="1s" fill="freeze"/>
+    </line>
+    <line id="shorter" stroke-dasharray="2px 2px 2px 2px">
+        <animate attributeName="stroke-dasharray" by="8px 8px" dur="1s" fill="freeze"/>
+    </line>
+    <line id="odd" stroke-dasharray="2px 2px 2px">
+        <animate attributeName="stroke-dasharray" by="8px" dur="1s" fill="freeze"/>
+    </line>
+    <line id="noBase">
+        <animate attributeName="stroke-dasharray" by="8px 8px" dur="1s" fill="freeze"/>
+    </line>
+    <line id="fromBy" stroke-dasharray="5px 5px">
+        <animate attributeName="stroke-dasharray" from="2px 2px" by="8px 8px 8px 8px" dur="1s" fill="freeze"/>
+    </line>
+</svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        svg.pauseAnimations();
+        svg.setCurrentTime(0.25);
+        println(`fromBy: ${getComputedStyle(fromBy).strokeDasharray}`);
+        for (const time of [0.5, 2]) {
+            svg.setCurrentTime(time);
+            println(getComputedStyle(box).strokeDasharray);
+            println(getComputedStyle(box).width);
+            println(getComputedStyle(replacement).strokeDasharray);
+            for (const line of document.querySelectorAll("line"))
+                println(`${line.id}: ${getComputedStyle(line).strokeDasharray}`);
+        }
+        done();
+    });
+</script>

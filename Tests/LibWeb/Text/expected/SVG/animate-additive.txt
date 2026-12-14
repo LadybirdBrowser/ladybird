@@ -1,0 +1,7 @@
+widths width: 39px
+target width: 14px
+setting width: 50px
+toOnly width: 30px
+motion: 14, 6
+new base: 24px
+replace: 4px

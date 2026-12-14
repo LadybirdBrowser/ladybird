@@ -2117,6 +2117,11 @@ pub unsafe extern "C" fn animations_element_animations_adopt_lane_transitions(
     }
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn animations_animation_is_smil(animation: &AnimationCell) -> bool {
+    matches!(animation.borrow().kind(), AnimationKind::Smil { .. })
+}
+
 /// The host's `SVGAnimationElement` whose animation the SMIL animation `animation` is.
 #[unsafe(no_mangle)]
 pub extern "C" fn animations_smil_animation_element(animation: &AnimationCell) -> *mut c_void {
@@ -2810,6 +2815,7 @@ pub(crate) unsafe fn describe_sampled_effects(effects: &[FfiSampledEffect]) -> S
         described.sampled.push(crate::css::style_compute::HostSampledEffect {
             description,
             timing: (&timing).into(),
+            is_smil: matches!(animation.kind(), AnimationKind::Smil { .. }),
         });
     }
     described

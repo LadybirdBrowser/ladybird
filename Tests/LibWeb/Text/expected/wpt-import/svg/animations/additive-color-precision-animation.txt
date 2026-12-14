@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Fail
+Fail	Ten additive fill animations accumulate without per-layer 8-bit truncation

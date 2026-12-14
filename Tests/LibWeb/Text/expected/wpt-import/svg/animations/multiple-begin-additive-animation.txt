@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Fail
+Fail	This tests additive='sum' support on animate elements with multiple begin times

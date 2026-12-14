@@ -1,0 +1,3 @@
+inches: 101px, 101px
+pixels: 101px, 101px
+mixed: 32px, 56px, 20px, 12%

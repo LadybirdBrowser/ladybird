@@ -1,0 +1,17 @@
+fromBy: 2px, 2px
+6px, 6px
+14px
+6px, 8px
+longer: 6px, 6px, 4px, 4px
+shorter: 6px, 6px, 2px, 2px
+odd: 6px, 2px, 2px
+noBase: 4px, 4px
+fromBy: 8px, 8px, 8px, 8px
+10px, 10px
+18px
+8px, 10px
+longer: 10px, 10px, 8px, 8px
+shorter: 10px, 10px, 2px, 2px
+odd: 10px, 2px, 2px
+noBase: 8px, 8px
+fromBy: 8px, 8px, 8px, 8px

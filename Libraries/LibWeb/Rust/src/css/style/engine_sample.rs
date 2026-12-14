@@ -447,6 +447,7 @@ impl super::StyleEngine {
             {
                 Some(current_key) => {
                     composed.push(anim::SampledAnimationEffect {
+                        accumulated_iterations: timing.accumulated_iterations(effect.keyframe_set.as_deref(), samples),
                         description: effect.description().clone(),
                         current_key,
                     });

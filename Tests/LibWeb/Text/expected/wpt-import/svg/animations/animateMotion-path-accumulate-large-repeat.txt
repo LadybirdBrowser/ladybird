@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	accumulate="sum" on a motion path adds the end of the path once per completed repeat, for a large repeat count

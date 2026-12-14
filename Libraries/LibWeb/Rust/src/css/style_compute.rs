@@ -6774,6 +6774,7 @@ pub(crate) fn animation_length_resolution_context(
 pub(crate) struct HostSampledEffect {
     pub(crate) description: std::sync::Arc<crate::css::style::effect_descriptions::EffectDescription>,
     pub(crate) timing: crate::animations::snapshot::CompactEffectTiming,
+    pub(crate) is_smil: bool,
 }
 
 /// The effects a host samples on an element, in composite order.
@@ -7151,8 +7152,7 @@ pub unsafe extern "C" fn rust_sample_animation_effects(
 }
 
 /// https://drafts.csswg.org/web-animations-1/#commit-computed-styles
-/// Sample the effects `input` names onto its working set's overlay as committing computed styles does: each at the key
-/// its timing gives with the endpoint-inclusive active interval flag set, from descriptions the sample makes of its own,
+/// Sample the effects `input` names onto its working set's overlay as committing computed styles does,
 /// publishing nothing to the style engine and recording nothing the element's style depends on.
 ///
 /// # Safety
@@ -7186,11 +7186,18 @@ pub unsafe extern "C" fn rust_sample_animation_effects_for_commit_styles(
         .iter()
         .filter(|effect| effect.description.keyframes().len() >= 2)
         .filter_map(|effect| {
+            let easing = effect.description.timing_function.as_easing();
+            let current_key = if effect.is_smil {
+                effect.timing.key(easing)
+            } else {
+                effect.timing.endpoint_inclusive_key(easing)
+            }?;
             Some(crate::css::animation::SampledAnimationEffect {
-                description: effect.description.clone(),
-                current_key: effect
+                accumulated_iterations: effect
                     .timing
-                    .endpoint_inclusive_key(effect.description.timing_function.as_easing())?,
+                    .accumulated_iterations(effect.description.keyframe_set.as_deref(), Default::default()),
+                description: effect.description.clone(),
+                current_key,
             })
         })
         .collect();
@@ -7379,6 +7386,9 @@ fn host_sampled_effects(input: &AnimationSampleInput, engine: &mut crate::css::s
             debug_assert!(described, "the host describes every effect it samples");
             (described && effect.description.keyframes().len() >= 2).then_some(
                 crate::css::animation::SampledAnimationEffect {
+                    accumulated_iterations: effect
+                        .timing
+                        .accumulated_iterations(effect.description.keyframe_set.as_deref(), Default::default()),
                     description: effect.description.clone(),
                     current_key: key?,
                 },

@@ -5,10 +5,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibWeb/CSS/ComputedStyleWorkingSet.h>
+#include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/Parser/Parser.h>
+#include <LibWeb/CSS/PropertyName.h>
+#include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ComputationContext.h>
+#include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGLength.h>
 
@@ -52,9 +58,45 @@ static SVGLengthValue from_rust(RustSVGLengthValue const& value)
 extern "C" {
 // Called by Bindings/Rust/src/svg/svg_length.rs.
 u8 web_svg_length_parse(size_t text, RustSVGLengthValue* out_value, size_t* out_serialization);
+size_t web_svg_animated_length(SVGElement&, size_t name);
 bool web_svg_length_value(SVGElement* element, SVGLength::Directionality directionality, RustSVGLengthValue const* scalar_value, size_t text, float* out_value);
 bool web_svg_length_convert_px_to_specified_units(SVGElement* element, SVGLength::Directionality directionality, float value, RustSVGLengthValue const* target, RustSVGLengthValue* out_value);
 size_t web_svg_length_serialize_non_scalar_value(size_t text);
+}
+
+size_t web_svg_animated_length(SVGElement& element, size_t name)
+{
+    if (!element.has_associated_animations())
+        return 0;
+    auto property = CSS::property_id_from_string(Utf16FlyString::from_raw(name));
+    if (!property.has_value())
+        return 0;
+    element.document().update_style();
+    auto style = element.computed_style();
+    if (!style || !style->animated_properties())
+        return 0;
+    auto id = *property;
+    if (!CSS::ComputedValuesFFI::rust_animated_overlay_effective_value(style->animated_properties()->overlay(), to_underlying(id), style->is_property_important(id)))
+        return 0;
+    auto animations = element.associated_animations_in_composite_order();
+    Vector<Animations::EffectRef, 2> smil_effects;
+    for (auto animation : animations) {
+        if (Animations::RustFFI::animations_animation_is_smil(&animation.record())) {
+            if (auto effect = animation.effect(); effect.has_value())
+                smil_effects.append(effect.release_value());
+        }
+    }
+    if (smil_effects.is_empty())
+        return 0;
+    if (smil_effects.size() == animations.size())
+        return style->animated_properties()->property(id).to_utf16_string(CSS::SerializationMode::Normal).into_raw();
+
+    Layout::ForcedReadScope read { element.document() };
+    auto sample = element.document().style_computer().compute_style_for_animation_commit(read, { element, {} }, smil_effects.span());
+    auto const* value = CSS::ComputedValuesFFI::rust_animation_working_set_animated_value(sample.ptr(), to_underlying(id));
+    if (!value)
+        return 0;
+    return CSS::wrap_computed_longhand_slot(value)->to_utf16_string(CSS::SerializationMode::Normal).into_raw();
 }
 
 static double percentage_resolution_basis_for_attribute_reflecting_length(SVGElement* element, SVGLength::Directionality directionality)

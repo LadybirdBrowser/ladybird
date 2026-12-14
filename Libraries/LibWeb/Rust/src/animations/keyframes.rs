@@ -193,21 +193,32 @@ impl DeclaredKeyframes {
     }
 }
 
-/// Where in a style sheet the keyframes of a set come from, which few sets have and none of a CSS transition does.
-#[derive(Default)]
-struct StyleSheetSource {
-    resource_context: Option<ResourceContext>,
-    declared_keyframes: Option<DeclaredKeyframes>,
+enum KeyframeSource {
+    StyleSheet {
+        resource_context: Option<ResourceContext>,
+        declared_keyframes: Option<DeclaredKeyframes>,
+    },
+    Smil {
+        accumulate: bool,
+        additive: bool,
+    },
 }
 
-impl StyleSheetSource {
+impl KeyframeSource {
     fn heap_size(&self) -> usize {
         size_of::<Self>()
-            + self
-                .resource_context
-                .as_ref()
-                .map_or(0, |context| crate::heap_size::ARC_HEADER_BYTES + context.base_url.len())
-            + self.declared_keyframes.as_ref().map_or(0, DeclaredKeyframes::heap_size)
+            + match self {
+                Self::StyleSheet {
+                    resource_context,
+                    declared_keyframes,
+                } => {
+                    resource_context
+                        .as_ref()
+                        .map_or(0, |context| crate::heap_size::ARC_HEADER_BYTES + context.base_url.len())
+                        + declared_keyframes.as_ref().map_or(0, DeclaredKeyframes::heap_size)
+                }
+                Self::Smil { .. } => 0,
+            }
     }
 }
 
@@ -216,9 +227,7 @@ pub struct KeyframeSet {
     keyframes: Box<[Keyframe]>,
     declarations: Box<[KeyframeDeclaration]>,
     custom_declarations: Box<[KeyframeCustomDeclaration]>,
-    /// The style sheet the keyframes come from, which their URLs resolve against, and the keyframe blocks of the
-    /// `@keyframes` rule they were made from, if they were.
-    style_sheet_source: Option<Box<StyleSheetSource>>,
+    source: Option<Box<KeyframeSource>>,
     /// The longhands the keyframes animate, sorted: what any shorthand they declare expands to.
     target_properties: Box<[u16]>,
     /// The custom properties the keyframes animate.
@@ -328,6 +337,26 @@ impl AnimatedProperties {
 }
 
 impl KeyframeSet {
+    pub(crate) fn set_smil_source(&mut self, accumulate: bool, additive: bool) {
+        if accumulate || additive {
+            self.source = Some(Box::new(KeyframeSource::Smil { accumulate, additive }));
+        }
+    }
+
+    pub(crate) fn smil_accumulate(&self) -> bool {
+        matches!(
+            self.source.as_deref(),
+            Some(KeyframeSource::Smil { accumulate: true, .. })
+        )
+    }
+
+    pub(crate) fn smil_additive(&self) -> bool {
+        matches!(
+            self.source.as_deref(),
+            Some(KeyframeSource::Smil { additive: true, .. })
+        )
+    }
+
     /// The keyframes of a `@keyframes` rule, given as each keyframe block's keys, which are percentages, and its
     /// declarations, from a style sheet with `resource_context`.
     ///
@@ -457,12 +486,15 @@ impl KeyframeSet {
             }
         }
 
-        let mut set = Self::with_initial_and_final_frames(keyframes, &animated_properties, resource_context);
+        let mut set = Self::with_initial_and_final_frames(keyframes, &animated_properties, None);
         set.origin = KeyframeOrigin::KeyframesRule;
-        set.style_sheet_source.get_or_insert_default().declared_keyframes = Some(DeclaredKeyframes {
-            keyframes: declared_keyframes.into(),
-            declarations: declared_declarations.into(),
-        });
+        set.source = Some(Box::new(KeyframeSource::StyleSheet {
+            resource_context,
+            declared_keyframes: Some(DeclaredKeyframes {
+                keyframes: declared_keyframes.into(),
+                declarations: declared_declarations.into(),
+            }),
+        }));
         set
     }
 
@@ -641,8 +673,8 @@ impl KeyframeSet {
             keyframes,
             declarations: declarations.into(),
             custom_declarations: custom_declarations.into(),
-            style_sheet_source: resource_context.map(|resource_context| {
-                Box::new(StyleSheetSource {
+            source: resource_context.map(|resource_context| {
+                Box::new(KeyframeSource::StyleSheet {
                     resource_context: Some(resource_context),
                     declared_keyframes: None,
                 })
@@ -696,7 +728,10 @@ impl KeyframeSet {
     /// The style sheet the keyframes come from, which their URLs resolve against.
     #[must_use]
     pub(crate) fn resource_context(&self) -> Option<&ResourceContext> {
-        self.style_sheet_source.as_ref()?.resource_context.as_ref()
+        match self.source.as_deref()? {
+            KeyframeSource::StyleSheet { resource_context, .. } => resource_context.as_ref(),
+            KeyframeSource::Smil { .. } => None,
+        }
     }
 
     #[must_use]
@@ -707,7 +742,10 @@ impl KeyframeSet {
     /// The keyframe blocks of the `@keyframes` rule the keyframes were made from, if they were.
     #[must_use]
     pub(crate) fn declared_keyframes(&self) -> Option<&DeclaredKeyframes> {
-        self.style_sheet_source.as_ref()?.declared_keyframes.as_ref()
+        match self.source.as_deref()? {
+            KeyframeSource::StyleSheet { declared_keyframes, .. } => declared_keyframes.as_ref(),
+            KeyframeSource::Smil { .. } => None,
+        }
     }
 
     /// The effective zoom the values of a CSS transition's keyframes were computed at.
@@ -732,7 +770,8 @@ impl KeyframeSet {
     #[must_use]
     pub(crate) fn may_run_on_the_compositor(&self) -> bool {
         use crate::css::property_metadata::property_id;
-        self.target_custom_properties.is_empty()
+        !self.smil_accumulate()
+            && self.target_custom_properties.is_empty()
             && self.target_properties.iter().all(|property| {
                 matches!(
                     *property,
@@ -782,7 +821,7 @@ impl KeyframeSet {
     /// The bytes the set holds on the heap, beside itself. The values it declares are their rules'.
     #[must_use]
     pub(crate) fn heap_size(&self) -> usize {
-        self.style_sheet_source.as_ref().map_or(0, |source| source.heap_size())
+        self.source.as_ref().map_or(0, |source| source.heap_size())
             + size_of_val::<[Keyframe]>(&self.keyframes)
             + self
                 .keyframes

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="svg" width="200" height="100">
+    <rect id="target" height="10">
+        <animate attributeName="color" from="rgb(10,0,0)" to="rgb(20,0,0)" dur="1s" repeatCount="3" accumulate="sum"/>
+        <animate attributeName="fill" from="#000a14" to="#001428" dur="1s" repeatCount="3" accumulate="sum"/>
+        <animate attributeName="width" from="10%" to="20%" dur="1s" repeatCount="3" accumulate="sum"/>
+        <animate attributeName="height" from="10px" to="20px" dur="1s" repeatCount="3" accumulate="sum"/>
+        <animate attributeName="stroke-miterlimit" from="2" to="4" dur="1s" repeatCount="3" accumulate="sum"/>
+        <animate attributeName="stroke" from="none" to="none" dur="1s" repeatCount="3" accumulate="sum"/>
+        <animate attributeName="x" from="10px" to="calc(10% + 10px)" dur="1s" repeatCount="3" accumulate="sum"/>
+    </rect>
+    <rect id="motion" width="10" height="10">
+        <animateMotion from="2 4" to="6 8" rotate="90" dur="1s" repeatCount="3" accumulate="sum"/>
+    </rect>
+    <rect id="pathMotion" width="10" height="10">
+        <animateMotion path="M 2 4 L 6 8" to="100 100" dur="1s" repeatCount="3" accumulate="sum"/>
+    </rect>
+</svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        svg.pauseAnimations();
+        for (const time of [0.5, 1.5, 2.5]) {
+            svg.setCurrentTime(time);
+            const style = getComputedStyle(target);
+            const matrix = motion.getCTM();
+            const pathMatrix = pathMotion.getCTM();
+            println(`${time}s: ${style.color}, ${style.fill}, ${style.stroke}`);
+            println(`size: ${style.width} x ${style.height}, miter limit: ${style.strokeMiterlimit}, x: ${target.x.animVal.value}`);
+            println(`motion: ${matrix.e}, ${matrix.f}, sin: ${matrix.b}, path: ${pathMatrix.e}, ${pathMatrix.f}`);
+        }
+        done();
+    });
+</script>

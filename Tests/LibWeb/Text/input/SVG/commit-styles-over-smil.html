@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="svg" width="200" height="100">
+    <rect id="remove" width="4" height="10">
+        <animate attributeName="width" from="10px" to="20px" dur="1s" repeatCount="2" accumulate="sum" fill="remove"/>
+    </rect>
+    <rect id="freeze" width="4" height="10">
+        <animate attributeName="width" from="10px" to="20px" dur="1s" repeatCount="2" accumulate="sum" fill="freeze"/>
+    </rect>
+    <rect id="plain" width="4" height="10">
+        <animate attributeName="width" from="10px" to="20px" dur="2s"/>
+    </rect>
+    <rect id="unanimated" width="4" height="10"/>
+</svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        svg.pauseAnimations();
+        for (const time of [1.5, 2]) {
+            svg.setCurrentTime(time);
+            for (const box of svg.querySelectorAll("rect")) {
+                box.style.width = "";
+                const animation = box.animate({ width: ["1px", "1px"] }, { duration: 10000, composite: "add" });
+                animation.pause();
+                animation.currentTime = 500;
+                await new Promise(requestAnimationFrame);
+                const computed = getComputedStyle(box).width;
+                animation.commitStyles();
+                println(`${box.id} ${time}s: computed ${computed}, committed ${box.style.width}, animVal ${box.width.animVal.value}`);
+                animation.cancel();
+            }
+        }
+        done();
+    });
+</script>

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="svg" width="300" height="100">
+    <g id="relative" font-size="20">
+        <animateMotion from="1em 0" by="2em 0" dur="2s"/>
+    </g>
+    <g id="mixed" font-size="10">
+        <animateMotion from="1em 2px" by="6px 2em" dur="2s"/>
+    </g>
+    <g id="absolute">
+        <animateMotion from="1in 2" by="8 4" dur="2s"/>
+    </g>
+</svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        svg.pauseAnimations();
+        svg.setCurrentTime(1);
+        for (const group of document.querySelectorAll("g")) {
+            const { e, f } = group.getCTM();
+            println(`${group.id}: ${e}, ${f}`);
+        }
+        done();
+    });
+</script>

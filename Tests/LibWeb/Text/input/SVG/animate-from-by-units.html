@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    :root { font-size: 16px; }
+    rect { font-size: 20px; }
+</style>
+<svg id="svg" width="200" height="100">
+    <rect id="in-px" width="5" height="10">
+        <animate attributeName="width" from="1in" by="10px" dur="1s" fill="freeze"/>
+    </rect>
+    <rect id="px-px" width="5" height="10">
+        <animate attributeName="width" from="10px" by="10px" dur="1s" fill="freeze"/>
+    </rect>
+    <rect id="em-px" width="5" height="10">
+        <animate attributeName="width" from="1em" by="10px" dur="1s" fill="freeze"/>
+    </rect>
+    <rect id="em-em" width="5" height="10">
+        <animate attributeName="width" from="1em" by="1em" dur="1s" fill="freeze"/>
+    </rect>
+    <rect id="px-em" width="5" height="10">
+        <animate attributeName="width" from="10px" by="1em" dur="1s" fill="freeze"/>
+    </rect>
+    <rect id="percent-px" width="5" height="10">
+        <animate attributeName="width" from="10%" by="10px" dur="1s" fill="freeze"/>
+    </rect>
+    <rect id="rem-px" width="5" height="10">
+        <animate attributeName="width" from="1rem" by="10px" dur="1s" fill="freeze"/>
+    </rect>
+    <rect id="em-to-px" width="5" height="10">
+        <animate attributeName="width" from="1em" to="40px" dur="1s" fill="freeze"/>
+    </rect>
+</svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        svg.pauseAnimations();
+        for (const time of [0, 0.5, 1]) {
+            svg.setCurrentTime(time);
+            for (const rect of svg.querySelectorAll("rect"))
+                println(`${time} ${rect.id}: ${rect.getBBox().width}`);
+        }
+        done();
+    });
+</script>

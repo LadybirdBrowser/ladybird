@@ -1115,6 +1115,7 @@ impl RowTransitions {
                 for transition in &running {
                     if let Some(current_key) = transition.key {
                         composed.push(crate::css::animation::SampledAnimationEffect {
+                            accumulated_iterations: 0.0,
                             description: transition.description.clone(),
                             current_key,
                         });
@@ -1269,6 +1270,7 @@ impl FreshTransitionSample {
         let mut composed = crate::css::style_compute::SampledEffects::new();
         for effect in &fresh {
             composed.push(crate::css::animation::SampledAnimationEffect {
+                accumulated_iterations: 0.0,
                 description: effect.description().clone(),
                 current_key: effect.key()?,
             });
@@ -1779,6 +1781,7 @@ impl HoverTransitions {
                 continue;
             };
             composed.push(crate::css::animation::SampledAnimationEffect {
+                accumulated_iterations: 0.0,
                 description: effect.description().clone(),
                 current_key,
             });

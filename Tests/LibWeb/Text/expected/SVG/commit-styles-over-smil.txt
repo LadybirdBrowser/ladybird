@@ -1,0 +1,8 @@
+remove 1.5s: computed 36px, committed 36px, animVal 35
+freeze 1.5s: computed 36px, committed 36px, animVal 35
+plain 1.5s: computed 18.5px, committed 18.5px, animVal 17.5
+unanimated 1.5s: computed 5px, committed 5px, animVal 4
+remove 2s: computed 5px, committed 5px, animVal 4
+freeze 2s: computed 41px, committed 41px, animVal 40
+plain 2s: computed 5px, committed 5px, animVal 4
+unanimated 2s: computed 5px, committed 5px, animVal 4

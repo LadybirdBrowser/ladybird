@@ -153,6 +153,7 @@ fn id_map_of(root: &NodeRef) -> &IdMapField {
 /// Puts `element`, which is in the connected tree whose root is `root` and whose ID is `id`, in the tree's map. An
 /// element the map already has under the ID stays where it is, but may no longer be first in tree order.
 fn add(main_thread: &mut MainThread<'_>, root: NodeRef, element: NodeRef, id: &FlyStringField) {
+    crate::svg::animation::animation_target_ids_changed(element.document());
     let field = id_map_of(&root);
     // SAFETY: The element's ID is a live string.
     let hash = unsafe { string_hash(id.raw_identity()) };
@@ -196,6 +197,7 @@ fn add(main_thread: &mut MainThread<'_>, root: NodeRef, element: NodeRef, id: &F
 /// Takes `element` out of the map of the tree whose root was `root`, under the ID with code units `id` and AK hash
 /// `hash`, along with any element under the ID that has died.
 fn remove(_main_thread: &mut MainThread<'_>, root: NodeRef, element: NodeRef, hash: u32, id: Utf16StringUnits<'_>) {
+    crate::svg::animation::animation_target_ids_changed(element.document());
     // SAFETY: Only this module writes the map, and nothing else borrows it during the call.
     let Some(map) = (unsafe { id_map_of(&root).map.get().as_mut() }) else {
         return;

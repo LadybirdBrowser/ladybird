@@ -223,6 +223,16 @@ pub extern "C" fn rust_animation_working_set_effective_value(
         .pointer()
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_animation_working_set_animated_value(
+    working_set: &AnimationWorkingSet,
+    property: u16,
+) -> *const StyleValueData {
+    crate::css::style::ViewLonghands::of_record(&working_set.record)
+        .overlay_value(working_set.overlay(), property)
+        .map_or(std::ptr::null(), RetainedStyleValueData::pointer)
+}
+
 /// The value the working set's effects composed for the custom property `name_raw` names, or null, borrowed while the
 /// working set lives.
 #[unsafe(no_mangle)]

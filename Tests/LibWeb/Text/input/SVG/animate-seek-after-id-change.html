@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="svg" width="200" height="100">
+    <rect id="target" width="1" height="10"/>
+    <rect id="other" width="2" height="10"/>
+    <animate id="effect" href="#target" attributeName="width" from="10" to="30" dur="2s"/>
+</svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        svg.pauseAnimations();
+        svg.setCurrentTime(0.5);
+        const [first, second] = svg.querySelectorAll("rect");
+        println(`before: ${first.getBBox().width}, ${second.getBBox().width}`);
+        first.removeAttribute("id");
+        second.id = "target";
+        svg.setCurrentTime(1);
+        println(`after: ${first.getBBox().width}, ${second.getBBox().width}`);
+        println(`target: ${effect.targetElement === second}`);
+        done();
+    });
+</script>
