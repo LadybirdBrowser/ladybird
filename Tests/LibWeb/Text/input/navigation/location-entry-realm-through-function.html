@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const frame = document.createElement("iframe");
+        frame.srcdoc = '<base href="other/">';
+        const ready = new Promise(resolve => (frame.onload = resolve));
+        document.body.append(frame);
+        await ready;
+
+        // The function runs in the child realm. The parent script remains the entry point.
+        const navigate = frame.contentWindow.Function(`
+            function nested(depth) {
+                if (depth > 0) return nested(depth - 1);
+                location.href = "../../data/iframe-test-content-1.html";
+            }
+            nested(20);
+        `);
+        const message = new Promise(resolve => window.addEventListener("message", resolve, { once: true }));
+        navigate();
+        const event = await message;
+        println(event.data);
+    });
+</script>

@@ -335,7 +335,13 @@ fn entry_realm(vm: &Vm) -> Gc<Realm> {
     let entry_execution_context = vm
         .last_execution_context_matching(|context| {
             // SAFETY: The VM passes a live context of its stack.
-            let Some(realm) = unsafe { context.as_ref() }.realm() else {
+            let frame = unsafe { context.as_ref() };
+            // A realm execution context has no function. Skip function calls before
+            // resolving their realms and looking up the corresponding settings objects.
+            if frame.function.get().is_some() {
+                return false;
+            }
+            let Some(realm) = frame.realm() else {
                 return false;
             };
             realm_execution_context(&settings_object_of_realm(vm, realm)) == context
