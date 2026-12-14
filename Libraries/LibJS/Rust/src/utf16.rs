@@ -228,7 +228,7 @@ impl<'a> Utf16View<'a> {
     pub fn append_to(self, code_units: &mut Vec<u16>) {
         match self {
             Self::Ascii(units) | Self::Latin1(units) => {
-                code_units.extend(units.iter().map(|&code_unit| u16::from(code_unit)));
+                extend_from_short_slice(code_units, units);
             }
             Self::Utf16(units) => code_units.extend_from_slice(units),
         }
@@ -604,45 +604,51 @@ fn utf16_json_special_or_surrogate_position(units: &[u16]) -> Option<usize> {
         .map(|position| chunks.len() * 4 + position)
 }
 
-/// Appends `source` to `bytes`.
+/// Appends `source` to Latin-1 or UTF-16 storage, widening each byte if needed.
 ///
 /// OPTIMIZATION: Most of what a builder collects is a few bytes at a time, such as numbers, property keys and short
 ///               strings. Up to 16 bytes are copied as two pieces of a fixed size that overlap, which costs less than
 ///               a call that copies a length it does not know.
 #[inline(always)]
-fn extend_from_short_slice(bytes: &mut Vec<u8>, source: &[u8]) {
+fn extend_from_short_slice<T: Copy + From<u8>>(units: &mut Vec<T>, source: &[u8]) {
     /// # Safety
-    /// `source` and `destination` are valid for `length` bytes, which are at least N and at most 2 * N.
+    /// `source` and `destination` are valid for reads and writes of `length` elements, respectively.
+    /// They do not overlap and N <= length <= 2 * N.
     #[inline(always)]
-    unsafe fn copy_ends<const N: usize>(source: *const u8, destination: *mut u8, length: usize) {
-        // SAFETY: The first N and the last N bytes are within the length.
+    unsafe fn copy_ends<const N: usize, T: Copy + From<u8>>(source: *const u8, destination: *mut T, length: usize) {
+        // SAFETY: The first N and the last N elements are within the length.
         unsafe {
-            let head = source.cast::<[u8; N]>().read_unaligned();
-            let tail = source.add(length - N).cast::<[u8; N]>().read_unaligned();
-            destination.cast::<[u8; N]>().write_unaligned(head);
-            destination.add(length - N).cast::<[u8; N]>().write_unaligned(tail);
+            let head = &*source.cast::<[u8; N]>();
+            let tail = &*source.add(length - N).cast::<[u8; N]>();
+            destination
+                .cast::<[T; N]>()
+                .write(core::array::from_fn(|i| T::from(head[i])));
+            destination
+                .add(length - N)
+                .cast::<[T; N]>()
+                .write(core::array::from_fn(|i| T::from(tail[i])));
         }
     }
 
     let length = source.len();
     if length > 16 {
-        bytes.extend_from_slice(source);
+        units.extend(source.iter().copied().map(T::from));
         return;
     }
-    bytes.reserve(length);
+    units.reserve(length);
     let source = source.as_ptr();
-    // SAFETY: The vector has room for `length` more bytes after its last one, which the source holds, and each arm
-    //         copies exactly those.
+    // SAFETY: The vector has room for `length` more elements and each arm initializes exactly those
+    //         from the corresponding source bytes.
     unsafe {
-        let destination = bytes.as_mut_ptr().add(bytes.len());
+        let destination = units.as_mut_ptr().add(units.len());
         match length {
-            8..=16 => copy_ends::<8>(source, destination, length),
-            4..=7 => copy_ends::<4>(source, destination, length),
-            2..=3 => copy_ends::<2>(source, destination, length),
-            1 => destination.write(source.read()),
+            8..=16 => copy_ends::<8, T>(source, destination, length),
+            4..=7 => copy_ends::<4, T>(source, destination, length),
+            2..=3 => copy_ends::<2, T>(source, destination, length),
+            1 => destination.write(T::from(source.read())),
             _ => {}
         }
-        bytes.set_len(bytes.len() + length);
+        units.set_len(units.len() + length);
     }
 }
 
@@ -742,7 +748,7 @@ impl Utf16StringBuilder {
         debug_assert!(ascii.is_ascii());
         match &mut self.storage {
             BuilderStorage::Latin1(bytes) => extend_from_short_slice(bytes, ascii),
-            BuilderStorage::Utf16(code_units) => code_units.extend(ascii.iter().map(|&byte| u16::from(byte))),
+            BuilderStorage::Utf16(code_units) => extend_from_short_slice(code_units, ascii),
         }
     }
 
@@ -772,7 +778,7 @@ impl Utf16StringBuilder {
                     BuilderStorage::Utf16(code_units) => {
                         code_units.reserve(units.len() + 2);
                         code_units.push(u16::from(b'"'));
-                        code_units.extend(units.iter().map(|&byte| u16::from(byte)));
+                        extend_from_short_slice(code_units, units);
                         code_units.push(u16::from(b'"'));
                     }
                 }
@@ -1207,6 +1213,24 @@ pub fn string_from_utf8_with_replacement_character(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_latin1_appends_preserve_bytes_in_both_encodings() {
+        let bytes: Vec<u8> = (0..32).map(|i| i * 8 + 7).collect();
+        let mut narrow = vec![0xffu8];
+        let mut wide = vec![0x100u16];
+        for length in 0..=bytes.len() {
+            let source = &bytes[..length];
+            extend_from_short_slice(&mut narrow, source);
+            extend_from_short_slice(&mut wide, source);
+            assert_eq!(&narrow[1..], source);
+            assert!(wide[1..].iter().copied().eq(source.iter().copied().map(u16::from)));
+            assert_eq!(narrow[0], 0xff);
+            assert_eq!(wide[0], 0x100);
+            narrow.truncate(1);
+            wide.truncate(1);
+        }
+    }
 
     #[test]
     fn quoted_json_length_includes_prefix_quotes_and_escapes() {
