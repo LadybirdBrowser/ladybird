@@ -18,6 +18,7 @@
 #include <LibGfx/VulkanContext.h>
 #include <LibGfx/VulkanImage.h>
 #include <LibWebView/Application.h>
+#include <UI/Qt/BackingStoreRelease.h>
 #include <UI/Qt/NativeWindowContainer.h>
 #include <UI/Qt/PageHost.h>
 #include <UI/Qt/WebContentView.h>
@@ -209,9 +210,7 @@ struct PageHost::VulkanRenderer {
         bool operator==(DmaBufIdentity const&) const = default;
     };
 
-    struct ImportedTexture {
-        AK_ALLOC_WITH_KMALLOC;
-
+    struct ImportedTexture : public RefCounted<ImportedTexture> {
         VkDevice device { VK_NULL_HANDLE };
         VkDescriptorPool descriptor_pool { VK_NULL_HANDLE };
         DmaBufIdentity dmabuf_identity;
@@ -250,6 +249,7 @@ struct PageHost::VulkanRenderer {
         for (auto& texture : imported_textures)
             texture = nullptr;
         next_imported_texture_slot = 0;
+        textures_sampled_by_latest_frame_of_swap_chain_images.clear();
     }
 
     void release_pipeline()
@@ -607,7 +607,7 @@ struct PageHost::VulkanRenderer {
         };
     }
 
-    ImportedTexture* imported_texture_for(Gfx::SharedImageBuffer const& shared_image_buffer)
+    RefPtr<ImportedTexture> imported_texture_for(Gfx::SharedImageBuffer const& shared_image_buffer)
     {
         auto const* dmabuf = shared_image_buffer.linux_dmabuf_handle();
         if (!dmabuf)
@@ -619,7 +619,7 @@ struct PageHost::VulkanRenderer {
 
         for (auto& imported_texture : imported_textures) {
             if (imported_texture && imported_texture->dmabuf_identity == *dmabuf_identity)
-                return imported_texture.ptr();
+                return imported_texture;
         }
 
         auto imported_texture = import_texture(*dmabuf, *dmabuf_identity);
@@ -629,12 +629,12 @@ struct PageHost::VulkanRenderer {
         auto slot = next_imported_texture_slot;
         imported_textures[slot] = AK::move(imported_texture);
         next_imported_texture_slot = (next_imported_texture_slot + 1) % imported_texture_slot_count;
-        return imported_textures[slot].ptr();
+        return imported_textures[slot];
     }
 
     bool can_render(Gfx::SharedImageBuffer const& shared_image_buffer)
     {
-        return imported_texture_for(shared_image_buffer);
+        return !imported_texture_for(shared_image_buffer).is_null();
     }
 
     // Whether the device can never import frames like this one, as opposed to failing to now.
@@ -647,7 +647,7 @@ struct PageHost::VulkanRenderer {
         return vk_format == VK_FORMAT_UNDEFINED || !Gfx::can_import_dmabuf_image(physical_device, vk_format, dmabuf->modifier, VK_IMAGE_USAGE_SAMPLED_BIT);
     }
 
-    OwnPtr<ImportedTexture> import_texture(Gfx::LinuxDmaBufHandle const& dmabuf, DmaBufIdentity const& dmabuf_identity)
+    RefPtr<ImportedTexture> import_texture(Gfx::LinuxDmaBufHandle const& dmabuf, DmaBufIdentity const& dmabuf_identity)
     {
         auto vk_format = vk_format_from_drm_format(dmabuf.drm_format);
         if (vk_format == VK_FORMAT_UNDEFINED)
@@ -720,7 +720,7 @@ struct PageHost::VulkanRenderer {
         };
         vkUpdateDescriptorSets(device, 1, &descriptor_write, 0, nullptr);
 
-        auto imported_texture = make<ImportedTexture>();
+        auto imported_texture = make_ref_counted<ImportedTexture>();
         imported_texture->device = device;
         imported_texture->descriptor_pool = descriptor_pool;
         imported_texture->dmabuf_identity = dmabuf_identity;
@@ -732,9 +732,9 @@ struct PageHost::VulkanRenderer {
         return imported_texture;
     }
 
-    bool render(VkCommandBuffer command_buffer, Gfx::SharedImageBuffer const& shared_image_buffer, Gfx::IntSize bitmap_size, QSize target_size, bool scale_to_fit)
+    bool render(VkCommandBuffer command_buffer, size_t swap_chain_image_index, Gfx::SharedImageBuffer const& shared_image_buffer, Gfx::IntSize bitmap_size, QSize target_size, bool scale_to_fit)
     {
-        auto* imported_texture = imported_texture_for(shared_image_buffer);
+        auto imported_texture = imported_texture_for(shared_image_buffer);
         if (!imported_texture)
             return false;
 
@@ -779,6 +779,9 @@ struct PageHost::VulkanRenderer {
         vkCmdBindDescriptorSets(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout, 0, 1, &imported_texture->descriptor_set, 0, nullptr);
         vkCmdPushConstants(command_buffer, pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push_constants), &push_constants);
         vkCmdDraw(command_buffer, 4, 1, 0, 0);
+        if (textures_sampled_by_latest_frame_of_swap_chain_images.size() <= swap_chain_image_index)
+            textures_sampled_by_latest_frame_of_swap_chain_images.resize(swap_chain_image_index + 1);
+        textures_sampled_by_latest_frame_of_swap_chain_images[swap_chain_image_index] = AK::move(imported_texture);
         return true;
     }
 
@@ -792,8 +795,12 @@ struct PageHost::VulkanRenderer {
     VkPipeline pipeline { VK_NULL_HANDLE };
     PFN_vkGetMemoryFdPropertiesKHR get_memory_fd_properties { nullptr };
     static constexpr size_t imported_texture_slot_count { 2 };
-    OwnPtr<ImportedTexture> imported_textures[imported_texture_slot_count];
+    RefPtr<ImportedTexture> imported_textures[imported_texture_slot_count];
     size_t next_imported_texture_slot { 0 };
+    // The GPU may still be drawing a frame when the texture it samples leaves the slots above, as when another tab is
+    // shown, and must not lose the texture meanwhile. The window waits for the frame it last drew into an image of the
+    // swap chain before it draws into that image again, so each image keeps the texture of its latest frame until then.
+    Vector<RefPtr<ImportedTexture>> textures_sampled_by_latest_frame_of_swap_chain_images;
 };
 
 // Whether one of the queue families of the window's device can present to it.
@@ -831,6 +838,8 @@ struct PageHost::VulkanWindowRenderer final : public QVulkanWindowRenderer {
     {
         m_host.m_vulkan_window_supports_alpha_blending.clear();
         m_renderer.release_pipeline();
+        // The window has waited for every frame it drew into the images of the swap chain that goes away.
+        m_renderer.textures_sampled_by_latest_frame_of_swap_chain_images.clear();
     }
 
     virtual void releaseResources() override
@@ -871,11 +880,13 @@ struct PageHost::VulkanWindowRenderer final : public QVulkanWindowRenderer {
             && m_renderer.prepare(m_window);
         if (can_render && !m_renderer.can_render(*paintable->shared_image_buffer)) {
             // NB: Reading every frame back from GPU memory would be slow, so a frame in a format or layout we cannot
-            //     import makes the Compositor share this view's frames as bitmaps instead. A frame kept from backing
-            //     stores that are gone may be from an old allocation, and says nothing about the frames to come.
+            //     import makes the Compositor share the frames of this host's views as bitmaps instead. A frame kept
+            //     from backing stores that are gone may be from an old allocation, and says nothing about the frames
+            //     to come.
             if (!paintable->shared_image_buffer->bitmap_if_present() && paintable->bitmap_id >= 0 && m_renderer.cannot_import_frames_like(*paintable->shared_image_buffer)) {
                 m_host.m_vulkan_window_cannot_import_frames = true;
-                view->set_presents_from_cpu_memory(true);
+                for (auto* view_of_host : m_host.m_views)
+                    view_of_host->set_presents_from_cpu_memory(true);
             }
             can_render = false;
         }
@@ -916,7 +927,7 @@ struct PageHost::VulkanWindowRenderer final : public QVulkanWindowRenderer {
         };
         vkCmdBeginRenderPass(command_buffer, &render_pass_begin_info, VK_SUBPASS_CONTENTS_INLINE);
 
-        bool rendered = m_renderer.render(command_buffer, *paintable->shared_image_buffer, paintable->bitmap_size, target_size, view->scales_frames_to_fit());
+        bool rendered = m_renderer.render(command_buffer, m_window.currentSwapChainImageIndex(), *paintable->shared_image_buffer, paintable->bitmap_size, target_size, view->scales_frames_to_fit());
 
         if (rendered && m_host.m_vulkan_window_supports_alpha_blending.value_or(false)) {
             // Clear the regions covered by hover-expanded browser chrome to transparent so widgets painted in the
@@ -1049,9 +1060,36 @@ void PageHost::destroy_page_window()
         destroy_page_surface();
 #endif
     destroy_vulkan_window();
+}
+
+void PageHost::shown_view_changed()
+{
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
-    release_all_retired_backing_stores();
+    // An image over the page belongs to the page of the view that was shown.
+    if (m_page_surface)
+        m_page_surface->hide_overlay();
 #endif
+    update_vulkan_window_mask();
+    present_frame_of_shown_view();
+}
+
+// A host that is given another view to show keeps the frame it has on screen until that view has one, for a short
+// time. Whatever Qt paints over the page of that view shows at once.
+bool PageHost::keeps_frame_of_view_shown_before() const
+{
+    if (!m_shown_view || !m_time_left_to_keep_frame_of_view_shown_before.isActive() || m_shown_view->current_paintable().has_value())
+        return false;
+    return !m_shown_view->is_page_covered_by_overlay() && !m_shown_view->has_floating_surface_over_page();
+}
+
+// Qt paints the frames that the page's window cannot show, which is fastest from CPU memory.
+bool PageHost::qt_paints_every_frame() const
+{
+#ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
+    if (m_page_surface)
+        return false;
+#endif
+    return !m_vulkan_window || m_vulkan_window_cannot_import_frames;
 }
 
 void PageHost::create_vulkan_window()
@@ -1134,6 +1172,8 @@ void PageHost::have_qt_paint_page()
 {
     if (m_shown_view)
         m_shown_view->update();
+    else
+        m_covered_widget->update();
 }
 
 void PageHost::vulkan_window_exposure_changed()
@@ -1195,19 +1235,10 @@ void PageHost::fall_back_from_vulkan_window()
     // NB: This is invoked while QVulkanWindow initializes, which must finish before the window is destroyed.
     QTimer::singleShot(0, this, [this] {
         destroy_vulkan_window();
+        for (auto* view : m_views)
+            view->set_presents_from_cpu_memory(true);
         present_frame_of_shown_view();
     });
-}
-
-void PageHost::release_page_window_surface_for_move()
-{
-    if (!m_vulkan_window || !QGuiApplication::platformName().startsWith(QStringLiteral("wayland")))
-        return;
-
-    // Qt can destroy a Wayland surface during reparenting without notifying QVulkanWindow. Destroy the native window
-    // explicitly so QVulkanWindow releases its swapchain before Qt destroys the surface.
-    set_vulkan_window_container_visible(false);
-    m_vulkan_window->destroy();
 }
 
 void PageHost::destroy_vulkan_window()
@@ -1252,6 +1283,8 @@ void PageHost::present_frame_of_shown_view()
         set_vulkan_window_container_visible(false);
         return;
     }
+    if (m_shown_view->current_paintable().has_value())
+        m_time_left_to_keep_frame_of_view_shown_before.stop();
 
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
     if (m_page_surface) {
@@ -1263,7 +1296,7 @@ void PageHost::present_frame_of_shown_view()
     }
 #endif
 
-    m_shown_view->set_presents_from_cpu_memory(!m_vulkan_window || m_vulkan_window_cannot_import_frames || m_shown_view->presents_from_cpu_memory_while_covered());
+    m_shown_view->set_presents_from_cpu_memory(qt_paints_every_frame() || m_shown_view->presents_from_cpu_memory_while_covered());
 
     if (m_shown_view->is_page_covered_by_overlay()) {
         QTimer::singleShot(0, this, [this] {
@@ -1276,6 +1309,8 @@ void PageHost::present_frame_of_shown_view()
     }
 
     if (m_vulkan_window) {
+        if (keeps_frame_of_view_shown_before())
+            return;
         // NB: The page is painted by Qt while a card floats over it, so that the card shows above it.
         if (!vulkan_window_can_show_frame_of_shown_view() || m_shown_view->has_floating_surface_over_page()) {
             set_vulkan_window_container_visible(false);
@@ -1357,24 +1392,85 @@ void PageHost::covered_widget_was_hidden()
 }
 
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
+struct BackingStoreWaitingForRelease {
+    u64 page_id { 0 };
+    i32 bitmap_id { -1 };
+};
+
+// The backing stores that views are done with while the compositor of the desktop may still read them from a page
+// surface. The page they belong to can stop displaying the tab before the compositor is done.
+static Vector<BackingStoreWaitingForRelease>& backing_stores_waiting_for_release()
+{
+    static Vector<BackingStoreWaitingForRelease> backing_stores;
+    return backing_stores;
+}
+
+struct RetiredBackingStore {
+    u64 page_id;
+    i32 bitmap_id;
+    u64 device;
+    u64 inode;
+    NonnullRefPtr<BackingStoreRelease> release;
+};
+
+// The backing stores that a page surface held when it went away, which a view or the compositor of the desktop may still
+// read. There is one for a backing store, however many page surfaces held it.
+static Vector<RetiredBackingStore>& retired_backing_stores()
+{
+    static Vector<RetiredBackingStore> backing_stores;
+    return backing_stores;
+}
+
+// NB: A view that moves to another window shows the same backing store in the page surface of that window, so more than
+//     one page surface can hold a backing store.
+bool PageHost::some_page_surface_holds_backing_store(u64 page_id, i32 bitmap_id)
+{
+    bool is_held = false;
+    for_each([&](PageHost& host) {
+        is_held = is_held || (host.m_page_surface && host.m_page_surface->holds_backing_store(page_id, bitmap_id));
+    });
+    return is_held;
+}
+
+void PageHost::hand_back_backing_store_once_no_page_surface_holds_it(u64 page_id, i32 bitmap_id)
+{
+    if (!some_page_surface_holds_backing_store(page_id, bitmap_id)) {
+        WebContentView::release_backing_store_to_page(page_id, bitmap_id);
+        return;
+    }
+    auto& waiting = backing_stores_waiting_for_release();
+    if (!waiting.contains([&](auto const& store) { return store.page_id == page_id && store.bitmap_id == bitmap_id; }))
+        waiting.append({ page_id, bitmap_id });
+}
+
+void PageHost::hand_back_backing_stores_that_no_page_surface_holds()
+{
+    auto& waiting = backing_stores_waiting_for_release();
+    for (size_t i = waiting.size(); i-- > 0;) {
+        if (some_page_surface_holds_backing_store(waiting[i].page_id, waiting[i].bitmap_id))
+            continue;
+        auto store = waiting.take(i);
+        WebContentView::release_backing_store_to_page(store.page_id, store.bitmap_id);
+    }
+}
+
 bool PageHost::keeps_backing_store_until_desktop_compositor_releases_it(u64 page_id, i32 bitmap_id)
 {
-    if (auto index = m_retired_backing_stores.find_first_index_if([&](auto const& store) { return store.page_id == page_id && store.bitmap_id == bitmap_id; }); index.has_value()) {
-        auto& release = *m_retired_backing_stores[*index].release;
+    auto& retired = retired_backing_stores();
+    if (auto index = retired.find_first_index_if([&](auto const& store) { return store.page_id == page_id && store.bitmap_id == bitmap_id; }); index.has_value()) {
+        auto& release = *retired[*index].release;
         auto handled = release.view_finished_reading();
         if (release.is_released())
-            m_retired_backing_stores.remove(*index);
+            retired.remove(*index);
         if (handled)
             return true;
     }
     // NB: The compositor of the desktop may read a frame until it releases its buffer, which it does once another frame
     //     replaced it on screen. The Compositor must not paint into the backing store until then.
-    if (m_page_surface && m_page_surface->holds_backing_store(page_id, bitmap_id)) {
-        if (!m_backing_stores_waiting_for_release.contains([&](auto const& store) { return store.page_id == page_id && store.bitmap_id == bitmap_id; }))
-            m_backing_stores_waiting_for_release.append({ page_id, bitmap_id });
-        return true;
-    }
-    return false;
+    if (!some_page_surface_holds_backing_store(page_id, bitmap_id))
+        return false;
+    hand_back_backing_store_once_no_page_surface_holds_it(page_id, bitmap_id);
+    return true;
 }
 
 bool PageHost::create_page_surface()
@@ -1383,14 +1479,8 @@ bool PageHost::create_page_surface()
     if (!m_page_surface)
         return false;
 
-    m_page_surface->on_backing_store_released = [this](u64 page_id, i32 bitmap_id) {
-        auto index = m_backing_stores_waiting_for_release.find_first_index_if([&](auto const& store) {
-            return store.page_id == page_id && store.bitmap_id == bitmap_id;
-        });
-        if (!index.has_value())
-            return;
-        auto store = m_backing_stores_waiting_for_release.take(*index);
-        WebContentView::release_backing_store_to_page(store.page_id, store.bitmap_id);
+    m_page_surface->on_backing_store_released = [](u64, i32) {
+        hand_back_backing_stores_that_no_page_surface_holds();
     };
     m_page_surface->on_ready_to_present = [this] {
         present_frame_of_shown_view();
@@ -1410,18 +1500,21 @@ bool PageHost::page_surface_can_show_frames() const
     return !m_shown_view->scales_frames_to_fit() || !has_hover_expanded_chrome;
 }
 
-Vector<Gfx::SharedImageBuffer const*> PageHost::backing_stores_of_views() const
+HashTable<Gfx::SharedImageBuffer const*> PageHost::backing_stores_of_views() const
 {
-    Vector<Gfx::SharedImageBuffer const*> backing_stores;
-    for (auto* view : m_views)
-        backing_stores.extend(view->backing_stores().shared_image_buffers());
+    HashTable<Gfx::SharedImageBuffer const*> backing_stores;
+    for (auto* view : m_views) {
+        for (auto const* backing_store : view->backing_stores().shared_image_buffers())
+            backing_stores.set(backing_store);
+    }
     return backing_stores;
 }
 
-void PageHost::view_retired_backing_stores()
+// The page surface keeps a buffer for each backing store that it showed, of every view of the host, so that showing a
+// tab again costs nothing. A buffer keeps the dma-buf of its backing store with the compositor of the desktop, so it
+// goes as soon as its backing store does, whether or not the view is shown.
+void PageHost::view_let_go_of_backing_stores()
 {
-    // NB: A hidden view presents nothing, which is when the page surface would let go of the buffers of retired backing
-    //     stores, so their dma-bufs would stay with the compositor of the desktop until the view is shown again.
     if (m_page_surface)
         m_page_surface->forget_buffers_except(backing_stores_of_views());
 }
@@ -1454,6 +1547,8 @@ void PageHost::hide_page_surface()
 
 void PageHost::update_page_surface(PageSurfaceContent content)
 {
+    if (keeps_frame_of_view_shown_before())
+        return;
     auto paintable = m_shown_view ? m_shown_view->current_paintable() : Optional<WebContentView::Paintable> {};
     auto const* dmabuf = paintable.has_value() ? paintable->shared_image_buffer->linux_dmabuf_handle() : nullptr;
     auto* parent = m_covered_widget->window()->windowHandle();
@@ -1526,7 +1621,6 @@ void PageHost::update_page_surface(PageSurfaceContent content)
     if (!m_page_surface->is_showing() || m_page_surface->would_change_placement(frame))
         m_page_surface->set_synchronized(true);
 
-    m_page_surface->forget_buffers_except(backing_stores_of_views());
     auto result = m_page_surface->present(*parent, frame);
     if (result == WaylandPageSurface::PresentResult::Failed) {
         give_up_on_page_surface();
@@ -1585,34 +1679,50 @@ void PageHost::hide_image_over_page()
 
 void PageHost::destroy_page_surface()
 {
-    m_page_surface->retire_buffers([this](WaylandPageSurface::HeldBackingStore const& held) -> Function<void()> {
-        bool view_finished_reading = false;
-        if (auto index = m_backing_stores_waiting_for_release.find_first_index_if([&](auto const& store) { return store.page_id == held.page_id && store.bitmap_id == held.bitmap_id; }); index.has_value()) {
-            m_backing_stores_waiting_for_release.remove(*index);
-            view_finished_reading = true;
-        }
+    m_page_surface->retire_buffers([](WaylandPageSurface::HeldBackingStore const& held) -> Function<void()> {
+        bool view_finished_reading = backing_stores_waiting_for_release().remove_first_matching([&](auto const& store) { return store.page_id == held.page_id && store.bitmap_id == held.bitmap_id; });
         if (held.bitmap_id < 0)
             return {};
-        auto release = make_ref_counted<BackingStoreRelease>([page_id = held.page_id, bitmap_id = held.bitmap_id] { WebContentView::release_backing_store_to_page(page_id, bitmap_id); });
+        // NB: A page surface that went away before this one can have held the backing store too, as a view that moves to
+        //     another window shows it in both. The backing store goes back once, after the compositor of the desktop
+        //     has released the buffers of both.
+        auto& retired = retired_backing_stores();
+        auto is_this_backing_store = [&](auto const& store) { return store.page_id == held.page_id && store.bitmap_id == held.bitmap_id; };
+        retired.remove_all_matching([&](auto const& store) { return is_this_backing_store(store) && store.release->is_released(); });
+        auto index = retired.find_first_index_if(is_this_backing_store);
+        if (!index.has_value()) {
+            auto release = make_ref_counted<BackingStoreRelease>([page_id = held.page_id, bitmap_id = held.bitmap_id] { hand_back_backing_store_once_no_page_surface_holds_it(page_id, bitmap_id); });
+            retired.append({ held.page_id, held.bitmap_id, static_cast<u64>(held.device), static_cast<u64>(held.inode), AK::move(release) });
+            index = retired.size() - 1;
+        }
+        auto release = retired[*index].release;
+        release->compositor_holds_buffer();
         if (view_finished_reading)
             release->view_finished_reading();
-        else
-            m_retired_backing_stores.append({ held.page_id, held.bitmap_id, static_cast<u64>(held.device), static_cast<u64>(held.inode), release });
-        return [release = AK::move(release)] { release->compositor_finished_reading(); };
+        return [release = AK::move(release)] { release->compositor_released_buffer(); };
     });
     m_page_surface = nullptr;
     m_page_surface_rect = {};
     // NB: Unheld stores do not need to wait for a Wayland release. Held stores moved their acknowledgements above.
-    for (auto& store : exchange(m_backing_stores_waiting_for_release, {}))
-        WebContentView::release_backing_store_to_page(store.page_id, store.bitmap_id);
+    hand_back_backing_stores_that_no_page_surface_holds();
+    release_retired_backing_stores_no_longer_painted();
+}
+
+void PageHost::forget_backing_stores_of_view_that_left()
+{
+    // NB: The backing stores of a view that went away are gone, and the page surface must not take another one that is
+    //     allocated at the same address for one of them.
+    if (m_page_surface)
+        m_page_surface->forget_buffers_except(backing_stores_of_views());
     release_retired_backing_stores_no_longer_painted();
 }
 
 void PageHost::release_retired_backing_stores_no_longer_painted()
 {
+    auto& retired = retired_backing_stores();
     // NB: A completed lease must not intercept the release of a later presentation of the same backing store.
-    m_retired_backing_stores.remove_all_matching([](auto const& store) { return store.release->is_released(); });
-    if (m_retired_backing_stores.is_empty())
+    retired.remove_all_matching([](auto const& store) { return store.release->is_released(); });
+    if (retired.is_empty())
         return;
     // NB: A backup frame has no page/bitmap IDs in Paintable. Its dma-buf identity still identifies the old page's
     //     store, which a view may read after it has switched pages and while the Vulkan fallback shows the backup.
@@ -1621,30 +1731,31 @@ void PageHost::release_retired_backing_stores_no_longer_painted()
         u64 inode { 0 };
     };
     Vector<DmaBufIdentity> identities_of_frames_that_views_show;
-    for (auto* view : m_views) {
-        auto paintable = view->current_paintable();
-        auto const* dmabuf = paintable.has_value() ? paintable->shared_image_buffer->linux_dmabuf_handle() : nullptr;
-        if (!dmabuf)
-            continue;
-        struct stat object_stat {};
-        if (dmabuf->objects.is_empty() || fstat(dmabuf->objects.first().fd(), &object_stat) != 0)
-            return;
-        identities_of_frames_that_views_show.append({ static_cast<u64>(object_stat.st_dev), static_cast<u64>(object_stat.st_ino) });
-    }
-    for (size_t i = m_retired_backing_stores.size(); i-- > 0;) {
-        auto const& store = m_retired_backing_stores[i];
+    bool knows_frame_of_every_view = true;
+    for_each([&](PageHost& host) {
+        for (auto* view : host.m_views) {
+            auto paintable = view->current_paintable();
+            auto const* dmabuf = paintable.has_value() ? paintable->shared_image_buffer->linux_dmabuf_handle() : nullptr;
+            if (!dmabuf)
+                continue;
+            struct stat object_stat {};
+            if (dmabuf->objects.is_empty() || fstat(dmabuf->objects.first().fd(), &object_stat) != 0) {
+                knows_frame_of_every_view = false;
+                continue;
+            }
+            identities_of_frames_that_views_show.append({ static_cast<u64>(object_stat.st_dev), static_cast<u64>(object_stat.st_ino) });
+        }
+    });
+    if (!knows_frame_of_every_view)
+        return;
+    for (size_t i = retired.size(); i-- > 0;) {
+        auto const& store = retired[i];
         if (identities_of_frames_that_views_show.contains([&](auto const& identity) { return identity.device == store.device && identity.inode == store.inode; }))
             continue;
         store.release->view_finished_reading();
         if (store.release->is_released())
-            m_retired_backing_stores.remove(i);
+            retired.remove(i);
     }
-}
-
-void PageHost::release_all_retired_backing_stores()
-{
-    for (auto& store : exchange(m_retired_backing_stores, {}))
-        store.release->view_finished_reading();
 }
 
 void PageHost::give_up_on_page_surface()

@@ -8,7 +8,6 @@
 
 #include <AK/Function.h>
 #include <AK/HashTable.h>
-#include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/Time.h>
@@ -17,7 +16,6 @@
 #include <LibCompositing/Types.h>
 #include <LibGfx/Forward.h>
 #include <LibGfx/GpuDeviceIdentity.h>
-#include <UI/Qt/BackingStoreRelease.h>
 
 #include <QObject>
 #include <QPoint>
@@ -54,14 +52,6 @@ enum class LayerUpdateStage : u8;
 class PageHost final : public QObject {
 public:
     AK_ALLOC_WITH_KMALLOC;
-
-    // Whether the tabs of a window belong to one host, which covers the page area of the window, rather than each to
-    // a host of its own.
-#if defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
-    static constexpr bool IS_SHARED_BY_TABS_OF_A_WINDOW = true;
-#else
-    static constexpr bool IS_SHARED_BY_TABS_OF_A_WINDOW = false;
-#endif
 
     // The host covers the widget, and follows where it lies in its window.
     explicit PageHost(QWidget& covered_widget);
@@ -116,13 +106,12 @@ public:
     QRect rect_covered_by_page_window() const;
     // Hover-expanded chrome is painted by Qt over strips of the page, which the page's window leaves out.
     void shown_view_changed_hover_expanded_chrome() { update_vulkan_window_mask(); }
-    void release_page_window_surface_for_move();
 
 #    ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
-    // The compositor of the desktop may read a backing store that the page surface showed until it releases it. The
-    // host hands such a backing store back to its page after that, and returns true.
-    bool keeps_backing_store_until_desktop_compositor_releases_it(u64 page_id, i32 bitmap_id);
-    void view_retired_backing_stores();
+    // The compositor of the desktop may read a backing store that a page surface showed until it releases it. Such a
+    // backing store goes back to its page once no page surface holds it, and this returns true.
+    static bool keeps_backing_store_until_desktop_compositor_releases_it(u64 page_id, i32 bitmap_id);
+    void view_let_go_of_backing_stores();
     void browser_window_commits_after_painting_page();
     // Shows an image over the page, at a position in the covered widget, and returns false where it cannot.
     bool show_image_over_page(QImage const&, QPoint position);
@@ -186,8 +175,11 @@ private:
     bool m_page_lags_behind_resize { false };
 #endif
 
-#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
+#if defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW) || defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
     static void for_each(Function<void(PageHost&)> const&);
+#endif
+
+#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
     void update_whether_host_has_page_window();
     void place_remote_layer_window(LayerUpdateStage);
 
@@ -203,6 +195,9 @@ private:
 
     void create_page_window();
     void destroy_page_window();
+    void shown_view_changed();
+    bool keeps_frame_of_view_shown_before() const;
+    bool qt_paints_every_frame() const;
     void have_qt_paint_page();
     void place_page_surface_again();
     void covered_widget_was_shown();
@@ -233,9 +228,12 @@ private:
     void give_up_on_page_surface();
     void fall_back_from_page_surface();
     void destroy_page_surface();
-    void release_retired_backing_stores_no_longer_painted();
-    void release_all_retired_backing_stores();
-    Vector<Gfx::SharedImageBuffer const*> backing_stores_of_views() const;
+    void forget_backing_stores_of_view_that_left();
+    static bool some_page_surface_holds_backing_store(u64 page_id, i32 bitmap_id);
+    static void hand_back_backing_store_once_no_page_surface_holds_it(u64 page_id, i32 bitmap_id);
+    static void hand_back_backing_stores_that_no_page_surface_holds();
+    static void release_retired_backing_stores_no_longer_painted();
+    HashTable<Gfx::SharedImageBuffer const*> backing_stores_of_views() const;
     QRect rect_shown_in_window() const;
     QPoint position_in_surface_of(QWindow const& parent, QPoint) const;
 
@@ -248,21 +246,6 @@ private:
     QRect m_page_surface_rect;
     // Where the page surface last showed a frame, in the logical coordinates of the browser window's surface.
     QPoint m_page_surface_position;
-    // The backing stores a view is done with that the compositor of the desktop may still read. The page they belong
-    // to can stop displaying the tab before the compositor is done.
-    struct BackingStoreWaitingForRelease {
-        u64 page_id { 0 };
-        i32 bitmap_id { -1 };
-    };
-    Vector<BackingStoreWaitingForRelease> m_backing_stores_waiting_for_release;
-    struct RetiredBackingStore {
-        u64 page_id;
-        i32 bitmap_id;
-        u64 device;
-        u64 inode;
-        NonnullRefPtr<BackingStoreRelease> release;
-    };
-    Vector<RetiredBackingStore> m_retired_backing_stores;
 #    endif
 
     VulkanWindow* m_vulkan_window { nullptr };

@@ -36,23 +36,24 @@ PageHost::PageHost(QWidget& covered_widget)
 
     m_time_left_to_keep_frame_of_view_shown_before.setSingleShot(true);
     m_time_left_to_keep_frame_of_view_shown_before.setInterval(TIME_TO_KEEP_FRAME_OF_VIEW_SHOWN_BEFORE_MS);
-#ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
+#if defined(LADYBIRD_QT_USE_IOSURFACE_LAYER) || defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
     QObject::connect(&m_time_left_to_keep_frame_of_view_shown_before, &QTimer::timeout, this, [this] {
         present_frame_of_shown_view();
     });
+#endif
+#if defined(LADYBIRD_QT_USE_IOSURFACE_LAYER) || defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW) || defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
     watch_widgets_that_place_the_page();
-#elif defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW)
-    watch_widgets_that_place_the_page();
+#endif
+#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
     update_whether_host_has_page_window();
 #elif defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
-    watch_widgets_that_place_the_page();
     create_page_window();
 #endif
 }
 
 PageHost::~PageHost()
 {
-    for (auto* view : m_views)
+    for (auto* view : exchange(m_views, {}))
         view->set_page_host({}, nullptr);
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
     destroy_layers();
@@ -67,11 +68,17 @@ void PageHost::add_view(WebContentView& view)
 {
     if (view.page_host() == this)
         return;
+    // The view joins this host's views before it leaves the other host's, as the host it leaves lets go of the backing
+    // stores that no view of any host shows.
+    m_views.append(&view);
     if (auto* page_host = view.page_host())
         page_host->remove_view(view);
-    m_views.append(&view);
     view.set_page_host({}, this);
     tell_hub_whether_view_belongs_to_host(view);
+#ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
+    if (qt_paints_every_frame())
+        view.set_presents_from_cpu_memory(true);
+#endif
 }
 
 void PageHost::remove_view(WebContentView& view)
@@ -83,6 +90,9 @@ void PageHost::remove_view(WebContentView& view)
     view.set_page_host({}, nullptr);
     if (m_views_that_belong_to_host_in_hub.remove(&view))
         HubConnection::the().async_view_set_page_host(view.view_id(), {});
+#ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
+    forget_backing_stores_of_view_that_left();
+#endif
 }
 
 void PageHost::show_view(WebContentView* view)
@@ -106,8 +116,7 @@ void PageHost::show_view(WebContentView* view)
     present_frame_of_shown_view();
     update_page_dim();
 #elif defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
-    update_vulkan_window_mask();
-    present_frame_of_shown_view();
+    shown_view_changed();
 #endif
 }
 
@@ -186,7 +195,7 @@ void PageHost::watch_widgets_that_place_the_page()
 }
 #endif
 
-#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
+#if defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW) || defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
 void PageHost::for_each(Function<void(PageHost&)> const& callback)
 {
     for (auto& [id, page_host] : all_page_hosts())

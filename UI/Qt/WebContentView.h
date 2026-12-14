@@ -156,7 +156,6 @@ public:
     // The address field's suggestions float over the page as such a card does, but outlive the view, as they belong to
     // the window.
     void set_suggestions_over_page(bool);
-    void prepare_for_window_move();
     void finish_window_move();
     void close_select_dropdown_after_crash();
     void cancel_mouse_press();
@@ -431,7 +430,7 @@ private:
 
 #    ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
     virtual void release_backing_store(u64 page_id, i32 bitmap_id) override;
-    virtual void backing_stores_were_retired() override;
+    virtual void let_go_of_backing_stores() override;
 #    endif
 
     // The pixels of the frame on screen, read back from GPU memory once for each frame that Qt paints itself.

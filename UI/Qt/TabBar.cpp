@@ -3493,8 +3493,7 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     m_toolbar->installEventFilter(this);
     m_toolbar->sidebar_footer().installEventFilter(this);
     m_stacked_widget = new QStackedWidget(this);
-    if (PageHost::IS_SHARED_BY_TABS_OF_A_WINDOW)
-        m_page_host = make<PageHost>(*m_stacked_widget);
+    m_page_host = make<PageHost>(*m_stacked_widget);
     m_page_column = new QWidget(this);
     m_page_column->installEventFilter(this);
     m_toolbar_placeholder = new QWidget(m_page_column);
@@ -3888,8 +3887,7 @@ void TabWidget::set_current_tab(Tab* widget)
 void TabWidget::did_get_view_of(Tab& tab)
 {
     tab.view().installEventFilter(this);
-    if (m_page_host)
-        m_page_host->add_view(tab.view());
+    m_page_host->add_view(tab.view());
 }
 
 // NB: The view of a tab that leaves stays in the page host, which may still show its page, until it joins the page
@@ -3903,8 +3901,6 @@ void TabWidget::forget_view_of(Tab& tab)
 
 void TabWidget::show_page_of(Tab* tab)
 {
-    if (!m_page_host)
-        return;
     if (!tab || !tab->is_loaded()) {
         m_page_host->show_view(nullptr);
         return;

@@ -293,6 +293,7 @@ void RemoteView::did_install_backing_stores(u64 page_id, Vector<i32> bitmap_ids,
         return;
     }
     m_backing_stores_page_id = page_id;
+    let_go_of_backing_stores();
 }
 
 void RemoteView::did_present_backing_store(u64 page_id, i32 bitmap_id, Gfx::IntSize size, double device_pixel_ratio)
