@@ -1,0 +1,25 @@
+Ladybird uses the grid’s alignment for static positioning and the
+child’s own alignment with two specified insets per-axis. Blink’s
+ComputeAlignment() resolves self-alignment without a parent style.
+Gecko’s CSSAlignmentForAbsPosChildWithinContainingBlock() passes
+a null parent to UsedSelfAlignment(). WebKit consults the parent
+for static positioning in a grid container in its implementation
+of PositionedLayoutConstraints::resolveAlignmentValue().
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 agreed on the
+offsets with auto, safe and unsafe alignment, including when the
+image overflowed its containing block.
+
+Ladybird resolves two specified insets against the grid area after
+placing the child. Blink’s OutOfFlowLayoutPart::TryCalculateOffset()
+keeps specified insets for ComputedStyleUtils::ValueForPositionOffset().
+Gecko’s nsComputedDOMStyle::GetAbsoluteOffset() uses the containing
+block’s padding box when both insets are specified. In WebKit,
+InsetEdgeSharedAdaptor::computedValue() resolves percentages against
+the positioned box’s containing block range.
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 all returned
+30px and 15px for 10% insets in a 300px by 150px grid, regardless
+of the alignment. With a 200px by 100px grid area, only Chrome
+returned 20px and 10px. Ladybird matches Chrome because the grid
+area is the child’s containing block.
