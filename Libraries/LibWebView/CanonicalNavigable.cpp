@@ -1331,8 +1331,19 @@ ErrorOr<CanonicalNavigable::PlacedDocument> CanonicalNavigable::place_document(C
     NonnullRefPtr document_state = state;
     auto document_id = Application::the().allocate_ui_process_cross_process_id();
     auto active_host = active_document().host();
+
+    // AD-HOC: The spec sets a reused window's associated Document to the new document as it is created, after which
+    //         the browsing context's active document is no longer the initial about:blank, and no other document can
+    //         reuse that window. Here a document becomes active only once it is activated, so a document populated
+    //         for another navigation of this navigable may hold the window already. The document this state held
+    //         before is abandoned below, so it does not count.
+    auto window_is_taken = false;
+    for_each_populated_document_state([&](CanonicalDocumentState const& other_state) {
+        if (&other_state != &state && &other_state.populated_document->relevant_global_object() == &active_document().relevant_global_object())
+            window_is_taken = true;
+    });
     auto initialized = create_and_initialize_a_document(to_place.navigation_params, document_id,
-        active_host && active_host->is_open() ? ReuseInitialWindow::Yes : ReuseInitialWindow::No);
+        active_host && active_host->is_open() && !window_is_taken ? ReuseInitialWindow::Yes : ReuseInitialWindow::No);
 
     // A new process cannot reuse the displayed window, even if the documents' origins permit it.
     if (initialized.initialization.window.has<Web::HTML::ReusedWindow>()) {

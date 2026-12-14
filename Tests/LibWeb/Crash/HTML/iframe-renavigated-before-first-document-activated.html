@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<!-- Each iframe is navigated again shortly after it is inserted, so the documents of both navigations can be created
+     while the initial about:blank is still active. Only one of them may take over the
+     initial about:blank's window.
+     The frames are same-origin with their container, which is why the container is served over HTTP. -->
+<html class="test-wait">
+<script src="../../Text/input/include.js"></script>
+<script>
+    window.addEventListener("load", async () => {
+        const server = httpTestServer();
+        const id = crypto.randomUUID();
+        const child = await server.createEcho("GET", `/iframe-renavigated-child-${id}`, {
+            status: 200,
+            headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+            body: "<!DOCTYPE html>",
+        });
+        const container = await server.createEcho("GET", `/iframe-renavigated-container-${id}`, {
+            status: 200,
+            headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+            body: `<!DOCTYPE html><body><script>
+                const frameCount = 40;
+                let created = 0;
+                let finished = 0;
+                function createFrame() {
+                    const index = created++;
+                    const iframe = document.createElement("iframe");
+                    iframe.src = "${child}?a" + index;
+                    let navigatedAgain = false;
+                    let isFinished = false;
+                    // NB: The first navigation can end the second one when its document is activated later, so a frame
+                    //     is done with either document once the second navigation began.
+                    iframe.onload = () => {
+                        if (isFinished || !navigatedAgain)
+                            return;
+                        isFinished = true;
+                        if (++finished === frameCount)
+                            parent.postMessage("done", "*");
+                    };
+                    document.body.appendChild(iframe);
+                    setTimeout(() => {
+                        iframe.src = "${child}?b" + index;
+                        navigatedAgain = true;
+                    }, (index * 7) % 40);
+                    if (created < frameCount)
+                        setTimeout(createFrame, (created * 3) % 11);
+                }
+                createFrame();
+            <\/script>`,
+        });
+        addEventListener("message", () => document.documentElement.classList.remove("test-wait"));
+        const iframe = document.createElement("iframe");
+        iframe.src = container;
+        document.body.appendChild(iframe);
+    });
+</script>
+</html>
