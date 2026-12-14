@@ -234,10 +234,12 @@ fn recompute(context: &PassContext<'_>, node: StyleNodeID) -> Option<Recomputed>
     }
     let mut scratch = Scratch::new(&reference);
     let facts = state.projection.facts(node)?;
-    scratch.enter_parent(&reference, state.projection.parent(node));
+    scratch
+        .ancestors
+        .enter_parent(&state.projection, state.projection.parent(node));
     scratch
         .matcher
-        .match_element(node, facts, &scratch.filter, &mut scratch.matches)
+        .match_element(node, facts, &scratch.ancestors.filter, &mut scratch.matches)
         .ok()?;
     scratch.apply_container_gates(&reference, node, false);
     if !scratch.cascade_element(&reference, node, state.backed_host_pseudo_element(node)) {

@@ -196,6 +196,109 @@ fn collect_compound_hashes(
     true
 }
 
+/// A counting filter and the path from a root whose keys it holds.
+/// Keep the common part of the path when switching branches.
+pub(super) struct AncestorPath {
+    pub(super) filter: AncestorFilter,
+    ancestors: Vec<(StyleNodeID, SmallVec<[u32; 8]>)>,
+}
+
+impl AncestorPath {
+    pub(super) fn new() -> Self {
+        Self {
+            filter: AncestorFilter::new(),
+            ancestors: Vec::new(),
+        }
+    }
+
+    pub(super) fn nodes(&self) -> impl Iterator<Item = StyleNodeID> + '_ {
+        self.ancestors.iter().rev().map(|(node, _)| *node)
+    }
+
+    /// Make the filter hold exactly the keys of `parent` and its ancestors.
+    pub(super) fn enter_parent(&mut self, tree: &super::projection::Projection, parent: Option<StyleNodeID>) {
+        self.enter_parent_with(tree, parent, |node| {
+            tree.row_of(node).map_or_else(SmallVec::new, super::ancestor_keys_of)
+        });
+    }
+
+    pub(super) fn enter_parent_with(
+        &mut self,
+        tree: &super::projection::Projection,
+        parent: Option<StyleNodeID>,
+        keys_of: impl Fn(StyleNodeID) -> SmallVec<[u32; 8]>,
+    ) {
+        let held = self.ancestors.last().map(|(node, _)| *node);
+        if held == parent {
+            return;
+        }
+        if let Some(node) = parent
+            && tree.parent(node) == held
+        {
+            self.hold_ancestor(node, keys_of(node));
+            return;
+        }
+        // NB: The ancestors held run down from a root, so a parent held among them is held with
+        //     all of its own; ascending to it only lets go of those under it.
+        if let Some(node) = parent
+            && let Some(position) = self.ancestors.iter().rposition(|(held, _)| *held == node)
+        {
+            self.let_go_of_ancestors_after(position + 1);
+            return;
+        }
+        let mut chain: SmallVec<[StyleNodeID; 32]> = SmallVec::new();
+        let mut ancestor = parent;
+        while let Some(node) = ancestor {
+            chain.push(node);
+            ancestor = tree.parent(node);
+        }
+        chain.reverse();
+        let common = self
+            .ancestors
+            .iter()
+            .zip(&chain)
+            .take_while(|((held, _), wanted)| held == *wanted)
+            .count();
+        self.let_go_of_ancestors_after(common);
+        for &node in &chain[common..] {
+            self.hold_ancestor(node, keys_of(node));
+        }
+    }
+
+    /// Take the keys of every ancestor held past the first `count` out of the filter.
+    fn let_go_of_ancestors_after(&mut self, count: usize) {
+        while self.ancestors.len() > count {
+            let (_, keys) = self.ancestors.pop().expect("an ancestor was held");
+            for key in keys {
+                self.filter.remove(key);
+            }
+        }
+    }
+
+    /// Put the keys of `node`, a child of the last ancestor held, into the filter.
+    fn hold_ancestor(&mut self, node: StyleNodeID, keys: SmallVec<[u32; 8]>) {
+        for &key in &keys {
+            self.filter.insert(key);
+        }
+        self.ancestors.push((node, keys));
+    }
+
+    pub(super) fn recycle(&mut self) {
+        self.let_go_of_ancestors_after(0);
+        super::live::recycle(&mut self.ancestors);
+    }
+
+    pub(super) fn heap_size(&self) -> usize {
+        self.filter.heap_size()
+            + crate::heap_size::vec_bytes(&self.ancestors)
+            + self
+                .ancestors
+                .iter()
+                .map(|(_, keys)| crate::heap_size::small_vec_bytes(keys))
+                .sum::<usize>()
+    }
+}
+
 /// A counting Bloom filter of the keys of the current element's ancestors.
 pub(super) struct AncestorFilter {
     /// One bit per slot (512 bytes, 8 cache lines), kept in sync with `counters` so probes stay in L1.

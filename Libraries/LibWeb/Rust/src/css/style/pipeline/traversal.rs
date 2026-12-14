@@ -581,9 +581,7 @@ const RARE_FACTS_KEPT: usize = 8;
 struct Scratch<'a> {
     matcher: Matcher<'a>,
     cascade: Cascade,
-    filter: AncestorFilter,
-    /// The elements whose keys the filter holds, root first, with those keys.
-    ancestors: Vec<(StyleNodeID, SmallVec<[u32; 8]>)>,
+    ancestors: super::bloom::AncestorPath,
     matches: Vec<ElementMatch>,
     /// What the entries an element was rematched for answer now, and whether one answers other
     /// than it did before.
@@ -640,8 +638,7 @@ impl<'a> Scratch<'a> {
         Self {
             matcher: Matcher::new(context.index, state),
             cascade: Cascade::new(),
-            filter: AncestorFilter::new(),
-            ancestors: Vec::new(),
+            ancestors: super::bloom::AncestorPath::new(),
             matches: Vec::new(),
             reason_answers: Vec::new(),
             reason_flipped: false,
@@ -752,57 +749,6 @@ impl<'a> Scratch<'a> {
         self.groups = Default::default();
         self.absolutized = Default::default();
         self.custom_property_stores = Default::default();
-    }
-
-    /// Make the filter hold exactly the keys of `parent` and its ancestors.
-    fn enter_parent(&mut self, context: &PassContext<'_>, parent: Option<StyleNodeID>) {
-        let held = self.ancestors.last().map(|(node, _)| *node);
-        if held == parent {
-            return;
-        }
-        let tree = &context.state.projection;
-        // A walk down a tree holds everything above the new parent already.
-        if let Some(node) = parent
-            && tree.parent(node) == held
-        {
-            self.hold_ancestor(context, node);
-            return;
-        }
-        let mut chain: SmallVec<[StyleNodeID; 32]> = SmallVec::new();
-        let mut ancestor = parent;
-        while let Some(node) = ancestor {
-            chain.push(node);
-            ancestor = tree.parent(node);
-        }
-        chain.reverse();
-        let common = self
-            .ancestors
-            .iter()
-            .zip(&chain)
-            .take_while(|((held, _), wanted)| held == *wanted)
-            .count();
-        while self.ancestors.len() > common {
-            let (_, keys) = self.ancestors.pop().expect("an ancestor was held");
-            for key in keys {
-                self.filter.remove(key);
-            }
-        }
-        for &node in &chain[common..] {
-            self.hold_ancestor(context, node);
-        }
-    }
-
-    /// Put the keys of `node`, a child of the last ancestor held, into the filter.
-    fn hold_ancestor(&mut self, context: &PassContext<'_>, node: StyleNodeID) {
-        let keys = context
-            .state
-            .projection
-            .row_of(node)
-            .map_or_else(SmallVec::new, super::ancestor_keys_of);
-        for &key in &keys {
-            self.filter.insert(key);
-        }
-        self.ancestors.push((node, keys));
     }
 
     /// Test `node` against the entries of `reasons` alone, into `reason_answers`, and note in
@@ -958,20 +904,17 @@ impl<'a> Scratch<'a> {
         if !rematched {
             // Match against the ancestors in the element's own tree, even when it inherits along the flat tree.
             let parent = state.projection.parent(node);
-            self.enter_parent(context, parent);
-            debug_assert!(
-                self.ancestors
-                    .iter()
-                    .rev()
-                    .map(|(ancestor, _)| *ancestor)
-                    .eq(state.projection.ancestors(node))
-            );
+            self.ancestors.enter_parent(&state.projection, parent);
+            debug_assert!(self.ancestors.nodes().eq(state.projection.ancestors(node)));
         }
         // An element matching what it matched before shares the style of another as one matched
         // anew does: the revalidation answers and what the key holds decide its matches alike.
         if let (Some(facts), Some(key)) = (facts, &key) {
-            let (matcher, filter, revalidation_matches) =
-                (&mut self.matcher, &self.filter, &mut self.revalidation_matches);
+            let (matcher, filter, revalidation_matches) = (
+                &mut self.matcher,
+                &self.ancestors.filter,
+                &mut self.revalidation_matches,
+            );
             let shared = self.sharing.find(&context.state.projection, key, facts, || {
                 if rematched {
                     return Some(super::sharing::revalidation_of(context.index, &self.matches));
@@ -1018,7 +961,7 @@ impl<'a> Scratch<'a> {
             facts.is_some_and(|facts| {
                 self.statistics.outcomes.note_matched();
                 self.matcher
-                    .match_element(node, facts, &self.filter, &mut self.matches)
+                    .match_element(node, facts, &self.ancestors.filter, &mut self.matches)
                     .is_ok()
             })
         };
@@ -3200,10 +3143,12 @@ pub(super) fn style_pseudo_element_inheriting_from(
         return DemandedPseudoElement::Unstyled;
     };
     let mut scratch = Scratch::new(context);
-    scratch.enter_parent(context, state.projection.parent(node));
+    scratch
+        .ancestors
+        .enter_parent(&state.projection, state.projection.parent(node));
     if scratch
         .matcher
-        .match_element(node, facts, &scratch.filter, &mut scratch.matches)
+        .match_element(node, facts, &scratch.ancestors.filter, &mut scratch.matches)
         .is_err()
     {
         return DemandedPseudoElement::Declined;

@@ -72,8 +72,7 @@ struct RestyleWalk<'a> {
     index: &'a RuleIndex,
     records: &'a RetainedRecords,
     matcher: Matcher<'a>,
-    filter: AncestorFilter,
-    ancestors: Vec<(StyleNodeID, SmallVec<[u32; 8]>)>,
+    ancestors: super::bloom::AncestorPath,
     matches: Vec<ElementMatch>,
     /// NB: Match lists are interned, and a run of alike elements holds one of them.
     last_list: Option<(&'a MatchList, bool)>,
@@ -101,8 +100,7 @@ impl<'a> RestyleWalk<'a> {
                 state,
                 changes.first_arrived_entry.unwrap_or(0) as usize,
             ),
-            filter: AncestorFilter::new(),
-            ancestors: Vec::new(),
+            ancestors: super::bloom::AncestorPath::new(),
             matches: Vec::new(),
             last_list: None,
             // NB: Entries numbered anew leave no list of them to keep.
@@ -116,69 +114,6 @@ impl<'a> RestyleWalk<'a> {
                 false => changes.arrived.bucket_key_bits(),
             },
         }
-    }
-
-    /// Make the filter hold exactly the keys of `parent` and its ancestors.
-    fn enter_parent(&mut self, parent: Option<StyleNodeID>) {
-        let held = self.ancestors.last().map(|(node, _)| *node);
-        if held == parent {
-            return;
-        }
-        let tree = &self.state.projection;
-        if let Some(node) = parent
-            && tree.parent(node) == held
-        {
-            self.hold_ancestor(node);
-            return;
-        }
-        // NB: The ancestors held run down from a root, so a parent held among them is held with
-        //     all of its own; ascending to it only lets go of those under it.
-        if let Some(node) = parent
-            && let Some(position) = self.ancestors.iter().rposition(|(held, _)| *held == node)
-        {
-            self.let_go_of_ancestors_after(position + 1);
-            return;
-        }
-        let mut chain: SmallVec<[StyleNodeID; 32]> = SmallVec::new();
-        let mut ancestor = parent;
-        while let Some(node) = ancestor {
-            chain.push(node);
-            ancestor = tree.parent(node);
-        }
-        chain.reverse();
-        let common = self
-            .ancestors
-            .iter()
-            .zip(&chain)
-            .take_while(|((held, _), wanted)| held == *wanted)
-            .count();
-        self.let_go_of_ancestors_after(common);
-        for &node in &chain[common..] {
-            self.hold_ancestor(node);
-        }
-    }
-
-    /// Take the keys of every ancestor held past the first `count` out of the filter.
-    fn let_go_of_ancestors_after(&mut self, count: usize) {
-        while self.ancestors.len() > count {
-            let (_, keys) = self.ancestors.pop().expect("an ancestor was held");
-            for key in keys {
-                self.filter.remove(key);
-            }
-        }
-    }
-
-    /// Put the keys of `node`, a child of the last ancestor held, into the filter.
-    fn hold_ancestor(&mut self, node: StyleNodeID) {
-        let keys = self
-            .state
-            .projection
-            .row_of(node)
-            .map_or_else(SmallVec::new, super::ancestor_keys_of);
-        for &key in &keys {
-            self.filter.insert(key);
-        }
-        self.ancestors.push((node, keys));
     }
 
     fn walk(&mut self, elements: &[StyleNodeID]) -> Vec<(StyleNodeID, Restyled)> {
@@ -201,9 +136,12 @@ impl<'a> RestyleWalk<'a> {
         if changes.arrived_entries == 0 || facts.dispatch_bloom(true) & self.reaching_bits == 0 {
             return false;
         }
-        self.enter_parent(self.state.projection.parent(node));
+        self.ancestors
+            .enter_parent(&self.state.projection, self.state.projection.parent(node));
         self.matches.clear();
-        let matching = self.matcher.match_element(node, facts, &self.filter, &mut self.matches);
+        let matching = self
+            .matcher
+            .match_element(node, facts, &self.ancestors.filter, &mut self.matches);
         matching.is_err() || !self.matches.is_empty()
     }
 
@@ -228,11 +166,12 @@ impl<'a> RestyleWalk<'a> {
         }
         self.matches.clear();
         if changes.arrived_entries > 0 && facts.dispatch_bloom(true) & self.reaching_bits != 0 {
-            self.enter_parent(self.state.projection.parent(node));
+            self.ancestors
+                .enter_parent(&self.state.projection, self.state.projection.parent(node));
             // NB: An element whose match is not known is restyled, which finds out.
             if self
                 .matcher
-                .match_element(node, facts, &self.filter, &mut self.matches)
+                .match_element(node, facts, &self.ancestors.filter, &mut self.matches)
                 .is_err()
             {
                 return Some(Restyled::Anew);
