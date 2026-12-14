@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<div id="target" name="plain"></div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        target.setAttributeNS("urn:first", "a:name", "first");
+        target.setAttributeNS("urn:second", "b:name", "second");
+        const printStyle = () => {
+            const style = getComputedStyle(target);
+            println([style.marginTop, style.marginRight, style.marginBottom, style.marginLeft].join(" "));
+        };
+        printStyle();
+
+        // The same local name occurs in three namespaces. The sheet arrives after the attributes.
+        const sheet = document.createElement("style");
+        sheet.textContent = `
+            @namespace p url(urn:first);
+            @namespace q url(urn:second);
+            [p|name="first"] { margin-top: 1px }
+            [q|name="second"] { margin-right: 2px }
+            [*|name="SECOND" i] { margin-bottom: 3px }
+            [name="plain"] { margin-left: 4px }
+        `;
+        document.head.append(sheet);
+        printStyle();
+        target.removeAttributeNS("urn:second", "name");
+        printStyle();
+        target.setAttributeNS("urn:first", "a:name", "second");
+        printStyle();
+        target.removeAttribute("name");
+        printStyle();
+    });
+</script>

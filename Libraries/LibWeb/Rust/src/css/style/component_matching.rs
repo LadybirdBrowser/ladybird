@@ -1152,32 +1152,12 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
             true => atoms.ascii_lowercase(written),
             false => written,
         };
-        // `[ns|x]` tests the name qualified by the namespace the prefix names, which only an attribute in that
-        // namespace publishes.
-        let name = match attribute.qualified_name.namespace_type {
-            NamespaceType::Named => {
-                match context
-                    .namespaces
-                    .test_for(NamespaceType::Named, Some(attribute.qualified_name.namespace))
-                {
-                    Ok(Some(namespace)) if !namespace.is_none() => {
-                        let Some(atom) = atoms.lookup_qualified(namespace, name) else {
-                            return Ok(false);
-                        };
-                        atom
-                    }
-                    Ok(_) => name,
-                    Err(_) => return Ok(false),
-                }
-            }
-            // `[*|x]` tests the any-namespace name every attribute publishes, qualified by no namespace.
-            NamespaceType::Any => {
-                let Some(atom) = atoms.lookup_qualified(StyleAtomID::NONE, name) else {
-                    return Ok(false);
-                };
-                atom
-            }
-            _ => name,
+        let Some(name) = context.namespaces.attribute_name(
+            attribute.qualified_name.namespace_type,
+            attribute.qualified_name.namespace,
+            name,
+        ) else {
+            return Ok(false);
         };
         let any_namespace = attribute.qualified_name.namespace_type == NamespaceType::Any;
         let operator = attribute.match_type;
