@@ -2006,6 +2006,31 @@ impl<'pass> GridFormattingContext<'pass> {
         let minimum_size = || {
             let style = self.container_style;
             let minimum = axis.select(style.min_width(), style.min_height());
+            // https://drafts.csswg.org/css-sizing-4/#aspect-ratio-size-transfers
+            // NB: A definite minimum block size transfers through a preferred aspect ratio to the inline axis.
+            if axis.is_column() && crate::layout::sizing_context::is_plain_auto(minimum) {
+                // NB: Only a definite minimum block size transfers. The padding of the box is no minimum of its own.
+                let constraints = self.layout_input.as_ref().unwrap().containing_block_constraints;
+                let min_height = style.min_height();
+                if !min_height.is_length_percentage()
+                    || (min_height.contains_percentage() && constraints.percentage_basis_block_size.is_none())
+                {
+                    return None;
+                }
+                return self
+                    .sizing()
+                    .transferred_inline_size_limits(
+                        sizing_context::SizedBox::of_own_metrics(
+                            self.run.box_,
+                            &self.container_cells,
+                            self.run.pass.frame,
+                        ),
+                        self.container_available_space(),
+                        self.layout_input.as_ref().unwrap().containing_block_constraints,
+                    )
+                    .map(|limits| limits.minimum)
+                    .filter(|&minimum| minimum > CssPixels::default());
+            }
             if crate::layout::sizing_context::is_plain_auto(minimum) || minimum.is_intrinsic_sizing_constraint() {
                 return None;
             }
