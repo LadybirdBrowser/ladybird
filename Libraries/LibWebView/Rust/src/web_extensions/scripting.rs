@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use super::manifest::{ContentScriptWorld, RunAt};
 use super::tabs::{
-    Action, Injection, InjectionKind, InjectionSource, Tab, TabAccess, optional_bool, optional_string,
+    Action, Injection, InjectionKind, InjectionSource, Tab, TabAccess, invalid_tab_id, optional_bool, optional_string,
     optional_strings, properties, tab_id_of,
 };
 
@@ -52,7 +52,7 @@ impl TabAccess {
             .ok_or("The target is not an object")?;
         let tab_id = tab_id_of(target.get("tabId").unwrap_or(&Value::Null))?;
         if !tabs.iter().any(|tab| tab.id == tab_id) {
-            return Err(format!("Invalid tab ID: {tab_id}"));
+            return Err(invalid_tab_id(tab_id));
         }
 
         // NB: The page of the extension made the script of func, with its args, as func's source text called with
