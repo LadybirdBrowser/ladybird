@@ -11,15 +11,20 @@
 //! C++ brings layout up to date for a read and answers the facts of the element's document and its navigable, see
 //! [`hooks::prepare_geometry_read`]. Each algorithm then reads the rows of the document's layout itself.
 
-use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
+use core::cell::Cell;
+
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelPoint};
+use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::dom::hooks::{self, GeometryRead, GeometryReadFacts, ScrollStep, ScrollStepArguments};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{RangeCell, range_boundary_points, range_contains_node};
+use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::html::input_shadow_tree;
 use crate::layout::FfiCssPixelRect;
+use crate::layout::layout_changes::set_element_scroll_offset;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::script_entries::{TextRange, text_range_rects};
 use crate::painting::paint_read::{GeometryRead as _, PaintRead, PaintRow};
@@ -793,10 +798,11 @@ fn scroll(
         && y == 0.0
         && !is_body
         && !is_root
+        && element_scroll_offset(element).is_zero()
         && hooks::scroll_step(
             main_thread,
             element,
-            ScrollStep::IsUnscrolledAndDoesNotSnap,
+            ScrollStep::DoesNotSnap,
             &ScrollStepArguments::default(),
             core::ptr::null_mut(),
         )
@@ -1571,5 +1577,102 @@ fn resize_element(
             property,
             Some(&ak::Utf16String::from_ascii(value.as_bytes())),
         );
+    }
+}
+
+/// What an element has scrolled to.
+#[derive(Default)]
+pub(crate) struct ElementScrollState {
+    offset: Cell<CssPixelPoint>,
+}
+
+fn element_scroll_state<'a>(element: NodeRef) -> Option<&'a ElementScrollState> {
+    rare_extras(element)?
+        .rarer()?
+        .element_scroll
+        .get()
+        .map(|state| &**state)
+}
+
+/// What `element` itself has scrolled to.
+pub(crate) fn element_scroll_offset(element: NodeRef) -> CssPixelPoint {
+    element_scroll_state(element).map_or_else(CssPixelPoint::default, |state| state.offset.get())
+}
+
+/// Stores what `element` has scrolled to and publishes it to its document's layout, unless it is there already.
+fn store_element_scroll_offset(main_thread: &mut MainThread<'_>, element: NodeRef, offset: CssPixelPoint) -> bool {
+    if element_scroll_offset(element) == offset {
+        return false;
+    }
+    if !offset.is_zero() {
+        let rarer = ensure_rare_extras(main_thread, element).ensure_rarer();
+        rarer.element_scroll.get_or_init(Box::default).offset.set(offset);
+    } else if let Some(state) = element_scroll_state(element) {
+        state.offset.set(CssPixelPoint::default());
+    }
+    publish_element_scroll_offset(main_thread, element);
+    true
+}
+
+/// Publishes what `element` has scrolled to to the layout of its document, which holds it against the element's
+/// identity for the rows a build stamps for it.
+fn publish_element_scroll_offset(main_thread: &MainThread<'_>, element: NodeRef) {
+    let Some(style_node_id) = element.read(main_thread).core().style_node_id() else {
+        return;
+    };
+    let offset = element_scroll_offset(element);
+    let host = match host_of(main_thread, element) {
+        Some(host) if host.host_tables().has_layout_arena() => host,
+        // Nothing has scrolled anything before a layout tree exists, so there is no offset to forget.
+        _ if offset.is_zero() => return,
+        _ => match layout_node_arena_host(element.document(), true) {
+            Some(host) => host,
+            None => return,
+        },
+    };
+    set_element_scroll_offset(host, style_node_id, offset);
+}
+
+/// Stores what `element` has scrolled to, for C++. Returns whether that changed it.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_element_store_scroll_offset(element: &NodeCell, offset: FfiCssPixelPoint) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(
+        unsafe { crate::dom::bindings::OnMainThreadByContract::new() },
+        element,
+    );
+    store_element_scroll_offset(&mut main_thread, element, offset.into())
+}
+
+/// What `element` itself has scrolled to, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_element_scroll_offset(element: &NodeCell, offset: &mut FfiCssPixelPoint) {
+    // SAFETY: Guaranteed by the caller.
+    let element = crate::dom::bindings::node(unsafe { crate::dom::bindings::OnMainThreadByContract::new() }, element);
+    *offset = element_scroll_offset(element).into();
+}
+
+/// Publishes what `element` has scrolled to, if anything, as it is given a new identity, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_element_publish_scroll_offset(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, element) = crate::dom::bindings::main_thread_and_node(
+        unsafe { crate::dom::bindings::OnMainThreadByContract::new() },
+        element,
+    );
+    if !element_scroll_offset(element).is_zero() {
+        publish_element_scroll_offset(&main_thread, element);
     }
 }

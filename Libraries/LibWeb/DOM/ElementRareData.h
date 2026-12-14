@@ -69,7 +69,6 @@ struct Element::RareData
     u64 animation_style_generation { 0 };
 
     Optional<Utf16FlyString> name;
-    CSSPixelPoint scroll_offset;
     // https://drafts.csswg.org/css-conditional-5/#scrolled
     // The edges the most recent relative scroll of this element's scrolling box went toward, as scroll-state(scrolled)
     // reads them.

@@ -4676,9 +4676,8 @@ pub enum ScrollStep {
     /// Performs a scroll of the element to the position, with the behavior, where its document has a navigable, and
     /// resolves the promise, if any, with the promise that returns, or else resolves it.
     ScrollElement,
-    /// Whether the element's own scroll offset is zero and, once style is up to date, its computed scroll snap
-    /// strictness is none.
-    IsUnscrolledAndDoesNotSnap,
+    /// Whether, once style is up to date, the element's computed scroll snap strictness is none.
+    DoesNotSnap,
 }
 
 /// The arguments of a [`ScrollStep`].

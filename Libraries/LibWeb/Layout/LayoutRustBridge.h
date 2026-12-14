@@ -34,11 +34,6 @@ bool element_publishes_svg_style_references(DOM::Element const&);
 bool clip_path_is_url(CSS::InstalledStyle const&);
 bool css_box_references_clip_path(DOM::Element const&, Utf16FlyString const& id);
 
-// Publishes what the element has scrolled to, under its identity. The element's box is replaced whenever its subtree is
-// rebuilt, so the offset is held against the identity that outlives it, and every row built for the element reads it
-// there.
-void publish_element_scroll_offset(DOM::Element const&);
-
 }
 
 // Defined in Bindings/Rust/src/css/image_resources.rs.
