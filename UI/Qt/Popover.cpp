@@ -144,6 +144,12 @@ Popover::Popover(QWidget* parent)
     m_card = new QFrame(this);
     m_card->setFrameShape(QFrame::StyledPanel);
     m_card->setFrameShadow(QFrame::Raised);
+
+    // The card is hidden behind a picture of it as the popover fades, and keeps its place in the layout meanwhile.
+    auto card_size_policy = m_card->sizePolicy();
+    card_size_policy.setRetainSizeWhenHidden(true);
+    m_card->setSizePolicy(card_size_policy);
+
     layout->addWidget(m_card);
     cast_popover_shadow(*m_card);
 }
@@ -361,7 +367,6 @@ void Popover::stop_fading()
     m_card->show();
     if (m_arrow)
         m_arrow->setVisible(m_arrow_reaches_tip);
-    layout()->setEnabled(true);
 }
 
 void Popover::paintEvent(QPaintEvent* event)
@@ -432,13 +437,15 @@ void Popover::closeEvent(QCloseEvent* event)
     QWidget::closeEvent(event);
 }
 
-// NB: The card is hidden behind its picture, with the layout set aside so the window keeps its size.
+// The card is hidden behind its picture, and keeps its place in the layout, so the window keeps its size. The layout
+// is not disabled meanwhile: Qt never lays out again a layout that was invalidated while it was disabled, so a popover
+// whose content changes size as it fades, such as the popup of an extension whose page loads then, would keep its old
+// size.
 void Popover::show_fading_picture()
 {
     if (m_arrow)
         m_arrow->hide();
     m_fading_picture = grab();
-    layout()->setEnabled(false);
     m_card->hide();
 }
 
