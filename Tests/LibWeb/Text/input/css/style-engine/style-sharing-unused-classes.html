@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="../../work-test.js"></script>
+<style>
+    main div { color: black; }
+    :is(.highlight, .selected) .label { color: green; }
+    main div:not(.enabled) .label { padding-left: 1px; }
+    .nested {
+        & .label { padding-right: 2px; }
+    }
+    [class~="special"] .label { color: blue; }
+</style>
+<main></main>
+<script>
+    test(() => {
+        const container = document.querySelector("main");
+        const work = styleWork(() => {
+            for (const name of ["first", "second", "highlight", "enabled", "nested", "special"]) {
+                const row = document.createElement("div");
+                row.className = name;
+                row.innerHTML = '<span class="label"></span>';
+                container.append(row);
+            }
+        });
+        println(`Second row shared: ${work.events.some(event => event.element === "div.second" && event.outcome === "shared")}`);
+
+        function checkLabels() {
+            for (const row of container.children) {
+                const style = getComputedStyle(row.firstChild);
+                println(`${row.className}: ${style.color} ${style.paddingLeft} ${style.paddingRight}`);
+            }
+        }
+        checkLabels();
+        container.firstChild.classList.add("selected");
+        container.lastChild.classList.replace("special", "plain");
+        checkLabels();
+    });
+</script>
