@@ -82,14 +82,7 @@ fn run_with_hash(graph: &mut Graph, work: &Zone, hash: impl Fn(&Node, &Replaceme
         Enter(BlockId),
         Leave(usize),
     }
-    let mut steps = ZoneVec::from_iter_in(
-        (0..graph.blocks.len())
-            .rev()
-            .map(BlockId::from_index)
-            .filter(|block| dominators.is_reachable(*block) && dominators.idom(*block).is_none())
-            .map(Step::Enter),
-        work,
-    );
+    let mut steps = ZoneVec::from_iter_in(dominators.roots().iter().rev().copied().map(Step::Enter), work);
     while let Some(step) = steps.pop() {
         let block = match step {
             Step::Enter(block) => block,
