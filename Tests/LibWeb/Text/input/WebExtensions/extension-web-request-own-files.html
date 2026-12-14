@@ -113,6 +113,35 @@
         document.body.appendChild(navigatorFrame);
         await navigated;
         for (const message of messages) println(`navigation: ${message}`);
+
+        // NB: A request that a listener holds for ever waits for nothing once the tab that made it closed, whether it
+        //     loads a file into the page or navigates the tab to one.
+        for (const [kind, url, body] of [
+            [
+                "load",
+                `moz-extension://${uuid}/war/probe.js?hold-and-close`,
+                url => `<script>
+                    const script = document.createElement("script");
+                    script.src = "${url}";
+                    document.head.appendChild(script);
+                <\/script>`,
+            ],
+            [
+                "navigation",
+                `moz-extension://${uuid}/war/page.html?hold-and-close`,
+                url => `<script>location.href = "${url}";<\/script>`,
+            ],
+        ]) {
+            const opener = await server.createEcho("GET", `/own-files-hold-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: body(url),
+            });
+            const popup = window.open(opener);
+            while (!popup.closed) await new Promise(resolve => requestAnimationFrame(resolve));
+            await internals.noExtensionEventWaitsForRequest(url);
+            println(`${kind} held for ever: no event waits once its tab closed`);
+        }
         println(`unload: "${await internals.unloadExtension(id)}"`);
     });
 </script>

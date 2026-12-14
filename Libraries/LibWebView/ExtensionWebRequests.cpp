@@ -61,6 +61,8 @@ struct PendingEvent {
     DecisionID web_request_id;
     URL::URL url;
     Function<void(Decision)> on_decided;
+    // The page, worker or navigation whose resource load waits for the event, if any, only compared, never used.
+    Optional<ResourceRequesterID> requester;
     // The documents that did not answer yet.
     HashMap<Web::HTML::CrossProcessId, AwaitedDocument> awaited_documents;
     // What each answer decided, in the order of the answers, with the extension of its document, so that the answers of
@@ -354,17 +356,25 @@ void when_no_event_waits_for_testing(URL::URL url, Function<void()> callback)
     });
 }
 
-static void decide(u64 token)
+static Optional<NonnullOwnPtr<PendingEvent>> retire(u64 token)
 {
     auto pending_event = pending_events().take(token);
     if (!pending_event.has_value())
-        return;
+        return {};
     for (auto& callback : exchange(on_events_decided_for_testing(), {}))
         callback();
-    auto& pending = **pending_event;
     // NB: The documents that did not answer wait for nothing any more.
-    for (auto const& [document_id, awaited] : pending.awaited_documents)
+    for (auto const& [document_id, awaited] : (*pending_event)->awaited_documents)
         retire_deliveries(document_id, awaited);
+    return pending_event;
+}
+
+static void decide(u64 token)
+{
+    auto pending_event = retire(token);
+    if (!pending_event.has_value())
+        return;
+    auto& pending = **pending_event;
     // NB: A cancel overrides the rest.
     if (pending.decision.cancel)
         pending.decision = Decision { .cancel = true, .redirect_url = {}, .headers = {}, .extension_request_id = 0 };
@@ -378,6 +388,7 @@ struct HeldDispatch {
     ExtensionWebRequest request;
     DecisionID web_request_id;
     Function<void(Decision)> on_decided;
+    Optional<ResourceRequesterID> requester;
 };
 
 static Vector<HeldDispatch>& held_dispatches()
@@ -401,7 +412,7 @@ void when_request_held_for_testing(Function<void()> callback)
     on_request_held_for_testing().append(move(callback));
 }
 
-static void dispatch(StringView event_name, ExtensionWebRequest const& request, DecisionID web_request_id, Function<void(Decision)> on_decided);
+static void dispatch(StringView event_name, ExtensionWebRequest const& request, DecisionID web_request_id, Optional<ResourceRequesterID> requester, Function<void(Decision)> on_decided);
 void start_hold_may_have_ended()
 {
     static bool is_releasing = false;
@@ -410,7 +421,7 @@ void start_hold_may_have_ended()
     TemporaryChange releasing { is_releasing, true };
     // NB: An event that a listener of the last session still matches is held again.
     for (auto& held : exchange(held_dispatches(), {}))
-        dispatch(held.event_name, held.request, held.web_request_id, move(held.on_decided));
+        dispatch(held.event_name, held.request, held.web_request_id, held.requester, move(held.on_decided));
 }
 
 // Sends the event of the request to the webRequest listeners of each extension that it matches, and calls on_decided
@@ -418,7 +429,7 @@ void start_hold_may_have_ended()
 // NB: As in other browsers, a request waits for as long as a listener takes to answer, for extensions hold requests on
 //     purpose, such as until their filters are ready. It goes on once the document of the listener goes away.
 // web_request_id: the decision that RequestServer awaits, if any.
-static void dispatch(StringView event_name, ExtensionWebRequest const& request, DecisionID web_request_id, Function<void(Decision)> on_decided)
+static void dispatch(StringView event_name, ExtensionWebRequest const& request, DecisionID web_request_id, Optional<ResourceRequesterID> requester, Function<void(Decision)> on_decided)
 {
     // NB: As other browsers do, the request waits at start until the background page of each extension that had a
     //     blocking listener for it in its last session added its listeners again, or failed to. The requests of the
@@ -428,7 +439,7 @@ static void dispatch(StringView event_name, ExtensionWebRequest const& request, 
     if (!is_of_extension_page && !request.is_of_background_page) {
         for (auto const& extension : Application::extension_registry().extensions()) {
             if (extension->web_request_holds_at_start(event_name, request.url, request.resource_type)) {
-                held_dispatches().append({ event_name, request, web_request_id, move(on_decided) });
+                held_dispatches().append({ event_name, request, web_request_id, move(on_decided), requester });
                 if (auto* background_page = extension->background_page())
                     background_page->request_waits_for_start();
                 for (auto& callback : exchange(on_request_held_for_testing(), {}))
@@ -440,6 +451,7 @@ static void dispatch(StringView event_name, ExtensionWebRequest const& request, 
 
     auto token = Extension::allocate_event_token();
     auto pending = make<PendingEvent>(event_name, web_request_id, request.url, move(on_decided));
+    pending->requester = requester;
     auto event_type = MUST(String::formatted("webRequest.{}", event_name));
 
     for (auto const& extension : Application::extension_registry().extensions()) {
@@ -481,7 +493,7 @@ static void dispatch(StringView event_name, ExtensionWebRequest const& request, 
 // Sends an event that listeners only see to the webRequest listeners of each extension that it matches.
 static void notify(StringView event_name, ExtensionWebRequest const& request)
 {
-    dispatch(event_name, request, {}, [](Decision) { });
+    dispatch(event_name, request, {}, {}, [](Decision) { });
 }
 
 // INTEROP: Extensions read the errors of requests as Chromium names them.
@@ -570,7 +582,7 @@ static void dispatch_for_request_server(StringView event_name, DecisionID web_re
     if (request.id == 0)
         request.id = Extension::allocate_event_token();
     requests_awaiting_decision().set(web_request_id, { request.id, false });
-    dispatch(event_name, request, web_request_id, [web_request_id, request, decide_request = move(decide_request), notify_after_decision = move(notify_after_decision)](Decision decision) mutable {
+    dispatch(event_name, request, web_request_id, {}, [web_request_id, request, decide_request = move(decide_request), notify_after_decision = move(notify_after_decision)](Decision decision) mutable {
         decision.extension_request_id = request.id;
         // NB: A request that failed or was stopped while the listeners decided had its last event already, so what they
         //     decided leads to no other event.
@@ -668,14 +680,14 @@ void will_start_request(RefPtr<BrowsingSession> const& session, int client_id, D
 //     for them. Only onBeforeRequest is sent, and a listener may cancel the request.
 // FIXME: Send the events that follow onBeforeRequest, and follow a redirect that a listener asks for. Until then such a
 //        request fails, as the listener did not want the file to load.
-void will_load_extension_resource(ExtensionWebRequest request, Function<void(bool may_load)> on_decided)
+void will_load_extension_resource(ExtensionWebRequest request, ResourceRequesterID requester, Function<void(bool may_load)> on_decided)
 {
     if (!observed_events(IsPrivate::No).before_request) {
         on_decided(true);
         return;
     }
     request.id = Extension::allocate_event_token();
-    dispatch("onBeforeRequest"sv, request, {}, [request, on_decided = move(on_decided)](Decision decision) mutable {
+    dispatch("onBeforeRequest"sv, request, {}, requester, [request, on_decided = move(on_decided)](Decision decision) mutable {
         if (decision.cancel || decision.redirect_url.has_value()) {
             did_cancel(request);
             on_decided(false);
@@ -683,6 +695,21 @@ void will_load_extension_resource(ExtensionWebRequest request, Function<void(boo
         }
         on_decided(true);
     });
+}
+
+// NB: A listener may hold a resource load for as long as it likes, so the event of a load whose requester went away
+//     waits for nothing any more, and what the load holds goes away with it.
+void requester_did_close(ResourceRequesterID requester)
+{
+    held_dispatches().remove_all_matching([&](auto const& held) { return held.requester == requester; });
+    Vector<u64> tokens;
+    for (auto const& [token, pending] : pending_events()) {
+        if (pending->requester == requester)
+            tokens.append(token);
+    }
+    // NB: The load is gone, so nothing is told of the decision.
+    for (auto token : tokens)
+        (void)retire(token);
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onBeforeSendHeaders
@@ -818,6 +845,7 @@ void documents_may_have_gone_away()
 
 void page_did_close(WebContentPage& page)
 {
+    requester_did_close(page.resource_requester_id());
     documents_may_have_gone_away();
     stop_awaiting([&](auto, auto const& awaited) { return awaited.page == &page; });
 }
@@ -858,6 +886,16 @@ bool did_reply_to_event(WebContentPage& page, Web::HTML::CrossProcessId document
     if (pending.decision.cancel || pending.awaited_documents.is_empty())
         decide(token);
     return true;
+}
+
+}
+
+namespace WebView {
+
+ResourceRequesterID next_resource_requester_id()
+{
+    static u64 s_last_id = 0;
+    return ResourceRequesterID { ++s_last_id };
 }
 
 }

@@ -309,7 +309,7 @@ void NetworkLoader::load_extension_resource(Web::Fetch::Engine::NetworkLoadReque
     }
     auto const& frame = m_extension_access.frame;
     ExtensionWebRequest web_request { .id = 0, .url = url, .method = request.method(), .resource_type = request.web_request_type(), .document_url = request.web_request_document_url(), .request_headers = {}, .status_code = {}, .response_headers = {}, .from_cache = false, .tab_id = m_extension_access.tab_id, .redirect_url = {}, .error = {}, .frame_id = frame.frame_id, .parent_frame_id = frame.parent_frame_id, .is_of_background_page = false };
-    ExtensionWebRequests::will_load_extension_resource(move(web_request), move(load));
+    ExtensionWebRequests::will_load_extension_resource(move(web_request), m_resource_requester_id, move(load));
 }
 
 void NetworkLoader::load_local_file(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnComplete on_complete)
@@ -418,6 +418,7 @@ NonnullRefPtr<FetchController> fetch(BrowsingSession& session, NonnullRefPtr<Web
     fetch_params->set_has_response_body_transfer_lease(response_body == FetchController::ResponseBody::LeftInRequestServer);
     fetch_params->set_caller_processes_manual_redirects(manual_redirects == FetchController::ManualRedirects::Processed);
     auto controller = adopt_ref(*new FetchController(session, fetch_params, move(algorithms)));
+    controller->m_resource_requester_id = network_loader->resource_requester_id();
 
     // 9. If request's body is a byte sequence, then set request's body to request's body as a body.
     if (auto* buffer = request->body().get_pointer<ByteBuffer>())
@@ -495,7 +496,11 @@ FetchController::FetchController(BrowsingSession& session, NonnullRefPtr<Web::Fe
 {
 }
 
-FetchController::~FetchController() = default;
+FetchController::~FetchController()
+{
+    if (m_resource_requester_id.has_value())
+        ExtensionWebRequests::requester_did_close(*m_resource_requester_id);
+}
 
 JsonValue FetchController::webdriver_bidi_network_response(Web::Fetch::Infrastructure::Response const& response)
 {
@@ -692,6 +697,9 @@ void FetchController::cancel()
         return;
     m_cancelled = true;
     m_pending_redirect.clear();
+    // NB: The wait of a navigation for the blocking listeners of extensions ends with it.
+    if (m_resource_requester_id.has_value())
+        ExtensionWebRequests::requester_did_close(*m_resource_requester_id);
     m_fetch_params->control_block().set_state(Web::Fetch::Infrastructure::FetchControlBlock::State::Stopped);
     if (auto session = m_session.strong_ref())
         fetch_executor(*session).post(Web::Fetch::Engine::Command::Stop { m_fetch_id });
