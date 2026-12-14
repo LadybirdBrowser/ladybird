@@ -1015,6 +1015,11 @@ fn truthiness_of_a_wrapper_link_checks_the_osr_input_once() {
     super::simplify::run(&mut graph, crate::test_zone());
     assert!(matches!(graph.node(branch).op, Op::BranchTruthy { .. }));
     graph.dependencies.push(Dependency::NoHtmlDdaObjects);
+    graph.exit_sites.push((0, 0, crate::code::ExitKind::BadType));
+    super::simplify::run(&mut graph, crate::test_zone());
+    assert!(matches!(graph.node(branch).op, Op::BranchTruthy { .. }));
+    assert_eq!(graph.node(phi).inputs[1], slot);
+    graph.exit_sites.clear();
     super::simplify::run(&mut graph, crate::test_zone());
     verify(&graph).unwrap();
     assert!(matches!(

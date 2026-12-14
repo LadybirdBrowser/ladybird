@@ -23,9 +23,7 @@ use super::edit;
 use super::edit::Replacements;
 use crate::code::Repr;
 use crate::ir::BlockId;
-use crate::ir::FrameStateId;
 use crate::ir::Graph;
-use crate::ir::Node;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::value;
@@ -199,17 +197,10 @@ fn checkable_inputs<'w>(
     };
     let mut entering = ZoneVec::new_in(work);
     for (index, block) in graph.blocks.iter().enumerate() {
-        if block.phis.is_empty() {
-            continue;
-        }
-        let Some(state) = block.start_frame_state else {
-            continue;
-        };
-        let state = graph.frame_state(state);
-        if graph.exit_sites.contains(&(state.executable, state.pc, kind)) {
-            continue;
-        }
         let block_id = BlockId::from_index(index);
+        if block.phis.is_empty() || !edit::can_check_at_entry(graph, block_id, kind) {
+            continue;
+        }
         // OPTIMIZATION: The frame state entering the block from a predecessor is the same for every phi, and blocks of
         //               large functions can have hundreds of phis with as many values in that frame state.
         entering.clear();
@@ -336,9 +327,14 @@ fn unbox_phis(graph: &mut Graph, unboxed: &Unboxed, phis: &[NodeId], users: &[No
                     let (block, states) = *checkable.get(&phi_id).expect("the input can be checked");
                     let predecessor = graph.block(block).predecessors[index];
                     let (template, values) = states[index].expect("candidate phis only have unboxable inputs");
-                    *checks
-                        .entry((predecessor, input))
-                        .or_insert_with(|| check_at_end(graph, unboxed, predecessor, input, template, values))
+                    *checks.entry((predecessor, input)).or_insert_with(|| {
+                        let op = unboxed
+                            .check_op
+                            .clone()
+                            .expect("only checked representations check inputs");
+                        let state = edit::frame_state_with_values(graph, template, values);
+                        edit::check_at_end(graph, predecessor, input, op, unboxed.repr, state)
+                    })
                 }
             };
             inputs.push(value);
@@ -391,33 +387,6 @@ fn unbox_phis(graph: &mut Graph, unboxed: &Unboxed, phis: &[NodeId], users: &[No
     replacements.apply(graph);
     edit::remove_nodes(graph, &removed);
     true
-}
-
-/// Adds a check that unboxes `value` at the end of `predecessor`, exiting
-/// with the frame state `template` with `values` where it fails.
-fn check_at_end(
-    graph: &mut Graph,
-    unboxed: &Unboxed,
-    predecessor: BlockId,
-    value: NodeId,
-    template: FrameStateId,
-    values: &[(u32, NodeId)],
-) -> NodeId {
-    let state = edit::frame_state_with_values(graph, template, values);
-    let pc = state.pc;
-    let frame_state = Some(graph.add_frame_state(state));
-    let check = graph.add_node(Node {
-        op: unboxed
-            .check_op
-            .clone()
-            .expect("only checked representations check inputs"),
-        inputs: graph.list(&[value]),
-        repr: Some(unboxed.repr),
-        frame_state,
-        pc,
-    });
-    graph.blocks[predecessor.index()].body.push(check);
-    check
 }
 
 /// Adds the `Repr::Float64` conversion of the `Repr::Int32` `integer` right
