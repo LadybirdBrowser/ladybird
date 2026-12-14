@@ -4920,21 +4920,39 @@ impl Object {
         }
     }
 
-    pub fn set_indexed_property_elements(&self, values: &[Value]) {
-        self.set_indexed_property_elements_from(values.iter().copied());
-    }
-
-    /// Initialize consecutive indexed properties. An empty value in an array literal represents a hole.
-    pub fn set_indexed_property_elements_from(&self, values: impl ExactSizeIterator<Item = Value>) {
+    /// Sets up packed storage for the caller to fill with `length` elements. For a length of zero,
+    /// drops any previous storage and returns None.
+    fn initialize_indexed_storage(&self, length: usize) -> Option<*mut Value> {
         self.free_indexed_elements();
-        let size = u32::try_from(values.len()).expect("an array-like size fits in u32");
+        let size = u32::try_from(length).expect("an array-like size fits in u32");
         if size == 0 {
-            return;
+            return None;
         }
 
         self.indexed_storage_kind.set(IndexedStorageKind::Packed);
         self.set_indexed_array_like_size_field(size);
-        self.adopt_indexed_elements(self.allocate_indexed_elements(size));
+        let elements = self.allocate_indexed_elements(size);
+        self.adopt_indexed_elements(elements);
+        Some(elements)
+    }
+
+    /// Initialize consecutive indexed properties. An empty value in an array literal represents a hole.
+    pub fn set_indexed_property_elements(&self, values: &[Value]) {
+        let Some(elements) = self.initialize_indexed_storage(values.len()) else {
+            return;
+        };
+        // SAFETY: The new storage has room for all elements and is separate from the input.
+        unsafe { core::ptr::copy_nonoverlapping(values.as_ptr(), elements, values.len()) };
+        if values.contains(&Value::EMPTY) {
+            self.indexed_storage_kind.set(IndexedStorageKind::Holey);
+        }
+    }
+
+    /// As above, for values read one at a time from e.g. bytecode or an execution context.
+    pub fn set_indexed_property_elements_from(&self, values: impl ExactSizeIterator<Item = Value>) {
+        if self.initialize_indexed_storage(values.len()).is_none() {
+            return;
+        }
         let mut has_holes = false;
         for (index, value) in values.enumerate() {
             has_holes |= value.is_empty();
@@ -4948,21 +4966,13 @@ impl Object {
     /// Replaces the indexed storage with `size` packed undefined elements, which the caller overwrites with
     /// set_packed_indexed_element().
     pub fn set_indexed_property_elements_to_undefined(&self, size: u32) {
-        self.free_indexed_elements();
-
-        if size == 0 {
+        let Some(elements) = self.initialize_indexed_storage(size as usize) else {
             return;
-        }
-
-        let elements = self.allocate_indexed_elements(size);
+        };
         for index in 0..size as usize {
             // SAFETY: The index is within the new buffer.
             unsafe { elements.add(index).write(Value::UNDEFINED) };
         }
-
-        self.indexed_storage_kind.set(IndexedStorageKind::Packed);
-        self.set_indexed_array_like_size_field(size);
-        self.adopt_indexed_elements(elements);
     }
 
     // For FunctionPrototype.apply fast path

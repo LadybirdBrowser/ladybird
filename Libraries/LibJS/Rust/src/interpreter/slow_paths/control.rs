@@ -108,12 +108,6 @@ pub fn fallback_handler(vm: &Vm, pc: u32) -> SlowPathControl {
 }
 
 /// The array of an array literal with `elements`, where the empty value is a hole.
-fn create_array_literal(vm: &Vm, elements: impl ExactSizeIterator<Item = Value>) -> Gc<Array> {
-    let array = Array::create(vm, current_realm(vm), 0, None).must();
-    array.set_indexed_property_elements_from(elements);
-    array
-}
-
 pub fn new_array(
     vm: &Vm,
     pc: u32,
@@ -121,7 +115,9 @@ pub fn new_array(
     values: &mut op::NewArrayValues,
     elements: &[Value],
 ) -> SlowPathControl {
-    values.dst = Value::from_object(create_array_literal(vm, elements.iter().copied()));
+    let array = Array::create(vm, current_realm(vm), 0, None).must();
+    array.set_indexed_property_elements(elements);
+    values.dst = Value::from_object(array);
     SlowPathControl::continue_at(pc + instruction.length())
 }
 
@@ -131,7 +127,9 @@ pub fn new_primitive_array(
     instruction: &op::NewPrimitiveArray,
     values: &mut op::NewPrimitiveArrayValues,
 ) -> SlowPathControl {
-    values.dst = Value::from_object(create_array_literal(vm, instruction.elements()));
+    let array = Array::create(vm, current_realm(vm), 0, None).must();
+    array.set_indexed_property_elements_from(instruction.elements());
+    values.dst = Value::from_object(array);
     SlowPathControl::continue_at(pc + instruction.length())
 }
 
