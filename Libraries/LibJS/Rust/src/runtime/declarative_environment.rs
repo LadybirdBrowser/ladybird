@@ -1167,10 +1167,6 @@ impl DeclarativeEnvironment {
         binding.binding(self).mutable
     }
 
-    pub fn binding_index(&self, name: &Utf16FlyString) -> Option<usize> {
-        self.find_binding_and_index(name)?.index()
-    }
-
     /// Creates the binding the environment's shape has next, with Value::EMPTY, if the shape names it `name` with
     /// `flags` and has no other binding of that name, and returns whether it did. The binding is then the one
     /// CreateMutableBinding or CreateImmutableBinding would create, and HasBinding(name) would have returned false

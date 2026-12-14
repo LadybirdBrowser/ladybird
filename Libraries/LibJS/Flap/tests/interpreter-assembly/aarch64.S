@@ -44,7 +44,6 @@ asm_dispatch_table:
     .quad asm_handler_JumpStrictlyEquals
     .quad asm_handler_JumpStrictlyInequals
     .quad asm_handler_JumpLoop
-    .quad asm_handler_JumpIfLoop
     .quad asm_handler_JumpTrueLoop
     .quad asm_handler_JumpFalseLoop
     .quad asm_handler_JumpLessThanLoop
@@ -88,7 +87,6 @@ asm_dispatch_table:
     .quad asm_handler_TypeofBinding
     .quad asm_handler_DynamicTypeofBinding
     .quad asm_handler_TypeofGlobal
-    .quad asm_handler_VerifyEnvironmentCoordinate
     .quad asm_handler_HasPrivateId
     .quad asm_handler_SetFunctionName
     .quad asm_handler_NewArrayWithLength
@@ -183,8 +181,6 @@ asm_dispatch_table:
     .quad asm_handler_AddPrivateName
     .quad asm_handler_CreateAsyncFromSyncIterator
     .quad asm_handler_CreateDataPropertyOrThrow
-    .quad asm_handler_CreateImmutableBinding
-    .quad asm_handler_CreateMutableBinding
     .quad asm_handler_CreateRestParams
     .quad asm_handler_CreateArguments
     .quad asm_handler_CreateLexicalEnvironment
@@ -244,6 +240,10 @@ asm_dispatch_table:
     .quad asm_handler_JumpStrictlyInequalsLoopRhsInt32
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
@@ -657,10 +657,6 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_JumpLoop_hot_end
     .quad asm_handler_JumpLoop_cold
     .quad asm_handler_JumpLoop_cold_end
-    .quad asm_handler_JumpIfLoop
-    .quad asm_handler_JumpIfLoop_hot_end
-    .quad asm_handler_JumpIfLoop_cold
-    .quad asm_handler_JumpIfLoop_cold_end
     .quad asm_handler_JumpTrueLoop
     .quad asm_handler_JumpTrueLoop_hot_end
     .quad asm_handler_JumpTrueLoop_cold
@@ -833,10 +829,6 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_TypeofGlobal_hot_end
     .quad asm_handler_TypeofGlobal_cold
     .quad asm_handler_TypeofGlobal_cold_end
-    .quad asm_handler_VerifyEnvironmentCoordinate
-    .quad asm_handler_VerifyEnvironmentCoordinate_hot_end
-    .quad asm_handler_VerifyEnvironmentCoordinate_cold
-    .quad asm_handler_VerifyEnvironmentCoordinate_cold_end
     .quad asm_handler_HasPrivateId
     .quad asm_handler_HasPrivateId_hot_end
     .quad asm_handler_HasPrivateId_cold
@@ -1213,14 +1205,6 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_CreateDataPropertyOrThrow_hot_end
     .quad asm_handler_CreateDataPropertyOrThrow_cold
     .quad asm_handler_CreateDataPropertyOrThrow_cold_end
-    .quad asm_handler_CreateImmutableBinding
-    .quad asm_handler_CreateImmutableBinding_hot_end
-    .quad asm_handler_CreateImmutableBinding_cold
-    .quad asm_handler_CreateImmutableBinding_cold_end
-    .quad asm_handler_CreateMutableBinding
-    .quad asm_handler_CreateMutableBinding_hot_end
-    .quad asm_handler_CreateMutableBinding_cold
-    .quad asm_handler_CreateMutableBinding_cold_end
     .quad asm_handler_CreateRestParams
     .quad asm_handler_CreateRestParams_hot_end
     .quad asm_handler_CreateRestParams_cold
@@ -1457,6 +1441,22 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_hot_end
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold_end
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback_hot_end
+    .quad asm_handler_fallback_cold
+    .quad asm_handler_fallback_cold_end
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback_hot_end
+    .quad asm_handler_fallback_cold
+    .quad asm_handler_fallback_cold_end
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback_hot_end
+    .quad asm_handler_fallback_cold
+    .quad asm_handler_fallback_cold_end
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback_hot_end
+    .quad asm_handler_fallback_cold
+    .quad asm_handler_fallback_cold_end
     .quad asm_handler_fallback
     .quad asm_handler_fallback_hot_end
     .quad asm_handler_fallback_cold
@@ -2725,56 +2725,6 @@ asm_handler_JumpLoop:
     ldr x10, [x19, x9, lsl #3]
     br x10
 asm_handler_JumpLoop_hot_end:
-
-.p2align 4
-asm_handler_JumpIfLoop:
-    ldrb w0, [x21, #1]
-    ldr x0, [x27, x0, lsl #3]
-    lsr x1, x0, #48
-    cmp w1, w23
-    b.ne .Lasm_JumpIfLoop.ssa_block_6
-    tbnz x0, #0, .Lasm_JumpIfLoop.ssa_block_2
-    b .Lasm_JumpIfLoop.ssa_block_1
-.Lasm_JumpIfLoop.ssa_block_6:
-    cmp w1, w22
-    b.ne .Lasm_JumpIfLoop.ssa_block_5
-    cbnz w0, .Lasm_JumpIfLoop.ssa_block_2
-    b .Lasm_JumpIfLoop.ssa_block_1
-.Lasm_JumpIfLoop.ssa_block_5:
-    mov w9, #65529
-    cmp w1, w9
-    b.eq .Lasm_JumpIfLoop.ssa_block_11
-    mov x2, x1
-    and w2, w2, #0xfffe
-    mov w9, #32766
-    cmp w2, w9
-    b.eq .Lasm_JumpIfLoop.ssa_block_1
-    mov w9, #65530
-    cmp w1, w9
-    b.ne .Lasm_JumpIfLoop.ssa_block_10
-    and x0, x0, #0x7ffffffff
-    add x0, x0, x24
-    ldr w0, [x0, #12]
-    cbz w0, .Lasm_JumpIfLoop.ssa_block_1
-    b .Lasm_JumpIfLoop.ssa_block_2
-.Lasm_JumpIfLoop.ssa_block_11:
-    and x0, x0, #0x7ffffffff
-    add x0, x0, x24
-    ldrh w0, [x0, #12]
-    tbz x0, #13, .Lasm_JumpIfLoop.ssa_block_2
-.Lasm_JumpIfLoop.ssa_block_1:
-    ldur w0, [x21, #6]
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpIfLoop.ssa_block_2:
-    ldur w0, [x21, #2]
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-asm_handler_JumpIfLoop_hot_end:
 
 .p2align 4
 asm_handler_JumpTrueLoop:
@@ -10371,15 +10321,6 @@ asm_handler_JumpStrictlyInequals_cold:
 asm_handler_JumpStrictlyInequals_cold_end:
 asm_handler_JumpLoop_cold:
 asm_handler_JumpLoop_cold_end:
-asm_handler_JumpIfLoop_cold:
-// Cold paths for JumpIfLoop
-.Lasm_JumpIfLoop.ssa_block_10:
-    bl CSYM(asm_helper_to_boolean)
-    cmp x0, #2
-    b.hs .Lasm_JumpIfLoop.assert_predicate_failure_11
-    cbnz x0, .Lasm_JumpIfLoop.ssa_block_2
-    b .Lasm_JumpIfLoop.ssa_block_1
-asm_handler_JumpIfLoop_cold_end:
 asm_handler_JumpTrueLoop_cold:
 // Cold paths for JumpTrueLoop
 .Lasm_JumpTrueLoop.ssa_block_10:
@@ -11955,43 +11896,6 @@ asm_handler_TypeofGlobal:
 asm_handler_TypeofGlobal_hot_end:
 asm_handler_TypeofGlobal_cold:
 asm_handler_TypeofGlobal_cold_end:
-
-.p2align 4
-asm_handler_VerifyEnvironmentCoordinate:
-    mov x0, x20
-    sub w1, w21, w26
-    str w1, [x28, #64]
-    mov x0, x20
-    sub w1, w21, w26
-    mov x2, x21
-    bl CSYM(asm_slow_path_verify_environment_coordinate)
-    tbnz x0, #63, .Lasm_VerifyEnvironmentCoordinate.scalar_result_done_0
-    tbz x0, #32, .Lasm_VerifyEnvironmentCoordinate.scalar_result_done_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_VerifyEnvironmentCoordinate.scalar_result_done_0:
-    tbz x0, #63, 1f
-    b .Lexit
-1:
-    tbz x0, #32, .Lasm_VerifyEnvironmentCoordinate.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_VerifyEnvironmentCoordinate.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-asm_handler_VerifyEnvironmentCoordinate_hot_end:
-asm_handler_VerifyEnvironmentCoordinate_cold:
-asm_handler_VerifyEnvironmentCoordinate_cold_end:
 
 .p2align 4
 asm_handler_HasPrivateId:
@@ -18045,88 +17949,6 @@ asm_handler_CreateDataPropertyOrThrow_cold:
 asm_handler_CreateDataPropertyOrThrow_cold_end:
 
 .p2align 4
-asm_handler_CreateImmutableBinding:
-    mov x0, x20
-    sub w1, w21, w26
-    str w1, [x28, #64]
-    ldrb w9, [x21, #1]
-    ldr x10, [x27, x9, lsl #3]
-.Lasm_CreateImmutableBinding.scalar_value_ready_0:
-    mov x3, x10
-    mov x0, x20
-    sub w1, w21, w26
-    mov x2, x21
-    bl CSYM(asm_slow_path_create_immutable_binding)
-    tbnz x0, #63, .Lasm_CreateImmutableBinding.scalar_result_done_1
-    tbz x0, #32, .Lasm_CreateImmutableBinding.scalar_result_done_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CreateImmutableBinding.scalar_result_done_1:
-    tbz x0, #63, 1f
-    b .Lexit
-1:
-    tbz x0, #32, .Lasm_CreateImmutableBinding.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CreateImmutableBinding.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-asm_handler_CreateImmutableBinding_hot_end:
-asm_handler_CreateImmutableBinding_cold:
-asm_handler_CreateImmutableBinding_cold_end:
-
-.p2align 4
-asm_handler_CreateMutableBinding:
-    mov x0, x20
-    sub w1, w21, w26
-    str w1, [x28, #64]
-    ldrb w9, [x21, #1]
-    ldr x10, [x27, x9, lsl #3]
-.Lasm_CreateMutableBinding.scalar_value_ready_0:
-    mov x3, x10
-    mov x0, x20
-    sub w1, w21, w26
-    mov x2, x21
-    bl CSYM(asm_slow_path_create_mutable_binding)
-    tbnz x0, #63, .Lasm_CreateMutableBinding.scalar_result_done_1
-    tbz x0, #32, .Lasm_CreateMutableBinding.scalar_result_done_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CreateMutableBinding.scalar_result_done_1:
-    tbz x0, #63, 1f
-    b .Lexit
-1:
-    tbz x0, #32, .Lasm_CreateMutableBinding.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CreateMutableBinding.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-asm_handler_CreateMutableBinding_hot_end:
-asm_handler_CreateMutableBinding_cold:
-asm_handler_CreateMutableBinding_cold_end:
-
-.p2align 4
 asm_handler_CreateRestParams:
     mov x0, x20
     sub w1, w21, w26
@@ -21666,8 +21488,6 @@ asm_assertion_failure_traps:
 .Lasm_JumpTrue.assert_predicate_failure_13:
     brk #0
 .Lasm_JumpFalse.assert_predicate_failure_13:
-    brk #0
-.Lasm_JumpIfLoop.assert_predicate_failure_11:
     brk #0
 .Lasm_JumpTrueLoop.assert_predicate_failure_13:
     brk #0

@@ -53,7 +53,6 @@ pub(crate) fn is_loop_back_edge(opcode: OpCode) -> bool {
     matches!(
         opcode,
         O::JumpLoop
-            | O::JumpIfLoop
             | O::JumpTrueLoop
             | O::JumpFalseLoop
             | O::JumpLessThanLoop
