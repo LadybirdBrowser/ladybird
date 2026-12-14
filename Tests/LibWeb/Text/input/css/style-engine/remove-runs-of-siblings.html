@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    .key + .target { padding-left: 1px; }
+    .flag ~ .target { padding-right: 2px; }
+</style>
+<div id="source">
+    <i class="key"></i>
+    <b class="flag"></b><b></b><b></b>
+    <span class="target"></span>
+    <b class="flag"></b><b></b><b></b>
+    <span class="target"></span>
+    <b></b><b></b>
+</div>
+<div id="destination"><i class="key"></i></div>
+<script>
+    test(() => {
+        const [first, second] = document.querySelectorAll(".target");
+
+        function dump() {
+            for (const target of [first, second]) {
+                const style = getComputedStyle(target);
+                println(`${style.paddingLeft} ${style.paddingRight}`);
+            }
+        }
+
+        dump();
+        // Remove two runs ending at a live sibling and one with no sibling after it.
+        for (const element of source.querySelectorAll("b"))
+            element.remove();
+        dump();
+
+        // Move a target to another parent while removing its previous siblings.
+        first.before(document.createElement("b"), document.createElement("b"));
+        first.previousElementSibling.className = "flag";
+        dump();
+        for (const element of source.querySelectorAll("b"))
+            element.remove();
+        destination.append(first);
+        dump();
+    });
+</script>
