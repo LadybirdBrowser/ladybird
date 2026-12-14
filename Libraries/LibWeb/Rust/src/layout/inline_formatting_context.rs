@@ -3459,6 +3459,7 @@ impl<'context> InlineFormattingContext<'context> {
         let mut items_after_clamp_point = Vec::new();
         let mut stopped_at_line_limit = false;
         let mut needs_float_fitting = !float_fit_trial;
+        let has_tabs = !iterator.prepared_content().tab_stops.is_empty();
         let mut last_text_style = None;
         loop {
             if float_fit_trial && line_builder.float_refit().is_some() {
@@ -3493,9 +3494,11 @@ impl<'context> InlineFormattingContext<'context> {
             let start_edges_before_transfer =
                 pending_leading_edges + item.margin_start + item.border_start + item.padding_start;
             line_builder.note_next_content(iterator.prepared_content(), &item);
-            item.place_tabs_at_line_position(iterator.prepared_content(), || {
-                line_builder.inline_position_of_next_content() + start_edges_before_transfer
-            });
+            if has_tabs {
+                item.place_tabs_at_line_position(iterator.prepared_content(), || {
+                    line_builder.inline_position_of_next_content() + start_edges_before_transfer
+                });
+            }
             if iterator.has_empty_inline_boxes() {
                 for empty_box in iterator.empty_inline_boxes_before_last_item() {
                     line_builder
@@ -3829,9 +3832,11 @@ impl<'context> InlineFormattingContext<'context> {
                     //     the measurements that decide where the line breaks, and then on the line it does join.
                     // NB: The item's start edges took the leading edges that collapsed whitespace left for it.
                     let start_edges = item.margin_start + item.border_start + item.padding_start;
-                    item.place_tabs_at_line_position(iterator.prepared_content(), || {
-                        line_builder.inline_position_of_next_content() + start_edges
-                    });
+                    if has_tabs {
+                        item.place_tabs_at_line_position(iterator.prepared_content(), || {
+                            line_builder.inline_position_of_next_content() + start_edges
+                        });
+                    }
                     let style = match last_text_style {
                         Some((node, style)) if node == item.node => style,
                         _ => {
@@ -3960,9 +3965,11 @@ impl<'context> InlineFormattingContext<'context> {
                     if self.stops_at_line_clamp_point(line_builder, &mut state_at_clamp_point) {
                         break;
                     }
-                    item.place_tabs_at_line_position(iterator.prepared_content(), || {
-                        line_builder.inline_position_of_next_content() + start_edges
-                    });
+                    if has_tabs {
+                        item.place_tabs_at_line_position(iterator.prepared_content(), || {
+                            line_builder.inline_position_of_next_content() + start_edges
+                        });
+                    }
                     line_builder.append_text_item(&mut item, iterator.prepared_content(), style);
                 }
             }
