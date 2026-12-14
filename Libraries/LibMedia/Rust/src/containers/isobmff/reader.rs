@@ -1032,14 +1032,21 @@ impl Reader {
                     );
                 }
             } else if child.r#type == OPUS_CONFIGURATION_BOX {
+                require_sample_entry_codec(&entry, &[CodecID::Opus])?;
                 let configuration = read_configuration(streamer, content_size)?;
                 entry.codec_initialization_data =
                     opus::codec_initialization_data_from_isobmff_configuration(&configuration)?;
             } else if child.r#type == FLAC_CONFIGURATION_BOX {
+                require_sample_entry_codec(&entry, &[CodecID::FLAC])?;
                 let configuration = read_configuration(streamer, content_size)?;
                 entry.codec_initialization_data =
                     flac::codec_initialization_data_from_isobmff_configuration(&configuration)?;
             } else if child.r#type == ELEMENTARY_STREAM_DESCRIPTOR_BOX {
+                if codec_id_from_sample_entry_format(entry.format) != CodecID::Unknown {
+                    return Err(DecoderError::corrupted(
+                        "Codec configuration box does not match its sample entry's format",
+                    ));
+                }
                 let mut object_type_indication: u8 = 0;
                 entry.codec_initialization_data = Self::parse_elementary_stream_descriptor_box(
                     streamer,
