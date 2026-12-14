@@ -88,8 +88,50 @@ const UNBOXED: [Unboxed; 3] = [
 ];
 
 pub fn run(graph: &mut Graph, work: &Zone) {
+    let mut phis = ZoneVec::from_iter_in(
+        graph
+            .blocks
+            .iter()
+            .flat_map(|block| block.phis.iter().copied())
+            .filter(|phi| graph.node(*phi).repr == Some(Repr::Tagged)),
+        work,
+    );
+    if phis.is_empty() {
+        return;
+    }
+    // Only the first input of a check or branch can make unboxing
+    // worthwhile. Find these uses of tagged phis once for all representations.
+    let uses_phi = |graph: &Graph, node: NodeId| {
+        graph
+            .node(node)
+            .inputs
+            .first()
+            .is_some_and(|&input| graph.node(input).op == Op::Phi)
+    };
+    let mut users = ZoneVec::new_in(work);
+    for block in &graph.blocks {
+        for &user in block.body.iter().chain(&block.control) {
+            if uses_phi(graph, user) {
+                users.push(user);
+            }
+        }
+    }
     for unboxed in &UNBOXED {
-        unbox_phis(graph, unboxed, work);
+        let start = graph.nodes.len();
+        if unbox_phis(graph, unboxed, &phis, &users, work) {
+            phis.retain(|phi| graph.node(*phi).repr == Some(Repr::Tagged));
+            if phis.is_empty() {
+                return;
+            }
+            // Existing nodes can only gain uses of phis we just unboxed,
+            // which aren't candidates anymore. A new check at the end of
+            // a predecessor can use a phi that's still tagged.
+            users.extend(
+                (start..graph.nodes.len())
+                    .map(NodeId::from_index)
+                    .filter(|&node| uses_phi(graph, node)),
+            );
+        }
     }
 }
 
@@ -198,21 +240,11 @@ fn checkable_inputs<'w>(
     checkable
 }
 
-fn unbox_phis(graph: &mut Graph, unboxed: &Unboxed, work: &Zone) {
-    let phis = ZoneVec::from_iter_in(
-        graph
-            .blocks
-            .iter()
-            .flat_map(|block| block.phis.iter().copied())
-            .filter(|phi| graph.node(*phi).repr == Some(Repr::Tagged)),
-        work,
-    );
-    if phis.is_empty() {
-        return;
-    }
+/// Returns whether any phis were unboxed.
+fn unbox_phis(graph: &mut Graph, unboxed: &Unboxed, phis: &[NodeId], users: &[NodeId], work: &Zone) -> bool {
     let count = graph.nodes.len();
     let mut candidates = ZoneBitSet::new_in(count, work);
-    for phi in &phis {
+    for phi in phis {
         candidates.insert(phi.index());
     }
     // NB: Phis that benefit from being unboxed: those of boxed values, and
@@ -228,25 +260,21 @@ fn unbox_phis(graph: &mut Graph, unboxed: &Unboxed, work: &Zone) {
         }
     }
     let mut checked = ZoneBitSet::new_in(count, work);
-    for block in &graph.blocks {
-        for node in block.body.iter().chain(&block.control) {
-            let data = graph.node(*node);
-            let Some(&input) = data.inputs.first() else {
-                continue;
-            };
-            if !is_candidate(&candidates, input) {
-                continue;
-            }
-            if (unboxed.wants_unboxed)(&data.op) {
-                benefiting.insert(input.index());
-            }
-            if unboxed.check_op.as_ref() == Some(&data.op) {
-                checked.insert(input.index());
-            }
+    for &user in users {
+        let data = graph.node(user);
+        let input = data.inputs[0];
+        if !is_candidate(&candidates, input) {
+            continue;
+        }
+        if (unboxed.wants_unboxed)(&data.op) {
+            benefiting.insert(input.index());
+        }
+        if unboxed.check_op.as_ref() == Some(&data.op) {
+            checked.insert(input.index());
         }
     }
     if benefiting.is_empty() {
-        return;
+        return false;
     }
     // A check of a phi is a reason to check the inputs of all phis
     // connected to it. Checking them once where they enter can save
@@ -259,7 +287,7 @@ fn unbox_phis(graph: &mut Graph, unboxed: &Unboxed, work: &Zone) {
     let mut changed = true;
     while changed {
         changed = false;
-        for phi in &phis {
+        for phi in phis {
             if candidates.contains(phi.index())
                 && graph.node(*phi).inputs.iter().enumerate().any(|(index, input)| {
                     unboxed_input(graph, unboxed, *input, &candidates).is_none()
@@ -280,7 +308,7 @@ fn unbox_phis(graph: &mut Graph, unboxed: &Unboxed, work: &Zone) {
     spread_over_phis(graph, &candidates, &mut useful);
     let candidates = useful;
     if candidates.is_empty() {
-        return;
+        return false;
     }
 
     // Unbox the phis in place.
@@ -364,6 +392,7 @@ fn unbox_phis(graph: &mut Graph, unboxed: &Unboxed, work: &Zone) {
     }
     replacements.apply(graph);
     edit::remove_nodes(graph, &removed);
+    true
 }
 
 /// Adds a check that unboxes `value` at the end of `predecessor`, exiting
