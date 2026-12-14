@@ -1,0 +1,16 @@
+Ladybird measures the fit-content width of a block-level button, a
+select, or a field sized to its content against the space beside
+floats, so one whose text wraps can fit beside a float. Run in Chrome
+159.0.8154.58 and WebKit 26.5, the test gives the same results: A
+button and a textarea with “field-sizing: content” each fit beside a
+200px float in a 400px container, and a select, whose option doesn’t
+wrap, goes below it. Firefox 151.0 does the same for the button and
+the select, but doesn’t support field-sizing, so its textarea keeps
+its default width, and goes below the float.
+
+From the source, each engine narrows such a box to the space beside
+floats, and then clamps it to its intrinsic widths: Blink in its
+BlockLayoutAlgorithm::LayoutNewFormattingContext() and MinMaxSizes::
+ShrinkToFit(), WebKit in RenderBox::shrinkLogicalWidthToAvoidFloats(),
+and Gecko in its nsBlockFrame::ISizeToClearPastFloats() and nsIFrame::
+ShrinkISizeToFit() — so all three fit such a box beside a float.
