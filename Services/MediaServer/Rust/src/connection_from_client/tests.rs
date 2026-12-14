@@ -587,6 +587,44 @@ fn audio_data_larger_than_any_array_buffer_fails_to_decode() {
     assert_eq!(failure.error.category(), DecoderErrorCategory::Memory);
 }
 
+#[test]
+fn empty_audio_data_fails_to_decode() {
+    let server = Server::create();
+    let (_, controller_peer) = server.connect_controller();
+    let (_, mut renderer) = server.connect_renderer(&controller_peer);
+
+    let Ok(empty) = AnonymousBuffer::create(0) else {
+        return;
+    };
+    renderer.post(messages::DecodeAudioData {
+        request_id: 8,
+        data: empty,
+        output_sample_rate: 8000,
+    });
+    let failure = renderer.wait_for(&server.event_loop, |message| match message {
+        ClientMessage::AudioDataDecodeFailed(failure) => Some(failure),
+        _ => None,
+    });
+    assert_eq!(failure.request_id, 8);
+    assert_eq!(failure.error.category(), DecoderErrorCategory::Corrupted);
+    assert!(renderer.connection.is_open());
+}
+
+#[test]
+fn an_empty_media_stream_chunk_is_misbehavior() {
+    let server = Server::create();
+    let (_, controller_peer) = server.connect_controller();
+    let (_, mut renderer) = server.connect_renderer(&controller_peer);
+
+    renderer.post(messages::CreateMediaStream { stream_id: 1 });
+    renderer.post(messages::AddMediaStreamChunk {
+        stream_id: 1,
+        offset: 0,
+        data: Vec::new(),
+    });
+    renderer.wait_until_closed(&server.event_loop);
+}
+
 fn demux_video_frames(
     server: &Server,
     renderer: &mut RendererPeer,

@@ -280,6 +280,12 @@ fn decode_audio_data_to_shared_buffer(
         "The audio data is too large to decode",
         "Unable to allocate storage for the audio data",
     )?;
+    if bytes.is_empty() {
+        return Err(DecoderError::with_description(
+            DecoderErrorCategory::Corrupted,
+            "The audio data is empty",
+        ));
+    }
     let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_owned_data(bytes);
     let decoded = decode_entire_audio_stream(&stream, Some(output_sample_rate), MAX_DECODED_AUDIO_BYTE_COUNT)?;
     if decoded.channels.is_empty() || decoded.channels[0].is_empty() {
@@ -610,6 +616,9 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
     }
 
     fn add_media_stream_chunk(&mut self, message: messages::AddMediaStreamChunk) -> Result<(), Misbehavior> {
+        if message.data.is_empty() {
+            return Err(Misbehavior("Empty media stream chunk"));
+        }
         if let Some(stream) = self.find_media_stream(message.stream_id) {
             stream.add_chunk_at(message.offset, &message.data);
         }
