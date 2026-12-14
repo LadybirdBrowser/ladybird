@@ -162,3 +162,8 @@ test("updates of a const run valueOf and leave the value as it is", () => {
     }
     expect(keepsValue()).toBe(1);
 });
+
+test("repeated assignments to a const captured in eval still throw", () => {
+    const assign = eval("(() => { const value = 1; return () => { value = 2; }; })()");
+    for (let i = 0; i < 10; ++i) expect(assign).toThrowWithMessage(TypeError, "Invalid assignment to const variable");
+});

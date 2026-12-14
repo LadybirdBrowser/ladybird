@@ -19,61 +19,6 @@ use crate::ir::NodeId;
 use crate::ir::value;
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
-    /// Branches to `fail` unless binding `index` (a register) of the
-    /// declarative environment `environment` is mutable, like the
-    /// interpreter's `load_binding_flag`. Clobbers `temp` and the scratch
-    /// register.
-    fn branch_unless_binding_mutable(&mut self, environment: Gpr, index: Gpr, temp: Gpr, fail: Label) {
-        let scratch = self.pinned.scratch;
-        let layout = self.runtime.layout;
-        let (rare_at_index, rare_at_offset, check) =
-            (self.masm.new_label(), self.masm.new_label(), self.masm.new_label());
-        let rare_flags = |codegen: &mut Self| {
-            codegen.emit_load_compressed_cell(
-                scratch,
-                &Address::new(environment, layout.declarative_environment_rare_data as i32),
-            );
-            codegen
-                .masm
-                .load64(scratch, &Address::new(scratch, layout.rare_data_binding_flags as i32));
-        };
-
-        self.emit_load_compressed_cell_or_branch(
-            scratch,
-            &Address::new(environment, layout.declarative_environment_shape as i32),
-            rare_at_index,
-        );
-        // Flags past the shape's are in the rare data, after the shape's.
-        self.masm.load32(
-            temp,
-            &Address::new(scratch, layout.environment_shape_binding_flags_size as i32),
-        );
-        self.masm.branch64(Condition::BelowOrEqual, temp, index, rare_at_offset);
-        self.masm.load64(
-            scratch,
-            &Address::new(scratch, layout.environment_shape_binding_flags as i32),
-        );
-        self.masm
-            .load8(scratch, &Address::indexed(scratch, index, Scale::One, 0));
-        self.masm.jump(check);
-
-        self.masm.bind(rare_at_offset);
-        self.masm.sub64(temp, index, temp);
-        rare_flags(self);
-        self.masm
-            .load8(scratch, &Address::indexed(scratch, temp, Scale::One, 0));
-        self.masm.jump(check);
-
-        self.masm.bind(rare_at_index);
-        rare_flags(self);
-        self.masm
-            .load8(scratch, &Address::indexed(scratch, index, Scale::One, 0));
-
-        self.masm.bind(check);
-        self.masm
-            .branch_test32(Condition::Zero, scratch, u32::from(layout.binding_flag_mutable), fail);
-    }
-
     /// The common start of GetGlobal and SetGlobal, with the realm and the
     /// executable in the inputs after `context`: loads the global variable
     /// cache, the realm's global declarative environment and its global
@@ -236,8 +181,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let slow = failure.0;
         let environment_binding = self.masm.new_label();
         let registers = self.emit_global_variable_prologue(node, 1, cache_index, environment_binding, slow)?;
-        let (cache, environment, object, temp) =
-            (registers.cache, registers.environment, registers.object, registers.temp);
+        let (cache, object) = (registers.cache, registers.object);
 
         let property = self.global_property_address(&registers);
         // NB: The address uses `temp` and the scratch register; `object` is free.
@@ -253,7 +197,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
         self.masm.bind(environment_binding);
         self.load_global_binding_index(&registers, slow);
-        self.branch_unless_binding_mutable(environment, temp, object, slow);
         let binding = self.global_binding_address(&registers);
         self.masm.load64(object, &binding);
         self.masm

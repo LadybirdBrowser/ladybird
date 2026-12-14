@@ -357,22 +357,23 @@ inline fn store_binding(
     dispatch_next;
 }
 
-inline fn load_binding_flag(
-    environment: DeclarativeEnvironment,
-    binding_index: u32
-) -> u8 {
-    let binding_shape = environment.shape;
-    if binding_shape == 0 {
-        environment.rare_data.binding_flags[binding_index]
-    } else {
-        let shape_size: u64 = alias(binding_shape.binding_flags_size);
-        if shape_size <= alias(binding_index) {
-            let local_index: u64 = alias(binding_index) - shape_size;
-            environment.rare_data.binding_flags[local_index]
-        } else {
-            binding_shape.binding_flags[binding_index]
-        }
-    }
+# Only mutable bindings are cached for assignment. They can still be in the TDZ.
+inline fn dynamic_set_binding(
+    source_operand: in Operand,
+    cache: EnvironmentCoordinateCacheIndex,
+    initial_environment: Environment,
+    slow: SlowPath
+) {
+    let failure = || @cold {
+        call_slow_path(slow);
+    };
+
+    guard let [hops, binding_index] = load_cached_environment_coordinate(cache) else failure;
+    guard let environment = walk_cached_environment_chain(initial_environment, hops) else failure;
+    let binding_values = environment.binding_values;
+    guard binding_values[binding_index] is not Value<Empty> else failure;
+    binding_values[binding_index] = load(source_operand);
+    dispatch_next;
 }
 
 inline fn caged_primitive_storage_address(
@@ -2432,22 +2433,7 @@ handler DynamicSetLexicalBinding(
     identifier: IdentifierTableIndex,
     src: in Operand,
     cache: EnvironmentCoordinateCacheIndex
-) {
-    let failure = || @cold {
-        call_slow_path(dynamic_set_lexical_binding);
-    };
-
-    guard let [hops, binding_index] = load_cached_environment_coordinate(cache) else failure;
-    guard let environment = walk_cached_environment_chain(
-        exec_ctx.lexical_environment,
-        hops
-    ) else failure;
-    let binding_values = environment.binding_values;
-    guard binding_values[binding_index] is not Value<Empty> else failure;
-    guard i32(load_binding_flag(environment, binding_index)) has BINDING_FLAG_MUTABLE else failure;
-    binding_values[binding_index] = load(src);
-    dispatch_next;
-}
+) = dynamic_set_binding(src, cache, exec_ctx.lexical_environment, dynamic_set_lexical_binding);
 
 # Declaration instantiation enables each Annex B assignment for this execution of the program.
 handler SetVariableBindingOfBlockFunction(
@@ -2460,22 +2446,7 @@ handler DynamicSetVariableBinding(
     identifier: IdentifierTableIndex,
     src: in Operand,
     cache: EnvironmentCoordinateCacheIndex
-) {
-    let failure = || @cold {
-        call_slow_path(dynamic_set_variable_binding);
-    };
-
-    guard let [hops, binding_index] = load_cached_environment_coordinate(cache) else failure;
-    guard let environment = walk_cached_environment_chain(
-        exec_ctx.variable_environment,
-        hops
-    ) else failure;
-    let binding_values = environment.binding_values;
-    guard binding_values[binding_index] is not Value<Empty> else failure;
-    guard i32(load_binding_flag(environment, binding_index)) has BINDING_FLAG_MUTABLE else failure;
-    binding_values[binding_index] = load(src);
-    dispatch_next;
-}
+) = dynamic_set_binding(src, cache, exec_ctx.variable_environment, dynamic_set_variable_binding);
 
 handler ResolveBinding(
     dst: out Operand,
@@ -4021,7 +3992,6 @@ handler SetGlobal(
         let binding_index = global_cache.environment_binding_index;
         let binding_values = environment.binding_values;
         guard binding_values[binding_index] is not Value<Empty> else slow;
-        guard i32(load_binding_flag(environment, binding_index)) has BINDING_FLAG_MUTABLE else slow;
         binding_values[binding_index] = load(src);
         dispatch_next;
     };

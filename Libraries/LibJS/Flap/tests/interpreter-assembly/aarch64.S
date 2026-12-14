@@ -3963,18 +3963,18 @@ asm_handler_SetVariableBinding_hot_end:
 
 .p2align 4
 asm_handler_DynamicSetLexicalBinding:
-    ldr x0, [x28, #88]
-    ldr x0, [x0, #200]
-    ldrh w1, [x21, #4]
-    add x0, x0, x1, lsl #3
-    ldp w2, w1, [x0, #0]
-    movn w9, #1
-    cmp w2, w9
-    b.eq .Lasm_DynamicSetLexicalBinding.ssa_block_1
     ldr x0, [x28, #32]
-    cbz x0, .Lasm_DynamicSetLexicalBinding.assert_predicate_failure_19
-    cbz w2, .Lasm_DynamicSetLexicalBinding.ssa_block_4
-.Lasm_DynamicSetLexicalBinding.ssa_block_5:
+    ldr x1, [x28, #88]
+    ldr x1, [x1, #200]
+    ldrh w2, [x21, #4]
+    add x1, x1, x2, lsl #3
+    ldp w1, w2, [x1, #0]
+    movn w9, #1
+    cmp w1, w9
+    b.eq .Lasm_DynamicSetLexicalBinding.ssa_block_1
+    cbz x0, .Lasm_DynamicSetLexicalBinding.assert_predicate_failure_22
+    cbz w1, .Lasm_DynamicSetLexicalBinding.ssa_block_5
+.Lasm_DynamicSetLexicalBinding.ssa_block_6:
     ldrb w9, [x0, #13]
     cbz w9, .Lasm_DynamicSetLexicalBinding.ssa_block_1
     ldrb w9, [x0, #12]
@@ -3984,58 +3984,23 @@ asm_handler_DynamicSetLexicalBinding:
     cmp w0, #0
     csel x0, x9, xzr, ne
     cbz x0, .Lasm_DynamicSetLexicalBinding.ssa_block_1
-    subs x2, x2, #1
-    cbnz w2, .Lasm_DynamicSetLexicalBinding.ssa_block_5
-.Lasm_DynamicSetLexicalBinding.ssa_block_4:
-    cbz x0, .Lasm_DynamicSetLexicalBinding.assert_predicate_failure_22
+    subs x1, x1, #1
+    cbnz w1, .Lasm_DynamicSetLexicalBinding.ssa_block_6
+.Lasm_DynamicSetLexicalBinding.ssa_block_5:
+    cbz x0, .Lasm_DynamicSetLexicalBinding.assert_predicate_failure_25
     ldrb w9, [x0, #13]
     cbz w9, .Lasm_DynamicSetLexicalBinding.ssa_block_1
     ldrb w9, [x0, #12]
     cbnz w9, .Lasm_DynamicSetLexicalBinding.ssa_block_1
-    ldr x3, [x0, #24]
-    cbz x3, .Lasm_DynamicSetLexicalBinding.assert_failure_0
-    ldr x2, [x3, x1, lsl #3]
+    ldr x0, [x0, #24]
+    cbz x0, .Lasm_DynamicSetLexicalBinding.assert_failure_0
+    ldr x1, [x0, x2, lsl #3]
     movz x9, #0x7ffb, lsl #48
-    cmp x2, x9
+    cmp x1, x9
     b.eq .Lasm_DynamicSetLexicalBinding.ssa_block_1
-    ldr w2, [x0, #20]
-    add x9, x24, w2, uxtw #3
-    cmp w2, #0
-    csel x2, x9, xzr, ne
-    cbnz x2, .Lasm_DynamicSetLexicalBinding.ssa_block_13
-    ldr w0, [x0, #48]
-    add x9, x24, w0, uxtw #3
-    cmp w0, #0
-    csel x0, x9, xzr, ne
-    ldr x0, [x0]
-    cbz x0, .Lasm_DynamicSetLexicalBinding.assert_failure_1
-    ldrb w0, [x0, x1]
-    b .Lasm_DynamicSetLexicalBinding.ssa_block_14
-.Lasm_DynamicSetLexicalBinding.ssa_block_13:
-    ldr w4, [x2, #24]
-    cmp x4, x1
-    b.hi .Lasm_DynamicSetLexicalBinding.ssa_block_16
-    ldr w0, [x0, #48]
-    add x9, x24, w0, uxtw #3
-    cmp w0, #0
-    csel x0, x9, xzr, ne
-    ldr x0, [x0]
-    cbz x0, .Lasm_DynamicSetLexicalBinding.assert_failure_2
-    mov x2, x1
-    subs x2, x2, x4
-    ldrb w0, [x0, x2]
-    b .Lasm_DynamicSetLexicalBinding.ssa_block_14
-.Lasm_DynamicSetLexicalBinding.ssa_block_16:
-    ldr x0, [x2, #16]
-    cbz x0, .Lasm_DynamicSetLexicalBinding.assert_failure_3
-    ldrb w0, [x0, x1]
-.Lasm_DynamicSetLexicalBinding.ssa_block_14:
-    tbnz x0, #1, 1f
-    b .Lasm_DynamicSetLexicalBinding.ssa_block_1
-1:
-    ldrb w0, [x21, #3]
-    ldr x0, [x27, x0, lsl #3]
-    str x0, [x3, x1, lsl #3]
+    ldrb w1, [x21, #3]
+    ldr x1, [x27, x1, lsl #3]
+    str x1, [x0, x2, lsl #3]
     ldrb w9, [x21, #6]
     add x21, x21, #6
     ldr x10, [x19, x9, lsl #3]
@@ -4044,18 +4009,18 @@ asm_handler_DynamicSetLexicalBinding_hot_end:
 
 .p2align 4
 asm_handler_DynamicSetVariableBinding:
-    ldr x0, [x28, #88]
-    ldr x0, [x0, #200]
-    ldrh w1, [x21, #4]
-    add x0, x0, x1, lsl #3
-    ldp w2, w1, [x0, #0]
-    movn w9, #1
-    cmp w2, w9
-    b.eq .Lasm_DynamicSetVariableBinding.ssa_block_1
     ldr x0, [x28, #40]
-    cbz x0, .Lasm_DynamicSetVariableBinding.assert_predicate_failure_19
-    cbz w2, .Lasm_DynamicSetVariableBinding.ssa_block_4
-.Lasm_DynamicSetVariableBinding.ssa_block_5:
+    ldr x1, [x28, #88]
+    ldr x1, [x1, #200]
+    ldrh w2, [x21, #4]
+    add x1, x1, x2, lsl #3
+    ldp w1, w2, [x1, #0]
+    movn w9, #1
+    cmp w1, w9
+    b.eq .Lasm_DynamicSetVariableBinding.ssa_block_1
+    cbz x0, .Lasm_DynamicSetVariableBinding.assert_predicate_failure_22
+    cbz w1, .Lasm_DynamicSetVariableBinding.ssa_block_5
+.Lasm_DynamicSetVariableBinding.ssa_block_6:
     ldrb w9, [x0, #13]
     cbz w9, .Lasm_DynamicSetVariableBinding.ssa_block_1
     ldrb w9, [x0, #12]
@@ -4065,58 +4030,23 @@ asm_handler_DynamicSetVariableBinding:
     cmp w0, #0
     csel x0, x9, xzr, ne
     cbz x0, .Lasm_DynamicSetVariableBinding.ssa_block_1
-    subs x2, x2, #1
-    cbnz w2, .Lasm_DynamicSetVariableBinding.ssa_block_5
-.Lasm_DynamicSetVariableBinding.ssa_block_4:
-    cbz x0, .Lasm_DynamicSetVariableBinding.assert_predicate_failure_22
+    subs x1, x1, #1
+    cbnz w1, .Lasm_DynamicSetVariableBinding.ssa_block_6
+.Lasm_DynamicSetVariableBinding.ssa_block_5:
+    cbz x0, .Lasm_DynamicSetVariableBinding.assert_predicate_failure_25
     ldrb w9, [x0, #13]
     cbz w9, .Lasm_DynamicSetVariableBinding.ssa_block_1
     ldrb w9, [x0, #12]
     cbnz w9, .Lasm_DynamicSetVariableBinding.ssa_block_1
-    ldr x3, [x0, #24]
-    cbz x3, .Lasm_DynamicSetVariableBinding.assert_failure_0
-    ldr x2, [x3, x1, lsl #3]
+    ldr x0, [x0, #24]
+    cbz x0, .Lasm_DynamicSetVariableBinding.assert_failure_0
+    ldr x1, [x0, x2, lsl #3]
     movz x9, #0x7ffb, lsl #48
-    cmp x2, x9
+    cmp x1, x9
     b.eq .Lasm_DynamicSetVariableBinding.ssa_block_1
-    ldr w2, [x0, #20]
-    add x9, x24, w2, uxtw #3
-    cmp w2, #0
-    csel x2, x9, xzr, ne
-    cbnz x2, .Lasm_DynamicSetVariableBinding.ssa_block_13
-    ldr w0, [x0, #48]
-    add x9, x24, w0, uxtw #3
-    cmp w0, #0
-    csel x0, x9, xzr, ne
-    ldr x0, [x0]
-    cbz x0, .Lasm_DynamicSetVariableBinding.assert_failure_1
-    ldrb w0, [x0, x1]
-    b .Lasm_DynamicSetVariableBinding.ssa_block_14
-.Lasm_DynamicSetVariableBinding.ssa_block_13:
-    ldr w4, [x2, #24]
-    cmp x4, x1
-    b.hi .Lasm_DynamicSetVariableBinding.ssa_block_16
-    ldr w0, [x0, #48]
-    add x9, x24, w0, uxtw #3
-    cmp w0, #0
-    csel x0, x9, xzr, ne
-    ldr x0, [x0]
-    cbz x0, .Lasm_DynamicSetVariableBinding.assert_failure_2
-    mov x2, x1
-    subs x2, x2, x4
-    ldrb w0, [x0, x2]
-    b .Lasm_DynamicSetVariableBinding.ssa_block_14
-.Lasm_DynamicSetVariableBinding.ssa_block_16:
-    ldr x0, [x2, #16]
-    cbz x0, .Lasm_DynamicSetVariableBinding.assert_failure_3
-    ldrb w0, [x0, x1]
-.Lasm_DynamicSetVariableBinding.ssa_block_14:
-    tbnz x0, #1, 1f
-    b .Lasm_DynamicSetVariableBinding.ssa_block_1
-1:
-    ldrb w0, [x21, #3]
-    ldr x0, [x27, x0, lsl #3]
-    str x0, [x3, x1, lsl #3]
+    ldrb w1, [x21, #3]
+    ldr x1, [x27, x1, lsl #3]
+    str x1, [x0, x2, lsl #3]
     ldrb w9, [x21, #6]
     add x21, x21, #6
     ldr x10, [x19, x9, lsl #3]
@@ -6234,28 +6164,28 @@ asm_handler_ResolveGlobalBinding_hot_end:
 asm_handler_SetGlobal:
     mov x0, x20
     ldr x0, [x0, #208]
-    ldp x3, x1, [x0, #16]
+    ldp x3, x2, [x0, #16]
     ldr x0, [x28, #88]
     cbz x0, .Lasm_SetGlobal.assert_predicate_failure_10
-    ldr x2, [x0, #176]
-    cbz x2, .Lasm_SetGlobal.assert_failure_0
+    ldr x1, [x0, #176]
+    cbz x1, .Lasm_SetGlobal.assert_failure_0
     ldrh w0, [x21, #4]
     mov w9, #80
     mul x0, x0, x9
-    adds x0, x0, x2
+    adds x0, x0, x1
     cbz x0, .Lasm_SetGlobal.assert_predicate_failure_16
-    ldr x2, [x0, #64]
-    ldr x9, [x1, #56]
-    cmp x9, x2
+    ldr x1, [x0, #64]
+    ldr x9, [x2, #56]
+    cmp x9, x1
     b.ne .Lasm_SetGlobal.ssa_block_1
-    ldr w2, [x3, #20]
-    cbz x2, .Lasm_SetGlobal.assert_failure_1
-    add x2, x24, w2, uxtw #3
+    ldr w1, [x3, #20]
+    cbz x1, .Lasm_SetGlobal.assert_failure_1
+    add x1, x24, w1, uxtw #3
     ldr x9, [x0, #24]
-    cmp x9, x2
+    cmp x9, x1
     b.ne .Lasm_SetGlobal.ssa_block_2
     ldp w4, w5, [x0, #4]
-    ldr w9, [x2, #40]
+    ldr w9, [x1, #40]
     cmp w9, w5
     b.ne .Lasm_SetGlobal.ssa_block_2
     ldr x1, [x3, #24]
@@ -6277,51 +6207,16 @@ asm_handler_SetGlobal:
 .Lasm_SetGlobal.ssa_block_2:
     ldrb w9, [x0, #76]
     cbz w9, .Lasm_SetGlobal.ssa_block_1
-    ldr w0, [x0, #72]
-    ldr x3, [x1, #24]
-    cbz x3, .Lasm_SetGlobal.assert_failure_3
-    ldr x2, [x3, x0, lsl #3]
+    ldr w1, [x0, #72]
+    ldr x0, [x2, #24]
+    cbz x0, .Lasm_SetGlobal.assert_failure_3
+    ldr x2, [x0, x1, lsl #3]
     movz x9, #0x7ffb, lsl #48
     cmp x2, x9
     b.eq .Lasm_SetGlobal.ssa_block_1
-    ldr w2, [x1, #20]
-    add x9, x24, w2, uxtw #3
-    cmp w2, #0
-    csel x2, x9, xzr, ne
-    cbnz x2, .Lasm_SetGlobal.ssa_block_6
-    ldr w1, [x1, #48]
-    add x9, x24, w1, uxtw #3
-    cmp w1, #0
-    csel x1, x9, xzr, ne
-    ldr x1, [x1]
-    cbz x1, .Lasm_SetGlobal.assert_failure_4
-    ldrb w1, [x1, x0]
-    b .Lasm_SetGlobal.ssa_block_7
-.Lasm_SetGlobal.ssa_block_6:
-    ldr w4, [x2, #24]
-    cmp x4, x0
-    b.hi .Lasm_SetGlobal.ssa_block_9
-    ldr w1, [x1, #48]
-    add x9, x24, w1, uxtw #3
-    cmp w1, #0
-    csel x1, x9, xzr, ne
-    ldr x1, [x1]
-    cbz x1, .Lasm_SetGlobal.assert_failure_5
-    mov x2, x0
-    subs x2, x2, x4
-    ldrb w1, [x1, x2]
-    b .Lasm_SetGlobal.ssa_block_7
-.Lasm_SetGlobal.ssa_block_9:
-    ldr x1, [x2, #16]
-    cbz x1, .Lasm_SetGlobal.assert_failure_6
-    ldrb w1, [x1, x0]
-.Lasm_SetGlobal.ssa_block_7:
-    tbnz x1, #1, 1f
-    b .Lasm_SetGlobal.ssa_block_1
-1:
-    ldrb w1, [x21, #3]
-    ldr x1, [x27, x1, lsl #3]
-    str x1, [x3, x0, lsl #3]
+    ldrb w2, [x21, #3]
+    ldr x2, [x27, x2, lsl #3]
+    str x2, [x0, x1, lsl #3]
     ldrb w9, [x21, #6]
     add x21, x21, #6
     ldr x10, [x19, x9, lsl #3]
@@ -11398,34 +11293,34 @@ asm_handler_DynamicSetLexicalBinding_cold:
     str w1, [x28, #64]
     ldrb w9, [x21, #3]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_DynamicSetLexicalBinding.scalar_value_ready_4:
+.Lasm_DynamicSetLexicalBinding.scalar_value_ready_1:
     mov x3, x10
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
     bl CSYM(asm_slow_path_dynamic_set_lexical_binding)
     tbz x0, #63, 1f
-    b .Lasm_DynamicSetLexicalBinding.scalar_result_done_5
+    b .Lasm_DynamicSetLexicalBinding.scalar_result_done_2
 1:
     tbnz x0, #32, 1f
-    b .Lasm_DynamicSetLexicalBinding.scalar_result_done_5
+    b .Lasm_DynamicSetLexicalBinding.scalar_result_done_2
 1:
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_DynamicSetLexicalBinding.scalar_result_done_5:
+.Lasm_DynamicSetLexicalBinding.scalar_result_done_2:
     tbz x0, #63, 1f
     b .Lexit
 1:
     tbnz x0, #32, 1f
-    b .Lasm_DynamicSetLexicalBinding.slow_path_transfer_6
+    b .Lasm_DynamicSetLexicalBinding.slow_path_transfer_3
 1:
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_DynamicSetLexicalBinding.slow_path_transfer_6:
+.Lasm_DynamicSetLexicalBinding.slow_path_transfer_3:
     ldr x28, [x20]
     ldr x9, [x28, #88]
     ldr x26, [x9, #40]
@@ -11484,34 +11379,34 @@ asm_handler_DynamicSetVariableBinding_cold:
     str w1, [x28, #64]
     ldrb w9, [x21, #3]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_DynamicSetVariableBinding.scalar_value_ready_4:
+.Lasm_DynamicSetVariableBinding.scalar_value_ready_1:
     mov x3, x10
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
     bl CSYM(asm_slow_path_dynamic_set_variable_binding)
     tbz x0, #63, 1f
-    b .Lasm_DynamicSetVariableBinding.scalar_result_done_5
+    b .Lasm_DynamicSetVariableBinding.scalar_result_done_2
 1:
     tbnz x0, #32, 1f
-    b .Lasm_DynamicSetVariableBinding.scalar_result_done_5
+    b .Lasm_DynamicSetVariableBinding.scalar_result_done_2
 1:
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_DynamicSetVariableBinding.scalar_result_done_5:
+.Lasm_DynamicSetVariableBinding.scalar_result_done_2:
     tbz x0, #63, 1f
     b .Lexit
 1:
     tbnz x0, #32, 1f
-    b .Lasm_DynamicSetVariableBinding.slow_path_transfer_6
+    b .Lasm_DynamicSetVariableBinding.slow_path_transfer_3
 1:
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_DynamicSetVariableBinding.slow_path_transfer_6:
+.Lasm_DynamicSetVariableBinding.slow_path_transfer_3:
     ldr x28, [x20]
     ldr x9, [x28, #88]
     ldr x26, [x9, #40]
@@ -15934,34 +15829,34 @@ asm_handler_SetGlobal_cold:
     str w1, [x28, #64]
     ldrb w9, [x21, #3]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_SetGlobal.scalar_value_ready_7:
+.Lasm_SetGlobal.scalar_value_ready_4:
     mov x3, x10
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
     bl CSYM(asm_slow_path_set_global)
     tbz x0, #63, 1f
-    b .Lasm_SetGlobal.scalar_result_done_8
+    b .Lasm_SetGlobal.scalar_result_done_5
 1:
     tbnz x0, #32, 1f
-    b .Lasm_SetGlobal.scalar_result_done_8
+    b .Lasm_SetGlobal.scalar_result_done_5
 1:
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_SetGlobal.scalar_result_done_8:
+.Lasm_SetGlobal.scalar_result_done_5:
     tbz x0, #63, 1f
     b .Lexit
 1:
     tbnz x0, #32, 1f
-    b .Lasm_SetGlobal.slow_path_transfer_9
+    b .Lasm_SetGlobal.slow_path_transfer_6
 1:
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_SetGlobal.slow_path_transfer_9:
+.Lasm_SetGlobal.slow_path_transfer_6:
     ldr x28, [x20]
     ldr x9, [x28, #88]
     ldr x26, [x9, #40]
@@ -21381,29 +21276,17 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_SetVariableBinding.assert_failure_0:
     brk #0
-.Lasm_DynamicSetLexicalBinding.assert_predicate_failure_19:
-    brk #0
 .Lasm_DynamicSetLexicalBinding.assert_predicate_failure_22:
+    brk #0
+.Lasm_DynamicSetLexicalBinding.assert_predicate_failure_25:
     brk #0
 .Lasm_DynamicSetLexicalBinding.assert_failure_0:
     brk #0
-.Lasm_DynamicSetLexicalBinding.assert_failure_1:
-    brk #0
-.Lasm_DynamicSetLexicalBinding.assert_failure_2:
-    brk #0
-.Lasm_DynamicSetLexicalBinding.assert_failure_3:
-    brk #0
-.Lasm_DynamicSetVariableBinding.assert_predicate_failure_19:
-    brk #0
 .Lasm_DynamicSetVariableBinding.assert_predicate_failure_22:
     brk #0
+.Lasm_DynamicSetVariableBinding.assert_predicate_failure_25:
+    brk #0
 .Lasm_DynamicSetVariableBinding.assert_failure_0:
-    brk #0
-.Lasm_DynamicSetVariableBinding.assert_failure_1:
-    brk #0
-.Lasm_DynamicSetVariableBinding.assert_failure_2:
-    brk #0
-.Lasm_DynamicSetVariableBinding.assert_failure_3:
     brk #0
 .Lasm_DynamicGetCalleeAndThisFromEnvironment.assert_predicate_failure_19:
     brk #0
@@ -21560,12 +21443,6 @@ asm_assertion_failure_traps:
 .Lasm_SetGlobal.assert_failure_2:
     brk #0
 .Lasm_SetGlobal.assert_failure_3:
-    brk #0
-.Lasm_SetGlobal.assert_failure_4:
-    brk #0
-.Lasm_SetGlobal.assert_failure_5:
-    brk #0
-.Lasm_SetGlobal.assert_failure_6:
     brk #0
 .Lasm_Call.assert_failure_0:
     brk #0

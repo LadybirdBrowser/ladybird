@@ -83,9 +83,7 @@ pub struct PrivateEnvironment {
 #[repr(C)]
 pub struct EnvironmentShape {
     pub header: CellHeader,
-    /// The interpreter reads the immutable flags in the shared layout directly.
-    pub binding_flags: *const u8,
-    pub binding_flags_size: u32,
+    pub binding_count: u32,
     /// For inline records, the slots that need undefined instead of the default empty value.
     pub inline_undefined_mask: u32,
     pub storage: EnvironmentShapeStorage,

@@ -1379,14 +1379,8 @@ fn fake_object_layout() -> RuntimeLayout {
         generator_object_pending_completion_value: 0,
         generator_object_pending_completion_type: 0,
         proxy_object_class: 0,
-        declarative_environment_shape: 24,
         declarative_environment_binding_values: 48,
-        declarative_environment_rare_data: 56,
         declarative_environment_serial: 64,
-        rare_data_binding_flags: 40,
-        environment_shape_binding_flags_size: 40,
-        environment_shape_binding_flags: 56,
-        binding_flag_mutable: BINDING_MUTABLE,
         realm_global_object: 24,
         realm_global_declarative_environment: 32,
         executable_global_variable_caches: 8,
@@ -2017,33 +2011,24 @@ fn property_iterator_next_reads_key_snapshots() {
 }
 
 // Environments have their outer environment at word 2, the binding values
-// at word 6, the rare data at word 7 and the serial number at word 8.
-// Only global stores need the flags at word 5 of the rare data. Realms
+// at word 6 and the serial number at word 8. Realms
 // have the global object at word 3 and the global declarative environment
 // at word 4. The frame has the variable environment at word 12, and the
 // fake VM has the current realm at word 7.
 
-const BINDING_MUTABLE: u8 = 2;
-
 struct FakeEnvironment {
     words: &'static mut [u64],
     values: Vec<u64>,
-    rare_data: &'static mut [u64],
-    rare_flags: Vec<u8>,
 }
 
 impl FakeEnvironment {
-    fn new(values: &[u64], flags: &[u8], outer: Option<&FakeEnvironment>) -> Box<Self> {
+    fn new(values: &[u64], outer: Option<&FakeEnvironment>) -> Box<Self> {
         let environment = Box::new(Self {
             words: super::fake_heap::cell(&[0; 10]),
             values: values.to_vec(),
-            rare_data: super::fake_heap::cell(&[0; 8]),
-            rare_flags: flags.to_vec(),
         });
-        environment.rare_data[5] = environment.rare_flags.as_ptr() as u64;
         environment.words[2] = outer.map_or(0, |outer| super::fake_heap::compressed(outer.address()));
         environment.words[6] = environment.values.as_ptr() as u64;
-        environment.words[7] = super::fake_heap::compressed(environment.rare_data.as_ptr() as u64);
         environment
     }
 
@@ -2087,13 +2072,9 @@ fn coordinate(hops: u32, index: u32) -> EnvironmentCoordinate {
 
 #[test]
 fn bindings() {
-    let outer = FakeEnvironment::new(
-        &[value::int32(1), value::EMPTY, value::int32(3), value::int32(4)],
-        &[],
-        None,
-    );
-    let middle = FakeEnvironment::new(&[value::int32(5)], &[], Some(&outer));
-    let inner = FakeEnvironment::new(&[value::int32(9)], &[], Some(&middle));
+    let outer = FakeEnvironment::new(&[value::int32(1), value::EMPTY, value::int32(3), value::int32(4)], None);
+    let middle = FakeEnvironment::new(&[value::int32(5)], Some(&outer));
+    let inner = FakeEnvironment::new(&[value::int32(9)], Some(&middle));
     let get = |hops, index, initialized, exits: &[(usize, ExitKind)]| {
         let get = if initialized {
             Instruction::GetInitializedBinding {
@@ -2197,11 +2178,7 @@ impl FakeGlobals {
             object: vec![0; 8],
             named_properties: vec![value::int32(10), u64::from(0xFFFC_u16) << 48 | 0x1000, value::int32(12)],
             shape: low_cell(&[0; 12]),
-            environment: FakeEnvironment::new(
-                &[value::int32(20), value::EMPTY, value::int32(22)],
-                &[BINDING_MUTABLE, BINDING_MUTABLE, 0],
-                None,
-            ),
+            environment: FakeEnvironment::new(&[value::int32(20), value::EMPTY, value::int32(22)], None),
             executable: vec![0; 4],
             caches: vec![0; 16],
         });
@@ -2209,10 +2186,6 @@ impl FakeGlobals {
         globals.object[7] = globals.named_properties.as_ptr() as u64;
         globals.shape[10] = 7 << 32;
         globals.environment.words[8] = 99;
-        // NB: The code of these tests has a heap region base of 0, so compressed pointers name low fake cells.
-        let rare_data = low_cell(&[0; 8]);
-        rare_data[5] = globals.environment.rare_flags.as_ptr() as u64;
-        globals.environment.words[7] = compressed(rare_data);
         globals.realm[3] = globals.object.as_ptr() as u64;
         globals.realm[4] = globals.environment.address();
         globals.executable[1] = globals.caches.as_ptr() as u64;
@@ -2307,9 +2280,6 @@ fn global_variables() {
     globals.set_cache(false, 0, Some(1), true);
     assert_eq!(globals.get(), MARKER);
     assert_eq!(globals.set(value::NULL), 1);
-    globals.set_cache(false, 0, Some(2), true);
-    assert_eq!(globals.set(value::NULL), 1, "immutable");
-    assert_eq!(globals.environment.values[2], value::int32(22));
     globals.set_cache(false, 0, None, true);
     assert_eq!(globals.get(), MARKER);
 

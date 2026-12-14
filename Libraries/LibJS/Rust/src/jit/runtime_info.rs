@@ -39,8 +39,7 @@ use crate::interpreter::vm::{
 use crate::layout::accessor::Accessor;
 use crate::layout::cell::Gc;
 use crate::layout::environment::{
-    BINDING_FLAG_MUTABLE, DeclarativeEnvironment, DeclarativeEnvironmentRareData, Environment, EnvironmentShape,
-    GlobalDeclarativeEnvironment, PrivateEnvironment,
+    DeclarativeEnvironment, Environment, GlobalDeclarativeEnvironment, PrivateEnvironment,
 };
 use crate::layout::executable::ExecutableHead;
 use crate::layout::execution_context::ExecutionContext;
@@ -290,11 +289,6 @@ fn runtime_layout() -> RuntimeLayout {
             pending_completion.completion_type
         )),
         declarative_environment_binding_values: offset(offset_of!(DeclarativeEnvironment, binding_values)),
-        declarative_environment_shape: offset(offset_of!(Environment, shape)),
-        declarative_environment_rare_data: offset(offset_of!(DeclarativeEnvironment, rare_data)),
-        rare_data_binding_flags: offset(offset_of!(DeclarativeEnvironmentRareData, binding_flags.data)),
-        environment_shape_binding_flags_size: offset(offset_of!(EnvironmentShape, binding_flags_size)),
-        environment_shape_binding_flags: offset(offset_of!(EnvironmentShape, binding_flags)),
         declarative_environment_serial: offset(offset_of!(GlobalDeclarativeEnvironment, serial_number)),
         realm_global_object: offset(offset_of!(Realm, global_object)),
         realm_global_declarative_environment: offset(offset_of!(Realm, global_declarative_environment)),
@@ -316,7 +310,6 @@ fn runtime_layout() -> RuntimeLayout {
         )),
         global_variable_cache_property_offset: entry(offset_of!(PropertyLookupCacheEntry, property_offset)),
         global_variable_cache_writes_data_property: entry(offset_of!(PropertyLookupCacheEntry, writes_data_property)),
-        binding_flag_mutable: BINDING_FLAG_MUTABLE,
         property_iterator_fast_path: offset(offset_of!(ObjectPropertyIteratorCacheData, fast_path)),
         property_iterator_shape: offset(offset_of!(ObjectPropertyIteratorCacheData, shape)),
         property_iterator_shape_is_dictionary: offset(offset_of!(ObjectPropertyIteratorCacheData, shape_is_dictionary)),
