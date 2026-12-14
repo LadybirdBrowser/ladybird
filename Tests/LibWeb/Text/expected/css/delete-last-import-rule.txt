@@ -1,0 +1,5 @@
+Before: first rgb(0, 128, 0), second rgb(0, 128, 0), fonts 2
+First sheet rules: 1
+After deleting the first import: first rgb(0, 0, 0), fonts 1
+After deleting the second import: second rgb(0, 0, 0), fonts 0
+Imported sheet's parent is null: true

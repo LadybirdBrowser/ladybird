@@ -5,7 +5,7 @@
  */
 
 use crate::css::container_conditions::ContainerConditionsData;
-use crate::css::ffi_support::{FfiUtf16View, OwnedBox, OwnedRc};
+use crate::css::ffi_support::{FfiUtf16View, OwnedRc};
 use crate::css::media_list::MediaList;
 use crate::css::parser::query_parser::{FfiMediaEnvironment, MediaEnvironment};
 use crate::css::rule::read::{NativeRuleView, RuleRef};
@@ -59,16 +59,6 @@ pub struct NativeMediaEvaluationState {
     rules: HashMap<u64, bool>,
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_media_evaluation_state_create() -> *mut NativeMediaEvaluationState {
-    Box::into_raw(Box::default())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_media_evaluation_state_free(state: OwnedBox<NativeMediaEvaluationState>) {
-    drop(state);
-}
-
 pub(crate) enum RuleSheet<'a> {
     Own(&'a NativeStyleSheet),
     Shared(Rc<SharedCompiledSheet>),
@@ -104,6 +94,9 @@ pub struct NativeStyleSheet {
     parent: Cell<Weak<NativeStyleSheet>>,
     flags: Cell<u8>,
     media_state: Cell<NativeStyleSheetMediaState>,
+    /// What the media queries of the sheet held when they were last evaluated in each document, by the liveness token
+    /// of the document's sheet inputs.
+    document_media_states: Cell<Vec<(Weak<()>, NativeMediaEvaluationState)>>,
 }
 
 const _: () = assert!(std::mem::offset_of!(NativeStyleSheet, engine) == 0);
@@ -124,6 +117,23 @@ impl NativeStyleSheet {
 
     pub fn flag(&self, flag: NativeStyleSheetFlag) -> bool {
         self.flags.get() & flag as u8 != 0
+    }
+
+    pub(crate) fn set_flag(&self, flag: NativeStyleSheetFlag, value: bool) {
+        let mask = flag as u8;
+        self.flags.set(if value {
+            self.flags.get() | mask
+        } else {
+            self.flags.get() & !mask
+        });
+    }
+
+    pub(crate) fn media_state(&self) -> NativeStyleSheetMediaState {
+        self.media_state.get()
+    }
+
+    pub(crate) fn reset_media_state(&self) {
+        self.media_state.set(NativeStyleSheetMediaState::Unevaluated);
     }
 
     pub fn native_rules(&self) -> Rc<NativeRuleList> {
@@ -527,7 +537,32 @@ impl NativeStyleSheet {
             owner_positions: Cell::new(None),
             companion: Cell::new(std::ptr::null()),
             parent: Cell::new(Weak::new()),
+            document_media_states: Cell::new(Vec::new()),
         })
+    }
+
+    /// Calls `callback` with what the media queries of the sheet held when they were last evaluated in the document
+    /// whose liveness token is `document`, and drops what they held in documents that died.
+    pub(crate) fn with_document_media_state<R>(
+        &self,
+        document: &Rc<()>,
+        callback: impl FnOnce(&mut NativeMediaEvaluationState) -> R,
+    ) -> R {
+        let mut states = self.document_media_states.take();
+        states.retain(|(token, _)| token.strong_count() != 0);
+        let index = match states
+            .iter()
+            .position(|(token, _)| std::ptr::eq(token.as_ptr(), Rc::as_ptr(document)))
+        {
+            Some(index) => index,
+            None => {
+                states.push((Rc::downgrade(document), NativeMediaEvaluationState::default()));
+                states.len() - 1
+            }
+        };
+        let result = callback(&mut states[index].1);
+        self.document_media_states.set(states);
+        result
     }
 }
 
@@ -629,33 +664,6 @@ pub(crate) fn style_sheet_import(sheet: &NativeStyleSheet, rule_identity: u64) -
         .borrow()
         .get(&rule_identity)
         .map_or(std::ptr::null(), |imported| Rc::into_raw(imported.clone()))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_media_state(sheet: &NativeStyleSheet) -> NativeStyleSheetMediaState {
-    sheet.media_state.get()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_reset_media_state(sheet: &NativeStyleSheet) {
-    sheet.media_state.set(NativeStyleSheetMediaState::Unevaluated);
-}
-
-/// Evaluate media queries throughout the sheet graph from one document environment snapshot, and queue whether the
-/// conditions of the rules whose conditions changed hold.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_evaluate_media_queries(
-    sheet: &NativeStyleSheet,
-    environment: FfiMediaEnvironment<'_>,
-    state: &mut NativeMediaEvaluationState,
-    host: &crate::render_state::DocumentHost,
-) -> NativeStyleSheetMediaEvaluation {
-    let mut conditions = Vec::new();
-    let result = sheet.evaluate_media_queries(environment.borrow(), state, &mut |identity, holds| {
-        conditions.push((identity, holds));
-    });
-    write_rule_conditions(host, conditions);
-    result
 }
 
 /// Queue inherited condition gates for the document engine, and, where `gates_non_author_sheet`, whether the conditions of
@@ -888,12 +896,7 @@ pub extern "C" fn rust_style_sheet_flag(sheet: &NativeStyleSheet, flag: NativeSt
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_style_sheet_set_flag(sheet: &NativeStyleSheet, flag: NativeStyleSheetFlag, value: bool) {
-    let mask = flag as u8;
-    sheet.flags.set(if value {
-        sheet.flags.get() | mask
-    } else {
-        sheet.flags.get() & !mask
-    });
+    sheet.set_flag(flag, value);
 }
 
 #[cfg(test)]

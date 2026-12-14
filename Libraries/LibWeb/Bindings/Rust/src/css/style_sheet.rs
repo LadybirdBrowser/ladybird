@@ -24,7 +24,6 @@ use crate::bindings::world::BrandedCallContext;
 
 unsafe extern "C" {
     fn web_css_sheet_state_external_memory_size(state: *mut c_void) -> usize;
-    fn web_css_sheet_state_set_disabled(state: *mut c_void, disabled: bool);
     fn web_css_sheet_state_location(state: *mut c_void, location: *mut usize) -> bool;
     fn web_css_sheet_state_parent_style_sheet(state: *mut c_void) -> *mut c_void;
     fn web_css_sheet_state_media(state: *mut c_void) -> *mut c_void;
@@ -141,11 +140,10 @@ impl StyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheet-disabled
-    pub(crate) fn set_disabled(&self, _: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
+    pub(crate) fn set_disabled(&self, cx: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
         // On setting, the disabled attribute must set the disabled flag if the new value is true, or unset the disabled
         // flag otherwise.
-        // SAFETY: The cell is live.
-        unsafe { web_css_sheet_state_set_disabled(self.state(), value) };
+        libweb_rust::sheet_input::set_disabled(cx, self.native(), value);
         Ok(())
     }
 }

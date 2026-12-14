@@ -23,12 +23,14 @@ use std::rc::Rc;
 pub const SHEET_ENGINE_SHARES_COMPILED_STYLE_SHEET: u8 = 1 << 0;
 /// SheetEngineState::flags: whether the sheet stopped sharing a program for good, as its rules changed.
 pub const SHEET_ENGINE_COMPILED_STYLE_SHEET_IS_UNSHAREABLE: u8 = 1 << 1;
+/// SheetEngineState::flags: whether C++ collected an import of the sheet when it last collected them, which C++ writes.
+pub const SHEET_ENGINE_HAS_IMPORTS: u8 = 1 << 2;
 
 /// How many owners a sheet finds by walking them, past which it keeps their positions in a map.
 const OWNERS_FOUND_BY_WALKING: usize = 8;
 
 /// What a native sheet keeps of how its documents hold it, laid out as C++ reads it in place through the state of the
-/// sheet. Rust writes the owners, the engine sheet and the flags. C++ writes the owner node, the constructor document
+/// sheet. Rust writes the owners, the engine sheet and most flags. C++ writes the owner node, the constructor document
 /// and the title, which it reads beside the rest.
 #[repr(C)]
 pub struct SheetEngineState {
@@ -48,6 +50,9 @@ pub struct SheetEngineState {
     pub(super) engine_sheet_id: Cell<u32>,
     /// The SHEET_ENGINE_* flags.
     pub(super) flags: Cell<u8>,
+    /// What the rules of a constructed or user agent sheet define, which C++ collects once for every scope that takes
+    /// the sheet in, or null until it does.
+    pub(super) rule_cache: Cell<*mut super::rule_cache::StyleRuleCache>,
 }
 
 impl SheetEngineState {
@@ -60,6 +65,7 @@ impl SheetEngineState {
             engine_sheet_id: Cell::new(0),
             title: StringField::from_owned(ak::Utf16String::from_ascii(b"")),
             flags: Cell::new(0),
+            rule_cache: Cell::new(std::ptr::null_mut()),
         }
     }
 
@@ -90,11 +96,21 @@ impl SheetEngineState {
         unsafe { NodeRef::from_member(&self.constructor_document) }
     }
 
+    /// Drops what the rules of the sheet define, for C++ to collect anew.
+    pub(super) fn drop_rule_cache(&self) {
+        let cache = self.rule_cache.replace(std::ptr::null_mut());
+        if !cache.is_null() {
+            // SAFETY: C++ stores a cache style_engine_rule_cache_create() made, which the state owns.
+            drop(unsafe { Box::from_raw(cache) });
+        }
+    }
+
     /// Forgets the nodes and the title, as the state of the sheet dies.
     pub(crate) fn release(&self) {
         self.owners.free();
         self.owner_node.set(None);
         self.constructor_document.set(None);
+        self.drop_rule_cache();
         // SAFETY: The field holds a string, whose code units nothing borrows.
         drop(unsafe { self.title.replace(ak::Utf16String::from_ascii(b"")) });
     }
@@ -103,6 +119,7 @@ impl SheetEngineState {
 impl Drop for SheetEngineState {
     fn drop(&mut self) {
         self.owners.free();
+        self.drop_rule_cache();
         // SAFETY: The field holds a string, which nothing reads after this.
         drop(unsafe { self.title.take() });
     }

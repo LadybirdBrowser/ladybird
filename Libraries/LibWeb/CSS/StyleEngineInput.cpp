@@ -15,6 +15,7 @@
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetImport.h>
+#include <LibWeb/CSS/StyleSheetInvalidation.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -678,9 +679,31 @@ void StyleEngineFFI::web_css_sheet_lend_share_base_url(void const* companion, DO
     call(context, base_url.bytes());
 }
 
-void StyleEngineFFI::web_css_sheet_evaluate_media_queries(void const* companion, DOM::Node const* document)
+void StyleEngineFFI::web_css_sheet_fonts(void const* companion, DOM::Node const* document, FfiSheetFontsChange change)
 {
-    state_of(companion).evaluate_media_queries(document_of(document));
+    auto& sheet = state_of(companion);
+    switch (change) {
+    case FfiSheetFontsChange::Rules:
+        sheet.synchronize_fonts_after_rule_change();
+        break;
+    case FfiSheetFontsChange::MediaQueries:
+        sheet.reload_fonts_after_media_query_change();
+        break;
+    case FfiSheetFontsChange::Enabled:
+    case FfiSheetFontsChange::Disabled:
+        sheet.synchronize_fonts_after_disabled_change(document ? &document_of(document) : nullptr);
+        break;
+    }
+}
+
+void StyleEngineFFI::web_css_sheet_recalculate_rule_caches(void const* companion)
+{
+    state_of(companion).recalculate_rule_caches();
+}
+
+void StyleEngineFFI::web_css_sheet_invalidate_rule_caches_of_owners(void const* companion)
+{
+    invalidate_rule_cache_for_style_sheet_owners(state_of(companion));
 }
 
 void StyleEngineFFI::web_css_sheet_state_ref(void const* companion)
@@ -730,17 +753,6 @@ bool stop_sharing_compiled_style_sheet(StyleSheetState& sheet)
     return sheet.shares_compiled_style_sheet() && StyleEngineFFI::rust_sheet_stop_sharing_compiled_style_sheet(native_of(&sheet));
 }
 
-void record_style_rule_inserted(CSSRule& rule)
-{
-    if (auto* source_sheet = rule.parent_style_sheet())
-        record_style_rule_inserted(rule.native_rule(), *source_sheet);
-}
-
-void record_style_rule_inserted(RustRule const& rule, StyleSheetState& source_sheet)
-{
-    StyleEngineFFI::rust_sheet_record_rule_inserted(native_of(&source_sheet), rule.handle(), 0);
-}
-
 void record_imported_style_sheet_loaded(u64 import_rule_identity, StyleSheetState& source_sheet)
 {
     StyleEngineFFI::rust_sheet_record_rule_inserted(native_of(&source_sheet), nullptr, import_rule_identity);
@@ -748,12 +760,6 @@ void record_imported_style_sheet_loaded(u64 import_rule_identity, StyleSheetStat
 
 // The sheet is named rather than asked for, because removing a rule from its list detaches it: by
 // the time this runs the rule no longer knows where it was.
-void record_style_rule_removed(CSSRule& rule)
-{
-    if (auto* sheet = rule.parent_style_sheet())
-        record_style_rule_removed(*sheet, rule.native_rule());
-}
-
 void record_style_rule_removed(StyleSheetState& sheet_it_left, RustRule const& rule, StyleSheetState const* detached_import)
 {
     StyleEngineFFI::rust_sheet_record_rule_removed(native_of(&sheet_it_left), rule.handle(), native_of(detached_import));
@@ -767,12 +773,7 @@ void record_style_rule_selector_changed(CSSStyleRule& rule)
 void record_style_rule_declarations_changed(CSSRule& rule)
 {
     if (auto* sheet = rule.parent_style_sheet())
-        record_style_rule_declarations_changed(rule.native_rule(), *sheet);
-}
-
-void record_style_rule_declarations_changed(RustRule const& rule, StyleSheetState& source_sheet)
-{
-    StyleEngineFFI::rust_sheet_record_rule_declarations_changed(native_of(&source_sheet), rule.handle());
+        StyleEngineFFI::rust_sheet_record_rule_declarations_changed(native_of(sheet), rule.native_rule().handle());
 }
 
 void record_stylesheet_rules_replaced(StyleSheetState& sheet)
@@ -839,12 +840,12 @@ void record_non_author_stylesheets(DOM::Document& document)
 
 void record_stylesheet_rule_conditions(StyleSheetState& sheet)
 {
-    StyleEngineFFI::rust_sheet_record_rule_conditions(native_of(&sheet), nullptr, false);
+    StyleEngineFFI::rust_sheet_record_rule_conditions(native_of(&sheet), nullptr);
 }
 
-void record_stylesheet_rule_conditions(StyleSheetState& sheet, DOM::Document& document, GatesNonAuthorSheet gates_non_author_sheet)
+void record_non_author_stylesheet_rule_conditions(StyleSheetState& sheet, DOM::Document& document)
 {
-    StyleEngineFFI::rust_sheet_record_rule_conditions(native_of(&sheet), &document, gates_non_author_sheet == GatesNonAuthorSheet::Yes);
+    StyleEngineFFI::rust_sheet_record_rule_conditions(native_of(&sheet), &document);
 }
 
 void record_stylesheet_conditions(StyleSheetState& sheet, DOM::Node& document_or_shadow_root, bool conditions_hold)

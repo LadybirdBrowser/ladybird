@@ -23,7 +23,6 @@ class RustStyleSheet {
 
 public:
     using Flag = Parser::ValueParserFFI::NativeStyleSheetFlag;
-    using MediaState = Parser::ValueParserFFI::NativeStyleSheetMediaState;
 
     RustStyleSheet(RustRuleList rules, RustMediaList media, void const* companion)
         : m_sheet(Parser::ValueParserFFI::rust_style_sheet_create(rules.handle(), media.handle(), companion))
@@ -37,8 +36,6 @@ public:
     u64 identity() const { return Parser::ValueParserFFI::rust_style_sheet_identity(m_sheet); }
     RustRuleList& rules() { return m_rules; }
     RustMediaList const& media() const { return m_media; }
-    MediaState media_state() const { return Parser::ValueParserFFI::rust_style_sheet_media_state(m_sheet); }
-    void reset_media_state() const { Parser::ValueParserFFI::rust_style_sheet_reset_media_state(m_sheet); }
     void set_import(u64 rule_identity, RustStyleSheet const* imported) const
     {
         Parser::ValueParserFFI::rust_style_sheet_set_import(m_sheet, rule_identity, imported ? imported->handle() : nullptr);

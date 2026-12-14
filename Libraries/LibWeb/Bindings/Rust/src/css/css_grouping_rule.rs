@@ -6,23 +6,17 @@
 
 //! CSSGroupingRule, https://drafts.csswg.org/cssom/#the-cssgroupingrule-interface
 
-use core::ffi::c_void;
 use std::rc::Rc;
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
 use libweb_rust::{NativeRule, RuleInsertionResult, RuleRemovalResult, cssom};
 
-use super::css_rule::{CSSRule, native_rules_of_sheet};
+use super::css_rule::{CSSRule, css_style_sheet, native_rules_of_sheet};
 use super::css_rule_list::CSSRuleList;
 use crate::bindings::interface::{Inherits, Ref, Wrappable};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
-
-unsafe extern "C" {
-    fn web_css_grouping_rule_inserted(rule: *mut c_void, inserted: *const c_void);
-    fn web_css_grouping_rule_removed(rule: *mut c_void, removed: *const c_void);
-}
 
 #[derive(Trace)]
 pub(crate) struct CSSGroupingRule {
@@ -125,7 +119,6 @@ impl CSSGroupingRule {
 
         // 3. Set new rule to the results of performing parse a CSS rule on argument rule.
         // 4. If new rule is a syntax error, and nested is set, perform the following substeps:
-        let object = self.rule.object();
         let mut ancestors = vec![self.rule.native_rule().cssom_type()];
         let mut parent = self.rule.parent_rule_object();
         while let Some(rule) = parent {
@@ -143,8 +136,7 @@ impl CSSGroupingRule {
                 .cssom_insert_rule(index as usize, Rc::clone(&new_rule), true),
         )?;
 
-        // SAFETY: The cell is that of this object, and the rule is live.
-        unsafe { web_css_grouping_rule_inserted(object.cell(), Rc::as_ptr(&new_rule).cast()) };
+        self.nested_rules_changed(cx, Some(&new_rule), None);
         Ok(index)
     }
 
@@ -158,8 +150,25 @@ impl CSSGroupingRule {
         let removed_rule = rules.native_rules().cssom_rule_at(index);
         rules.remove_a_css_rule_without_validation(vm, index);
 
-        // SAFETY: The cell is that of this object, and the rule is live.
-        unsafe { web_css_grouping_rule_removed(self.rule.object().cell(), Rc::as_ptr(&removed_rule).cast()) };
+        self.nested_rules_changed(cx, None, Some(&removed_rule));
         Ok(())
+    }
+
+    fn nested_rules_changed(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        inserted: Option<&NativeRule>,
+        removed: Option<&NativeRule>,
+    ) {
+        if let Some(sheet) = self.rule.parent_sheet() {
+            let native = self.rule.native_rule();
+            libweb_rust::sheet_input::nested_rules_changed(
+                cx,
+                css_style_sheet(&sheet).native(),
+                native,
+                inserted,
+                removed,
+            );
+        }
     }
 }

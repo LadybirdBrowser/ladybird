@@ -1560,7 +1560,7 @@ mod tests {
 
     #[test]
     fn function_mutation_context_follows_native_membership() {
-        use crate::css::rule::{rust_rule_containing_function, rust_rule_list_clear};
+        use crate::css::rule::{containing_function, rust_rule_list_clear};
         let sheet = sheet("@function --f() { @media all { result: 1px; } }");
         let function = sheet.rules().materialized_rules()[0].clone();
         let body = function.child_rules().unwrap();
@@ -1571,12 +1571,12 @@ mod tests {
             .unwrap()
             .clone();
         let declarations = group.child_rules().unwrap().materialized_rules()[0].clone();
-        assert_eq!(rust_rule_containing_function(&function), Rc::as_ptr(&function));
-        assert_eq!(rust_rule_containing_function(&group), Rc::as_ptr(&function));
-        assert_eq!(rust_rule_containing_function(&declarations), Rc::as_ptr(&function));
+        assert_eq!(containing_function(&function), Rc::as_ptr(&function));
+        assert_eq!(containing_function(&group), Rc::as_ptr(&function));
+        assert_eq!(containing_function(&declarations), Rc::as_ptr(&function));
         rust_rule_list_clear(body);
-        assert!(rust_rule_containing_function(&group).is_null());
-        assert!(rust_rule_containing_function(&declarations).is_null());
+        assert!(containing_function(&group).is_null());
+        assert!(containing_function(&declarations).is_null());
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
