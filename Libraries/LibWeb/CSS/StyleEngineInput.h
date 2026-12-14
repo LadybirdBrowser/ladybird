@@ -101,15 +101,6 @@ WEB_API void prepare_non_author_stylesheets(DOM::Document&);
 
 WEB_API TreeScopeID style_engine_tree_scope_for(DOM::Node&);
 
-// A sheet's rules are not immutable, and each of these is one rule moving rather than the sheet
-// being rebuilt. Patching what moved is the point: retiring identities that did not change would
-// turn an `insertRule` into a program change over the whole sheet.
-WEB_API void record_imported_style_sheet_loaded(u64 import_rule_identity, StyleSheetState&);
-
-void publish_user_agent_sheet(StyleSheetState const&, DOM::Document const&);
-// A user-agent or user sheet also gates its rules as a whole with whether its own conditions hold.
-WEB_API void record_non_author_stylesheet_rule_conditions(StyleSheetState&, DOM::Document&);
-
 WEB_API void record_element_id_changed(DOM::Element&, Optional<Utf16FlyString> const& new_value);
 WEB_API void record_element_attribute_changed(DOM::Element&, Utf16FlyString const& name, Optional<Utf16FlyString> const& namespace_uri, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value);
 

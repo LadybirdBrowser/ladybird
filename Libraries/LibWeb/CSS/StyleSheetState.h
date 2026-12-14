@@ -98,7 +98,6 @@ public:
     // NB: For the rules that LibWeb writes itself, which skips what the CSSOM method checks about its caller.
     WebIDL::ExceptionOr<unsigned> insert_rule(Utf16View rule, unsigned index);
     Optional<RustRule> parse_rule(Utf16View rule) const;
-    void rule_inserted(RustRule const&);
     void remove_rule(u32 index);
 
     void replace(Utf16String text, GC::Ref<WebIDL::Promise>);
@@ -160,12 +159,8 @@ public:
     LoadingState loading_state() const;
     void check_if_loading_completed();
 
-    u64 style_engine_occurrence_id() const;
-    void set_style_engine_occurrence_id(u64);
-
     // The sheet's StyleEngine program handle, one-based, or 0 while it has none.
     [[nodiscard]] SheetID style_engine_sheet_id() const;
-    void set_style_engine_sheet_id(SheetID);
 
     // Whether the sheet's rules are compiled in a program the document's sheets with the same contents share.
     [[nodiscard]] bool shares_compiled_style_sheet() const;

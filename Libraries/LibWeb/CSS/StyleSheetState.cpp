@@ -256,18 +256,13 @@ WebIDL::ExceptionOr<unsigned> StyleSheetState::insert_rule(Utf16View rule, unsig
     if (!parsed_rule.has_value())
         return WebIDL::SyntaxError::create("Unable to parse CSS rule."_utf16);
     auto result = TRY(CSSRuleList::insert_a_css_rule(m_native_sheet.rules(), *parsed_rule, index, CSSRuleList::Nested::No));
-    rule_inserted(*parsed_rule);
+    StyleEngineFFI::rust_sheet_rule_inserted(m_native_sheet.handle(), parsed_rule->handle());
     return result;
 }
 
 Optional<RustRule> StyleSheetState::parse_rule(Utf16View rule) const
 {
     return parse_css_rule(make_parsing_params(), rule);
-}
-
-void StyleSheetState::rule_inserted(RustRule const& rule)
-{
-    StyleEngineFFI::rust_sheet_rule_inserted(m_native_sheet.handle(), rule.handle());
 }
 
 void StyleSheetState::remove_rule(u32 index)
@@ -698,24 +693,9 @@ void StyleSheetState::set_constructor_document(GC::Ptr<DOM::Document const> docu
     m_native_sheet.engine().constructor_document = const_cast<DOM::Document*>(document.ptr());
 }
 
-u64 StyleSheetState::style_engine_occurrence_id() const
-{
-    return m_native_sheet.engine().occurrence_id;
-}
-
-void StyleSheetState::set_style_engine_occurrence_id(u64 identity)
-{
-    m_native_sheet.engine().occurrence_id = identity;
-}
-
 SheetID StyleSheetState::style_engine_sheet_id() const
 {
     return m_native_sheet.engine().engine_sheet_id;
-}
-
-void StyleSheetState::set_style_engine_sheet_id(SheetID sheet_id)
-{
-    m_native_sheet.engine().engine_sheet_id = sheet_id.value();
 }
 
 bool StyleSheetState::shares_compiled_style_sheet() const

@@ -112,7 +112,6 @@ public:
 
     [[nodiscard]] StyleRuleCache const& rule_cache() const;
     void invalidate_style_cache();
-    void publish_cascade_layer_order();
     void publish_animation_keyframes();
     void publish_position_try_rules();
     void invalidate_user_style_sheet();

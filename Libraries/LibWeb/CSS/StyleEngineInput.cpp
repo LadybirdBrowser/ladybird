@@ -748,21 +748,10 @@ void StyleEngineFFI::web_css_scope_invalidate_counter_style_cache(DOM::Node cons
     style_scope_of(scope).invalidate_counter_style_cache();
 }
 
-// Has the process keep the rules of `sheet`, a user agent sheet, where it does not yet.
-void publish_user_agent_sheet(StyleSheetState const& sheet, DOM::Document const& document)
-{
-    StyleEngineFFI::rust_sheet_publish_user_agent_sheet(native_of(&sheet), &document);
-}
-
 void flush_deferred_style_change_events_for_rule(CSSRule& rule)
 {
     if (auto* sheet = rule.parent_style_sheet())
         StyleEngineFFI::rust_sheet_flush_deferred_style_change_events(native_of(sheet));
-}
-
-void record_imported_style_sheet_loaded(u64 import_rule_identity, StyleSheetState& source_sheet)
-{
-    StyleEngineFFI::rust_sheet_record_rule_inserted(native_of(&source_sheet), nullptr, import_rule_identity);
 }
 
 // The sheet is named rather than asked for, because removing a rule from its list detaches it: by
@@ -818,11 +807,6 @@ void record_non_author_stylesheets(DOM::Document& document)
         });
         return sheet_id;
     });
-}
-
-void record_non_author_stylesheet_rule_conditions(StyleSheetState& sheet, DOM::Document& document)
-{
-    StyleEngineFFI::rust_sheet_record_rule_conditions(native_of(&sheet), &document);
 }
 
 bool element_validity_is_withheld(DOM::Element& element)

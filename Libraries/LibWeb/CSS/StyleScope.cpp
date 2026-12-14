@@ -125,7 +125,7 @@ void StyleScope::build_rule_cache()
     }
 
     if (!m_has_published_rule_cache) {
-        publish_cascade_layer_order();
+        StyleEngineFFI::rust_style_scope_publish_cascade_layer_order(m_node.ptr());
         publish_animation_keyframes();
         publish_position_try_rules();
         m_has_published_rule_cache = true;
@@ -301,7 +301,7 @@ void StyleScope::prepare_user_agent_rules(DOM::Document& document)
     prepared = true;
     Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(document.heap(), GC::captures(GC::Ref { document }), [](auto& document) {
         auto& sheet = default_stylesheet();
-        publish_user_agent_sheet(sheet, document);
+        StyleEngineFFI::rust_sheet_publish_user_agent_sheet(sheet.native_sheet().handle(), document.ptr());
         MediaEnvironmentSnapshot environment { document };
         Parser::ValueParserFFI::rust_user_agent_style_sheet_index_ahead(sheet.native_sheet().handle(), environment.ffi_environment());
     }));
@@ -410,11 +410,6 @@ bool StyleRuleCache::has_functions() const
 bool StyleRuleCache::has_starting_style_rules() const
 {
     return StyleEngineFFI::style_engine_rule_cache_has_starting_style_rules(m_cache);
-}
-
-void StyleScope::publish_cascade_layer_order()
-{
-    StyleEngineFFI::rust_style_scope_publish_cascade_layer_order(m_node.ptr());
 }
 
 void StyleScope::publish_animation_keyframes()
