@@ -351,8 +351,8 @@ impl Generator<'_> {
                 }
                 tag::SEQUENCE => self.sequence(tree.node_list(a).len()),
                 tag::ARRAY => self.array(tree.node_list(a).len()),
-                tag::MARK_OBJECT => self.object_begin(a != 0),
-                tag::OBJECT => self.object_end(),
+                tag::MARK_OBJECT => self.object_begin(a),
+                tag::OBJECT => {}
                 tag::SHORTHAND => {
                     let key = self.intern_property_key(Name(a));
                     self.object_property(key);

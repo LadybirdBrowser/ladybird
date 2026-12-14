@@ -4655,11 +4655,6 @@ handler NewObjectWithNoPrototype(
     dst: out Operand
 ) @cold = call_slow_path(new_object_with_no_prototype);
 
-handler CacheObjectShape(
-    object: Operand,
-    cache: ObjectShapeCacheIndex
-) @cold = call_slow_path(cache_object_shape);
-
 handler InitObjectLiteralProperty(
     object: Operand,
     property: PropertyKeyTableIndex,

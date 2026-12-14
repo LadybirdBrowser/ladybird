@@ -802,26 +802,6 @@ pub fn new_object_with_no_prototype(
     SlowPathControl::continue_at(pc + op::NewObjectWithNoPrototype::LENGTH)
 }
 
-pub fn cache_object_shape(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::CacheObjectShape,
-    values: &mut op::CacheObjectShapeValues,
-) -> SlowPathControl {
-    if u32::from(instruction.cache) == UNCACHED_SITE {
-        return SlowPathControl::continue_at(pc + op::CacheObjectShape::LENGTH);
-    }
-    let executable = vm.current_executable();
-    let cache = executable.object_shape_cache(instruction.cache.into());
-    if cache.shape.get().is_none() {
-        let object = values.object.as_object();
-        if !object.shape().is_dictionary() {
-            cache.shape.set(Some(object.shape()));
-        }
-    }
-    SlowPathControl::continue_at(pc + op::CacheObjectShape::LENGTH)
-}
-
 pub fn init_object_literal_property(
     vm: &Vm,
     pc: u32,
@@ -859,6 +839,11 @@ pub fn init_object_literal_property(
             property_offsets.append(0);
         }
         property_offsets.set(property_slot, metadata.offset);
+
+        // NB: The last property has slot 0. Sites without a cache of their own share an entry that stays empty.
+        if property_slot == 0 && cached_shape.is_none() && u32::from(instruction.shape_cache_index) != UNCACHED_SITE {
+            cache.shape.set(Some(object.shape()));
+        }
     }
 
     SlowPathControl::continue_at(pc + op::InitObjectLiteralProperty::LENGTH)

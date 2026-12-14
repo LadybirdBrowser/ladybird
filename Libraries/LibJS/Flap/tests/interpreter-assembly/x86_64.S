@@ -168,7 +168,6 @@ asm_dispatch_table:
     .quad asm_handler_BindThisFromSuperCall
     .quad asm_handler_NewObject
     .quad asm_handler_NewObjectWithNoPrototype
-    .quad asm_handler_CacheObjectShape
     .quad asm_handler_InitObjectLiteralProperty
     .quad asm_handler_NewArray
     .quad asm_handler_NewPrimitiveArray
@@ -241,6 +240,7 @@ asm_dispatch_table:
     .quad asm_handler_JumpStrictlyInequalsLoopRhsInt32
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32
+    .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
@@ -1150,10 +1150,6 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_NewObjectWithNoPrototype_hot_end
     .quad asm_handler_NewObjectWithNoPrototype_cold
     .quad asm_handler_NewObjectWithNoPrototype_cold_end
-    .quad asm_handler_CacheObjectShape
-    .quad asm_handler_CacheObjectShape_hot_end
-    .quad asm_handler_CacheObjectShape_cold
-    .quad asm_handler_CacheObjectShape_cold_end
     .quad asm_handler_InitObjectLiteralProperty
     .quad asm_handler_InitObjectLiteralProperty_hot_end
     .quad asm_handler_InitObjectLiteralProperty_cold
@@ -1442,6 +1438,10 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_hot_end
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold_end
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback_hot_end
+    .quad asm_handler_fallback_cold
+    .quad asm_handler_fallback_cold_end
     .quad asm_handler_fallback
     .quad asm_handler_fallback_hot_end
     .quad asm_handler_fallback_cold
@@ -16900,46 +16900,6 @@ asm_handler_NewObjectWithNoPrototype:
 asm_handler_NewObjectWithNoPrototype_hot_end:
 asm_handler_NewObjectWithNoPrototype_cold:
 asm_handler_NewObjectWithNoPrototype_cold_end:
-
-.p2align 4
-asm_handler_CacheObjectShape:
-    mov DWORD PTR [rbx + -72], r13d
-    lea r11, [r14 + r13]
-    movzx r10d, BYTE PTR [r11 + 1]
-    mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_CacheObjectShape.scalar_value_ready_0:
-    mov rcx, rax
-    mov rdi, QWORD PTR [rbp - 48]
-    mov esi, r13d
-    lea rdx, [r14 + r13]
-    call CSYM(asm_slow_path_cache_object_shape)
-    test rax, rax
-    js .Lasm_CacheObjectShape.scalar_result_done_1
-    bt rax, 32
-    jnc .Lasm_CacheObjectShape.scalar_result_done_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_CacheObjectShape.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
-    bt rax, 32
-    jnc .Lasm_CacheObjectShape.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_CacheObjectShape.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-asm_handler_CacheObjectShape_hot_end:
-asm_handler_CacheObjectShape_cold:
-asm_handler_CacheObjectShape_cold_end:
 
 asm_handler_InitObjectLiteralProperty_cold:
 # Cold paths for InitObjectLiteralProperty

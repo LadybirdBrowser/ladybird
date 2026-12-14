@@ -330,7 +330,6 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::GetMethod
         | O::SetVariableBindingOfBlockFunction
         | O::IteratorToArray
-        | O::CacheObjectShape
         | O::InitObjectLiteralProperty
         | O::NewRegExp
         | O::InstanceOf

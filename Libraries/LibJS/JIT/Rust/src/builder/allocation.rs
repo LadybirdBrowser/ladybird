@@ -11,8 +11,7 @@
 //! last time (from the executable's object shape cache), or the realm's
 //! empty object shape. An object literal with such a shape already has every
 //! property it gets, so its `InitObjectLiteralProperty` instructions become
-//! `InitializeNamed` stores to the offsets the cache recorded, and its
-//! `CacheObjectShape` does nothing, as the cache already has a shape.
+//! `InitializeNamed` stores to the offsets the cache recorded.
 //!
 //! Nothing but the literal's own instructions can see its object before the
 //! literal is complete (the object is only in the literal's destination
@@ -97,14 +96,6 @@ impl GraphBuilder<'_, '_> {
         let value = self.read(src)?;
         self.emit(Op::InitializeNamed { offset }, &[object, value], None);
         Ok(true)
-    }
-
-    /// Builds `CacheObjectShape` of an object literal allocated with its
-    /// cached shape, which has nothing to do. Returns false, having built
-    /// nothing, otherwise.
-    pub(super) fn try_build_cache_object_shape(&mut self, object: Operand, cache: u32) -> Result<bool, CompileFailure> {
-        let object = self.read(object)?;
-        Ok(self.literal_allocated_with_cache_shape(object, cache).is_some())
     }
 }
 
@@ -296,7 +287,6 @@ mod tests {
                     shape_cache_index: 0,
                     property_slot: 1,
                 },
-                Instruction::CacheObjectShape { object: r(5), cache: 0 },
                 Instruction::NewObject {
                     dst: r(6),
                     cache: NO_OBJECT_SHAPE_CACHE,

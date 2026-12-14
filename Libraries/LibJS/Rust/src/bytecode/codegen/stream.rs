@@ -115,7 +115,7 @@ pub struct Val {
     pub first_temporary: u32,
     pub a: Operand,
     pub b: Operand,
-    /// The name of a target, and the number of properties so far of an object literal being built.
+    /// The name of a target, and the number of simple properties left of an object literal being built.
     pub name: u32,
     /// The shape cache of an object literal being built, and where a member target is in the source.
     pub cache: u32,
@@ -3316,33 +3316,36 @@ impl Generator<'_> {
         true
     }
 
-    /// An object literal starts, whose members are all plain properties if `is_simple`.
-    pub(super) fn object_begin(&mut self, is_simple: bool) {
+    /// An object literal starts, with the number of its members if they are all plain properties, and 0 otherwise.
+    pub(super) fn object_begin(&mut self, simple_property_count: u32) {
         let first_temporary = self.next_temporary();
         let dst = self.temporary();
-        let cache = if is_simple {
+        let cache = if simple_property_count != 0 {
             self.next_object_shape_cache()
         } else {
             u32::MAX
         };
         self.put(op::NewObject { dst, cache });
         self.push_value(dst, first_temporary);
-        self.context
+        let object = self
+            .context
             .stream
             .values
             .last_mut()
-            .expect("the object was just pushed")
-            .cache = cache;
+            .expect("the object was just pushed");
+        object.cache = cache;
+        object.name = simple_property_count;
     }
 
     /// `name: value`, with the value and the object on top of the stack.
     pub(super) fn object_property(&mut self, key: PropertyKeyTableIndex) {
         let (value, _) = self.pop_operand();
         let object = self.context.stream.values.last_mut().expect("an object is being built");
-        let (dst, cache, slot) = (object.a, object.cache, object.name);
-        object.name += 1;
-        // NB: The properties of a literal past the first 65536 are put like those of a literal that is not simple.
-        if let Ok(slot) = u16::try_from(slot)
+        let (dst, cache) = (object.a, object.cache);
+        object.name = object.name.saturating_sub(1);
+        // NB: The slots count down to 0 for the last property, which is how the runtime tells that the shape is complete.
+        //     All but the last 65536 properties of a literal are put like those of a literal that is not simple.
+        if let Ok(slot) = u16::try_from(object.name)
             && cache != u32::MAX
         {
             self.put(op::InitObjectLiteralProperty {
@@ -3430,15 +3433,6 @@ impl Generator<'_> {
         };
         self.put(op::ToPrimitiveWithStringHint { dst, value: key });
         self.push_value(dst, first_temporary);
-    }
-
-    pub(super) fn object_end(&mut self) {
-        let object = self.context.stream.values.last_mut().expect("an object is being built");
-        let (dst, cache) = (object.a, object.cache);
-        object.name = 0;
-        if cache != u32::MAX {
-            self.put(op::CacheObjectShape { object: dst, cache });
-        }
     }
 
     pub(super) fn value_of_regular_expression(

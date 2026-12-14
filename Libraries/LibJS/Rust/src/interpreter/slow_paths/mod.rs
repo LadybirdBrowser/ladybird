@@ -812,15 +812,6 @@ impl RuntimeFunctions for Runtime {
         property_access::init_object_literal_property(vm, pc, instruction, values)
     }
 
-    fn cache_object_shape(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::CacheObjectShape,
-        values: &mut op::CacheObjectShapeValues,
-    ) -> SlowPathControl {
-        property_access::cache_object_shape(vm, pc, instruction, values)
-    }
-
     fn new_object(vm: &Vm, pc: u32, instruction: &op::NewObject, values: &mut op::NewObjectValues) -> SlowPathControl {
         property_access::new_object(vm, pc, instruction, values)
     }

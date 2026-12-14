@@ -1,4 +1,4 @@
-$4368f938 for-in-register-lifetime.js:1:5
+$02b7fcf4 for-in-register-lifetime.js:1:5
   Registers: 15
   Blocks:    5
   Constants:
@@ -14,35 +14,34 @@ block0:
   [   1] Mov dst:reg5, src:Undefined
   [   4] SetGlobal `result`, src:String("")
   [   a] NewObject dst:reg6
-  [   e] InitObjectLiteralProperty object:reg6, `a`, src:Int32(1), shape_cache_index:0, property_slot:0
+  [   e] InitObjectLiteralProperty object:reg6, `a`, src:Int32(1), shape_cache_index:0, property_slot:2
   [  17] InitObjectLiteralProperty object:reg6, `b`, src:Int32(2), shape_cache_index:0, property_slot:1
-  [  20] InitObjectLiteralProperty object:reg6, `c`, src:Int32(3), shape_cache_index:0, property_slot:2
-  [  29] CacheObjectShape object:reg6
-  [  2d] SetGlobal `obj`, src:reg6
-  [  33] GetGlobal value_feedback:0, dst:reg6, `obj`
-  [  3b] Mov dst:reg5, src:Undefined
-  [  3e] JumpNullish condition:reg6, true_target:block4, false_target:block1
+  [  20] InitObjectLiteralProperty object:reg6, `c`, src:Int32(3), shape_cache_index:0, property_slot:0
+  [  29] SetGlobal `obj`, src:reg6
+  [  2f] GetGlobal value_feedback:0, dst:reg6, `obj`
+  [  37] Mov dst:reg5, src:Undefined
+  [  3a] JumpNullish condition:reg6, true_target:block4, false_target:block1
 
 block1:
-  [  48] GetObjectPropertyIterator dst_keys:reg8, dst_receiver:reg7, object:reg6
-  [  50] Mov dst:reg9, src:Int32(0)
+  [  44] GetObjectPropertyIterator dst_keys:reg8, dst_receiver:reg7, object:reg6
+  [  4c] Mov dst:reg9, src:Int32(0)
 
 block2:
-  [  53] ObjectPropertyIteratorNext dst_value:reg6, dst_done:reg10, receiver:reg7, keys:reg8, cursor:reg9
-  [  59] JumpTrue condition:reg10, target:block4
+  [  4f] ObjectPropertyIteratorNext dst_value:reg6, dst_done:reg10, receiver:reg7, keys:reg8, cursor:reg9
+  [  55] JumpTrue condition:reg10, target:block4
 
 block3:
-  [  5f] SetGlobal `k`, src:reg6
-  [  65] GetGlobal value_feedback:1, dst:reg11, `result`
-  [  6d] GetGlobal value_feedback:2, dst:reg12, `k`
-  [  75] GetGlobal value_feedback:3, dst:reg13, `obj`
-  [  7d] GetGlobal value_feedback:4, dst:reg14, `k`
-  [  85] GetByValue keyed_feedback:0, dst:reg13, base:reg13, property:reg14
-  [  8d] Add arith_feedback:0, dst:reg12, lhs:reg12, rhs:reg13
-  [  93] Add arith_feedback:1, dst:reg13, lhs:reg11, rhs:reg12
-  [  99] SetGlobal `result`, src:reg13
-  [  9f] Mov dst:reg5, src:reg13
-  [  a2] JumpLoop target:block2
+  [  5b] SetGlobal `k`, src:reg6
+  [  61] GetGlobal value_feedback:1, dst:reg11, `result`
+  [  69] GetGlobal value_feedback:2, dst:reg12, `k`
+  [  71] GetGlobal value_feedback:3, dst:reg13, `obj`
+  [  79] GetGlobal value_feedback:4, dst:reg14, `k`
+  [  81] GetByValue keyed_feedback:0, dst:reg13, base:reg13, property:reg14
+  [  89] Add arith_feedback:0, dst:reg12, lhs:reg12, rhs:reg13
+  [  8f] Add arith_feedback:1, dst:reg13, lhs:reg11, rhs:reg12
+  [  95] SetGlobal `result`, src:reg13
+  [  9b] Mov dst:reg5, src:reg13
+  [  9e] JumpLoop target:block2
 
 block4:
-  [  a7] End value:reg5
+  [  a3] End value:reg5

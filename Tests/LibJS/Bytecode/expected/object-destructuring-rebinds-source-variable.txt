@@ -1,4 +1,4 @@
-$100bdb91 object-destructuring-rebinds-source-variable.js:5:1
+$d4e2c16d object-destructuring-rebinds-source-variable.js:5:1
   Registers: 10
   Blocks:    1
   Constants:
@@ -14,13 +14,12 @@ block0:
   [   c] GetById dst:reg7, base:reg6, `log`
   [  13] GetGlobal value_feedback:1, dst:reg8, `run`
   [  1b] NewObject dst:reg9
-  [  1f] InitObjectLiteralProperty object:reg9, `first`, src:Int32(1), shape_cache_index:0, property_slot:0
+  [  1f] InitObjectLiteralProperty object:reg9, `first`, src:Int32(1), shape_cache_index:0, property_slot:2
   [  28] InitObjectLiteralProperty object:reg9, `second`, src:Int32(2), shape_cache_index:0, property_slot:1
-  [  31] InitObjectLiteralProperty object:reg9, `third`, src:Int32(3), shape_cache_index:0, property_slot:2
-  [  3a] CacheObjectShape object:reg9
-  [  3e] Call call_feedback:0, dst:reg8, callee:reg8, this_value:Undefined, arguments:[reg9]
-  [  46] Call call_feedback:1, dst:reg5, callee:reg7, this_value:reg6, arguments:[reg8]
-  [  4e] End value:reg5
+  [  31] InitObjectLiteralProperty object:reg9, `third`, src:Int32(3), shape_cache_index:0, property_slot:0
+  [  3a] Call call_feedback:0, dst:reg8, callee:reg8, this_value:Undefined, arguments:[reg9]
+  [  42] Call call_feedback:1, dst:reg5, callee:reg7, this_value:reg6, arguments:[reg8]
+  [  4a] End value:reg5
 
 
 run$80f6ec5a object-destructuring-rebinds-source-variable.js:2:5
