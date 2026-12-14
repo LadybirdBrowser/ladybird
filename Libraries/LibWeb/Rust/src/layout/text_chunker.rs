@@ -1496,13 +1496,9 @@ impl<'text> TextChunker<'text> {
                     self.current_index = tab_chunk_end(self.text, self.current_index, self.break_after_preserved_tabs);
                 }
 
-                // A soft break can only end a non-empty chunk. Check once at the cursor,
-                // after a tab has advanced it and before a change of font or direction can end the chunk.
-                let can_break_at_current_position =
-                    self.current_index != pending.start && self.is_at_line_break_opportunity();
                 if self.current_index != pending.start
                     && !self.is_font_at_index(&self.expected_font_for(code_point), pending.font_index)
-                    && let Some(chunk) = self.try_commit_chunk_at_cursor(&pending, can_break_at_current_position)
+                    && let Some(chunk) = self.try_commit_chunk_at_cursor(&pending, self.is_at_line_break_opportunity())
                 {
                     return Some(chunk);
                 }
@@ -1556,7 +1552,7 @@ impl<'text> TextChunker<'text> {
                 // of line wrapping, while keeping the direction lookup inside the text.
                 if self.current_index < self.text.len()
                     && pending.bidi_level != self.current_bidi_level()
-                    && let Some(chunk) = self.try_commit_chunk_at_cursor(&pending, can_break_at_current_position)
+                    && let Some(chunk) = self.try_commit_chunk_at_cursor(&pending, self.is_at_line_break_opportunity())
                 {
                     return Some(chunk);
                 }
@@ -1564,7 +1560,7 @@ impl<'text> TextChunker<'text> {
                 // NB: Each chunk is typeset either upright or sideways as a whole, so split it where that changes.
                 if self.current_index < self.text.len()
                     && pending.is_upright != self.current_code_point_is_upright()
-                    && let Some(chunk) = self.try_commit_chunk_at_cursor(&pending, can_break_at_current_position)
+                    && let Some(chunk) = self.try_commit_chunk_at_cursor(&pending, self.is_at_line_break_opportunity())
                 {
                     return Some(chunk);
                 }
@@ -1598,7 +1594,10 @@ impl<'text> TextChunker<'text> {
                         continue;
                     }
 
-                    if can_break_at_current_position
+                    // A soft break can only end a non-empty chunk. Whitespace above ends its
+                    // own chunk regardless of what the line breaker says.
+                    if self.current_index != pending.start
+                        && self.is_at_line_break_opportunity()
                         && let Some(chunk) = self.try_commit_chunk_at_cursor(&pending, true)
                     {
                         return Some(chunk);
