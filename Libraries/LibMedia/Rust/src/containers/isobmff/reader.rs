@@ -1360,6 +1360,11 @@ impl Reader {
                         "Track Fragment box contains multiple Track Fragment Decode Time boxes",
                     ));
                 }
+                if !is_first_track_run {
+                    return Err(DecoderError::corrupted(
+                        "Track Fragment Decode Time box appeared after a Track Run box",
+                    ));
+                }
                 let full_box = Self::read_full_box_header(streamer)?;
                 let base_media_decode_time: i64 = if full_box.version == 0 {
                     i64::from(streamer.read_u32()?)
