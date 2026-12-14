@@ -126,19 +126,21 @@ private:
 
 // The window is transparent around a card that casts its own shadow. The window has no shadow of its own, which would
 // not follow the card's rounded corners.
-Popover::Popover(QWidget* parent)
-    : QWidget(parent, Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint)
+Popover::Popover(QWidget* parent, Qt::WindowType window_type)
+    : QWidget(parent, window_type | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint)
 {
 #if defined(AK_OS_MACOS)
     setAttribute(Qt::WA_NativeWindow);
 #endif
+    auto leaves_input_to_window = window_type == Qt::ToolTip;
+    setAttribute(Qt::WA_ShowWithoutActivating, leaves_input_to_window);
     setAttribute(Qt::WA_TranslucentBackground);
     // NB: The window is placed by its card, and macOS can report a safe area at its top, which would take a point from
     //     the card's height.
     setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
 
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(POPOVER_SHADOW_MARGINS);
+    layout->setContentsMargins(leaves_input_to_window ? QMargins { 16, 10, 16, 20 } : POPOVER_SHADOW_MARGINS);
     layout->setSpacing(0);
 
     m_card = new QFrame(this);
@@ -152,6 +154,11 @@ Popover::Popover(QWidget* parent)
 
     layout->addWidget(m_card);
     cast_popover_shadow(*m_card);
+    if (leaves_input_to_window) {
+        auto* shadow = static_cast<QGraphicsDropShadowEffect*>(m_card->graphicsEffect());
+        shadow->setBlurRadius(ChromeStyle::drop_shadow_blur_radius(10));
+        shadow->setOffset(0, 4);
+    }
 }
 
 // An opening popover grows to its full size from a little smaller.
@@ -241,7 +248,7 @@ void Popover::place_arrow()
         m_arrow = new PopoverArrow(*this);
     m_arrow->set_points_up(m_card_is_below_arrow_tip);
 
-    auto card_rect = QRect(QPoint(POPOVER_SHADOW_MARGINS.left(), POPOVER_SHADOW_MARGINS.top()), size().shrunkBy(POPOVER_SHADOW_MARGINS));
+    auto card_rect = rect().marginsRemoved(layout()->contentsMargins());
     auto tip = *m_anchor_point - pos();
     auto corner_room = static_cast<int>(POPOVER_CARD_CORNER_RADIUS);
     auto x = clamp(tip.x() - POPOVER_ARROW_HALF_WIDTH, card_rect.left() + corner_room, card_rect.right() + 1 - corner_room - m_arrow->width());
@@ -786,7 +793,8 @@ int room_for_popover_above(Popover const& popover, QWidget const& anchor)
 void move_popover_below(Popover& popover, QWidget& anchor, PopoverAlignment alignment, Optional<QRect> anchor_rect)
 {
     auto rect = anchor_rect.value_or(anchor.rect());
-    auto card_size = popover.size().shrunkBy(POPOVER_SHADOW_MARGINS);
+    auto margins = popover.layout()->contentsMargins();
+    auto card_size = popover.size().shrunkBy(margins);
     auto anchor_position = anchor.mapToGlobal(rect.bottomRight());
     auto gap = popover_anchor_gap(popover);
     auto card_x = alignment == PopoverAlignment::Leading ? anchor.mapToGlobal(rect.topLeft()).x() : anchor_position.x() - card_size.width();
@@ -804,7 +812,7 @@ void move_popover_below(Popover& popover, QWidget& anchor, PopoverAlignment alig
             card_position.setY(available_geometry.top());
     }
 
-    popover.move(card_position - QPoint(POPOVER_SHADOW_MARGINS.left(), POPOVER_SHADOW_MARGINS.top()));
+    popover.move(card_position - QPoint(margins.left(), margins.top()));
 
     if (popover.shows_arrow()) {
         auto anchor_rect_in_screen = QRect(anchor.mapToGlobal(rect.topLeft()), rect.size());
@@ -822,7 +830,8 @@ void move_popover_below(Popover& popover, QWidget& anchor, PopoverAlignment alig
 void move_popover_above(Popover& popover, QWidget& anchor, PopoverAlignment alignment, Optional<QRect> anchor_rect)
 {
     auto rect = anchor_rect.value_or(anchor.rect());
-    auto card_size = popover.size().shrunkBy(POPOVER_SHADOW_MARGINS);
+    auto margins = popover.layout()->contentsMargins();
+    auto card_size = popover.size().shrunkBy(margins);
     auto anchor_top_left = anchor.mapToGlobal(rect.topLeft());
     auto gap = popover_anchor_gap(popover);
     auto card_x = alignment == PopoverAlignment::Leading ? anchor_top_left.x() : anchor.mapToGlobal(rect.topRight()).x() - card_size.width();
@@ -838,7 +847,7 @@ void move_popover_above(Popover& popover, QWidget& anchor, PopoverAlignment alig
             card_position.setY(available_geometry.top());
     }
 
-    popover.move(card_position - QPoint(POPOVER_SHADOW_MARGINS.left(), POPOVER_SHADOW_MARGINS.top()));
+    popover.move(card_position - QPoint(margins.left(), margins.top()));
 
     if (popover.shows_arrow()) {
         popover.point_arrow_at({ anchor_top_left.x() + rect.width() / 2, anchor_top_left.y() - POPOVER_ARROW_ANCHOR_GAP }, false);
