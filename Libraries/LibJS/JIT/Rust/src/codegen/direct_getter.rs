@@ -11,7 +11,7 @@ use crate::asm::{Address, Condition, Gpr, Label, PortableMacroAssembler, Scale};
 use crate::code::Repr;
 use crate::ir::{NodeId, value};
 use crate::snapshot::{ClassIdRange, DirectGetterClass, DirectGetterFields, DirectGetterValue, WrapperLink};
-use libjs_abi::direct_getter::{DirectIndexedGetter, Uint32Cache};
+use libjs_abi::direct_getter::{DirectIndexedGetter, IndexedCursor, Uint32Cache};
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     fn branch_class_id(&mut self, cell: Gpr, class: ClassIdRange, temp: Gpr, condition: Condition, target: Label) {
@@ -19,6 +19,16 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.sub32_imm(temp, temp, i32::from(class.first));
         self.masm
             .branch32_imm(condition, temp, i32::from(class.last - class.first), target);
+    }
+
+    fn skip_other_classes(&mut self, cell: Gpr, class: ClassIdRange, next: u32, temp: Gpr, end: Label) {
+        let check = self.masm.new_label();
+        let found = self.masm.new_label();
+        self.masm.bind(check);
+        self.branch_class_id(cell, class, temp, Condition::BelowOrEqual, found);
+        self.emit_load_compressed_cell_or_branch(cell, &Address::new(cell, next as i32), end);
+        self.masm.jump(check);
+        self.masm.bind(found);
     }
 
     fn load_checked_implementation(
@@ -164,13 +174,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             WrapperLink::OfClass { class, next } => {
                 self.emit_load_compressed_cell_or_branch(implementation, &value, null);
                 if let Some(next) = next {
-                    let check = self.masm.new_label();
-                    let found = self.masm.new_label();
-                    self.masm.bind(check);
-                    self.branch_class_id(implementation, class, temp, Condition::BelowOrEqual, found);
-                    self.emit_load_compressed_cell_or_branch(implementation, &field(implementation, next), null);
-                    self.masm.jump(check);
-                    self.masm.bind(found);
+                    self.skip_other_classes(implementation, class, next, temp, null);
                 } else {
                     self.branch_class_id(implementation, class, temp, Condition::Above, null);
                 }
@@ -251,6 +255,46 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
     }
 
+    /// A sequential walk doesn't require the length to have been computed. Run the normal getter when
+    /// we reach the end of the list, need to seek further, or can't walk this kind of list.
+    fn load_from_cursor(
+        &mut self,
+        cursor: IndexedCursor,
+        implementation: Gpr,
+        index: Gpr,
+        [cell, temp]: [Gpr; 2],
+        wrap: Label,
+        slow: Label,
+    ) {
+        let field = |offset: u32| Address::new(implementation, offset as i32);
+        let first = self.masm.new_label();
+        let candidate = self.masm.new_label();
+        self.masm.load16(temp, &field(cursor.mode));
+        self.masm
+            .branch32_imm(Condition::NotEqual, temp, i32::from(cursor.mode_value), slow);
+        self.masm.branch32_imm(Condition::Equal, index, 0, first);
+        self.emit_load_compressed_cell_or_branch(cell, &field(cursor.cell), slow);
+        self.masm.load32(temp, &field(cursor.index));
+        self.masm.branch32(Condition::Equal, index, temp, wrap);
+        self.masm.add32_imm(temp, temp, 1);
+        self.masm.branch32(Condition::NotEqual, index, temp, slow);
+        self.emit_load_compressed_cell_or_branch(cell, &Address::new(cell, cursor.next as i32), slow);
+        self.masm.jump(candidate);
+        self.masm.bind(first);
+        self.emit_load_compressed_cell_or_branch(cell, &field(cursor.root), slow);
+        self.emit_load_compressed_cell_or_branch(cell, &Address::new(cell, cursor.first as i32), slow);
+        self.masm.bind(candidate);
+        if let Some(class) = cursor.class {
+            self.skip_other_classes(cell, class, cursor.next, temp, slow);
+        }
+
+        // Only the private weak cursor changes. Even on a miss while wrapping the result, the
+        // ordinary getter will find the same cell at this position.
+        self.emit_store_compressed_cell(&field(cursor.cell), cell, temp);
+        self.masm.store32(&field(cursor.index), index);
+        self.masm.jump(wrap);
+    }
+
     /// Hit only for supported property indices. A miss can still find a property on the prototype.
     pub(super) fn emit_direct_indexed_getter(&mut self, node: NodeId, mut getters: u32) {
         let receiver = self.temp(node, 0);
@@ -319,11 +363,18 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
 
         self.check_generation(implementation, getter.cache, output, slow);
+        self.masm.load64(receiver, &field(getter.items));
+        if let Some(cursor) = getter.cursor {
+            let array = self.masm.new_label();
+            self.masm.branch64_imm(Condition::NotEqual, receiver, 0, array);
+            self.load_from_cursor(cursor, implementation, index, [receiver, output], wrap, slow);
+            self.masm.bind(array);
+        } else {
+            self.masm.branch64_imm(Condition::Equal, receiver, 0, slow);
+        }
         self.masm.load32(output, &field(getter.length));
         self.masm.branch32_imm(Condition::Equal, output, -1, slow);
         self.masm.branch32(Condition::AboveOrEqual, index, output, slow);
-        self.masm.load64(receiver, &field(getter.items));
-        self.masm.branch64_imm(Condition::Equal, receiver, 0, slow);
         self.masm.move32(scratch, index);
         self.emit_load_compressed_cell_or_branch(receiver, &Address::indexed(receiver, scratch, Scale::Four, 0), slow);
         self.masm.bind(wrap);

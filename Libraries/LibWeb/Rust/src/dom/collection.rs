@@ -298,6 +298,14 @@ impl CollectionCore {
     // The fields the direct length and indexed getters use, relative to the collection's cell.
     pub const LENGTH_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, length);
     pub const ITEMS_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, list);
+    pub const ROOT_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, root);
+    pub const CURSOR_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, cursor);
+    pub const CURSOR_INDEX_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, cursor_index);
+    pub const FILTER_AND_SCOPE_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, filter);
+    pub const ALL_CHILDREN: u16 = {
+        assert!(offset_of!(Self, scope) == offset_of!(Self, filter) + 1);
+        u16::from_ne_bytes([CollectionFilter::All as u8, CollectionScope::Children as u8])
+    };
     pub const STAMP_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, stamp);
     pub const CPP_STATE_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, cpp_state);
 

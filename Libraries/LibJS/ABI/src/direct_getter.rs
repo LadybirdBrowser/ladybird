@@ -68,6 +68,23 @@ pub struct Uint32Cache {
     pub fixed: Option<FixedUint32>,
 }
 
+/// A live collection that caches a position in a linked list. The embedder guarantees that the weak
+/// cursor and its index are valid at the current generation. All links are compressed cell pointers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IndexedCursor {
+    /// Only walk lists whose 16-bit mode at this offset is `mode_value`.
+    pub mode: u32,
+    pub mode_value: u16,
+    pub root: u32,
+    pub cell: u32,
+    pub index: u32,
+    /// The link from the root to the first cell, and from each cell to its successor.
+    pub first: u32,
+    pub next: u32,
+    /// If present, skip cells outside this class.
+    pub class: Option<ClassIdRange>,
+}
+
 /// An indexed getter of one exact host class. A current cache holds an optional array of compressed cell
 /// pointers. An implementation with the fixed-length flag instead holds an array of full cell pointers.
 /// A missing index or wrapper must go through the ordinary property lookup.
@@ -82,6 +99,8 @@ pub struct DirectIndexedGetter {
     pub items: u32,
     /// Only read on implementations selected by `cache.fixed`.
     pub fixed_items: u32,
+    /// Used when the live collection hasn't materialized an array.
+    pub cursor: Option<IndexedCursor>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

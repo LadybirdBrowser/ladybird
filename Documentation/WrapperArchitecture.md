@@ -155,9 +155,10 @@ Indexed getters are independent of named attributes. `NodeList` and
 `HTMLCollection` register the storage for their indexed properties in
 [`install_direct_indexed_getters`](../Libraries/LibWeb/Bindings/Rust/src/bindings/interface.rs).
 The JIT checks the exact host class and the same cache generation as for
-`length` before using a live collection's array. A static list owns a
-fixed vector. Missing indices go through ordinary lookup so inherited
-properties are still visible.
+`length` before using a live collection's array. Without an array,
+`childNodes` and `children` can follow the collection's cursor for
+sequential reads. A static list owns a fixed vector. Missing indices
+go through ordinary lookup so inherited properties are still visible.
 
 ## Preservation and wrapper state
 

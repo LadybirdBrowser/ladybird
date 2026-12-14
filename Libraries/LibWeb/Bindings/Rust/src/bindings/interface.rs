@@ -944,11 +944,11 @@ pub(crate) fn define_attribute(
 #[cfg(web_idl_bindings)]
 pub(crate) fn install_direct_indexed_getters(vm: &Vm) {
     use super::generated::wrapper_classes::{HTML_COLLECTION_WRAPPER_HOST_CLASS, NODE_LIST_WRAPPER_HOST_CLASS};
-    use libjs_rust::api::DirectIndexedGetter;
+    use libjs_rust::api::{DirectIndexedGetter, IndexedCursor};
     use libweb_rust::dom::collection::{CollectionCore, STATIC_NODE_LIST_ITEMS_OFFSET};
     use std::sync::LazyLock;
 
-    fn collection(class: &'static JSHostClass, length: Field) -> DirectIndexedGetter {
+    fn collection(class: &'static JSHostClass, length: Field, item_class: Option<NodeClassId>) -> DirectIndexedGetter {
         let fields = wrappable_direct_getter(class, length);
         let DirectGetterValue::CachedUint32(cache) = fields.value else {
             unreachable!()
@@ -962,13 +962,27 @@ pub(crate) fn install_direct_indexed_getters(vm: &Vm) {
             length: fields.implementation_value,
             items: CollectionCore::ITEMS_OFFSET as u32,
             fixed_items: STATIC_NODE_LIST_ITEMS_OFFSET as u32,
+            cursor: Some(IndexedCursor {
+                mode: CollectionCore::FILTER_AND_SCOPE_OFFSET as u32,
+                mode_value: CollectionCore::ALL_CHILDREN,
+                root: CollectionCore::ROOT_OFFSET as u32,
+                cell: CollectionCore::CURSOR_OFFSET as u32,
+                index: CollectionCore::CURSOR_INDEX_OFFSET as u32,
+                first: direct_getters::FIRST_CHILD_OFFSET as u32,
+                next: direct_getters::NEXT_SIBLING_OFFSET as u32,
+                class: item_class.map(node_class_range),
+            }),
         }
     }
 
     static GETTERS: LazyLock<[DirectIndexedGetter; 2]> = LazyLock::new(|| {
         [
-            collection(&NODE_LIST_WRAPPER_HOST_CLASS, Field::NODE_LIST_LENGTH),
-            collection(&HTML_COLLECTION_WRAPPER_HOST_CLASS, Field::HTML_COLLECTION_LENGTH),
+            collection(&NODE_LIST_WRAPPER_HOST_CLASS, Field::NODE_LIST_LENGTH, None),
+            collection(
+                &HTML_COLLECTION_WRAPPER_HOST_CLASS,
+                Field::HTML_COLLECTION_LENGTH,
+                Some(NodeClassId::Element),
+            ),
         ]
     });
     vm.host_classes().borrow_mut().set_direct_indexed_getters(&*GETTERS);
