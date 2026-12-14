@@ -154,7 +154,6 @@ public:
     // reaches the event handler of a navigable, the events and the input events targets that C++ keeps.
     static void key_input_state(EventHandler*, DOM::RustFFI::KeyInputState*);
     static bool input_events_target_edit(DOM::Node* target, DOM::RustFFI::InputEventsTargetKind, DOM::RustFFI::InputEventsTargetEdit, DOM::RustFFI::InputType, DOM::RustFFI::InputData const*, u32 typed_code_point, DOM::RustFFI::TargetRange*);
-    static void input_events_target_move(DOM::Node* target, DOM::RustFFI::InputEventsTargetKind, DOM::RustFFI::InputEventsTargetMovement, bool collapse);
     static DOM::RustFFI::EventResult key_input_step(EventHandler*, DOM::RustFFI::EventHandlerStep, DOM::Node* document, u32 modifiers);
     static bool content_navigable_event_handler(DOM::Node* container, EventHandler** handler);
     static EventHandler* hosted_focused_navigable_event_handler(EventHandler*);

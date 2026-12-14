@@ -75,12 +75,6 @@ public:
 
     // Non-standard
     void scroll_focus_into_view();
-    void move_offset_to_next_character(bool collapse_selection);
-    void move_offset_to_previous_character(bool collapse_selection);
-    void move_offset_to_next_word(bool collapse_selection);
-    void move_offset_to_previous_word(bool collapse_selection);
-    void move_offset_to_next_line(bool collapse_selection);
-    void move_offset_to_previous_line(bool collapse_selection);
 };
 
 }

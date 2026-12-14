@@ -163,21 +163,6 @@ public:
     virtual void select_all() override;
     virtual void set_selection_anchor(GC::Ref<DOM::Node>, size_t offset, TextAffinity = TextAffinity::Downstream) override;
     virtual void set_selection_focus(GC::Ref<DOM::Node>, size_t offset, TextAffinity = TextAffinity::Downstream) override;
-    virtual void move_cursor_to_start(CollapseSelection) override;
-    virtual void move_cursor_to_end(CollapseSelection) override;
-    virtual void move_cursor_to_start_of_current_line(CollapseSelection) override;
-    virtual void move_cursor_to_end_of_current_line(CollapseSelection) override;
-    virtual void move_cursor_to_start_of_paragraph(CollapseSelection) override;
-    virtual void move_cursor_to_end_of_paragraph(CollapseSelection) override;
-    virtual void move_cursor_to_physical_line_boundary(bool left, CollapseSelection) override;
-    virtual void move_cursor_to_previous_page(CollapseSelection collapse) override { move_cursor_by_page(false, collapse); }
-    virtual void move_cursor_to_next_page(CollapseSelection collapse) override { move_cursor_by_page(true, collapse); }
-    virtual void increment_cursor_position_offset(CollapseSelection) override;
-    virtual void decrement_cursor_position_offset(CollapseSelection) override;
-    virtual void increment_cursor_position_to_next_word(CollapseSelection) override;
-    virtual void decrement_cursor_position_to_previous_word(CollapseSelection) override;
-    virtual void increment_cursor_position_to_next_line(CollapseSelection) override;
-    virtual void decrement_cursor_position_to_previous_line(CollapseSelection) override;
 
     GC::Ptr<DOM::Position> cursor_position() const;
 
@@ -225,14 +210,9 @@ private:
     virtual GC::Ref<GC::Cell> as_cell() override;
 
     TextAffinity selection_end_affinity() const { return static_cast<TextAffinity>(m_text_control_core.selection_end_affinity); }
-    Optional<CSSPixels> line_move_inline_coordinate() const;
-    void set_line_move_inline_coordinate(Optional<CSSPixels>);
-
     void collapse_selection_to_offset(size_t, TextAffinity = TextAffinity::Downstream);
     void move_selection_end_to(size_t offset, TextAffinity, CollapseSelection);
-    void move_cursor(DOM::RustFFI::TextControlCaretMovement, CollapseSelection);
     void move_cursor_by_page(bool forward, CollapseSelection);
-    void move_cursor_on_lines(Layout::RustFFI::FfiTextCaretMovement, CollapseSelection, CSSPixels page_distance = 0);
     void scroll_cursor_into_view();
     void reveal_cursor_after_edit();
     void selection_was_changed(SelectionSource);

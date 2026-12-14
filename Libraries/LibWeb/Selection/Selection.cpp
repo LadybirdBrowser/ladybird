@@ -282,36 +282,6 @@ GC::Ptr<DOM::Position> Selection::cursor_position() const
     return DOM::Position::create(*range->start_container(), range->start_offset(), focus_affinity());
 }
 
-void Selection::move_offset_to_next_character(bool collapse_selection)
-{
-    DOM::RustFFI::rust_selection_modify(document().ptr(), collapse_selection ? DOM::RustFFI::SelectionAlteration::Move : DOM::RustFFI::SelectionAlteration::Extend, DOM::RustFFI::SelectionDirection::Forward, DOM::RustFFI::SelectionGranularity::Character);
-}
-
-void Selection::move_offset_to_previous_character(bool collapse_selection)
-{
-    DOM::RustFFI::rust_selection_modify(document().ptr(), collapse_selection ? DOM::RustFFI::SelectionAlteration::Move : DOM::RustFFI::SelectionAlteration::Extend, DOM::RustFFI::SelectionDirection::Backward, DOM::RustFFI::SelectionGranularity::Character);
-}
-
-void Selection::move_offset_to_next_word(bool collapse_selection)
-{
-    DOM::RustFFI::rust_selection_modify(document().ptr(), collapse_selection ? DOM::RustFFI::SelectionAlteration::Move : DOM::RustFFI::SelectionAlteration::Extend, DOM::RustFFI::SelectionDirection::Forward, DOM::RustFFI::SelectionGranularity::Word);
-}
-
-void Selection::move_offset_to_previous_word(bool collapse_selection)
-{
-    DOM::RustFFI::rust_selection_modify(document().ptr(), collapse_selection ? DOM::RustFFI::SelectionAlteration::Move : DOM::RustFFI::SelectionAlteration::Extend, DOM::RustFFI::SelectionDirection::Backward, DOM::RustFFI::SelectionGranularity::Word);
-}
-
-void Selection::move_offset_to_next_line(bool collapse_selection)
-{
-    DOM::RustFFI::rust_selection_modify(document().ptr(), collapse_selection ? DOM::RustFFI::SelectionAlteration::Move : DOM::RustFFI::SelectionAlteration::Extend, DOM::RustFFI::SelectionDirection::Forward, DOM::RustFFI::SelectionGranularity::Line);
-}
-
-void Selection::move_offset_to_previous_line(bool collapse_selection)
-{
-    DOM::RustFFI::rust_selection_modify(document().ptr(), collapse_selection ? DOM::RustFFI::SelectionAlteration::Move : DOM::RustFFI::SelectionAlteration::Extend, DOM::RustFFI::SelectionDirection::Backward, DOM::RustFFI::SelectionGranularity::Line);
-}
-
 void Selection::scroll_focus_into_view()
 {
     auto focus = focus_node();

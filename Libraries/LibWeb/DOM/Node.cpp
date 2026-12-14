@@ -4597,7 +4597,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .state = Web::EventHandler::key_input_state,
         .editing_services = Editing::editing_services,
         .input_events_target_edit = Web::EventHandler::input_events_target_edit,
-        .input_events_target_move = Web::EventHandler::input_events_target_move,
         .event_handler_step = Web::EventHandler::key_input_step,
         .content_navigable_event_handler = Web::EventHandler::content_navigable_event_handler,
         .hosted_focused_navigable_event_handler = Web::EventHandler::hosted_focused_navigable_event_handler,

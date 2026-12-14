@@ -28,10 +28,10 @@ use crate::css::css_pixels::CssPixels;
 use crate::css::property_metadata::property_id;
 use crate::dom::editability;
 use crate::dom::hooks::{self, TextSegmenterGranularity};
-use crate::dom::node::NodeCell;
+
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
-use crate::dom::node_ref::{NodeRef, NullableNodeRef};
+use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::units_slice;
 use crate::editing::algorithms::{
     child_at_index, is_block_display, is_br, is_prohibited_paragraph_child, is_text, next_in_pre_order,
@@ -56,8 +56,6 @@ use crate::painting::ffi::{
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use ak::character_types::is_ascii_space;
-
-crate::stage::main_thread_ffi_entries!();
 
 unsafe extern "C" {
     fn unicode_segmenter_previous_boundary(
@@ -116,34 +114,6 @@ pub enum AdjacentContent {
     BlockBoundary,
     ParagraphBoundary,
     RenderedContent,
-}
-
-/// A caret location as caret navigation answers one to C++.
-///
-/// A DOM boundary is not sufficient to identify a visual caret position. At a soft wrap, the same node and offset can
-/// be painted at the end of one line or the start of the next, so affinity travels with every computed destination:
-/// `downstream` where the location leans to the edge of the text that follows it.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct CaretLocation {
-    pub node: NullableNodeRef,
-    pub offset: usize,
-    pub downstream: bool,
-}
-
-impl CaretLocation {
-    /// Writes `location` to `out`, and answers whether there is one.
-    fn write(location: Option<Location>, out: &mut CaretLocation) -> bool {
-        let Some(location) = location else {
-            return false;
-        };
-        *out = CaretLocation {
-            node: Some(location.node).into(),
-            offset: location.offset,
-            downstream: location.downstream,
-        };
-        true
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2029,59 +1999,18 @@ pub(crate) fn inline_coordinate_for_editing(
     .flatten()
 }
 
-/// Runs `steps` with a navigation over `document`, whose layout `host` holds, reading it in `read`.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread from an FFI entry point.
-unsafe fn navigate<R>(
-    document: &NodeCell,
-    host: &DocumentHost,
-    read: &BegunRead,
-    steps: impl FnOnce(&mut Navigator<'_, '_>) -> R,
-) -> R {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread(host) };
-    // SAFETY: The document is live.
-    let document = unsafe { NodeRef::from_cell(document, &main_thread) };
-    let mut navigator = Navigator {
-        main_thread: &mut main_thread,
-        document,
-        host,
-        read,
-        layout_updated_for: None,
-    };
-    steps(&mut navigator)
-}
-
-/// Writes the caret location one grapheme step from `offset` in `text`, a Text node of `document`, in `direction`, to
-/// `out`, and answers whether there is one. At a soft wrap, the offset has a caret position at the end of the earlier
-/// line (where not `downstream`) and at the start of the next, and a step visits both. Runs no script.
-///
-/// # Safety
-///
-/// The document and the text must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the export takes the arguments of a character step"
-)]
-pub unsafe extern "C" fn rust_selection_location_after_character_step(
-    document: &NodeCell,
-    host: &DocumentHost,
-    read: &BegunRead,
-    text: &NodeCell,
+/// The offset and the affinity of the caret location one grapheme step from `offset` in `text` in `direction`, if
+/// there is one. At a soft wrap, the offset has a caret position at the end of the earlier line (where not
+/// `downstream`) and at the start of the next, and a step visits both. Runs no script.
+pub(crate) fn text_location_after_character_step(
+    main_thread: &mut MainThread<'_>,
+    text: NodeRef,
     offset: usize,
     downstream: bool,
     direction: SelectionDirection,
-    out: &mut CaretLocation,
-) -> bool {
-    let steps = |navigator: &mut Navigator<'_, '_>| {
-        // SAFETY: The text is live.
-        let text = unsafe { NodeRef::from_cell(text, navigator.main_thread()) };
+) -> Option<(usize, bool)> {
+    let location = navigate_for_editing(main_thread, text.document(), |navigator| {
         navigator.location_after_character_step(text, offset, downstream, direction)
-    };
-    // SAFETY: Guaranteed by the caller.
-    let location = unsafe { navigate(document, host, read, steps) };
-    CaretLocation::write(location, out)
+    })??;
+    Some((location.offset, location.downstream))
 }

@@ -7,16 +7,18 @@
 //! Moving and extending the selection of a document as the user asks for it, by a character, a word, a line and so on.
 
 use crate::css::css_pixels::CssPixels;
-use crate::dom::editability::editing_host;
+use crate::dom::editability::{editing_host, is_editable_or_editing_host};
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{RelativeBoundaryPointPosition, position_of_boundary_point};
 use crate::editing::algorithms::{BoundaryPoint, EditingBoundaryPoint};
 use crate::editing::deletion::backspace_start_point;
 use crate::editing::visible_position::VisiblePosition;
+use crate::html::key_input::InputEventsTargetMovement;
 use crate::selection::caret_navigation::{SelectionAlteration, SelectionDirection, SelectionGranularity};
-use crate::selection::core::selection_object_of;
+use crate::selection::core::{get_selection, selection_object_of};
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -134,6 +136,73 @@ pub(crate) fn modify(
         selection.set_preferred_inline_coordinate(preferred_inline_coordinate.map(CssPixels::raw_value));
     }
     hooks::selection_moved_by_user(main_thread, document, alteration == SelectionAlteration::Move);
+}
+
+/// Whether the selection of `document` lets the user move its cursor in an editing host, collapsing it where `collapse`
+/// says so.
+fn selection_allows_navigation(main_thread: &MainThread<'_>, document: NodeRef, collapse: bool) -> bool {
+    // In order for navigation to happen inside an editing host, the document must have a selection,
+    let Some(selection) = get_selection(document) else {
+        return false;
+    };
+
+    // and the focus node must be a text node or an element directly housing the caret (e.g. an empty line),
+    let Some((focus, _)) = selection.focus_point(main_thread) else {
+        return false;
+    };
+    if !focus.class_id().is_a(NodeClassId::Text) && !focus.is_element() {
+        return false;
+    }
+
+    // and if we're performing collapsed navigation (i.e. moving the caret), the focus node must be editable.
+    !collapse || is_editable_or_editing_host(main_thread, focus)
+}
+
+/// Moves the selection of `document` as the user moves the cursor of its editing host with `movement`, collapsing it
+/// or extending it as `collapse` says.
+///
+/// Allocates, and can run script, as a selection that moves into another editing host focuses it.
+pub(crate) fn move_editing_host_cursor(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    movement: InputEventsTargetMovement,
+    collapse: bool,
+) {
+    use InputEventsTargetMovement as Movement;
+    use SelectionDirection::{Backward, Forward};
+    use SelectionGranularity as Granularity;
+    let (direction, granularity) = match movement {
+        Movement::Start | Movement::StartOfCurrentLine => (Backward, Granularity::LineBoundary),
+        Movement::End | Movement::EndOfCurrentLine => (Forward, Granularity::LineBoundary),
+        Movement::StartOfParagraph => (Backward, Granularity::ParagraphBoundary),
+        Movement::EndOfParagraph => (Forward, Granularity::ParagraphBoundary),
+        Movement::LeftEndOfLine => (Backward, Granularity::PhysicalLineBoundary),
+        Movement::RightEndOfLine => (Forward, Granularity::PhysicalLineBoundary),
+        Movement::StartOfDocument => (Backward, Granularity::DocumentBoundary),
+        Movement::EndOfDocument => (Forward, Granularity::DocumentBoundary),
+        Movement::PreviousPage => (Backward, Granularity::Page),
+        Movement::NextPage => (Forward, Granularity::Page),
+        Movement::NextCharacter => (Forward, Granularity::Character),
+        Movement::PreviousCharacter => (Backward, Granularity::Character),
+        Movement::NextWord => (Forward, Granularity::Word),
+        Movement::PreviousWord => (Backward, Granularity::Word),
+        Movement::NextLine => (Forward, Granularity::Line),
+        Movement::PreviousLine => (Backward, Granularity::Line),
+    };
+    let allowed = if granularity == Granularity::Line {
+        get_selection(document).is_some()
+    } else {
+        selection_allows_navigation(main_thread, document, collapse)
+    };
+    if !allowed {
+        return;
+    }
+    let alteration = if collapse {
+        SelectionAlteration::Move
+    } else {
+        SelectionAlteration::Extend
+    };
+    modify(main_thread, document, alteration, direction, granularity);
 }
 
 /// Selects the contents of the editing host of the selection of `document`, as the Select All user action does.
