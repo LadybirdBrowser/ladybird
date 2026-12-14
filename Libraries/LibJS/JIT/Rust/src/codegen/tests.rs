@@ -149,6 +149,8 @@ struct TestState {
     generic_calls: u32,
     /// How often `libjs_jit_create_arguments` ran.
     arguments_created: u32,
+    /// The receiver, site cache and property name passed to `libjs_jit_remember_vm_cache_get`.
+    vm_cache_lesson: Option<(u64, u64, u64)>,
     /// What direct calls did.
     direct: direct_calls::DirectCallState,
 }

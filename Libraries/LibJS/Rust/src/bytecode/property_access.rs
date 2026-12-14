@@ -99,6 +99,10 @@ fn remember_keyed_lookup(site_cache: &PropertyLookupCache, site_cache_key: u64, 
     });
 }
 
+fn can_use_keyed_slot(value: Value) -> bool {
+    !is_shared_accessor(value) && (!value.is_accessor() || value.as_accessor().cached_value_key().is_none())
+}
+
 /// Copies the entry of the VM's keyed property lookup cache for the shape of `object` and the name whose identity is
 /// `name_identity` into `site_cache`, the megamorphic cache of a named get whose compiled code missed its tables and
 /// then found that entry. The tables then have it inline the next time, unless the get sees more shapes than they
@@ -111,7 +115,17 @@ pub fn remember_vm_cache_get(vm: &Vm, object: Gc<Object>, site_cache: &PropertyL
     else {
         return;
     };
-    if entry.shape_key() == Some(ShapeKey::of(shape)) && site_cache.take_vm_cache_lesson() {
+    if entry.shape_key() != Some(ShapeKey::of(shape)) {
+        return;
+    }
+    // The JIT found the slot, but another object of this shape may have a different accessor.
+    // Apply the same restrictions as a keyed get before teaching the site about it.
+    if entry.entry_type != PropertyLookupCacheEntryType::GetMissingProperty
+        && !can_use_keyed_slot(entry.prototype.unwrap_or(object).get_direct(entry.property_offset))
+    {
+        return;
+    }
+    if site_cache.take_vm_cache_lesson() {
         remember_keyed_lookup(site_cache, 0, &entry);
     }
 }
@@ -134,9 +148,6 @@ pub fn get_by_value_with_keyed_cache(
     let shape = base_object.shape();
     let keyed_property_lookup_cache = vm.keyed_property_lookup_cache();
     let entry_index = KeyedPropertyLookupCache::entry_index_for(shape, property_name);
-    let can_use_slot = |value: Value| {
-        !is_shared_accessor(value) && (!value.is_accessor() || value.as_accessor().cached_value_key().is_none())
-    };
     let remember = |entry: &KeyedPropertyLookup| {
         if let Some((site_cache, site_cache_key)) = site_cache {
             remember_keyed_lookup(site_cache, site_cache_key, entry);
@@ -151,7 +162,7 @@ pub fn get_by_value_with_keyed_cache(
         match entry.entry_type {
             PropertyLookupCacheEntryType::GetOwnProperty => {
                 let value = base_object.get_direct(entry.property_offset);
-                if can_use_slot(value) {
+                if can_use_keyed_slot(value) {
                     remember(&entry);
                     return get_cached_property_value(vm, value, this_value);
                 }
@@ -163,7 +174,7 @@ pub fn get_by_value_with_keyed_cache(
             {
                 let prototype = entry.prototype.expect("an inherited property has a holder");
                 let value = prototype.get_direct(entry.property_offset);
-                if can_use_slot(value) {
+                if can_use_keyed_slot(value) {
                     remember(&entry);
                     return get_cached_property_value(vm, value, this_value);
                 }
