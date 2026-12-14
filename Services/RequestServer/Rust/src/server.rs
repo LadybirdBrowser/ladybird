@@ -997,8 +997,9 @@ impl Server {
                     ..self.lookup_options()
                 };
                 // Whatever connects to the host would bypass a proxy, and a proxy that resolves names would never see
-                // this lookup, so nothing is looked up while one is configured.
-                let is_proxied = !self.proxy_configuration.borrow().is_empty();
+                // this lookup, so nothing is looked up while one is configured. A lookup in the cache only sends
+                // nothing, so it is answered then too.
+                let is_proxied = !self.proxy_configuration.borrow().is_empty() && !options.cache_only;
                 // NB: The task holds the client weakly, so that a slow lookup does not keep a disconnected client and
                 //     its multi handles alive.
                 let (client, resolver) = (Rc::downgrade(&client), client.resolver.clone());
