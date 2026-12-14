@@ -212,6 +212,12 @@ impl PrimitiveString {
         Self::create_from_inline_characters(vm, inline_characters, characters.len())
     }
 
+    fn create_from_short_ascii(vm: &Vm, characters: &[u8]) -> Gc<PrimitiveString> {
+        debug_assert!((2..size_of::<usize>()).contains(&characters.len()));
+        let string = Utf16String::from_ascii(characters);
+        Self::create_from_nontrivial_fly_string(vm, &to_utf16_fly_string(&string))
+    }
+
     /// Creates a string of the first `length` of `characters`, which are ASCII.
     fn create_from_inline_characters(
         vm: &Vm,
@@ -221,8 +227,7 @@ impl PrimitiveString {
         // The callers already handled empty strings and single ASCII characters.
         debug_assert!((2..=INLINE_STRING_CAPACITY).contains(&length));
         if length < size_of::<usize>() {
-            let string = Utf16String::from_ascii(&characters[..length]);
-            return Self::create_from_nontrivial_fly_string(vm, &to_utf16_fly_string(&string));
+            return Self::create_from_short_ascii(vm, &characters[..length]);
         }
         vm.heap().allocate(|_| InlineString::new(characters, length)).upcast()
     }
@@ -492,11 +497,12 @@ impl PrimitiveString {
         if code_unit_length <= INLINE_STRING_CAPACITY
             && let Some(characters) = string.flat_ascii_characters()
         {
+            let characters = &characters[code_unit_offset..code_unit_offset + code_unit_length];
+            if code_unit_length < size_of::<usize>() {
+                return Self::create_from_short_ascii(vm, characters);
+            }
             let mut copied_characters = [0; INLINE_STRING_CAPACITY];
-            copy_few_bytes(
-                &mut copied_characters,
-                &characters[code_unit_offset..code_unit_offset + code_unit_length],
-            );
+            copy_few_bytes(&mut copied_characters, characters);
             return Self::create_from_inline_characters(vm, copied_characters, code_unit_length);
         }
 
