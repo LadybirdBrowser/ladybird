@@ -29,6 +29,8 @@ StaticNodeList::StaticNodeList(ReadonlySpan<GC::Ref<Node>> nodes)
     , m_static_nodes(nodes)
 {
     static_assert(offsetof(StaticNodeList, m_static_nodes) + decltype(m_static_nodes)::offset_of_size() == RustFFI::STATIC_NODE_LIST_LENGTH_OFFSET);
+    static_assert(offsetof(StaticNodeList, m_static_nodes) + decltype(m_static_nodes)::offset_of_outline_buffer() == RustFFI::STATIC_NODE_LIST_ITEMS_OFFSET);
+    static_assert(sizeof(GC::Ref<Node>) == sizeof(Node*));
 }
 
 StaticNodeList::StaticNodeList(Vector<GC::Ref<Node>>&& nodes)

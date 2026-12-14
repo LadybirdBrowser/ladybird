@@ -435,6 +435,8 @@ pub mod keyed_feedback_bits {
     pub const TYPED_ARRAY_MASK: u32 = MAGICAL_LENGTH - (1 << TYPED_ARRAY_SHIFT);
     /// GetLength receivers with the array's magical length property.
     pub const MAGICAL_LENGTH: u32 = 1 << 24;
+    /// One bit per direct indexed getter in the VM's host class registry.
+    pub const DIRECT_INDEXED_GETTER_SHIFT: u32 = 25;
 }
 
 impl CallFeedbackSnapshot {
@@ -1194,6 +1196,8 @@ pub struct RuntimeInfo {
     /// opcode, or 0 if there is none. `codegen::slow_path_symbol()` names the
     /// function for each opcode and the calling convention it is called with.
     pub slow_paths: &'static [u64],
+    /// Storage descriptions indexed by the direct getter bits in keyed feedback.
+    pub direct_indexed_getters: &'static [libjs_abi::direct_getter::DirectIndexedGetter],
     /// `i64 libjs_jit_call(VM*, ExecutionContext*, u32 pc)`: runs the call
     /// instruction at `pc` to completion, writes its result into its
     /// destination slot, and returns a slow path control word.

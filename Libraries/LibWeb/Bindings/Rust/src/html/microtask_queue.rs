@@ -654,6 +654,8 @@ pub unsafe extern "C" fn web_html_initialize_agent(
     vm.set_host_console_will_print(crate::webdriver::bidi::console_steps);
     vm.set_host_realm_may_see_frames_of_realm(Some(host_realm_may_see_frames_of_realm));
     install_diagnostic_hooks(vm);
+    #[cfg(web_idl_bindings)]
+    crate::bindings::interface::install_direct_indexed_getters(vm);
     if let Some(async_wait_event_loop) = async_wait_event_loop {
         // SAFETY: Guaranteed by the caller.
         unsafe { install_async_wait_hooks(vm, async_wait_event_loop) };

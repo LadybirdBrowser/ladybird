@@ -149,6 +149,11 @@ public:
     bool is_empty() const { return size() == 0; }
     ALWAYS_INLINE size_t size() const { return m_size; }
     static constexpr size_t offset_of_size() { return offsetof(Vector, m_size); }
+    static constexpr size_t offset_of_outline_buffer()
+    requires(inline_capacity == 0)
+    {
+        return offsetof(Vector, m_metadata) + offsetof(decltype(m_metadata), outline_buffer);
+    }
     size_t capacity() const { return m_capacity; }
 
     ALWAYS_INLINE StorageType* data()

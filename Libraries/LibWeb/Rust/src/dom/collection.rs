@@ -66,9 +66,10 @@ crate::stage::main_thread_ffi_entries!(without_host);
 pub const COLLECTION_CORE_OFFSET: usize = 72;
 
 /// A StaticNodeList uses the same wrapper as a LiveNodeList, but has a vector in place of a collection core.
-/// NodeList.cpp sets this embedder flag and StaticNodeList.cpp verifies the offset of the vector's size.
+/// NodeList.cpp sets this embedder flag and StaticNodeList.cpp verifies the offsets of the size and buffer.
 pub const WRAPPABLE_IS_STATIC_NODE_LIST: u8 = 1 << 3;
 pub const STATIC_NODE_LIST_LENGTH_OFFSET: usize = 24;
+pub const STATIC_NODE_LIST_ITEMS_OFFSET: usize = 40;
 
 /// Where Node::RareData caches the childNodes and children collections. Node.cpp verifies both offsets.
 pub const RARE_DATA_CHILD_NODES_OFFSET: usize = 40;
@@ -294,8 +295,9 @@ const _: () = assert!(size_of::<CollectionNames>() == 24 && align_of::<Collectio
 const _: () = assert!(offset_of!(CollectionNames, class_names) == 16);
 
 impl CollectionCore {
-    // The fields the direct length getter reads, relative to the collection's cell.
+    // The fields the direct length and indexed getters use, relative to the collection's cell.
     pub const LENGTH_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, length);
+    pub const ITEMS_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, list);
     pub const STAMP_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, stamp);
     pub const CPP_STATE_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, cpp_state);
 

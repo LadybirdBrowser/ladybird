@@ -16,6 +16,7 @@ use crate::bytecode::feedback::{
 use crate::bytecode::instruction::OpCode;
 use crate::bytecode::instruction_at;
 use crate::bytecode::op;
+use crate::embedding::host::host_object::host_class_of;
 use crate::interpreter::runtime_functions::SlowPathControl;
 use crate::interpreter::vm::Vm;
 use crate::jit::code::CompileState;
@@ -167,14 +168,14 @@ pub fn record_keyed(vm: &Vm, slot: u16, base: Value, property: Value) {
     record_change_for_running_executable(vm, |feedback| {
         let keyed = &feedback.keyed()[usize::from(slot)];
         let old_bits = keyed.bits.get();
-        let new_bits = old_bits | keyed_bits(keyed, base, property);
+        let new_bits = old_bits | keyed_bits(vm, keyed, base, property);
         keyed.bits.set(new_bits);
         new_bits != old_bits
     });
 }
 
 /// The keyed feedback bits of an access of `property` on `base`, noting a string or symbol key as the last key.
-fn keyed_bits(keyed: &KeyedFeedback, base: Value, property: Value) -> u32 {
+fn keyed_bits(vm: &Vm, keyed: &KeyedFeedback, base: Value, property: Value) -> u32 {
     if property.is_int32() {
         let Ok(index) = u32::try_from(property.as_i32()) else {
             return keyed_feedback_bits::OTHER_KEY | keyed_feedback_bits::OTHER_ELEMENTS;
@@ -190,6 +191,13 @@ fn keyed_bits(keyed: &KeyedFeedback, base: Value, property: Value) -> u32 {
                 ByteLength::Length(length) if (index as usize) < length => {}
                 _ => bits |= keyed_feedback_bits::OUT_OF_BOUNDS,
             }
+        } else if object.is_platform_object()
+            && let Some(class) = host_class_of(&object)
+            && let Some(getter) = vm.host_classes().borrow().direct_indexed_getter_index(class)
+            && getter < (u32::BITS - keyed_feedback_bits::DIRECT_INDEXED_GETTER_SHIFT) as usize
+        {
+            // These objects get indexed properties from their embedder, outside ordinary indexed storage.
+            bits |= 1 << (keyed_feedback_bits::DIRECT_INDEXED_GETTER_SHIFT + getter as u32);
         } else {
             bits |= match object.indexed_storage_kind() {
                 IndexedStorageKind::Packed => keyed_feedback_bits::PACKED,

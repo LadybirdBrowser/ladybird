@@ -532,6 +532,7 @@ pub fn runtime_info(
     let mut info = RuntimeInfo {
         no_htmldda_objects: !vm.jit.htmldda_objects_exist(),
         slow_paths: addresses.slow_paths,
+        direct_indexed_getters: vm.host_classes().borrow().direct_indexed_getters(),
         jit_call: jit_function_address!(super::calls::libjs_jit_call),
         call_forwarding_arguments: jit_function_address!(super::calls::libjs_jit_call_forwarding_arguments),
         finish_direct_call: jit_function_address!(super::calls::libjs_jit_finish_direct_call),

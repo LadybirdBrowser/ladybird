@@ -1358,6 +1358,10 @@ define_ops! {
             property: u32,
             direct_getter: Option<(CellId, List<DirectGetterFields>)>,
         },
+        /// The object returned by a host object's indexed getter (tagged receiver, int32 index), or
+        /// the empty sentinel on a miss. An out-of-bounds index may name an inherited property.
+        /// Bit i of `getters` selects entry i of `RuntimeInfo::direct_indexed_getters`.
+        ProbeDirectIndexedGetter { getters: u32 },
         /// The value of the own data property (or, for a missing property,
         /// `undefined`) that the string or symbol input 1 names on the object in
         /// input 0, where keyed property lookup cache `cache` of executable

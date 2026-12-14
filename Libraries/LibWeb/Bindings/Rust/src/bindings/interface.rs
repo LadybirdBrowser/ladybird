@@ -939,6 +939,41 @@ pub(crate) fn define_attribute(
     );
 }
 
+/// Indexed properties use the same length and validity checks as the length getter. A class that overrides
+/// the indexed getter must opt in separately, even when it inherits the length getter.
+#[cfg(web_idl_bindings)]
+pub(crate) fn install_direct_indexed_getters(vm: &Vm) {
+    use super::generated::wrapper_classes::{HTML_COLLECTION_WRAPPER_HOST_CLASS, NODE_LIST_WRAPPER_HOST_CLASS};
+    use libjs_rust::api::DirectIndexedGetter;
+    use libweb_rust::dom::collection::{CollectionCore, STATIC_NODE_LIST_ITEMS_OFFSET};
+    use std::sync::LazyLock;
+
+    fn collection(class: &'static JSHostClass, length: Field) -> DirectIndexedGetter {
+        let fields = wrappable_direct_getter(class, length);
+        let DirectGetterValue::CachedUint32(cache) = fields.value else {
+            unreachable!()
+        };
+        DirectIndexedGetter {
+            host_class: core::ptr::from_ref(class) as u64,
+            wrapper_implementation: fields.wrapper_implementation,
+            main_world_wrapper: direct_getters::MAIN_WORLD_WRAPPER_OFFSET as u32,
+            weak_impl_value: libgc_api::layout::WEAK_IMPL_POINTER_OFFSET as u32,
+            cache,
+            length: fields.implementation_value,
+            items: CollectionCore::ITEMS_OFFSET as u32,
+            fixed_items: STATIC_NODE_LIST_ITEMS_OFFSET as u32,
+        }
+    }
+
+    static GETTERS: LazyLock<[DirectIndexedGetter; 2]> = LazyLock::new(|| {
+        [
+            collection(&NODE_LIST_WRAPPER_HOST_CLASS, Field::NODE_LIST_LENGTH),
+            collection(&HTML_COLLECTION_WRAPPER_HOST_CLASS, Field::HTML_COLLECTION_LENGTH),
+        ]
+    });
+    vm.host_classes().borrow_mut().set_direct_indexed_getters(&*GETTERS);
+}
+
 fn node_class_range(class: NodeClassId) -> ClassIdRange {
     let (first, last) = direct_getters::node_class_id_range(class);
     ClassIdRange {

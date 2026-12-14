@@ -625,17 +625,18 @@ fn visit_value_branch<'f>(
         }
         ControlFlow::Continue(passed) => passed,
     };
-    // Strings that are the empty value where only the slow path makes
-    // them are strings where they are not.
+    // Some nodes have a known result kind on the edge where they succeeded.
     if let BranchCondition::TaggedEquals { equal } = condition
         && graph.constant_value(inputs[1]) == Some(value::EMPTY)
-        && matches!(
-            graph.node(inputs[0]).op,
-            Op::ConcatenateStrings { .. } | Op::IntegerToString
-        )
     {
         let not_empty = if equal { &mut facts } else { &mut passed };
-        not_empty.set_value_kind(inputs[0], ValueKind::String);
+        match graph.node(inputs[0]).op {
+            Op::ConcatenateStrings { .. } | Op::IntegerToString => {
+                not_empty.set_value_kind(inputs[0], ValueKind::String);
+            }
+            Op::ProbeDirectIndexedGetter { .. } => not_empty.set_object(inputs[0]),
+            _ => {}
+        }
     }
     edges.push((if_true, passed));
     edges.push((if_false, facts));
