@@ -353,6 +353,21 @@ fn change_or_report(
 }
 
 /// # Safety
+/// `registry` must be live, and `on_origin` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_take_forgotten_origins(
+    registry: &mut ExtensionRegistry,
+    ctx: *mut c_void,
+    on_origin: OnString,
+) {
+    abort_on_panic(|| {
+        for origin in registry.take_forgotten_origins() {
+            report(ctx, on_origin, &origin);
+        }
+    });
+}
+
+/// # Safety
 /// `registry` must be live, and `on_warning` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_registry_take_installed_warnings(
