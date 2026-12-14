@@ -189,7 +189,8 @@ public:
     bool multiple_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_MULTIPLE_APPLIES); }
     bool required_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_REQUIRED_APPLIES); }
     bool checked_applies() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_CHECKED_APPLIES); }
-    bool has_selectable_text() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_HAS_SELECTABLE_TEXT); }
+    // NB: Out of line, since WebContent asks it too, and the LibWeb DLL on Windows does not export the type facts.
+    bool has_selectable_text() const;
 
     bool supports_a_picker() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_SUPPORTS_A_PICKER); }
     bool is_open() const { return has_text_control_flag(DOM::RustFFI::INPUT_PICKER_IS_OPEN); }

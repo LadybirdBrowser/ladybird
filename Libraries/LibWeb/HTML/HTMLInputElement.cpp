@@ -700,6 +700,11 @@ void HTMLInputElement::did_lose_focus()
     DOM::RustFFI::rust_html_input_commit_changes_that_lost_focus(this);
 }
 
+bool HTMLInputElement::has_selectable_text() const
+{
+    return has_type_fact(DOM::RustFFI::INPUT_FACT_HAS_SELECTABLE_TEXT);
+}
+
 // https://html.spec.whatwg.org/multipage/input.html#input-type-change
 // NB: libweb_rust runs the other type change steps, see Rust/src/html/input_attributes.rs.
 bool HTMLInputElement::input_type_changed(TypeAttributeState new_state)
