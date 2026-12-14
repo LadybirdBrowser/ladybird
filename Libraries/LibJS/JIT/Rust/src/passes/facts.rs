@@ -23,6 +23,7 @@
 //! properties has seen yet keep their facts too: no other code can reach
 //! them.
 
+use core::cmp::Ordering;
 use core::ops::ControlFlow;
 
 use crate::code::Repr;
@@ -239,6 +240,33 @@ impl<'w, K: Ord + Copy, V: Copy> FactMap<'w, K, V> {
         if let Ok(index) = self.find(key) {
             self.0.make_mut(zone).remove(index);
         }
+    }
+
+    /// Visit the two lists in key order together, keeping only the facts that hold on both paths.
+    fn merge(&mut self, zone: &'w Zone, other: &Self, mut combine: impl FnMut(&mut V, V) -> bool) {
+        let mut candidates = other.as_slice();
+        narrow_unless_shared(&mut self.0, &other.0, zone, |entries| {
+            entries.retain_mut(|(key, value)| {
+                while let Some(((other_key, other_value), rest)) = candidates.split_first() {
+                    match other_key.cmp(key) {
+                        Ordering::Less => candidates = rest,
+                        Ordering::Equal => {
+                            candidates = rest;
+                            return combine(value, *other_value);
+                        }
+                        Ordering::Greater => return false,
+                    }
+                }
+                false
+            });
+        });
+    }
+
+    fn intersect(&mut self, zone: &'w Zone, other: &Self)
+    where
+        V: PartialEq,
+    {
+        self.merge(zone, other, |a, b| *a == b);
     }
 
     fn keys(&self) -> impl Iterator<Item = &K> {
@@ -1047,21 +1075,14 @@ impl<'w> Facts<'w> {
         let mut merged = first;
         let zone = merged.zone;
         for other in facts {
-            narrow_unless_shared(&mut merged.kinds.0, &other.kinds.0, zone, |kinds| {
-                kinds.retain_mut(|(value, kinds)| {
-                    let Some(other) = other.kinds.get(value) else {
-                        return false;
-                    };
-                    *kinds = kinds.union(*other);
-                    true
-                });
+            merged.kinds.merge(zone, &other.kinds, |kinds, other| {
+                *kinds = kinds.union(other);
+                true
             });
             narrow_unless_shared(&mut merged.checked_values.0, &other.checked_values.0, zone, |values| {
                 values.retain(|value| other.checked_values.contains(value));
             });
-            narrow_unless_shared(&mut merged.elements.0, &other.elements.0, zone, |elements| {
-                elements.retain(|(value, kind)| other.elements.get(value) == Some(kind));
-            });
+            merged.elements.intersect(zone, &other.elements);
             narrow_unless_shared(
                 &mut merged.valid_prototype_chains.0,
                 &other.valid_prototype_chains.0,
@@ -1070,9 +1091,7 @@ impl<'w> Facts<'w> {
                     chains.retain(|cell| other.valid_prototype_chains.contains(cell));
                 },
             );
-            narrow_unless_shared(&mut merged.contents.0, &other.contents.0, zone, |contents| {
-                contents.retain(|(location, value)| other.contents.get(location) == Some(value));
-            });
+            merged.contents.intersect(zone, &other.contents);
             narrow_unless_shared(&mut merged.unexposed.0, &other.unexposed.0, zone, |unexposed| {
                 unexposed.retain(|object| other.unexposed.contains(object));
             });
@@ -1082,33 +1101,19 @@ impl<'w> Facts<'w> {
                 }
             }
             merged.code_valid &= other.code_valid;
-            narrow_unless_shared(
-                &mut merged.branch_outcomes.0,
-                &other.branch_outcomes.0,
-                zone,
-                |outcomes| {
-                    outcomes.retain(|(key, holds)| other.branch_outcomes.get(key) == Some(holds));
-                },
-            );
-            narrow_unless_shared(&mut merged.refinements.0, &other.refinements.0, zone, |refinements| {
-                refinements.retain(|(key, value)| other.refinements.get(key) == Some(value));
-            });
-            narrow_unless_shared(&mut merged.shapes.0, &other.shapes.0, zone, |shapes| {
-                shapes.retain_mut(|(value, shapes)| {
-                    let Some(other_shapes) = other.shapes.get(value) else {
-                        return false;
-                    };
-                    if other_shapes.iter().any(|shape| !shapes.contains(shape)) {
-                        let mut united = ZoneVec::from_slice_in(shapes, zone);
-                        for shape in *other_shapes {
-                            if !united.contains(shape) {
-                                united.push(*shape);
-                            }
+            merged.branch_outcomes.intersect(zone, &other.branch_outcomes);
+            merged.refinements.intersect(zone, &other.refinements);
+            merged.shapes.merge(zone, &other.shapes, |shapes, other_shapes| {
+                if other_shapes.iter().any(|shape| !shapes.contains(shape)) {
+                    let mut united = ZoneVec::from_slice_in(shapes, zone);
+                    for shape in other_shapes {
+                        if !united.contains(shape) {
+                            united.push(*shape);
                         }
-                        *shapes = united.into_slice();
                     }
-                    true
-                });
+                    *shapes = united.into_slice();
+                }
+                true
             });
         }
         let shapes = &merged.shapes;
@@ -1212,6 +1217,26 @@ mod tests {
         assert_eq!(merged.shapes(a), Some(&[shape(10), shape(11)][..]));
         assert_eq!(merged.shapes(b), None);
         assert_eq!(merged.contents(named(a, 0)), Some(c));
+    }
+
+    #[test]
+    fn intersecting_maps_skips_missing_keys_on_either_side() {
+        let zone = crate::test_zone();
+        let mut left = FactMap::new();
+        let mut right = FactMap::new();
+        for key in [1, 3, 5, 6, 8, 9] {
+            left.insert(zone, key, key);
+        }
+        for key in [2, 3, 4, 6, 7, 8] {
+            right.insert(zone, key, key);
+        }
+        right.insert(zone, 6, 0);
+        let before = left.share();
+        left.intersect(zone, &right);
+        assert_eq!(left.as_slice(), &[(3, 3), (8, 8)]);
+        right.intersect(zone, &before);
+        assert_eq!(left, right);
+        assert_eq!(before.as_slice().len(), 6);
     }
 
     #[test]
