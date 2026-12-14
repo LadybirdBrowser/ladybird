@@ -263,7 +263,9 @@ impl ConnectionState {
 
 impl Drop for ConnectionState {
     fn drop(&mut self) {
-        self.weakable.revoke_weak_refs();
+        if !self.has_died {
+            self.die();
+        }
     }
 }
 
