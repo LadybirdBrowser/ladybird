@@ -431,7 +431,7 @@ impl<'a> Assembler<'a> {
         self.emit_modrm_rm(reg, &rm, trailing_immediate_size);
     }
 
-    fn op_rr(&mut self, width: Width, opcode: &[u8], reg: Gpr, rm: Gpr) {
+    fn op_rr<const N: usize>(&mut self, width: Width, opcode: &[u8; N], reg: Gpr, rm: Gpr) {
         self.emit_instruction(
             Prefix::None,
             width == Width::W64,
@@ -443,7 +443,7 @@ impl<'a> Assembler<'a> {
         );
     }
 
-    fn op_rm(&mut self, width: Width, opcode: &[u8], reg: u8, address: &Address) {
+    fn op_rm<const N: usize>(&mut self, width: Width, opcode: &[u8; N], reg: u8, address: &Address) {
         self.emit_instruction(
             Prefix::None,
             width == Width::W64,
@@ -455,7 +455,7 @@ impl<'a> Assembler<'a> {
         );
     }
 
-    fn sse_rr(&mut self, prefix: Prefix, w: bool, opcode: &[u8], reg: u8, rm: u8) {
+    fn sse_rr<const N: usize>(&mut self, prefix: Prefix, w: bool, opcode: &[u8; N], reg: u8, rm: u8) {
         self.emit_instruction(prefix, w, opcode, reg, Rm::Reg(rm), ByteRegisters::No, 0);
     }
 
