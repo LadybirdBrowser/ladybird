@@ -8,10 +8,11 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::rc::Rc;
 
 use ak::Utf16String;
 use libjs_rust::api::Trace;
-use libweb_rust::NativeStyleSheetFlag;
+use libweb_rust::{NativeRuleList, NativeStyleSheet, NativeStyleSheetFlag};
 
 use super::css_rule::wrap_cpp_cell;
 use super::css_style_sheet::CSSStyleSheet;
@@ -24,7 +25,6 @@ use crate::bindings::world::BrandedCallContext;
 
 unsafe extern "C" {
     fn web_css_sheet_state_external_memory_size(state: *mut c_void) -> usize;
-    fn web_css_sheet_state_flag(state: *mut c_void, flag: u8) -> bool;
     fn web_css_sheet_state_set_disabled(state: *mut c_void, disabled: bool);
     fn web_css_sheet_state_location(state: *mut c_void, location: *mut usize) -> bool;
     fn web_css_sheet_state_title(state: *mut c_void) -> usize;
@@ -37,13 +37,16 @@ unsafe extern "C" {
 pub(crate) struct StyleSheet {
     /// The cell that holds the Web::CSS::StyleSheetState, which attaches the sheet to its documents and loads it.
     state: CppCell,
+    /// The sheet's native rules, media and flags, which the state holds too.
+    #[gc(untraced)]
+    native: Rc<NativeStyleSheet>,
 }
 
 impl Wrappable for StyleSheet {}
 
 impl StyleSheet {
-    pub(crate) fn new(state: CppCell) -> Self {
-        Self { state }
+    pub(crate) fn new(state: CppCell, native: Rc<NativeStyleSheet>) -> Self {
+        Self { state, native }
     }
 
     pub(crate) fn state(&self) -> *mut c_void {
@@ -60,8 +63,11 @@ impl StyleSheet {
     }
 
     pub(crate) fn flag(&self, flag: NativeStyleSheetFlag) -> bool {
-        // SAFETY: The cell is live.
-        unsafe { web_css_sheet_state_flag(self.state(), flag as u8) }
+        self.native.flag(flag)
+    }
+
+    pub(crate) fn native_rules(&self) -> Rc<NativeRuleList> {
+        self.native.native_rules()
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheet-type

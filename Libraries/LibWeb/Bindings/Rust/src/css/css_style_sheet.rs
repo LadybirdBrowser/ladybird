@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
-use libweb_rust::{NativeRule, NativeRuleList, NativeRuleType, NativeStyleSheetFlag};
+use libweb_rust::{NativeRule, NativeRuleList, NativeRuleType, NativeStyleSheet, NativeStyleSheetFlag};
 
 use super::css_grouping_rule::{insertion_error, validate_rule_removal};
 use super::css_rule::{AnyCSSRule, RuleText};
@@ -37,7 +37,6 @@ unsafe extern "C" {
         media_text: usize,
         disabled: bool,
     ) -> *mut c_void;
-    fn web_css_sheet_state_native_rules(state: *mut c_void) -> *const c_void;
     fn web_css_sheet_state_owner_rule(state: *mut c_void) -> *mut c_void;
     fn web_css_sheet_state_rule_list(state: *mut c_void) -> *mut c_void;
     fn web_css_sheet_state_parse_rule(state: *mut c_void, rule: usize) -> *const c_void;
@@ -81,9 +80,9 @@ impl Inherits<StyleSheet> for CSSStyleSheet {
 }
 
 impl CSSStyleSheet {
-    pub(crate) fn create(vm: &Vm, state: CppCell) -> Ref<Self> {
+    pub(crate) fn create(vm: &Vm, state: CppCell, native: Rc<NativeStyleSheet>) -> Ref<Self> {
         allocate(vm, |_| Self {
-            style_sheet: StyleSheet::new(state),
+            style_sheet: StyleSheet::new(state, native),
         })
     }
 
@@ -95,11 +94,8 @@ impl CSSStyleSheet {
         self.style_sheet.state()
     }
 
-    fn native_rules(&self) -> Rc<NativeRuleList> {
-        // SAFETY: The cell is live.
-        let rules = unsafe { web_css_sheet_state_native_rules(self.state()) };
-        // SAFETY: LibWeb returns the live list of the sheet.
-        unsafe { NativeRuleList::retained_from_raw(rules.cast()) }
+    pub(crate) fn native_rules(&self) -> Rc<NativeRuleList> {
+        self.style_sheet.native_rules()
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-cssstylesheet

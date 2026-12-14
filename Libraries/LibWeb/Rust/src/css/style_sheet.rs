@@ -94,6 +94,27 @@ pub struct NativeStyleSheet {
 }
 
 impl NativeStyleSheet {
+    /// The sheet that the pointer points to, which keeps its reference.
+    ///
+    /// # Safety
+    ///
+    /// `sheet` must point to a live sheet that an `Rc` owns.
+    pub unsafe fn retained_from_raw(sheet: *const Self) -> Rc<Self> {
+        // SAFETY: The caller passes a pointer into a live Rc.
+        unsafe {
+            Rc::increment_strong_count(sheet);
+            Rc::from_raw(sheet)
+        }
+    }
+
+    pub fn flag(&self, flag: NativeStyleSheetFlag) -> bool {
+        self.flags.get() & flag as u8 != 0
+    }
+
+    pub fn native_rules(&self) -> Rc<NativeRuleList> {
+        self.rules.clone()
+    }
+
     pub(crate) fn shared_compiled(&self) -> Option<Rc<SharedCompiledSheet>> {
         let shared = self.shared_compiled.take();
         self.shared_compiled.set(shared.clone());
@@ -812,7 +833,7 @@ pub unsafe extern "C" fn rust_style_sheet_publish_layer_order(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_style_sheet_flag(sheet: &NativeStyleSheet, flag: NativeStyleSheetFlag) -> bool {
-    sheet.flags.get() & flag as u8 != 0
+    sheet.flag(flag)
 }
 
 #[unsafe(no_mangle)]
