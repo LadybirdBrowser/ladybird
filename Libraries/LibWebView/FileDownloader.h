@@ -111,6 +111,7 @@ public:
     void resume_download(u64 id);
     void pause_active_downloads();
     void fail_download(u64 id, String);
+    void remove_inactive_download(u64 id);
     Vector<u64> prune_inactive_downloads(IsPrivate);
     Vector<u64> remove_inactive_downloads_created_since(UnixDateTime, Optional<IsPrivate> = {});
 

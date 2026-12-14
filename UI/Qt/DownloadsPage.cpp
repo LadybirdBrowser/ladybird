@@ -116,6 +116,8 @@ void DownloadsPage::received_message(String const& name, JsonValue const& data)
         show_download_in_folder(data);
     else if (name == "copyDownloadLink"sv)
         copy_download_link(data);
+    else if (name == "removeDownload"sv)
+        remove_download(data);
 }
 
 void DownloadsPage::download_added(FileDownloader::Download const& download)
@@ -231,6 +233,15 @@ void DownloadsPage::show_download_in_folder(JsonValue const& data)
     if (!consume_user_activation())
         return;
     RemoteDownloads::the().show_in_folder(download->id);
+}
+
+void DownloadsPage::remove_download(JsonValue const& data)
+{
+    auto download = download_from_message(data, m_is_private);
+    if (!download.has_value() || FileDownloader::status_is_active(download->status))
+        return;
+
+    RemoteDownloads::the().remove_inactive_download(download->id);
 }
 
 void DownloadsPage::copy_download_link(JsonValue const& data)

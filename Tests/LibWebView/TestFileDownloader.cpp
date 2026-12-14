@@ -8,6 +8,7 @@
 #include <AK/Array.h>
 #include <AK/ByteString.h>
 #include <AK/Mutex.h>
+#include <AK/Optional.h>
 #include <AK/ScopeGuard.h>
 #include <AK/String.h>
 #include <AK/StringBuilder.h>
@@ -681,8 +682,16 @@ TEST_CASE(file_downloader)
 
     {
         TestHttpServer server { body, RangeSupport::No };
+        auto& downloader = WebView::Application::the().file_downloader();
+        Optional<u64> id;
+        auto path = run_download(server, test_directory, "no-ranges.bin"sv, [&](u64 active_id, DownloadWatcher&) {
+            id = active_id;
+            downloader.remove_inactive_download(active_id);
+            VERIFY(downloader.download(active_id).has_value());
+        });
 
-        auto path = run_download(server, test_directory, "no-ranges.bin"sv);
+        downloader.remove_inactive_download(id.value());
+        VERIFY(!downloader.download(id.value()).has_value());
         expect_file_matches(path, body.bytes());
 
         outln("single connection: {} requests, {} of them ranged", server.request_count(), server.range_requests().size());
