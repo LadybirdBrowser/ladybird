@@ -1,0 +1,7 @@
+Ladybird’s environment_image_task() checks that the request it would
+finish is still the pending request. Blink’s ImageNotifyFinished()
+checks image_content_, WebKit’s notifyFinished() checks m_image, and
+Gecko’s OnLoadComplete() promotes only mPendingRequest.
+
+The original page completed all 20 resizes in Chrome 159.0.8154.58,
+Firefox 151.0 and WebKit 26.5.
