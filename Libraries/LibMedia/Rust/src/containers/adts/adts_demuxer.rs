@@ -27,7 +27,7 @@ use crate::time_ranges::{BufferedRangesScan, TimeRanges};
 use crate::track::{self, AudioData, Track};
 use crate::track_type::TrackType;
 use ak::time::Duration;
-use libaudio_rust::channel_map::ChannelMap;
+use libaudio_rust::channel_map::{Channel, ChannelMap};
 use libaudio_rust::sample_specification::SampleSpecification;
 use libcore_rust::event_loop_handle::EventLoopHandle;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -86,7 +86,15 @@ fn channel_map_from_channel_count(channel_count: u8) -> ChannelMap {
     match channel_count {
         1 => ChannelMap::mono(),
         2 => ChannelMap::stereo(),
+        3 => ChannelMap::new([Channel::FrontLeft, Channel::FrontRight, Channel::FrontCenter]),
         4 => ChannelMap::quadrophonic(),
+        5 => ChannelMap::new([
+            Channel::FrontLeft,
+            Channel::FrontRight,
+            Channel::FrontCenter,
+            Channel::BackLeft,
+            Channel::BackRight,
+        ]),
         6 => ChannelMap::surround_5_1(),
         8 => ChannelMap::surround_7_1(),
         _ => ChannelMap::invalid(),

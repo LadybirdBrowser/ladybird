@@ -12,13 +12,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 const FRAME_BYTE_SIZE: usize = 256;
 
-// 44100 Hz stereo AAC-LC frames carrying no CRC and one block each.
-fn append_frames(bytes: &mut Vec<u8>, count: usize) {
+// 44100 Hz AAC-LC frames carrying no CRC and one block each.
+fn append_frames_with_channel_configuration(bytes: &mut Vec<u8>, count: usize, channel_configuration: u8) {
     for _ in 0..count {
         bytes.push(0xFF);
         bytes.push(0xF1);
-        bytes.push(0x50);
-        bytes.push((0x80 | ((FRAME_BYTE_SIZE >> 11) & 3)) as u8);
+        bytes.push(0x50 | (channel_configuration >> 2));
+        bytes.push(((channel_configuration & 3) << 6) | ((FRAME_BYTE_SIZE >> 11) & 3) as u8);
         bytes.push(((FRAME_BYTE_SIZE >> 3) & 0xFF) as u8);
         bytes.push((((FRAME_BYTE_SIZE & 7) << 5) | 0x1F) as u8);
         bytes.push(0xFC);
@@ -26,6 +26,10 @@ fn append_frames(bytes: &mut Vec<u8>, count: usize) {
             bytes.push(0);
         }
     }
+}
+
+fn append_frames(bytes: &mut Vec<u8>, count: usize) {
+    append_frames_with_channel_configuration(bytes, count, 2);
 }
 
 fn create_demuxer(path: &str) -> Arc<dyn Demuxer> {
@@ -269,6 +273,19 @@ fn demuxer_describes_the_only_track_of_the_stream() {
     assert_eq!(tracks[0].audio_data().sample_specification.sample_rate(), 44100);
     assert_eq!(tracks[0].audio_data().sample_specification.channel_count(), 2);
     assert_eq!(tracks[0].parsed_codec().codec_id(), CodecID::AAC);
+}
+
+#[test]
+fn demuxer_gives_every_channel_configuration_a_channel_map_of_its_channel_count() {
+    for (channel_configuration, channel_count) in [(1u8, 1u8), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6), (7, 8)] {
+        let mut bytes = Vec::new();
+        append_frames_with_channel_configuration(&mut bytes, 4, channel_configuration);
+        let demuxer = create_demuxer_for(&bytes);
+        let track = demuxer.get_preferred_track_for_type(TrackType::Audio).unwrap().unwrap();
+        let channel_map = track.audio_data().sample_specification.channel_map();
+        assert!(channel_map.is_valid());
+        assert_eq!(channel_map.channel_count(), channel_count);
+    }
 }
 
 #[test]
