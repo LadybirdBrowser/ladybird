@@ -40,6 +40,25 @@
     await browser.webNavigation.getAllFrames({ tabId: 1 }).catch(() => {});
     lines.push(`too long pattern: kept ${browser.webNavigation.onCommitted.hasListener(tooLong)}`);
 
+    // NB: A filter whose serialization throws null or undefined still fails.
+    for (const thrown of [null, undefined]) {
+        const listener = () => {};
+        const url = [
+            {
+                hostEquals: {
+                    toJSON: () => {
+                        throw thrown;
+                    },
+                },
+            },
+        ];
+        try {
+            browser.webNavigation.onCommitted.addListener(listener, { url });
+        } catch {}
+        await browser.webNavigation.getAllFrames({ tabId: 1 }).catch(() => {});
+        lines.push(`toJSON() throwing ${thrown}: kept ${browser.webNavigation.onCommitted.hasListener(listener)}`);
+    }
+
     const completed = new Promise(resolve =>
         browser.webNavigation.onCompleted.addListener(resolve, { url: [{ hostEquals: host }] })
     );
