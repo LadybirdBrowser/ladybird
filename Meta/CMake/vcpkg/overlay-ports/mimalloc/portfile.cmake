@@ -20,6 +20,13 @@ vcpkg_check_features(OUT_FEATURE_OPTIONS FEATURE_OPTIONS
         override    MI_OVERRIDE
         secure      MI_SECURE
 )
+# mimalloc compiles itself for ARMv8.1 on arm64 unless MI_NO_OPT_ARCH is set, so on Linux it would be the one library
+# that ARMv8.0 CPUs such as the Cortex-A53 and Cortex-A72 cannot run. Without it, mimalloc gets the compiler's default
+# target like every other port, and its atomic operations call small helpers that use the large system extensions (LSE)
+# when the CPU has them.
+if(VCPKG_TARGET_IS_LINUX)
+    list(APPEND FEATURE_OPTIONS -DMI_NO_OPT_ARCH=ON)
+endif()
 string(COMPARE EQUAL "${VCPKG_LIBRARY_LINKAGE}" "static" MI_BUILD_STATIC)
 string(COMPARE EQUAL "${VCPKG_LIBRARY_LINKAGE}" "dynamic" MI_BUILD_SHARED)
 
