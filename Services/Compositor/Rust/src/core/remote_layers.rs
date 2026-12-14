@@ -121,6 +121,7 @@ impl CompositorCore {
                 // The layer holds nothing of the context, whatever the context presented while another one was shown.
                 if let Some(context_id) = context_id {
                     self.present_current_frame(context_id, now);
+                    self.present_frame_awaited_by_remote_layer_at_once(context_id, now);
                 }
             }
         }

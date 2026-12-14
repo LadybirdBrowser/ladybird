@@ -408,6 +408,34 @@ impl CompositorCore {
         true
     }
 
+    /// Presents the frame that a remote layer awaits from the context it started to show without waiting for a display
+    /// tick, so that the layer shows the frame of another tab no longer than it takes to present this one.
+    pub(super) fn present_frame_awaited_by_remote_layer_at_once(
+        &self,
+        context_id: CompositorContextId,
+        now: MonotonicTime,
+    ) {
+        let remote_layer_awaits_frame = self
+            .remote_layers
+            .borrow()
+            .layer_showing(context_id)
+            .is_some_and(|remote_layer| !remote_layer.shows_frame_of_shown_context());
+        if !remote_layer_awaits_frame || !self.context_is_effectively_visible_inner(context_id) {
+            return;
+        }
+        let Some(presenting) = self.presenting_of(context_id) else {
+            return;
+        };
+        self.add_backing_store_for_pending_frame_if_needed(context_id);
+        let pending_frame = presenting.borrow_mut().take_pending_present_frame_if_unblocked();
+        let Some(pending_frame) = pending_frame else {
+            return;
+        };
+        self.present_frame(context_id, pending_frame, now);
+        // The display tick does more than present frames, such as updating the video sinks that are painted.
+        self.request_vsync_for(context_id);
+    }
+
     pub(super) fn resolve_composited_context(
         &self,
         parent_context_id: CompositorContextId,
@@ -1176,6 +1204,7 @@ impl CompositorCore {
         if let Some(frame_rect) = frame_rect {
             self.schedule_present_frame_in_full(root_context_id, frame_rect, now);
         }
+        self.present_frame_awaited_by_remote_layer_at_once(root_context_id, now);
     }
 
     pub(super) fn set_parent_context_inner(
