@@ -100,23 +100,8 @@ public:
         if (!strong_owner)
             return;
 
-        if (should_reload) {
-            MonotonicTime next_fire_time = m_fire_time + interval;
-            if (next_fire_time <= current_time) {
-                next_fire_time = current_time + interval;
-            }
-            m_fire_time = next_fire_time;
-            if (next_fire_time != current_time) {
-                timeout_set.schedule_absolute(this);
-            } else {
-                // NOTE: Unfortunately we need to treat timeouts with the zero interval in a
-                //       special way. TimeoutSet::schedule_absolute for them will result in an
-                //       infinite loop. TimeoutSet::schedule_relative, on the other hand, will do a
-                //       correct thing of scheduling them for the next iteration of the loop.
-                m_duration = {};
-                timeout_set.schedule_relative(this);
-            }
-        }
+        if (should_reload)
+            schedule_next_repetition(timeout_set, interval, current_time);
 
         ThreadEventQueue::current().post_timer_event(strong_owner, generation);
     }
