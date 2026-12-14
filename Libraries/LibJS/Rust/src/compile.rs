@@ -72,8 +72,6 @@ pub struct ParsedProgram {
     /// The code of the program, unless the program has errors.
     code: Option<TopLevelCode>,
     pub(crate) program_type: ast::ProgramType,
-    pub(crate) is_strict_mode: bool,
-    pub(crate) has_top_level_await: bool,
     pub(crate) errors: Vec<ParseError>,
     pub(crate) ast_dump: Option<String>,
     source: Utf16String,
@@ -99,14 +97,6 @@ impl ParsedProgram {
 
     pub fn program_type(&self) -> ProgramType {
         self.program_type
-    }
-
-    pub fn is_strict_mode(&self) -> bool {
-        self.is_strict_mode
-    }
-
-    pub fn has_top_level_await(&self) -> bool {
-        self.has_top_level_await
     }
 
     /// The textual AST dump of the whole program, which parses it again to get the tree of everything, generated on
@@ -142,7 +132,6 @@ pub fn parse(source: &ak::Utf16String, program_type: ProgramType, initial_line_n
     let mut options = ParseOptions::new(program_type);
     options.initial_line_number = crate::u32_from_usize(initial_line_number);
     let parsed = with_parsed_tree(source, &options, |tree, top_level_rows| {
-        let has_top_level_await = tree.has_top_level_await();
         let (declarations, module_scope) = match program_type {
             ProgramType::Script => (
                 CompiledProgramDeclarations::Script(Arc::new(collect_script_declarations(tree))),
@@ -153,24 +142,19 @@ pub fn parse(source: &ak::Utf16String, program_type: ProgramType, initial_line_n
                 (CompiledProgramDeclarations::Module(Arc::new(declarations)), Some(scope))
             }
         };
-        let code = TopLevelCode {
+        TopLevelCode {
             executable: compile_program(tree, top_level_rows, module_scope),
             declarations,
             script: tree.script.clone(),
-        };
-        (code, tree.is_strict_mode(), has_top_level_await)
-    });
-    let (code, is_strict_mode, has_top_level_await, errors) = match parsed {
-        Ok((code, is_strict_mode, has_top_level_await)) => {
-            (Some(code), is_strict_mode, has_top_level_await, Vec::new())
         }
-        Err(errors) => (None, false, false, errors),
+    });
+    let (code, errors) = match parsed {
+        Ok(code) => (Some(code), Vec::new()),
+        Err(errors) => (None, errors),
     };
     ParsedProgram {
         code,
         program_type,
-        is_strict_mode,
-        has_top_level_await,
         errors,
         ast_dump: None,
         source: source.clone(),
@@ -184,8 +168,6 @@ pub fn parse(source: &ak::Utf16String, program_type: ProgramType, initial_line_n
 /// A clone shares everything with the original, and both can be finished into records of any number of realms.
 #[derive(Clone)]
 pub struct CompiledProgram {
-    program_type: ProgramType,
-    has_top_level_await: bool,
     executable: Arc<ExecutableData>,
     declarations: CompiledProgramDeclarations,
     script: Arc<ScriptData>,
@@ -272,7 +254,6 @@ pub fn compile_parsed_program_off_thread(parsed: ParsedProgram) -> CompiledProgr
         !parsed.has_errors(),
         "compile_parsed_program_off_thread() needs a program without parse errors"
     );
-    let (program_type, has_top_level_await) = (parsed.program_type, parsed.has_top_level_await);
     let mut code = parsed.into_code();
     // NB: Each directly invoked function compiles in its own job, after the parse job has finished.
     let stack_limit = stack_limit_of_this_thread();
@@ -289,8 +270,6 @@ pub fn compile_parsed_program_off_thread(parsed: ParsedProgram) -> CompiledProgr
         CompiledProgramDeclarations::Module(declarations) => declarations.memory_size(),
     };
     CompiledProgram {
-        program_type,
-        has_top_level_await,
         top_level_size: code.executable.memory_size() + declarations_size,
         executable: Arc::new(code.executable),
         declarations: code.declarations,
@@ -299,14 +278,6 @@ pub fn compile_parsed_program_off_thread(parsed: ParsedProgram) -> CompiledProgr
 }
 
 impl CompiledProgram {
-    pub fn program_type(&self) -> ProgramType {
-        self.program_type
-    }
-
-    pub fn has_top_level_await(&self) -> bool {
-        self.has_top_level_await
-    }
-
     /// Whether the code that functions of this program compile to stays with the program from now on, so that the
     /// next record of it finds them compiled. It is memory that nothing but such a record has a use for.
     pub fn set_retains_compiled_functions(&self, retains_compiled_functions: bool) {
