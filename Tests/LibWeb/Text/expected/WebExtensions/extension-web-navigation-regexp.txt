@@ -1,5 +1,7 @@
 invalid pattern: SyntaxError
 too long pattern: kept false
+toJSON() throwing null: kept false
+toJSON() throwing undefined: kept false
 seen: entry without a regular expression
 seen: originAndPathMatches
 seen: two entries
