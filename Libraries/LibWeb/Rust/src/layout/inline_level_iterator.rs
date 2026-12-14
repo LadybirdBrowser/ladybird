@@ -3554,7 +3554,7 @@ fn last_line_content<'item>(items: impl Iterator<Item = &'item Item>) -> Option<
 
 /// Whether the content after a measured run can start a line there: Out-of-flow items and inline box edges sit between
 /// them without a line of their own, so the next text or atomic inline after them decides.
-fn starts_line_content<'item>(mut items: impl Iterator<Item = &'item Item>) -> bool {
+pub(super) fn starts_line_content<'item>(mut items: impl Iterator<Item = &'item Item>) -> bool {
     items
         .find(|item| !sits_between_line_content(item))
         .is_some_and(|item| match item.type_ {
