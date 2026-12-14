@@ -524,9 +524,7 @@ void WebContentView::finish_window_move()
     if (m_select_dropdown->parentWidget() != window())
         m_select_dropdown->setParent(window(), m_select_dropdown->windowFlags());
 
-#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-    update_whether_page_is_shown_in_window_of_its_own();
-#elif defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
+#ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
     if (m_vulkan_window && QGuiApplication::platformName().startsWith(QStringLiteral("wayland")))
         schedule_vulkan_window_update();
 #endif
@@ -1419,7 +1417,7 @@ void WebContentView::schedule_repaint()
 #else
 #    ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
     m_frame_read_from_gpu = {};
-    update_whether_page_is_shown_in_window_of_its_own();
+    update_whether_qt_paints_over_page();
 #    endif
     update();
 #endif
@@ -1443,7 +1441,6 @@ void WebContentView::did_change_whether_page_host_shows_view()
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
     update_whether_qt_paints_view();
 #elif defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW)
-    update_whether_page_is_shown_in_window_of_its_own();
     update();
 #endif
 }
@@ -2326,6 +2323,8 @@ void WebContentView::did_open_view()
         set_window_position({ top_level->x(), top_level->y() });
         set_window_size({ top_level->width(), top_level->height() });
     }
+    if (m_page_host)
+        m_page_host->view_was_opened_in_hub(*this);
     update_viewport_size();
     set_system_visibility_state(isVisible() ? Web::HTML::VisibilityState::Visible : Web::HTML::VisibilityState::Hidden);
     set_has_system_focus(hasFocus());
@@ -2352,9 +2351,6 @@ void WebContentView::showEvent(QShowEvent* event)
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
     // A frame may have arrived before this view had a native view for the page host to attach its layer to.
     schedule_repaint();
-#endif
-#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-    update_whether_page_is_shown_in_window_of_its_own();
 #endif
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
     if (m_page_surface)
@@ -2386,9 +2382,6 @@ void WebContentView::hideEvent(QHideEvent* event)
 {
     WebContentViewBase::hideEvent(event);
     set_system_visibility_state(Web::HTML::VisibilityState::Hidden);
-#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-    update_whether_page_is_shown_in_window_of_its_own();
-#endif
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
     if (m_page_surface)
         hide_page_surface();
@@ -3280,10 +3273,6 @@ bool WebContentView::event(QEvent* event)
     if (event->type() == QEvent::ActivationChange)
         update_page_focus();
 
-#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-    if ((event->type() == QEvent::Move || event->type() == QEvent::Resize) && is_shown_by_page_host())
-        m_page_host->update_remote_layer_window_position();
-#endif
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
     // The view has another native view, in which nothing of its own is to show over the page.
     if (event->type() == QEvent::WinIdChange)

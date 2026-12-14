@@ -14,25 +14,53 @@
 
 namespace Ladybird {
 
-void PageHost::set_shows_page_in_window_of_its_own(bool shows_page_in_window_of_its_own)
+// The host has a window for the page for as long as its widget is shown in a browser window, whichever of its views it
+// shows there. Surfaces that float over the page are in layers of the browser window's composition tree, which lie
+// above the page's window. Without layers, everything that floats over the page is painted by Qt, so the page is as
+// well.
+void PageHost::update_whether_host_has_page_window()
 {
     if (!m_covered_widget)
         return;
-    // The page's window lies in the browser window, so a host that moves to another window needs a page window there.
-    // The old window still lies in the old browser window until the Compositor lets go of it, so it is not moved.
+    [[maybe_unused]] static bool const s_watches_layer_availability = [] {
+        FloatingSurfaceLayer::on_unavailable([] {
+            PageHost::for_each([](PageHost& page_host) {
+                page_host.update_whether_host_has_page_window();
+            });
+        });
+        return true;
+    }();
+
+    // The page's window lies in the browser window, so a host whose widget moves to another window needs a page window
+    // there. The old window still lies in the old browser window until the Compositor lets go of it, so it is not
+    // moved.
     if (m_remote_layer_window && m_remote_layer_window_parent != m_covered_widget->window()->internalWinId()) {
         destroy_in_hub();
         remote_layer_changed({});
     }
 
-    if (m_exists_in_hub == shows_page_in_window_of_its_own)
+    auto has_page_window = m_covered_widget->window()->internalWinId() != 0 && m_covered_widget->isVisible() && FloatingSurfaceLayer::are_available();
+    if (has_page_window == m_exists_in_hub)
         return;
-    if (shows_page_in_window_of_its_own) {
+    if (has_page_window) {
         create_in_hub();
         return;
     }
     destroy_in_hub();
     remote_layer_changed({});
+}
+
+bool PageHost::page_window_shows_page_of(WebContentView const& view) const
+{
+    return m_view_shown_in_hub == &view && m_remote_layer_window && IsWindowVisible(static_cast<HWND>(m_remote_layer_window));
+}
+
+void PageHost::view_changed_whether_qt_paints_over_its_page(WebContentView& view)
+{
+    auto belonged_to_host = m_views_that_belong_to_host_in_hub.contains(&view);
+    tell_hub_whether_view_belongs_to_host(view);
+    if (belonged_to_host != m_views_that_belong_to_host_in_hub.contains(&view))
+        view.update();
 }
 
 void PageHost::remote_layer_changed(Compositing::RemoteLayerHostHandle host_handle)
@@ -50,9 +78,6 @@ void PageHost::remote_layer_changed(Compositing::RemoteLayerHostHandle host_hand
         if (GetAncestor(remote_layer_window, GA_PARENT) == parent) {
             m_remote_layer_window = remote_layer_window;
             m_remote_layer_window_parent = m_covered_widget->window()->internalWinId();
-            // The page's window lies in the browser window, so it moves along with any widget the host's widget lies in.
-            for (QWidget* ancestor = m_covered_widget->parentWidget(); ancestor && !ancestor->isWindow(); ancestor = ancestor->parentWidget())
-                ancestor->installEventFilter(this);
             place_remote_layer_window(LayerUpdateStage::AfterLayers);
         }
     }
@@ -94,10 +119,27 @@ void PageHost::place_remote_layer_window(LayerUpdateStage stage)
         m_remote_layer_window_position = position;
 }
 
+// The page's window lies in the browser window, so it moves along with the host's widget and any widget that widget
+// lies in.
 bool PageHost::eventFilter(QObject* watched, QEvent* event)
 {
-    if (event->type() == QEvent::Move || event->type() == QEvent::Resize)
+    switch (event->type()) {
+    case QEvent::Move:
+    case QEvent::Resize:
         update_remote_layer_window_position();
+        break;
+    case QEvent::ParentChange:
+        watch_widgets_that_place_the_page();
+        update_whether_host_has_page_window();
+        break;
+    case QEvent::Show:
+    case QEvent::Hide:
+    case QEvent::WinIdChange:
+        update_whether_host_has_page_window();
+        break;
+    default:
+        break;
+    }
     return QObject::eventFilter(watched, event);
 }
 

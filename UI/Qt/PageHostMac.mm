@@ -69,21 +69,6 @@ bool PageHost::can_host_remote_layers()
 
 // The page layer lies in the native view that the host's widget is painted into, under every native view in it, so the
 // host places the layer itself wherever that widget goes.
-void PageHost::watch_widgets_that_place_the_page()
-{
-    for (auto& widget : m_widgets_that_place_the_page) {
-        if (widget)
-            widget->removeEventFilter(this);
-    }
-    m_widgets_that_place_the_page.clear();
-    for (QWidget* widget = m_covered_widget; widget; widget = widget->parentWidget()) {
-        widget->installEventFilter(this);
-        m_widgets_that_place_the_page.append(widget);
-        if (widget->isWindow())
-            break;
-    }
-}
-
 bool PageHost::eventFilter(QObject* watched, QEvent* event)
 {
     switch (event->type()) {

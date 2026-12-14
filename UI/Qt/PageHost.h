@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <AK/Function.h>
+#include <AK/HashTable.h>
 #include <AK/Optional.h>
 #include <AK/Time.h>
 #include <AK/Types.h>
@@ -44,7 +46,7 @@ public:
 
     // Whether the tabs of a window belong to one host, which covers the page area of the window, rather than each to
     // a host of its own.
-#ifdef AK_OS_MACOS
+#if defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
     static constexpr bool IS_SHARED_BY_TABS_OF_A_WINDOW = true;
 #else
     static constexpr bool IS_SHARED_BY_TABS_OF_A_WINDOW = false;
@@ -61,6 +63,7 @@ public:
     // Without a view, the host shows nothing.
     void show_view(WebContentView*);
     bool shows(WebContentView const& view) const { return m_shown_view == &view; }
+    void view_was_opened_in_hub(WebContentView&);
 
     // The handle's kind is None when the host has no remote layer, and goes on showing backing stores.
     void did_set_remote_layer(Compositing::RemoteLayerHostHandle);
@@ -80,9 +83,12 @@ public:
 #endif
 
 #ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-    // Whether the page is shown in a window of its own, which the Compositor presents into, rather than painted by Qt.
-    void set_shows_page_in_window_of_its_own(bool);
-    bool covers_widget_with_page_window() const { return m_exists_in_hub && m_remote_layer_window; }
+    // The page is shown in a window of the host's own, which the Compositor presents into and hides while it has no
+    // frame for it. Qt paints the page of the view otherwise.
+    bool page_window_shows_page_of(WebContentView const&) const;
+    // Qt paints the page of a view itself while something that Qt paints lies over that page, so the Compositor does
+    // not show the page in the host's window meanwhile.
+    void view_changed_whether_qt_paints_over_its_page(WebContentView&);
     void update_remote_layer_window_position();
 #endif
 
@@ -92,19 +98,30 @@ private:
     void destroy_in_hub();
     void remote_layer_changed(Compositing::RemoteLayerHostHandle);
 
+    // The Hub counts a view among those of the host unless Qt paints the page of that view itself.
+    void tell_hub_whether_view_belongs_to_host(WebContentView&);
+    void tell_hub_which_view_to_show();
+
     u64 m_id { 0 };
     QPointer<QWidget> m_covered_widget;
     Vector<WebContentView*> m_views;
     WebContentView* m_shown_view { nullptr };
     bool m_exists_in_hub { false };
+    HashTable<WebContentView*> m_views_that_belong_to_host_in_hub;
+    WebContentView* m_view_shown_in_hub { nullptr };
     // Runs while the host keeps a frame of the view it showed before, where the host shows backing stores. The
     // Compositor does the same for a remote layer.
     QTimer m_time_left_to_keep_frame_of_view_shown_before;
 
-#ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
-    static bool can_host_remote_layers();
+#if defined(LADYBIRD_QT_USE_IOSURFACE_LAYER) || defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW)
+    // The host places what shows the page itself, wherever its widget and the widgets that widget lies in go.
     virtual bool eventFilter(QObject*, QEvent*) override;
     void watch_widgets_that_place_the_page();
+    Vector<QPointer<QWidget>> m_widgets_that_place_the_page;
+#endif
+
+#ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
+    static bool can_host_remote_layers();
     void detach_page_layer_from_native_view();
     bool ensure_page_layer_attached_to_native_view();
     void update_remote_layer_host();
@@ -113,7 +130,6 @@ private:
     void release_resized_frame_with_commit(u64 token);
     void destroy_layers();
 
-    Vector<QPointer<QWidget>> m_widgets_that_place_the_page;
     void* m_page_layer { nullptr };
     void* m_page_dim_layer { nullptr };
     void* m_swipe_indicator_layer { nullptr };
@@ -133,7 +149,8 @@ private:
 #endif
 
 #ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-    virtual bool eventFilter(QObject*, QEvent*) override;
+    static void for_each(Function<void(PageHost&)> const&);
+    void update_whether_host_has_page_window();
     void place_remote_layer_window(LayerUpdateStage);
 
     void* m_remote_layer_window { nullptr };
