@@ -28,7 +28,8 @@ pub struct Dominators<'w> {
     /// When a depth first walk of the dominator tree enters and leaves each reachable block. A block dominates those
     /// it enters and leaves while it is entered.
     tree_intervals: ZoneVec<'w, (u32, u32)>,
-    /// The children of each block in the dominator tree, in linear order.
+    /// The children of each block in the dominator tree, in linear order. The last list holds the
+    /// children of the virtual root.
     children: Lists<'w, BlockId>,
     /// The targets of edges that go backwards in block order. For the iterative algorithm,
     /// the reachable blocks in reverse postorder, then just those with several predecessors.
@@ -213,20 +214,18 @@ impl<'w> Dominators<'w> {
 
     fn compute_children(&mut self) {
         let count = self.idom.len();
-        self.children.begin_counts(count);
+        // A reachable block with no immediate dominator is a child of the virtual root.
+        let parent = |block: usize| self.idom[block].map_or(count, BlockId::index);
+        self.children.begin_counts(count + 1);
         for block in 0..count {
-            if let Some(idom) = self.idom[block]
-                && self.reachable[block]
-            {
-                self.children.count(idom.index());
+            if self.reachable[block] {
+                self.children.count(parent(block));
             }
         }
         self.children.end_counts(BlockId(0));
         for block in 0..count {
-            if let Some(idom) = self.idom[block]
-                && self.reachable[block]
-            {
-                self.children.fill(idom.index(), BlockId::from_index(block));
+            if self.reachable[block] {
+                self.children.fill(parent(block), BlockId::from_index(block));
             }
         }
         self.children.end_fill();
@@ -238,10 +237,8 @@ impl<'w> Dominators<'w> {
         self.tree_intervals.resize(count, (0, 0));
         let mut time = 0;
         self.pending.clear();
-        for block in 0..count {
-            if self.reachable[block] && self.idom[block].is_none() {
-                self.pending.push((BlockId::from_index(block), false));
-            }
+        for &root in self.children.get(count) {
+            self.pending.push((root, false));
         }
         while let Some((block, leaving)) = self.pending.pop() {
             time += 1;
@@ -326,6 +323,11 @@ impl<'w> Dominators<'w> {
             current = self.idom[candidate.index()];
         }
         false
+    }
+
+    /// The roots of the dominator forest, in linear order.
+    pub fn roots(&self) -> &[BlockId] {
+        self.children.get(self.idom.len())
     }
 
     /// The children of `block` in the dominator tree, in linear order.
@@ -490,6 +492,11 @@ mod tests {
                     assert!(dominators.children(parent).contains(&block));
                 }
             }
+            let roots = (0..count)
+                .map(BlockId::from_index)
+                .filter(|&block| dominators.is_reachable(block) && dominators.idom(block).is_none());
+            assert!(dominators.roots().iter().copied().eq(roots));
+            assert_eq!(dominators.roots(), tree.roots());
             for block in 0..count {
                 let children = dominators.children(BlockId::from_index(block));
                 assert_eq!(children, tree.children(BlockId::from_index(block)));
