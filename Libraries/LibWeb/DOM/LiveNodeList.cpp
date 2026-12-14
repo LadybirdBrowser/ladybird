@@ -41,6 +41,7 @@ static RustFFI::CollectionCore make_core(Node const& root, LiveNodeList::Scope s
         .attribute_type = 0,
         .flags = RustFFI::COLLECTION_OF_NODES,
         .cpp_state = to_underlying(kind),
+        .child_walk = RustFFI::ChildWalk::None,
         .list = nullptr,
     };
 }

@@ -83,6 +83,7 @@ static RustFFI::CollectionCore make_core(ParentNode& root, HTMLCollection::Scope
         .attribute_type = to_underlying(attribute_invalidation_type),
         .flags = static_cast<u8>(in_quirks_mode ? RustFFI::COLLECTION_IN_QUIRKS_MODE : 0),
         .cpp_state = to_underlying(kind),
+        .child_walk = RustFFI::ChildWalk::None,
         .list = nullptr,
     };
 }
