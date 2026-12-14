@@ -1,0 +1,19 @@
+mouse press
+  blur
+  active element: BODY
+  selection: Caret
+touch tap
+  active element: INPUT
+  selection: None
+pen press
+  active element: INPUT
+  selection: None
+mouse press with mousedown canceled
+  active element: INPUT
+  selection: None
+touch tap with touchstart canceled
+  active element: INPUT
+  selection: None
+pen press with pointerdown canceled
+  active element: INPUT
+  selection: None
