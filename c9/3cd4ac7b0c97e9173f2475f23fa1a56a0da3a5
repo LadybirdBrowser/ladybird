@@ -1,0 +1,6 @@
+Ladybird centers a range input’s track and thumb in the slider’s own
+box whenever a flex row or a grid centers, starts, ends, or baseline-
+aligns it, as it already did for a stretched slider. Run in Chrome
+159.0.8154.58, Firefox 151.0, and WebKit 26.5, every row of the ref
+test draws the track centered in the slider’s 16px box too: in a flex
+row with “align-items” center, start, end, or baseline, and in a grid.
