@@ -965,8 +965,8 @@ impl<'w> Facts<'w> {
         });
     }
 
-    pub fn is_unexposed(&self, object: NodeId) -> bool {
-        self.unexposed.contains(&object)
+    pub fn has_unexposed_objects(&self) -> bool {
+        !self.unexposed.is_empty()
     }
 
     pub fn set_unexposed(&mut self, object: NodeId) {

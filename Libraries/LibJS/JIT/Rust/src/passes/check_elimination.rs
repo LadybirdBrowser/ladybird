@@ -469,11 +469,13 @@ fn visit_block<'f>(
     decisions: &mut Decisions,
     edges: &mut Edges<'f>,
 ) {
-    // NB: A phi makes another value of the objects it merges, which anything
-    //     may see.
-    for phi in &graph.block(block).phis {
-        for input in &graph.node(*phi).inputs {
-            facts.expose(decisions.value(graph, *input));
+    if facts.has_unexposed_objects() {
+        // NB: A phi makes another value of the objects it merges, which anything
+        //     may see.
+        for phi in &graph.block(block).phis {
+            for input in &graph.node(*phi).inputs {
+                facts.expose(decisions.value(graph, *input));
+            }
         }
     }
     for index in 0..graph.block(block).body.len() {
@@ -671,13 +673,15 @@ fn visit_node_with_inputs(
 ) {
     let node = graph.node(node_id);
     let input = |index: usize| inputs[index];
-    for (index, input) in inputs.iter().enumerate() {
-        if facts.is_unexposed(*input) && !accesses_properties(&node.op, index) {
-            facts.expose(*input);
+    if facts.has_unexposed_objects() {
+        for (index, &input) in inputs.iter().enumerate() {
+            if !accesses_properties(&node.op, index) {
+                facts.expose(input);
+            }
         }
-    }
-    for value in graph.legacy_argument_values_read_by(node_id, |_| true) {
-        facts.expose(decisions.value(graph, value));
+        for value in graph.legacy_argument_values_read_by(node_id, |_| true) {
+            facts.expose(decisions.value(graph, value));
+        }
     }
     // NB: A check known to pass is replaced by what refined its input
     //     before (see `Facts::refinement()`), and stays where nothing did.
