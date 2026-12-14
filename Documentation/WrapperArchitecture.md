@@ -139,9 +139,10 @@ Mixins and aliases can name a shared field explicitly. For example,
 `[DirectGetter=first_element_child]` selects `Fields::FIRST_ELEMENT_CHILD`
 for both `ParentNode.firstElementChild` and `Document.documentElement`.
 Use offsets from the start of the wrappable and match the actual storage
-width. Choose an immutable field only when its value stays constant for
-the lifetime of the implementation. A readonly attribute can change after
-a DOM operation.
+width. The generated bindings check at compile time that the field kind
+matches the IDL return type. Choose an immutable field only when its
+value stays constant for the lifetime of the implementation. A readonly
+attribute can change after a DOM operation.
 
 The bindings generator builds one static description per binding. Both
 the interpreter and the JIT read it. The generator supplies the receiver
