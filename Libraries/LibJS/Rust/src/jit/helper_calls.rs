@@ -61,6 +61,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::TypedArrayPrototypeLength
         | Intrinsic::MathMax
         | Intrinsic::MathMin
+        | Intrinsic::GlobalIsNaN
+        | Intrinsic::NumberIsNaN
         | Intrinsic::MathImul => 0,
     }
 }

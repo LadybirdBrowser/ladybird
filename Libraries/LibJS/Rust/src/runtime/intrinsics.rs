@@ -169,6 +169,8 @@ use crate::runtime::weak_set_prototype::WeakSetPrototype;
 use crate::runtime::wrap_for_valid_iterator_prototype::WrapForValidIteratorPrototype;
 use crate::source_code::SourceCode;
 
+pub(crate) static IS_NAN_FUNCTION: crate::layout_forward::RawNativeFunctionPointer = raw_native!(GlobalObject::is_nan);
+
 /// Declares the intrinsics' slots, which all start out empty.
 macro_rules! define_intrinsics {
     ($($slot:ident: $type:ty,)*) => {
@@ -1295,12 +1297,7 @@ impl Intrinsics {
                 1,
                 &names.isFinite,
             ),
-            (
-                &self.is_nan_function,
-                raw_native!(GlobalObject::is_nan),
-                1,
-                &names.isNaN,
-            ),
+            (&self.is_nan_function, IS_NAN_FUNCTION, 1, &names.isNaN),
             (
                 &self.parse_float_function,
                 raw_native!(GlobalObject::parse_float),

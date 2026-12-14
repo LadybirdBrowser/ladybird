@@ -393,3 +393,38 @@ test("Number calls convert primitive values and fall back before observable coer
     expect(() => convert(Number, Symbol())).toThrow(TypeError);
     expect(convert(() => "replacement", 1)).toBe("replacement");
 });
+
+test("isNaN coerces once and Number.isNaN never coerces", () => {
+    function globalCheck(fn, value) {
+        return fn(value);
+    }
+    function numberCheck(fn, value) {
+        return fn(value);
+    }
+    let conversions = 0;
+    const object = {
+        valueOf() {
+            ++conversions;
+            return NaN;
+        },
+    };
+    for (let i = 0; i < iterations; ++i) {
+        for (const n of [0, -0, 1.5, Infinity, -Infinity, NaN]) {
+            expect(globalCheck(isNaN, n)).toBe(n !== n);
+            expect(numberCheck(Number.isNaN, n)).toBe(n !== n);
+        }
+        expect(numberCheck(Number.isNaN, object)).toBeFalse();
+    }
+    expect(conversions).toBe(0);
+    expect(globalCheck(isNaN, object)).toBeTrue();
+    expect(conversions).toBe(1);
+    expect(globalCheck(isNaN, "1")).toBeFalse();
+    expect(globalCheck(isNaN, "bad")).toBeTrue();
+    expect(() => globalCheck(isNaN, 1n)).toThrow(TypeError);
+    expect(() => globalCheck(isNaN, Symbol())).toThrow(TypeError);
+    expect(numberCheck(Number.isNaN, Symbol())).toBeFalse();
+    expect(numberCheck(Number.isNaN, 1n)).toBeFalse();
+    expect(numberCheck(Number.isNaN, "bad")).toBeFalse();
+    expect(numberCheck(isNaN, "bad")).toBeTrue();
+    expect(globalCheck(Number.isNaN, "bad")).toBeFalse();
+});

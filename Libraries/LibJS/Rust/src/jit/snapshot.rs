@@ -215,7 +215,12 @@ fn intrinsic_of(vm: &Vm, cell: Option<Gc<CellHeader>>) -> Option<Intrinsic> {
 }
 
 /// The intrinsics the compiler knows by their native functions (of any realm).
-static NATIVE_INTRINSICS: [(&RawNativeFunctionPointer, Intrinsic); 29] = [
+static NATIVE_INTRINSICS: [(&RawNativeFunctionPointer, Intrinsic); 31] = [
+    (&crate::runtime::intrinsics::IS_NAN_FUNCTION, Intrinsic::GlobalIsNaN),
+    (
+        &crate::runtime::number_constructor::IS_NAN_FUNCTION,
+        Intrinsic::NumberIsNaN,
+    ),
     (&function_prototype::APPLY_FUNCTION, Intrinsic::FunctionPrototypeApply),
     (&function_prototype::CALL_FUNCTION, Intrinsic::FunctionPrototypeCall),
     (&object_constructor::IS_FUNCTION, Intrinsic::ObjectIs),

@@ -22,6 +22,9 @@ use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 
+pub(crate) static IS_NAN_FUNCTION: crate::layout_forward::RawNativeFunctionPointer =
+    raw_native!(NumberConstructor::is_nan);
+
 const EPSILON_VALUE: f64 = f64::EPSILON;
 const MAX_SAFE_INTEGER_VALUE: f64 = 9_007_199_254_740_991.0;
 const MIN_SAFE_INTEGER_VALUE: f64 = -9_007_199_254_740_991.0;
@@ -105,15 +108,7 @@ impl NumberConstructor {
             attr,
             None,
         );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.isNaN,
-            raw_native!(NumberConstructor::is_nan),
-            1,
-            attr,
-            None,
-        );
+        object.define_native_function(vm, realm, &names.isNaN, IS_NAN_FUNCTION, 1, attr, None);
         object.define_native_function(
             vm,
             realm,
