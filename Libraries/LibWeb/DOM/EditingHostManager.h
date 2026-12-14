@@ -32,21 +32,6 @@ public:
     virtual void select_all() override;
     virtual void set_selection_anchor(GC::Ref<DOM::Node>, size_t offset, TextAffinity = TextAffinity::Downstream) override;
     virtual void set_selection_focus(GC::Ref<DOM::Node>, size_t offset, TextAffinity = TextAffinity::Downstream) override;
-    virtual void move_cursor_to_start(CollapseSelection) override;
-    virtual void move_cursor_to_end(CollapseSelection) override;
-    virtual void move_cursor_to_start_of_paragraph(CollapseSelection) override;
-    virtual void move_cursor_to_end_of_paragraph(CollapseSelection) override;
-    virtual void move_cursor_to_physical_line_boundary(bool left, CollapseSelection) override;
-    virtual void move_cursor_to_start_of_document(CollapseSelection) override;
-    virtual void move_cursor_to_end_of_document(CollapseSelection) override;
-    virtual void move_cursor_to_previous_page(CollapseSelection) override;
-    virtual void move_cursor_to_next_page(CollapseSelection) override;
-    virtual void increment_cursor_position_offset(CollapseSelection) override;
-    virtual void decrement_cursor_position_offset(CollapseSelection) override;
-    virtual void increment_cursor_position_to_next_word(CollapseSelection) override;
-    virtual void decrement_cursor_position_to_previous_word(CollapseSelection) override;
-    virtual void increment_cursor_position_to_next_line(CollapseSelection) override;
-    virtual void decrement_cursor_position_to_previous_line(CollapseSelection) override;
 
     virtual void visit_edges(Cell::Visitor& visitor) override;
     bool is_within_active_contenteditable(DOM::Node const& node) const;
@@ -63,8 +48,6 @@ private:
     EditingHostManager(GC::Ref<Document>);
 
     virtual GC::Ref<GC::Cell> as_cell() override { return *this; }
-
-    GC::Ptr<Selection::Selection> get_selection_for_navigation(CollapseSelection) const;
 
     GC::Ref<Document> m_document;
     GC::Ptr<DOM::Node> m_active_contenteditable_element;

@@ -58,7 +58,7 @@ use crate::selection::caret_navigation::{
     SelectionAlteration, SelectionDirection, SelectionGranularity, grapheme_boundary,
 };
 use crate::selection::core::get_selection;
-use crate::selection::modifier::modify;
+use crate::selection::modifier::{modify, move_editing_host_cursor};
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -405,10 +405,9 @@ pub enum InputEventsTargetEdit {
     SetSelectionFocus,
 }
 
-/// A movement of the selection of the InputEventsTarget of a document, as one of its move_cursor_* methods makes it.
-#[repr(u8)]
+/// A movement of the selection of the InputEventsTarget of a document, as the user moves its cursor.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum InputEventsTargetMovement {
+pub(crate) enum InputEventsTargetMovement {
     Start,
     End,
     StartOfCurrentLine,
@@ -797,7 +796,11 @@ impl InputEventsTarget {
     }
 
     fn move_cursor(self, main_thread: &mut MainThread<'_>, movement: InputEventsTargetMovement, collapse: bool) {
-        hooks::input_events_target_move(main_thread, self.node, self.kind, movement, collapse);
+        if self.is_text_control() {
+            text_control_editing::move_cursor_for_user(main_thread, self.node, movement, collapse);
+        } else {
+            move_editing_host_cursor(main_thread, self.node, movement, collapse);
+        }
     }
 
     fn is_text_control(&self) -> bool {
@@ -2388,13 +2391,7 @@ impl KeyInput<'_, '_> {
                     } else {
                         Movement::EndOfCurrentLine
                     };
-                    hooks::input_events_target_move(
-                        self.main_thread,
-                        textarea,
-                        InputEventsTargetKind::TextControl,
-                        movement,
-                        collapse,
-                    );
+                    text_control_editing::move_cursor_for_user(self.main_thread, textarea, movement, collapse);
                 }
                 return EventResult::Handled;
             } else if modifiers_without_shift_or_keypad == MOD_CTRL {

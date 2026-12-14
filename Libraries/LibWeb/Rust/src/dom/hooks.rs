@@ -53,8 +53,8 @@ use crate::html::decoded_image::VectorNaturalSize;
 use crate::html::image::ImageCore;
 use crate::html::key_input::{
     ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputData, InputEventsTargetEdit,
-    InputEventsTargetKind, InputEventsTargetMovement, InputType, KeyInputState, KeyScroll, KeyboardActivationStep,
-    SelectedContentsCopy, TargetRange,
+    InputEventsTargetKind, InputType, KeyInputState, KeyScroll, KeyboardActivationStep, SelectedContentsCopy,
+    TargetRange,
 };
 use crate::html::text_control::SelectionSource;
 use crate::stage::MainThread;
@@ -535,13 +535,6 @@ pub struct KeyInputHooks {
         typed_code_point: u32,
         range: &mut TargetRange,
     ) -> bool,
-    /// See [`input_events_target_move`].
-    pub input_events_target_move: unsafe extern "C" fn(
-        target: RawNodeRef,
-        kind: InputEventsTargetKind,
-        movement: InputEventsTargetMovement,
-        collapse: bool,
-    ),
     /// See [`event_handler_step`].
     pub event_handler_step: unsafe extern "C" fn(
         handler: EventHandlerRef,
@@ -1445,6 +1438,15 @@ pub enum TextControlStep {
     DidFocusWebAuthenticationField,
     /// Selects all the text of the target, as the user does.
     SelectAll,
+    /// Responds to a change of the selection of the target that the source made: schedules a selectionchange event,
+    /// and repaints the target.
+    SelectionWasChangedBySource,
+    /// Moves the cursor of the target to the previous page, collapsing the selection where the flag says so, as the
+    /// user does.
+    MoveCursorToPreviousPage,
+    /// Moves the cursor of the target to the next page, collapsing the selection where the flag says so, as the user
+    /// does.
+    MoveCursorToNextPage,
 }
 
 /// Runs `step` for `text_control`, with `flag` and `source` as `step` says.
@@ -5271,19 +5273,6 @@ pub(crate) fn input_events_target_edit(
             range,
         )
     }
-}
-
-/// Moves the selection of the InputEventsTarget of the kind whose node is `target`, collapsing it or extending it.
-/// Allocates, and can run script.
-pub(crate) fn input_events_target_move(
-    main_thread: &mut MainThread<'_>,
-    target: NodeRef,
-    kind: InputEventsTargetKind,
-    movement: InputEventsTargetMovement,
-    collapse: bool,
-) {
-    // SAFETY: The callback is called on the main thread with a live node.
-    unsafe { (hooks(main_thread).key_input.input_events_target_move)(target, kind, movement, collapse) }
 }
 
 /// Takes the step of the event handler `handler`, which answers as the step says. Can run script.

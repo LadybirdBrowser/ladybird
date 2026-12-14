@@ -2694,52 +2694,6 @@ bool EventHandler::input_events_target_edit(DOM::Node* node, DOM::RustFFI::Input
     VERIFY_NOT_REACHED();
 }
 
-void EventHandler::input_events_target_move(DOM::Node* node, DOM::RustFFI::InputEventsTargetKind kind, DOM::RustFFI::InputEventsTargetMovement movement, bool collapse_selection)
-{
-    using Movement = DOM::RustFFI::InputEventsTargetMovement;
-    auto& target = input_events_target_of(*node, kind);
-    auto collapse = collapse_selection ? InputEventsTarget::CollapseSelection::Yes : InputEventsTarget::CollapseSelection::No;
-    switch (movement) {
-    case Movement::Start:
-        return target.move_cursor_to_start(collapse);
-    case Movement::End:
-        return target.move_cursor_to_end(collapse);
-    case Movement::StartOfCurrentLine:
-        return target.move_cursor_to_start_of_current_line(collapse);
-    case Movement::EndOfCurrentLine:
-        return target.move_cursor_to_end_of_current_line(collapse);
-    case Movement::StartOfParagraph:
-        return target.move_cursor_to_start_of_paragraph(collapse);
-    case Movement::EndOfParagraph:
-        return target.move_cursor_to_end_of_paragraph(collapse);
-    case Movement::LeftEndOfLine:
-        return target.move_cursor_to_physical_line_boundary(true, collapse);
-    case Movement::RightEndOfLine:
-        return target.move_cursor_to_physical_line_boundary(false, collapse);
-    case Movement::StartOfDocument:
-        return target.move_cursor_to_start_of_document(collapse);
-    case Movement::EndOfDocument:
-        return target.move_cursor_to_end_of_document(collapse);
-    case Movement::PreviousPage:
-        return target.move_cursor_to_previous_page(collapse);
-    case Movement::NextPage:
-        return target.move_cursor_to_next_page(collapse);
-    case Movement::NextCharacter:
-        return target.increment_cursor_position_offset(collapse);
-    case Movement::PreviousCharacter:
-        return target.decrement_cursor_position_offset(collapse);
-    case Movement::NextWord:
-        return target.increment_cursor_position_to_next_word(collapse);
-    case Movement::PreviousWord:
-        return target.decrement_cursor_position_to_previous_word(collapse);
-    case Movement::NextLine:
-        return target.increment_cursor_position_to_next_line(collapse);
-    case Movement::PreviousLine:
-        return target.decrement_cursor_position_to_previous_line(collapse);
-    }
-    VERIFY_NOT_REACHED();
-}
-
 DOM::RustFFI::EventResult EventHandler::key_input_step(EventHandler* handler, DOM::RustFFI::EventHandlerStep step, DOM::Node* document, u32 modifiers)
 {
     using Step = DOM::RustFFI::EventHandlerStep;

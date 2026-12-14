@@ -899,10 +899,8 @@ pub(crate) fn render_state_caret_inline_coordinate(
     });
 }
 
-#[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
-pub enum FfiTextCaretMovement {
+pub(crate) enum TextCaretMovement {
     NextLine,
     PreviousLine,
     NextPage,
@@ -913,33 +911,28 @@ pub enum FfiTextCaretMovement {
     LineRight,
 }
 
-#[repr(C)]
-#[derive(Default)]
-pub struct FfiTextCaretMove {
-    pub found: bool,
-    pub offset: usize,
-    pub downstream: bool,
+pub(crate) struct TextCaretMove {
+    pub(crate) offset: usize,
+    pub(crate) downstream: bool,
     /// For a move to another line, the inline coordinate it kept, for the next such move to keep.
-    pub inline_coordinate: FfiOptionalCssPixels,
+    pub(crate) inline_coordinate: Option<CssPixels>,
 }
 
 /// Moves the caret at `offset` in the DOM text (`text_length` long) whose layout node is `primary`: to an edge of its
 /// line, or to the position nearest `inline_coordinate` (or else the caret's own) on the next or previous line, or on
 /// the farthest line no more than `page_distance` away. A move past the last or first line goes to the end or start of
 /// the text.
-#[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
-pub extern "C" fn render_state_text_caret_move(
+pub(crate) fn text_caret_move(
     host: &DocumentHost,
     primary: NodeSlotId,
     offset: usize,
     downstream: bool,
     text_length: usize,
-    movement: FfiTextCaretMovement,
-    inline_coordinate: FfiOptionalCssPixels,
+    movement: TextCaretMovement,
+    inline_coordinate: Option<CssPixels>,
     page_distance: CssPixels,
-    out: &mut FfiTextCaretMove,
-) {
+) -> Option<TextCaretMove> {
     let args = (
         primary,
         offset,
@@ -949,8 +942,8 @@ pub extern "C" fn render_state_text_caret_move(
         inline_coordinate,
         page_distance,
     );
-    *out = read_arena(host, node_read(), args, |arena, args| {
-        use FfiTextCaretMovement::*;
+    read_arena(host, node_read(), args, |arena, args| {
+        use TextCaretMovement::*;
         let (text, offset, downstream, text_length, movement, inline_coordinate, page_distance) = args;
         let rows = arena.paintable_rows();
         let cursor = InlineCursor::new(&rows);
@@ -961,22 +954,19 @@ pub extern "C" fn render_state_text_caret_move(
                 text,
                 offset,
                 downstream,
-            }) if in_text(&text) => FfiTextCaretMove {
-                found: true,
+            }) if in_text(&text) => Some(TextCaretMove {
                 offset,
                 downstream,
-                inline_coordinate: FfiOptionalCssPixels::of(inline_coordinate),
-            },
-            _ => FfiTextCaretMove::default(),
+                inline_coordinate,
+            }),
+            _ => None,
         };
         let mut position = CaretPosition::Text {
             text,
             offset,
             downstream,
         };
-        let Some(start) = cursor.line_of(text, offset, downstream) else {
-            return FfiTextCaretMove::default();
-        };
+        let start = cursor.line_of(text, offset, downstream)?;
         let accepts = |fragment: &FragmentRecord| in_text(&fragment.layout_node);
         let edge = |edge| moved(cursor.line_edge(start.line, edge, accepts), None);
         let forward = match movement {
@@ -988,12 +978,9 @@ pub extern "C" fn render_state_text_caret_move(
             PreviousLine | PreviousPage => false,
         };
         let page_distance = matches!(movement, NextPage | PreviousPage).then_some(page_distance);
-        let goal = if inline_coordinate.has_value {
-            inline_coordinate.value
-        } else if let Some(coordinate) = cursor.caret_inline_coordinate(start.line, position) {
-            coordinate
-        } else {
-            return FfiTextCaretMove::default();
+        let goal = match inline_coordinate {
+            Some(inline_coordinate) => inline_coordinate,
+            None => cursor.caret_inline_coordinate(start.line, position)?,
         };
         let start_coordinate = cursor.line_block_coordinate(start.line);
         let mut line = start.line;
@@ -1020,7 +1007,7 @@ pub extern "C" fn render_state_text_caret_move(
             }),
             Some(goal),
         )
-    });
+    })
 }
 
 /// # Safety

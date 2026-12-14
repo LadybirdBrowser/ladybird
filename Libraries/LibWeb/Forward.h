@@ -763,7 +763,6 @@ class IntersectionObserver;
 namespace Web::Layout::RustFFI {
 
 struct BegunRead;
-enum class FfiTextCaretMovement : u8;
 
 }
 
