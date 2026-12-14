@@ -4032,16 +4032,18 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         // its descendants to discover a dependency of the measurement on that basis.
         input.sizing.content_block_size_measurement =
             match formatting_context::independent_formatting_context_type(node, &self.pass) {
-                formatting_context::FormattingContextType::Flex => Some(
-                    if self.facts(node).document_in_quirks_mode()
-                        || self.passes_percentage_block_size_through_to_children(node)
-                    {
-                        ContentBlockSizeMeasurement::WithLayout
-                    } else {
-                        measurement
-                    },
-                ),
-                formatting_context::FormattingContextType::Grid => Some(ContentBlockSizeMeasurement::WithLayout),
+                formatting_context::FormattingContextType::Flex | formatting_context::FormattingContextType::Grid => {
+                    Some(
+                        if self.facts(node).document_in_quirks_mode()
+                            || self.passes_percentage_block_size_through_to_children(node)
+                        {
+                            ContentBlockSizeMeasurement::WithLayout
+                        } else {
+                            measurement
+                        },
+                    )
+                }
+
                 _ => None,
             };
         formatting_context::ChildRunShape::of_measurement_root(&self.pass, node, root, input)

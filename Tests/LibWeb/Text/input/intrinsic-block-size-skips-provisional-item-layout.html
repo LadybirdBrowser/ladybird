@@ -4,7 +4,7 @@
 <style>
     body { margin: 0; font: 16px/20px monospace; }
     section { display: flex; width: 240px; }
-    article { display: flex; width: 200px; }
+    article { width: 200px; }
     header { display: flex; width: 160px; align-items: center; }
     span { height: 50%; }
     aside { height: 84px; }
@@ -16,13 +16,20 @@
     </section>
 </template>
 <script>
-    test(() => {
+    function measure(display) {
+        println(display);
         // Measure the item at its content height, then lay it out at its stretched height.
         // Placing it at the provisional height of the article would add a third run.
         const section = document.getElementById("fixture").content.cloneNode(true);
-        const work = layoutWork(() => document.body.appendChild(section));
+        section.querySelector("article").style.display = display;
+        const work = layoutWork(() => document.body.replaceChildren(section));
         println(`item runs: ${work.count({ event: "run", action: "RUN", box: "Box<HEADER>#item" })}`);
         println(`stretched height: ${document.getElementById("item").offsetHeight}`);
         println(`percentage height: ${document.getElementById("label").offsetHeight}`);
+    }
+
+    test(() => {
+        measure("flex");
+        measure("grid");
     });
 </script>
