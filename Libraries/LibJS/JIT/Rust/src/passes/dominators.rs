@@ -253,20 +253,22 @@ impl<'w> Dominators<'w> {
         self.tree_intervals.clear();
         self.tree_intervals.resize(count, (0, 0));
         let mut time = 0;
-        self.pending.clear();
-        for root in Links::children(&self.links, count) {
-            self.pending.push((root, false));
-        }
-        while let Some((block, leaving)) = self.pending.pop() {
+        let mut next = self.links[count].last_child;
+        while next != NO_BLOCK {
+            let block = next;
             time += 1;
-            if leaving {
-                self.tree_intervals[block.index()].1 = time;
-                continue;
-            }
             self.tree_intervals[block.index()].0 = time;
-            self.pending.push((block, true));
-            for child in Links::children(&self.links, block.index()) {
-                self.pending.push((child, false));
+            next = self.links[block.index()].last_child;
+            // Leave each completed subtree until we reach the next sibling.
+            let mut current = block;
+            while next == NO_BLOCK {
+                time += 1;
+                self.tree_intervals[current.index()].1 = time;
+                next = self.links[current.index()].previous_sibling;
+                let Some(parent) = self.idom[current.index()] else {
+                    break;
+                };
+                current = parent;
             }
         }
     }
