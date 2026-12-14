@@ -1,0 +1,7 @@
+Ladybird draws a select’s drop-down options at the select’s computed
+font size, scaled by the browser zoom. The other engines do the same,
+from the source: Blink’s ExternalPopupMenu::GetPopupMenuInfo() sends
+the menu style’s computed font size (which includes page zoom) times
+the page scale factor, WebKit’s WebPopupMenu on macOS takes the size of
+the menu style’s primary font, and Gecko’s SelectParent sets the popup
+font-size to the zoom times the select’s computed font-size.
