@@ -140,7 +140,7 @@ extern "C" fn string_index_of(_vm: &Vm, string_value: u64, search_string: u64, p
     int32(StringPrototype::index_of_string(
         string_value.as_string(),
         search_string.as_string(),
-        f64::from(position),
+        position,
     ))
 }
 
@@ -163,7 +163,7 @@ extern "C" fn string_last_index_of(_vm: &Vm, string_value: u64, search_string: u
     int32(StringPrototype::last_index_of_string(
         string_value.as_string(),
         search_string.as_string(),
-        f64::from(position),
+        position,
     ))
 }
 
@@ -174,7 +174,7 @@ extern "C" fn string_includes(_vm: &Vm, string_value: u64, search_string: u64, p
     u64::from(StringPrototype::includes_string(
         string_value.as_string(),
         search_string.as_string(),
-        f64::from(position),
+        position,
     ))
 }
 
@@ -185,7 +185,7 @@ extern "C" fn string_starts_with(_vm: &Vm, string_value: u64, search_string: u64
     u64::from(StringPrototype::starts_with_string(
         string_value.as_string(),
         search_string.as_string(),
-        f64::from(position),
+        position,
     ))
 }
 
@@ -196,7 +196,7 @@ extern "C" fn string_ends_with(_vm: &Vm, string_value: u64, search_string: u64, 
     u64::from(StringPrototype::ends_with_string(
         string_value.as_string(),
         search_string.as_string(),
-        f64::from(end_position),
+        end_position,
     ))
 }
 
@@ -209,7 +209,7 @@ extern "C" fn string_slice(vm: &Vm, string_value: u64, start: i32, end: i32) -> 
 /// `string.substring(start, end)`.
 #[jit_abi]
 extern "C" fn string_substring(vm: &Vm, string_value: u64, start: i32, end: i32) -> u64 {
-    StringPrototype::substring_string(vm, string(string_value).as_string(), f64::from(start), f64::from(end)).0
+    StringPrototype::substring_string(vm, string(string_value).as_string(), start, end).0
 }
 
 /// `string.trim()`.

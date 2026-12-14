@@ -21,6 +21,13 @@ test("basic functionality", () => {
     expect("hello".lastIndexOf("serenity")).toBe(-1);
 });
 
+test("NaN and large positions start the search at the end", () => {
+    expect("aba".lastIndexOf("a", NaN)).toBe(2);
+    expect("aba".lastIndexOf("a", 2 ** 32)).toBe(2);
+    expect("aba".lastIndexOf("a", -Infinity)).toBe(0);
+    expect("aba".lastIndexOf("a", 1.9)).toBe(0);
+});
+
 test("UTF-16", () => {
     var s = "😀";
     expect(s.lastIndexOf("😀")).toBe(0);

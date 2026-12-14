@@ -21,7 +21,7 @@ use crate::runtime::abstract_operations::{
     get_substitution, require_object_coercible,
 };
 use crate::runtime::array::Array;
-use crate::runtime::completion::{Must, ThrowCompletionOr};
+use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::abstract_operations::{canonicalize_locale_list, lookup_matching_locale_by_prefix};
@@ -203,9 +203,20 @@ pub fn code_point_at(string: Utf16View<'_>, position: usize) -> CodePoint {
     }
 }
 
+/// ToIntegerOrInfinity for a position in a string. No string is long enough to distinguish
+/// indices outside the i32 range, even when counting from the end.
+fn to_string_index(vm: &Vm, value: Value) -> ThrowCompletionOr<i32> {
+    const { assert!(crate::utf16::MAX_STRING_LENGTH <= i32::MAX as usize) };
+    if value.is_int32() {
+        return Ok(value.as_i32());
+    }
+    // A cast truncates toward zero, converts NaN to zero and saturates on overflow.
+    Ok(value.to_number(vm)?.as_f64() as i32)
+}
+
 /// `value` clamped to the range from 0 to `max`, converted to an index.
-fn clamp_to_index(value: f64, max: usize) -> usize {
-    value.clamp(0.0, max as f64) as usize
+fn clamp_to_index(value: i32, max: usize) -> usize {
+    (value.max(0) as usize).min(max)
 }
 
 /// The native functions of String.prototype builtins that JIT code knows.
@@ -241,7 +252,7 @@ impl StringPrototype {
 
     /// `S.indexOf(searchString, position)` of the string `S`, a string
     /// `searchString` and an integral `position`, which runs no code.
-    pub fn index_of_string(string: Gc<PrimitiveString>, search_string: Gc<PrimitiveString>, position: f64) -> Value {
+    pub fn index_of_string(string: Gc<PrimitiveString>, search_string: Gc<PrimitiveString>, position: i32) -> Value {
         // 6. Let len be the length of S.
         // 7. Let start be the result of clamping pos between 0 and len.
         let start = clamp_to_index(position, string.length_in_utf16_code_units());
@@ -407,27 +418,24 @@ impl StringPrototype {
         // 1. Let O be ? ToObject(this value).
         let string = primitive_string_from(vm)?;
         // 2. Let len be ? LengthOfArrayLike(O).
-        let length = string.length_in_utf16_code_units();
+        let length = string.length_in_utf16_code_units() as i32;
 
         // 3. Let relativeIndex be ? ToIntegerOrInfinity(index).
-        let relative_index = vm.argument(0).to_integer_or_infinity(vm)?;
-        if relative_index.is_infinite() {
-            return Ok(Value::UNDEFINED);
-        }
+        let relative_index = to_string_index(vm, vm.argument(0))?;
 
         // 4. If relativeIndex ≥ 0, then
-        let index = if relative_index >= 0.0 {
+        let index = if relative_index >= 0 {
             // a. Let k be relativeIndex.
             relative_index
         }
         // 5. Else,
         else {
             // a. Let k be len + relativeIndex.
-            length as f64 + relative_index
+            length + relative_index
         };
 
         // 6. If k < 0 or k ≥ len, return undefined.
-        if index < 0.0 || index >= length as f64 {
+        if index < 0 || index >= length {
             return Ok(Value::UNDEFINED);
         }
 
@@ -442,11 +450,11 @@ impl StringPrototype {
         let string = primitive_string_from(vm)?;
 
         // 3. Let position be ? ToIntegerOrInfinity(pos).
-        let position = vm.argument(0).to_integer_or_infinity(vm)?;
+        let position = to_string_index(vm, vm.argument(0))?;
 
         // 4. Let size be the length of S.
         // 5. If position < 0 or position ≥ size, return the empty String.
-        if position < 0.0 || position >= string.length_in_utf16_code_units() as f64 {
+        if position < 0 || position >= string.length_in_utf16_code_units() as i32 {
             return Ok(empty_string_value(vm));
         }
 
@@ -461,11 +469,11 @@ impl StringPrototype {
         let string = primitive_string_from(vm)?;
 
         // 3. Let position be ? ToIntegerOrInfinity(pos).
-        let position = vm.argument(0).to_integer_or_infinity(vm)?;
+        let position = to_string_index(vm, vm.argument(0))?;
 
         // 4. Let size be the length of S.
         // 5. If position < 0 or position ≥ size, return NaN.
-        if position < 0.0 || position >= string.length_in_utf16_code_units() as f64 {
+        if position < 0 || position >= string.length_in_utf16_code_units() as i32 {
             return Ok(Value::from_f64(f64::NAN));
         }
 
@@ -480,11 +488,11 @@ impl StringPrototype {
         let string = primitive_string_from(vm)?;
 
         // 3. Let position be ? ToIntegerOrInfinity(pos).
-        let position = vm.argument(0).to_integer_or_infinity(vm)?;
+        let position = to_string_index(vm, vm.argument(0))?;
 
         // 4. Let size be the length of S.
         // 5. If position < 0 or position ≥ size, return undefined.
-        if position < 0.0 || position >= string.length_in_utf16_code_units() as f64 {
+        if position < 0 || position >= string.length_in_utf16_code_units() as i32 {
             return Ok(Value::UNDEFINED);
         }
 
@@ -546,9 +554,9 @@ impl StringPrototype {
         // 6. Let len be the length of S.
         // 7. If endPosition is undefined, let pos be len; else let pos be ? ToIntegerOrInfinity(endPosition).
         let position = if end_position.is_undefined() {
-            f64::INFINITY
+            i32::MAX
         } else {
-            end_position.to_integer_or_infinity(vm)?
+            to_string_index(vm, end_position)?
         };
 
         Ok(Value::from_bool(Self::ends_with_string(
@@ -558,9 +566,8 @@ impl StringPrototype {
         )))
     }
 
-    /// `S.endsWith(searchStr, pos)` of the string `S`, a string `searchStr` and an integral `pos` (∞ for none), which
-    /// runs no code.
-    pub fn ends_with_string(string: Gc<PrimitiveString>, search_string: Gc<PrimitiveString>, position: f64) -> bool {
+    /// `S.endsWith(searchStr, pos)` of the string `S`, a string `searchStr` and an integral `pos`, which runs no code.
+    pub fn ends_with_string(string: Gc<PrimitiveString>, search_string: Gc<PrimitiveString>, position: i32) -> bool {
         // 6. Let len be the length of S.
         let string_length = string.length_in_utf16_code_units();
 
@@ -618,13 +625,13 @@ impl StringPrototype {
 
         // 6. Let pos be ? ToIntegerOrInfinity(position).
         // 7. Assert: If position is undefined, then pos is 0.
-        let position = position.to_integer_or_infinity(vm)?;
+        let position = to_string_index(vm, position)?;
 
         Ok(Value::from_bool(Self::includes_string(string, search_string, position)))
     }
 
     /// `S.includes(searchStr, pos)` of the string `S`, a string `searchStr` and an integral `pos`, which runs no code.
-    pub fn includes_string(string: Gc<PrimitiveString>, search_string: Gc<PrimitiveString>, position: f64) -> bool {
+    pub fn includes_string(string: Gc<PrimitiveString>, search_string: Gc<PrimitiveString>, position: i32) -> bool {
         // 8. Let len be the length of S.
         // 9. Let start be the result of clamping pos between 0 and len.
         let start = clamp_to_index(position, string.length_in_utf16_code_units());
@@ -648,7 +655,7 @@ impl StringPrototype {
 
         // 4. Let pos be ? ToIntegerOrInfinity(position).
         // 5. Assert: If position is undefined, then pos is 0.
-        let position = vm.argument(1).to_integer_or_infinity(vm)?;
+        let position = to_string_index(vm, vm.argument(1))?;
 
         Ok(Self::index_of_string(string, search_string, position))
     }
@@ -681,17 +688,17 @@ impl StringPrototype {
 
         // 7. If numPos is NaN, let pos be +∞; otherwise let pos be ! ToIntegerOrInfinity(numPos).
         let pos = if position.is_nan() {
-            f64::INFINITY
+            i32::MAX
         } else {
-            position.to_integer_or_infinity(vm).must()
+            position.as_f64() as i32
         };
 
         Ok(Self::last_index_of_string(string, search_string, pos))
     }
 
-    /// `S.lastIndexOf(searchStr, pos)` of the string `S`, a string `searchStr` and an integral `pos` (∞ for none),
+    /// `S.lastIndexOf(searchStr, pos)` of the string `S`, a string `searchStr` and an integral `pos`,
     /// which runs no code.
-    pub fn last_index_of_string(string: Gc<PrimitiveString>, search_string: Gc<PrimitiveString>, pos: f64) -> Value {
+    pub fn last_index_of_string(string: Gc<PrimitiveString>, search_string: Gc<PrimitiveString>, pos: i32) -> Value {
         // 8. Let len be the length of S.
         let string_length = string.length_in_utf16_code_units();
 
@@ -1431,15 +1438,13 @@ impl StringPrototype {
         let string = primitive_string_from(vm)?;
 
         // 4. Let intStart be ? ToIntegerOrInfinity(start).
-        // NB: Converting to i32 saturates at either end, including for infinities. No string
-        //     can be long enough to distinguish indices beyond that range.
-        let int_start = start.to_integer_or_infinity(vm)? as i32;
+        let int_start = to_string_index(vm, start)?;
 
         // 8. If end is undefined, let intEnd be len; else let intEnd be ? ToIntegerOrInfinity(end).
         let int_end = if end.is_undefined() {
             i32::MAX
         } else {
-            end.to_integer_or_infinity(vm)? as i32
+            to_string_index(vm, end)?
         };
 
         Ok(Self::slice_string(vm, string, int_start, int_end))
@@ -1448,7 +1453,6 @@ impl StringPrototype {
     /// `S.slice(intStart, intEnd)` of the string `S` and integral indices, which runs no code.
     pub fn slice_string(vm: &Vm, string: Gc<PrimitiveString>, int_start: i32, int_end: i32) -> Value {
         // 3. Let len be the length of S.
-        const { assert!(crate::utf16::MAX_STRING_LENGTH <= i32::MAX as usize) };
         let string_length = string.length_in_utf16_code_units() as i32;
 
         // 5-7, 9-11. Count negative indices from the end of the string and clamp to [0, len].
@@ -1630,7 +1634,7 @@ impl StringPrototype {
         let search_string = search_string_value.to_primitive_string(vm)?;
 
         // 7. If position is undefined, let pos be 0; else let pos be ? ToIntegerOrInfinity(position).
-        let position = position.to_integer_or_infinity(vm)?;
+        let position = to_string_index(vm, position)?;
 
         Ok(Value::from_bool(Self::starts_with_string(
             string,
@@ -1639,9 +1643,9 @@ impl StringPrototype {
         )))
     }
 
-    /// `S.startsWith(searchStr, pos)` of the string `S`, a string `searchStr` and an integral `pos`, which runs no
-    /// code.
-    pub fn starts_with_string(string: Gc<PrimitiveString>, search_string: Gc<PrimitiveString>, position: f64) -> bool {
+    /// `S.startsWith(searchStr, pos)` of the string `S`, a string `searchStr` and an integral `pos`,
+    /// which runs no code.
+    pub fn starts_with_string(string: Gc<PrimitiveString>, search_string: Gc<PrimitiveString>, position: i32) -> bool {
         // 6. Let len be the length of S.
         let string_length = string.length_in_utf16_code_units();
 
@@ -1680,22 +1684,21 @@ impl StringPrototype {
         let string = primitive_string_from(vm)?;
 
         // 4. Let intStart be ? ToIntegerOrInfinity(start).
-        let start = vm.argument(0).to_integer_or_infinity(vm)?;
+        let start = to_string_index(vm, vm.argument(0))?;
 
         // 5. If end is undefined, let intEnd be len; else let intEnd be ? ToIntegerOrInfinity(end).
-        // NB: An intEnd of +∞ clamps to len too.
+        // NB: i32::MAX clamps to len too.
         let end = if vm.argument(1).is_undefined() {
-            f64::INFINITY
+            i32::MAX
         } else {
-            vm.argument(1).to_integer_or_infinity(vm)?
+            to_string_index(vm, vm.argument(1))?
         };
 
         Ok(Self::substring_string(vm, string, start, end))
     }
 
-    /// `S.substring(intStart, intEnd)` of the string `S` and integral `intStart` and `intEnd` (∞ for none), which
-    /// runs no code.
-    pub fn substring_string(vm: &Vm, string: Gc<PrimitiveString>, start: f64, end: f64) -> Value {
+    /// `S.substring(intStart, intEnd)` of the string `S` and integral `intStart` and `intEnd`, which runs no code.
+    pub fn substring_string(vm: &Vm, string: Gc<PrimitiveString>, start: i32, end: i32) -> Value {
         // 3. Let len be the length of S.
         let string_length = string.length_in_utf16_code_units();
 

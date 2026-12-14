@@ -13,6 +13,12 @@ test("basic functionality", () => {
     expect("hello friends".substring("6", "13")).toBe("friends");
 });
 
+test("indices are truncated and clamped before swapping", () => {
+    expect("abcd".substring(2 ** 32, 1.9)).toBe("bcd");
+    expect("abcd".substring(-(2 ** 32), Infinity)).toBe("abcd");
+    expect("abcd".substring(NaN, -Infinity)).toBe("");
+});
+
 test("UTF-16", () => {
     var s = "😀";
     expect(s).toHaveLength(2);
