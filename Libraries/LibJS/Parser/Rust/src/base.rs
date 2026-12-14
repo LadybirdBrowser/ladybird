@@ -2102,13 +2102,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             flags |= function_flag::NAME_UNUSED;
         }
         if state.flags & function_flag::ARROW == 0 {
-            let (used, captured) = self.resolve_implicit(N_DOT_THIS, scope.id, scope.func);
-            if used {
-                flags |= function_flag::USES_THIS;
-            }
-            if captured {
-                flags |= function_flag::CAPTURES_THIS;
-            }
+            self.resolve_implicit(N_DOT_THIS, scope.id, scope.func);
             let (used, captured) = self.resolve_implicit(N_ARGUMENTS, scope.id, scope.func);
             if used {
                 flags |= function_flag::USES_ARGUMENTS;

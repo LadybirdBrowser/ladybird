@@ -450,8 +450,6 @@ pub mod function_flag {
     pub const METHOD: u32 = 1 << 3;
     pub const STRICT: u32 = 1 << 4;
     pub const SIMPLE_PARAMETERS: u32 = 1 << 5;
-    pub const USES_THIS: u32 = 1 << 6;
-    pub const CAPTURES_THIS: u32 = 1 << 7;
     pub const USES_ARGUMENTS: u32 = 1 << 8;
     pub const CONTAINS_EVAL: u32 = 1 << 9;
     /// The token after the function ends so close to the end of the source that the lexer needs padding to read it.
