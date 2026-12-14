@@ -34,7 +34,7 @@ block0:
   [   1] End value:Undefined
 
 
-nextId$b3dd4d62 postfix-increment-private-member.js:4:9
+nextId$f48e49a6 postfix-increment-private-member.js:4:9
   Registers: 7
   Blocks:    1
   Constants:
@@ -43,7 +43,7 @@ nextId$b3dd4d62 postfix-increment-private-member.js:4:9
 block0:
   [   0] Enter
   [   1] GetPrivateById dst:reg5, base:this, `#c`
-  [   6] PostfixIncrement arith_feedback:0, dst:reg6, src:reg5
-  [   b] PutPrivateById base:this, `#c`, src:reg5
-  [  10] Add arith_feedback:1, dst:reg5, lhs:String("id-"), rhs:reg6
-  [  16] Return value:reg5
+  [   8] PostfixIncrement arith_feedback:0, dst:reg6, src:reg5
+  [   d] PutPrivateById base:this, `#c`, src:reg5
+  [  14] Add arith_feedback:1, dst:reg5, lhs:String("id-"), rhs:reg6
+  [  1a] Return value:reg5

@@ -242,6 +242,26 @@ inline fn load_keyed_property_lookup_cache(
     property_cache
 }
 
+# The first entry of the property lookup cache of a private access, if it is for `object` and the private environment
+# of the running function.
+inline fn load_private_element_cache(
+    cache: PropertyLookupCacheIndex,
+    object: Object,
+    else miss: Label
+) -> PropertyLookupCache {
+    guard let property_cache = load_keyed_property_lookup_cache(cache, miss) else miss;
+    let shape = object.shape;
+    guard property_cache.shape == shape else miss;
+    guard property_cache.shape_dictionary_generation == shape.dictionary_generation else miss;
+    let function = exec_ctx.function;
+    assert(function != 0);
+    guard function.class_bits has ECMASCRIPT_FUNCTION_FLAG_HAS_RARE_DATA else miss;
+    let ecmascript_function: ECMAScriptFunctionObject = alias(function);
+    let environment: Environment = alias(ecmascript_function.private_environment);
+    guard property_cache.key is box_cell(environment) else miss;
+    property_cache
+}
+
 inline fn array_index(value: Value, else failure: Label) -> u32 {
     guard let Value<i32>(signed_index) = value else failure;
     let index = u32(signed_index);
@@ -4909,12 +4929,34 @@ handler ResolveThisBinding() {
 
 handler GetPrivateById(
     dst: out Operand,
-    base: Operand,
-    property: IdentifierTableIndex
-) @cold = call_slow_path(get_private_by_id);
+    base: in Operand,
+    property: IdentifierTableIndex,
+    cache: ProfiledPropertyLookupCacheIndex
+) {
+    let slow = || @cold {
+        call_slow_path(get_private_by_id);
+    };
+
+    guard let Value<Object>(object) = load(base) else slow;
+    guard let property_cache = load_private_element_cache(cache, object) else slow;
+    let value = object.named_properties[property_cache.property_offset];
+    record_cache_value_feedback(cache, value);
+    store(dst, value);
+    dispatch_next;
+}
 
 handler PutPrivateById(
-    base: Operand,
+    base: in Operand,
     property: IdentifierTableIndex,
-    src: Operand
-) @cold = call_slow_path(put_private_by_id);
+    src: in Operand,
+    cache: PropertyLookupCacheIndex
+) {
+    let slow = || @cold {
+        call_slow_path(put_private_by_id);
+    };
+
+    guard let Value<Object>(object) = load(base) else slow;
+    guard let property_cache = load_private_element_cache(cache, object) else slow;
+    object.named_properties[property_cache.property_offset] = load(src);
+    dispatch_next;
+}
