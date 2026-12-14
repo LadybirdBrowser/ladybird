@@ -1,0 +1,9 @@
+0.5s: rgb(15, 0, 0), rgb(0, 15, 30), none
+size: 30px x 15px, miter limit: 3, x: 20
+motion: 4, 6, sin: 1, path: 4, 6
+1.5s: rgb(35, 0, 0), rgb(0, 35, 70), none
+size: 70px x 35px, miter limit: 7, x: 50
+motion: 10, 14, sin: 1, path: 10, 14
+2.5s: rgb(55, 0, 0), rgb(0, 55, 110), none
+size: 110px x 55px, miter limit: 11, x: 80
+motion: 16, 22, sin: 1, path: 16, 22

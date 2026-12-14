@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/svg/animate-accumulate-color-ref.html">
+<svg width="200" height="50">
+    <rect width="50" height="50" fill="currentColor">
+        <animate attributeName="color" from="rgb(10,0,0)" to="rgb(20,0,0)" dur="1s" repeatCount="2" accumulate="sum"/>
+    </rect>
+    <rect x="50" width="50" height="50">
+        <animate attributeName="fill" from="rgb(10,0,0)" to="rgb(20,0,0)" dur="1s" repeatCount="2" accumulate="sum"/>
+    </rect>
+    <rect x="100" width="50" height="50" color="rgb(20,160,0)">
+        <animate attributeName="fill" values="black;rgb(15,120,0);currentColor" dur="1s" repeatCount="2" accumulate="sum"/>
+    </rect>
+    <rect x="150" width="50" height="50">
+        <animate attributeName="fill" from="rgba(10,20,30,0.5)" to="rgba(20,40,60,0.5)" dur="1s" repeatCount="2" accumulate="sum"/>
+    </rect>
+</svg>
+<script>
+    const svg = document.querySelector("svg");
+    svg.pauseAnimations();
+    svg.setCurrentTime(1.5);
+</script>

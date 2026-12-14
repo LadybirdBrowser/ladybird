@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="svg" width="300" height="100">
+    <rect id="widths" width="10" height="10">
+        <animate attributeName="width" from="20" to="40" dur="4s"/>
+        <animate attributeName="width" from="2" by="4" additive="sum" dur="4s"/>
+        <animate attributeName="width" by="10" additive="replace" dur="4s"/>
+    </rect>
+    <rect id="target" width="10" height="10"/>
+    <animate href="#target" attributeName="width" values="2;6" additive="sum" dur="4s"/>
+    <rect id="motion" width="10" height="10">
+        <animateMotion from="0 0" to="20 0" dur="4s"/>
+        <animateMotion from="2 4" to="6 8" additive="sum" dur="4s"/>
+    </rect>
+    <rect id="setting" width="10" height="10">
+        <set attributeName="width" to="50" additive="sum" dur="4s"/>
+    </rect>
+    <rect id="toOnly" width="10" height="10">
+        <animate attributeName="width" to="50" additive="sum" dur="4s"/>
+    </rect>
+</svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        svg.pauseAnimations();
+        svg.setCurrentTime(2);
+        for (const rect of [widths, target, setting, toOnly])
+            println(`${rect.id} width: ${getComputedStyle(rect).width}`);
+        println(`motion: ${motion.getCTM().e}, ${motion.getCTM().f}`);
+        target.setAttribute("width", 20);
+        println(`new base: ${getComputedStyle(target).width}`);
+        target.nextElementSibling.setAttribute("additive", "replace");
+        println(`replace: ${getComputedStyle(target).width}`);
+        done();
+    });
+</script>

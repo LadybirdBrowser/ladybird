@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	SVG path 'd' additive animation with both-empty over non-empty base

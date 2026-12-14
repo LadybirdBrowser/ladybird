@@ -510,6 +510,19 @@ struct SampledEffect {
 }
 
 impl CompactEffectTiming {
+    pub(crate) fn accumulated_iterations(
+        &self,
+        set: Option<&KeyframeSet>,
+        samples: AnimationTimelineSamples<'_>,
+    ) -> f64 {
+        if !set.is_some_and(|set| set.smil_accumulate()) {
+            return 0.0;
+        }
+        self.resolve_at(samples, timing::EndpointInclusiveActiveInterval::No)
+            .and_then(|(effect, resolved)| timing::current_iteration(&effect, &resolved))
+            .unwrap_or(0.0)
+    }
+
     /// The key the effect samples its keyframes at as the host samples it, eased by `easing`: the one its timing gives
     /// at the time the host sampled its timeline, or none for an unresolved progress, which samples nothing.
     #[must_use]

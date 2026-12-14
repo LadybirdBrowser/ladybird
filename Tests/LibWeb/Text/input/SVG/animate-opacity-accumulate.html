@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="svg" width="300" height="100">
+    <rect id="target" width="10" height="10">
+        <animate attributeName="opacity" from="0.1" to="0.2" dur="1s" repeatCount="3" accumulate="sum"/>
+    </rect>
+</svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        svg.pauseAnimations();
+        for (const time of [0.5, 1.5, 2.5]) {
+            svg.setCurrentTime(time);
+            println(`${time}s: ${Number(getComputedStyle(target).opacity).toFixed(2)}`);
+        }
+        done();
+    });
+</script>

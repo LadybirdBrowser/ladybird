@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="svg" width="200" height="100" stroke-dasharray="5px 5px" font-size="10">
+    <line id="inches">
+        <animate attributeName="stroke-dasharray" from="1in 1in" by="10px 10px" dur="1s"/>
+    </line>
+    <line id="pixels">
+        <animate attributeName="stroke-dasharray" from="96px 96px" by="10px 10px" dur="1s"/>
+    </line>
+    <line id="mixed">
+        <animate attributeName="stroke-dasharray" from="12pt 8px 1em 10%" by="2pc 1in 2em 4%" dur="1s"/>
+    </line>
+</svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        svg.pauseAnimations();
+        svg.setCurrentTime(0.5);
+        for (const line of document.querySelectorAll("line"))
+            println(`${line.id}: ${getComputedStyle(line).strokeDasharray}`);
+        done();
+    });
+</script>

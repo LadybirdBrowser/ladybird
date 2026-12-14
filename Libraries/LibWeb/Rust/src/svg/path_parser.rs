@@ -549,12 +549,8 @@ impl ParsedPath {
     /// Interpolates two paths with the same commands, in order, component by component. Returns `None` when the
     /// commands do not match.
     pub(crate) fn interpolate(&self, to: &ParsedPath, delta: f32) -> Option<ParsedPath> {
-        if self.instructions.len() != to.instructions.len() {
-            return None;
-        }
         let delta = f64::from(delta);
         let number = |from: f32, to: f32| (f64::from(from) + (f64::from(to) - f64::from(from)) * delta) as f32;
-        let point = |from: [f32; 2], to: [f32; 2]| [number(from[0], to[0]), number(from[1], to[1])];
         // NB: Like the arc command of shape(), an arc whose flags differ between the starting and ending list uses the
         //     set flag for any progress value between 0 and 1.
         let flag = |from: bool, to: bool| {
@@ -566,6 +562,27 @@ impl ParsedPath {
                 true
             }
         };
+        self.combine(to, number, flag)
+    }
+
+    pub(crate) fn add(&self, other: &ParsedPath, count: f64) -> Option<ParsedPath> {
+        self.combine(
+            other,
+            |a, b| (f64::from(a) + f64::from(b) * count) as f32,
+            |a, b| a || b,
+        )
+    }
+
+    fn combine(
+        &self,
+        to: &ParsedPath,
+        number: impl Fn(f32, f32) -> f32,
+        flag: impl Fn(bool, bool) -> bool,
+    ) -> Option<ParsedPath> {
+        if self.instructions.len() != to.instructions.len() {
+            return None;
+        }
+        let point = |from: [f32; 2], to: [f32; 2]| [number(from[0], to[0]), number(from[1], to[1])];
         let mut instructions = Vec::with_capacity(self.instructions.len());
         for (from, to) in self.instructions.iter().zip(&to.instructions) {
             instructions.push(match (*from, *to) {

@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	A copy of the corresponding W3C-SVG-1.1 test, which dumps the animation at certain times

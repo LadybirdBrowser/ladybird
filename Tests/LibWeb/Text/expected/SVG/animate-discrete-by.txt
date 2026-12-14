@@ -1,0 +1,19 @@
+0.25: 10, 15
+0.5: 30, 20
+0.75: 30, 25
+1s by: visible, butt, inline, 0.4
+1s to: visible
+1s urlPaint: rgb(255, 0, 0)
+1s fallback: rgb(255, 0, 0)
+1s noPaint: rgb(255, 0, 0)
+1s current: rgb(255, 0, 255)
+1s bluePaint: rgb(255, 0, 255)
+1s fromBy: rgb(255, 0, 0)
+3s by: visible, butt, inline, 0.6
+3s to: hidden
+3s urlPaint: rgb(255, 0, 0)
+3s fallback: rgb(255, 0, 0)
+3s noPaint: rgb(255, 0, 0)
+3s current: rgb(255, 0, 255)
+3s bluePaint: rgb(255, 0, 255)
+3s fromBy: rgb(255, 0, 0)
