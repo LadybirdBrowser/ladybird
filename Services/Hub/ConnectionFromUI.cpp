@@ -308,6 +308,14 @@ void ConnectionFromUI::extension_action_clicked(u64 owner_view_id, String extens
         dbgln("Hub: Unable to run the toolbar button of the extension {}: {}", extension_id, result.error());
 }
 
+Messages::HubServer::ExtensionButtonMenuItemsResponse ConnectionFromUI::extension_button_menu_items(u64 owner_view_id, String extension_id)
+{
+    auto* view = find_view(owner_view_id);
+    if (!view || !view->is_tab())
+        return Vector<WebView::ExtensionMenu> {};
+    return WebView::ExtensionMenus::button_menu_for(*view, extension_id);
+}
+
 // The popup takes input once the user sees it, so that no input meant for what was there before lands on it as it
 // appears. As it resizes, it is the extension's page that changes, which the user already sees.
 void ConnectionFromUI::extension_popup_did_show(u64 view_id)

@@ -268,7 +268,20 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
             )
         });
     let action = ActionState::new(&extension);
-    let menus = (permissions.has("menus") || permissions.has("contextMenus")).then(ExtensionMenus::default);
+    let button_context = if extension.manifest.manifest_version >= 3 {
+        "action"
+    } else if extension
+        .manifest
+        .browser_action
+        .as_ref()
+        .is_some_and(|action| action.is_page_action)
+    {
+        "page_action"
+    } else {
+        "browser_action"
+    };
+    let menus =
+        (permissions.has("menus") || permissions.has("contextMenus")).then(|| ExtensionMenus::new(button_context));
     let cookies = CookieAccess::new(&extension.manifest);
     Box::into_raw(Box::new(FfiExtension {
         extension,
@@ -968,7 +981,7 @@ pub unsafe extern "C" fn web_extensions_extension_pages_process_lost(extension: 
             None => false,
         };
         if !keeps_items && let Some(menus) = &mut extension.menus {
-            *menus = ExtensionMenus::default();
+            menus.clear();
         }
     });
 }
@@ -1050,6 +1063,7 @@ const MAX_MENU_CONTEXT_LENGTH: usize = api::MAX_ARGUMENTS_LENGTH;
 fn menu_context(json: &Value) -> Option<MenuContext<'_>> {
     let string = |key: &str| json.get(key).and_then(Value::as_str);
     Some(MenuContext {
+        for_button: json.get("button").and_then(Value::as_bool).unwrap_or(false),
         page_url: string("pageUrl")?,
         frame_url: string("frameUrl"),
         frame_id: json.get("frameId").and_then(Value::as_u64).unwrap_or(0),
@@ -1124,7 +1138,8 @@ pub unsafe extern "C" fn web_extensions_extension_menu_items(
             .and_then(|json| {
                 let menus = extension.menus.as_ref()?;
                 let context = menu_context(&json)?;
-                offers_items_on(extension, context.page_url).then(|| menus.shown_items(&context))
+                (context.for_button || offers_items_on(extension, context.page_url))
+                    .then(|| menus.shown_items(&context))
             })
             .unwrap_or_else(|| Value::Array(Vec::new()));
         report(ctx, on_items, &items.to_string());
@@ -1180,7 +1195,7 @@ pub unsafe extern "C" fn web_extensions_extension_menu_click(
         let Some(context) = menu_context(&json) else {
             return;
         };
-        if !offers_items_on(extension, context.page_url) {
+        if !context.for_button && !offers_items_on(extension, context.page_url) {
             return;
         }
         if !extension

@@ -78,14 +78,14 @@ static void append_document_urls(ViewImplementation& view, WebContentPage const&
     });
 }
 
-// The items of each loaded extension for the context, which the view keeps.
-static Vector<ExtensionMenu> build(ViewImplementation& view, String context_json)
+// The items of each loaded extension for the context, or of the one extension, which the view keeps.
+static Vector<ExtensionMenu> build(ViewImplementation& view, String context_json, Optional<StringView> only_extension_id = {})
 {
     static u64 s_next_item_id = 1;
     ShownMenu shown { .context_json = context_json, .items = {}, .menus = {} };
     Vector<ExtensionMenu> menus;
     for (auto const& extension : Application::extension_registry().extensions()) {
-        if (!extension->is_loaded())
+        if (!extension->is_loaded() || (only_extension_id.has_value() && extension->id() != *only_extension_id))
             continue;
         auto items = JsonValue::from_string(extension->menu_items_json(context_json));
         if (items.is_error() || !items.value().is_array() || items.value().as_array().is_empty())
@@ -193,6 +193,20 @@ Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest con
     return build(view, context.serialized());
 }
 
+Vector<ExtensionMenu> button_menu_for(ViewImplementation& view, StringView extension_id)
+{
+    shown_menus().remove(view.view_id());
+    if (!shows_extension_items(view))
+        return {};
+    // NB: The menu of the toolbar button is for the tab, and for no document of its page.
+    JsonObject context;
+    context.set("button"sv, true);
+    context.set("pageUrl"sv, view.url().serialize());
+    context.set("documentUrls"sv, JsonArray {});
+    context.set("tabId"sv, view.view_id());
+    return build(view, context.serialized(), extension_id);
+}
+
 static RefPtr<Extension> loaded_extension(StringView extension_id)
 {
     for (auto const& extension : Application::extension_registry().extensions()) {
@@ -253,17 +267,20 @@ String items_for_testing(ViewImplementation& view, StringView context_json)
         auto parsed = JsonValue::from_string(context_json);
         if (parsed.is_error() || !parsed.value().is_object())
             return "The context is not an object"_string;
-        if (!shows_extension_items(view)) {
+        if (auto extension_id = parsed.value().as_object().get_string("buttonOf"sv); extension_id.has_value()) {
+            menus = button_menu_for(view, *extension_id);
+        } else if (!shows_extension_items(view)) {
             shown_menus().remove(view.view_id());
             return "[]"_string;
+        } else {
+            // NB: The menu is for the page of the test, which is all that the menu holds.
+            auto context = parsed.release_value().as_object();
+            context.set("pageUrl"sv, view.url().serialize());
+            JsonArray document_urls;
+            document_urls.must_append(view.url().serialize());
+            context.set("documentUrls"sv, move(document_urls));
+            menus = build(view, context.serialized());
         }
-        // NB: The menu is for the page of the test, which is all that the menu holds.
-        auto context = parsed.release_value().as_object();
-        context.set("pageUrl"sv, view.url().serialize());
-        JsonArray document_urls;
-        document_urls.must_append(view.url().serialize());
-        context.set("documentUrls"sv, move(document_urls));
-        menus = build(view, context.serialized());
     }
     JsonArray list;
     for (auto const& menu : menus) {

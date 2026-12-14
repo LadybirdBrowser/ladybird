@@ -1,0 +1,10 @@
+{
+    "manifest_version": 3,
+    "name": "Toolbar button menu test extension",
+    "version": "1.0",
+    "permissions": ["menus"],
+    "action": {
+        "default_title": "Button menu"
+    },
+    "web_accessible_resources": [{ "resources": ["war/*"], "matches": ["<all_urls>"] }]
+}
