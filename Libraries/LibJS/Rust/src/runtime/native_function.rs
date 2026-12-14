@@ -823,7 +823,7 @@ impl RawNativeFunction {
 }
 
 pub use libjs_abi::direct_getter::{
-    ClassIdRange, DirectGetterClass, DirectGetterFields, DirectGetterValue, WrapperFilter,
+    ClassIdRange, DirectGetterClass, DirectGetterFields, DirectGetterValue, WrapperLink,
 };
 
 define_cell!(
@@ -879,26 +879,18 @@ impl DirectGetterFunction {
         let mut flag_mask = 0;
         let (kind, main_world_wrapper, weak_impl_value) = match fields.value {
             DirectGetterValue::Wrapper {
-                compressed,
+                link,
                 main_world_wrapper,
                 weak_impl_value,
-                filter,
             } => {
-                let kind = if compressed {
-                    DirectGetterKind::CompressedPointer
-                } else {
-                    DirectGetterKind::Pointer
+                let (kind, alignment) = match link {
+                    WrapperLink::Pointer => (Some(DirectGetterKind::Pointer), word_size),
+                    WrapperLink::CompressedPointer => (Some(DirectGetterKind::CompressedPointer), 4),
+                    WrapperLink::Lazy { .. } => (None, word_size),
+                    WrapperLink::OtherThanSelf | WrapperLink::OfClass { .. } => (None, 4),
                 };
-                assert!(
-                    fields
-                        .implementation_value
-                        .is_multiple_of(if compressed { 4 } else { word_size })
-                );
-                (
-                    (filter == WrapperFilter::None).then_some(kind),
-                    main_world_wrapper,
-                    weak_impl_value,
-                )
+                assert!(fields.implementation_value.is_multiple_of(alignment));
+                (kind, main_world_wrapper, weak_impl_value)
             }
             DirectGetterValue::ImmutableUint16 => (Some(DirectGetterKind::ImmutableUint16), 0, 0),
             DirectGetterValue::Flag(mask) => {

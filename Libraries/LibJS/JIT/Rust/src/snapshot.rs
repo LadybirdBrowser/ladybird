@@ -740,7 +740,7 @@ pub struct NativeCallTarget {
 }
 
 pub use libjs_abi::direct_getter::{
-    ClassIdRange, DirectGetterClass, DirectGetterFields, DirectGetterValue, WrapperFilter,
+    ClassIdRange, DirectGetterClass, DirectGetterFields, DirectGetterValue, WrapperLink,
 };
 
 pub fn direct_getter_repr(value: DirectGetterValue) -> crate::code::Repr {

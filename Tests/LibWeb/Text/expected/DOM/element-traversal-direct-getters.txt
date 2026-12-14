@@ -1,0 +1,10 @@
+skip text, comments and doctype: true
+ends of list: true
+after removing the first element: true
+only text and comments: true
+live collections: 0, 6
+only a doctype: true
+first access: 0, 0
+after append: 2, 3
+after GC: preserved
+override: own property

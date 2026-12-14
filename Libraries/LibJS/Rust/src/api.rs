@@ -128,7 +128,7 @@ pub use crate::runtime::module_loading::{ImportedModulePayload, ImportedModuleRe
 pub use crate::runtime::module_request::ModuleRequest;
 pub use crate::runtime::native_function::{
     ClassIdRange, DirectGetterClass, DirectGetterFields, DirectGetterFunction, DirectGetterValue, NativeFunction,
-    RawNativeFunction, WrapperFilter,
+    RawNativeFunction, WrapperLink,
 };
 pub use crate::runtime::number_object::NumberObject;
 pub use crate::runtime::object::{

@@ -13,7 +13,7 @@ interface Document : Node {
     [ImplementedIn=Rust] readonly attribute DOMString contentType;
 
     [ImplementedIn=Rust] readonly attribute DocumentType? doctype;
-    [ImplementedIn=Rust] readonly attribute Element? documentElement;
+    [ImplementedIn=Rust, DirectGetter=first_element_child] readonly attribute Element? documentElement;
     [ImplementedIn=Rust] HTMLCollection getElementsByTagName(DOMString tagName);
     [ImplementedIn=Rust] HTMLCollection getElementsByTagNameNS(DOMString? namespace, DOMString localName);
     [ImplementedIn=Rust] HTMLCollection getElementsByClassName(DOMString classNames);

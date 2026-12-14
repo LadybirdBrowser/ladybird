@@ -135,6 +135,9 @@ pub(crate) const WIDTH_GETTER: Field = Field::ImmutableUint32(offset_of!(Self, w
 For a Rust getter on a C++ interface, declare `Field::INTERFACE_ATTRIBUTE`
 in [direct_getters.rs](../Libraries/LibWeb/Rust/src/dom/direct_getters.rs)
 or next to the field, as in [event.rs](../Libraries/LibWeb/Rust/src/dom/event.rs).
+Mixins and aliases can name a shared field explicitly. For example,
+`[DirectGetter=first_element_child]` selects `Field::FIRST_ELEMENT_CHILD`
+for both `ParentNode.firstElementChild` and `Document.documentElement`.
 Use offsets from the start of the wrappable and match the actual storage
 width. Choose an immutable field only when its value stays constant for
 the lifetime of the implementation. A readonly attribute can change after

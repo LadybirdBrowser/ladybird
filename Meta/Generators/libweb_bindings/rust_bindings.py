@@ -246,13 +246,16 @@ def direct_getter_fields(
     interface: Interface, member, context: GenerationContext, *, cpp_offset: Optional[str] = None
 ) -> str:
     """The implementation describes the field. The interface determines how to check and unwrap the receiver."""
-    field = member.extended_attributes.get("DirectGetter") or title_case_to_snake_case(member.name)
+    field = member.extended_attributes.get("DirectGetter")
+    name = title_case_to_snake_case(member.name)
     if is_implemented_in_rust(interface):
-        return f"rust_direct_getter::<Implementation>(Implementation::{field.upper()}_GETTER)"
+        return f"rust_direct_getter::<Implementation>(Implementation::{(field or name).upper()}_GETTER)"
     if cpp_offset is not None:
         descriptor = f"libweb_rust::dom::direct_getters::Field::Pointer(unsafe {{ {cpp_offset} }})"
     else:
-        descriptor = f"libweb_rust::dom::direct_getters::Field::{title_case_to_snake_case(interface.name).upper()}_{field.upper()}"
+        # A mixin or an alias can name a single field shared by several interfaces or attributes.
+        field = field or f"{title_case_to_snake_case(interface.name)}_{name}"
+        descriptor = f"libweb_rust::dom::direct_getters::Field::{field.upper()}"
     node_class = node_class_name(interface, context)
     if node_class is not None:
         return f"crate::bindings::interface::node_direct_getter(libweb_rust::dom::node_class::NodeClassId::{node_class}, {descriptor})"

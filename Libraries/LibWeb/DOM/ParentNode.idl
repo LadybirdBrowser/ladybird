@@ -1,8 +1,8 @@
 // https://dom.spec.whatwg.org/#parentnode
 interface mixin ParentNode {
-    [SameObject, ImplementedIn=Rust] readonly attribute HTMLCollection children;
-    [ImplementedIn=Rust] readonly attribute Element? firstElementChild;
-    [ImplementedIn=Rust] readonly attribute Element? lastElementChild;
+    [SameObject, ImplementedIn=Rust, DirectGetter=node_children] readonly attribute HTMLCollection children;
+    [ImplementedIn=Rust, DirectGetter=first_element_child] readonly attribute Element? firstElementChild;
+    [ImplementedIn=Rust, DirectGetter=last_element_child] readonly attribute Element? lastElementChild;
     [ImplementedIn=Rust] readonly attribute unsigned long childElementCount;
 
     [CEReactions, ImplementedIn=Rust, Unscopable] undefined prepend((Node or DOMString)... nodes);

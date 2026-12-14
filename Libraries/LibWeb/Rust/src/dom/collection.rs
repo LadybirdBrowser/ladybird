@@ -70,6 +70,10 @@ pub const COLLECTION_CORE_OFFSET: usize = 72;
 pub const WRAPPABLE_IS_STATIC_NODE_LIST: u8 = 1 << 3;
 pub const STATIC_NODE_LIST_LENGTH_OFFSET: usize = 24;
 
+/// Where Node::RareData caches the childNodes and children collections. Node.cpp verifies both offsets.
+pub const RARE_DATA_CHILD_NODES_OFFSET: usize = 40;
+pub const RARE_DATA_CHILDREN_OFFSET: usize = 44;
+
 /// Where DOM::HTMLCollection embeds its names, right after its core, which HTMLCollection.cpp asserts.
 pub const COLLECTION_NAMES_OFFSET: usize = 128;
 
