@@ -642,13 +642,13 @@ impl AudioToolboxAudioDecoder {
             .withheld_frame_count
             .saturating_sub(i64::from(frame_count))
             .max(0);
-        self.frames_output_on_timeline = self.frames_output_on_timeline.saturating_add(i64::from(frame_count));
 
         if status == CONVERTER_NEEDS_INPUT {
             self.converter_awaits_input = true;
         } else if status != NO_ERR {
             frame_count = 0;
         }
+        self.frames_output_on_timeline = self.frames_output_on_timeline.saturating_add(i64::from(frame_count));
 
         if frame_count == 0 {
             block.clear();
