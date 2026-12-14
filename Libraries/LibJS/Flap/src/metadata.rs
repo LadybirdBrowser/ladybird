@@ -696,7 +696,7 @@ fn try_field_type_info(ty: &str) -> Option<FieldType> {
             "StringTableIndex" => ("StringTableIndex", 2, "u32_newtype"),
             "Optional<StringTableIndex>" => ("Option<StringTableIndex>", 2, "optional_u32_newtype"),
             "EnvironmentCoordinate" => ("EnvironmentCoordinate", 3, "env_coord"),
-            "Builtin" | "Completion::Type" | "IteratorHint" | "PutKind" | "ArgumentsKind" | "FunctionNamePrefix" => {
+            "Builtin" | "Completion::Type" | "GetIteratorMode" | "PutKind" | "ArgumentsKind" | "FunctionNamePrefix" => {
                 ("u8", 1, "u8")
             }
             "Value" => ("u64", 8, "u64"),

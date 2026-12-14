@@ -35,15 +35,6 @@ use crate::runtime::realm_watchpoints;
 
 pub use libjs_abi::IteratorHint;
 
-/// The hint of a GetIterator instruction, as the bytecode encodes it.
-pub fn iterator_hint_from_bytecode(encoded: u8) -> IteratorHint {
-    match encoded {
-        0 => IteratorHint::Sync,
-        1 => IteratorHint::Async,
-        _ => unreachable!("the bytecode encodes an iterator hint"),
-    }
-}
-
 /// The fields of an Iterator Record. They are cells, so that the records slow paths keep in locals and the ones
 /// IteratorRecord cells hold go through the same operations.
 #[repr(C)]

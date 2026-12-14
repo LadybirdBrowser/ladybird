@@ -125,7 +125,7 @@ block4:
   [  49] Return value:outer~0
 
 
-forOfTeardown$8cad06c8 lexical-env-teardown.js:38:9
+forOfTeardown$3c80c7b7 lexical-env-teardown.js:38:9
   Registers: 10
   Blocks:    5
   Locals:    outer~0, v~1
@@ -138,26 +138,26 @@ block0:
   [   1] Mov dst:outer~0, src:Int32(5)
   [   4] Mov dst:v~1, src:<Empty>
   [   7] NewPrimitiveArray dst:reg5, elements:[10, 20]
-  [  1d] GetIterator dst_iterator_object:reg6, dst_iterator_next:reg7, dst_iterator_done:reg8, iterable:reg5, fast_array_mode_allowed:true
+  [  1d] GetIterator dst_iterator_object:reg6, dst_iterator_next:reg7, dst_iterator_done:reg8, iterable:reg5, mode:SyncAllowFastArray
 
 block1:
-  [  26] IteratorNextUnpack dst_value:reg5, iterator_object:reg6, iterator_next:reg7, iterator_done:reg8
-  [  2b] JumpTrue condition:reg8, target:block4
+  [  25] IteratorNextUnpack dst_value:reg5, iterator_object:reg6, iterator_next:reg7, iterator_done:reg8
+  [  2a] JumpTrue condition:reg8, target:block4
 
 block2:
-  [  31] Mov dst:v~1, src:reg5
-  [  34] JumpLoop target:block1
+  [  30] Mov dst:v~1, src:reg5
+  [  33] JumpLoop target:block1
 
 block3:
-  [  39] Catch value_feedback:0, dst:reg9
-  [  3d] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
-  [  44] Throw src:reg9
+  [  38] Catch value_feedback:0, dst:reg9
+  [  3c] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
+  [  43] Throw src:reg9
 
 block4:
-  [  46] Return value:outer~0
+  [  45] Return value:outer~0
 
 Exception handlers:
-  [  31 ..   39] => handler block3
+  [  30 ..   38] => handler block3
 
 
 catchTeardown$9f1f1f50 lexical-env-teardown.js:48:9

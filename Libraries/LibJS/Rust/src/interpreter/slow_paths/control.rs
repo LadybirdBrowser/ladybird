@@ -7,6 +7,7 @@
 //! The slow paths for literals, iterators, generators and control flow, and their helpers.
 
 use ak::{Utf16FlyString, Utf16String};
+use libjs_abi::GetIteratorMode;
 
 use super::throw_error;
 use crate::bytecode::executable::StaticPropertyLookupCacheSite;
@@ -34,8 +35,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::generator_object::{GeneratorObject, PendingCompletion};
 use crate::runtime::iterator::{
     IteratorHint, IteratorRecord, IteratorRecordImpl, get_iterator_from_method_impl, get_iterator_impl_with_cache,
-    get_iterator_values, get_sync_iterator_method, iterator_close_with_cache, iterator_hint_from_bytecode,
-    iterator_step, iterator_step_value,
+    get_iterator_values, get_sync_iterator_method, iterator_close_with_cache, iterator_step, iterator_step_value,
 };
 use crate::runtime::map::Map;
 use crate::runtime::map_iterator::map_iteration_is_unobservable;
@@ -421,9 +421,12 @@ pub fn get_iterator(
 ) -> SlowPathControl {
     let executable = vm.current_executable();
     let cache = executable.property_lookup_cache(instruction.cache as usize);
-    let hint = iterator_hint_from_bytecode(instruction.hint);
-    if hint == IteratorHint::Async {
-        let iterator_record = asm_try!(vm, pc, get_iterator_impl_with_cache(vm, values.iterable, hint, cache));
+    if instruction.mode == GetIteratorMode::Async as u8 {
+        let iterator_record = asm_try!(
+            vm,
+            pc,
+            get_iterator_impl_with_cache(vm, values.iterable, IteratorHint::Async, cache)
+        );
         values.dst_iterator_object = Value::from_object(iterator_record.iterator());
         values.dst_iterator_next = iterator_record.next_method();
         values.dst_iterator_done = Value::from_bool(iterator_record.done());
@@ -434,7 +437,7 @@ pub fn get_iterator(
 
     // OPTIMIZATION: Calling %Array.prototype.values% and getting the next method of the array iterator it makes
     //               cannot be observed, so fast array mode skips both.
-    if instruction.fast_array_mode_allowed
+    if instruction.mode == GetIteratorMode::SyncAllowFastArray as u8
         && let Some(array) = fast_array_mode_array(vm, values.iterable, method)
     {
         values.dst_iterator_object = Value::from_i32(0);

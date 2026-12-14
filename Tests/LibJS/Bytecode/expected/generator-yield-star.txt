@@ -13,7 +13,7 @@ block0:
   [  2a] End value:reg5
 
 
-f$aed89a49 generator-yield-star.js:4:5
+f$5eac5b38 generator-yield-star.js:4:5
   Registers: 14
   Blocks:    16
   Constants:
@@ -24,61 +24,61 @@ block0:
   [   1] Yield continuation_label:block1, value:Undefined
 
 block1:
-  [   8] GetIterator dst_iterator_object:reg7, dst_iterator_next:reg8, dst_iterator_done:reg10, iterable:arg0, fast_array_mode_allowed:false
-  [  11] Mov dst:reg6, src:Undefined
+  [   8] GetIterator dst_iterator_object:reg7, dst_iterator_next:reg8, dst_iterator_done:reg10, iterable:arg0, mode:Sync
+  [  10] Mov dst:reg6, src:Undefined
 
 block2:
-  [  14] Call call_feedback:0, dst:reg9, callee:reg8, this_value:reg7, arguments:[reg6]
+  [  13] Call call_feedback:0, dst:reg9, callee:reg8, this_value:reg7, arguments:[reg6]
 
 block3:
-  [  1c] ThrowIfNotObject src:reg9
-  [  1e] GetById dst:reg10, base:reg9, `done`
-  [  25] JumpFalse condition:reg10, target:block5
+  [  1b] ThrowIfNotObject src:reg9
+  [  1d] GetById dst:reg10, base:reg9, `done`
+  [  24] JumpFalse condition:reg10, target:block5
 
 block4:
-  [  2b] GetById dst:reg11, base:reg9, `value`
-  [  32] Jump target:block15
+  [  2a] GetById dst:reg11, base:reg9, `value`
+  [  31] Jump target:block15
 
 block5:
-  [  37] YieldIteratorResult continuation_label:block14, value:reg9
+  [  36] YieldIteratorResult continuation_label:block14, value:reg9
 
 block6:
-  [  3d] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:5, true_target:block7, false_target:block10
+  [  3c] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:5, true_target:block7, false_target:block10
 
 block7:
-  [  4d] GetMethod dst:reg12, object:reg7, `throw`
-  [  54] JumpUndefined condition:reg12, true_target:block9, false_target:block8
+  [  4c] GetMethod dst:reg12, object:reg7, `throw`
+  [  53] JumpUndefined condition:reg12, true_target:block9, false_target:block8
 
 block8:
-  [  5e] Call call_feedback:1, dst:reg9, callee:reg12, this_value:reg7, arguments:[reg6]
-  [  66] JumpLoop target:block3
+  [  5d] Call call_feedback:1, dst:reg9, callee:reg12, this_value:reg7, arguments:[reg6]
+  [  65] JumpLoop target:block3
 
 block9:
-  [  6b] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
-  [  72] NewTypeError dst:reg13, yield* protocol violation: iterator must have a throw method
-  [  76] Throw src:reg13
+  [  6a] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
+  [  71] NewTypeError dst:reg13, yield* protocol violation: iterator must have a throw method
+  [  75] Throw src:reg13
 
 block10:
-  [  78] GetMethod dst:reg12, object:reg7, `return`
-  [  7f] JumpUndefined condition:reg12, true_target:block11, false_target:block12
+  [  77] GetMethod dst:reg12, object:reg7, `return`
+  [  7e] JumpUndefined condition:reg12, true_target:block11, false_target:block12
 
 block11:
-  [  89] Yield value:reg6
+  [  88] Yield value:reg6
 
 block12:
-  [  90] Call call_feedback:2, dst:reg9, callee:reg12, this_value:reg7, arguments:[reg6]
-  [  98] ThrowIfNotObject src:reg9
-  [  9a] GetById dst:reg10, base:reg9, `done`
-  [  a1] JumpFalseLoop condition:reg10, target:block5
+  [  8f] Call call_feedback:2, dst:reg9, callee:reg12, this_value:reg7, arguments:[reg6]
+  [  97] ThrowIfNotObject src:reg9
+  [  99] GetById dst:reg10, base:reg9, `done`
+  [  a0] JumpFalseLoop condition:reg10, target:block5
 
 block13:
-  [  a7] GetById dst:reg13, base:reg9, `value`
-  [  ae] Yield value:reg13
+  [  a6] GetById dst:reg13, base:reg9, `value`
+  [  ad] Yield value:reg13
 
 block14:
-  [  b5] GetCompletionFields type_dst:reg5, value_dst:reg6, completion:reg0
-  [  b9] JumpStrictlyEqualsLoopRhsInt32 arith_feedback:1, lhs:reg5, rhs:1, true_target:block2, false_target:block6
+  [  b4] GetCompletionFields type_dst:reg5, value_dst:reg6, completion:reg0
+  [  b8] JumpStrictlyEqualsLoopRhsInt32 arith_feedback:1, lhs:reg5, rhs:1, true_target:block2, false_target:block6
 
 block15:
-  [  c9] Mov dst:reg5, src:reg11
-  [  cc] Yield value:Undefined
+  [  c8] Mov dst:reg5, src:reg11
+  [  cb] Yield value:Undefined

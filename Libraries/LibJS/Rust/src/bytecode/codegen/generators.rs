@@ -7,7 +7,7 @@
 //! Yield, await and yield*, and disposing of resources, which can take awaiting.
 
 use libjs_abi::CompletionType;
-use libjs_abi::IteratorHint;
+use libjs_abi::GetIteratorMode;
 
 use crate::ast::BinaryOp;
 use crate::bytecode::instruction::typed as op;
@@ -212,10 +212,11 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
     let inner_result = generator.held_register();
     let done = generator.held_register();
     let return_value = generator.held_register();
-    let hint = if is_async {
-        IteratorHint::Async
+    // NB: Not in fast array mode, as yield* passes the iterator to calls of its methods.
+    let mode = if is_async {
+        GetIteratorMode::Async
     } else {
-        IteratorHint::Sync
+        GetIteratorMode::Sync
     } as u8;
     let cache = generator.next_property_lookup_cache();
     generator.put(op::GetIterator {
@@ -224,9 +225,7 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
         // NB: The iterator of yield* is never done before its first step, and `done` gets written before it is read.
         dst_iterator_done: done,
         iterable: value,
-        hint,
-        // NB: yield* passes the iterator to calls of its methods.
-        fast_array_mode_allowed: false,
+        mode,
         cache,
     });
 

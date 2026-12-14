@@ -1,4 +1,4 @@
-$47d477c5 destructuring-no-base-identifier.js:1:5
+$574fba92 destructuring-no-base-identifier.js:1:5
   Registers: 13
   Blocks:    10
   Constants:
@@ -10,38 +10,38 @@ block0:
   [   4] NewObject dst:reg6
   [   8] SetGlobal `x`, src:reg6
   [   e] NewPrimitiveArray dst:reg7, elements:[42]
-  [  1c] GetIterator dst_iterator_object:reg8, dst_iterator_next:reg9, dst_iterator_done:reg10, iterable:reg7, fast_array_mode_allowed:true
+  [  1c] GetIterator dst_iterator_object:reg8, dst_iterator_next:reg9, dst_iterator_done:reg10, iterable:reg7, mode:SyncAllowFastArray
 
 block1:
-  [  25] GetGlobal value_feedback:0, dst:reg11, `x`
+  [  24] GetGlobal value_feedback:0, dst:reg11, `x`
 
 block2:
-  [  2d] IteratorNextUnpack dst_value:reg12, iterator_object:reg8, iterator_next:reg9, iterator_done:reg10
+  [  2c] IteratorNextUnpack dst_value:reg12, iterator_object:reg8, iterator_next:reg9, iterator_done:reg10
 
 block3:
-  [  32] PutById base:reg11, `y`, src:reg12, kind:Normal
+  [  31] PutById base:reg11, `y`, src:reg12, kind:Normal
 
 block4:
-  [  3a] JumpTrue condition:reg10, target:block9
+  [  39] JumpTrue condition:reg10, target:block9
 
 block5:
-  [  40] IteratorClose iterator_object:reg8, iterator_next:reg9, completion_value:Undefined
-  [  47] Jump target:block9
+  [  3f] IteratorClose iterator_object:reg8, iterator_next:reg9, completion_value:Undefined
+  [  46] Jump target:block9
 
 block6:
-  [  4c] Catch value_feedback:1, dst:reg11
-  [  50] JumpTrue condition:reg10, target:block8
+  [  4b] Catch value_feedback:1, dst:reg11
+  [  4f] JumpTrue condition:reg10, target:block8
 
 block7:
-  [  56] IteratorClose iterator_object:reg8, iterator_next:reg9, completion_value:reg11
+  [  55] IteratorClose iterator_object:reg8, iterator_next:reg9, completion_value:reg11
 
 block8:
-  [  5d] Throw src:reg11
+  [  5c] Throw src:reg11
 
 block9:
-  [  5f] Mov dst:reg5, src:reg7
-  [  62] End value:reg5
+  [  5e] Mov dst:reg5, src:reg7
+  [  61] End value:reg5
 
 Exception handlers:
-  [  25 ..   2d] => handler block6
-  [  32 ..   3a] => handler block6
+  [  24 ..   2c] => handler block6
+  [  31 ..   39] => handler block6

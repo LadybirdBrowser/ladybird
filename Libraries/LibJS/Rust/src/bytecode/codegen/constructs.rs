@@ -8,7 +8,7 @@
 //! running them, and patterns, which a value goes through after everything in the rows that follow them. These walk their
 //! rows by what they are, and let `sweep` go through the pieces of code in them. All of it goes to the same emission core.
 
-use libjs_abi::ClassElementKind;
+use libjs_abi::{ClassElementKind, GetIteratorMode};
 
 use crate::ast::BinaryOp;
 use crate::ast::ClassMethodKind;
@@ -1141,12 +1141,11 @@ impl Generator<'_> {
             dst_iterator_next: next,
             dst_iterator_done: iterator_done,
             iterable: source,
-            hint: if is_await {
-                libjs_abi::IteratorHint::Async
+            mode: if is_await {
+                GetIteratorMode::Async
             } else {
-                libjs_abi::IteratorHint::Sync
+                GetIteratorMode::SyncAllowFastArray
             } as u8,
-            fast_array_mode_allowed: !is_await,
             cache,
         });
 
@@ -1730,8 +1729,7 @@ impl Generator<'_> {
             dst_iterator_next: next,
             dst_iterator_done: done,
             iterable: value,
-            hint: libjs_abi::IteratorHint::Sync as u8,
-            fast_array_mode_allowed: true,
+            mode: GetIteratorMode::SyncAllowFastArray as u8,
             cache,
         });
 

@@ -3923,8 +3923,7 @@ handler GetIterator(
     dst_iterator_next: out Operand,
     dst_iterator_done: out Operand,
     iterable: Operand,
-    hint: IteratorHint,
-    fast_array_mode_allowed: bool,
+    mode: GetIteratorMode,
     cache: PropertyLookupCacheIndex
 ) @cold = call_slow_path(get_iterator);
 

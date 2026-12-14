@@ -589,7 +589,7 @@ impl<'a> Parser<'a> {
             Type::U32
         } else if matches!(
             name.as_str(),
-            "ArgumentsKind" | "FunctionNamePrefix" | "IteratorHint" | "PutKind"
+            "ArgumentsKind" | "FunctionNamePrefix" | "GetIteratorMode" | "PutKind"
         ) {
             Type::U8
         } else {

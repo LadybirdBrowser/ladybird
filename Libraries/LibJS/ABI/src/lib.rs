@@ -142,6 +142,15 @@ pub enum IteratorHint {
     Async,
 }
 
+/// The iterator hint of a GetIterator instruction, and whether it may iterate an array in fast array mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum GetIteratorMode {
+    Sync,
+    SyncAllowFastArray,
+    Async,
+}
+
 /// Completion::Type from LibJS/Runtime/Completion.h.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
