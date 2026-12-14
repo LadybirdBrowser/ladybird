@@ -66,6 +66,9 @@ struct ExtensionNavigationAccess {
     String extension_uuid;
     // The source document of the navigation, which web_accessible_resources may name, if it has one.
     ExtensionResourceRequester requester;
+    // The tab and the frame of the navigable, as extensions see them in the webRequest events of the navigation.
+    Optional<u64> tab_id;
+    NavigationFrame frame;
 };
 
 // Loads each request through a RequestServer client bound to its network partition key's sites.
