@@ -1,0 +1,9 @@
+Ladybird’s complete() accounts for a queued update before there’s a
+pending request. Blink’s ImageLoader::UpdateFromElement() clears
+image_complete_ before it queues the load. Gecko’s Complete() checks
+HasPendingAlwaysLoadImageTask() and mPendingRequest. In WebKit,
+didUpdateCachedImage() sets m_imageComplete from the selected resource.
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 all reported false
+immediately after the CORS mode changed. Only Chrome, like Ladybird,
+reported true immediately on switching back to the cached source.
