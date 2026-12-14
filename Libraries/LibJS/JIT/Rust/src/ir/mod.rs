@@ -2267,6 +2267,7 @@ impl<'z> Graph<'z> {
 
     /// The value `id` refines, through any number of refinements (see
     /// `Op::refined_input()`), or `id` itself.
+    #[inline]
     pub fn unrefined(&self, mut id: NodeId) -> NodeId {
         while let Some(index) = self.node(id).op.refined_input() {
             id = self.node(id).inputs[index];

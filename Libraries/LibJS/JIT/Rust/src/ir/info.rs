@@ -684,6 +684,7 @@ impl Op<'_> {
 
     /// For checks and refinements, whose value is an input known to pass
     /// them: which input that is (see "Refinements" in `Op`).
+    #[inline]
     pub fn refined_input(&self) -> Option<usize> {
         self.info().refined_input
     }
