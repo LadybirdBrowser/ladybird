@@ -13,8 +13,7 @@ use crate::utf16::{Utf16Display, Utf16StringBuilder, utf16_formatted};
 
 macro_rules! define_error_types {
     ($($name:ident => $format:literal,)*) => {
-        /// The messages of the errors the runtime throws, as in Libraries/LibJS/Runtime/ErrorTypes.h. Each `{}` in a
-        /// format is replaced by the next argument.
+        /// The messages of the errors the runtime throws. Each `{}` in a format is replaced by the next argument.
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub enum ErrorType {
             $($name,)*

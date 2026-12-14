@@ -10,46 +10,8 @@
 #include <AK/Concepts.h>
 #include <AK/Types.h>
 
-#define JS_DECLARE_NATIVE_FUNCTION(name) \
-    static JS::ThrowCompletionOr<JS::Value> name(JS::VM&)
-
 #define JS_DEFINE_NATIVE_FUNCTION(name) \
     JS::ThrowCompletionOr<JS::Value> name([[maybe_unused]] JS::VM& vm)
-
-#define JS_ENUMERATE_NATIVE_OBJECTS_EXCLUDING_TEMPLATES                                                                                        \
-    __JS_ENUMERATE(AggregateError, aggregate_error, AggregateErrorPrototype, AggregateErrorConstructor, void)                                  \
-    __JS_ENUMERATE(Array, array, ArrayPrototype, ArrayConstructor, void)                                                                       \
-    __JS_ENUMERATE(ArrayBuffer, array_buffer, ArrayBufferPrototype, ArrayBufferConstructor, void)                                              \
-    __JS_ENUMERATE(AsyncDisposableStack, async_disposable_stack, AsyncDisposableStackPrototype, AsyncDisposableStackConstructor, void)         \
-    __JS_ENUMERATE(AsyncFunction, async_function, AsyncFunctionPrototype, AsyncFunctionConstructor, void)                                      \
-    __JS_ENUMERATE(AsyncGeneratorFunction, async_generator_function, AsyncGeneratorFunctionPrototype, AsyncGeneratorFunctionConstructor, void) \
-    __JS_ENUMERATE(BigIntObject, bigint, BigIntPrototype, BigIntConstructor, void)                                                             \
-    __JS_ENUMERATE(BooleanObject, boolean, BooleanPrototype, BooleanConstructor, void)                                                         \
-    __JS_ENUMERATE(DataView, data_view, DataViewPrototype, DataViewConstructor, void)                                                          \
-    __JS_ENUMERATE(Date, date, DatePrototype, DateConstructor, void)                                                                           \
-    __JS_ENUMERATE(DisposableStack, disposable_stack, DisposableStackPrototype, DisposableStackConstructor, void)                              \
-    __JS_ENUMERATE(Error, error, ErrorPrototype, ErrorConstructor, void)                                                                       \
-    __JS_ENUMERATE(FinalizationRegistry, finalization_registry, FinalizationRegistryPrototype, FinalizationRegistryConstructor, void)          \
-    __JS_ENUMERATE(FunctionObject, function, FunctionPrototype, FunctionConstructor, void)                                                     \
-    __JS_ENUMERATE(GeneratorFunction, generator_function, GeneratorFunctionPrototype, GeneratorFunctionConstructor, void)                      \
-    __JS_ENUMERATE(Iterator, iterator, IteratorPrototype, IteratorConstructor, void)                                                           \
-    __JS_ENUMERATE(Map, map, MapPrototype, MapConstructor, void)                                                                               \
-    __JS_ENUMERATE(NumberObject, number, NumberPrototype, NumberConstructor, void)                                                             \
-    __JS_ENUMERATE(Object, object, ObjectPrototype, ObjectConstructor, void)                                                                   \
-    __JS_ENUMERATE(Promise, promise, PromisePrototype, PromiseConstructor, void)                                                               \
-    __JS_ENUMERATE(RegExpObject, regexp, RegExpPrototype, RegExpConstructor, void)                                                             \
-    __JS_ENUMERATE(Set, set, SetPrototype, SetConstructor, void)                                                                               \
-    __JS_ENUMERATE(SharedArrayBuffer, shared_array_buffer, SharedArrayBufferPrototype, SharedArrayBufferConstructor, void)                     \
-    __JS_ENUMERATE(StringObject, string, StringPrototype, StringConstructor, void)                                                             \
-    __JS_ENUMERATE(SuppressedError, suppressed_error, SuppressedErrorPrototype, SuppressedErrorConstructor, void)                              \
-    __JS_ENUMERATE(SymbolObject, symbol, SymbolPrototype, SymbolConstructor, void)                                                             \
-    __JS_ENUMERATE(WeakMap, weak_map, WeakMapPrototype, WeakMapConstructor, void)                                                              \
-    __JS_ENUMERATE(WeakRef, weak_ref, WeakRefPrototype, WeakRefConstructor, void)                                                              \
-    __JS_ENUMERATE(WeakSet, weak_set, WeakSetPrototype, WeakSetConstructor, void)
-
-#define JS_ENUMERATE_NATIVE_OBJECTS                 \
-    JS_ENUMERATE_NATIVE_OBJECTS_EXCLUDING_TEMPLATES \
-    __JS_ENUMERATE(TypedArray, typed_array, TypedArrayPrototype, TypedArrayConstructor, void)
 
 #define JS_ENUMERATE_NATIVE_ERRORS                                                                            \
     __JS_ENUMERATE(EvalError, eval_error, EvalErrorPrototype, EvalErrorConstructor, void)                     \
@@ -74,119 +36,34 @@
     __JS_ENUMERATE(Float32Array, float32_array, Float32ArrayPrototype, Float32ArrayConstructor, float)                          \
     __JS_ENUMERATE(Float64Array, float64_array, Float64ArrayPrototype, Float64ArrayConstructor, double)
 
-#define JS_ENUMERATE_INTL_OBJECTS                                                                                        \
-    __JS_ENUMERATE(Collator, collator, CollatorPrototype, CollatorConstructor)                                           \
-    __JS_ENUMERATE(DateTimeFormat, date_time_format, DateTimeFormatPrototype, DateTimeFormatConstructor)                 \
-    __JS_ENUMERATE(DisplayNames, display_names, DisplayNamesPrototype, DisplayNamesConstructor)                          \
-    __JS_ENUMERATE(DurationFormat, duration_format, DurationFormatPrototype, DurationFormatConstructor)                  \
-    __JS_ENUMERATE(ListFormat, list_format, ListFormatPrototype, ListFormatConstructor)                                  \
-    __JS_ENUMERATE(Locale, locale, LocalePrototype, LocaleConstructor)                                                   \
-    __JS_ENUMERATE(NumberFormat, number_format, NumberFormatPrototype, NumberFormatConstructor)                          \
-    __JS_ENUMERATE(PluralRules, plural_rules, PluralRulesPrototype, PluralRulesConstructor)                              \
-    __JS_ENUMERATE(RelativeTimeFormat, relative_time_format, RelativeTimeFormatPrototype, RelativeTimeFormatConstructor) \
-    __JS_ENUMERATE(Segmenter, segmenter, SegmenterPrototype, SegmenterConstructor)
-
-#define JS_ENUMERATE_TEMPORAL_OBJECTS                                                                    \
-    __JS_ENUMERATE(Duration, duration, DurationPrototype, DurationConstructor)                           \
-    __JS_ENUMERATE(Instant, instant, InstantPrototype, InstantConstructor)                               \
-    __JS_ENUMERATE(PlainDate, plain_date, PlainDatePrototype, PlainDateConstructor)                      \
-    __JS_ENUMERATE(PlainDateTime, plain_date_time, PlainDateTimePrototype, PlainDateTimeConstructor)     \
-    __JS_ENUMERATE(PlainMonthDay, plain_month_day, PlainMonthDayPrototype, PlainMonthDayConstructor)     \
-    __JS_ENUMERATE(PlainTime, plain_time, PlainTimePrototype, PlainTimeConstructor)                      \
-    __JS_ENUMERATE(PlainYearMonth, plain_year_month, PlainYearMonthPrototype, PlainYearMonthConstructor) \
-    __JS_ENUMERATE(ZonedDateTime, zoned_date_time, ZonedDateTimePrototype, ZonedDateTimeConstructor)
-
-#define JS_ENUMERATE_BUILTIN_TYPES \
-    JS_ENUMERATE_NATIVE_OBJECTS    \
-    JS_ENUMERATE_NATIVE_ERRORS     \
-    JS_ENUMERATE_TYPED_ARRAYS
-
-#define JS_ENUMERATE_WELL_KNOWN_SYMBOLS                      \
-    __JS_ENUMERATE(asyncDispose, async_dispose)              \
-    __JS_ENUMERATE(asyncIterator, async_iterator)            \
-    __JS_ENUMERATE(dispose, dispose)                         \
-    __JS_ENUMERATE(hasInstance, has_instance)                \
-    __JS_ENUMERATE(isConcatSpreadable, is_concat_spreadable) \
-    __JS_ENUMERATE(iterator, iterator)                       \
-    __JS_ENUMERATE(match, match)                             \
-    __JS_ENUMERATE(matchAll, match_all)                      \
-    __JS_ENUMERATE(replace, replace)                         \
-    __JS_ENUMERATE(replaceAll, replace_all)                  \
-    __JS_ENUMERATE(search, search)                           \
-    __JS_ENUMERATE(species, species)                         \
-    __JS_ENUMERATE(split, split)                             \
-    __JS_ENUMERATE(toPrimitive, to_primitive)                \
-    __JS_ENUMERATE(toStringTag, to_string_tag)               \
-    __JS_ENUMERATE(unscopables, unscopables)
-
 namespace JS {
-
-enum class Strict : u8 {
-    No,
-    Yes,
-};
 
 class BigInt;
 class Cell;
 class Completion;
-class Console;
-class ConsoleClient;
-class ConsoleObject;
-class CyclicModule;
-class DeclarativeEnvironment;
 class EngineCell;
 class Environment;
-class ErrorData;
-class ErrorDataCell;
-class ErrorType;
 struct ExecutionContext;
-class FunctionEnvironment;
-class GlobalEnvironment;
+class FunctionObject;
 class GlobalObject;
-class HostArray;
-class HostFunction;
 class HostObject;
-class Intrinsics;
-class IteratorRecord;
 class JobCallback;
-class JSONObject;
-struct LoadedModuleRequest;
-class MapIterator;
-class Module;
-class ModuleEnvironment;
-struct ModuleRequest;
 class NativeFunction;
-class ObjectEnvironment;
+class Object;
 struct ParserError;
-class PrimitiveString;
 class PrivateEnvironment;
-class PromiseCapability;
+class Promise;
 class PromiseJob;
 class PropertyAttributes;
-class PropertyDescriptor;
 class PropertyKey;
 class Realm;
 class Script;
-class SetIterator;
 class Shape;
-class SourceCode;
-struct SourceRange;
-class Symbol;
-class TypedArrayBase;
-class VM;
 class Value;
+class VM;
 
 // Tag type used to differentiate between u8 as used by Uint8Array and u8 as used by Uint8ClampedArray.
 struct ClampedU8;
-
-#define __JS_ENUMERATE(ClassName, snake_name, ConstructorName, PrototypeName, ArrayType) \
-    class ClassName;                                                                     \
-    class ConstructorName;                                                               \
-    class PrototypeName;
-JS_ENUMERATE_NATIVE_OBJECTS_EXCLUDING_TEMPLATES
-JS_ENUMERATE_NATIVE_ERRORS
-JS_ENUMERATE_TYPED_ARRAYS
-#undef __JS_ENUMERATE
 
 template<typename T>
 requires(!IsLvalueReference<T>)

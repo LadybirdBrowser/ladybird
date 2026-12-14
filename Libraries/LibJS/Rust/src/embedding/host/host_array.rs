@@ -20,25 +20,17 @@ use core::ptr::NonNull;
 
 use libgc_api::Trace;
 
-use crate::embedding::abi_types::{
-    JSRealm, cell_from_abi, completion_into_abi, object_into_abi, optional_cell_from_abi, property_key_from_abi,
-    vm_from_abi,
-};
 use crate::embedding::hooks::lend_property_key_to_abi;
 use crate::embedding::host::class_table::{
-    bool_completion_from_hook, copy_host_class_flags_into_object, host_class_from_abi, lend_object_to_hook,
-    lookup_phase_into_abi, set_cache_metadata_into_abi,
+    bool_completion_from_hook, copy_host_class_flags_into_object, lend_object_to_hook, lookup_phase_into_abi,
+    set_cache_metadata_into_abi,
 };
 use crate::embedding::host::registry::runtime_class_and_allocator_of_host_class;
-use crate::embedding::object::{lookup_phase_from_abi, set_cache_metadata_from_abi};
 use crate::gc::class::{Class, cast_ref, define_cell};
 use crate::gc::foreign::ForeignCellSlot;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
-use crate::layout::host_class::{
-    JS_HOST_CLASS_ARRAY, JSCompletion, JSHostArrayHooks, JSHostClass, JSObject, JSPropertyDescriptor, JSPropertyKey,
-    JSSetCacheMetadata, JSVM, JSValue,
-};
+use crate::layout::host_class::{JS_HOST_CLASS_ARRAY, JSHostArrayHooks, JSHostClass};
 use crate::layout::value::Value;
 use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array};
 use crate::runtime::completion::ThrowCompletionOr;
@@ -209,105 +201,4 @@ impl HostArray {
     pub fn array_delete(&self, vm: &Vm, key: &PropertyKey) -> ThrowCompletionOr<bool> {
         (ARRAY_OBJECT_METHODS.internal_delete)(self, vm, key)
     }
-}
-
-// The embedding ABI of host arrays
-
-/// HostArray::create(): an empty array of `host_class`, a table of kind JS_HOST_CLASS_ARRAY, whose [[Prototype]] is
-/// `prototype_or_null`, or %Array.prototype% of the realm for null. The array keeps `host_data_or_null` alive. Returns
-/// an unrooted array. Main thread only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_host_array_create(
-    vm: *mut JSVM,
-    realm: *mut JSRealm,
-    host_class: *const JSHostClass,
-    prototype_or_null: *mut JSObject,
-    host_data_or_null: *mut c_void,
-) -> *mut JSObject {
-    // SAFETY: See the module documentation.
-    unsafe {
-        object_into_abi(HostArray::create(
-            vm_from_abi(vm),
-            cell_from_abi::<JSRealm>(realm),
-            host_class_from_abi(host_class),
-            optional_cell_from_abi::<JSObject>(prototype_or_null),
-            NonNull::new(host_data_or_null),
-        ))
-    }
-}
-
-/// The Array exotic object's own [[DefineOwnProperty]], for a host array that stores values after its host callback.
-/// Borrows the key and descriptor. Main thread only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_host_array_array_define_own_property(
-    vm: *mut JSVM,
-    object: *mut JSObject,
-    key: *const JSPropertyKey,
-    descriptor: *mut JSPropertyDescriptor,
-    precomputed_get_own_property: *const JSPropertyDescriptor,
-) -> JSCompletion {
-    // SAFETY: The caller supplies a host array and descriptors valid for this call.
-    unsafe {
-        crate::embedding::object::define_own_property_from_abi(
-            vm,
-            object,
-            key,
-            descriptor,
-            precomputed_get_own_property,
-            ARRAY_OBJECT_METHODS.internal_define_own_property,
-        )
-    }
-}
-
-/// HostArray::array_set(): the [[Set]] of an Array exotic object on a host array, for a [[Set]] hook that adds to it
-/// rather than replaces it. `cache_metadata` is null or the metadata the hook received, and the phase a
-/// JS_PROPERTY_LOOKUP_PHASE_* value. Borrows the key. Main thread only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_host_array_array_set(
-    vm: *mut JSVM,
-    host_array: *mut JSObject,
-    key: *const JSPropertyKey,
-    value: JSValue,
-    receiver: JSValue,
-    cache_metadata: *mut JSSetCacheMetadata,
-    phase: u8,
-) -> JSCompletion {
-    // SAFETY: See the module documentation.
-    let (vm, host_array, key, cache_metadata) = unsafe {
-        (
-            vm_from_abi(vm),
-            cell_from_abi::<JSObject>(host_array),
-            property_key_from_abi(key),
-            set_cache_metadata_from_abi(cache_metadata),
-        )
-    };
-    assert!(host_array.is::<HostArray>(), "the object is a host array");
-    completion_into_abi(as_host_array(&host_array).array_set(
-        vm,
-        key,
-        Value::from_bits(value),
-        Value::from_bits(receiver),
-        cache_metadata,
-        lookup_phase_from_abi(phase),
-    ))
-}
-
-/// HostArray::array_delete(): the [[Delete]] of an Array exotic object on a host array, for a [[Delete]] hook that adds
-/// to it rather than replaces it. Borrows the key. Main thread only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_host_array_array_delete(
-    vm: *mut JSVM,
-    host_array: *mut JSObject,
-    key: *const JSPropertyKey,
-) -> JSCompletion {
-    // SAFETY: See the module documentation.
-    let (vm, host_array, key) = unsafe {
-        (
-            vm_from_abi(vm),
-            cell_from_abi::<JSObject>(host_array),
-            property_key_from_abi(key),
-        )
-    };
-    assert!(host_array.is::<HostArray>(), "the object is a host array");
-    completion_into_abi(as_host_array(&host_array).array_delete(vm, key))
 }

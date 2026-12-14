@@ -10,9 +10,7 @@
 #include <AK/CharacterTypes.h>
 #include <AK/Utf16FlyString.h>
 #include <AK/kmalloc.h>
-#include <LibJS/Runtime/Completion.h>
-#include <LibJS/Runtime/PrimitiveString.h>
-#include <LibJS/Runtime/Symbol.h>
+#include <LibJS/Forward.h>
 
 namespace JS {
 
@@ -27,16 +25,6 @@ public:
         Yes,
         No,
     };
-
-    static ThrowCompletionOr<PropertyKey> from_value(VM& vm, Value value)
-    {
-        VERIFY(!value.is_special_empty_value());
-        if (value.is_symbol())
-            return PropertyKey { value.as_symbol() };
-        if (value.is_integral_number() && value.as_double() >= 0 && value.as_double() < NumericLimits<u32>::max())
-            return static_cast<u32>(value.as_double());
-        return TRY(value.to_utf16_string(vm));
-    }
 
     static constexpr uintptr_t NORMAL_STRING_FLAG = 0;
     static constexpr uintptr_t SHORT_STRING_FLAG = 1;
@@ -101,11 +89,6 @@ public:
     {
     }
 
-    PropertyKey(GC::Ref<Symbol> symbol)
-    {
-        m_bits = reinterpret_cast<uintptr_t>(symbol.ptr()) | SYMBOL_FLAG;
-    }
-
     PropertyKey& operator=(PropertyKey const& other)
     {
         if (this != &other) {
@@ -132,136 +115,14 @@ public:
             m_string.~Utf16FlyString();
     }
 
-    u32 as_number() const
-    {
-        VERIFY(is_number());
-        return m_number >> 2;
-    }
-
-    Utf16FlyString const& as_string() const
-    {
-        VERIFY(is_string());
-        return m_string;
-    }
-
-    Symbol const* as_symbol() const
-    {
-        VERIFY(is_symbol());
-        return reinterpret_cast<Symbol const*>(m_bits & ~3ULL);
-    }
-
-    Value to_value(VM& vm) const
-    {
-        if (is_string())
-            return Value { PrimitiveString::create(vm, as_string()) };
-        if (is_symbol())
-            return Value { as_symbol() };
-        return Value { PrimitiveString::create_from_unsigned_integer(vm, as_number()) };
-    }
-
-    Utf16String to_utf16_string() const
-    {
-        if (is_string())
-            return as_string().to_utf16_string();
-        if (is_symbol())
-            return as_symbol()->descriptive_string();
-        return Utf16String::number(as_number());
-    }
-
-    void visit_edges(Cell::Visitor& visitor) const
-    {
-        if (is_symbol())
-            visitor.visit(const_cast<Symbol*>(as_symbol()));
-    }
-
-    bool operator==(PropertyKey const& other) const
-    {
-        if (is_string())
-            return other.is_string() && m_string == other.m_string;
-        if (is_symbol())
-            return other.is_symbol() && as_symbol() == other.as_symbol();
-        if (other.is_number())
-            return as_number() == other.as_number();
-        return false;
-    }
-
 private:
-    friend Traits<PropertyKey>;
-    friend struct AK::SentinelOptionalTraits<PropertyKey>;
-
-    enum class ShouldMakeEmptyOptional {
-        Indeed,
-    };
-
-    explicit PropertyKey(ShouldMakeEmptyOptional)
-        : m_bits(0)
-    {
-    }
-
-    [[nodiscard]] bool is_empty_optional() const { return m_bits == 0; }
-
     union {
         Utf16FlyString m_string;
         u64 m_number;
-        Symbol const* m_symbol;
         uintptr_t m_bits;
     };
 };
 
 static_assert(sizeof(PropertyKey) == sizeof(uintptr_t));
-
-}
-
-namespace AK {
-
-template<>
-struct Traits<JS::PropertyKey> : public DefaultTraits<JS::PropertyKey> {
-    static unsigned hash(JS::PropertyKey const& name)
-    {
-        if (name.is_string()) {
-            if (name.as_string().has_short_ascii_storage())
-                return u64_hash(name.as_string().raw_identity());
-            return name.as_string().hash();
-        }
-        if (name.is_symbol())
-            return ptr_hash(name.as_symbol());
-        if (name.is_number())
-            return u32_hash(name.as_number());
-        VERIFY_NOT_REACHED();
-    }
-
-    static bool equals(JS::PropertyKey const& a, JS::PropertyKey const& b)
-    {
-        if (a.is_string())
-            return b.is_string() && a.as_string() == b.as_string();
-        if (a.is_symbol())
-            return b.is_symbol() && a.as_symbol() == b.as_symbol();
-        if (a.is_number())
-            return b.is_number() && a.as_number() == b.as_number();
-        VERIFY_NOT_REACHED();
-    }
-};
-
-template<>
-struct Formatter<JS::PropertyKey> : Formatter<Utf16String> {
-    ErrorOr<void> format(FormatBuilder& builder, JS::PropertyKey const& property_key)
-    {
-        if (property_key.is_number())
-            return builder.put_u64(property_key.as_number());
-        return Formatter<Utf16String> {}.format(builder, property_key.to_utf16_string());
-    }
-};
-
-template<>
-struct SentinelOptionalTraits<JS::PropertyKey> {
-    static JS::PropertyKey sentinel_value() { return JS::PropertyKey { JS::PropertyKey::ShouldMakeEmptyOptional::Indeed }; }
-    static bool is_sentinel(JS::PropertyKey const& value) { return value.is_empty_optional(); }
-};
-
-template<>
-class Optional<JS::PropertyKey> : public SentinelOptional<JS::PropertyKey> {
-public:
-    using SentinelOptional::SentinelOptional;
-};
 
 }

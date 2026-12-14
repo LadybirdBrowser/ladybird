@@ -56,16 +56,6 @@ static constexpr u64 NULL_TAG = 0b111 | GC::BASE_TAG;
 static constexpr u64 BOOLEAN_TAG = 0b001 | GC::BASE_TAG;
 static constexpr u64 INT32_TAG = 0b010 | GC::BASE_TAG;
 static constexpr u64 EMPTY_TAG = 0b011 | GC::BASE_TAG;
-// Notice how only undefined and null have the top bit set, this mean we can
-// quickly check for nullish values by checking if the top and bottom bits are set
-// but the middle one isn't.
-static constexpr u64 IS_NULLISH_EXTRACT_PATTERN = 0xFFFEULL;
-static constexpr u64 IS_NULLISH_PATTERN = 0x7FFEULL;
-static_assert((UNDEFINED_TAG & IS_NULLISH_EXTRACT_PATTERN) == IS_NULLISH_PATTERN);
-static_assert((NULL_TAG & IS_NULLISH_EXTRACT_PATTERN) == IS_NULLISH_PATTERN);
-static_assert((BOOLEAN_TAG & IS_NULLISH_EXTRACT_PATTERN) != IS_NULLISH_PATTERN);
-static_assert((INT32_TAG & IS_NULLISH_EXTRACT_PATTERN) != IS_NULLISH_PATTERN);
-static_assert((EMPTY_TAG & IS_NULLISH_EXTRACT_PATTERN) != IS_NULLISH_PATTERN);
 // We also have the empty tag to represent array holes however since empty
 // values are not valid anywhere else we can use this "value" to our advantage
 // in Optional<Value> to represent the empty optional.
@@ -98,95 +88,7 @@ public:
     bool is_object() const { return m_value.tag == OBJECT_TAG; }
     bool is_boolean() const { return m_value.tag == BOOLEAN_TAG; }
     bool is_symbol() const { return m_value.tag == SYMBOL_TAG; }
-    bool is_accessor() const { return m_value.tag == ACCESSOR_TAG; }
     bool is_bigint() const { return m_value.tag == BIGINT_TAG; }
-    bool is_nullish() const { return (m_value.tag & IS_NULLISH_EXTRACT_PATTERN) == IS_NULLISH_PATTERN; }
-    ThrowCompletionOr<bool> is_array(VM&) const;
-    bool is_function() const;
-    bool is_constructor() const;
-
-    bool is_infinity() const
-    {
-        static_assert(GC::NEGATIVE_INFINITY_BITS == (0x1ULL << 63 | GC::POSITIVE_INFINITY_BITS));
-        return (0x1ULL << 63 | m_value.encoded) == GC::NEGATIVE_INFINITY_BITS;
-    }
-
-    bool is_positive_infinity() const
-    {
-        return m_value.encoded == GC::POSITIVE_INFINITY_BITS;
-    }
-
-    bool is_negative_infinity() const
-    {
-        return m_value.encoded == GC::NEGATIVE_INFINITY_BITS;
-    }
-
-    bool is_negative_zero() const
-    {
-        return m_value.encoded == NEGATIVE_ZERO_BITS;
-    }
-
-    bool is_integral_number() const
-    {
-        if (is_int32())
-            return true;
-        return is_finite_number() && trunc(as_double()) == as_double();
-    }
-
-    bool is_finite_number() const
-    {
-        if (!is_number())
-            return false;
-        if (is_int32())
-            return true;
-        return !is_nan() && !is_infinity();
-    }
-
-    template<DerivedFrom<Object> T>
-    [[nodiscard]] ALWAYS_INLINE bool is() const
-    {
-        return !!as_if<T>();
-    }
-
-    template<DerivedFrom<Object> T>
-    [[nodiscard]] ALWAYS_INLINE GC::Ptr<T> as_if()
-    {
-        if (!is_object())
-            return nullptr;
-        if constexpr (IsSame<T, Object>) {
-            return as_object();
-        } else {
-            return ::as_if<T>(as_object());
-        }
-    }
-
-    template<DerivedFrom<Object> T>
-    [[nodiscard]] ALWAYS_INLINE GC::Ptr<T const> as_if() const
-    {
-        if (!is_object())
-            return nullptr;
-        if constexpr (IsSame<T, Object>) {
-            return as_object();
-        } else {
-            return ::as_if<T>(as_object());
-        }
-    }
-
-    template<DerivedFrom<Object> T>
-    [[nodiscard]] ALWAYS_INLINE T& as()
-    {
-        auto ptr = as_if<T>();
-        VERIFY(ptr);
-        return *ptr;
-    }
-
-    template<DerivedFrom<Object> T>
-    [[nodiscard]] ALWAYS_INLINE T const& as() const
-    {
-        auto ptr = as_if<T>();
-        VERIFY(ptr);
-        return *ptr;
-    }
 
     constexpr Value()
         : Value(UNDEFINED_TAG << GC::TAG_SHIFT, (u64)0)
@@ -253,21 +155,6 @@ public:
 
     Value(Object const* object)
         : Value(OBJECT_TAG << GC::TAG_SHIFT, reinterpret_cast<void const*>(object))
-    {
-    }
-
-    Value(PrimitiveString const* string)
-        : Value(STRING_TAG << GC::TAG_SHIFT, reinterpret_cast<void const*>(string))
-    {
-    }
-
-    Value(Symbol const* symbol)
-        : Value(SYMBOL_TAG << GC::TAG_SHIFT, reinterpret_cast<void const*>(symbol))
-    {
-    }
-
-    Value(BigInt const* bigint)
-        : Value(BIGINT_TAG << GC::TAG_SHIFT, reinterpret_cast<void const*>(bigint))
     {
     }
 
@@ -365,72 +252,10 @@ public:
         return *extract_pointer<Object>();
     }
 
-    PrimitiveString& as_string()
-    {
-        VERIFY(is_string());
-        verify_cell_kind(GC::CellKind::PrimitiveString);
-        return *extract_pointer<PrimitiveString>();
-    }
-
-    PrimitiveString const& as_string() const
-    {
-        VERIFY(is_string());
-        verify_cell_kind(GC::CellKind::PrimitiveString);
-        return *extract_pointer<PrimitiveString>();
-    }
-
-    Symbol& as_symbol()
-    {
-        VERIFY(is_symbol());
-        verify_cell_kind(GC::CellKind::Symbol);
-        return *extract_pointer<Symbol>();
-    }
-
-    Symbol const& as_symbol() const
-    {
-        VERIFY(is_symbol());
-        verify_cell_kind(GC::CellKind::Symbol);
-        return *extract_pointer<Symbol>();
-    }
-
-    BigInt const& as_bigint() const
-    {
-        VERIFY(is_bigint());
-        verify_cell_kind(GC::CellKind::BigInt);
-        return *extract_pointer<BigInt>();
-    }
-
-    BigInt& as_bigint()
-    {
-        VERIFY(is_bigint());
-        verify_cell_kind(GC::CellKind::BigInt);
-        return *extract_pointer<BigInt>();
-    }
-
-    FunctionObject& as_function();
-    FunctionObject const& as_function() const;
-
     u64 encoded() const { return m_value.encoded; }
 
     ThrowCompletionOr<Utf16String> to_utf16_string(VM&) const;
-    ThrowCompletionOr<GC::Ref<Object>> to_object(VM&) const;
-    ThrowCompletionOr<GC::Ref<Object>> to_object_slow(VM&) const;
-    ThrowCompletionOr<Value> to_number(VM&) const;
-    ThrowCompletionOr<GC::Ref<BigInt>> to_bigint(VM&) const;
-    ThrowCompletionOr<u64> to_bigint_uint64(VM&) const;
-    ThrowCompletionOr<double> to_double(VM&) const;
     ThrowCompletionOr<i32> to_i32(VM&) const;
-    ThrowCompletionOr<u32> to_u32(VM&) const;
-    ThrowCompletionOr<size_t> to_length(VM&) const;
-    bool to_boolean() const;
-
-    ThrowCompletionOr<Value> get(VM&, PropertyKey const&) const;
-
-    ThrowCompletionOr<GC::Ptr<FunctionObject>> get_method(VM&, PropertyKey const&) const;
-
-    [[nodiscard]] Utf16String to_utf16_string_without_side_effects() const;
-
-    bool operator==(Value const&) const;
 
     // A double is any Value which does not have the full exponent and top mantissa bit set or has
     // exactly only those bits set.
@@ -443,11 +268,7 @@ public:
         return static_cast<i32>(m_value.encoded & 0xFFFFFFFF);
     }
 
-    bool to_boolean_slow_case() const;
-
 private:
-    ThrowCompletionOr<Value> to_number_slow_case(VM&) const;
-
     enum class EmptyTag { Empty };
 
     constexpr Value(EmptyTag)
@@ -493,17 +314,6 @@ inline constexpr Value js_special_empty_value()
     return Value(Value::EmptyTag::Empty);
 }
 
-JS_API bool same_value(Value lhs, Value rhs);
-
-enum class NumberToStringMode {
-    WithExponent,
-    WithoutExponent,
-};
-JS_API void number_to_string(StringBuilder&, double, NumberToStringMode = NumberToStringMode::WithExponent);
-[[nodiscard]] JS_API Utf16String number_to_utf16_string(double, NumberToStringMode = NumberToStringMode::WithExponent);
-
-inline bool Value::operator==(Value const& value) const { return same_value(*this, value); }
-
 }
 
 namespace AK {
@@ -520,76 +330,6 @@ template<>
 class Optional<JS::Value> : public SentinelOptional<JS::Value> {
 public:
     using SentinelOptional::SentinelOptional;
-};
-
-}
-
-namespace GC {
-
-template<>
-class Root<JS::Value> {
-public:
-    Root() = default;
-
-    static Root create(JS::Value value, SourceLocation location)
-    {
-        if (value.is_cell())
-            return Root(value, &value.as_cell(), location);
-        return Root(value);
-    }
-
-    auto cell() { return m_handle.cell(); }
-    auto cell() const { return m_handle.cell(); }
-    auto value() const { return *m_value; }
-    bool is_null() const { return m_handle.is_null() && !m_value.has_value(); }
-
-    bool operator==(JS::Value const& value) const { return value == m_value; }
-    bool operator==(Root<JS::Value> const& other) const { return other.m_value == this->m_value; }
-
-private:
-    explicit Root(JS::Value value)
-        : m_value(value)
-    {
-    }
-
-    explicit Root(JS::Value value, Cell* cell, SourceLocation location)
-        : m_value(value)
-        , m_handle(Root<Cell>::create(cell, location))
-    {
-    }
-
-    Optional<JS::Value> m_value;
-    Root<Cell> m_handle;
-};
-
-inline Root<JS::Value> make_root(JS::Value value, SourceLocation location = SourceLocation::current())
-{
-    return Root<JS::Value>::create(value, location);
-}
-
-}
-
-namespace AK {
-
-template<>
-struct Formatter<JS::Value> : Formatter<FormatString> {
-    ErrorOr<void> format(FormatBuilder& builder, JS::Value value)
-    {
-        if (value.is_special_empty_value())
-            return Formatter<StringView>::format(builder, "<empty>"sv);
-        return Formatter<Utf16String> {}.format(builder, value.to_utf16_string_without_side_effects());
-    }
-};
-
-template<>
-struct Traits<JS::Value> : DefaultTraits<JS::Value> {
-    static unsigned hash(JS::Value value) { return Traits<u64>::hash(value.encoded()); }
-    static constexpr bool is_trivial() { return true; }
-};
-
-template<>
-struct Traits<GC::Root<JS::Value>> : public DefaultTraits<GC::Root<JS::Value>> {
-    static unsigned hash(GC::Root<JS::Value> const& handle) { return Traits<JS::Value>::hash(handle.value()); }
 };
 
 }

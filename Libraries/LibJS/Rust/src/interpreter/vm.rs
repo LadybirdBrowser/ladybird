@@ -85,7 +85,7 @@ use crate::runtime::module::{Module, finish_loading_imported_module};
 use crate::runtime::module_loading::{ImportedModulePayload, ImportedModuleReferrer};
 use crate::runtime::module_request::ModuleRequest;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
-use crate::runtime::object::IntrinsicAccessor;
+use crate::runtime::object::NativeIntrinsicAccessor;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::promise::{Promise, PromiseState, RejectionOperation};
 use crate::runtime::property_key::PropertyKey;
@@ -211,7 +211,7 @@ impl Drop for NativeFunctionTableMemory {
 /// The intrinsic accessors of each object that still has any, by the object's address.
 pub type IntrinsicAccessorMap = HashMap<
     Gc<Object>,
-    HashMap<Utf16FlyString, IntrinsicAccessor, foldhash::fast::RandomState>,
+    HashMap<Utf16FlyString, NativeIntrinsicAccessor, foldhash::fast::RandomState>,
     foldhash::fast::RandomState,
 >;
 

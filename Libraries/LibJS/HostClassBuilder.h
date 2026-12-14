@@ -12,18 +12,14 @@
 #include <LibGC/RootVector.h>
 #include <LibJS/HostObjectABI.h>
 #include <LibJS/Runtime/Completion.h>
-#include <LibJS/Runtime/FunctionObject.h>
-#include <LibJS/Runtime/HostArray.h>
-#include <LibJS/Runtime/HostFunction.h>
 #include <LibJS/Runtime/HostObject.h>
 #include <LibJS/Runtime/Object.h>
-#include <LibJS/Runtime/PropertyDescriptor.h>
 #include <LibJS/Runtime/PropertyKey.h>
 #include <LibJS/Runtime/Value.h>
 
-// Builds the C tables of HostObjectABI.h from C++ traits classes. A traits class implements a hook with a static member
-// function of the hook's name that takes and returns engine types, and a hook it does not implement stays null. Each
-// hook must be a single function, not an overload set. A class is declared in a header and defined once:
+// Builds the C tables of HostObjectABI.h from C++ traits classes. A traits class implements the get hook with a static
+// member function of that name that takes and returns engine types. The other hooks stay null. A class is declared in a
+// header and defined once:
 //
 //     struct LocationTraits {
 //         static ThrowCompletionOr<Value> get(HostObject const&, PropertyKey const&, Value receiver, CacheableGetPropertyMetadata*, Object::PropertyLookupPhase);
@@ -73,19 +69,9 @@ inline Object* object_from_abi(JSObject* object)
 }
 
 // The key is borrowed: no reference count changes hands, and the engine's key outlives the hook call.
-inline JSPropertyKey property_key_to_abi(PropertyKey const& property_key)
-{
-    return *reinterpret_cast<JSPropertyKey const*>(&property_key);
-}
-
 inline PropertyKey const& property_key_from_abi(JSPropertyKey const& property_key)
 {
     return *reinterpret_cast<PropertyKey const*>(&property_key);
-}
-
-inline JSGetCacheMetadata* get_cache_metadata_to_abi(CacheableGetPropertyMetadata* metadata)
-{
-    return reinterpret_cast<JSGetCacheMetadata*>(metadata);
 }
 
 inline CacheableGetPropertyMetadata* get_cache_metadata_from_abi(JSGetCacheMetadata* metadata)
@@ -93,114 +79,11 @@ inline CacheableGetPropertyMetadata* get_cache_metadata_from_abi(JSGetCacheMetad
     return reinterpret_cast<CacheableGetPropertyMetadata*>(metadata);
 }
 
-inline JSSetCacheMetadata* set_cache_metadata_to_abi(CacheableSetPropertyMetadata* metadata)
-{
-    return reinterpret_cast<JSSetCacheMetadata*>(metadata);
-}
-
-inline CacheableSetPropertyMetadata* set_cache_metadata_from_abi(JSSetCacheMetadata* metadata)
-{
-    return reinterpret_cast<CacheableSetPropertyMetadata*>(metadata);
-}
-
-inline u8 lookup_phase_to_abi(Object::PropertyLookupPhase phase)
-{
-    return to_underlying(phase);
-}
-
 inline Object::PropertyLookupPhase lookup_phase_from_abi(u8 phase)
 {
     VERIFY(phase == JS_PROPERTY_LOOKUP_PHASE_OWN_PROPERTY || phase == JS_PROPERTY_LOOKUP_PHASE_PROTOTYPE_CHAIN);
     return static_cast<Object::PropertyLookupPhase>(phase);
 }
-
-inline JSPropertyDescriptor property_descriptor_to_abi(PropertyDescriptor const& descriptor)
-{
-    JSPropertyDescriptor abi_descriptor {};
-    u16 flags = JS_PD_PRESENT;
-    if (descriptor.value.has_value()) {
-        flags |= JS_PD_HAS_VALUE;
-        abi_descriptor.value = value_to_abi(*descriptor.value);
-    }
-    if (descriptor.get.has_value()) {
-        flags |= JS_PD_HAS_GET;
-        abi_descriptor.get = object_to_abi(descriptor.get->ptr());
-    }
-    if (descriptor.set.has_value()) {
-        flags |= JS_PD_HAS_SET;
-        abi_descriptor.set = object_to_abi(descriptor.set->ptr());
-    }
-    if (descriptor.writable.has_value())
-        flags |= JS_PD_HAS_WRITABLE | (*descriptor.writable ? JS_PD_WRITABLE : 0);
-    if (descriptor.enumerable.has_value())
-        flags |= JS_PD_HAS_ENUMERABLE | (*descriptor.enumerable ? JS_PD_ENUMERABLE : 0);
-    if (descriptor.configurable.has_value())
-        flags |= JS_PD_HAS_CONFIGURABLE | (*descriptor.configurable ? JS_PD_CONFIGURABLE : 0);
-    if (descriptor.property_offset.has_value()) {
-        flags |= JS_PD_HAS_PROPERTY_OFFSET;
-        abi_descriptor.property_offset = *descriptor.property_offset;
-    }
-    abi_descriptor.flags = flags;
-    return abi_descriptor;
-}
-
-inline JSPropertyDescriptor property_descriptor_to_abi(Optional<PropertyDescriptor> const& descriptor)
-{
-    if (!descriptor.has_value())
-        return {};
-    return property_descriptor_to_abi(*descriptor);
-}
-
-// Getters and setters arrive as JSObject pointers, which the engine only ever fills from FunctionObjects.
-inline GC::Ptr<FunctionObject> function_from_abi(JSObject* function)
-{
-    return static_cast<FunctionObject*>(object_from_abi(function));
-}
-
-inline Optional<PropertyDescriptor> property_descriptor_from_abi(JSPropertyDescriptor const& abi_descriptor)
-{
-    auto flags = abi_descriptor.flags;
-    if (!(flags & JS_PD_PRESENT))
-        return {};
-    PropertyDescriptor descriptor;
-    if (flags & JS_PD_HAS_VALUE)
-        descriptor.value = value_from_abi(abi_descriptor.value);
-    if (flags & JS_PD_HAS_GET)
-        descriptor.get = function_from_abi(abi_descriptor.get);
-    if (flags & JS_PD_HAS_SET)
-        descriptor.set = function_from_abi(abi_descriptor.set);
-    if (flags & JS_PD_HAS_WRITABLE)
-        descriptor.writable = (flags & JS_PD_WRITABLE) != 0;
-    if (flags & JS_PD_HAS_ENUMERABLE)
-        descriptor.enumerable = (flags & JS_PD_ENUMERABLE) != 0;
-    if (flags & JS_PD_HAS_CONFIGURABLE)
-        descriptor.configurable = (flags & JS_PD_CONFIGURABLE) != 0;
-    if (flags & JS_PD_HAS_PROPERTY_OFFSET)
-        descriptor.property_offset = abi_descriptor.property_offset;
-    return descriptor;
-}
-
-inline JSVM* vm_to_abi(VM& vm)
-{
-    return reinterpret_cast<JSVM*>(&vm);
-}
-
-inline VM& vm_from_abi(JSVM* vm)
-{
-    return *reinterpret_cast<VM*>(vm);
-}
-
-inline JSModule* module_to_abi(Module const* module)
-{
-    return reinterpret_cast<JSModule*>(const_cast<Module*>(module));
-}
-
-inline Module* module_from_abi(JSModule* module)
-{
-    return reinterpret_cast<Module*>(module);
-}
-
-// Strings cross the ABI as 16-bit code units, which a Latin-1 string only has once widened.
 
 inline JSCompletion normal_completion_to_abi(u64 payload)
 {
@@ -231,165 +114,16 @@ JSCompletion completion_to_abi(ThrowCompletionOr<T> const& completion)
     }
 }
 
-template<typename T>
-ThrowCompletionOr<T> completion_from_abi(JSCompletion completion)
-{
-    if (completion.variant == JS_COMPLETION_THROW)
-        return Completion { Completion::Type::Throw, value_from_abi(completion.payload) };
-    VERIFY(completion.variant == JS_COMPLETION_NORMAL);
-    if constexpr (IsSame<T, void>) {
-        return {};
-    } else if constexpr (IsSame<T, bool>) {
-        return completion.payload != 0;
-    } else if constexpr (IsSame<T, Value>) {
-        return value_from_abi(completion.payload);
-    } else if constexpr (IsSame<T, Object*>) {
-        return object_from_abi(reinterpret_cast<JSObject*>(static_cast<FlatPtr>(completion.payload)));
-    } else {
-        static_assert(IsSame<T, GC::Ref<Object>>);
-        return GC::Ref { *object_from_abi(reinterpret_cast<JSObject*>(static_cast<FlatPtr>(completion.payload))) };
-    }
-}
-
-template<typename Traits, typename Host>
-struct HostDefineOwnPropertyHookThunk {
-    static JSCompletion define_own_property(JSObject* object, JSPropertyKey property_key, JSPropertyDescriptor* abi_descriptor, JSPropertyDescriptor const* abi_precomputed_get_own_property)
-    {
-        auto descriptor = property_descriptor_from_abi(*abi_descriptor).release_value();
-        Optional<PropertyDescriptor> precomputed_get_own_property;
-        if (abi_precomputed_get_own_property)
-            precomputed_get_own_property = property_descriptor_from_abi(*abi_precomputed_get_own_property);
-        auto result = Traits::define_own_property(static_cast<Host&>(*object_from_abi(object)), property_key_from_abi(property_key), descriptor, abi_precomputed_get_own_property ? &precomputed_get_own_property : nullptr);
-        *abi_descriptor = property_descriptor_to_abi(descriptor);
-        return completion_to_abi(result);
-    }
-};
-
 template<typename Traits>
-struct HostObjectHookThunks : HostDefineOwnPropertyHookThunk<Traits, HostObject> {
+struct HostObjectHookThunks {
     static HostObject& host_object_from_abi(JSObject* object)
     {
         return static_cast<HostObject&>(*object_from_abi(object));
     }
 
-    static JSCompletion get_prototype_of(JSObject* object)
-    {
-        return completion_to_abi(Traits::get_prototype_of(host_object_from_abi(object)));
-    }
-
-    static JSCompletion set_prototype_of(JSObject* object, JSObject* prototype)
-    {
-        return completion_to_abi(Traits::set_prototype_of(host_object_from_abi(object), object_from_abi(prototype)));
-    }
-
-    static JSCompletion is_extensible(JSObject* object)
-    {
-        return completion_to_abi(Traits::is_extensible(host_object_from_abi(object)));
-    }
-
-    static JSCompletion prevent_extensions(JSObject* object)
-    {
-        return completion_to_abi(Traits::prevent_extensions(host_object_from_abi(object)));
-    }
-
-    static JSCompletion get_own_property(JSObject* object, JSPropertyKey property_key, JSPropertyDescriptor* out)
-    {
-        auto result = Traits::get_own_property(host_object_from_abi(object), property_key_from_abi(property_key));
-        if (result.is_error())
-            return throw_completion_to_abi(result.error_value());
-        *out = property_descriptor_to_abi(result.value());
-        return normal_completion_to_abi(0);
-    }
-
-    static JSCompletion has_property(JSObject* object, JSPropertyKey property_key)
-    {
-        return completion_to_abi(Traits::has_property(host_object_from_abi(object), property_key_from_abi(property_key)));
-    }
-
     static JSCompletion get(JSObject* object, JSPropertyKey property_key, JSValue receiver, JSGetCacheMetadata* metadata, u8 phase)
     {
         return completion_to_abi(Traits::get(host_object_from_abi(object), property_key_from_abi(property_key), value_from_abi(receiver), get_cache_metadata_from_abi(metadata), lookup_phase_from_abi(phase)));
-    }
-
-    static JSCompletion set(JSObject* object, JSPropertyKey property_key, JSValue value, JSValue receiver, JSSetCacheMetadata* metadata, u8 phase)
-    {
-        return completion_to_abi(Traits::set(host_object_from_abi(object), property_key_from_abi(property_key), value_from_abi(value), value_from_abi(receiver), set_cache_metadata_from_abi(metadata), lookup_phase_from_abi(phase)));
-    }
-
-    static JSCompletion delete_property(JSObject* object, JSPropertyKey property_key)
-    {
-        return completion_to_abi(Traits::delete_property(host_object_from_abi(object), property_key_from_abi(property_key)));
-    }
-
-    static JSCompletion own_property_keys(JSObject* object, JSValueSink* keys)
-    {
-        auto result = Traits::own_property_keys(host_object_from_abi(object));
-        if (result.is_error())
-            return throw_completion_to_abi(result.error_value());
-        for (auto key : result.value())
-            keys->append(keys->context, value_to_abi(key));
-        return normal_completion_to_abi(0);
-    }
-
-    static bool is_cacheable_for_inherited_property(JSObject* object)
-    {
-        return Traits::is_cacheable_for_inherited_property(host_object_from_abi(object));
-    }
-
-    static void* error_data(JSObject* object)
-    {
-        return Traits::error_data(host_object_from_abi(object));
-    }
-
-    static JSCompletion get_indexed_value(JSObject* object, u32 index)
-    {
-        return normal_completion_to_abi(value_to_abi(Traits::get_indexed_value(host_object_from_abi(object), index)));
-    }
-
-    static void preserve_identity(JSObject* object)
-    {
-        Traits::preserve_identity(host_object_from_abi(object));
-    }
-};
-
-template<typename Traits>
-struct HostFunctionHookThunks {
-    static HostFunction& host_function_from_abi(JSObject* function)
-    {
-        return static_cast<HostFunction&>(*object_from_abi(function));
-    }
-
-    static JSCompletion call(JSObject* function, JSVM* vm)
-    {
-        return completion_to_abi(Traits::call(host_function_from_abi(function), vm_from_abi(vm)));
-    }
-
-    static JSCompletion construct(JSObject* function, JSVM* vm, JSObject* new_target)
-    {
-        return completion_to_abi(Traits::construct(host_function_from_abi(function), vm_from_abi(vm), static_cast<FunctionObject&>(*object_from_abi(new_target))));
-    }
-
-    static void finalize(JSObject* function)
-    {
-        Traits::finalize(host_function_from_abi(function));
-    }
-};
-
-template<typename Traits>
-struct HostArrayHookThunks : HostDefineOwnPropertyHookThunk<Traits, HostArray> {
-    static HostArray& host_array_from_abi(JSObject* array)
-    {
-        return static_cast<HostArray&>(*object_from_abi(array));
-    }
-
-    static JSCompletion set(JSObject* array, JSPropertyKey property_key, JSValue value, JSValue receiver, JSSetCacheMetadata* metadata, u8 phase)
-    {
-        return completion_to_abi(Traits::set(host_array_from_abi(array), property_key_from_abi(property_key), value_from_abi(value), value_from_abi(receiver), set_cache_metadata_from_abi(metadata), lookup_phase_from_abi(phase)));
-    }
-
-    static JSCompletion delete_property(JSObject* array, JSPropertyKey property_key)
-    {
-        return completion_to_abi(Traits::delete_property(host_array_from_abi(array), property_key_from_abi(property_key)));
     }
 };
 
@@ -402,64 +136,8 @@ consteval JSHostObjectHooks make_host_object_hooks()
 {
     using Thunks = HostABI::HostObjectHookThunks<Traits>;
     JSHostObjectHooks hooks {};
-    if constexpr (requires { &Traits::get_prototype_of; })
-        hooks.get_prototype_of = &Thunks::get_prototype_of;
-    if constexpr (requires { &Traits::set_prototype_of; })
-        hooks.set_prototype_of = &Thunks::set_prototype_of;
-    if constexpr (requires { &Traits::is_extensible; })
-        hooks.is_extensible = &Thunks::is_extensible;
-    if constexpr (requires { &Traits::prevent_extensions; })
-        hooks.prevent_extensions = &Thunks::prevent_extensions;
-    if constexpr (requires { &Traits::get_own_property; })
-        hooks.get_own_property = &Thunks::get_own_property;
-    if constexpr (requires { &Traits::define_own_property; })
-        hooks.define_own_property = &Thunks::define_own_property;
-    if constexpr (requires { &Traits::has_property; })
-        hooks.has_property = &Thunks::has_property;
     if constexpr (requires { &Traits::get; })
         hooks.get = &Thunks::get;
-    if constexpr (requires { &Traits::set; })
-        hooks.set = &Thunks::set;
-    if constexpr (requires { &Traits::delete_property; })
-        hooks.delete_property = &Thunks::delete_property;
-    if constexpr (requires { &Traits::own_property_keys; })
-        hooks.own_property_keys = &Thunks::own_property_keys;
-    if constexpr (requires { &Traits::is_cacheable_for_inherited_property; })
-        hooks.is_cacheable_for_inherited_property = &Thunks::is_cacheable_for_inherited_property;
-    if constexpr (requires { &Traits::error_data; })
-        hooks.error_data = &Thunks::error_data;
-    if constexpr (requires { &Traits::get_indexed_value; })
-        hooks.get_indexed_value = &Thunks::get_indexed_value;
-    if constexpr (requires { &Traits::preserve_identity; })
-        hooks.preserve_identity = &Thunks::preserve_identity;
-    return hooks;
-}
-
-template<typename Traits>
-consteval JSHostFunctionHooks make_host_function_hooks()
-{
-    using Thunks = HostABI::HostFunctionHookThunks<Traits>;
-    JSHostFunctionHooks hooks {};
-    if constexpr (requires { &Traits::call; })
-        hooks.call = &Thunks::call;
-    if constexpr (requires { &Traits::construct; })
-        hooks.construct = &Thunks::construct;
-    if constexpr (requires { &Traits::finalize; })
-        hooks.finalize = &Thunks::finalize;
-    return hooks;
-}
-
-template<typename Traits>
-consteval JSHostArrayHooks make_host_array_hooks()
-{
-    using Thunks = HostABI::HostArrayHookThunks<Traits>;
-    JSHostArrayHooks hooks {};
-    if constexpr (requires { &Traits::define_own_property; })
-        hooks.define_own_property = &Thunks::define_own_property;
-    if constexpr (requires { &Traits::set; })
-        hooks.set = &Thunks::set;
-    if constexpr (requires { &Traits::delete_property; })
-        hooks.delete_property = &Thunks::delete_property;
     return hooks;
 }
 

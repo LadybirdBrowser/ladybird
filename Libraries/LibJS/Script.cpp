@@ -29,9 +29,4 @@ Result<GC::Ref<Script>, Vector<ParserError>> Script::parse(Utf16View source_text
     return record_or_parser_errors_from_abi<Script>(script, errors);
 }
 
-GC::Ptr<GC::Cell> Script::host_defined() const
-{
-    return static_cast<GC::Cell*>(js_script_host_defined(script_to_abi(*this)));
-}
-
 }

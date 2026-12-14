@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Libraries/LibJS/SourceRange.h and Libraries/LibJS/Position.h: where in its source code a piece of bytecode came
-//! from.
+//! Where in its source code a piece of bytecode came from.
 
 use std::rc::Rc;
 

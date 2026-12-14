@@ -21,8 +21,6 @@ struct HostHookThunks;
 // function or visiting it; how the engine represents the job stays private to the engine.
 class JS_API PromiseJob {
 public:
-    ThrowCompletionOr<Value> run() const;
-
     void visit_edges(GC::Cell::Visitor& visitor) { visitor.visit(m_job); }
 
 private:

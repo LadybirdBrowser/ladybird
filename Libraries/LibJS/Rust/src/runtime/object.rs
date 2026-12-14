@@ -14,7 +14,6 @@ use libjs_abi::{Builtin, PutKind};
 
 use crate::bytecode::executable::PropertyLookupCache;
 use crate::bytecode::property_access::{Strict, get_with_property_lookup_cache, put_by_property_key};
-use crate::embedding::abi_types::JSRealm;
 use crate::gc::class::{Class, Extends, GcCell, cast_ref, class_at, define_cell};
 use crate::gc::defer_gc::DeferGc;
 use crate::gc::heap::{Heap, RuntimeClassAllocator, SizeClassAllocator};
@@ -24,7 +23,6 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellKind, CellState, Gc};
 use crate::layout::execution_context::ExecutionContext;
 use crate::layout::function_object::{EcmascriptFunctionObject, FunctionObject, SharedFunctionInstanceData};
-use crate::layout::host_class::JSValue;
 use crate::layout::member::Member;
 pub use crate::layout::object::{INDEXED_ELEMENTS_HEADER_SIZE, IndexedStorageKind, Object, object_flag};
 use crate::layout::value::Value;
@@ -445,31 +443,8 @@ macro_rules! define_object_class {
 
 pub(crate) use define_object_class;
 
-/// Object::IntrinsicAccessor: computes the value of a property defined with define_intrinsic_accessor().
-#[derive(Clone, Copy)]
-pub enum IntrinsicAccessor {
-    Native(NativeIntrinsicAccessor),
-    Host(HostIntrinsicAccessor),
-}
-
+/// Computes the value of a property defined with define_intrinsic_accessor().
 pub type NativeIntrinsicAccessor = fn(&Vm, Gc<Realm>) -> Value;
-
-/// An intrinsic accessor that an embedder defines through the C ABI, which returns the encoded value.
-#[cfg(not(target_os = "windows"))]
-pub type HostIntrinsicAccessor = unsafe extern "C" fn(realm: *mut JSRealm) -> JSValue;
-
-/// An intrinsic accessor that an embedder defines through the C ABI, which returns the encoded value.
-#[cfg(target_os = "windows")]
-pub type HostIntrinsicAccessor = unsafe extern "C" fn(result: *mut JSValue, realm: *mut JSRealm);
-
-impl IntrinsicAccessor {
-    fn compute_value(self, vm: &Vm, realm: Gc<Realm>) -> Value {
-        match self {
-            Self::Native(accessor) => accessor(vm, realm),
-            Self::Host(accessor) => crate::embedding::object::call_host_intrinsic_accessor(accessor, realm),
-        }
-    }
-}
 
 /// The functions of an accessor property that the caller of a [[GetOwnProperty]] reads from the descriptor.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -492,7 +467,7 @@ pub enum KnownOwnProperty {
 }
 
 /// Takes the intrinsic accessor of a property that has not been read yet, which is used at most once.
-fn find_intrinsic_accessor(vm: &Vm, object: &Object, property_key: &PropertyKey) -> Option<IntrinsicAccessor> {
+fn find_intrinsic_accessor(vm: &Vm, object: &Object, property_key: &PropertyKey) -> Option<NativeIntrinsicAccessor> {
     if !property_key.is_string() {
         return None;
     }
@@ -3178,7 +3153,7 @@ impl Object {
             // NB: The slot of a property that waits for its value holds undefined or a function placeholder.
             if value.is_undefined() {
                 if let Some(accessor) = find_intrinsic_accessor(vm, self, property_key) {
-                    value = accessor.compute_value(vm, self.shape().realm());
+                    value = accessor(vm, self.shape().realm());
                     self.initialize_direct(metadata.offset, value);
                 }
             } else if value.is_accessor() && value.as_accessor().is_function_placeholder() {
@@ -3542,31 +3517,6 @@ impl Object {
         property_key: &PropertyKey,
         attributes: PropertyAttributes,
         accessor: NativeIntrinsicAccessor,
-    ) {
-        self.define_intrinsic_accessor_of_either_kind(
-            vm,
-            property_key,
-            attributes,
-            IntrinsicAccessor::Native(accessor),
-        );
-    }
-
-    pub fn define_host_intrinsic_accessor(
-        &self,
-        vm: &Vm,
-        property_key: &PropertyKey,
-        attributes: PropertyAttributes,
-        accessor: HostIntrinsicAccessor,
-    ) {
-        self.define_intrinsic_accessor_of_either_kind(vm, property_key, attributes, IntrinsicAccessor::Host(accessor));
-    }
-
-    fn define_intrinsic_accessor_of_either_kind(
-        &self,
-        vm: &Vm,
-        property_key: &PropertyKey,
-        attributes: PropertyAttributes,
-        accessor: IntrinsicAccessor,
     ) {
         assert!(property_key.is_string());
 

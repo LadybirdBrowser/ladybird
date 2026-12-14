@@ -463,9 +463,6 @@ pub struct ErrorDataCell {
 
 define_cell!(ErrorDataCell, Other, external_memory_size: external_memory_size);
 
-/// Where an error data cell keeps its error data.
-pub const ERROR_DATA_CELL_ERROR_DATA_OFFSET: usize = core::mem::offset_of!(ErrorDataCell, error_data);
-
 impl ExternalMemorySize for ErrorDataCell {
     fn external_memory_size(&self) -> usize {
         self.error_data.external_memory_size()
@@ -486,11 +483,6 @@ impl ErrorDataCell {
             return Self::create(vm, ErrorData::without_frames(), None);
         };
         Self::create(vm, ErrorData::new(vm, Some(realm)), Some(realm))
-    }
-
-    /// Error data with every frame of the call stack, as ErrorData::with_whole_stack() has.
-    pub fn capture_whole_stack(vm: &Vm) -> Gc<ErrorDataCell> {
-        Self::create(vm, ErrorData::with_whole_stack(vm), vm.current_realm())
     }
 
     /// Error data for an exception whose source location came from another agent.

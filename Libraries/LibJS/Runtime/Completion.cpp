@@ -33,17 +33,6 @@ struct RawNativeFunctionResultLayout {
     static_assert(sizeof(ErrorValue) == sizeof(JSCompletion::payload));
 };
 
-Completion::Completion(ThrowCompletionOr<Value> const& throw_completion_or_value)
-{
-    if (throw_completion_or_value.is_throw_completion()) {
-        m_type = Type::Throw;
-        m_value = throw_completion_or_value.throw_completion().value();
-    } else {
-        m_type = Type::Normal;
-        m_value = throw_completion_or_value.value();
-    }
-}
-
 // 6.2.4.2 ThrowCompletion ( value ), https://tc39.es/ecma262/#sec-throwcompletion
 Completion throw_completion(Value value)
 {

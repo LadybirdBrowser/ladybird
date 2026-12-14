@@ -22,8 +22,6 @@ use crate::layout::host_class::{JSCompletion, JSVM, JSValue};
 use crate::layout::value::Value;
 use crate::layout::vm::{VM_ALIGN, VM_SIZE};
 use crate::runtime::agent::AgentRecord;
-use crate::runtime::error_data::StackFrameSyntax;
-use crate::runtime::function_prototype::NativeFunctionSourceSyntax;
 use crate::runtime::job_callback::call_job_callback;
 
 // LibJS/Embedding/Layout.h tells an embedder to reserve this much storage for the VM.
@@ -99,19 +97,6 @@ pub unsafe extern "C" fn js_vm_heap(vm: *mut JSVM) -> *mut GCHeap {
     unsafe { vm_from_abi(vm) }.heap().raw()
 }
 
-/// VM::did_reach_stack_space_limit(): whether so little of the thread's native stack is left that running more
-/// JavaScript could overflow it, which code that recurses on behalf of JavaScript, such as structured serialization,
-/// checks before it goes deeper. Only the VM's thread may call this.
-///
-/// # Safety
-///
-/// `vm` must be a live VM.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_vm_did_reach_stack_space_limit(vm: *mut JSVM) -> bool {
-    // SAFETY: The caller passes a live VM.
-    unsafe { vm_from_abi(vm) }.did_reach_stack_space_limit()
-}
-
 /// Has the VM call the embedder's `hooks`, each with `data`, in place of its own host-defined behavior from now on,
 /// instead of the hooks it had before. A null hook, like every hook of a null table, gets the runtime's own behavior.
 /// The embedder can call this again at any time, such as whenever it changes which of its hooks it has, and keeps each
@@ -126,18 +111,6 @@ pub unsafe extern "C" fn js_vm_set_embedder(vm: *mut JSVM, hooks: *const JSVmHos
     // SAFETY: The caller passes a live VM, and a table that stays alive while the VM uses it.
     let (vm, hooks) = unsafe { (vm_from_abi(vm), hooks.as_ref()) };
     install_embedder(vm, hooks.map(|hooks| Embedder { hooks, data }));
-}
-
-/// Chooses how every VM of the process writes the two strings scripts read to tell engines apart:
-/// Error.prototype.stack's frames (0: indented "    at f (url:line:col)", 1: "f@url:line:col") and
-/// Function.prototype.toString of a built-in function (0: on one line, 1: with "[native code]" on a line of its own).
-/// Any thread may call this.
-#[unsafe(no_mangle)]
-pub extern "C" fn js_vm_set_source_text_syntaxes(stack_frames: u8, native_functions: u8) {
-    Vm::set_source_text_syntaxes(
-        StackFrameSyntax::from_abi(stack_frames),
-        NativeFunctionSourceSyntax::from_abi(native_functions),
-    );
 }
 
 /// Stops script on the VM for good: it unwinds past every handler, and nothing runs on the VM from then on. Any thread

@@ -37,9 +37,4 @@ ThrowCompletionOr<NonnullOwnPtr<ExecutionContext>> Realm::initialize_host_define
     return new_context;
 }
 
-void Realm::set_host_defined(GC::Ptr<GC::Cell> host_defined)
-{
-    js_realm_set_host_defined(cell_to_abi<JSRealm>(*this), host_defined.ptr());
-}
-
 }

@@ -20,13 +20,7 @@
 
 use core::ptr::NonNull;
 
-use libgc_api::capi::GCVisitor;
-
-use crate::bytecode::executable::Executable;
-use crate::embedding::abi_types::{
-    JSOwnedUtf16String, JSRealm, optional_cell_into_abi, owned_utf16_string_into_abi, vm_from_abi,
-};
-use crate::gc::visitor::{Trace, Visitor};
+use crate::embedding::abi_types::{JSRealm, optional_cell_into_abi, vm_from_abi};
 use crate::interpreter::execution_context::OwnedExecutionContext;
 use crate::layout::execution_context::ExecutionContext;
 use crate::layout::host_class::JSVM;
@@ -49,8 +43,8 @@ fn execution_context_to_abi(execution_context: Option<NonNull<ExecutionContext>>
 /// ExecutionContext::create(): a new execution context with room for `registers_and_locals_count` registers and locals,
 /// `constant_count` constants and `argument_count` arguments. The caller owns it and frees it with
 /// js_execution_context_destroy(). Its argument slots are uninitialized, and the caller fills them before the context
-/// is pushed or visited. The garbage collector only sees what the context holds while the context is on an execution
-/// context stack, or when its owner visits it with js_execution_context_visit().
+/// is pushed. The garbage collector only sees what the context holds while the context is on an execution
+/// context stack.
 ///
 /// # Safety
 ///
@@ -65,51 +59,16 @@ pub unsafe extern "C" fn js_execution_context_create(
     execution_context_to_abi(Some(execution_context.into_raw()))
 }
 
-/// ExecutionContext::copy(): a new execution context with the fields, the slot counts and the live slots of
-/// `execution_context`, which the caller owns and frees with js_execution_context_destroy().
+/// Frees an execution context that js_execution_context_create() returned.
 ///
 /// # Safety
 ///
-/// `execution_context` must be a live execution context. Must be called on the thread that runs the VM.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_execution_context_copy(
-    execution_context: *const JSExecutionContext,
-) -> *mut JSExecutionContext {
-    let execution_context = execution_context_from_abi(execution_context.cast_mut());
-    // SAFETY: The caller passes a live execution context.
-    let copy = unsafe { execution_context.as_ref() }.copy();
-    execution_context_to_abi(Some(copy.into_raw()))
-}
-
-/// Frees an execution context that js_execution_context_create() or js_execution_context_copy() returned.
-///
-/// # Safety
-///
-/// `execution_context` must come from one of those functions, must not be freed already, and must not be on an
+/// `execution_context` must come from that function, must not be freed already, and must not be on an
 /// execution context stack, a saved one included. Must be called on the thread that runs the VM.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn js_execution_context_destroy(execution_context: *mut JSExecutionContext) {
-    // SAFETY: The caller passes a context that one of the creating functions gave up ownership of.
+    // SAFETY: The caller passes a context that js_execution_context_create() gave up ownership of.
     drop(unsafe { OwnedExecutionContext::from_raw(execution_context_from_abi(execution_context)) });
-}
-
-/// ExecutionContext::visit_edges(): visits every cell the execution context holds, as the owner of a context that
-/// js_execution_context_create() or js_execution_context_copy() returned does from its own visit_edges().
-///
-/// # Safety
-///
-/// `execution_context` must be a live execution context, and `visitor` the visitor LibGC passed to the caller. Must be
-/// called on the thread that runs the VM.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_execution_context_visit(
-    execution_context: *const JSExecutionContext,
-    visitor: *mut GCVisitor,
-) {
-    let execution_context = execution_context_from_abi(execution_context.cast_mut());
-    // SAFETY: The caller passes the visitor LibGC is visiting with, which outlives this call.
-    let mut visitor = unsafe { Visitor::from_raw(visitor) };
-    // SAFETY: The caller passes a live execution context.
-    unsafe { execution_context.as_ref() }.trace(&mut visitor);
 }
 
 /// VM::push_execution_context(): pushes `execution_context` onto the execution context stack, which makes it the
@@ -126,45 +85,6 @@ pub unsafe extern "C" fn js_execution_context_push(vm: *mut JSVM, execution_cont
     vm.push_execution_context(execution_context_from_abi(execution_context));
 }
 
-/// VM::save_execution_context_stack(): sets the execution context stack aside and leaves an empty one with nothing
-/// running. The garbage collector keeps tracing the contexts on the saved stack until
-/// js_execution_context_restore_stack() brings it back.
-///
-/// # Safety
-///
-/// `vm` must be a live VM. Must be called on the thread that runs the VM.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_execution_context_save_stack(vm: *mut JSVM) {
-    // SAFETY: The caller passes a live VM.
-    let vm = unsafe { vm_from_abi(vm) };
-    vm.save_execution_context_stack();
-}
-
-/// VM::clear_execution_context_stack(): removes every context from the execution context stack.
-///
-/// # Safety
-///
-/// `vm` must be a live VM. Must be called on the thread that runs the VM.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_execution_context_clear_stack(vm: *mut JSVM) {
-    // SAFETY: The caller passes a live VM.
-    let vm = unsafe { vm_from_abi(vm) };
-    vm.clear_execution_context_stack();
-}
-
-/// VM::restore_execution_context_stack(): replaces the execution context stack with the one the last unmatched
-/// js_execution_context_save_stack() set aside.
-///
-/// # Safety
-///
-/// `vm` must be a live VM with a saved execution context stack. Must be called on the thread that runs the VM.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_execution_context_restore_stack(vm: *mut JSVM) {
-    // SAFETY: The caller passes a live VM.
-    let vm = unsafe { vm_from_abi(vm) };
-    vm.restore_execution_context_stack();
-}
-
 /// ExecutionContext::realm(): the [[Realm]] of `execution_context`, or null. That of a context with a function is the
 /// function's, and the field holds it only for a context without one.
 ///
@@ -177,26 +97,4 @@ pub unsafe extern "C" fn js_execution_context_realm(execution_context: *const JS
     // SAFETY: The caller passes a live execution context.
     let execution_context = unsafe { &*execution_context.cast::<ExecutionContext>() };
     optional_cell_into_abi::<JSRealm>(execution_context.realm())
-}
-
-/// ExecutionContext::function_name(): the name of the function whose bytecode the context runs, as an owned
-/// AK::Utf16String the caller adopts with AK::Utf16String::adopt_raw(). It is empty for a context that runs no
-/// bytecode, such as that of a native function, and for code that is not the body of a function.
-///
-/// # Safety
-///
-/// `execution_context` must be a live execution context. Must be called on the thread that runs the VM.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_execution_context_function_name(
-    execution_context: *const JSExecutionContext,
-) -> JSOwnedUtf16String {
-    assert!(!execution_context.is_null(), "the embedder passes an execution context");
-    // SAFETY: The caller passes a live execution context.
-    let execution_context = unsafe { &*execution_context.cast::<ExecutionContext>() };
-    let name = execution_context
-        .executable
-        .get()
-        .map(|executable| Executable::from_head(executable).name())
-        .unwrap_or_default();
-    owned_utf16_string_into_abi(name.into())
 }

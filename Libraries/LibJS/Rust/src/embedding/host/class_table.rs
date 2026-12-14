@@ -73,10 +73,6 @@ pub unsafe fn host_class_from_abi(table: *const JSHostClass) -> &'static JSHostC
     unsafe { table.as_ref() }.expect("the embedder passes a host class")
 }
 
-pub fn host_class_into_abi(table: &'static JSHostClass) -> *const JSHostClass {
-    core::ptr::from_ref(table)
-}
-
 // SAFETY: A class and its hooks are constant data that lives as long as the process, which no thread writes.
 unsafe impl Sync for JSHostClass {}
 // SAFETY: As for the class.
