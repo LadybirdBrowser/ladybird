@@ -12,8 +12,8 @@ use super::component_matching::{CompoundTarget, EntrySelector, compound_target, 
 use super::index::DispatchKey;
 use super::{HashSet, StyleAtomID};
 use crate::css::selector::{
-    Combinator, CompoundRef, PseudoClassType, PseudoElementType, PseudoElementValue, Selector, SelectorListView,
-    SimpleSelector,
+    Combinator, CompoundRef, NamespaceType, PseudoClassType, PseudoElementType, PseudoElementValue, Selector,
+    SelectorListView, SimpleSelector,
 };
 use crate::css::selector_arena::{Nesting, SheetNamespaces};
 use smallvec::SmallVec;
@@ -97,9 +97,9 @@ fn names_the_host(compound: &CompoundRef<'_>) -> bool {
 }
 
 /// Whether a selector can tell apart two elements that agree on the style sharing key: their tag,
-/// namespace, classes and states, the absence of an id a selector tests for, and parents that are
-/// the same element or themselves shared a style, all the way up. What it reads of the elements
-/// and their ancestors beyond that key, such as attributes, siblings and tree position, it has to
+/// namespace, type attribute, classes and states, the absence of an id a selector tests for, and
+/// parents that are the same element or themselves shared a style, all the way up. What it reads
+/// of the elements and their ancestors beyond that key, such as siblings and tree position, it has to
 /// be evaluated for.
 fn revalidates(selector: Selector<'_>) -> bool {
     let mut compound = Some(subject_compound(selector));
@@ -124,6 +124,16 @@ fn revalidates(selector: Selector<'_>) -> bool {
     false
 }
 
+/// Many user agent rules distinguish form controls by their `type` attribute. Compare
+/// it once when looking for a shared style instead of matching all those rules again.
+pub(super) fn type_attribute_name() -> StyleAtomID {
+    let style = crate::render_state::process_style();
+    style
+        .type_attribute_name
+        .get_or_init(|| style.atoms().intern(&b"type".map(u16::from)))
+        .atom()
+}
+
 fn simple_revalidates(simple: &SimpleSelector<'_>) -> bool {
     let any = |list: SelectorListView<'_>| list.iter().any(revalidates);
     match simple {
@@ -131,6 +141,14 @@ fn simple_revalidates(simple: &SimpleSelector<'_>) -> bool {
         | SimpleSelector::TagName(_)
         | SimpleSelector::Id(_)
         | SimpleSelector::Class(_) => false,
+        SimpleSelector::Attribute(attribute)
+            if matches!(
+                attribute.qualified_name.namespace_type,
+                NamespaceType::Default | NamespaceType::None
+            ) && attribute.qualified_name.name == type_attribute_name() =>
+        {
+            false
+        }
         SimpleSelector::PseudoClass(pseudo_class) => match pseudo_class.pseudo_class {
             // The style sharing key already compares the element's language, directionality
             // and heading level. SharingCache::find() also compares the custom states.
@@ -254,7 +272,7 @@ fn simple_dispatch_keys(simple: &SimpleSelector<'_>) -> Option<SmallVec<[Dispatc
         .filter(|_| {
             matches!(
                 attribute.qualified_name.namespace_type,
-                crate::css::selector::NamespaceType::Default | crate::css::selector::NamespaceType::None
+                NamespaceType::Default | NamespaceType::None
             )
         }),
         SimpleSelector::PseudoClass(pseudo_class) => match pseudo_class.pseudo_class {
@@ -411,13 +429,11 @@ impl SelectorSummary {
                 // `[*|x]` tests the name qualified by no namespace, `[ns|x]` the one qualified by the
                 // namespace the prefix names, and `[x]` the bare local name.
                 let qualifier = match attribute.qualified_name.namespace_type {
-                    crate::css::selector::NamespaceType::Any => Some(StyleAtomID::NONE),
-                    crate::css::selector::NamespaceType::Named => {
-                        match namespaces.namespace_of(attribute.qualified_name.namespace) {
-                            Some(namespace) => Some(namespace),
-                            None => return,
-                        }
-                    }
+                    NamespaceType::Any => Some(StyleAtomID::NONE),
+                    NamespaceType::Named => match namespaces.namespace_of(attribute.qualified_name.namespace) {
+                        Some(namespace) => Some(namespace),
+                        None => return,
+                    },
                     _ => None,
                 };
                 // NB: The selector's arena leases the qualified names too, which keeps them live

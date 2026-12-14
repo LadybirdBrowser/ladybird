@@ -1,0 +1,15 @@
+Shared styles: div@2, span@2, div@7
+"a": rgb(0, 128, 0) 2px
+"a": rgb(0, 128, 0) 2px
+"A": rgb(0, 128, 0) 1px
+"b": rgb(0, 128, 0) 1px
+"": rgb(0, 0, 0) 1px
+null: rgb(0, 0, 0) 0px
+null: rgb(0, 0, 255) 0px
+null: rgb(0, 0, 0) 0px
+"a": rgb(0, 128, 0) 2px
+"A": rgb(0, 128, 0) 1px
+"b": rgb(0, 128, 0) 1px
+"": rgb(0, 0, 0) 1px
+null: rgb(0, 0, 0) 0px
+null: rgb(0, 0, 0) 0px

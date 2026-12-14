@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="../../work-test.js"></script>
+<style>
+    main { color: black; }
+    [type] > span { padding-left: 1px; }
+    :is([type="a" i], [type="b"]) > span { color: green; }
+    [type="a" s] > span { padding-left: 2px; }
+    [*|type="special"] > span { color: blue; }
+</style>
+<main></main>
+<script>
+    test(() => {
+        const container = document.querySelector("main");
+        const work = styleWork(() => {
+            for (const type of ["a", "a", "A", "b", "", null, null]) {
+                const row = document.createElement("div");
+                if (type !== null)
+                    row.setAttribute("type", type);
+                row.append(document.createElement("span"));
+                container.append(row);
+            }
+            container.lastChild.setAttributeNS("urn:test", "x:type", "special");
+        });
+        // The second row and span can share. The last row can share with the sixth,
+        // but the namespaced type attribute changes the style of its span.
+        const shared = work.events.filter(event => event.outcome === "shared").map(event => event.element);
+        println(`Shared styles: ${shared.join(", ")}`);
+
+        function checkLabels() {
+            for (const row of container.children) {
+                const style = getComputedStyle(row.firstChild);
+                println(`${JSON.stringify(row.getAttribute("type"))}: ${style.color} ${style.paddingLeft}`);
+            }
+        }
+        checkLabels();
+        container.firstChild.removeAttribute("type");
+        container.lastChild.removeAttributeNS("urn:test", "type");
+        checkLabels();
+    });
+</script>

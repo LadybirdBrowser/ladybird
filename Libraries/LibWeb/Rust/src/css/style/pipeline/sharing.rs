@@ -10,8 +10,8 @@
 //!
 //! Two elements agree when their parents are the same element or shared a style through this cache, which by
 //! induction makes their ancestor chains indistinguishable to selectors, and they themselves have
-//! the same tag, namespace, relevant classes and states, no id a selector tests for, and no
-//! declarations of their own. Rule entries that read anything beyond that, such as attributes or siblings,
+//! the same tag, namespace, type attribute, relevant classes and states, no id a selector tests for,
+//! and no declarations of their own. Rules that read anything beyond that, such as other attributes or siblings,
 //! revalidate: they are evaluated for the element and must match exactly as they matched the
 //! candidate.
 //!
@@ -215,6 +215,17 @@ pub(super) struct SharingCache {
     candidates: std::collections::VecDeque<Candidate>,
 }
 
+fn same_type_attribute(left: &ElementFacts, right: &ElementFacts) -> bool {
+    if left.attributes().is_empty() && right.attributes().is_empty() {
+        return true;
+    }
+    let name = selector_analysis::type_attribute_name();
+    left.attributes()
+        .iter()
+        .filter(|attr| attr.name == name)
+        .eq(right.attributes().iter().filter(|attr| attr.name == name))
+}
+
 impl SharingCache {
     /// The record of a candidate an element with `facts` agrees with, asking `revalidate` for the
     /// element's matches among the entries that revalidate once some candidate agrees on
@@ -248,6 +259,7 @@ impl SharingCache {
                 return false;
             };
             if held.classes()[..key.class_prefix_len] != facts.classes()[..key.class_prefix_len]
+                || !same_type_attribute(held, facts)
                 || held.custom_states() != facts.custom_states()
                 || held.parts() != facts.parts()
             {
