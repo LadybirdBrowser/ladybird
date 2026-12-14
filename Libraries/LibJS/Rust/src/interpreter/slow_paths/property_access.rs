@@ -16,7 +16,7 @@ use libjs_abi::value as nan_box;
 use super::{strict_at, throw_error};
 use crate::bytecode::executable::{
     KeyedPropertyLookup, KeyedPropertyLookupCache, ObjectPropertyIteratorCache, ObjectPropertyIteratorCacheData,
-    ObjectPropertyIteratorFastPath, PropertyLookupCache, PropertyLookupCacheEntryType,
+    ObjectPropertyIteratorFastPath, PropertyLookupCache, PropertyLookupCacheEntry, PropertyLookupCacheEntryType,
 };
 use crate::bytecode::op;
 use crate::bytecode::operand::UNCACHED_SITE;
@@ -113,6 +113,18 @@ pub fn get_by_id(vm: &Vm, pc: u32, instruction: &op::GetById, values: &mut op::G
     SlowPathControl::continue_at(pc + op::GetById::LENGTH)
 }
 
+// The interpreter has found a getter on a cache hit. Recover the entry it used.
+// A polymorphic cache can hit any of its four entries. For a megamorphic cache
+// the interpreter only reads the last hit, which entries() returns on its own.
+fn accessor_entry(cache: &PropertyLookupCache, object: Gc<Object>) -> Option<&PropertyLookupCacheEntry> {
+    let entries = cache.entries();
+    if let [entry] = entries {
+        return Some(entry);
+    }
+    let shape = object.shape();
+    entries.iter().find(|entry| entry.shape.get() == Some(shape))
+}
+
 pub fn get_by_id_cached_accessor(
     vm: &Vm,
     pc: u32,
@@ -122,9 +134,9 @@ pub fn get_by_id_cached_accessor(
     let object = values.base.as_object();
     let executable = vm.current_executable();
     let cache = executable.property_lookup_cache(instruction.cache as usize);
-    let entry = cache
-        .first_entry()
-        .expect("the interpreter found the accessor through the cache");
+    let entry = accessor_entry(cache, object)
+        .expect("the interpreter found the accessor through the cache")
+        .get();
 
     let holder = entry.prototype.unwrap_or(object);
     let value = holder.get_direct(entry.property_offset);
@@ -1460,9 +1472,9 @@ pub fn try_inline_get_by_id_accessor(vm: &Vm, pc: u32, instruction: &op::GetById
     let object = values.base.as_object();
     let executable = vm.current_executable();
     let cache = executable.property_lookup_cache(instruction.cache as usize);
-    let entry = cache
-        .first_entry()
-        .expect("the interpreter found the accessor through the cache");
+    let entry = accessor_entry(cache, object)
+        .expect("the interpreter found the accessor through the cache")
+        .get();
 
     let holder = entry.prototype.unwrap_or(object);
     let value = holder.get_direct(entry.property_offset);
@@ -1474,7 +1486,7 @@ pub fn try_inline_get_by_id_accessor(vm: &Vm, pc: u32, instruction: &op::GetById
         return false;
     };
     if entry.prototype.is_none()
-        && let Some(slot) = cache.first_entry_slot()
+        && let Some(slot) = accessor_entry(cache, object)
     {
         slot.getter.set(Some(getter));
     }
