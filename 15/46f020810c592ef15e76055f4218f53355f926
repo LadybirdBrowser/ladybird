@@ -1,0 +1,11 @@
+Ladybird transfers the stretched height through the image’s ratio
+when measuring its inline size. Blink’s FlexLayoutAlgorithm sets
+a definite cross size in BuildSpaceForIntrinsicInlineSize() here.
+Gecko’s nsFlexContainerFrame::ComputeIntrinsicISize() supplies a
+stretch override to nsLayoutUtils::IntrinsicForContainer(). In
+WebKit, FlexItemDefiniteCrossSizeScope sets a height override when
+RenderBlock::computeChildIntrinsicLogicalWidths() measures an item.
+
+Ladybird matches Chrome 159.0.8154.58 and Firefox 151.0. WebKit 26.5
+kept the image’s natural width when the outer flex container or a
+taller sibling supplied the height. It agreed on a fixed row height.
