@@ -250,6 +250,10 @@ def checked_direct_getter_field(
     module = "libweb_rust::dom::direct_getters"
     result = member.type if isinstance(member, Attribute) else member.return_type
     if all(member_type.name in context.interfaces for member_type in result.flattened_member_types()):
+        if is_implemented_in_rust(interface):
+            raise RuntimeError(
+                f"[DirectGetter] on {interface.name}.{member.name} cannot return a wrapper from Rust host data"
+            )
         if cpp_offset is not None:
             return f"{module}::Field::new(unsafe {{ {cpp_offset} }}, {module}::FieldKind::Pointer)"
         pattern = "Pointer | CompressedPointer"
