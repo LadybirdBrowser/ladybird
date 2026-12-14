@@ -1758,8 +1758,7 @@ public:
     void const* rust_custom_property_registry() const { return m_rust_custom_property_registry; }
     void did_change_custom_property_registrations();
 
-    CSS::StyleScope const& style_scope() const { return m_style_scope; }
-    CSS::StyleScope& style_scope() { return m_style_scope; }
+    CSS::StyleScope style_scope() const { return CSS::StyleScope { const_cast<Document&>(*this) }; }
 
     bool content_blocking_enabled() const;
     Utf16String const& content_blocker_style_sheet();
@@ -1842,6 +1841,7 @@ private:
 
     void did_add_supported_property_name();
     friend struct AdoptedStyleSheetsAccess;
+    friend class CSS::StyleScope;
     friend struct CompositorAnimationUpdatePass;
 
     void republish_svg_patterns_inheriting_from(Utf16FlyString const& id, HashTable<SVG::SVGPatternElement const*>& republished);
@@ -2462,8 +2462,6 @@ private:
     void const* m_rust_custom_property_registry { nullptr };
     bool m_rust_custom_property_registry_synced { false };
     bool m_custom_property_environments_need_republishing { false };
-
-    CSS::StyleScope m_style_scope;
 
     // Cache of parsed selector queries for querySelectorAll/querySelector/matches/closest.
     // A null value means the selector string failed to parse.

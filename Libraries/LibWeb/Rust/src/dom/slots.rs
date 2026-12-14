@@ -27,7 +27,7 @@
 //! signal slots of the similar-origin window agent, is done through SlotHooks, whose callbacks fire only where an
 //! assignment changes.
 
-use crate::css::style::scope_sheets::StyleScopeField;
+use crate::css::style::scope_sheets::{STYLE_SCOPE_INITIAL_FLAGS, StyleScopeField};
 use core::cell::Cell;
 
 use ak::Utf16StringUnits;
@@ -315,6 +315,8 @@ pub struct ShadowRootCore {
     slot_assignment: Cell<u8>,
     /// The SHADOW_ROOT_* flags.
     flags: Cell<u8>,
+    /// The flags of the style scope of the shadow root, see css/style/scope_sheets.rs.
+    style_scope_flags: Cell<u16>,
     /// https://dom.spec.whatwg.org/#shadowroot-custom-element-registry
     custom_element_registry: CustomElementRegistryMember,
     /// The elements of the shadow tree by their IDs, while it is connected, see id_map.rs.
@@ -334,6 +336,7 @@ impl ShadowRootCore {
             slots_needing_assignment: NodeListField::new(),
             slot_assignment: Cell::new(SLOT_ASSIGNMENT_NAMED),
             flags: Cell::new(0),
+            style_scope_flags: Cell::new(STYLE_SCOPE_INITIAL_FLAGS),
             custom_element_registry: CustomElementRegistryMember::null(),
             ids: IdMapField::empty(),
             style_scope: StyleScopeField::new(),
@@ -361,6 +364,10 @@ impl ShadowRootCore {
 
     pub(crate) fn style_scope(&self) -> &StyleScopeField {
         &self.style_scope
+    }
+
+    pub(crate) fn style_scope_flags(&self) -> &Cell<u16> {
+        &self.style_scope_flags
     }
 
     /// The field of the custom element registry of the shadow root.

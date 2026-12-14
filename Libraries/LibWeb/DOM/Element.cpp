@@ -4545,15 +4545,6 @@ Optional<Utf16FlyString> Element::is_value() const
     return is ? Optional<Utf16FlyString> { Utf16FlyString::from_raw(is) } : OptionalNone {};
 }
 
-CSS::StyleScope& Element::document_or_shadow_root_style_scope()
-{
-    auto& root_node = root();
-    if (is<DOM::ShadowRoot>(root_node))
-        return static_cast<DOM::ShadowRoot&>(root_node).style_scope();
-
-    return document().style_scope();
-}
-
 // https://html.spec.whatwg.org/multipage/dom.html#advisory-information
 Utf16String Element::advisory_information() const
 {

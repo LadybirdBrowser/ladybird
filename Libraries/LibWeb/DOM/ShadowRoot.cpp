@@ -35,7 +35,6 @@ GC::Ref<ShadowRoot> ShadowRoot::create(Document& document, Element& host, Shadow
 // NB: libweb_rust made the prefix of the shadow root, with its node document, its host and whether it is closed.
 ShadowRoot::ShadowRoot(RustMadePrefix prefix)
     : DocumentFragment(prefix)
-    , m_style_scope(*this)
 {
     // NB: libweb_rust reads a shadow root as the ShadowRootPrefix it starts with.
     static_assert(offsetof(ShadowRoot, m_shadow_root_core) == offsetof(RustFFI::ShadowRootPrefix, core));
@@ -144,7 +143,6 @@ CSS::StyleSheetList const& ShadowRoot::style_sheets() const
 void ShadowRoot::visit_edges(Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    m_style_scope.visit_edges(visitor);
     visitor.visit(m_style_sheets);
     visitor.visit(m_adopted_style_sheets);
     m_anchor_name_map.visit_edges(visitor);

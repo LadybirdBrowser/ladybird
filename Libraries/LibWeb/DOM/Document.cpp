@@ -851,7 +851,6 @@ Document::Document(RustMadePrefix prefix, Page& page, GC::Ref<EventTarget> relev
     , m_fonts(CSS::FontFaceSet::create(relevant_settings_object()))
     , m_temporary_document_for_fragment_parsing(temporary_document_for_fragment_parsing == TemporaryDocumentForFragmentParsing::Yes)
     , m_editing_host_manager(EditingHostManager::create(*this))
-    , m_style_scope(*this)
 {
     m_rust_custom_property_registry = CSS::ComputedValuesFFI::rust_custom_property_registry_create();
     m_animations = Animations::RustFFI::animations_document_animations_create();
@@ -1081,7 +1080,6 @@ void Document::populate_with_html_head_and_body()
 void Document::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    m_style_scope.visit_edges(visitor);
     m_commit_messages->visit_edges(visitor);
     m_live_ranges.visit_edges(visitor);
     visitor.visit(m_web_extension_contexts);
@@ -1625,7 +1623,7 @@ void Document::set_origin(URL::Origin const& origin)
 {
     m_origin = origin;
     if (m_style_computer) {
-        m_style_scope.invalidate_user_style_sheet();
+        style_scope().invalidate_user_style_sheet();
         CSS::record_non_author_stylesheets(*this);
     }
 }
@@ -8599,7 +8597,7 @@ Optional<Utf16String> Document::get_style_sheet_source(CSS::StyleSheetIdentifier
         }
 
         Optional<Utf16String> result;
-        m_style_scope.for_each_css_and_adopted_style_sheet([&](auto& style_sheet) {
+        style_scope().for_each_css_and_adopted_style_sheet([&](auto& style_sheet) {
             if (result.has_value())
                 return;
             if (auto match = find_style_sheet_with_url(identifier.url.value(), style_sheet); match.has_value())
@@ -10161,7 +10159,7 @@ void Document::build_registered_properties_cache()
     HTML::note_rendering_trace_event("registered properties cache rebuilt"sv);
 
     HashMap<Utf16FlyString, CSS::CustomPropertyRegistration> cached_registered_properties_from_css_property_rules;
-    m_style_scope.for_each_active_css_style_sheet([&](CSS::StyleSheetState const& style_sheet) {
+    style_scope().for_each_active_css_style_sheet([&](CSS::StyleSheetState const& style_sheet) {
         style_sheet.for_each_effective_rule_data(TraversalOrder::Preorder, [&](CSS::RustRuleView const& rule, Utf16View) {
             if (rule.type() != CSS::RustRule::Type::Property)
                 return;

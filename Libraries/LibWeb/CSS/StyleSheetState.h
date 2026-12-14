@@ -48,7 +48,6 @@ namespace Web::CSS {
 
 class StyleSheetImport;
 class StyleScope;
-class StyleRuleCache;
 
 // https://drafts.csswg.org/cssom/#dictdef-cssstylesheetinit
 struct CSSStyleSheetOptions {
@@ -117,7 +116,7 @@ public:
     void set_disabled(bool);
     void synchronize_fonts_after_disabled_change(GC::Ptr<DOM::Document>);
     void forget_font_feature_values();
-    void for_each_owning_style_scope(Function<void(StyleScope&)> const&) const;
+    void for_each_owning_style_scope(Function<void(StyleScope const&)> const&) const;
     // What this constructed sheet's rules define, collected once for every scope that adopts it.
     StyleEngineFFI::StyleRuleCache const* rule_cache();
 

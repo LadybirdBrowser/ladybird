@@ -480,8 +480,6 @@ public:
     GC::Ref<CSS::CSSStyleProperties> style();
     GC::Ref<CSS::StylePropertyMap> attribute_style_map();
 
-    CSS::StyleScope& document_or_shadow_root_style_scope();
-
     [[nodiscard]] GC::Ptr<Element const> element_to_inherit_style_from(Optional<CSS::PseudoElement>) const;
 
     // NB: Empty if the steps threw.

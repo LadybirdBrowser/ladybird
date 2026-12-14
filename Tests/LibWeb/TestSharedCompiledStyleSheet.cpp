@@ -53,14 +53,14 @@ static void push_out_detached_sheets(Web::DOM::Document& document)
         append_style(document, Utf16String::formatted("/* filler {} */", index))->remove();
 }
 
-static Vector<NonnullRefPtr<Web::CSS::StyleSheetState>> sheets_of(Web::CSS::StyleScope& scope)
+static Vector<NonnullRefPtr<Web::CSS::StyleSheetState>> sheets_of(Web::CSS::StyleScope const& scope)
 {
     Vector<NonnullRefPtr<Web::CSS::StyleSheetState>> sheets;
     scope.for_each_css_style_sheet([&](auto& sheet) { sheets.append(sheet); });
     return sheets;
 }
 
-static Web::CSS::StyleSheetState& last_sheet(Web::CSS::StyleScope& scope)
+static Web::CSS::StyleSheetState& last_sheet(Web::CSS::StyleScope const& scope)
 {
     return *sheets_of(scope).last();
 }

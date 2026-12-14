@@ -118,9 +118,80 @@ struct InjectedSheet {
     sheet: ScopeSheet,
 }
 
+/// StyleScopeFlags: whether the style engine holds a named layer order the scope published.
+pub const STYLE_SCOPE_HAS_PUBLISHED_NAMED_LAYER_ORDER: u16 = 1 << 0;
+/// StyleScopeFlags: whether the style engine holds a `@keyframes` row the scope published.
+pub const STYLE_SCOPE_HAS_PUBLISHED_ANIMATION_KEYFRAMES: u16 = 1 << 1;
+/// StyleScopeFlags: whether the style engine holds the layer order and keyframes of the scope as its rule cache
+/// resolved them.
+pub const STYLE_SCOPE_HAS_PUBLISHED_RULE_CACHE: u16 = 1 << 2;
+/// StyleScopeFlags: whether a document's user style sheet needs to be built anew.
+pub const STYLE_SCOPE_USER_STYLE_SHEET_NEEDS_UPDATE: u16 = 1 << 3;
+/// StyleScopeFlags: the state of the counter style cache of the scope.
+pub const STYLE_SCOPE_NEEDS_COUNTER_STYLE_CACHE_UPDATE: u16 = 1 << 4;
+pub const STYLE_SCOPE_IS_DOING_COUNTER_STYLE_CACHE_UPDATE: u16 = 1 << 5;
+pub const STYLE_SCOPE_SHEETS_DEFINE_COUNTER_STYLES: u16 = 1 << 6;
+pub const STYLE_SCOPE_HAS_BUILT_COUNTER_STYLE_CACHE: u16 = 1 << 7;
+/// StyleScopeFlags: whether StyleScopeFields names what the layout node arena last received from the scope.
+pub const STYLE_SCOPE_HAS_PUBLISHED_COUNTER_STYLE_ENVIRONMENT: u16 = 1 << 8;
+pub const STYLE_SCOPE_HAS_PUBLISHED_PARENT_COUNTER_STYLE_SCOPE: u16 = 1 << 9;
+
+/// The STYLE_SCOPE_* flags a document or shadow root starts with, which it keeps beside its StyleScopeField.
+pub(crate) const STYLE_SCOPE_INITIAL_FLAGS: u16 =
+    STYLE_SCOPE_USER_STYLE_SHEET_NEEDS_UPDATE | STYLE_SCOPE_NEEDS_COUNTER_STYLE_CACHE_UPDATE;
+
+/// What CSS::StyleScope keeps of a scope in StyleScopeData, which it reads and writes in place. The scope owns the
+/// objects the pointers name.
+#[repr(C)]
+pub struct StyleScopeFields {
+    /// A StyleEngineFFI::StyleRuleCache, or null.
+    pub rule_cache: Cell<*mut c_void>,
+    /// The StyleEngineFFI::PublishedPositionTryRules the style engine holds of the scope, or null.
+    pub published_position_try_rules: Cell<*mut c_void>,
+    /// The ValueParserFFI::RegisteredCounterStyles the scope registers, or null.
+    pub counter_styles: Cell<*const c_void>,
+    /// The state of a document's user style sheet, whose reference the scope holds, or null.
+    pub user_style_sheet: Cell<*const c_void>,
+    pub counter_style_environment_identity: Cell<u64>,
+    pub published_counter_style_environment_identity: Cell<u64>,
+    /// Changes whenever the injected sheets of the user origin do.
+    pub injected_user_style_sheets_version: Cell<u64>,
+    pub published_parent_counter_style_scope: Cell<u32>,
+}
+
+impl Drop for StyleScopeFields {
+    fn drop(&mut self) {
+        // SAFETY: C++ stores what style_engine_rule_cache_create(), style_engine_rule_cache_publish_position_try_rules()
+        //         and rust_counter_styles_resolve() made, and a referenced state, each of which the scope owns.
+        unsafe {
+            let rule_cache = self.rule_cache.get().cast::<super::rule_cache::StyleRuleCache>();
+            if !rule_cache.is_null() {
+                drop(Box::from_raw(rule_cache));
+            }
+            let position_try_rules = self.published_position_try_rules.get();
+            if !position_try_rules.is_null() {
+                drop(Box::from_raw(
+                    position_try_rules.cast::<super::rule_cache::PublishedPositionTryRules>(),
+                ));
+            }
+            let counter_styles = self.counter_styles.get();
+            if !counter_styles.is_null() {
+                drop(std::sync::Arc::from_raw(
+                    counter_styles.cast::<crate::css::counter_representation::RegisteredCounterStyles>(),
+                ));
+            }
+            let user_style_sheet = self.user_style_sheet.get();
+            if !user_style_sheet.is_null() {
+                web_css_sheet_state_unref(user_style_sheet);
+            }
+        }
+    }
+}
+
+#[repr(C)]
 pub struct StyleScopeData {
-    /// Whether the style engine holds a named layer order the scope published.
-    has_published_named_layer_order: Cell<bool>,
+    /// Read and written in place by C++, which finds them where the data starts.
+    fields: StyleScopeFields,
     /// https://drafts.csswg.org/cssom/#documentorshadowroot-document-or-shadow-root-css-style-sheets
     sheets: RefCell<Vec<ScopeSheet>>,
     /// The sheets of the array of adoptedStyleSheets of the main world, as the array held them after it last changed.
@@ -153,6 +224,11 @@ unsafe impl Trace for StyleScopeField {
         let Some(raw_visitor) = visitor.as_raw() else {
             return;
         };
+        let user_style_sheet = data.fields.user_style_sheet.get();
+        if !user_style_sheet.is_null() {
+            // SAFETY: The scope holds a reference to the state, and the visitor is LibGC's.
+            unsafe { web_css_sheet_state_visit_edges(user_style_sheet, raw_visitor.as_ptr().cast()) };
+        }
         let visit = |sheet: &ScopeSheet| visit(&sheet.0, raw_visitor);
         // SAFETY: Tracing runs while the main thread, which alone changes the lists, is stopped.
         unsafe {
@@ -184,7 +260,16 @@ impl StyleScopeField {
     fn ensure(&self) -> &StyleScopeData {
         if self.0.get().is_null() {
             self.0.set(Box::into_raw(Box::new(StyleScopeData {
-                has_published_named_layer_order: Cell::new(false),
+                fields: StyleScopeFields {
+                    rule_cache: Cell::new(std::ptr::null_mut()),
+                    published_position_try_rules: Cell::new(std::ptr::null_mut()),
+                    counter_styles: Cell::new(std::ptr::null()),
+                    user_style_sheet: Cell::new(std::ptr::null()),
+                    counter_style_environment_identity: Cell::new(0),
+                    published_counter_style_environment_identity: Cell::new(0),
+                    injected_user_style_sheets_version: Cell::new(0),
+                    published_parent_counter_style_scope: Cell::new(0),
+                },
                 sheets: RefCell::default(),
                 adopted: RefCell::default(),
                 injected: RefCell::default(),
@@ -216,6 +301,15 @@ fn field_of(scope: NodeRef) -> &'static StyleScopeField {
 
 fn data_of(scope: NodeRef) -> &'static StyleScopeData {
     field_of(scope).ensure()
+}
+
+fn flags_of(scope: NodeRef) -> &'static Cell<u16> {
+    let flags = match scope.shadow_root_core() {
+        Some(core) => core.style_scope_flags(),
+        None => scope.document_core().style_scope_flags(),
+    };
+    // SAFETY: Whoever names the scope holds it, which keeps its flags alive.
+    unsafe { &*std::ptr::from_ref(flags) }
 }
 
 /// An adopted sheet, unless its state died before the array that held it changed.
@@ -383,16 +477,18 @@ pub(super) fn publish_cascade_layer_order(scope: NodeRef, mut pending_attachment
     let document = scope.document();
     let host = sheet_input::host_of(document);
     let tree_scope = sheet_input::tree_scope_of(host, scope);
-    let previously_had_layers = field_of(scope)
-        .get()
-        .is_some_and(|data| data.has_published_named_layer_order.get());
+    let flags = flags_of(scope);
+    let previously_had_layers = flags.get() & STYLE_SCOPE_HAS_PUBLISHED_NAMED_LAYER_ORDER != 0;
     let has_layers =
         crate::css::style_sheet::publish_layer_order(&sheets, host, tree_scope.0, previously_had_layers, || {
             sheet_input::flush_deferred_style_change_event(document);
         });
-    if has_layers || previously_had_layers {
-        data_of(scope).has_published_named_layer_order.set(has_layers);
-    }
+    let others = flags.get() & !STYLE_SCOPE_HAS_PUBLISHED_NAMED_LAYER_ORDER;
+    flags.set(if has_layers {
+        others | STYLE_SCOPE_HAS_PUBLISHED_NAMED_LAYER_ORDER
+    } else {
+        others
+    });
 }
 
 fn insert_sheet_in_tree_order(sheets: &mut Vec<ScopeSheet>, sheet: ScopeSheet) {
@@ -666,17 +762,15 @@ pub fn list_length(cx: impl OnMainThread, scope: &NodeCell) -> usize {
         .map_or(0, |data| data.sheets.borrow().len())
 }
 
-/// Whether the style engine holds a named layer order that `scope` published.
+/// The fields of `scope`, which it makes where it has none yet.
 ///
 /// # Safety
 ///
 /// As for [`rust_style_scope_for_each_sheet`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_scope_has_published_named_layer_order(scope: &NodeCell) -> bool {
+pub unsafe extern "C" fn rust_style_scope_fields(scope: &NodeCell) -> *const StyleScopeFields {
     // SAFETY: Guaranteed by the caller.
-    field_of(unsafe { node(scope) })
-        .get()
-        .is_some_and(|data| data.has_published_named_layer_order.get())
+    &raw const data_of(unsafe { node(scope) }).fields
 }
 
 /// Publishes the cascade layer order of `scope`.

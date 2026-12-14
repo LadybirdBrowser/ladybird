@@ -214,7 +214,7 @@ Utf16String AbstractElement::debug_description() const
     return m_element->debug_description();
 }
 
-CSS::StyleScope const& AbstractElement::style_scope() const
+CSS::StyleScope AbstractElement::style_scope() const
 {
     return m_element->style_scope();
 }

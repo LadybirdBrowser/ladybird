@@ -627,7 +627,7 @@ static DOM::Document& document_of(DOM::Node const* document)
     return const_cast<DOM::Document&>(as<DOM::Document>(*document));
 }
 
-static StyleScope& style_scope_of(DOM::Node const* document_or_shadow_root)
+static StyleScope style_scope_of(DOM::Node const* document_or_shadow_root)
 {
     auto& node = const_cast<DOM::Node&>(*document_or_shadow_root);
     if (auto* shadow_root = as_if<DOM::ShadowRoot>(node))
@@ -717,7 +717,7 @@ void StyleEngineFFI::web_css_sheet_recalculate_rule_caches(void const* companion
 
 void StyleEngineFFI::web_css_sheet_build_rule_caches_of_owners(void const* companion)
 {
-    state_of(companion).for_each_owning_style_scope([](StyleScope& style_scope) { style_scope.build_rule_cache_if_needed(); });
+    state_of(companion).for_each_owning_style_scope([](StyleScope const& style_scope) { style_scope.build_rule_cache_if_needed(); });
 }
 
 void StyleEngineFFI::web_css_sheet_state_ref(void const* companion)
@@ -737,7 +737,7 @@ void StyleEngineFFI::web_css_sheet_state_visit_edges(void const* companion, void
 
 void StyleEngineFFI::web_css_scope_sheet_changed(DOM::Node const* scope, bool has_counter_style_rules)
 {
-    auto& style_scope = style_scope_of(scope);
+    auto style_scope = style_scope_of(scope);
     style_scope.invalidate_style_cache();
     if (has_counter_style_rules || style_scope.sheets_define_counter_styles())
         style_scope.invalidate_counter_style_cache();
@@ -760,13 +760,13 @@ void flush_deferred_style_change_events_for_rule(CSSRule& rule)
 // kind, and its user sheet, which is rebuilt rather than edited.
 static StyleEngineFFI::FfiNonAuthorSheetsKey non_author_style_sheets_key(DOM::Document& document)
 {
-    auto& style_scope = document.style_scope();
+    auto style_scope = document.style_scope();
     style_scope.build_user_style_sheet_if_needed();
     return {
         .in_quirks_mode = document.in_quirks_mode(),
         .needs_mathml_and_svg_user_agent_style_sheets = document.needs_mathml_and_svg_user_agent_style_sheets(),
         .is_html_document = document.document_type() == DOM::Document::Type::HTML,
-        .user_style_sheet = style_scope.m_user_style_sheet ? style_scope.m_user_style_sheet->native_sheet().identity() : 0,
+        .user_style_sheet = style_scope.user_style_sheet() ? style_scope.user_style_sheet()->native_sheet().identity() : 0,
         .injected_user_style_sheets_version = style_scope.injected_user_style_sheets_version(),
     };
 }
