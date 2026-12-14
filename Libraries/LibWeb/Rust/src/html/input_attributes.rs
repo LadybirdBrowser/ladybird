@@ -397,8 +397,9 @@ fn type_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef, old_
     radio_button_group::signal_a_type_change(main_thread, input);
 
     // 6. Invoke the value sanitization algorithm, if one is defined for the type attribute's new state.
-    let value = core.replace_value(ak::Utf16String::default());
-    let value = sanitize_value(main_thread, input, value);
+    let unsanitized_value = core.replace_value(ak::Utf16String::default());
+    let value = sanitize_value(main_thread, input, unsanitized_value.clone());
+    let value_changed = value != unsanitized_value;
     core.replace_value(value);
     // NB: The text node of the editor, made again with the shadow tree above, holds the value from before it was
     //     sanitized. The text node of the button states holds their label instead, and is the only other one.
@@ -408,6 +409,11 @@ fn type_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef, old_
     ) && let Some(text_node) = text_node(&input)
     {
         set_text_node_data(main_thread, text_node, &core.value());
+    }
+    // NB: A value the sanitization shortened leaves the selection past its end, which the change of the relevant value
+    //     clamps to it.
+    if value_changed {
+        relevant_value_was_changed(main_thread, input);
     }
 
     // 7. Let previouslySelectable be true if setRangeText() previously applied to the element, and false otherwise.
