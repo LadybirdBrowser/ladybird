@@ -41,7 +41,7 @@
             for (const rel of ["preconnect", "dns-prefetch", "prefetch"]) {
                 const link = document.createElement("link");
                 link.rel = rel;
-                link.href = new URL(`/privacy-settings-${first.id}-${linkCount++}`, location.href).href;
+                link.href = new URL(`/privacy-settings-${first.id}-${linkCount++}`, httpTestServer().baseURL).href;
                 document.head.appendChild(link);
             }
             return `${internals.speculativeRequestCount() - before} speculative requests`;
