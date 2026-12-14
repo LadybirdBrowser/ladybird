@@ -11,7 +11,8 @@ use crate::coded_frame::CodedFrame;
 use crate::container_id::{ContainerID, ContainerMediaType, ContainerMimeType};
 use crate::containers::adts::reader::{FrameIterator, Reader, Resynchronize};
 use crate::containers::frame_scan_timeline::{
-    self, DurationSource, FrameScanTimeline, SampleDuration, absorb_data_errors,
+    self, DurationSource, FrameScanTimeline, SampleDuration, absorb_data_errors, duration_from_ticks,
+    frame_duration_in_ticks,
 };
 use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use crate::demuxer::{
@@ -272,7 +273,8 @@ impl Demuxer for ADTSDemuxer {
             seek_scanning_cursor: self.seek_scanning_cursor.clone(),
             status: TrackStatus {
                 iterator: FrameIterator::new(cursor, self.reader.first_frame_position(), Resynchronize::Yes),
-                next_timestamp: Duration::zero(),
+                read_start_timestamp: Duration::zero(),
+                ticks_read_since_start: 0,
                 needs_codec_configuration: true,
             },
             control,
@@ -328,7 +330,8 @@ impl Demuxer for ADTSDemuxer {
 
 struct TrackStatus {
     iterator: FrameIterator<Box<dyn MediaStreamCursor>>,
-    next_timestamp: Duration,
+    read_start_timestamp: Duration,
+    ticks_read_since_start: u64,
     needs_codec_configuration: bool,
 }
 
@@ -353,9 +356,15 @@ impl DemuxerTrackReader for TrackContext {
             ));
         };
 
+        let sample_duration = SampleDuration {
+            sample_count: u32::from(frame.header.sample_count),
+            sample_rate: frame.header.sample_rate,
+        };
         let duration = Duration::from_time_units(i64::from(frame.header.sample_count), 1, frame.header.sample_rate);
-        let timestamp = status.next_timestamp;
-        status.next_timestamp += duration;
+        let timestamp = status.read_start_timestamp + duration_from_ticks(status.ticks_read_since_start);
+        status.ticks_read_since_start = status
+            .ticks_read_since_start
+            .saturating_add(frame_duration_in_ticks(&sample_duration));
 
         let mut codec_configuration = None;
         if status.needs_codec_configuration {
@@ -395,7 +404,8 @@ impl DemuxerTrackReader for TrackContext {
         status
             .iterator
             .restart_at(seeked.byte_position as usize, Resynchronize::Yes);
-        status.next_timestamp = seeked.timestamp;
+        status.read_start_timestamp = seeked.timestamp;
+        status.ticks_read_since_start = 0;
         Ok(DemuxerSeekResult::MovedPosition)
     }
 
