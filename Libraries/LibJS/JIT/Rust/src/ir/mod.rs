@@ -1711,6 +1711,8 @@ pub struct Graph<'z> {
     /// Only escape analysis adds virtual objects. Until then frame state walks need no second
     /// pass to find their properties.
     pub has_virtual_objects: bool,
+    /// Whether a constant standing in for an arguments object has been added to the graph.
+    pub has_virtual_arguments: bool,
     /// Blocks in linear order. Block 0 is the entry, and every block comes
     /// after all its predecessors except those reaching it over a loop back
     /// edge, and cold ones once the passes moved cold blocks last.
@@ -1783,6 +1785,7 @@ impl<'z> Graph<'z> {
             zone,
             nodes: ZoneVec::new_in(zone),
             has_virtual_objects: false,
+            has_virtual_arguments: false,
             blocks: ZoneVec::new_in(zone),
             frame_states: ZoneVec::new_in(zone),
             embedded_cells: ZoneVec::new_in(zone),
@@ -1813,6 +1816,7 @@ impl<'z> Graph<'z> {
             zone: _,
             nodes,
             has_virtual_objects,
+            has_virtual_arguments,
             blocks,
             frame_states,
             embedded_cells,
@@ -1838,6 +1842,7 @@ impl<'z> Graph<'z> {
         Graph {
             zone,
             has_virtual_objects: *has_virtual_objects,
+            has_virtual_arguments: *has_virtual_arguments,
             nodes: ZoneVec::from_iter_in(
                 nodes.iter().map(|node| Node {
                     op: node.op.clone(),
@@ -2086,8 +2091,10 @@ impl<'z> Graph<'z> {
 
     pub fn add_node(&mut self, node: Node<'z>) -> NodeId {
         let id = NodeId::from_index(self.nodes.len());
-        if matches!(node.op, Op::VirtualObject { .. }) {
-            self.has_virtual_objects = true;
+        match node.op {
+            Op::VirtualObject { .. } => self.has_virtual_objects = true,
+            Op::Constant(bits) if value::virtual_arguments_kind(bits).is_some() => self.has_virtual_arguments = true,
+            _ => {}
         }
         self.nodes.push(node);
         id
@@ -2287,6 +2294,18 @@ mod tests {
             assert_eq!(graph.blocks[new_id(2).index()].predecessors, [new_id(0)]);
             assert!(matches!(graph.node(control).op, Op::Jump { target } if target == new_id(2)));
             assert_eq!(graph.osr_entries, [(10, new_id(3))]);
+        }
+    }
+
+    #[test]
+    fn graphs_remember_virtual_arguments_constants() {
+        for bits in [value::VIRTUAL_MAPPED_ARGUMENTS, value::VIRTUAL_UNMAPPED_ARGUMENTS] {
+            let mut graph = Graph::default();
+            graph.add(Op::Constant(value::EMPTY), &[], Some(Repr::Tagged), 0);
+            assert!(!graph.has_virtual_arguments);
+            graph.add(Op::Constant(bits), &[], Some(Repr::Tagged), 0);
+            assert!(graph.has_virtual_arguments);
+            assert!(graph.clone_in(crate::test_zone()).has_virtual_arguments);
         }
     }
 
