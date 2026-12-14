@@ -1,4 +1,4 @@
-$8843e62f named-class-expression-no-lhs-name-leak.js:1:1
+$97bf28fc named-class-expression-no-lhs-name-leak.js:1:1
   Registers: 13
   Blocks:    10
   Environment layout 0:
@@ -18,34 +18,34 @@ block1:
   [  16] JumpUndefined condition:reg10, true_target:block2, false_target:block3
 
 block2:
-  [  20] CreateLexicalEnvironment dst:reg12, parent:reg4, layout:0, is_catch_environment:false
-  [  28] SetLexicalEnvironment environment:reg4
-  [  2a] NewClass dst:reg11, class_environment:reg12, class_blueprint_index:0, element_keys_are_in_array:false
-  [  38] Mov dst:reg10, src:reg11
+  [  20] CreateLexicalEnvironment dst:reg12, parent:reg4, layout:0
+  [  27] SetLexicalEnvironment environment:reg4
+  [  29] NewClass dst:reg11, class_environment:reg12, class_blueprint_index:0, element_keys_are_in_array:false
+  [  37] Mov dst:reg10, src:reg11
 
 block3:
-  [  3b] SetGlobal `C`, src:reg10
+  [  3a] SetGlobal `C`, src:reg10
 
 block4:
-  [  41] JumpTrue condition:reg9, target:block9
+  [  40] JumpTrue condition:reg9, target:block9
 
 block5:
-  [  47] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
-  [  4e] Jump target:block9
+  [  46] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
+  [  4d] Jump target:block9
 
 block6:
-  [  53] Catch value_feedback:0, dst:reg10
-  [  57] SetLexicalEnvironment environment:reg4
-  [  59] JumpTrue condition:reg9, target:block8
+  [  52] Catch value_feedback:0, dst:reg10
+  [  56] SetLexicalEnvironment environment:reg4
+  [  58] JumpTrue condition:reg9, target:block8
 
 block7:
-  [  5f] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:reg10
+  [  5e] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:reg10
 
 block8:
-  [  66] Throw src:reg10
+  [  65] Throw src:reg10
 
 block9:
-  [  68] End value:reg5
+  [  67] End value:reg5
 
 Exception handlers:
-  [  16 ..   41] => handler block6
+  [  16 ..   40] => handler block6

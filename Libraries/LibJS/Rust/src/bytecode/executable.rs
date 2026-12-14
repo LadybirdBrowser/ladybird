@@ -2424,6 +2424,9 @@ fn dump_metadata(output: &mut Vec<u8>, executable: &Executable, function: Option
             output.extend_from_slice(b" (empty)\n");
             return;
         };
+        if shape.is_catch_environment() {
+            output.extend_from_slice(b" (catch)");
+        }
         output.push(b'\n');
         for index in 0..shape.size() {
             let flags = shape.binding_flags(index);

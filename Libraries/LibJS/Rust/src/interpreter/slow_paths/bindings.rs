@@ -1075,7 +1075,6 @@ pub fn create_lexical_environment_slow_path(
     let executable = vm.current_executable();
     let environment =
         DeclarativeEnvironment::create_with_shape(vm, Some(parent), executable.environment_shape(instruction.layout));
-    environment.set_is_catch_environment(instruction.is_catch_environment);
     values.dst = Value::from_environment(environment);
     vm.running_execution_context_ref()
         .lexical_environment

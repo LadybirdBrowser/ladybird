@@ -28,7 +28,7 @@ block0:
   [  8f] End value:reg5
 
 
-test$e454d054 class-literal-fields.js:2:5
+test$158a89cb class-literal-fields.js:2:5
   Registers: 7
   Blocks:    1
   Locals:    A~0
@@ -38,13 +38,13 @@ test$e454d054 class-literal-fields.js:2:5
 block0:
   [   0] Enter
   [   1] GetLexicalEnvironment dst:reg4
-  [   3] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:0, is_catch_environment:false
-  [   b] SetLexicalEnvironment environment:reg4
-  [   d] NewClass dst:reg5, class_environment:reg6, class_blueprint_index:0, element_keys_are_in_array:false
-  [  1b] Mov dst:A~0, src:reg5
-  [  1e] ThrowIfTDZ src:A~0
-  [  20] CallConstruct call_feedback:0, dst:reg5, callee:A~0
-  [  26] Return value:reg5
+  [   3] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:0
+  [   a] SetLexicalEnvironment environment:reg4
+  [   c] NewClass dst:reg5, class_environment:reg6, class_blueprint_index:0, element_keys_are_in_array:false
+  [  1a] Mov dst:A~0, src:reg5
+  [  1d] ThrowIfTDZ src:A~0
+  [  1f] CallConstruct call_feedback:0, dst:reg5, callee:A~0
+  [  25] Return value:reg5
 
 
 A$5e284e97

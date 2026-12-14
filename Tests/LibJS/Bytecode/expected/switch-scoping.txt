@@ -22,7 +22,7 @@ block0:
   [  52] End value:reg5
 
 
-switchWithBlockDecl$785d359c switch-scoping.js:2:9
+switchWithBlockDecl$c88974ad switch-scoping.js:2:9
   Registers: 8
   Blocks:    5
   Locals:    result~0
@@ -39,25 +39,25 @@ block0:
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:result~0, src:Undefined
   [   6] Mov dst:reg5, src:arg0
-  [   9] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:0, is_catch_environment:false
-  [  11] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:1, true_target:block2, false_target:block1
+  [   9] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:0
+  [  10] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:1, true_target:block2, false_target:block1
 
 block1:
-  [  21] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg5, rhs:2, true_target:block3, false_target:block4
+  [  20] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg5, rhs:2, true_target:block3, false_target:block4
 
 block2:
-  [  31] InitializeLexicalBinding `a`, src:String("one")
-  [  36] NewFunction dst:result~0, shared_function_data_index:0 (result)
-  [  3b] Jump target:block4
+  [  30] InitializeLexicalBinding `a`, src:String("one")
+  [  35] NewFunction dst:result~0, shared_function_data_index:0 (result)
+  [  3a] Jump target:block4
 
 block3:
-  [  40] InitializeLexicalBinding `b`, src:String("two")
-  [  45] NewFunction dst:result~0, shared_function_data_index:1 (result)
+  [  3f] InitializeLexicalBinding `b`, src:String("two")
+  [  44] NewFunction dst:result~0, shared_function_data_index:1 (result)
 
 block4:
-  [  4a] SetLexicalEnvironment environment:reg4
-  [  4c] Call call_feedback:0, dst:reg5, callee:result~0, this_value:Undefined
-  [  53] Return value:reg5
+  [  49] SetLexicalEnvironment environment:reg4
+  [  4b] Call call_feedback:0, dst:reg5, callee:result~0, this_value:Undefined
+  [  52] Return value:reg5
 
 
 result$5d2f3c46 switch-scoping.js:6:22

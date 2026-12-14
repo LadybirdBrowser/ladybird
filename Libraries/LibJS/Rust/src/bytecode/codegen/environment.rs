@@ -224,10 +224,10 @@ impl Generator<'_> {
                 dst: register,
                 parent,
                 layout,
-                is_catch_environment,
             });
         }
-        self.push_environment_coordinate_scope(register, EnvironmentCoordinateScopeKind::Static, site);
+        let scope = self.push_environment_coordinate_scope(register, EnvironmentCoordinateScopeKind::Static, site);
+        scope.layout.is_catch_environment = is_catch_environment;
     }
 
     /// CreatePerIterationEnvironment makes a fresh record with exactly the same bindings.
@@ -235,12 +235,7 @@ impl Generator<'_> {
         if let EnvironmentSite::Instruction(layout) =
             self.context.environment_coordinate_scope_stack.last().unwrap().site
         {
-            self.put(op::CreateLexicalEnvironment {
-                dst,
-                parent,
-                layout,
-                is_catch_environment: false,
-            });
+            self.put(op::CreateLexicalEnvironment { dst, parent, layout });
         }
     }
 
@@ -262,11 +257,11 @@ impl Generator<'_> {
     }
 
     fn push_static_variable_environment(&mut self, environment: Operand, site: EnvironmentSite) {
-        self.push_environment_coordinate_scope(environment, EnvironmentCoordinateScopeKind::Static, site);
-        let scope_index = self.context.environment_coordinate_scope_stack.len() - 1;
-        self.context.environment_coordinate_scope_stack[scope_index].stops_unresolved_lookups =
-            self.contains_direct_call_to_eval_in_non_strict_mode;
-        self.variable_environment_coordinate_scope_index = Some(scope_index);
+        let stops_unresolved_lookups = self.contains_direct_call_to_eval_in_non_strict_mode;
+        let scope = self.push_environment_coordinate_scope(environment, EnvironmentCoordinateScopeKind::Static, site);
+        scope.stops_unresolved_lookups = stops_unresolved_lookups;
+        self.variable_environment_coordinate_scope_index =
+            Some(self.context.environment_coordinate_scope_stack.len() - 1);
     }
 
     fn push_environment_coordinate_scope(
@@ -274,18 +269,18 @@ impl Generator<'_> {
         environment: Operand,
         kind: EnvironmentCoordinateScopeKind,
         site: EnvironmentSite,
-    ) {
+    ) -> &mut EnvironmentCoordinateScope {
         self.context.environment_generation = self.context.environment_generation.wrapping_add(1);
         self.context
             .environment_coordinate_scope_stack
-            .push(EnvironmentCoordinateScope {
+            .push_mut(EnvironmentCoordinateScope {
                 environment,
                 layout: EnvironmentLayout::default(),
                 site,
                 kind,
                 stops_unresolved_lookups: false,
                 captured_scope: None,
-            });
+            })
     }
 
     pub(super) fn capture_environment_coordinate_scopes(&mut self) -> Option<Arc<EnclosingEnvironmentScope>> {
@@ -315,7 +310,8 @@ impl Generator<'_> {
     pub(super) fn pop_lexical_environment(&mut self) {
         self.context.environment_generation = self.context.environment_generation.wrapping_add(1);
         let scope = self.context.environment_coordinate_scope_stack.pop().unwrap();
-        let layout = (!scope.layout.names.is_empty()).then(|| Arc::new(scope.layout));
+        let layout =
+            (scope.layout.is_catch_environment || !scope.layout.names.is_empty()).then(|| Arc::new(scope.layout));
         if let Some(captured) = scope.captured_scope {
             captured.layout.set(layout.clone()).expect("a scope ends once");
         }

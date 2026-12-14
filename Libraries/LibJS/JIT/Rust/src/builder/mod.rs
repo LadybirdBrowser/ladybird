@@ -1771,12 +1771,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     return Ok(None);
                 }
             }
-            Instruction::CreateLexicalEnvironment {
-                dst,
-                parent,
-                layout,
-                is_catch_environment: false,
-            } => {
+            Instruction::CreateLexicalEnvironment { dst, parent, layout } => {
                 if !self.try_build_create_lexical_environment(dst, parent, layout)? {
                     return Ok(None);
                 }

@@ -83,7 +83,6 @@ pub struct DeclarativeEnvironmentRareDataStorage {
     #[gc(untraced)]
     bindings_assoc: RefCell<HashMap<Utf16FlyString, usize, foldhash::fast::RandomState>>,
     dispose_capability: GcRefCell<DisposeCapability>,
-    is_catch_environment: Cell<bool>,
     /// Whether the environment notes which bindings are assigned (see `track_binding_assignments()`).
     tracks_assignments: Cell<bool>,
     /// The bindings that were assigned since their initialization, if the environment tracks assignments.
@@ -100,7 +99,6 @@ impl DeclarativeEnvironmentRareData {
             && self.binding_flags.is_empty()
             && storage.bindings_assoc.borrow().is_empty()
             && storage.dispose_capability.borrow().disposable_resource_stack.is_none()
-            && !storage.is_catch_environment.get()
             && !storage.tracks_assignments.get()
             && !storage.has_dependent_code.get()
     }
@@ -368,7 +366,6 @@ pub const DECLARATIVE_ENVIRONMENT_METHODS: EnvironmentMethods = EnvironmentMetho
     },
     get_binding_value: |environment, vm, name, strict| declarative(environment).get_binding_value(vm, name, strict),
     delete_binding: |environment, vm, name| declarative(environment).delete_binding(vm, name),
-    is_catch_environment: |environment| declarative(environment).is_catch_environment(),
     ..ENVIRONMENT_METHODS
 };
 
@@ -514,19 +511,6 @@ impl DeclarativeEnvironment {
     /// Notes that JIT code depends on the environment getting no bindings, or on bindings of it staying unassigned.
     pub fn set_has_dependent_code(&self) {
         self.ensure_rare_data().storage.has_dependent_code.set(true);
-    }
-
-    pub fn is_catch_environment(&self) -> bool {
-        self.rare_data()
-            .is_some_and(|rare_data| rare_data.storage.is_catch_environment.get())
-    }
-
-    pub fn set_is_catch_environment(&self, value: bool) {
-        if !value && self.rare_data().is_none() {
-            return;
-        }
-        self.ensure_rare_data().storage.is_catch_environment.set(value);
-        self.drop_rare_data_if_empty();
     }
 
     pub fn environment_serial_number(&self) -> u64 {

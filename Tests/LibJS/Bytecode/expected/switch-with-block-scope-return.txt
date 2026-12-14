@@ -13,7 +13,7 @@ block0:
   [  14] End value:reg5
 
 
-f$78dcfcdf switch-with-block-scope-return.js:2:13
+f$28b0bdce switch-with-block-scope-return.js:2:13
   Registers: 8
   Blocks:    5
   Environment layout 0:
@@ -28,23 +28,23 @@ block0:
   [   0] Enter
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:reg5, src:arg0
-  [   6] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:0, is_catch_environment:false
-  [   e] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:1, true_target:block2, false_target:block1
+  [   6] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:0
+  [   d] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:1, true_target:block2, false_target:block1
 
 block1:
-  [  1e] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg5, rhs:2, true_target:block3, false_target:block4
+  [  1d] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg5, rhs:2, true_target:block3, false_target:block4
 
 block2:
-  [  2e] SetLexicalEnvironment environment:reg4
-  [  30] Return value:String("one")
+  [  2d] SetLexicalEnvironment environment:reg4
+  [  2f] Return value:String("one")
 
 block3:
-  [  32] InitializeLexicalBinding `y`, src:String("two")
-  [  37] NewFunction dst:reg7, shared_function_data_index:0
-  [  3c] Call call_feedback:0, dst:reg7, callee:reg7, this_value:Undefined
-  [  43] SetLexicalEnvironment environment:reg4
-  [  45] Return value:reg7
+  [  31] InitializeLexicalBinding `y`, src:String("two")
+  [  36] NewFunction dst:reg7, shared_function_data_index:0
+  [  3b] Call call_feedback:0, dst:reg7, callee:reg7, this_value:Undefined
+  [  42] SetLexicalEnvironment environment:reg4
+  [  44] Return value:reg7
 
 block4:
-  [  47] SetLexicalEnvironment environment:reg4
-  [  49] Return value:String("other")
+  [  46] SetLexicalEnvironment environment:reg4
+  [  48] Return value:String("other")

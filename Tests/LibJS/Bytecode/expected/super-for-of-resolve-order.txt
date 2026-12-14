@@ -1,4 +1,4 @@
-$2e244671 super-for-of-resolve-order.js:1:1
+$bf0181c6 super-for-of-resolve-order.js:1:1
   Registers: 8
   Blocks:    1
   Environment layout 0:
@@ -10,13 +10,13 @@ block0:
   [   0] Enter
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:reg5, src:Undefined
-  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, layout:0, is_catch_environment:false
-  [   e] SetLexicalEnvironment environment:reg4
-  [  10] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
-  [  1e] DynamicInitializeLexicalBinding `C`, src:reg6
-  [  24] GetGlobal value_feedback:0, dst:reg6, `C`
-  [  2c] CallConstruct call_feedback:0, dst:reg5, callee:reg6
-  [  32] End value:reg5
+  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, layout:0
+  [   d] SetLexicalEnvironment environment:reg4
+  [   f] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
+  [  1d] DynamicInitializeLexicalBinding `C`, src:reg6
+  [  23] GetGlobal value_feedback:0, dst:reg6, `C`
+  [  2b] CallConstruct call_feedback:0, dst:reg5, callee:reg6
+  [  31] End value:reg5
 
 
 C$a3fe90a8 super-for-of-resolve-order.js:3:20

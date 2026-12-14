@@ -647,8 +647,8 @@ pub struct DirectCallTarget {
     pub closures: bool,
 }
 
-/// A `DeclarativeEnvironment` like the ones a `CreateLexicalEnvironment`
-/// without a catch environment creates. The words include the initial values.
+/// A `DeclarativeEnvironment` as created by `CreateLexicalEnvironment`.
+/// The words include the initial values.
 /// The parent and pointer into the cell are supplied at allocation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LexicalEnvironmentTemplateSnapshot {

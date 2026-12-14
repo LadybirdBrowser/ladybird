@@ -4721,8 +4721,7 @@ handler CreateArguments(
 handler CreateLexicalEnvironment(
     dst: out Operand,
     parent: Operand,
-    layout: u32,
-    is_catch_environment: bool
+    layout: u32
 ) @cold = call_slow_path(create_lexical_environment);
 
 handler CreatePrivateEnvironment() @cold = call_slow_path(create_private_environment);
