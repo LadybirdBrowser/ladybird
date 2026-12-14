@@ -179,7 +179,7 @@ impl AudioTimeStretchProcessor {
     fn prime_stretcher_for_input_seek_while_locked(state: &mut State, target_frame: i64, output_frame: i64) {
         Self::ensure_stretcher_while_locked(state);
         let stretcher = state.stretcher.as_mut().unwrap();
-        let prerolled_target_frame = target_frame.wrapping_sub(stretcher.preroll_frame_count()).max(0);
+        let prerolled_target_frame = target_frame.saturating_sub(stretcher.preroll_frame_count()).max(0);
         let actual_preroll_delta = target_frame.wrapping_sub(prerolled_target_frame);
         state.next_emit_media_time =
             Duration::from_time_units(prerolled_target_frame, 1, state.sample_specification.sample_rate());
