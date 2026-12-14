@@ -551,7 +551,7 @@ mod tests {
             lines_of(&groups, PermissionGroupKind::Sites),
             [
                 "Read and change all example.com sites",
-                "Read and change parts of three.example",
+                "Read and change three.example",
                 "Read and change parts of two.example",
                 "Read and change one.example",
             ]

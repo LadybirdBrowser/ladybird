@@ -77,6 +77,7 @@
         ["contains", { permissions: ["storage"] }],
         ["contains", { permissions: ["storage", "cookies"] }],
         ["contains", { origins: ["*://a.webrequest.localhost/*"] }],
+        ["contains", { origins: ["*://a.contentscript.localhost/*"] }],
         ["contains", { origins: ["https://example.com/*"] }],
         ["contains", { origins: ["not a pattern"] }],
         ["request", { permissions: ["storage"] }],
@@ -91,7 +92,9 @@
         `chrome.permissions.contains() with a callback: ${await new Promise(resolve => chrome.permissions.contains({ permissions: ["alarms"] }, resolve))}`
     );
     const all = await browser.permissions.getAll();
-    report(`permissions.getAll(): ${all.permissions.includes("storage")}, ${all.origins.length}`);
+    report(
+        `permissions.getAll(): ${all.permissions.includes("storage")}, ${all.origins.includes("*://*.contentscript.localhost/*")}`
+    );
     report(`permissions events: ${isEvent(browser.permissions.onAdded) && isEvent(browser.permissions.onRemoved)}`);
     // NB: The arguments of a listener with a filter are serialized once, which runs code of the extension once.
     let toJSONCalls = 0;

@@ -753,7 +753,7 @@ pub(crate) mod tests {
         assert!(!covers_all_websites("https://*/docs/*", false));
 
         let manifest = manifest_of(
-            r#"{ "manifest_version": 3, "name": "T", "version": "1",
+            r#"{ "manifest_version": 2, "name": "T", "version": "1",
                  "content_scripts": [{ "matches": ["https://*/docs/*"], "js": ["a.js"] }] }"#,
         );
         let prompt = install_prompt("t@example.com", "T", &manifest, None, None).unwrap();

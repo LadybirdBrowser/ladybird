@@ -748,6 +748,7 @@ impl Manifest {
 
         manifest.drop_invalid_host_permissions();
         manifest.check_match_patterns()?;
+        manifest.grant_hosts_of_content_scripts();
 
         if let Some(sidebar_action) = reader.value("sidebar_action") {
             if !sidebar_action.is_object() {
@@ -815,6 +816,19 @@ impl Manifest {
                 .map_err(|error| ManifestError::new(format!("content_scripts[{index}]"), error.to_string()))?;
         }
         Ok(())
+    }
+
+    // INTEROP: In Manifest V3, the patterns that the content scripts match are host permissions too, as in other
+    //          browsers, which grant them with the host permissions at install. Manifest V2 grants only its permissions.
+    fn grant_hosts_of_content_scripts(&mut self) {
+        if self.manifest_version < 3 {
+            return;
+        }
+        for pattern in self.content_scripts.iter().flat_map(|entry| entry.matches.iter()) {
+            if !self.permissions.hosts.contains(pattern) {
+                self.permissions.hosts.push(pattern.clone());
+            }
+        }
     }
 
     // INTEROP: A host permission that is not a valid match pattern is left out with a warning, as in other browsers,
@@ -1588,6 +1602,25 @@ mod tests {
         .unwrap();
         assert_eq!(manifest.permissions.hosts, ["https://example.com/*"]);
         assert_eq!(manifest.warnings, ["host_permissions: Is not used in Manifest V2"]);
+    }
+
+    #[test]
+    fn the_hosts_of_content_scripts_are_granted() {
+        let entries = r#"[{ "matches": ["https://cs.example/*", "https://example.com/*"], "js": ["a.js"] },
+                          { "matches": ["https://cs.example/*"], "js": ["b.js"] }]"#;
+        let manifest = manifest_v3(&format!(
+            r#""host_permissions": ["https://example.com/*"], "content_scripts": {entries}"#
+        ))
+        .unwrap();
+        assert_eq!(
+            manifest.permissions.hosts,
+            ["https://example.com/*", "https://cs.example/*"]
+        );
+        let manifest = parse(&format!(
+            r#"{{ "manifest_version": 2, "name": "T", "version": "1", "content_scripts": {entries} }}"#
+        ))
+        .unwrap();
+        assert!(manifest.permissions.hosts.is_empty());
     }
 
     #[test]

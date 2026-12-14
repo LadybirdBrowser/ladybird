@@ -29,6 +29,8 @@
         println(`host_permissions: ${JSON.stringify(probe.hostPermissions)}`);
         println(`action popup: ${probe.popup}`);
         println(`background: ${JSON.stringify(probe.background)}`);
+        println(`contains a content script host: ${probe.containsContentScriptHost}, another host: ${probe.containsOtherHost}`);
+        println(`getAll() origins: ${JSON.stringify(probe.origins)}`);
 
         // A web page loads the file with a script element, and says whether it loaded and ran. So does a srcdoc
         // document, which has the origin of the page that it is in.
