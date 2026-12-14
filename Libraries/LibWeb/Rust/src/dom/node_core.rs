@@ -7,7 +7,7 @@
 //! The core of a DOM node: the tree state of a node, whose layout is defined here, and which C++ embeds in DOM::Node and
 //! reads and writes in place.
 
-use crate::css::style::scope_sheets::StyleScopeField;
+use crate::css::style::scope_sheets::{STYLE_SCOPE_INITIAL_FLAGS, StyleScopeField};
 use core::cell::Cell;
 use core::num::NonZeroU32;
 use core::ptr::NonNull;
@@ -643,6 +643,8 @@ pub struct DocumentCore {
     readiness: Cell<DocumentReadyState>,
     /// The flags of DocumentLoadingFlag.
     loading_flags: Cell<u8>,
+    /// The flags of the style scope of the document, see css/style/scope_sheets.rs.
+    style_scope_flags: Cell<u16>,
     /// The generation of the document's parser, which changes whenever a parser is associated with the document.
     parser_generation: Cell<u64>,
     /// The HTML parser associated with the document, or null.
@@ -715,6 +717,7 @@ impl DocumentCore {
             //            or Documents without a browsing context.
             readiness: Cell::new(DocumentReadyState::Complete),
             loading_flags: Cell::new(0),
+            style_scope_flags: Cell::new(STYLE_SCOPE_INITIAL_FLAGS),
             parser_generation: Cell::new(0),
             parser: HtmlParserMember::null(),
             pragma_set_default_language: OptionalStringField::none(),
@@ -957,6 +960,10 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn style_scope(&self) -> &StyleScopeField {
         &self.style_scope
+    }
+
+    pub(crate) fn style_scope_flags(&self) -> &Cell<u16> {
+        &self.style_scope_flags
     }
 
     pub fn style_engine_host(&self) -> Option<&DocumentHost> {

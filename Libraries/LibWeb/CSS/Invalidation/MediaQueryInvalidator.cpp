@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibGC/RootHashTable.h>
 #include <LibWeb/CSS/FontFaceSet.h>
 #include <LibWeb/CSS/Invalidation/MediaQueryInvalidator.h>
 #include <LibWeb/CSS/StyleComputer.h>
@@ -27,7 +28,7 @@ void evaluate_media_rules_and_publish_conditions(DOM::Document& document)
 {
     HTML::note_rendering_trace_event("media rules evaluated"sv);
 
-    HashTable<StyleScope*> scopes_with_changed_layer_order;
+    GC::RootHashTable<GC::Ref<DOM::Node>> scopes_with_changed_layer_order;
     // OPTIMIZATION: A sheet that many shadow roots adopt is evaluated once, not once per root. Its evaluation is the
     //               same for every scope that owns it, and the changes it finds go to all of them below.
     HashTable<StyleSheetState*> evaluated_author_sheets;
@@ -41,11 +42,11 @@ void evaluate_media_rules_and_publish_conditions(DOM::Document& document)
             style_sheet.reload_fonts_after_media_query_change();
         // The evaluation recorded the changed rule conditions already; publish the sheet gate too.
         StyleEngineFFI::rust_sheet_record_conditions_for_owners(style_sheet.native_sheet().handle());
-        style_sheet.for_each_owning_style_scope([&](StyleScope& style_scope) {
+        style_sheet.for_each_owning_style_scope([&](StyleScope const& style_scope) {
             if (result.style_cache_inputs_changed)
                 StyleEngineFFI::web_css_scope_sheet_changed(&style_scope.node(), style_sheet.has_counter_style_rules());
             if (result.layer_order_inputs_changed)
-                scopes_with_changed_layer_order.set(&style_scope);
+                scopes_with_changed_layer_order.set(style_scope.node());
         });
     };
     document.style_scope().for_each_active_css_style_sheet(evaluate_author_sheet);
@@ -75,9 +76,9 @@ void evaluate_media_rules_and_publish_conditions(DOM::Document& document)
             call(evaluate, environment.ffi_environment());
         });
 
-    for (auto* style_scope : scopes_with_changed_layer_order)
-        StyleEngineFFI::rust_style_scope_publish_cascade_layer_order(&style_scope->node());
-    if (scopes_with_changed_layer_order.contains(&document.style_scope()))
+    for (auto scope : scopes_with_changed_layer_order)
+        StyleEngineFFI::rust_style_scope_publish_cascade_layer_order(scope.ptr());
+    if (scopes_with_changed_layer_order.contains(document))
         document.fonts()->synchronize_css_connected_font_order();
 }
 

@@ -437,7 +437,7 @@ GC::Ptr<HTML::LocalNavigable> Node::navigable() const
     return document().navigable();
 }
 
-CSS::StyleScope& Node::style_scope()
+CSS::StyleScope Node::style_scope() const
 {
     auto& root = this->root();
     if (auto* shadow_root = as_if<ShadowRoot>(root)) {

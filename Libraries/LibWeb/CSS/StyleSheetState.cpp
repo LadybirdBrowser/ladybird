@@ -353,10 +353,10 @@ void StyleSheetState::synchronize_fonts_after_disabled_change(GC::Ptr<DOM::Docum
     forget_font_feature_values();
 }
 
-void StyleSheetState::for_each_owning_style_scope(Function<void(StyleScope&)> const& callback) const
+void StyleSheetState::for_each_owning_style_scope(Function<void(StyleScope const&)> const& callback) const
 {
     for (auto& document_or_shadow_root : owning_documents_or_shadow_roots()) {
-        auto& style_scope = document_or_shadow_root->is_shadow_root()
+        auto style_scope = document_or_shadow_root->is_shadow_root()
             ? as<DOM::ShadowRoot>(*document_or_shadow_root).style_scope()
             : document_or_shadow_root->document().style_scope();
 
@@ -370,7 +370,7 @@ StyleEngineFFI::StyleRuleCache const* StyleSheetState::rule_cache()
     if (!cache) {
         cache = StyleEngineFFI::style_engine_rule_cache_create();
         // NB: Only a constructed sheet and a user-agent sheet are asked for this.
-        StyleRuleCache::add_rules_from_sheet(*cache, *this, constructed() ? CascadeOrigin::Author : CascadeOrigin::UserAgent);
+        add_rules_from_sheet_to_rule_cache(*cache, *this, constructed() ? CascadeOrigin::Author : CascadeOrigin::UserAgent);
     }
     return cache;
 }
