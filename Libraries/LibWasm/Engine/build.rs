@@ -59,11 +59,13 @@ fn main() {
     write_if_changed(&layout_path, &layout);
 
     // The interpreter counts zeros with LZCNT and TZCNT where the build targets CPUs that have them (see
-    // `check_cpu_features()`), and with bit scans everywhere else.
+    // `check_cpu_features()`), and with bit scans everywhere else. Likewise, its atomics use the LSE instructions where
+    // the build targets CPUs that have them, and loops of exclusive loads and stores everywhere else.
     let target_features = env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
     let has_target_feature = |feature: &str| target_features.split(',').any(|candidate| candidate == feature);
     let has_lzcnt = architecture == flapc::Architecture::X86_64 && has_target_feature("lzcnt");
     let has_bmi1 = architecture == flapc::Architecture::X86_64 && has_target_feature("bmi1");
+    let has_lse = architecture == flapc::Architecture::Aarch64 && has_target_feature("lse");
 
     let source = fs::read_to_string(&interpreter_source).expect("read interpreter.flap");
     let source_name = interpreter_source.display().to_string();
@@ -75,7 +77,7 @@ fn main() {
         has_jscvt: false,
         has_lzcnt,
         has_bmi1,
-        has_lse: true,
+        has_lse,
         enable_assertions: true,
         profiling: false,
         profile: flapc::Profile::WebAssembly,

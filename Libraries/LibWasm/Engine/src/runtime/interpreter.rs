@@ -83,8 +83,8 @@ fn memory_fault_handler() -> usize {
 }
 
 /// The CPU features the interpreter's code uses: SSSE3, SSE4.1, SSE4.2 and POPCNT, and LZCNT and BMI1 where the build
-/// targets them (see build.rs), on x86-64, and NEON, LSE and RDM on AArch64. A CPU without them would not fault but compute wrong results (lzcnt
-/// runs as bsr on older CPUs), so the engine refuses to start instead.
+/// targets them (see build.rs), on x86-64, and NEON, and LSE where the build targets it, on AArch64. A CPU without them
+/// would fault or compute wrong results (lzcnt runs as bsr on older CPUs), so the engine refuses to start instead.
 pub fn check_cpu_features() {
     let missing = missing_interpreter_cpu_features();
     assert!(
@@ -95,7 +95,8 @@ pub fn check_cpu_features() {
 }
 
 /// Whether the CPU has the JIT's baseline features. On x86-64, optional AVX, BMI and LZCNT instructions are selected
-/// at runtime; SSE4.2 and POPCNT suffice for both tiers. AArch64 uses the interpreter's features.
+/// at runtime; SSE4.2 and POPCNT suffice for both tiers. On AArch64, the LSE atomics are selected at runtime, and NEON
+/// suffices.
 pub fn cpu_supports_jit() -> bool {
     missing_jit_cpu_features().is_empty()
 }
@@ -136,12 +137,16 @@ fn missing_jit_cpu_features() -> Vec<&'static str> {
 
 #[cfg(target_arch = "aarch64")]
 fn missing_interpreter_cpu_features() -> Vec<&'static str> {
-    missing_cpu_features!("neon", "lse", "rdm")
+    let mut missing = missing_cpu_features!("neon");
+    if cfg!(target_feature = "lse") {
+        missing.extend(missing_cpu_features!("lse"));
+    }
+    missing
 }
 
 #[cfg(target_arch = "aarch64")]
 fn missing_jit_cpu_features() -> Vec<&'static str> {
-    missing_interpreter_cpu_features()
+    missing_cpu_features!("neon")
 }
 
 #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
