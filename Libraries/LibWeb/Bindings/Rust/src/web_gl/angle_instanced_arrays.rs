@@ -39,10 +39,9 @@ impl ANGLEInstancedArrays {
         count: i32,
         primcount: i32,
     ) -> WebIdlResult<()> {
-        self.context
-            .state()
-            .proxy
-            .draw_arrays_instanced_angle(mode, first, count, primcount);
+        let state = self.context.state();
+        state.did_update_canvas_content();
+        state.proxy.draw_arrays_instanced_angle(mode, first, count, primcount);
         Ok(())
     }
 
@@ -55,8 +54,9 @@ impl ANGLEInstancedArrays {
         offset: i64,
         primcount: i32,
     ) -> WebIdlResult<()> {
-        self.context
-            .state()
+        let state = self.context.state();
+        state.did_update_canvas_content();
+        state
             .proxy
             .draw_elements_instanced_angle(mode, count, r#type, offset, primcount);
         Ok(())
