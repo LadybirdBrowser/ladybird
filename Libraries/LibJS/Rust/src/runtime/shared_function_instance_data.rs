@@ -149,16 +149,12 @@ impl Drop for CompileInputSlot {
     }
 }
 
-/// The names of the parameters of a function with a simple parameter list that has any.
-struct ParameterNames {
-    /// The name each argument index of a mapped arguments object maps to, which is empty where a later parameter has
-    /// the same name.
-    mapped_argument_names: Box<[Utf16FlyString]>,
-}
-
 /// The parts of the shared data of a function that few functions need.
 #[derive(Default, Trace)]
 struct SharedFunctionInstanceDataRareData {
+    /// Only functions with parameters aliased by a mapped arguments object need these names.
+    #[gc(untraced)]
+    mapped_argument_names: OnceCell<Box<[Utf16FlyString]>>,
     /// Owns the source text if it is not simply a range of the source code the function was parsed from, as for
     /// dynamically created functions via the Function constructor, or once something asked for it.
     #[gc(untraced)]
@@ -193,8 +189,6 @@ pub struct SharedFunctionInstanceDataStorage {
     source_text_length: Cell<u32>, // [[SourceText]]
 
     #[gc(untraced)]
-    parameter_names: OnceCell<Box<ParameterNames>>,
-    #[gc(untraced)]
     compile_input: CompileInputSlot,
     #[gc(
         owned = "the rare data is the shared data's own, which only the mutator changes, and only its destructor frees"
@@ -205,7 +199,7 @@ pub struct SharedFunctionInstanceDataStorage {
 }
 
 // NB: Every function has these bytes.
-const _: () = assert!(size_of::<SharedFunctionInstanceData>() == 88);
+const _: () = assert!(size_of::<SharedFunctionInstanceData>() == 80);
 
 /// The most properties that constructions make room for ahead (the largest inline capacity of plain objects).
 const MAX_CONSTRUCT_RESERVE: u32 = 16;
@@ -273,19 +267,14 @@ unsafe impl Trace for CallEnvironmentTemplate {
 /// OPTIMIZATION: Precompute the argument indices that alias parameter bindings. Only the last occurrence of each
 ///               parameter name is eligible; each arguments object also limits the mapping to its argument count.
 ///               https://tc39.es/ecma262/#sec-createmappedargumentsobject
-fn parameter_names_of(parameter_names: &[Utf16FlyString]) -> Option<Box<ParameterNames>> {
-    if parameter_names.is_empty() {
-        return None;
-    }
+fn mapped_argument_names(parameter_names: &[Utf16FlyString]) -> Box<[Utf16FlyString]> {
     // OPTIMIZATION: Going through a few names beats a hash set of them.
     const MAXIMUM_PARAMETERS_TO_SCAN: usize = 8;
     if parameter_names.len() <= MAXIMUM_PARAMETERS_TO_SCAN {
         let has_repeated_name =
             (1..parameter_names.len()).any(|index| parameter_names[..index].contains(&parameter_names[index]));
         if !has_repeated_name {
-            return Some(Box::new(ParameterNames {
-                mapped_argument_names: parameter_names.into(),
-            }));
+            return parameter_names.into();
         }
     }
     let mut seen_names = HashSet::with_capacity(parameter_names.len());
@@ -299,9 +288,7 @@ fn parameter_names_of(parameter_names: &[Utf16FlyString]) -> Option<Box<Paramete
         }
         mapped_names[index] = name.clone();
     }
-    Some(Box::new(ParameterNames {
-        mapped_argument_names: mapped_names.into(),
-    }))
+    mapped_names.into_boxed_slice()
 }
 
 impl SharedFunctionInstanceData {
@@ -315,7 +302,6 @@ impl SharedFunctionInstanceData {
         strict: bool,
         is_arrow_function: bool,
         has_simple_parameter_list: bool,
-        parameter_names_for_mapped_arguments: Vec<Utf16FlyString>,
         payload: Option<Arc<FunctionPayload>>,
     ) -> Self {
         // NB: initialize_after_construction()
@@ -345,8 +331,6 @@ impl SharedFunctionInstanceData {
                 source_code: Cell::new(None),
                 source_text_offset: Cell::new(0),
                 source_text_length: Cell::new(0),
-                parameter_names: parameter_names_of(&parameter_names_for_mapped_arguments)
-                    .map_or_else(OnceCell::new, OnceCell::from),
                 compile_input: CompileInputSlot::new(payload.map_or(CompileInput::None, CompileInput::Unparsed)),
                 rare_data: OnceCell::new(),
                 function_environment_shape: NullableMember::null(),
@@ -423,7 +407,6 @@ impl SharedFunctionInstanceData {
                 enclosing_strict || flags & function_flag::STRICT != 0,
                 is_arrow,
                 flags & function_flag::SIMPLE_PARAMETERS != 0,
-                Vec::new(),
                 Some(payload),
             )
         });
@@ -445,10 +428,7 @@ impl SharedFunctionInstanceData {
         shared
     }
 
-    /// vm.heap().allocate<SharedFunctionInstanceData>(vm, kind, name, function_length, formal_parameter_count, strict,
-    /// is_arrow_function, has_simple_parameter_list, parameter_names_for_mapped_arguments, NoSharedFunctionDataList {},
-    /// nullptr): shared data that has nothing to compile, such as the wrapper of a module with top-level await, whose
-    /// executable the caller sets.
+    /// Shared data whose executable the caller supplies, as for the wrapper of a module with top-level await.
     #[allow(clippy::too_many_arguments)]
     pub fn create_without_compile_input(
         vm: &Vm,
@@ -459,7 +439,6 @@ impl SharedFunctionInstanceData {
         strict: bool,
         is_arrow_function: bool,
         has_simple_parameter_list: bool,
-        parameter_names_for_mapped_arguments: Vec<Utf16FlyString>,
     ) -> Gc<SharedFunctionInstanceData> {
         let shared = vm.heap().allocate(|defer| {
             Self::new(
@@ -471,7 +450,6 @@ impl SharedFunctionInstanceData {
                 strict,
                 is_arrow_function,
                 has_simple_parameter_list,
-                parameter_names_for_mapped_arguments,
                 None,
             )
         });
@@ -596,8 +574,10 @@ impl SharedFunctionInstanceData {
 
     /// Records what scope analysis found out about the function's body, as rust_sfd_set_metadata does.
     pub fn set_metadata(&self, metadata: &FunctionSfdMetadata) {
-        if let Some(parameter_names) = parameter_names_of(&metadata.parameter_names) {
-            let _ = self.storage.parameter_names.set(parameter_names);
+        if !metadata.parameter_names.is_empty() {
+            self.rare_data()
+                .mapped_argument_names
+                .get_or_init(|| mapped_argument_names(&metadata.parameter_names));
         }
         self.set_uses_this(metadata.uses_this);
         self.set_metadata_bit(
@@ -772,9 +752,10 @@ impl SharedFunctionInstanceData {
     /// the same name.
     pub fn mapped_argument_names(&self) -> &[Utf16FlyString] {
         self.storage
-            .parameter_names
+            .rare_data
             .get()
-            .map_or(&[], |names| &names.mapped_argument_names)
+            .and_then(|data| data.mapped_argument_names.get())
+            .map_or(&[], Box::as_ref)
     }
 
     pub fn strict(&self) -> bool {

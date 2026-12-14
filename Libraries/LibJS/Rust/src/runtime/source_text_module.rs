@@ -265,7 +265,6 @@ impl SourceTextModule {
             true,
             true,
             true,
-            Vec::new(),
         );
         tla_shared_data.set_is_module_wrapper(true);
         tla_shared_data.set_uses_this(true);
