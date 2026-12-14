@@ -1,3 +1,6 @@
+Reflect.get preserves identity: true
+Reflect.get uses the receiver: true
+Reflect.get shares the cached value: true
 changed same object: true
 deleted same object: true
 changed frozen: true

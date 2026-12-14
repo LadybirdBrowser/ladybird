@@ -125,6 +125,9 @@ pub fn get_by_value_with_keyed_cache(
     let shape = base_object.shape();
     let keyed_property_lookup_cache = vm.keyed_property_lookup_cache();
     let entry_index = KeyedPropertyLookupCache::entry_index_for(shape, property_name);
+    let can_use_slot = |value: Value| {
+        !is_shared_accessor(value) && (!value.is_accessor() || value.as_accessor().cached_value_key().is_none())
+    };
     let remember = |entry: &KeyedPropertyLookup| {
         if let Some((site_cache, site_cache_key)) = site_cache {
             remember_keyed_lookup(site_cache, site_cache_key, entry);
@@ -139,21 +142,26 @@ pub fn get_by_value_with_keyed_cache(
         match entry.entry_type {
             PropertyLookupCacheEntryType::GetOwnProperty => {
                 let value = base_object.get_direct(entry.property_offset);
-                if !is_shared_accessor(value) {
+                if can_use_slot(value) {
                     remember(&entry);
                     return get_cached_property_value(vm, value, this_value);
                 }
             }
-            PropertyLookupCacheEntryType::GetPropertyInPrototypeChain => {
+            // NB: An exotic object can share a shape with an ordinary object but intercept
+            //     a name before the lookup reaches the prototype, e.g. "-1" on a typed array.
+            PropertyLookupCacheEntryType::GetPropertyInPrototypeChain
+                if prototype_chain_validity_is_valid && base_object.is_cacheable_for_absence_of(vm, property_key) =>
+            {
                 let prototype = entry.prototype.expect("an inherited property has a holder");
                 let value = prototype.get_direct(entry.property_offset);
-                if prototype_chain_validity_is_valid && !is_shared_accessor(value) {
+                if can_use_slot(value) {
                     remember(&entry);
                     return get_cached_property_value(vm, value, this_value);
                 }
             }
             PropertyLookupCacheEntryType::GetMissingProperty
                 if base_object.is_cacheable_for_property_absence()
+                    && base_object.is_cacheable_for_absence_of(vm, property_key)
                     && (shape.prototype().is_none() || prototype_chain_validity_is_valid) =>
             {
                 remember(&entry);
@@ -169,6 +177,9 @@ pub fn get_by_value_with_keyed_cache(
 
     let shape_key = ShapeKey::of(shape);
     let mut cacheable_metadata = CacheableGetPropertyMetadata {
+        // NB: The same keyed entry can serve different receivers. Neither the accessor's slot nor
+        //     the private slot holding its cached result captures that dependency.
+        allow_cached_accessors: false,
         // NB: Indexed properties live outside the shape, so a shape can't vouch for the absence of one.
         property_absence_is_cacheable: !property_key.is_number()
             && base_object.is_cacheable_for_absence_of(vm, property_key),
