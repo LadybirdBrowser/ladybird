@@ -2205,14 +2205,6 @@ void Node::build_accessibility_tree(AccessibilityTreeNode& parent)
         if (is<HTML::HTMLScriptElement>(element) || is<HTML::HTMLStyleElement>(element))
             return;
 
-        // A display:contents element generates no layout node of its own, but its children are still rendered. So the
-        // absence of a layout node must not exclude it: it is included under the usual rules, and when it isn't (for
-        // a presentational role, e.g.), its children get flattened into its parent below.
-        auto is_display_contents = element->has_display_contents();
-        auto const* inherited_values = element->style_inherited_set_values();
-        auto is_visibility_hidden = inherited_values
-            && CSS::visibility_from_inherited_bits(inherited_values->bits) != CSS::Visibility::Visible;
-
         if (element->include_in_accessibility_tree()) {
             auto current_node = AccessibilityTreeNode::create(this);
             parent.append_child(current_node.ptr());
@@ -2252,14 +2244,23 @@ void Node::build_accessibility_tree(AccessibilityTreeNode& parent)
                     child.build_accessibility_tree(*current_node);
                 });
             }
-        } else if ((!element->layout_node(read) && !is_display_contents) || element->is_aria_hidden()) {
+        } else {
+            if (document().layout_is_known_stale())
+                document().update_layout(UpdateLayoutReason::InspectAccessibilityTree);
+
+            // A display:contents element has no box of its own, but its children can still render.
             // https://www.w3.org/TR/wai-aria-1.2/#tree_exclusion
             // The following elements are not exposed via the accessibility API and user agents MUST NOT include them
             // in the accessibility tree: Elements, including their descendent elements, that have host language
             // semantics specifying that the element is not displayed, such as CSS display:none, visibility:hidden, or
             // the HTML hidden attribute.
-            return;
-        } else {
+            if ((!element->layout_node(read) && !element->has_display_contents()) || element->is_aria_hidden())
+                return;
+
+            auto const* inherited_values = element->style_inherited_set_values();
+            auto is_visibility_hidden = inherited_values
+                && CSS::visibility_from_inherited_bits(inherited_values->bits) != CSS::Visibility::Visible;
+
             // An excluded element's children are flattened into its parent, each under its own checks.
             //
             // AD-HOC: The tree-exclusion text above lists visibility:hidden with display:none, descendants
