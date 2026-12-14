@@ -3874,9 +3874,7 @@ void Application::extension_settings_may_have_changed()
             if (!arguments.has_value())
                 continue;
             for (auto is_private : { IsPrivate::No, IsPrivate::Yes }) {
-                WebContentPage::for_each_extension_document(*extension, is_private, [&](WebContentPage& page, Web::HTML::CrossProcessId id) {
-                    page.async_deliver_extension_event(id, {}, 0, event_name, *arguments);
-                });
+                WebContentPage::for_each_extension_document(*extension, is_private, [&](WebContentPage& page, Web::HTML::CrossProcessId id) { page.async_deliver_extension_event(id, {}, 0, event_name, *arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
             }
         }
     }
