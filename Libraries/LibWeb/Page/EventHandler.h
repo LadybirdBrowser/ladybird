@@ -318,7 +318,7 @@ private:
     // locked pointer go to it, as those of a captured pointer go to the pointer capture target override.
     GC::Ptr<DOM::Element> pointer_lock_target() const;
     Optional<Target> target_for_mouse_position(CSSPixelPoint position, Optional<i64> visual_animation_sample_time_nanoseconds = {});
-    GC::Ptr<DOM::Node> focus_candidate_for_position(Layout::BegunRead const& read, CSSPixelPoint) const;
+    void focus_for_press(DOM::Document&, CSSPixelPoint visual_viewport_position);
 
     void run_mousedown_default_actions(Layout::BegunRead const& read, DOM::Document&, CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, unsigned button, unsigned modifiers, int click_count, bool press_is_locked);
     DOM::RustFFI::MouseSelectionOutcome run_mouse_selection_step(DOM::Document&, DOM::RustFFI::MouseSelectionStep, DOM::RustFFI::MouseSelectionInput const&);

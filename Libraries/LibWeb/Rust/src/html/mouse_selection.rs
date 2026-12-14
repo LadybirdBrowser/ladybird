@@ -134,6 +134,9 @@ pub enum MouseSelectionStep {
     /// The default actions of a press of the primary button: focuses what it lands on and starts a selection there,
     /// by the characters, words or paragraphs of its click count. Answers whether a selection started.
     Press,
+    /// Focuses what a press of a touch or a pen lands on, as a press of the primary button of a mouse does, without
+    /// starting a selection.
+    FocusPress,
     /// Focuses what a press that opens a context menu lands on, and moves the caret there. Answers whether the
     /// document is still active and rendered.
     ContextMenuPress,
@@ -453,7 +456,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         );
     }
 
-    /// The focus candidate of the press at `point`, as EventHandler::focus_candidate_for_position() finds it.
+    /// The focus candidate of the press at `point`, see focus_candidate_inclusive_ancestor().
     fn focus_candidate_at(&mut self, point: CssPixelPoint) -> Option<NodeRef> {
         let hit_node = self.hit_node(point)?;
         focus_candidate_inclusive_ancestor(self.main_thread, hit_node)
@@ -653,6 +656,13 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
     }
 
     fn prepare_mouse_selection(&mut self, point: CssPixelPoint) -> Option<Caret> {
+        let (editable_hit_node_before_focus, editing_host_before_focus) = self.focus_for_press(point)?;
+        self.caret_position_for_mouse_selection(point, editable_hit_node_before_focus, editing_host_before_focus)
+    }
+
+    /// Focuses what a press at `point` lands on, or the viewport if nothing there takes the focus. Answers the node that
+    /// the press hit and its editing host, as they were before the focus moved, or None if the document has no layout.
+    fn focus_for_press(&mut self, point: CssPixelPoint) -> Option<(Option<NodeRef>, Option<NodeRef>)> {
         if !self.update_layout() {
             return None;
         }
@@ -704,7 +714,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
                 editable_hit_node_before_focus.filter(|_| focus_is_on_viewport),
             );
 
-        self.caret_position_for_mouse_selection(point, editable_hit_node_before_focus, editing_host_before_focus)
+        Some((editable_hit_node_before_focus, editing_host_before_focus))
     }
 
     fn caret_position_for_mouse_selection(
@@ -1824,6 +1834,10 @@ pub unsafe extern "C" fn rust_html_mouse_selection_step(
     let mut selector = MouseSelector::new(&mut main_thread, state, document);
     let answer = match step {
         MouseSelectionStep::Press => selector.press(input),
+        MouseSelectionStep::FocusPress => {
+            selector.focus_for_press(CssPixelPoint::from(input.point));
+            false
+        }
         MouseSelectionStep::ContextMenuPress => selector.context_menu_press(input),
         MouseSelectionStep::PreservedPressDragged => selector.preserved_press_dragged(input),
         MouseSelectionStep::PreservedPressReleased => {

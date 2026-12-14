@@ -2913,18 +2913,6 @@ GC::Ptr<DOM::Node> EventHandler::target_node_for_mouse_position(CSSPixelPoint po
     return node;
 }
 
-GC::Ptr<DOM::Node> EventHandler::focus_candidate_for_position(Layout::BegunRead const& read, CSSPixelPoint visual_viewport_position) const
-{
-    auto exact_hit = m_navigable->active_document()->hit_test(read, visual_viewport_position);
-    if (!exact_hit.has_value())
-        return {};
-
-    auto* hit_node = exact_hit->dom_node();
-    if (!hit_node)
-        return {};
-    return const_cast<DOM::Node*>(DOM::RustFFI::rust_html_focus_candidate_inclusive_ancestor(hit_node));
-}
-
 void EventHandler::run_mousedown_default_actions(Layout::BegunRead const& read, DOM::Document& document, CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, unsigned button, unsigned modifiers, int click_count, bool press_is_locked)
 {
     // NB: A press that ends a middle button scroll has no default actions, whichever document gets it.
@@ -2977,6 +2965,13 @@ void EventHandler::run_mousedown_default_actions(Layout::BegunRead const& read, 
     if (outcome.preserved)
         m_mousedown_preserved_selection = true;
 #endif
+}
+
+void EventHandler::focus_for_press(DOM::Document& document, CSSPixelPoint visual_viewport_position)
+{
+    DOM::RustFFI::MouseSelectionInput input {};
+    input.point = visual_viewport_position;
+    (void)run_mouse_selection_step(document, DOM::RustFFI::MouseSelectionStep::FocusPress, input);
 }
 
 DOM::RustFFI::MouseSelectionOutcome EventHandler::run_mouse_selection_step(DOM::Document& document, DOM::RustFFI::MouseSelectionStep step, DOM::RustFFI::MouseSelectionInput const& input)
@@ -4026,9 +4021,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
                     pointer.start_slider_drag_for_press(*mouse_target, mouse_coordinates.viewport_position, UIEvents::MouseButton::Primary, pointer.modifiers);
                     if (m_navigable->active_document() != document)
                         return EventResult::Handled;
-                    document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseDown);
-                    if (auto focus_target = focus_candidate_for_position(read, visual_viewport_position))
-                        DOM::RustFFI::rust_html_run_focusing_steps(focus_target.ptr(), nullptr, DOM::RustFFI::FocusTrigger::Click, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
+                    focus_for_press(*document, visual_viewport_position);
                 }
                 if (m_navigable->active_document() != document)
                     return EventResult::Handled;
@@ -4045,9 +4038,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
                 pointer.start_slider_drag_for_press(*mouse_target, mouse_coordinates.viewport_position, input.button, pointer.modifiers);
                 if (m_navigable->active_document() != document)
                     return EventResult::Handled;
-                document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseDown);
-                if (auto focus_target = focus_candidate_for_position(read, visual_viewport_position))
-                    DOM::RustFFI::rust_html_run_focusing_steps(focus_target.ptr(), nullptr, DOM::RustFFI::FocusTrigger::Click, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
+                focus_for_press(*document, visual_viewport_position);
             }
         }
         if (m_navigable->active_document() != document)
