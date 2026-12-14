@@ -37,11 +37,6 @@ fn create_demuxer(path: &str) -> Arc<dyn Demuxer> {
     ADTSDemuxer::from_stream(&stream).unwrap()
 }
 
-fn expect_durations_within(left: Duration, right: Duration, tolerance: Duration) {
-    assert!(left - right < tolerance);
-    assert!(right - left < tolerance);
-}
-
 fn audio_track(demuxer: &dyn Demuxer) -> (Track, Box<dyn DemuxerTrackReader>) {
     let track = demuxer.get_preferred_track_for_type(TrackType::Audio).unwrap();
     assert!(track.is_some());
@@ -294,7 +289,6 @@ fn demuxer_reads_every_frame_of_the_stream() {
     let (_, mut reader) = audio_track(&*demuxer);
 
     let mut frame_count: usize = 0;
-    let mut expected_timestamp = Duration::zero();
     loop {
         let frame = match reader.get_next_sample_for_track() {
             Ok(frame) => frame,
@@ -303,21 +297,15 @@ fn demuxer_reads_every_frame_of_the_stream() {
                 break;
             }
         };
-        assert_eq!(frame.presentation_timestamp(), expected_timestamp);
+        assert_eq!(
+            frame.presentation_timestamp(),
+            Duration::from_time_units(frame_count as i64 * 1024, 1, 44100)
+        );
         assert!(frame.is_keyframe());
-        expected_timestamp += frame.duration();
         frame_count += 1;
     }
 
     assert_eq!(frame_count, 219);
-
-    // Each frame is rounded to the clock a timestamp is kept on, so the timestamps of a stream add
-    // up to its length rather than landing on it exactly.
-    expect_durations_within(
-        expected_timestamp,
-        Duration::from_time_units(219 * 1024, 1, 44100),
-        Duration::from_microseconds(1),
-    );
 }
 
 #[test]
