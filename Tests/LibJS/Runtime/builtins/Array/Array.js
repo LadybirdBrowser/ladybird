@@ -81,3 +81,24 @@ test("the prototype of a custom newTarget is read before validating the length",
     expect(Object.getPrototypeOf(Reflect.construct(Array, [], target))).toBe(Array.prototype);
     expect(reads).toBe(2);
 });
+
+test("array elements are created as own data properties", () => {
+    class Subclass extends Array {
+        set 0(value) {
+            throw new Error("Unexpected setter call");
+        }
+    }
+
+    for (const array of [new Subclass("a"), new Subclass("a", "b")]) {
+        expect(Object.getOwnPropertyDescriptor(array, "0")).toEqual({
+            value: "a",
+            writable: true,
+            enumerable: true,
+            configurable: true,
+        });
+    }
+    const holes = new Subclass(0xffffffff);
+    expect(holes.length).toBe(0xffffffff);
+    expect(Object.hasOwn(holes, 0)).toBeFalse();
+    expect(() => new Subclass(0x100000000)).toThrow(RangeError);
+});
