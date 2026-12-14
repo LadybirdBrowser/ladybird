@@ -7,7 +7,7 @@
 //! A surface that DirectComposition shows as it is, as the content of a visual: a Direct3D 12 texture shared with a
 //! Direct3D 11 device, which a composition texture of each window server that shows it is made of.
 
-use super::device::d3d11_device_for_composition_textures;
+use super::device::{d3d11_device_for_composition_textures, d3d11_device_holds_released_texture};
 use crate::cpp_object::CppObject;
 use libgfx_rust::IntRect;
 use std::cell::RefCell;
@@ -32,6 +32,14 @@ pub struct SharedTexture {
     texture_opened_on_d3d11_device: RefCell<Option<ID3D11Texture2D>>,
     // One per window server that showed the surface.
     composition_textures: RefCell<Vec<CompositionTexture>>,
+}
+
+impl Drop for SharedTexture {
+    fn drop(&mut self) {
+        if self.texture_opened_on_d3d11_device.get_mut().is_some() {
+            d3d11_device_holds_released_texture();
+        }
+    }
 }
 
 impl SharedTexture {
