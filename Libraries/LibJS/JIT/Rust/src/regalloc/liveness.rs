@@ -75,9 +75,8 @@ pub(super) struct ValueLiveness<'w> {
     frame_uses: ZoneVec<'w, NodeId>,
     /// For each value, the block (plus one) whose backwards walk has it live at the place it is at.
     live: ZoneVec<'w, u32>,
-    /// The values that were live at some place of the block that is walked.
-    touched: ZoneVec<'w, NodeId>,
-    live_since: ZoneVec<'w, Option<(BlockId, Clobbers)>>,
+    /// The clobber counts where the backwards walk first found each live value.
+    live_since: ZoneVec<'w, Clobbers>,
 }
 
 /// Whether a node is a value the register allocator tracks.
@@ -176,8 +175,7 @@ impl<'w> ValueLiveness<'w> {
             frame_runs: ZoneVec::from_elem_in(NOT_LISTED, size.frame_states, work),
             frame_uses: ZoneVec::new_in(work),
             live: ZoneVec::from_elem_in(0, size.nodes, work),
-            touched: ZoneVec::new_in(work),
-            live_since: ZoneVec::from_elem_in(None, size.nodes, work),
+            live_since: ZoneVec::from_elem_in(Clobbers::default(), size.nodes, work),
         };
         liveness.fill(graph, work)?;
         Ok(liveness)
@@ -373,27 +371,22 @@ impl<'w> ValueLiveness<'w> {
         //               which takes time quadratic in the size of code that keeps many values live past many of them
         //               (like a large array literal of arrays), the walk counts those nodes, notes the counts where
         //               each value becomes live, and compares them where the value is defined or the block starts.
-        let mut clobbers = Clobbers::default();
         for (index, block) in graph.blocks.iter().enumerate() {
+            let mut clobbers = Clobbers::default();
             let block_id = BlockId::from_index(index);
-            let block_start = clobbers;
-            let since = |live_since: &[Option<(BlockId, Clobbers)>], value: usize| match live_since[value] {
-                Some((since_block, since)) if since_block == block_id => since,
-                _ => block_start,
-            };
             let check_spill = |flags: &mut [u8], since: Clobbers, clobbers: Clobbers, value: usize| {
                 let is_float = graph.nodes[value].repr == Some(crate::code::Repr::Float64);
                 if clobbers.calls != since.calls || (is_float && clobbers.float_clobbers != since.float_clobbers) {
                     flags[value] |= NEEDS_SPILL;
                 }
             };
-            // Walk the block backwards from the values live at its end. A value is live where the walk is if `live`
-            // has the mark of the block for it.
+            // Walk the block backwards from the values live at its end. A mark means
+            // the value is live from its definition to the use we saw first. In SSA
+            // we can't see another use once we walk past its definition.
             let mark = index as u32 + 1;
-            self.touched.clear();
             for value in self.live_out.get(index) {
                 self.live[value.index()] = mark;
-                self.touched.push(*value);
+                self.live_since[value.index()] = clobbers;
             }
             for node_id in block.body.iter().chain(&block.control).rev() {
                 let node = graph.node(*node_id);
@@ -401,7 +394,7 @@ impl<'w> ValueLiveness<'w> {
                 if output_was_live {
                     check_spill(
                         &mut self.flags,
-                        since(&self.live_since, node_id.index()),
+                        self.live_since[node_id.index()],
                         clobbers,
                         node_id.index(),
                     );
@@ -429,10 +422,9 @@ impl<'w> ValueLiveness<'w> {
                         return;
                     }
                     self.live[value.index()] = mark;
-                    self.touched.push(value);
                     if value != *node_id || !output_was_live {
                         self.dying.push(value);
-                        self.live_since[value.index()] = Some((block_id, clobbers));
+                        self.live_since[value.index()] = clobbers;
                     }
                 };
                 for &input in &node.inputs {
@@ -454,31 +446,11 @@ impl<'w> ValueLiveness<'w> {
                 }
                 self.deaths[node_id.index()] = Run::new(deaths, self.dying.len());
             }
-            for phi in &block.phis {
-                self.live[phi.index()] = 0;
-            }
-            // NB: `touched` may have a value more than one time, which does no harm here.
-            for value in &self.touched {
+            // The values live at the start of the block are its live-ins and the phis
+            // that have a use in this block or are live out of it.
+            for value in self.live_in.get(index).iter().chain(&block.phis) {
                 if self.live[value.index()] == mark {
-                    check_spill(
-                        &mut self.flags,
-                        since(&self.live_since, value.index()),
-                        clobbers,
-                        value.index(),
-                    );
-                }
-            }
-            // NB: The phis of the block are live from its start if anything uses them.
-            for phi in &block.phis {
-                let is_live = self.live_since[phi.index()].is_some_and(|(since_block, _)| since_block == block_id)
-                    || self.live_out.get(index).binary_search(phi).is_ok();
-                if is_live {
-                    check_spill(
-                        &mut self.flags,
-                        since(&self.live_since, phi.index()),
-                        clobbers,
-                        phi.index(),
-                    );
+                    check_spill(&mut self.flags, self.live_since[value.index()], clobbers, value.index());
                 }
             }
             // NB: Most merges start with the register state of one of their
@@ -562,6 +534,40 @@ mod tests {
         let liveness = ValueLiveness::compute(&graph, &size, crate::test_zone()).unwrap();
         assert!(liveness.dies_at(value).is_empty());
         assert_eq!(liveness.dies_at(returned), [value]);
+    }
+
+    #[test]
+    fn a_phi_live_out_across_a_call_needs_a_spill() {
+        let mut graph = Graph::default();
+        for predecessors in [vec![], vec![BlockId(0)], vec![BlockId(1)]] {
+            graph.add_block(Block {
+                predecessors: graph.list(&predecessors),
+                ..Block::default()
+            });
+        }
+        let input = graph.add(Op::LoadSlot { slot: 0 }, &[], Some(Repr::Tagged), 0);
+        graph.blocks[0].body.push(input);
+        graph.blocks[0].control = Some(graph.add(Op::Jump { target: BlockId(1) }, &[], None, 0));
+        let phi = graph.add(Op::Phi, &[input], Some(Repr::Tagged), 0);
+        graph.blocks[1].phis.push(phi);
+        let call = graph.add(
+            Op::Generic {
+                opcode: crate::bytecode::OpCode::Call,
+                executable: 0,
+                pc: 0,
+            },
+            &[],
+            None,
+            0,
+        );
+        graph.blocks[1].body.push(call);
+        graph.blocks[1].control = Some(graph.add(Op::Jump { target: BlockId(2) }, &[], None, 0));
+        graph.blocks[2].control = Some(graph.add(Op::Return, &[phi], None, 0));
+        let size = Size::of(&graph).unwrap();
+        let liveness = ValueLiveness::compute(&graph, &size, crate::test_zone()).unwrap();
+        assert!(liveness.is_live_out(BlockId(1), phi));
+        assert!(liveness.needs_spill(phi));
+        assert!(!liveness.needs_spill(input));
     }
 
     #[test]
