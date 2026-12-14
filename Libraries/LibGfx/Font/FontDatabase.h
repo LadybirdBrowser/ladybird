@@ -43,7 +43,7 @@ public:
     Optional<Utf16FlyString> resolve_family(StringView family_name, u16 weight, u8 slope);
     void for_each_typeface_with_family_name(Utf16FlyString const& family_name, Function<void(Typeface const&)>);
 
-    static ErrorOr<Vector<String>> font_directories();
+    static ErrorOr<Vector<String>> font_paths();
 
 private:
     FontDatabase();

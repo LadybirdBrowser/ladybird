@@ -12,6 +12,12 @@
 #include <LibGfx/Font/SystemFallbackFonts.h>
 #include <LibGfx/Font/SystemFontMatcher.h>
 
+#ifdef AK_OS_MACOS
+#    include <AK/ScopeGuard.h>
+#    include <CoreText/CoreText.h>
+#    include <sys/param.h>
+#endif
+
 #if defined(AK_OS_HAIKU)
 #    include <FindDirectory.h>
 #endif
@@ -97,7 +103,7 @@ void FontDatabase::for_each_typeface_with_family_name(Utf16FlyString const& fami
     m_system_font_provider->for_each_typeface_with_family_name(family_name, move(callback));
 }
 
-ErrorOr<Vector<String>> FontDatabase::font_directories()
+ErrorOr<Vector<String>> FontDatabase::font_paths()
 {
 #if defined(USE_FONTCONFIG)
     Vector<String> paths;
@@ -130,11 +136,25 @@ ErrorOr<Vector<String>> FontDatabase::font_directories()
     } };
 
 #    elif defined(AK_OS_MACOS)
-    return Vector<String> { {
+    Vector<String> paths {
         "/System/Library/Fonts"_string,
         "/Library/Fonts"_string,
         TRY(String::formatted("{}/Library/Fonts"sv, Core::StandardPaths::home_directory())),
-    } };
+    };
+    auto urls = CTFontManagerCopyAvailableFontURLs();
+    if (!urls)
+        return paths;
+    ScopeGuard release_urls = [&] { CFRelease(urls); };
+    for (CFIndex i = 0; i < CFArrayGetCount(urls); ++i) {
+        auto url = static_cast<CFURLRef>(CFArrayGetValueAtIndex(urls, i));
+        char path[MAXPATHLEN];
+        if (!CFURLGetFileSystemRepresentation(url, true, reinterpret_cast<UInt8*>(path), sizeof(path)))
+            continue;
+        auto file = StringView { path, strlen(path) };
+        if (file.starts_with("/System/Library/AssetsV2/"sv))
+            paths.append(TRY(String::from_utf8(file)));
+    }
+    return paths;
 
 #    elif defined(AK_OS_ANDROID)
     return Vector<String> { {

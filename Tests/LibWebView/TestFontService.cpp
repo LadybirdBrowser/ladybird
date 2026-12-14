@@ -6,6 +6,7 @@
 
 #include <LibCore/MappedFile.h>
 #include <LibFileSystem/FileSystem.h>
+#include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontCatalog.h>
 #include <LibTest/TestCase.h>
 #include <LibWebView/FontService.h>
@@ -118,3 +119,17 @@ TEST_CASE(catalog_matches_a_symbol_face_last)
     EXPECT(first_face.has_value());
     EXPECT_EQ(first_face->ttc_index, 1u);
 }
+
+#ifdef AK_OS_MACOS
+TEST_CASE(core_text_fonts_are_available_by_family_and_local_name)
+{
+    auto match = Gfx::SystemFontMatcher::match_family_style("PingFang SC"sv, 400, Gfx::FontWidth::Normal, 0);
+    if (!match.has_value() || !match->has<Gfx::SystemFontFile>())
+        return;
+    auto service = WebView::FontService::create({});
+    auto face_id = WebView::FontServiceTestAccess::catalog_face_id(*service, match->get<Gfx::SystemFontFile>());
+    EXPECT(face_id.has_value());
+    EXPECT_NE(service->match_local_font("PingFangSC-Regular"_string).face_id, 0u);
+    EXPECT_EQ(service->match_local_font("PingFangSC-Nonexistent"_string).face_id, 0u);
+}
+#endif
