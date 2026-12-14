@@ -921,23 +921,17 @@ impl RetainedString {
     pub(crate) fn is_fragment(&self) -> bool {
         !self.is_empty() && self.units().code_unit_at(0) == u16::from(b'#')
     }
-
-    fn hash(&self, hasher: &mut impl std::hash::Hasher) {
-        let units = self.units();
-        for index in 0..units.len() {
-            hasher.write_u16(units.code_unit_at(index));
-        }
-    }
 }
 
 impl PartialEq for RetainedString {
     fn eq(&self, other: &Self) -> bool {
-        if self.storage == other.storage {
-            return true;
-        }
-        let left = self.units();
-        let right = other.units();
-        left.len() == right.len() && (0..left.len()).all(|index| left.code_unit_at(index) == right.code_unit_at(index))
+        self.storage == other.storage || self.units() == other.units()
+    }
+}
+
+impl std::hash::Hash for RetainedString {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.units().hash(state);
     }
 }
 
@@ -2783,16 +2777,7 @@ impl Clone for UnresolvedBox {
 
 impl PartialEq for UnresolvedBox {
     fn eq(&self, other: &Self) -> bool {
-        let same_text = match (self.source_text(), other.source_text()) {
-            (TokenizerInput::Latin1(first), TokenizerInput::Latin1(second)) => first == second,
-            (TokenizerInput::Utf16(first), TokenizerInput::Utf16(second)) => first == second,
-            // NB: Text up to U+00FF may be kept as bytes or as UTF-16, whichever it arrived as.
-            (TokenizerInput::Latin1(bytes), TokenizerInput::Utf16(units))
-            | (TokenizerInput::Utf16(units), TokenizerInput::Latin1(bytes)) => {
-                bytes.iter().copied().map(u16::from).eq(units.iter().copied())
-            }
-        };
-        same_text
+        self.source_text() == other.source_text()
             && self.facts == other.facts
             && self.contains_attr_tainted_values == other.contains_attr_tainted_values
             && self.parsed_value == other.parsed_value
@@ -3819,7 +3804,7 @@ impl StyleValueData {
                 let presence_if = &unresolved_payload.presence().if_;
                 let presence_inherit = &unresolved_payload.presence().inherit;
                 let presence_var = &unresolved_payload.presence().var;
-                hash_string_units(hasher, source_text);
+                source_text.hash(hasher);
                 write_bool(hasher, *presence_attr);
                 write_bool(hasher, *presence_dashed_function);
                 write_bool(hasher, *presence_env);
@@ -4379,35 +4364,6 @@ mod substitution_clone_tests {
     }
 }
 
-// Both spellings of one text hash alike: each is fed as the same chunks of UTF-16 code units.
-fn hash_string_units(hasher: &mut crate::css::style::fast_hash::FastHasher, units: TokenizerInput<'_>) {
-    use std::hash::Hasher;
-    const CHUNK: usize = 64;
-    fn write_chunk(hasher: &mut crate::css::style::fast_hash::FastHasher, chunk: &[u16]) {
-        let mut bytes = [0u8; CHUNK * 2];
-        for (unit, destination) in chunk.iter().zip(bytes.as_chunks_mut::<2>().0) {
-            *destination = unit.to_ne_bytes();
-        }
-        hasher.write(&bytes[..chunk.len() * 2]);
-    }
-    match units {
-        TokenizerInput::Latin1(units) => {
-            let mut widened = [0u16; CHUNK];
-            for chunk in units.chunks(CHUNK) {
-                for (unit, destination) in chunk.iter().zip(widened.iter_mut()) {
-                    *destination = u16::from(*unit);
-                }
-                write_chunk(hasher, &widened[..chunk.len()]);
-            }
-        }
-        TokenizerInput::Utf16(units) => {
-            for chunk in units.chunks(CHUNK) {
-                write_chunk(hasher, chunk);
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod equality_tests {
     use super::*;
@@ -4432,13 +4388,13 @@ mod equality_tests {
 
     #[test]
     fn text_hashes_alike_in_either_spelling() {
-        use std::hash::Hasher;
+        use std::hash::{Hash, Hasher};
         let text = "a text longer than one chunk of the hasher, so that it takes more than one write";
         let utf16: Vec<u16> = text.encode_utf16().collect();
         let mut ascii_hasher = crate::css::style::fast_hash::fast_hasher();
-        hash_string_units(&mut ascii_hasher, TokenizerInput::Latin1(text.as_bytes()));
+        TokenizerInput::Latin1(text.as_bytes()).hash(&mut ascii_hasher);
         let mut utf16_hasher = crate::css::style::fast_hash::fast_hasher();
-        hash_string_units(&mut utf16_hasher, TokenizerInput::Utf16(&utf16));
+        TokenizerInput::Utf16(&utf16).hash(&mut utf16_hasher);
         assert_eq!(ascii_hasher.finish(), utf16_hasher.finish());
     }
 

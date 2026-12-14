@@ -12,7 +12,7 @@ use crate::css::declaration_block::{DeclarationBlock, SharedDeclarationBlock};
 use crate::css::ffi_support::{FfiUtf16View, OwnedBox, ascii_lowercase};
 use crate::css::style_value::RetainedString;
 use std::collections::HashMap;
-use std::hash::{BuildHasher, Hasher};
+use std::hash::BuildHasher;
 
 struct InlineStyleEntry {
     /// One byte per unit when the text is ASCII, as most style attributes are.
@@ -75,12 +75,7 @@ impl InlineStyleBlocks {
     }
 
     fn hash(&self, text: TokenizerInput<'_>, quirks: bool) -> u64 {
-        let mut hasher = self.hasher.build_hasher();
-        hasher.write_u8(u8::from(quirks));
-        for unit in units(text) {
-            hasher.write_u16(unit);
-        }
-        hasher.finish()
+        self.hasher.hash_one((quirks, text))
     }
 
     fn entry_count(&self) -> usize {
@@ -88,7 +83,7 @@ impl InlineStyleBlocks {
     }
 
     pub(crate) fn find(&self, text: TokenizerInput<'_>, quirks: bool) -> Option<SharedDeclarationBlock> {
-        let matches = |entry: &&InlineStyleEntry| entry.quirks == quirks && units(entry.text.units()).eq(units(text));
+        let matches = |entry: &&InlineStyleEntry| entry.quirks == quirks && entry.text.units() == text;
         let entry = self.blocks.get(&self.hash(text, quirks))?;
         if matches(&entry) {
             return Some(entry.block.clone());
@@ -205,6 +200,20 @@ mod tests {
         assert!(SharedDeclarationBlock::ptr_eq(&hit, &block));
         assert!(blocks.find(ascii(text), true).is_none());
         assert!(blocks.find(ascii("color: red"), false).is_none());
+    }
+
+    #[test]
+    fn long_texts_match_across_string_widths() {
+        let mut blocks = InlineStyleBlocks::new();
+        let text = format!("color: red; /* {} */", "é".repeat(130));
+        let latin1: Vec<_> = text.chars().map(|c| c as u8).collect();
+        let mut utf16: Vec<_> = text.encode_utf16().collect();
+        let block = parse(&text);
+        blocks.insert(TokenizerInput::Latin1(&latin1), false, &block);
+        let hit = blocks.find(TokenizerInput::Utf16(&utf16), false).unwrap();
+        assert!(SharedDeclarationBlock::ptr_eq(&hit, &block));
+        utf16[70] += 256;
+        assert!(blocks.find(TokenizerInput::Utf16(&utf16), false).is_none());
     }
 
     #[test]
