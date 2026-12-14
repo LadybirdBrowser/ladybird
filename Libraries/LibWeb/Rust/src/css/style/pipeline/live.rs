@@ -18,6 +18,7 @@ use super::super::input_types::{
 };
 use super::super::selector_evaluation::StructuralRead;
 use super::super::*;
+use super::bloom::AncestorPath;
 use super::drive::DriveRecords;
 use super::invalidation::{
     AnchorReach, Dependency, HeldDependency, InvalidationMap, PositionKey, ReachCombinator, Step, Trigger, TriggerReach,
@@ -172,8 +173,6 @@ struct LiveScratch {
     /// The DOM order version of the tree the memos measured where siblings stand in, where the
     /// transaction they measured it for moved no element, so the tree before it was the same.
     memos_dom_order_version: Option<u64>,
-    /// Bumped on every invalidation pass so per-thread ancestor filter caches never cross transactions.
-    invalidation_generation: u64,
     /// What the invalidation of a transaction works in.
     invalidate: InvalidateScratch,
     /// The records the last pass replaced.
@@ -1511,8 +1510,6 @@ impl Live {
             }
         }
         self.scratch.memos_dom_order_version = (!moved_any).then_some(dom_order_version);
-        self.scratch.invalidation_generation = self.scratch.invalidation_generation.wrapping_add(1).max(1);
-        let invalidation_generation = self.scratch.invalidation_generation;
         let (map, index) = (&self.invalidation, &self.index);
         let mut serial_memo = self
             .scratch
@@ -1894,7 +1891,6 @@ impl Live {
             let mut memo = memo.lock().expect("no invalidation panicked");
             let mut follower = Follower::new(state, map, index, &mut memo);
             follower.subtrees_left = subtrees_left;
-            follower.invalidation_generation = invalidation_generation;
             for run in chunk {
                 let changed = &by_element[run.clone()];
                 follower.follow_changes(changed[0].0, changed);
@@ -1952,6 +1948,10 @@ impl Live {
                 self.hints.add_for(node, bits, entry);
             }
             recycle(&mut memo.added);
+            // The path and its keys are valid only for this transaction.
+            if let Some(path) = &mut memo.ancestors {
+                path.recycle();
+            }
             recycle_map(&mut memo.past_arrived);
             recycle_map(&mut memo.later_blooms);
         }
@@ -2777,28 +2777,6 @@ struct RelativeAnchors {
     restyled: HashSet<(StyleNodeID, u32)>,
 }
 
-struct AncestorFilterCache {
-    filter: super::bloom::AncestorFilter,
-    generation: u64,
-    parent: Option<StyleNodeID>,
-    keys: SmallVec<[u32; 32]>,
-}
-
-impl AncestorFilterCache {
-    fn new() -> Self {
-        Self {
-            filter: super::bloom::AncestorFilter::new(),
-            generation: 0,
-            parent: None,
-            keys: SmallVec::new(),
-        }
-    }
-
-    fn heap_size(&self) -> usize {
-        self.filter.heap_size() + crate::heap_size::small_vec_bytes(&self.keys)
-    }
-}
-
 /// What a thread following changes keeps between the changes it follows in a transaction.
 #[derive(Default)]
 struct FollowScratch {
@@ -2808,8 +2786,9 @@ struct FollowScratch {
     before: MatchScratch,
     /// What the followers on the thread added, which the invalidation takes once they are done.
     added: Vec<(StyleNodeID, HintBits, u32)>,
-    /// Cached ancestor Bloom filter for the parent of the last sibling followed in this transaction.
-    ancestors: Option<AncestorFilterCache>,
+    /// The ancestors of the last element followed in this transaction,
+    /// with the keys they carried both before and after the changes.
+    ancestors: Option<AncestorPath>,
     /// The first sibling that did not arrive from each arrived sibling the thread walked over in
     /// this transaction, which the invalidation clears once it is done.
     past_arrived: HashMap<StyleNodeID, Option<StyleNodeID>>,
@@ -2872,7 +2851,7 @@ impl FollowScratch {
             + self.after.heap_size()
             + self.before.heap_size()
             + crate::heap_size::vec_bytes(&self.added)
-            + self.ancestors.as_ref().map_or(0, AncestorFilterCache::heap_size)
+            + self.ancestors.as_ref().map_or(0, AncestorPath::heap_size)
             + crate::heap_size::map_bytes(&self.past_arrived)
             + crate::heap_size::map_bytes(&self.later_blooms)
     }
@@ -3273,8 +3252,7 @@ struct Follower<'a> {
     /// The hints the elements followed to get, with the rule index entry each is for, or
     /// `u32::MAX` for every entry.
     added: &'a mut Vec<(StyleNodeID, HintBits, u32)>,
-    ancestors: &'a mut Option<AncestorFilterCache>,
-    invalidation_generation: u64,
+    ancestors: &'a mut Option<AncestorPath>,
     visits: u64,
     tests: u64,
 }
@@ -3363,7 +3341,6 @@ impl<'a> Follower<'a> {
             memo,
             added,
             ancestors,
-            invalidation_generation: 0,
             visits: 0,
             tests: 0,
         }
@@ -3377,26 +3354,8 @@ impl<'a> Follower<'a> {
             return;
         }
         self.memo.start(self.map.memo_slot_count());
-        let mut cache = self.ancestors.take().unwrap_or_else(AncestorFilterCache::new);
-        let after_parent = self.projection.parent(node);
-        let same_parent = after_parent.is_some()
-            && self.invalidation_generation != 0
-            && self.projection.parent_on(TransactionFactSide::Before, node) == after_parent;
-        let cache_hit = same_parent && cache.generation == self.invalidation_generation && cache.parent == after_parent;
-        if !cache_hit {
-            for &key in &cache.keys {
-                cache.filter.remove(key);
-            }
-            cache.keys.clear();
-            let ancestor_keys = self.ancestor_keys(node);
-            for &key in &ancestor_keys {
-                cache.filter.insert(key);
-            }
-            cache.keys = ancestor_keys;
-            cache.generation = self.invalidation_generation;
-            cache.parent = if same_parent { after_parent } else { None };
-        }
-        let ancestors = &cache.filter;
+        let path = self.ancestor_path(node);
+        let ancestors = &path.filter;
         let map = self.map;
         let either_bloom = if self.state.document_matching().fold_ids_and_classes {
             u64::MAX
@@ -3427,7 +3386,7 @@ impl<'a> Follower<'a> {
                 }
             });
         }
-        *self.ancestors = Some(cache);
+        *self.ancestors = Some(path);
         for entry in reasons {
             self.add_for(node, RESTYLE_SELF, entry);
         }
@@ -4204,7 +4163,9 @@ impl<'a> Follower<'a> {
         if effects.iter().all(|held| held.ancestor_hashes.is_empty()) {
             return;
         }
-        let mut keys = self.ancestor_keys(node);
+        let mut path = self.ancestor_path(node);
+        // Add the keys of the old chain for this query only.
+        let mut keys: SmallVec<[u32; 32]> = SmallVec::new();
         let mut ancestor = self.projection.parent_on(TransactionFactSide::Before, node);
         while let Some(current) = ancestor {
             if let Some(row) = self.row_before(current) {
@@ -4212,36 +4173,37 @@ impl<'a> Follower<'a> {
             }
             ancestor = self.projection.parent_on(TransactionFactSide::Before, current);
         }
-        let mut cache = self.ancestors.take().unwrap_or_else(AncestorFilterCache::new);
-        for &key in &cache.keys {
-            cache.filter.remove(key);
-        }
-        cache.keys.clear();
-        cache.parent = None;
+        let filter = &mut path.filter;
         for &key in &keys {
-            cache.filter.insert(key);
+            filter.insert(key);
         }
-        effects.retain(|held| cache.filter.might_contain_all(&held.ancestor_hashes));
+        effects.retain(|held| filter.might_contain_all(&held.ancestor_hashes));
         for &key in &keys {
-            cache.filter.remove(key);
+            filter.remove(key);
         }
-        *self.ancestors = Some(cache);
+        *self.ancestors = Some(path);
     }
 
-    /// The keys the ancestors of `node` carry, now and before the transaction.
-    fn ancestor_keys(&self, node: StyleNodeID) -> SmallVec<[u32; 32]> {
-        let mut keys = SmallVec::new();
-        let mut ancestor = self.projection.parent(node);
-        while let Some(current) = ancestor {
-            if let Some(row) = self.projection.row_of(current) {
-                keys.extend(super::ancestor_keys_of(row));
-            }
-            if let Some(before) = self.projection.row_on(TransactionFactSide::Before, current)
-                && self.projection.facts(current) != Some(before.facts)
-            {
-                keys.extend(super::ancestor_keys_of(before));
-            }
-            ancestor = self.projection.parent(current);
+    /// Reuse the common part of the ancestor path, including the facts these
+    /// ancestors carried before the transaction. Put the path back after use.
+    fn ancestor_path(&mut self, node: StyleNodeID) -> AncestorPath {
+        let mut path = self.ancestors.take().unwrap_or_else(AncestorPath::new);
+        path.enter_parent_with(self.projection, self.projection.parent(node), |ancestor| {
+            self.ancestor_keys_at(ancestor)
+        });
+        path
+    }
+
+    /// The keys of this ancestor, now and before the transaction.
+    fn ancestor_keys_at(&self, node: StyleNodeID) -> SmallVec<[u32; 8]> {
+        let mut keys = self
+            .projection
+            .row_of(node)
+            .map_or_else(SmallVec::new, super::ancestor_keys_of);
+        if let Some(before) = self.projection.row_on(TransactionFactSide::Before, node)
+            && self.projection.facts(node) != Some(before.facts)
+        {
+            keys.extend(super::ancestor_keys_of(before));
         }
         keys
     }

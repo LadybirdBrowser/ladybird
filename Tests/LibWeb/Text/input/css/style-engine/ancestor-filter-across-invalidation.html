@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    .outer .left .on + span { padding-left: 1px; }
+    .outer .right .on + span { padding-left: 2px; }
+    .other .left .on + span { padding-left: 3px; }
+    .other .right .on + span { padding-left: 4px; }
+</style>
+<main class="outer">
+    <section class="left">
+        <div><i></i><span></span></div>
+        <div><i></i><span></span></div>
+    </section>
+    <section class="right">
+        <div><i></i><span></span></div>
+        <div><i></i><span></span></div>
+    </section>
+</main>
+<script>
+    test(() => {
+        const main = document.querySelector("main");
+        const [left, right] = main.children;
+        const markers = document.querySelectorAll("i");
+        const targets = document.querySelectorAll("span");
+
+        function dump() {
+            println(Array.from(targets, target => getComputedStyle(target).paddingLeft).join(", "));
+        }
+
+        dump();
+        for (const marker of markers)
+            marker.className = "on";
+        dump();
+
+        // Change shared ancestors and move one branch across the two sections.
+        main.className = "other";
+        right.append(left.lastElementChild);
+        markers[2].remove();
+        markers[3].className = "";
+        dump();
+
+        // Use the same parents in a later update with different keys.
+        left.className = "right";
+        right.className = "left";
+        targets[2].before(markers[2]);
+        markers[3].className = "on";
+        dump();
+    });
+</script>
