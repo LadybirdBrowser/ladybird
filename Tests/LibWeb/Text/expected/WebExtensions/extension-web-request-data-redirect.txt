@@ -23,8 +23,8 @@ nobody: onBeforeRequest xmlhttprequest, onBeforeSendHeaders xmlhttprequest, onSe
 undecodable: onBeforeRequest xmlhttprequest, onBeforeSendHeaders xmlhttprequest, onSendHeaders xmlhttprequest, onHeadersReceived xmlhttprequest, onResponseStarted xmlhttprequest, onCompleted xmlhttprequest 200
 nohosts: onBeforeRequest xmlhttprequest, onBeforeSendHeaders xmlhttprequest, onSendHeaders xmlhttprequest, onHeadersReceived xmlhttprequest, onResponseStarted xmlhttprequest, onCompleted xmlhttprequest 200
 error: A redirect to a data: URL of more than 524288 bytes is not allowed: <url>
+error: A redirect to a data: URL without a body is not allowed: <url>
 error: A redirect to a data: URL that cannot be decoded is not allowed: <url>
 error: A redirect to a data: URL is not allowed for this sub_frame request: <url>
 error: A redirect to a data: URL is not allowed for this xmlhttprequest request: <url>
 error: A redirect to a data: URL is not allowed for this main_frame request: <url>
-error without a body: true
