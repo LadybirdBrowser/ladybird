@@ -305,10 +305,9 @@ pub fn compile_dynamic_function(
     kind: FunctionKind,
 ) -> Result<Gc<SharedFunctionInstanceData>, ParserError> {
     let source_code = SourceCode::create(Utf16String::default(), source_text.clone());
-    let description =
-        crate::compile::parse_dynamic_function(&source_code.code(), parameters_string, body_parse_string, kind)
-            .and_then(crate::compile::ParsedDynamicFunction::into_description);
-    let description = match description {
+    let result =
+        crate::compile::parse_dynamic_function(&source_code.code(), parameters_string, body_parse_string, kind);
+    let description = match result {
         Ok(description) => description,
         Err(errors) => {
             let error = errors.first().expect("a failed compilation reports an error");

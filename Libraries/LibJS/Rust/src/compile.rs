@@ -830,14 +830,8 @@ pub fn compile_module(parsed: ParsedProgram) -> CompiledModule {
 // Dynamic functions
 // =============================================================================
 
-/// The source of a function that CreateDynamicFunction (new Function() and its relatives) builds, parsed and analyzed
-/// without errors, and what its parse found of the function, as the tree lives only as long as the job of the parse.
-pub struct ParsedDynamicFunction {
-    description: Result<SharedFunctionDescription, Vec<ParseError>>,
-}
-
 // 20.2.1.1.1 CreateDynamicFunction ( constructor, newTarget, kind, parameterArgs, bodyArg ), https://tc39.es/ecma262/#sec-createdynamicfunction
-/// Checks the parameters and the body of a dynamic function on their own and then parses `full_source`, the function
+/// Checks the parameters and the body of a dynamic function on their own and then describes `full_source`, the function
 /// expression made of them, or returns the first errors one of these steps reports. `body_source` is the body as the
 /// caller wraps it in newlines.
 pub fn parse_dynamic_function(
@@ -845,7 +839,7 @@ pub fn parse_dynamic_function(
     parameters_source: &[u16],
     body_source: &[u16],
     kind: ast::FunctionKind,
-) -> Result<ParsedDynamicFunction, Vec<ParseError>> {
+) -> Result<SharedFunctionDescription, Vec<ParseError>> {
     // 17. Let parameters be ParseText(P, parameterSym).
     // 18. If parameters is a List of errors, throw a SyntaxError exception.
     check_function_parameters(&ak::Utf16String::from_utf16(parameters_source), kind)?;
@@ -863,16 +857,7 @@ pub fn parse_dynamic_function(
     // NB: As a function expression, the function has no Program scope whose globals its identifiers could bind to.
     let mut options = ParseOptions::new(ProgramType::Script);
     options.suppress_globals = true;
-    Ok(ParsedDynamicFunction {
-        description: with_parsed_tree(full_source, &options, |tree, _| describe_dynamic_function(tree))?,
-    })
-}
-
-impl ParsedDynamicFunction {
-    /// Describes the function the source defines.
-    pub fn into_description(self) -> Result<SharedFunctionDescription, Vec<ParseError>> {
-        self.description
-    }
+    with_parsed_tree(full_source, &options, |tree, _| describe_dynamic_function(tree))?
 }
 
 /// Describes the function that the source of a dynamic function defines.
