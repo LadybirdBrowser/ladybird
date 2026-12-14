@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 449 tests
 
-436 Pass
-13 Fail
+437 Pass
+12 Fail
 Pass	Setup
 Pass	isolation (type: discrete) has testInterpolation function
 Pass	isolation uses discrete animation when animating between "auto" and "isolate" with linear easing
@@ -392,7 +392,7 @@ Pass	transform: rotateY
 Pass	transform: non-invertible matrices
 Pass	transform: non-invertible matrices in matched transform lists
 Pass	transform: non-invertible matrices in mismatched transform lists
-Fail	transform: perspective
+Pass	transform: perspective
 Pass	transform-box (type: discrete) has testInterpolation function
 Pass	transform-box uses discrete animation when animating between "fill-box" and "border-box" with linear easing
 Pass	transform-box uses discrete animation when animating between "fill-box" and "border-box" with effect easing
