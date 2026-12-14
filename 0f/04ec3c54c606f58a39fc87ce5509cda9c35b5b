@@ -1,0 +1,10 @@
+Ladybird keeps a loaded image cursor over text, including text in
+an inline that inherits the cursor. A child can override the image
+with a keyword. Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5
+reported the same computed styles at the hit points. The page can’t
+read the native cursor, so only Ladybird checked the actual image.
+
+Blink’s EventHandler::SelectCursor() tries style.Cursors() before
+choosing a keyword. WebKit’s EventHandler::selectCursor() calls
+selectImageCursor() first. Gecko’s nsTextFrame::GetCursor() allows
+custom images, which EventStateManager uses in ComputeCustomCursor().
