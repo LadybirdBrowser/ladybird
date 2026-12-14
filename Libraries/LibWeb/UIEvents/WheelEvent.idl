@@ -11,11 +11,11 @@ interface WheelEvent : MouseEvent {
     readonly attribute double deltaX;
     readonly attribute double deltaY;
     readonly attribute double deltaZ;
-    readonly attribute unsigned long deltaMode;
+    [DirectGetter] readonly attribute unsigned long deltaMode;
 
     // Non-standard legacy MouseWheelEvent API replaced by standard WheelEvent API.
-    readonly attribute long wheelDeltaX;
-    readonly attribute long wheelDeltaY;
+    [DirectGetter] readonly attribute long wheelDeltaX;
+    [DirectGetter] readonly attribute long wheelDeltaY;
     readonly attribute long wheelDelta;
 };
 

@@ -1,0 +1,8 @@
+keyboard: 3, true, false, true, false, true, true, 0, 0
+after reinitializing: 2, false, false, true, true, true, true, 0, 0
+pointer: -7, -45, 23, 260, true, 0
+wheel: 1, -120, 240
+signed button: -32768, 32767
+detail: -2147483648
+changed detail: 2147483647
+input composing: true

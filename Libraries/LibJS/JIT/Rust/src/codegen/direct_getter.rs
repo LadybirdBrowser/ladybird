@@ -166,6 +166,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 self.masm.load32(temp, &value);
                 self.masm.compare32_imm_set(Condition::NotEqual, temp, temp, 0);
             }
+            DirectGetterValue::Int16 => self.masm.load16_sign_extend(temp, &value),
+            DirectGetterValue::Int32 => self.masm.load32(temp, &value),
             DirectGetterValue::Uint8 => self.masm.load8(temp, &value),
             DirectGetterValue::Uint16 | DirectGetterValue::ImmutableUint16 => self.masm.load16(temp, &value),
             DirectGetterValue::Uint32 | DirectGetterValue::ImmutableUint32 | DirectGetterValue::CachedUint32(_) => {

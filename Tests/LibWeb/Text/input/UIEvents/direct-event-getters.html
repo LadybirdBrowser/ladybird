@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function keyboard(event) {
+        return [event.location, event.ctrlKey, event.shiftKey, event.altKey, event.metaKey,
+                event.repeat, event.isComposing, event.charCode, event.keyCode].join(", ");
+    }
+
+    function pointer(event) {
+        return [event.pointerId, event.tiltX, event.tiltY, event.twist, event.isPrimary, event.persistentDeviceId].join(", ");
+    }
+
+    function wheel(event) {
+        return [event.deltaMode, event.wheelDeltaX, event.wheelDeltaY].join(", ");
+    }
+
+    function button(event) {
+        return event.button;
+    }
+
+    function detail(event) {
+        return event.detail;
+    }
+
+    function composing(event) {
+        return event.isComposing;
+    }
+
+    test(() => {
+        const key = new KeyboardEvent("keydown", {
+            key: "a", location: 3, ctrlKey: true, altKey: true, repeat: true, isComposing: true,
+        });
+        const pen = new PointerEvent("pointermove", {
+            pointerId: -7, tiltX: -45, tiltY: 23, twist: 260, isPrimary: true,
+        });
+        const scroll = new WheelEvent("wheel", { deltaMode: 1, wheelDeltaX: -120, wheelDeltaY: 240 });
+        const mouse = new MouseEvent("mousemove", { button: -32768 });
+        const ui = new UIEvent("example", { detail: -2147483648 });
+        const input = new InputEvent("input", { isComposing: true });
+
+        for (let i = 0; i < 1000; ++i) {
+            keyboard(key);
+            pointer(pen);
+            wheel(scroll);
+            button(mouse);
+            detail(ui);
+            composing(input);
+        }
+
+        println(`keyboard: ${keyboard(key)}`);
+        key.initKeyboardEvent("keyup", false, false, null, "q", 2, false, true, false, true);
+        println(`after reinitializing: ${keyboard(key)}`);
+        println(`pointer: ${pointer(pen)}`);
+        println(`wheel: ${wheel(scroll)}`);
+        println(`signed button: ${button(mouse)}, ${button(new MouseEvent("move", { button: 32767 }))}`);
+        println(`detail: ${detail(ui)}`);
+        ui.initUIEvent("changed", false, false, null, 2147483647);
+        println(`changed detail: ${detail(ui)}`);
+        println(`input composing: ${composing(input)}`);
+    });
+</script>

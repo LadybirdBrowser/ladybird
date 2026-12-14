@@ -38,6 +38,7 @@ pub const EVENT_TIME_STAMP_OFFSET: usize = 112;
 pub const EVENT_TARGET_MEMBER_OFFSET: usize = EVENT_CORE_OFFSET + offset_of!(EventCore, target);
 
 impl super::direct_getters::Field {
+    pub const UI_EVENT_DETAIL: Self = Self::Int32(UI_EVENT_DETAIL_OFFSET);
     pub const EVENT_CURRENT_TARGET: Self = Self::Member(EVENT_CORE_OFFSET + offset_of!(EventCore, current_target));
     pub const EVENT_EVENT_PHASE: Self = Self::Uint8(EVENT_CORE_OFFSET + offset_of!(EventCore, event_phase));
     pub const EVENT_CANCEL_BUBBLE: Self = Self::Flag(EVENT_CORE_OFFSET + offset_of!(EventCore, stop_propagation), 1);

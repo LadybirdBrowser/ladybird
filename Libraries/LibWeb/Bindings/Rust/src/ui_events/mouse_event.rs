@@ -217,6 +217,7 @@ impl MouseEvent {
     pub(crate) const SHIFT_KEY_GETTER: Field = Field::flag16(Self::MODIFIERS, MODIFIER_SHIFT);
     pub(crate) const ALT_KEY_GETTER: Field = Field::flag16(Self::MODIFIERS, MODIFIER_ALT);
     pub(crate) const META_KEY_GETTER: Field = Field::flag16(Self::MODIFIERS, MODIFIER_META);
+    pub(crate) const BUTTON_GETTER: Field = Field::Int16(offset_of!(Self, data) + offset_of!(MouseEventData, button));
     pub(crate) const BUTTONS_GETTER: Field =
         Field::Uint16(offset_of!(Self, data) + offset_of!(MouseEventData, buttons));
 
