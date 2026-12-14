@@ -2205,11 +2205,14 @@ impl Generator<'_> {
     /// Puts what `elements` hold in a new array at `dst`, however many there are.
     fn put_new_array(&mut self, dst: Operand, elements: &[Operand]) {
         let (first, rest) = elements.split_at(elements.len().min(MAX_OPERAND_LIST_LENGTH));
-        self.put(op::NewArray {
+        self.put_with_destination(
+            op::NewArray {
+                dst,
+                element_count: operand_list_count(first.len()),
+                elements: first,
+            },
             dst,
-            element_count: operand_list_count(first.len()),
-            elements: first,
-        });
+        );
         for &src in rest {
             self.put(op::ArrayAppend {
                 dst,
@@ -3279,21 +3282,9 @@ impl Generator<'_> {
         // NB: The array exists before the elements go in, so that the temporaries of the elements stay as they are.
         let dst = self.temporary();
         self.with_operands(count, |generator, elements| {
-            if !elements.is_empty() && generator.put_primitive_array(dst, elements) {
-                return;
-            }
-            if elements.len() > MAX_OPERAND_LIST_LENGTH {
+            if elements.is_empty() || !generator.put_primitive_array(dst, elements) {
                 generator.put_new_array(dst, elements);
-                return;
             }
-            generator.put_with_destination(
-                op::NewArray {
-                    dst,
-                    element_count: operand_list_count(elements.len()),
-                    elements,
-                },
-                dst,
-            );
         });
         self.release_temporaries_from(dst.index() + 1);
         self.push_value(dst, first_temporary);
