@@ -80,7 +80,7 @@ opt-level = 3
 debug = "line-tables-only"
 
 [workspace.lints.rust]
-unexpected_cfgs = { level = "deny", check-cfg = ["cfg(ladybird_gc_lints)"] }
+unexpected_cfgs = { level = "deny", check-cfg = ["cfg(ladybird_gc_lints)", "cfg(ladybird_pgo_generate)"] }
 
 [workspace.lints.clippy]
 all = "deny" # includes lintgroups: correctness, suspicious, style, complexity, perf

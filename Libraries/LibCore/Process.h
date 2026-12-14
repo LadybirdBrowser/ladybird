@@ -180,6 +180,10 @@ public:
     static ErrorOr<String> get_name();
 
     [[noreturn]] static void terminate_immediately(int status);
+#if defined(LADYBIRD_PGO_GENERATE)
+    static void write_profile_counters();
+    static void stop_writing_profile_counters();
+#endif
 
     enum class TerminationMode {
         Graceful,
@@ -219,3 +223,7 @@ private:
 };
 
 }
+
+#if defined(LADYBIRD_PGO_GENERATE)
+extern "C" void ladybird_core_process_write_profile_counters();
+#endif
