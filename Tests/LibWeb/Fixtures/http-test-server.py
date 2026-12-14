@@ -9,6 +9,8 @@ import itertools
 import json
 import logging
 import os
+import secrets
+import select
 import socket
 import socketserver
 import ssl
@@ -39,6 +41,10 @@ Endpoints:
     - Echo responses accept request_body_read_size=<bytes> and request_body_read_delay_ms=<ms> query parameters,
       which read the request's body that many bytes at a time, waiting that long before each read.
       Each named token holds the response after the corresponding chunk until GET /unblock/<token>.
+    - GET /lock/<name> answers once no other request holds the named lock, which it then holds until
+      GET /unlock/<name>?token=<token>, with the token that the answer gave. Tests that change state of the whole
+      browser take one, so that their copies run one at a time. A lock that is not given back within a minute, as by a
+      test that crashed, is free again.
     - An echo response's body may contain $BODY, which the server replaces with the request's body.
     - An echo with status 200 answers a Range request with 206 and the requested part of its body, or with 416 if the
       range starts past its end. Its Content-Length header, if any, gives the length of the resource, even where the
@@ -117,6 +123,11 @@ recorded_request_counts_lock = threading.Lock()
 
 # Named events used by tests that need deterministic delayed responses.
 unblock_events: Dict[str, threading.Event] = {}
+# The named locks that tests hold, with the time that each was taken and the token of its holder, see GET /lock/<name>.
+held_locks: Dict[str, tuple[float, str]] = {}
+held_locks_condition = threading.Condition()
+# NB: Longer than the longest per-test timeout that CI uses, so a lock stays held for as long as its test may run.
+LOCK_LEASE_SECONDS = 150
 stalled_tls_port = 0
 stalled_tls_connection_count = 0
 # How many connections to the stalled TLS port asked for each server name in their TLS ClientHello.
@@ -475,6 +486,10 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         if request_path.startswith("/unblock/"):
             self._serve_unblock()
+        elif request_path.startswith("/lock/"):
+            self._serve_lock(urllib.parse.unquote(request_path[len("/lock/") :]))
+        elif request_path.startswith("/unlock/"):
+            self._serve_unlock(urllib.parse.unquote(request_path[len("/unlock/") :]))
         elif request_path.startswith("/echo"):
             self.handle_echo()
         elif request_path.startswith("/recorded-request-headers/"):
@@ -618,6 +633,40 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.end_headers()
         self.wfile.write(json.dumps(fetch_config).encode("utf-8"))
+
+    def _client_is_gone(self):
+        # A client that waits for this answer sends nothing more, so anything to read is the end of its connection.
+        readable, _, _ = select.select([self.connection], [], [], 0)
+        return bool(readable)
+
+    def _serve_lock(self, name):
+        token = secrets.token_hex(16)
+        with held_locks_condition:
+            while name in held_locks and time.monotonic() - held_locks[name][0] < LOCK_LEASE_SECONDS:
+                if self._client_is_gone():
+                    return
+                held_locks_condition.wait(timeout=1)
+            if self._client_is_gone():
+                return
+            held_locks[name] = (time.monotonic(), token)
+        body = token.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _serve_unlock(self, name):
+        token = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("token", [""])[0]
+        with held_locks_condition:
+            # NB: Only the holder frees the lock, so that a test that outlived its lease frees no other test's lock.
+            if name in held_locks and held_locks[name][1] == token:
+                del held_locks[name]
+                held_locks_condition.notify_all()
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.end_headers()
 
     def _serve_unblock(self):
         token = urllib.parse.unquote(self.path.partition("?")[0][len("/unblock/") :])
