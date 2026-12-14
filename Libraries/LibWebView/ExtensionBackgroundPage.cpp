@@ -134,7 +134,7 @@ void ExtensionBackgroundPage::start()
     m_load_finished_at = {};
     m_started_document_id = {};
     m_start_has_ended = false;
-    m_start_responsiveness_watch = nullptr;
+    // NB: A watch for requests that waited before the view existed is kept, as it follows the view it now has.
     m_view->on_load_finish = [this](URL::URL const& loaded_url) {
         auto const& background_page_url = m_extension.background_page_url();
         if (!background_page_url.has_value() || !loaded_url.origin().is_same_origin(background_page_url->origin()))
@@ -205,10 +205,11 @@ bool ExtensionBackgroundPage::is_in(CanonicalTraversable const& traversable) con
 
 void ExtensionBackgroundPage::request_waits_for_start()
 {
-    if (m_start_responsiveness_watch || !m_view || m_start_has_ended)
+    if (m_start_responsiveness_watch || m_start_has_ended)
         return;
     // NB: Placement moves the page to the extension's process as it loads, and a page that closes leaves the document
-    //     to another, so the watch follows the process that runs the document.
+    //     to another, so the watch follows the process that runs the document. A request may wait before the view
+    //     exists; the watch then watches nothing until it does.
     m_start_responsiveness_watch = ResponsivenessWatch::create_following([this]() -> RefPtr<WebContentPage> {
         if (!m_view || !m_view->has_traversable())
             return {};
