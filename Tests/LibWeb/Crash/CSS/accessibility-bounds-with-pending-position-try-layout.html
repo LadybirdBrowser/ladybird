@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<style>
+    html, body { width: 800px; height: 600px; margin: 0; }
+    #scroller { overflow: auto; height: 300px; width: 400px; }
+    #anchor { anchor-name: --anchor; width: 50px; height: 50px; }
+    #box {
+        position: absolute;
+        position-anchor: --anchor;
+        top: anchor(bottom);
+        left: anchor(left);
+        position-try-fallbacks: flip-block;
+        width: 50px;
+        height: 50px;
+    }
+    #spacer { height: 5000px; }
+</style>
+<div id="scroller">
+    <div id="anchor"></div>
+    <div id="box"></div>
+    <div id="spacer"></div>
+</div>
+<script>
+    scroller.scrollTop = 4000;
+    spacer.style.height = "20px";
+    internals.dumpAccessibilityNodeData(document.documentElement);
+</script>
