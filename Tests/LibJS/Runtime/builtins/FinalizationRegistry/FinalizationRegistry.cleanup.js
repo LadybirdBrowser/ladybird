@@ -65,6 +65,32 @@ test("cleanup can process multiple dead records from one garbage collection", ()
     expect(heldValues).toEqual(["first", "second"]);
 });
 
+test("unregister before and during cleanup of a large registry", () => {
+    const heldValues = [];
+    const tokens = Array.from({ length: 64 }, () => ({}));
+    const registry = new FinalizationRegistry(held => {
+        heldValues.push(held);
+        if (held === 1) {
+            expect(registry.unregister(tokens[1])).toBeFalse();
+            expect(registry.unregister(tokens[2])).toBeTrue();
+            throw new Error("stop cleanup");
+        }
+    });
+
+    evaluateSource("var __largeRegistryTarget = {};");
+    for (let i = 0; i < tokens.length; ++i) registry.register(globalThis.__largeRegistryTarget, i, tokens[i]);
+    registry.register(globalThis.__largeRegistryTarget, "duplicate", tokens[2]);
+    registry.register(globalThis.__largeRegistryTarget, "no token");
+    markAsGarbage("__largeRegistryTarget");
+    gc();
+
+    expect(registry.unregister(tokens[0])).toBeTrue();
+    expect(() => cleanupFinalizationRegistry(registry)).toThrowWithMessage(Error, "stop cleanup");
+    expect(registry.unregister(tokens[3])).toBeTrue();
+    cleanupFinalizationRegistry(registry);
+    expect(heldValues).toEqual([1, ...Array.from({ length: 60 }, (_, i) => i + 4), "no token"]);
+});
+
 test("held values are kept alive until cleanup", () => {
     var heldValue;
     var registry = new FinalizationRegistry(value => {
