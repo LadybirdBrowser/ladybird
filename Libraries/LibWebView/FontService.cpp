@@ -96,10 +96,10 @@ ErrorOr<void> FontService::build_catalog()
     };
     Vector<CollectedFace> collected_faces;
 
-    auto directories = TRY(Gfx::FontDatabase::font_directories());
-    directories.extend(m_additional_font_directories);
-    for (auto const& directory : directories) {
-        auto uri = TRY(String::formatted("file://{}", directory));
+    auto paths = TRY(Gfx::FontDatabase::font_paths());
+    paths.extend(m_additional_font_directories);
+    for (auto const& font_path : paths) {
+        auto uri = TRY(String::formatted("file://{}", font_path));
         auto collect_typeface = [&](String const& path, u32 ttc_index, Gfx::FontFileFormat format, NonnullRefPtr<Gfx::Typeface> typeface) {
             if (callback_error.has_value())
                 return;
