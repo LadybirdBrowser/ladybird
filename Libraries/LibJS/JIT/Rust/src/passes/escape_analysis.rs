@@ -86,7 +86,7 @@ struct Analysis<'w> {
     closures: ZoneSet<'w, NodeId>,
     /// For every value that is a candidate or stands for one (a candidate
     /// with empty values made undefined, or its cell address): the candidate.
-    roots: ZoneMap<'w, NodeId, NodeId>,
+    roots: &'w [Option<NodeId>],
     escaped: ZoneBitSet<'w>,
     /// Whether an object that does not escape is stored into another one.
     has_nested_objects: bool,
@@ -94,7 +94,8 @@ struct Analysis<'w> {
 
 impl Analysis<'_> {
     fn root(&self, value: NodeId) -> Option<NodeId> {
-        self.roots.get(&value).copied()
+        // Replacement can introduce nodes after the analysis.
+        self.roots.get(value.index()).copied().flatten()
     }
 }
 
@@ -105,7 +106,7 @@ fn placed_nodes<'w>(graph: &Graph, work: &'w Zone) -> ZoneVec<'w, NodeId> {
 fn analyze<'w>(graph: &Graph, work: &'w Zone, placed: &[NodeId], escaping: &[NodeId]) -> Analysis<'w> {
     let mut candidates = ZoneSet::new_in(work);
     let mut closures = ZoneSet::new_in(work);
-    let mut roots = ZoneMap::new_in(work);
+    let roots = work.alloc_slice_fill(graph.nodes.len(), None);
     for node in placed {
         match graph.node(*node).op {
             Op::AllocateObject { .. } => {}
@@ -115,7 +116,7 @@ fn analyze<'w>(graph: &Graph, work: &'w Zone, placed: &[NodeId], escaping: &[Nod
             _ => continue,
         }
         candidates.insert(*node);
-        roots.insert(*node, *node);
+        roots[node.index()] = Some(*node);
     }
     let mut escaped = ZoneBitSet::new_in(graph.nodes.len(), work);
     for object in escaping {
@@ -140,11 +141,11 @@ fn analyze<'w>(graph: &Graph, work: &'w Zone, placed: &[NodeId], escaping: &[Nod
             let data = graph.node(*node);
             let stands_for_input = matches!(data.op, Op::EmptyToUndefined | Op::CellAddress)
                 || data.op.refined_input() == Some(0) && data.repr.is_some();
-            if !stands_for_input || roots.contains_key(node) {
+            if !stands_for_input || roots[node.index()].is_some() {
                 continue;
             }
-            if let Some(root) = roots.get(&data.inputs[0]).copied() {
-                roots.insert(*node, root);
+            if let Some(root) = roots[data.inputs[0].index()] {
+                roots[node.index()] = Some(root);
                 changed = true;
             }
         }
@@ -175,13 +176,13 @@ fn analyze<'w>(graph: &Graph, work: &'w Zone, placed: &[NodeId], escaping: &[Nod
             !guarded.contains(node) || read_before.contains(&(frame_state.executable, frame_state.pc))
         };
         for value in graph.legacy_argument_values_read_by(*node, allocated_in) {
-            if let Some(root) = roots.get(&value) {
+            if let Some(root) = roots[value.index()] {
                 escaped.insert(root.index());
             }
         }
     }
 
-    let shapes_before = shapes_before_uses(graph, work, &candidates, &roots, &mut escaped);
+    let shapes_before = shapes_before_uses(graph, work, &candidates, roots, &mut escaped);
 
     // NB: Only closures escape from frame states.
     for node in placed.iter().filter(|_| !closures.is_empty()) {
@@ -201,7 +202,7 @@ fn analyze<'w>(graph: &Graph, work: &'w Zone, placed: &[NodeId], escaping: &[Nod
             continue;
         }
         for value in frame_state_values(graph, frame_state) {
-            let Some(root) = roots.get(&value).copied().filter(|root| closures.contains(root)) else {
+            let Some(root) = roots[value.index()].filter(|root| closures.contains(root)) else {
                 continue;
             };
             let legacy_caller = matches!(
@@ -222,7 +223,7 @@ fn analyze<'w>(graph: &Graph, work: &'w Zone, placed: &[NodeId], escaping: &[Nod
     for node in placed {
         let data = graph.node(*node);
         for (index, input) in data.inputs.iter().enumerate() {
-            let Some(root) = roots.get(input).copied() else {
+            let Some(root) = roots[input.index()] else {
                 continue;
             };
             // NB: Every use of a candidate is where it has a known shape.
@@ -246,7 +247,7 @@ fn analyze<'w>(graph: &Graph, work: &'w Zone, placed: &[NodeId], escaping: &[Nod
                 Op::InitializeNamed { offset } | Op::StoreNamed { offset, .. } if index != 1 => *offset < count,
                 Op::AddNamed { offset, .. } if index != 1 => *offset == count,
                 Op::InitializeNamed { offset } | Op::StoreNamed { offset, .. } | Op::AddNamed { offset, .. } => {
-                    stored_into.push((root, roots.get(&data.inputs[0]).copied(), *offset));
+                    stored_into.push((root, roots[data.inputs[0].index()], *offset));
                     true
                 }
                 _ => false,
@@ -259,7 +260,7 @@ fn analyze<'w>(graph: &Graph, work: &'w Zone, placed: &[NodeId], escaping: &[Nod
         // so it escapes where that shape isn't known: at a loop header that only a back edge reaches, e.g.
         if let Some(frame_state) = data.frame_state {
             for value in frame_state_values(graph, frame_state) {
-                if let Some(root) = roots.get(&value).copied()
+                if let Some(root) = roots[value.index()]
                     && !shapes_before.contains_key(&(*node, root))
                 {
                     escaped.insert(root.index());
@@ -270,7 +271,7 @@ fn analyze<'w>(graph: &Graph, work: &'w Zone, placed: &[NodeId], escaping: &[Nod
     // Loads of properties of candidates, as (candidate, offset).
     let loaded = ZoneVec::from_iter_in(
         placed.iter().filter_map(|node| match graph.node(*node).op {
-            Op::LoadNamed { offset, .. } => roots.get(&graph.node(*node).inputs[0]).map(|root| (*root, offset)),
+            Op::LoadNamed { offset, .. } => roots[graph.node(*node).inputs[0].index()].map(|root| (root, offset)),
             _ => None,
         }),
         work,
@@ -346,7 +347,7 @@ fn shapes_before_uses<'w>(
     graph: &Graph,
     work: &'w Zone,
     candidates: &ZoneSet<NodeId>,
-    roots: &ZoneMap<NodeId, NodeId>,
+    roots: &[Option<NodeId>],
     escaped: &mut ZoneBitSet,
 ) -> ZoneMap<'w, (NodeId, NodeId), (ObjectShape, u32)> {
     let mut before = ZoneMap::new_in(work);
@@ -368,10 +369,10 @@ fn shapes_before_uses<'w>(
                 .into_iter()
                 .flat_map(|frame_state| frame_state_values(graph, frame_state));
             for value in data.inputs.iter().copied().chain(referred) {
-                if let Some(root) = roots.get(&value)
-                    && let Some(shape) = shapes.get(root)
+                if let Some(root) = roots[value.index()]
+                    && let Some(shape) = shapes.get(&root)
                 {
-                    before.insert((node, *root), *shape);
+                    before.insert((node, root), *shape);
                 }
             }
             match data.op {
@@ -387,8 +388,8 @@ fn shapes_before_uses<'w>(
                 Op::AddNamed {
                     shape, property_count, ..
                 } => {
-                    if let Some(root) = roots.get(&data.inputs[0]) {
-                        shapes.insert(*root, (ObjectShape::Object(shape), property_count));
+                    if let Some(root) = roots[data.inputs[0].index()] {
+                        shapes.insert(root, (ObjectShape::Object(shape), property_count));
                     }
                 }
                 _ => {}
