@@ -98,13 +98,9 @@ public:
     void set_pinned(bool pinned);
     void set_current_tab_of_window(bool current_tab_of_window) { HubConnection::the().async_view_set_current_tab_of_window(view_id(), current_tab_of_window); }
     void set_presents_from_cpu_memory(bool presents_from_cpu_memory) { HubConnection::the().async_view_set_presents_from_cpu_memory(view_id(), presents_from_cpu_memory); }
-    void set_hosts_remote_layer(bool hosts_remote_layer) { HubConnection::the().async_view_set_hosts_remote_layer(view_id(), hosts_remote_layer); }
     void set_wants_frame_notifications(bool wants_frame_notifications) { HubConnection::the().async_view_set_wants_frame_notifications(view_id(), wants_frame_notifications); }
     // What the view shows, from the Compositor, scaled down to fit within the size given.
     void take_frame_snapshot(Function<void(Optional<Gfx::ShareableBitmap>)>);
-    void begin_synchronized_resize(u64 token) { HubConnection::the().async_view_begin_synchronized_resize(view_id(), token); }
-    void await_synchronized_resize_frame(u64 token, Gfx::IntSize size) { HubConnection::the().async_view_await_synchronized_resize_frame(view_id(), token, size); }
-    void commit_synchronized_resize(u64 token) { HubConnection::the().async_view_commit_synchronized_resize(view_id(), token); }
     void did_take_frame_snapshot(u64 request_id, Optional<Gfx::ShareableBitmap>);
     void set_has_system_focus(bool has_system_focus) { HubConnection::the().async_view_set_has_system_focus(view_id(), has_system_focus); }
     void load(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior navigation_history_behavior = Web::Bindings::NavigationHistoryBehavior::Auto);
@@ -297,7 +293,6 @@ public:
     void did_keep_front_backing_store_as_backup() { m_backing_stores.keep_front_as_backup(); }
     void did_clear_backup_backing_store() { m_backing_stores.clear_backup(); }
     void did_clear_backing_stores() { m_backing_stores.clear(); }
-    void did_set_remote_layer(Compositing::RemoteLayerHostHandle host_handle) { remote_layer_changed(host_handle); }
     void did_present_frame_in_remote_layer(Gfx::IntSize, double device_pixel_ratio);
 
     // Hands a backing store back to the page that presented it, which can have outlived the view.
@@ -308,8 +303,6 @@ public:
 
 protected:
     virtual void did_accept_presented_backing_store(i32, Gfx::IntRect) { }
-    // The handle's kind is None when the view has no remote layer, and goes on showing backing stores.
-    virtual void remote_layer_changed(Compositing::RemoteLayerHostHandle) { }
     virtual void release_backing_store(u64 page_id, i32 bitmap_id) { release_backing_store_to_page(page_id, bitmap_id); }
     virtual void backing_stores_were_retired() { }
 

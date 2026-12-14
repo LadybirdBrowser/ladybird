@@ -82,10 +82,8 @@ private:
     virtual void did_accept_presented_backing_store(i32 bitmap_id, Gfx::IntRect damage_rect) override;
     // NB: The UI hands a backing store back, once it no longer shows what is in it.
     virtual void release_backing_store(i32) override { }
-    virtual void did_create_remote_layer(Compositing::RemoteLayerHostHandle) override;
+    virtual void did_change_how_page_host_shows_view() override;
     virtual void did_present_frame_in_remote_layer(Gfx::IntSize, double device_pixel_ratio) override;
-    virtual void did_hold_synchronized_resize_frame(u64 token) override;
-    virtual void did_commit_synchronized_resize(u64 token) override;
 
     void forward_callbacks_to_ui(bool is_tab);
 
@@ -96,7 +94,6 @@ private:
     bool m_is_tab { true };
     ByteBuffer m_last_state_pushed_to_ui;
     bool m_wants_frame_notifications { false };
-    bool m_ui_hosts_remote_layer { false };
     bool m_ui_awaits_first_frame_in_remote_layer { false };
 
     // What the view waits to hear from the user, through the UI.

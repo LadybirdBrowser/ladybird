@@ -23,6 +23,7 @@
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/GamepadManager.h>
+#include <LibWebView/PageHost.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/ProcessSnapshot.h>
 #include <LibWebView/ReportSubmission.h>
@@ -1186,10 +1187,68 @@ void ConnectionFromUI::view_set_system_visibility_state(u64 view_id, Web::HTML::
     }
 }
 
-void ConnectionFromUI::view_set_hosts_remote_layer(u64 view_id, bool hosts_remote_layer)
+void ConnectionFromUI::page_host_create(u64 page_host_id)
 {
-    if (auto* view = find_view(view_id))
-        view->set_hosts_remote_layer(hosts_remote_layer);
+    WebView::PageHost::create(page_host_id,
+        {
+            .on_remote_layer_change = [page_host_id](Compositing::RemoteLayerHostHandle host_handle) {
+                if (auto* ui = ConnectionFromUI::the())
+                    ui->async_page_host_set_remote_layer(page_host_id, host_handle); },
+            .on_synchronized_resize_frame_held = [page_host_id](u64 token) {
+                if (auto* ui = ConnectionFromUI::the())
+                    ui->async_page_host_did_hold_synchronized_resize_frame(page_host_id, token); },
+            .on_synchronized_resize_committed = [page_host_id](u64 token) {
+                if (auto* ui = ConnectionFromUI::the())
+                    ui->async_page_host_did_commit_synchronized_resize(page_host_id, token); },
+        });
+}
+
+void ConnectionFromUI::page_host_destroy(u64 page_host_id)
+{
+    WebView::PageHost::destroy(page_host_id);
+}
+
+void ConnectionFromUI::page_host_show_view(u64 page_host_id, Optional<u64> view_id)
+{
+    auto* page_host = WebView::PageHost::find(page_host_id);
+    if (!page_host)
+        return;
+    page_host->show_view(view_id.has_value() ? find_view(*view_id) : nullptr);
+}
+
+void ConnectionFromUI::page_host_begin_synchronized_resize(u64 page_host_id, u64 token)
+{
+    if (auto* page_host = WebView::PageHost::find(page_host_id))
+        page_host->begin_synchronized_resize(token);
+}
+
+// The UI waits for the answer on its main thread, so a page host that is gone answers as well.
+void ConnectionFromUI::page_host_await_synchronized_resize_frame(u64 page_host_id, u64 token, Gfx::IntSize size)
+{
+    if (auto* page_host = WebView::PageHost::find(page_host_id))
+        page_host->await_synchronized_resize_frame(token, size);
+    else
+        async_page_host_did_hold_synchronized_resize_frame(page_host_id, token);
+}
+
+void ConnectionFromUI::page_host_commit_synchronized_resize(u64 page_host_id, u64 token)
+{
+    if (auto* page_host = WebView::PageHost::find(page_host_id))
+        page_host->commit_synchronized_resize(token);
+    else
+        async_page_host_did_commit_synchronized_resize(page_host_id, token);
+}
+
+void ConnectionFromUI::view_set_page_host(u64 view_id, Optional<u64> page_host_id)
+{
+    auto* view = find_view(view_id);
+    if (!view)
+        return;
+    auto* page_host = page_host_id.has_value() ? WebView::PageHost::find(*page_host_id) : nullptr;
+    if (page_host)
+        page_host->add_view(*view);
+    else if (auto* current_page_host = view->page_host())
+        current_page_host->remove_view(*view);
 }
 
 void ConnectionFromUI::view_set_wants_frame_notifications(u64 view_id, bool wants_frame_notifications)
@@ -1209,29 +1268,6 @@ void ConnectionFromUI::view_take_frame_snapshot(u64 view_id, u64 request_id)
         if (auto* ui = ConnectionFromUI::the())
             ui->async_view_did_take_frame_snapshot(view_id, request_id, move(snapshot));
     });
-}
-
-void ConnectionFromUI::view_begin_synchronized_resize(u64 view_id, u64 token)
-{
-    if (auto* view = find_view(view_id))
-        view->begin_synchronized_resize(token);
-}
-
-// The UI waits for the answer on its main thread, so a view that is gone answers as well.
-void ConnectionFromUI::view_await_synchronized_resize_frame(u64 view_id, u64 token, Gfx::IntSize size)
-{
-    if (auto* view = find_view(view_id))
-        view->await_synchronized_resize_frame(token, size);
-    else
-        async_view_did_hold_synchronized_resize_frame(view_id, token);
-}
-
-void ConnectionFromUI::view_commit_synchronized_resize(u64 view_id, u64 token)
-{
-    if (auto* view = find_view(view_id))
-        view->commit_synchronized_resize(token);
-    else
-        async_view_did_commit_synchronized_resize(view_id, token);
 }
 
 void ConnectionFromUI::view_set_pinned(u64 view_id, bool pinned)

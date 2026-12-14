@@ -53,6 +53,7 @@ add_library(ladybird_impl STATIC
     NotificationBar.cpp
     PageCard.cpp
     PerformanceMonitorWidget.cpp
+    PageHost.cpp
     PasskeyPopover.cpp
     PermissionPromptPopover.cpp
     PictureInPictureWindow.cpp
@@ -179,6 +180,7 @@ if (APPLE)
         MacWindowFocus.mm
         NativeTextEditingBindings.mm
         Menu.mm
+        PageHostMac.mm
         PlatformColorsMac.mm
         PlaybackSpeedMenuItemMac.mm
         ScrollbarPreferencesMac.mm
@@ -293,7 +295,7 @@ if (NOT APPLE AND USE_VULKAN_DMABUF_IMAGES)
 endif()
 
 if (HAS_DIRECTX)
-    target_sources(ladybird_impl PRIVATE FloatingSurfaceLayerWindows.cpp WebContentViewWindows.cpp)
+    target_sources(ladybird_impl PRIVATE FloatingSurfaceLayerWindows.cpp PageHostWindows.cpp WebContentViewWindows.cpp)
     target_link_libraries(ladybird_impl PRIVATE d3d11 dcomp dxgi)
 endif()
 

@@ -160,8 +160,8 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
           })
 {
 #if defined(LADYBIRD_QT_USE_IOSURFACE_LAYER)
-    // The page is shown by a layer of this widget's own native view, and Qt paints the widget only while that layer does
-    // not cover it (see update_whether_qt_paints_view()).
+    // The page is shown by a layer that the view's page host puts into this widget's own native view, and Qt paints the
+    // widget only while that layer does not cover it (see update_whether_qt_paints_view()).
     setAttribute(Qt::WA_DontCreateNativeAncestors);
     setAttribute(Qt::WA_NativeWindow);
     setAttribute(Qt::WA_OpaquePaintEvent);
@@ -192,7 +192,8 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
 
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
     on_page_background_color_change = [this](Gfx::Color) {
-        update_iosurface_layer_background_color();
+        if (is_shown_by_page_host())
+            m_page_host->update_page_layer_background_color();
     };
 #endif
 
@@ -483,9 +484,11 @@ WebContentView::~WebContentView()
     release_cursor_from_pointer_lock();
 #endif
 
-#ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
-    destroy_iosurface_layer();
-#elif defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
+    m_page_host_of_its_own = nullptr;
+    if (m_page_host)
+        m_page_host->remove_view(*this);
+
+#if defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
 #    ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
     // NB: The page can outlive the view, and must get back the backing stores the compositor of the desktop held.
     if (m_page_surface)
@@ -522,7 +525,7 @@ void WebContentView::finish_window_move()
         m_select_dropdown->setParent(window(), m_select_dropdown->windowFlags());
 
 #ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-    update_whether_view_hosts_remote_layer();
+    update_whether_page_is_shown_in_window_of_its_own();
 #elif defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
     if (m_vulkan_window && QGuiApplication::platformName().startsWith(QStringLiteral("wayland")))
         schedule_vulkan_window_update();
@@ -1409,12 +1412,38 @@ void WebContentView::schedule_repaint()
     ++m_page_window_content_serial;
     schedule_vulkan_window_update();
 #elif defined(LADYBIRD_QT_USE_IOSURFACE_LAYER)
-    present_current_paintable_as_layer_contents();
+    if (is_shown_by_page_host())
+        m_page_host->present_frame_of_shown_view();
+    else
+        update();
 #else
 #    ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
     m_frame_read_from_gpu = {};
-    update_whether_view_hosts_remote_layer();
+    update_whether_page_is_shown_in_window_of_its_own();
 #    endif
+    update();
+#endif
+}
+
+bool WebContentView::is_shown_by_page_host() const
+{
+    return m_page_host && m_page_host->shows(*this);
+}
+
+void WebContentView::show_in_page_host_of_its_own()
+{
+    m_page_host_of_its_own = make<PageHost>(*this);
+    m_page_host_of_its_own->add_view(*this);
+    m_page_host_of_its_own->show_view(this);
+}
+
+// Qt paints the view itself wherever its page host does not show its page.
+void WebContentView::did_change_whether_page_host_shows_view()
+{
+#ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
+    update_whether_qt_paints_view();
+#elif defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW)
+    update_whether_page_is_shown_in_window_of_its_own();
     update();
 #endif
 }
@@ -2171,8 +2200,10 @@ void WebContentView::resizeEvent(QResizeEvent* event)
 {
     WebContentViewBase::resizeEvent(event);
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
-    update_iosurface_layer_frame();
-    synchronize_resize_with_remote_layer();
+    if (is_shown_by_page_host()) {
+        m_page_host->update_layer_frames();
+        m_page_host->synchronize_resize_with_remote_layer();
+    }
 #endif
 
     for (auto* overlay : overlays()) {
@@ -2222,11 +2253,12 @@ void WebContentView::set_device_pixel_ratio(double device_pixel_ratio)
     set_device_pixel_ratio_and_viewport(device_pixel_ratio, viewport_size());
     update_viewport_size();
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
-    present_current_paintable_as_layer_contents();
+    schedule_repaint();
 #endif
 #ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
     // The page's window is placed in device pixels, which the view may only now know the new size of.
-    update_remote_layer_window_position();
+    if (is_shown_by_page_host())
+        m_page_host->update_remote_layer_window_position();
 #endif
 }
 
@@ -2247,12 +2279,14 @@ void WebContentView::set_vertical_tab_overlay_insets([[maybe_unused]] int left, 
 #endif
 }
 
-#ifndef LADYBIRD_QT_USE_IOSURFACE_LAYER
-void WebContentView::set_page_dim(qreal)
+void WebContentView::set_page_dim([[maybe_unused]] qreal dim)
 {
     // NB: Elsewhere, the dialog dims the page by painting over it.
-}
+#ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
+    if (is_shown_by_page_host())
+        m_page_host->set_page_dim(dim);
 #endif
+}
 
 #ifndef LADYBIRD_HAS_WAYLAND_GPU_QUERY
 bool WebContentView::show_image_over_page(QImage const&, QPoint)
@@ -2315,11 +2349,11 @@ void WebContentView::showEvent(QShowEvent* event)
     WebContentViewBase::showEvent(event);
     set_system_visibility_state(Web::HTML::VisibilityState::Visible);
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
-    // A frame may have arrived before this view had a native view to attach its layer to.
-    present_current_paintable_as_layer_contents();
+    // A frame may have arrived before this view had a native view for the page host to attach its layer to.
+    schedule_repaint();
 #endif
 #ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-    update_whether_view_hosts_remote_layer();
+    update_whether_page_is_shown_in_window_of_its_own();
 #endif
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
     if (m_page_surface)
@@ -2352,7 +2386,7 @@ void WebContentView::hideEvent(QHideEvent* event)
     WebContentViewBase::hideEvent(event);
     set_system_visibility_state(Web::HTML::VisibilityState::Hidden);
 #ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-    update_whether_view_hosts_remote_layer();
+    update_whether_page_is_shown_in_window_of_its_own();
 #endif
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
     if (m_page_surface)
@@ -3246,14 +3280,14 @@ bool WebContentView::event(QEvent* event)
         update_page_focus();
 
 #ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-    if (event->type() == QEvent::Move || event->type() == QEvent::Resize)
-        update_remote_layer_window_position();
+    if ((event->type() == QEvent::Move || event->type() == QEvent::Resize) && is_shown_by_page_host())
+        m_page_host->update_remote_layer_window_position();
 #endif
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
     if (event->type() == QEvent::WinIdChange)
-        present_current_paintable_as_layer_contents();
-    if (event->type() == QEvent::PlatformSurface && static_cast<QPlatformSurfaceEvent*>(event)->surfaceEventType() == QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed)
-        detach_iosurface_layer_from_native_view();
+        schedule_repaint();
+    if (event->type() == QEvent::PlatformSurface && static_cast<QPlatformSurfaceEvent*>(event)->surfaceEventType() == QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed && is_shown_by_page_host())
+        m_page_host->detach_page_layer_from_native_view();
 #endif
 
     return WebContentViewBase::event(event);

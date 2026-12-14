@@ -162,6 +162,7 @@ ExtensionPopover::ExtensionPopover(QWidget* parent, RemoteView const& owner_view
         .is_tab = false,
     };
     m_view = new WebContentView(&card(), view_id, view_initial_state);
+    m_view->show_in_page_host_of_its_own();
     m_screen_observer->on_device_pixel_ratio_change = [this] {
         m_view->set_device_pixel_ratio(m_screen_observer->device_pixel_ratio());
     };
