@@ -71,7 +71,8 @@ if ((LINUX OR BSD) AND BUILD_SHARED_LIBS)
     target_link_options(LibCompositing PRIVATE LINKER:--exclude-libs=liblibcompositing_rust.a)
 endif()
 
-if(NOT BUILD_SHARED_LIBS)
+# MSVC-style linkers resolve the circular references between this library and its crate without a merged archive.
+if(NOT BUILD_SHARED_LIBS AND NOT MSVC)
     add_custom_command(TARGET LibCompositing POST_BUILD
         COMMAND ${CMAKE_AR} -x $<TARGET_FILE:libcompositing_rust>
         COMMAND ${CMAKE_AR} -qS $<TARGET_FILE:LibCompositing> *.o
