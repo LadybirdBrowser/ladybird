@@ -33,6 +33,8 @@
 #if defined(AK_OS_MACOS)
 #    include <LibWebView/QuarantineMacOS.h>
 #    include <sys/xattr.h>
+#elif defined(AK_OS_WINDOWS)
+#    include <LibWebView/ZoneIdentifierWindows.h>
 #endif
 
 namespace WebView {
@@ -182,6 +184,9 @@ static void mark_as_downloaded([[maybe_unused]] Core::File& file, [[maybe_unused
     auto quarantine = ByteString::formatted("0083;{:08x};Ladybird;", UnixDateTime::now().seconds_since_epoch());
     if (::fsetxattr(file.fd(), "com.apple.quarantine", quarantine.characters(), quarantine.length(), 0, 0) < 0)
         dbgln("Unable to quarantine a download: {}", Error::from_errno(errno));
+#elif defined(AK_OS_WINDOWS)
+    if (auto result = mark_as_from_internet_zone(file); result.is_error())
+        dbgln("Unable to mark a download as coming from the internet zone: {}", result.error());
 #endif
 }
 
