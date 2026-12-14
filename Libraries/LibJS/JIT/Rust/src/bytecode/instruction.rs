@@ -219,7 +219,9 @@ impl Instruction<'_> {
             | Instruction::PutById { cache, .. }
             | Instruction::GetLength { cache, .. }
             | Instruction::GetByValue { cache, .. }
-            | Instruction::PutByValue { cache, .. } => Some(cache),
+            | Instruction::PutByValue { cache, .. }
+            | Instruction::GetPrivateById { cache, .. }
+            | Instruction::PutPrivateById { cache, .. } => Some(cache),
             _ => None,
         }
     }

@@ -841,9 +841,11 @@ pub struct PropertyCacheEntrySnapshot {
     /// accesses (`GetByValue`, `PutByValue`), whose entries are each for one
     /// (shape, key) pair: the entry only applies when the access's key operand
     /// is this exact string or symbol cell (keys are matched by identity, never
-    /// by contents). `None` for the caches of named accesses (`GetById` and
-    /// friends), whose instruction determines the property. Array index keys
-    /// never have entries; they use the elements fast paths.
+    /// by contents). For the caches of private accesses (`GetPrivateById`,
+    /// `PutPrivateById`), the private environment the access must run with.
+    /// `None` for the caches of named accesses (`GetById` and friends), whose
+    /// instruction determines the property. Array index keys never have
+    /// entries; they use the elements fast paths.
     pub key: Option<CellId>,
     /// `key` as the encoded (NaN-boxed) JS value the access's key operand holds
     /// when the entry applies, or 0 when there is no key. Comparing the operand's

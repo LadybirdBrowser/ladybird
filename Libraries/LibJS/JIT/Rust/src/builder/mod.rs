@@ -1974,6 +1974,16 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     return Ok(None);
                 }
             }
+            Instruction::GetPrivateById { dst, base, cache, .. } => {
+                if !self.try_build_get_private_by_id(dst, base, cache)? {
+                    return Ok(None);
+                }
+            }
+            Instruction::PutPrivateById { base, src, cache, .. } => {
+                if !self.try_build_put_private_by_id(base, src, cache)? {
+                    return Ok(None);
+                }
+            }
             Instruction::GetByValue {
                 dst,
                 base,

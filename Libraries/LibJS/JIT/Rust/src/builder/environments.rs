@@ -81,6 +81,14 @@ impl GraphBuilder<'_, '_> {
                 return Ok(self.emit(Op::LoadFunctionEnvironment { private }, &[address], Some(Repr::Pointer)));
             }
         }
+        if field == FrameField::PrivateEnvironment {
+            let function = self.frame_field(FrameField::Function)?;
+            return Ok(self.emit(
+                Op::LoadFunctionEnvironment { private: true },
+                &[function],
+                Some(Repr::Pointer),
+            ));
+        }
         let executable = self.function.executable;
         let missing = CompileFailure::InvalidBytecode {
             pc: self.function.pc,
@@ -91,8 +99,7 @@ impl GraphBuilder<'_, '_> {
             FrameField::Realm => executable.function.map(|function| function.realm),
             FrameField::Executable => Some(executable.cell),
             FrameField::Function => executable.function.map(|function| function.function),
-            // NB: Inlined callees never read it.
-            FrameField::PrivateEnvironment => None,
+            FrameField::PrivateEnvironment => unreachable!("loaded from the function above"),
         }
         .ok_or(missing)?;
         self.embed(cell);

@@ -90,6 +90,15 @@ function exitsWithUncreatedObject(n) {
     return object.a + object.b + doubled;
 }
 
+// Private accesses compare the private environment of their function with the one the code holds.
+class WithPrivateField {
+    #field = 7;
+    static read(object) {
+        return object.#field;
+    }
+}
+holder.withPrivateField = new WithPrivateField();
+
 // NB: Many callees make the call generic, so that the code calls whatever it is given.
 const stays = Array.from({ length: 8 }, () => () => {});
 let stayIndex = 0;
@@ -104,6 +113,7 @@ const compiled = [
     [callReadsCaptured, () => callReadsCaptured(), 42],
     [callsInlinedReader, () => callsInlinedReader(holder.point, false), 2],
     [exitsWithUncreatedObject, () => exitsWithUncreatedObject(1), 5],
+    [WithPrivateField.read, () => WithPrivateField.read(holder.withPrivateField), 7],
 ];
 for (const [f, run] of compiled) {
     jit.prepare(f);
