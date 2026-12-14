@@ -21,7 +21,7 @@ use crate::bytecode::executable::{
 use crate::bytecode::op;
 use crate::bytecode::operand::UNCACHED_SITE;
 use crate::bytecode::property_access::{
-    self, GetByIdMode, base_object_for_get, get_by_value_with_keyed_cache, get_cached_property_value,
+    self, GetByIdMode, Strict, base_object_for_get, get_by_value_with_keyed_cache, get_cached_property_value,
     get_with_property_lookup_cache, object_can_cache_property_additions, property_addition_is_cacheable,
     put_by_property_key, throw_if_nullish_put_base,
 };
@@ -47,7 +47,6 @@ use crate::runtime::object::{
 use crate::runtime::private_environment::PrivateEnvironment;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
-use crate::runtime::reference::Reference;
 use crate::runtime::shape::ShapeKey;
 use crate::runtime::typed_array::{Kind, is_valid_integer_index, typed_array_of_object};
 
@@ -662,6 +661,33 @@ pub fn put_by_spread(vm: &Vm, pc: u32, values: &mut op::PutBySpreadValues) -> Sl
     SlowPathControl::continue_at(pc + op::PutBySpread::LENGTH)
 }
 
+// 13.5.1.2 Runtime Semantics: Evaluation, https://tc39.es/ecma262/#sec-delete-operator-runtime-semantics-evaluation
+// UnaryExpression : delete UnaryExpression
+fn delete_property(vm: &Vm, base: Value, property_key: &PropertyKey, strict: Strict) -> ThrowCompletionOr<bool> {
+    // 5. If IsPropertyReference(ref) is true, then
+    // a. Assert: IsPrivateReference(ref) is false.
+    // b. If IsSuperReference(ref) is true, throw a ReferenceError exception.
+    // NB: The bytecode generator emits the throw.
+
+    // c. Let baseObj be ? ToObject(ref.[[Base]]).
+    let base_obj = base.to_object(vm)?;
+
+    // d. Let deleteStatus be ? baseObj.[[Delete]](ref.[[ReferencedName]]).
+    let delete_status = base_obj.internal_delete(vm, property_key)?;
+
+    // e. If deleteStatus is false and ref.[[Strict]] is true, throw a TypeError exception.
+    if !delete_status && strict == Strict::Yes {
+        return vm.throw_completion(
+            ErrorKind::TypeError,
+            ErrorType::ReferenceNullishDeleteProperty,
+            &[property_key, &base],
+        );
+    }
+
+    // f. Return deleteStatus.
+    Ok(delete_status)
+}
+
 pub fn delete_by_id(
     vm: &Vm,
     pc: u32,
@@ -672,7 +698,7 @@ pub fn delete_by_id(
     let result = asm_try!(
         vm,
         pc,
-        Reference::with_base_value(values.base, property_key, strict_at(vm, pc)).delete_(vm)
+        delete_property(vm, values.base, &property_key, strict_at(vm, pc))
     );
     values.dst = Value::from_bool(result);
     SlowPathControl::continue_at(pc + op::DeleteById::LENGTH)
@@ -692,7 +718,7 @@ pub fn delete_by_value(
     let result = asm_try!(
         vm,
         pc,
-        Reference::with_base_value(values.base, property_key, strict_at(vm, pc)).delete_(vm)
+        delete_property(vm, values.base, &property_key, strict_at(vm, pc))
     );
     values.dst = Value::from_bool(result);
     SlowPathControl::continue_at(pc + op::DeleteByValue::LENGTH)

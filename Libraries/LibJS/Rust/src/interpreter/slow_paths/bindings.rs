@@ -41,7 +41,7 @@ use crate::runtime::object::{
 };
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::PropertyKey;
-use crate::runtime::reference::{BaseType, Reference};
+use crate::runtime::reference::Reference;
 use crate::runtime::shape::ShapeKey;
 use crate::runtime::source_text_module::SourceTextModule;
 
@@ -265,15 +265,11 @@ fn asm_dynamic_get_callee_and_this_from_environment(
 
     let callee = asm_try!(vm, pc, reference.get_value(vm));
 
-    let mut this_value = Value::UNDEFINED;
-    if reference.is_environment_reference()
-        && let Some(base_object) = reference.base_environment().with_base_object()
-    {
-        this_value = Value::from_object(base_object);
-    }
-
     *callee_dst = callee;
-    *this_value_dst = this_value;
+    *this_value_dst = reference
+        .base_environment()
+        .with_base_object()
+        .map_or(Value::UNDEFINED, Value::from_object);
     continue_after_instruction(pc)
 }
 
@@ -345,7 +341,7 @@ fn update_dynamic_global_variable_cache(
     reference: &Reference,
     cache: &EnvironmentCoordinateCacheSlot,
 ) {
-    if cache.index == UNCACHED_SITE || cache.get().get().is_valid() || !reference.is_environment_reference() {
+    if cache.index == UNCACHED_SITE || cache.get().get().is_valid() || reference.is_unresolvable() {
         return;
     }
     let base_environment = reference.base_environment();
@@ -353,7 +349,7 @@ fn update_dynamic_global_variable_cache(
         return;
     }
 
-    let identifier = reference.name().as_string();
+    let identifier = reference.name();
     let mut hops = 0;
     let mut environment = current_environment;
     while environment != base_environment {
@@ -927,7 +923,6 @@ pub fn resolve_binding(
         return SlowPathControl::continue_at(pc + op::ResolveBinding::LENGTH);
     }
 
-    assert!(reference.is_environment_reference());
     values.dst = Value::from_environment(reference.base_environment());
     SlowPathControl::continue_at(pc + op::ResolveBinding::LENGTH)
 }
@@ -983,12 +978,8 @@ pub fn get_resolved_binding(
     values: &mut op::GetResolvedBindingValues,
 ) -> SlowPathControl {
     let identifier = get_identifier(vm, &instruction.identifier);
-    let strict = strict_at(vm, pc);
-    let reference = if values.environment.is_null() {
-        Reference::with_base_type(BaseType::Unresolvable, PropertyKey::from(identifier), strict)
-    } else {
-        Reference::with_base_environment(values.environment.as_environment(), identifier, strict, None)
-    };
+    let environment = (!values.environment.is_null()).then(|| values.environment.as_environment());
+    let reference = Reference::new(environment, identifier, strict_at(vm, pc), None);
     values.dst = asm_try!(vm, pc, reference.get_value(vm));
     SlowPathControl::continue_at(pc + op::GetResolvedBinding::LENGTH)
 }
@@ -1000,13 +991,8 @@ pub fn set_resolved_binding(
     values: &mut op::SetResolvedBindingValues,
 ) -> SlowPathControl {
     let identifier = get_identifier(vm, &instruction.identifier);
-    let strict = strict_at(vm, pc);
-    let environment = values.environment;
-    let reference = if environment.is_null() {
-        Reference::with_base_type(BaseType::Unresolvable, PropertyKey::from(identifier), strict)
-    } else {
-        Reference::with_base_environment(environment.as_environment(), identifier, strict, None)
-    };
+    let environment = (!values.environment.is_null()).then(|| values.environment.as_environment());
+    let reference = Reference::new(environment, identifier, strict_at(vm, pc), None);
     asm_try!(vm, pc, reference.put_value(vm, values.src));
     SlowPathControl::continue_at(pc + op::SetResolvedBinding::LENGTH)
 }
