@@ -644,8 +644,25 @@ impl Item {
         context.style(context.parent_node(self.node))
     }
 
-    pub(crate) fn is_ascii_whitespace(&self, context: &inline_formatting_context::InlineFormattingContext<'_>) -> bool {
+    pub(crate) fn is_whitespace(
+        &self,
+        context: &inline_formatting_context::InlineFormattingContext<'_>,
+        prepared: &PreparedInlineContent,
+    ) -> bool {
         assert_eq!(self.type_, ItemType::Text);
+        if self.is_collapsible_whitespace {
+            return true;
+        }
+        // A split item owns its glyphs and can be all whitespace even if the whole item wasn't.
+        // The chunker includes vertical tabs, so only use its answer to rule out whitespace.
+        if self.owned_glyph_run.is_none()
+            && self.length_in_node != 0
+            && !self
+                .prepared_item(prepared)
+                .has(PreparedItem::TRAILING_WHITESPACE_IS_WHOLE_ITEM)
+        {
+            return false;
+        }
         let text = &context.pass.text_content(self.node).text;
         text[self.offset_in_node..self.offset_in_node + self.length_in_node]
             .iter()
@@ -660,13 +677,13 @@ impl Item {
             .is_some_and(|unit| is_ascii_space(*unit))
     }
 
-    pub(crate) fn allows_overflow_break(
+    fn allows_overflow_break(
         &self,
         context: &inline_formatting_context::InlineFormattingContext<'_>,
+        prepared: &PreparedInlineContent,
     ) -> bool {
         self.type_ == ItemType::Text
-            && !self.is_collapsible_whitespace
-            && !self.is_ascii_whitespace(context)
+            && !self.is_whitespace(context, prepared)
             && context.overflow_break_applies(self.node)
     }
 
@@ -3311,7 +3328,7 @@ impl InlineLevelIterator {
                 // NB: White space ends the run only where it wraps.
                 ItemType::Text => {
                     !next.can_break_before
-                        && (!(next.is_collapsible_whitespace || next.is_ascii_whitespace(context))
+                        && (!next.is_whitespace(context, &self.prepared)
                             || context.style(context.parent_node(next.node)).text_wrap_mode() != text_wrap_mode::WRAP)
                 }
                 _ => false,
@@ -3332,7 +3349,7 @@ impl InlineLevelIterator {
             && item.trailing_whitespace.length_in_code_units == 0
             && self.items().first().is_none_or(|next| next.can_break_before)
             && !item.has_soft_wraps(&self.prepared)
-            && (!stop_at_overflow_breakable_text || !item.allows_overflow_break(context))
+            && (!stop_at_overflow_breakable_text || !item.allows_overflow_break(context, &self.prepared))
         {
             let hyphen = hyphen_ending_sequence(
                 context,
@@ -3468,7 +3485,7 @@ impl InlineLevelIterator {
         self.items
             .as_slice()
             .first()
-            .is_some_and(|item| item.allows_overflow_break(context))
+            .is_some_and(|item| item.allows_overflow_break(context, &self.prepared))
     }
 
     pub(crate) fn fragmented_inlines_in_pre_order(
@@ -3640,7 +3657,7 @@ fn sequence_length<'item>(
             ItemType::Text => {
                 let style = item.text_style(context);
                 if style.text_wrap_mode() == text_wrap_mode::WRAP {
-                    if item.is_collapsible_whitespace || item.is_ascii_whitespace(context) {
+                    if item.is_whitespace(context, prepared) {
                         return (length, SequenceEnd::Whitespace);
                     }
                     if stop_at_overflow_breakable_text && context.overflow_break_applies_to_style(style) {

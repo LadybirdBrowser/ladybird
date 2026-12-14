@@ -3504,8 +3504,8 @@ impl<'context> InlineFormattingContext<'context> {
                     line_builder
                         .add_strut_of_empty_inline_box(empty_box.node, pending_leading_edges + empty_box.leading_edges);
                 }
-                if item.is_collapsible_whitespace
-                    || (item.type_ == inline_level_iterator::ItemType::Text && item.is_ascii_whitespace(self))
+                if item.type_ == inline_level_iterator::ItemType::Text
+                    && item.is_whitespace(self, iterator.prepared_content())
                 {
                     // NB: Preserved white space stays on the line, hanging off its end if it has to, so a box after
                     //     it comes after it on the line too.
@@ -3846,7 +3846,7 @@ impl<'context> InlineFormattingContext<'context> {
                         }
                     };
                     if style.text_wrap_mode() == text_wrap_mode::WRAP {
-                        let is_whitespace = item.is_collapsible_whitespace || item.is_ascii_whitespace(self);
+                        let is_whitespace = item.is_whitespace(self, iterator.prepared_content());
                         let line_ends_in_whitespace = self
                             .line_data()
                             .line_boxes
@@ -5374,8 +5374,7 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
                 // when the entire advance can join a preceding sequence of trailing whitespace.
                 if !MIN_CONTENT {
                     let joins_trailing_whitespace = border_box_inline_size == trailing_whitespace_inline_size
-                        && ((style.text_wrap_mode() == text_wrap_mode::WRAP
-                            && (item.is_collapsible_whitespace || item.is_ascii_whitespace(context)))
+                        && ((style.text_wrap_mode() == text_wrap_mode::WRAP && item.is_whitespace(context, prepared))
                             || item.ends_in_ascii_space(context));
                     self.lines.append(
                         border_box_inline_size,
@@ -5388,7 +5387,7 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
                 // start a line, a soft hyphen at the end of this item adds a visible hyphen.
                 let breaks_after_item = || inline_level_iterator::starts_line_content(remaining_items.iter());
                 if style.text_wrap_mode() == text_wrap_mode::WRAP {
-                    let is_whitespace = item.is_collapsible_whitespace || item.is_ascii_whitespace(context);
+                    let is_whitespace = item.is_whitespace(context, prepared);
                     let breaks_between_graphemes = !is_whitespace && breaks_between_graphemes(style);
                     let opportunity = if self.lines.breaks_before_next_fragment() {
                         let can_break_after_previous_grapheme_broken_item =
