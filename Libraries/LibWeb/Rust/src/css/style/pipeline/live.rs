@@ -3812,7 +3812,8 @@ impl<'a> Follower<'a> {
         if self.all_in_the_document {
             return Some(None);
         }
-        let scopes = self.index.scopes_of(self.index.entries.placement(entry as usize).group);
+        let group = self.index.entries.placement(entry as usize).group;
+        let scopes = self.index.scopes_of(group);
         let scope = match *scopes {
             [] => return None,
             [TreeScopeID::DOCUMENT] => return Some(None),
@@ -3829,7 +3830,7 @@ impl<'a> Follower<'a> {
                     )
                     .chain(state.scopes_slotted_into(element))
                     .chain(state.part_exposure_scopes(element))
-                    .filter(|scope| scopes.contains(scope));
+                    .filter(|scope| self.index.group_of(*scope) == Some(group));
                 let scope = reaching.next()?;
                 if reaching.any(|other| other != scope) {
                     return None;
