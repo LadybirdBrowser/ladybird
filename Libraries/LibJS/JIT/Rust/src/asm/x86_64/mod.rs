@@ -316,7 +316,7 @@ impl<'a> Assembler<'a> {
     //               opcode and which kind of operand they have. Inline the encoding helpers so the
     //               opcode becomes a fixed-size store and the other addressing modes fall away.
     #[inline(always)]
-    fn emit_rex(&mut self, w: bool, reg: u8, rm: &Rm, byte_registers: ByteRegisters) {
+    fn emit_opcode(&mut self, w: bool, reg: u8, rm: &Rm, byte_registers: ByteRegisters, opcode: &[u8]) {
         let mut rex = 0x40;
         if w {
             rex |= 0x08;
@@ -348,7 +348,18 @@ impl<'a> Assembler<'a> {
             _ => false,
         };
         if rex != 0x40 || needs_byte_rex {
-            self.buffer.emit_u8(rex);
+            // Emit the REX prefix with the opcode so we only have to grow the buffer once.
+            // The opcode length is a constant at the call sites.
+            match *opcode {
+                [op] => self.buffer.emit_bytes(&[rex, op]),
+                [first, second] => self.buffer.emit_bytes(&[rex, first, second]),
+                _ => {
+                    self.buffer.emit_u8(rex);
+                    self.buffer.emit_bytes(opcode);
+                }
+            }
+        } else {
+            self.buffer.emit_bytes(opcode);
         }
     }
 
@@ -426,8 +437,7 @@ impl<'a> Assembler<'a> {
             Prefix::Rep => self.buffer.emit_u8(0xf3),
             Prefix::Repne => self.buffer.emit_u8(0xf2),
         }
-        self.emit_rex(w, reg, &rm, byte_registers);
-        self.buffer.emit_bytes(opcode);
+        self.emit_opcode(w, reg, &rm, byte_registers, opcode);
         self.emit_modrm_rm(reg, &rm, trailing_immediate_size);
     }
 
@@ -478,8 +488,7 @@ impl<'a> Assembler<'a> {
 
     /// `mov r32, imm32`, zero-extending into the upper half.
     pub fn mov_ri32(&mut self, dst: Gpr, imm: u32) {
-        self.emit_rex(false, 0, &Rm::Reg(dst.0), ByteRegisters::No);
-        self.buffer.emit_u8(0xb8 | (dst.0 & 7));
+        self.emit_opcode(false, 0, &Rm::Reg(dst.0), ByteRegisters::No, &[0xb8 | (dst.0 & 7)]);
         self.buffer.emit_u32(imm);
     }
 
@@ -491,8 +500,7 @@ impl<'a> Assembler<'a> {
 
     /// `movabs r64, imm64`.
     pub fn movabs(&mut self, dst: Gpr, imm: u64) {
-        self.emit_rex(true, 0, &Rm::Reg(dst.0), ByteRegisters::No);
-        self.buffer.emit_u8(0xb8 | (dst.0 & 7));
+        self.emit_opcode(true, 0, &Rm::Reg(dst.0), ByteRegisters::No, &[0xb8 | (dst.0 & 7)]);
         self.buffer.emit_u64(imm);
     }
 
@@ -1062,13 +1070,11 @@ impl<'a> Assembler<'a> {
     }
 
     pub fn push(&mut self, reg: Gpr) {
-        self.emit_rex(false, 0, &Rm::Reg(reg.0), ByteRegisters::No);
-        self.buffer.emit_u8(0x50 | (reg.0 & 7));
+        self.emit_opcode(false, 0, &Rm::Reg(reg.0), ByteRegisters::No, &[0x50 | (reg.0 & 7)]);
     }
 
     pub fn pop(&mut self, reg: Gpr) {
-        self.emit_rex(false, 0, &Rm::Reg(reg.0), ByteRegisters::No);
-        self.buffer.emit_u8(0x58 | (reg.0 & 7));
+        self.emit_opcode(false, 0, &Rm::Reg(reg.0), ByteRegisters::No, &[0x58 | (reg.0 & 7)]);
     }
 
     pub fn ret(&mut self) {
