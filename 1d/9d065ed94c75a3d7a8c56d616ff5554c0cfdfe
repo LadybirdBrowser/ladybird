@@ -1,0 +1,10 @@
+Under containment, Ladybird keeps a form control’s default size in
+each axis that contain-intrinsic-size leaves unset, except a slider’s
+block size under size containment, which is zero. That’s what Chrome
+159 does, in every case of the test (contain: size, inline-size, and
+container-type: inline-size on text, number, textarea, checkbox,
+radio, and range controls, and contain-intrinsic-size). WebKit 26.5
+also keeps the block size of text controls, but zeroes the inline size
+of every one of them, and both sizes of a slider. Firefox 151 ignores
+containment on form controls entirely. So in each axis, Chrome’s
+result is the one two of the three engines agree on.
