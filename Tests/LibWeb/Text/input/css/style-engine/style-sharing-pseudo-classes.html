@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    x-row:lang(fr) h1 { padding-top: 1px; }
+    x-row:dir(rtl) h1 { padding-right: 2px; }
+    x-row:state(active) h1 { padding-bottom: 3px; }
+    h1:heading(2) { padding-left: 4px; }
+    x-row:state(active) + x-row h1 { margin-left: 5px; }
+</style>
+<main>
+    <x-row lang="en" dir="ltr"><h1></h1></x-row>
+    <x-row lang="fr" dir="ltr"><h1></h1></x-row>
+    <x-row lang="en" dir="rtl"><h1></h1></x-row>
+    <x-row lang="en" dir="ltr"><h1></h1></x-row>
+    <x-row lang="en" dir="ltr" headingoffset="1"><h1></h1></x-row>
+</main>
+<script>
+    customElements.define("x-row", class extends HTMLElement {
+        constructor() {
+            super();
+            this.states = this.attachInternals().states;
+        }
+    });
+
+    test(() => {
+        const rows = document.querySelectorAll("x-row");
+        function checkHeadings() {
+            for (const row of rows) {
+                const style = getComputedStyle(row.firstElementChild);
+                println(`${style.paddingTop} ${style.paddingRight} ${style.paddingBottom} ${style.paddingLeft} ${style.marginLeft}`);
+            }
+        }
+
+        rows[3].states.add("active");
+        checkHeadings();
+
+        rows[0].states.add("active");
+        rows[1].lang = "en";
+        rows[2].dir = "ltr";
+        rows[3].states.delete("active");
+        rows[4].removeAttribute("headingoffset");
+        checkHeadings();
+    });
+</script>
