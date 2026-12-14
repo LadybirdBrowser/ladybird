@@ -339,6 +339,15 @@ impl NativeStyleSheet {
             }
             prefix.truncate(prefix_length);
         }
+        // An import can introduce layers even without a layer name of its own. Once CSSOM
+        // exposes or edits a rule, shared_contents() no longer vouches for the whole tree.
+        if self
+            .rules
+            .shared_contents()
+            .is_some_and(|sheet| !sheet.has_layer_or_import_rules)
+        {
+            return;
+        }
         if self.media.matches() {
             let _ = self.rules.visit_rules(&mut |rule| {
                 visit(self, rule, prefix, visit_name);
@@ -900,6 +909,24 @@ mod tests {
                 .map(|name| name.encode_utf16().collect::<Vec<_>>())
                 .collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn layer_names_follow_edits_to_initially_unlayered_sheets() {
+        let parsed = parse(".item { color: green }");
+        assert!(!parsed.has_layer_or_import_rules);
+        let first = sheet(&parsed);
+        let second = sheet(&parsed);
+        assert_layers(&first, &[]);
+        let layer = sheet(&parse("@layer added;"));
+        first.rules.insert(0, layer.rules.rule_at(0));
+        assert_layers(&first, &["根.added"]);
+        assert_layers(&second, &[]);
+        first.rules.remove(0);
+        assert_layers(&first, &[]);
+
+        assert!(parse("@media all { @layer nested; }").has_layer_or_import_rules);
+        assert!(parse("@import 'other.css';").has_layer_or_import_rules);
     }
 
     #[test]
