@@ -401,7 +401,12 @@ impl FFmpegAudioDecoder {
 impl AudioDecoder for FFmpegAudioDecoder {
     fn receive_coded_data(&mut self, coded_frame: &CodedFrame) -> DecoderErrorOr<()> {
         let coded_data = coded_frame.data();
-        assert!(coded_data.len() < i32::MAX as usize);
+        if coded_data.len() >= i32::MAX as usize {
+            return Err(DecoderError::with_description(
+                DecoderErrorCategory::Corrupted,
+                "Coded frame is too large for FFmpeg",
+            ));
+        }
 
         let mut new_codec_configuration: &[u8] = &[];
         let mut replacement_configuration = None;
