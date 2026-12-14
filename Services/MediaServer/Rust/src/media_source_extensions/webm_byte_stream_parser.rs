@@ -205,7 +205,7 @@ impl WebMByteStreamParser {
 
 fn try_read_cluster_header(
     streamer: &mut Streamer<'_>,
-    segment_information: Option<&SegmentInformation>,
+    segment_information: &SegmentInformation,
 ) -> DecoderErrorOr<MediaSegmentParsingData> {
     let first_element_id = streamer.read_element_id()?;
     if first_element_id != CLUSTER_ELEMENT_ID {
@@ -227,7 +227,7 @@ fn try_read_cluster_header(
         ));
     }
 
-    let timestamp_scale = segment_information.unwrap().timestamp_scale();
+    let timestamp_scale = segment_information.timestamp_scale();
     let timecode = Duration::from_nanoseconds(clamp_to::<i64, _>(streamer.read_u64()?.saturating_mul(timestamp_scale)));
 
     let mut remaining_bytes = None;
@@ -250,7 +250,7 @@ fn try_read_cluster_header(
 }
 
 struct BlockReadingState<'a> {
-    segment_information: Option<&'a SegmentInformation>,
+    segment_information: &'a SegmentInformation,
     track_entries: &'a TrackEntries,
     tracks_needing_codec_configuration: &'a mut HashSet<u64>,
     track_block_contexts: &'a mut TrackBlockContexts,
@@ -270,7 +270,7 @@ fn try_read_block(
             Reader::parse_simple_block(
                 streamer,
                 state.media_segment_data.timecode,
-                state.segment_information.unwrap().timestamp_scale(),
+                state.segment_information.timestamp_scale(),
                 state.track_block_contexts,
             )?
         } else {
@@ -278,7 +278,7 @@ fn try_read_block(
             Reader::parse_block_group(
                 streamer,
                 state.media_segment_data.timecode,
-                state.segment_information.unwrap().timestamp_scale(),
+                state.segment_information.timestamp_scale(),
                 state.track_block_contexts,
             )?
         };
@@ -468,6 +468,12 @@ impl ByteStreamParser for WebMByteStreamParser {
 
     // https://w3c.github.io/mse-byte-stream-format-webm/#webm-media-segments
     fn parse_media_segment(&mut self, cursor: &mut dyn MediaStreamCursor) -> DecoderErrorOr<ParseMediaSegmentResult> {
+        let Some(segment_information) = self.segment_information.as_ref() else {
+            return Err(DecoderError::corrupted(
+                "A media segment appeared before any initialization segment",
+            ));
+        };
+
         let mut streamer = Streamer::new(cursor);
         let mut result = ParseMediaSegmentResult::default();
 
@@ -475,7 +481,7 @@ impl ByteStreamParser for WebMByteStreamParser {
         if self.current_media_segment_data.is_none() {
             let cluster_position = streamer.position();
 
-            let cluster_header_result = try_read_cluster_header(&mut streamer, self.segment_information.as_ref());
+            let cluster_header_result = try_read_cluster_header(&mut streamer, segment_information);
             let cluster_header = match cluster_header_result {
                 Ok(cluster_header) => cluster_header,
                 Err(error) => {
@@ -495,7 +501,7 @@ impl ByteStreamParser for WebMByteStreamParser {
 
         // NB: Read all the blocks we can until we reach the end of the cluster.
         let mut state = BlockReadingState {
-            segment_information: self.segment_information.as_ref(),
+            segment_information,
             track_entries: &self.track_entries,
             tracks_needing_codec_configuration: &mut self.tracks_needing_codec_configuration,
             track_block_contexts: &mut self.track_block_contexts,

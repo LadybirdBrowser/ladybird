@@ -148,6 +148,20 @@ fn cluster_timecodes_saturate_when_the_timestamp_scale_overflows_them() {
 }
 
 #[test]
+fn a_cluster_before_any_initialization_segment_is_an_error() {
+    let mut data = Vec::new();
+    append_valid_cluster(&mut data);
+
+    let mut cursor = ReadonlyBytesCursor::new(&data);
+    let mut parser = WebMByteStreamParser::new();
+    assert!(parser.sniff_segment_type(&mut cursor).unwrap() == SegmentType::MediaSegment);
+    let Err(error) = parser.parse_media_segment(&mut cursor) else {
+        panic!("The media segment was parsed");
+    };
+    assert_eq!(error.category(), DecoderErrorCategory::Corrupted);
+}
+
+#[test]
 fn a_cluster_whose_header_is_incomplete_waits_for_more_data() {
     let data = read_test_file("./vp9_alpha_ramp.webm");
 
