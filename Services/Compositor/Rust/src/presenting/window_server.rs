@@ -23,6 +23,7 @@ use libcompositing_rust::display_list::layers::{
     CompositeChild, GroupIndex, Layer, LayerContent, LayerIndex, LayerPresentation, SpaceToFrame,
     WindowServerCompositing, WindowServerPlacementsOfMedia,
 };
+use libcompositing_rust::display_list::replay::ScrollbarPart;
 use libcompositing_rust::display_list::summary::LiveContent as LiveMedia;
 use libcompositing_rust::display_list::tiles::TileCoord;
 use libcompositing_rust::display_list::window_server_placement::{
@@ -636,24 +637,26 @@ impl ContextPresenting {
                     return;
                 }
                 if let LayerContent::OwnSurface(_) = layer.content {
-                    if let Some((surface, rect_in_layer_space)) =
-                        self.layers.tiles.own_surface_of(&compositing.identity)
-                    {
-                        let draw = TileDraw::TileSurface {
-                            coord: TileCoord::new(0, 0),
+                    let draws = self
+                        .layers
+                        .tiles
+                        .own_surfaces_of(compositing.identity)
+                        .map(|(scrollbar_part, surface, rect_in_layer_space)| TileDraw::TileSurface {
+                            // The sublayer of a thumb is the same one in a frame that fills the gutter below it.
+                            coord: TileCoord::new(i32::from(scrollbar_part == Some(ScrollbarPart::Thumb)), 0),
                             surface,
                             every_pixel_is_opaque: false,
                             rect_in_layer_space,
                             rect_in_surface: rect_of_size(size_of(rect_in_layer_space)),
-                        };
-                        self.append_sublayers_of_tiled_layer(
-                            &mut sublayers,
-                            compositing,
-                            vec![draw],
-                            group_index,
-                            raster_moves_by_whole_pixels_only,
-                        );
-                    }
+                        })
+                        .collect();
+                    self.append_sublayers_of_tiled_layer(
+                        &mut sublayers,
+                        compositing,
+                        draws,
+                        group_index,
+                        raster_moves_by_whole_pixels_only,
+                    );
                     return;
                 }
                 let draws = self.layers.tiles.draws_reaching_into(compositing, rect_of_raster_shown);

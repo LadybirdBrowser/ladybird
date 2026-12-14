@@ -19,8 +19,9 @@ use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
 use crate::surfaces::presentable_surface::PresentableSurface;
 use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::layers::{LayerIdentity, SpaceToFrame};
+use libcompositing_rust::display_list::replay::ScrollbarPart;
 use libcompositing_rust::display_list::summary::LiveContent;
-use libcompositing_rust::display_list::tile_keys::{ContentHash, TileCoverage};
+use libcompositing_rust::display_list::tile_keys::{ContentHash, SurfaceOfMedia, TileCoverage};
 use libcompositing_rust::display_list::tiles::{
     CellRange, TILE_BORDER_IN_DEVICE_PIXELS, TILE_HEIGHT_IN_DEVICE_PIXELS, TILE_WIDTH_IN_DEVICE_PIXELS, TileCoord,
     entries_within, with_tile_border,
@@ -65,6 +66,10 @@ fn size_of_own_surface_holding(rect: IntRect) -> IntSize {
         height: next_power_of_two(rect.height),
     }
 }
+
+/// A caret or a nested context has one surface, of no part of a scroll bar.
+const SCROLLBAR_PARTS_OF_OWN_SURFACES_IN_PAINT_ORDER: [Option<ScrollbarPart>; 3] =
+    [None, Some(ScrollbarPart::Gutter), Some(ScrollbarPart::Thumb)];
 
 fn is_layer_of_nested_context(identity: &LayerIdentity) -> bool {
     matches!(
@@ -300,17 +305,9 @@ pub(super) struct RasteredLayer {
     pub(super) tile_count: u64,
 }
 
-/// What the surface of a caret, a scroll bar or a nested context holds: what its records draw, rastered into `rect` of
-/// the layer's space.
-#[derive(Clone, Copy, PartialEq)]
-pub(super) struct OwnSurfacePainting {
-    pub(super) content_hash: ContentHash,
-    pub(super) rect: IntRect,
-}
-
 struct HeldOwnSurface {
     surface: Rc<PresentableSurface>,
-    painting: OwnSurfacePainting,
+    holds: SurfaceOfMedia,
 }
 
 /// The tiles the layers of a context hold under the identities of the layers, and the pool of their pixels.
@@ -318,8 +315,8 @@ struct HeldOwnSurface {
 pub(super) struct LayerTiles {
     held_by_layer: HashMap<LayerIdentity, HeldTiles>,
     pool: TilePool,
-    /// The surface a window server that shows tiles shows each caret, scroll bar and nested context from.
-    own_surface_by_layer: HashMap<LayerIdentity, HeldOwnSurface>,
+    /// The surfaces a window server that shows tiles shows each caret, scroll bar and nested context from.
+    own_surface_by_layer_and_scrollbar_part: HashMap<(LayerIdentity, Option<ScrollbarPart>), HeldOwnSurface>,
     /// Whether a layer took or let go of tiles, or the pixels of pooled tiles changed, since spare tiles were last
     /// evicted.
     changed_since_eviction: bool,
@@ -531,40 +528,43 @@ impl LayerTiles {
         let layer_count_before = self.held_by_layer.len();
         self.held_by_layer.retain(|identity, _| identities.contains(identity));
         self.changed_since_eviction |= self.held_by_layer.len() != layer_count_before;
-        self.own_surface_by_layer
-            .retain(|identity, _| identities.contains(identity));
+        self.own_surface_by_layer_and_scrollbar_part
+            .retain(|(identity, _), _| identities.contains(identity));
     }
 
-    /// Keeps the surface that the window server shows the caret, scroll bar or nested context of the layer of
-    /// `identity` from, and paints `painting` into it with `paint` where it holds something else, or is on another
-    /// backend than `like`, as each time a caret blinks, a thumb moves or the nested context presents a frame. Nothing
-    /// is painted into a surface the window server shows or still reads, so the layer takes a spare surface and spares
-    /// the one it held. The sides of the surface of a caret or a scroll bar are powers of two, so that a scroll bar
-    /// that grows or shrinks with the viewport mostly takes a spare one. Answers whether it painted. Where no surface
-    /// can be had, the window server shows nothing of the layer.
+    /// Keeps a surface that the window server shows what `drawn` tells of the caret, scroll bar or nested context of
+    /// the layer of `identity` from, and paints it with `paint` where it holds other pixels, or is on another backend
+    /// than `like`, as each time a caret blinks, a scroll bar fades or the nested context presents a frame. A surface
+    /// that holds those pixels for another place, as that of a thumb that moved along its track, is shown there as it
+    /// is. Nothing is painted into a surface the window server shows or still reads, so the layer takes a spare
+    /// surface and spares the one it held. The sides of the surface of a caret or a scroll bar are powers of two, so
+    /// that a scroll bar that grows or shrinks with the viewport mostly takes a spare one. Answers whether it painted.
+    /// Where no surface can be had, the window server shows nothing of what `drawn` tells.
     pub(super) fn paint_own_surface(
         &mut self,
         env: &PresentingEnvironment<'_>,
         like: &Rc<PaintingSurface>,
         identity: LayerIdentity,
-        painting: OwnSurfacePainting,
+        drawn: SurfaceOfMedia,
         paint: impl FnOnce(&Rc<PaintingSurface>),
     ) -> bool {
         let usable = |surface: &Rc<PresentableSurface>| {
             surface.can_be_shown_by_window_server() && surface.painting_surface().shares_backend_with(like)
         };
-        if self
-            .own_surface_by_layer
-            .get(&identity)
-            .is_some_and(|held| held.painting == painting && usable(&held.surface))
+        let key = (identity, drawn.scrollbar_part);
+        if let Some(held) = self.own_surface_by_layer_and_scrollbar_part.get_mut(&key)
+            && held.holds.content_hash == drawn.content_hash
+            && size_of(held.holds.rect) == size_of(drawn.rect)
+            && usable(&held.surface)
         {
+            held.holds = drawn;
             return false;
         }
-        self.spare_own_surface(env, &identity);
+        self.spare_own_surface(env, &key);
         let size = if is_layer_of_nested_context(&identity) {
-            size_of(painting.rect)
+            size_of(drawn.rect)
         } else {
-            size_of_own_surface_holding(painting.rect)
+            size_of_own_surface_holding(drawn.rect)
         };
         let surfaces_made = &mut self.surfaces_made;
         let Some(surface) = self.spare_surfaces.take(size, usable).or_else(|| {
@@ -578,26 +578,53 @@ impl LayerTiles {
         raster.clear(target, Color::TRANSPARENT);
         let state = target
             .target_state()
-            .translated(-painting.rect.x as f32, -painting.rect.y as f32)
-            .clipped(painting.rect);
+            .translated(-drawn.rect.x as f32, -drawn.rect.y as f32)
+            .clipped(drawn.rect);
         target.with_target_state(state, || paint(target));
-        self.own_surface_by_layer
-            .insert(identity, HeldOwnSurface { surface, painting });
+        self.own_surface_by_layer_and_scrollbar_part
+            .insert(key, HeldOwnSurface { surface, holds: drawn });
         true
     }
 
-    pub(super) fn spare_own_surface(&mut self, env: &PresentingEnvironment<'_>, identity: &LayerIdentity) {
-        if let Some(left) = self.own_surface_by_layer.remove(identity) {
+    fn spare_own_surface(&mut self, env: &PresentingEnvironment<'_>, key: &(LayerIdentity, Option<ScrollbarPart>)) {
+        if let Some(left) = self.own_surface_by_layer_and_scrollbar_part.remove(key) {
             self.spare_surfaces.keep(left.surface, env.now);
             self.changed_since_eviction = true;
         }
     }
 
-    /// The surface the window server shows the caret, scroll bar or nested context of the layer of `identity` from, and
-    /// where it lies in the layer's space.
-    pub(super) fn own_surface_of(&self, identity: &LayerIdentity) -> Option<(&Rc<PresentableSurface>, IntRect)> {
-        let held = self.own_surface_by_layer.get(identity)?;
-        Some((&held.surface, held.painting.rect))
+    /// Spares the surfaces of the layer of `identity` that hold none of `drawn`.
+    pub(super) fn spare_own_surfaces_holding_none_of(
+        &mut self,
+        env: &PresentingEnvironment<'_>,
+        identity: LayerIdentity,
+        drawn: &[Option<SurfaceOfMedia>; 2],
+    ) {
+        for scrollbar_part in SCROLLBAR_PARTS_OF_OWN_SURFACES_IN_PAINT_ORDER {
+            if !drawn
+                .iter()
+                .flatten()
+                .any(|drawn| drawn.scrollbar_part == scrollbar_part)
+            {
+                self.spare_own_surface(env, &(identity, scrollbar_part));
+            }
+        }
+    }
+
+    /// The surfaces the window server shows the caret, scroll bar or nested context of the layer of `identity` from,
+    /// in paint order, and where each lies in the layer's space.
+    pub(super) fn own_surfaces_of(
+        &self,
+        identity: LayerIdentity,
+    ) -> impl Iterator<Item = (Option<ScrollbarPart>, &Rc<PresentableSurface>, IntRect)> {
+        SCROLLBAR_PARTS_OF_OWN_SURFACES_IN_PAINT_ORDER
+            .into_iter()
+            .filter_map(move |scrollbar_part| {
+                let held = self
+                    .own_surface_by_layer_and_scrollbar_part
+                    .get(&(identity, scrollbar_part))?;
+                Some((scrollbar_part, &held.surface, held.holds.rect))
+            })
     }
 
     /// Evicts spare tiles where the tiles changed since spare tiles were last evicted, as otherwise every tile held then

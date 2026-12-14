@@ -20,9 +20,7 @@ use super::layer_overlay::{
 use super::tile_keying::{
     LayerTileKeyingInputs, LiveContentVersionsSnapshot, PendingTileKeying, TileKeyingAttempt, TileKeyingJob,
 };
-use super::tiles::{
-    LayerTiles, LayerToRaster, OwnSurfacePainting, TileDraw, TileShownInFrame, joined_rects_of_grid_given_row_by_row,
-};
+use super::tiles::{LayerTiles, LayerToRaster, TileDraw, TileShownInFrame, joined_rects_of_grid_given_row_by_row};
 use super::window_server::{WhyMediaIsReplayed, WindowServerLayers};
 use super::{
     ContextPresenting, FrameToPaint, NestedContexts, PresentingEnvironment, composite_inside_effects_of_frame,
@@ -55,7 +53,7 @@ use libcompositing_rust::display_list::replay::{
 use libcompositing_rust::display_list::storage::ListSpan;
 use libcompositing_rust::display_list::tile_keys::{
     ContentHash, FrameStateReadByReplay, KeyedTile, LayerRasterSettings, LayerTileKeys, LiveContentVersions,
-    TileCoverage, TileKeyingOfList, TileKeyingOfRasterSpace,
+    SurfaceOfMedia, TileCoverage, TileKeyingOfList, TileKeyingOfRasterSpace,
 };
 use libcompositing_rust::display_list::tiles::{TILE_HEIGHT_IN_DEVICE_PIXELS, TILE_WIDTH_IN_DEVICE_PIXELS};
 use libcompositing_rust::host::FfiRasterPainter;
@@ -102,6 +100,8 @@ const MAXIMUM_COMPOSITED_EFFECT_READS_TESTED_ONE_BY_ONE: usize = 64;
 struct MediaRecordsReplayedInFrame {
     content_hash: ContentHash,
     reach_in_frame: IntRect,
+    /// The surfaces the layer of a caret, a scroll bar or a nested context shows it from, in paint order.
+    surfaces: [Option<SurfaceOfMedia>; 2],
 }
 
 struct LiveContentVersionsOfFrame<'a> {
@@ -1650,10 +1650,14 @@ impl ContextPresenting {
             let layer_index = compositing.layer_index;
             let layer = &stack.layer(layer_index);
             if let Some(media) = layer.content.placed_media() {
-                let raster_space_index = stack.space_of_layer(layer_index);
+                let tile_keying = &tile_keying_by_raster_space[stack.space_of_layer(layer_index).0];
                 let media_replayed = MediaRecordsReplayedInFrame {
-                    content_hash: tile_keying_by_raster_space[raster_space_index.0].content_hash_of_media(media),
+                    content_hash: tile_keying.content_hash_of_media(media),
                     reach_in_frame: compositing.rect_in_frame(layer.reach, rect_of_raster_shown),
+                    surfaces: match layer.content {
+                        LayerContent::OwnSurface(media) => tile_keying.surfaces_of_media(media),
+                        LayerContent::Media(_) | LayerContent::Painted(_) => [None, None],
+                    },
                 };
                 let media_replayed_in_latest_frame =
                     painted.and_then(|painted| painted.media_replayed_by_identity.get(&layer.identity).copied());
@@ -2075,8 +2079,11 @@ impl ContextPresenting {
                     .expect("a painted layer the frame shows has tile keys")
             };
             // Replays the records within `record_spans`, or the whole list, into a target whose origin is that of the
-            // layer's space.
-            let replay = |target: &Rc<PaintingSurface>, record_spans: Option<&[ListSpan]>, gain_map_headroom| {
+            // layer's space, and of each scroll bar only `scrollbar_part`, if that is a part.
+            let replay_part_of_scrollbars = |target: &Rc<PaintingSurface>,
+                                             record_spans: Option<&[ListSpan]>,
+                                             gain_map_headroom,
+                                             scrollbar_part| {
                 let geometry = &live_stack.geometry_by_space[raster_space_index.0]
                     .as_ref()
                     .expect("frame geometry is available")
@@ -2091,25 +2098,31 @@ impl ContextPresenting {
                     raster_root: stack.spaces[raster_space_index.0].raster_root(),
                     records_are_of_one_plane: stack.spaces[raster_space_index.0].is_of_a_plane(),
                     effect_geometry_shared_among_replays: Some(&effect_geometry_by_raster_space[raster_space_index.0]),
+                    scrollbar_part,
                     ..ReplaySelection::default()
                 };
                 replay_with_scroll_offsets(env, target, frame, selection, geometry.raster_scroll_offsets());
             };
+            let replay = |target: &Rc<PaintingSurface>, record_spans: Option<&[ListSpan]>, gain_map_headroom| {
+                replay_part_of_scrollbars(target, record_spans, gain_map_headroom, None);
+            };
             if let LayerContent::OwnSurface(media) = layer.content {
                 let shows_in_frame = !layer.reach.intersected(rect_shown_in_layer_space).is_empty();
-                if compositing.presentation != LayerPresentation::ShownByWindowServer || !shows_in_frame {
-                    self.layers.tiles.spare_own_surface(env, &compositing.identity);
+                let surfaces = if compositing.presentation == LayerPresentation::ShownByWindowServer && shows_in_frame {
+                    layer_update.layers.media_replayed_by_identity[&compositing.identity].surfaces
                 } else {
-                    let painting = OwnSurfacePainting {
-                        content_hash: layer_update.layers.media_replayed_by_identity[&compositing.identity]
-                            .content_hash,
-                        rect: layer.reach,
-                    };
+                    [None, None]
+                };
+                self.layers
+                    .tiles
+                    .spare_own_surfaces_holding_none_of(env, compositing.identity, &surfaces);
+                for drawn in surfaces.into_iter().flatten() {
                     let painted =
                         self.layers
                             .tiles
-                            .paint_own_surface(env, like, compositing.identity, painting, |target| {
-                                replay(target, Some(std::slice::from_ref(&media.record_span)), None);
+                            .paint_own_surface(env, like, compositing.identity, drawn, |target| {
+                                let record_spans = std::slice::from_ref(&media.record_span);
+                                replay_part_of_scrollbars(target, Some(record_spans), None, drawn.scrollbar_part);
                             });
                     layer_update.work_counts.tiles_rastered += u64::from(painted);
                 }
