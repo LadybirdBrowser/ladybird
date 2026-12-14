@@ -41,6 +41,8 @@ const NOT_LISTED: Run = Run::NOT_WRITTEN;
 /// gives all the blocks at one time. The values are walked in the order of their indices, so the list of the values
 /// that are live into a block is sorted as it is written.
 pub(super) struct ValueLiveness<'w> {
+    /// The predecessor each merge takes its register state from, if any.
+    pub state_predecessors: ZoneVec<'w, Option<BlockId>>,
     /// The values live into each block, sorted.
     pub live_in: Lists<'w, NodeId>,
     /// For each node, the values whose last use (on this path) it is, as a part of `dying`.
@@ -151,6 +153,7 @@ impl<'w> ValueLiveness<'w> {
     /// past their limit (see `check_items()`).
     pub fn compute(graph: &Graph, size: &Size, work: &'w Zone) -> Result<Self, CompileFailure> {
         let mut liveness = Self {
+            state_predecessors: ZoneVec::with_capacity_in(size.blocks, work),
             live_in: Lists::new_in(work),
             deaths: ZoneVec::from_elem_in(Run::default(), size.nodes, work),
             // NB: Most values die once for each use.
@@ -450,8 +453,10 @@ impl<'w> ValueLiveness<'w> {
             // NB: Most merges start with the register state of one of their
             //     predecessors (see `state_predecessor()`).
             let predecessors = &block.predecessors;
+            let predecessor = state_predecessor(graph, block_id);
+            self.state_predecessors.push(predecessor);
             if (predecessors.len() > 1 || predecessors.first().is_some_and(|predecessor| *predecessor >= block_id))
-                && state_predecessor(graph, block_id).is_none()
+                && predecessor.is_none()
             {
                 for value in self.live_in.get(index) {
                     self.flags[value.index()] |= NEEDS_SPILL;

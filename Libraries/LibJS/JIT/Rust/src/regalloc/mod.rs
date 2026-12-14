@@ -79,7 +79,6 @@ use coalescing::Coalescing;
 use core::fmt;
 use liveness::ValueLiveness;
 use liveness::is_allocated_value;
-use liveness::state_predecessor;
 use loops::Loops;
 
 /// The number of the first floating point register in `Location`s and
@@ -587,7 +586,7 @@ impl<'w> Allocator<'_, 'w> {
         for (index, block) in self.graph.blocks.iter().enumerate() {
             // NB: The phis of merges with a state predecessor get their
             //     locations when it ends (see `place_merge_phis()`).
-            if block.phis.is_empty() || state_predecessor(self.graph, BlockId::from_index(index)).is_some() {
+            if block.phis.is_empty() || self.liveness.state_predecessors[index].is_some() {
                 continue;
             }
             let is_loop_header = block
@@ -609,12 +608,11 @@ impl<'w> Allocator<'_, 'w> {
         // Values live into blocks reached over back edges may be defined
         // after them in linear order; give them their slots up front too.
         for (index, block) in self.graph.blocks.iter().enumerate() {
-            let block_id = BlockId::from_index(index);
             if block
                 .predecessors
                 .iter()
                 .any(|predecessor| predecessor.index() >= index)
-                && state_predecessor(self.graph, block_id).is_none()
+                && self.liveness.state_predecessors[index].is_none()
             {
                 let liveness = self.liveness;
                 for value in liveness.live_in.get(index) {
@@ -726,7 +724,7 @@ impl<'w> Allocator<'_, 'w> {
                 }
             }
         } else {
-            if let Some(predecessor) = state_predecessor(self.graph, block) {
+            if let Some(predecessor) = self.liveness.state_predecessors[block.index()] {
                 for &(register, value) in self.end_contents[predecessor.index()] {
                     if self.inherits_at_merge(block, value) {
                         self.assign_register(register, value);
@@ -1097,7 +1095,7 @@ impl<'w> Allocator<'_, 'w> {
             return Run::default();
         };
         self.parallel_moves.clear();
-        match state_predecessor(self.graph, successor) {
+        match self.liveness.state_predecessors[successor.index()] {
             Some(predecessor) if predecessor != block => self.add_merge_moves(block, successor, predecessor),
             merge => {
                 if self.graph.block(successor).phis.is_empty() {
