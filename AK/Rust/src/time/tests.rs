@@ -1183,7 +1183,18 @@ fn time_units_saturate_at_both_ends() {
 
     assert_eq!(Duration::from_time_units(i64::MAX, 2, 1), Duration::max());
     assert_eq!(Duration::from_time_units(i64::MIN, 2, 1), Duration::min());
-    assert_eq!(Duration::from_time_units(i64::MAX, u32::MAX, u32::MAX), Duration::max());
+    assert_eq!(
+        Duration::from_time_units(i64::MAX, u32::MAX, u32::MAX),
+        Duration::from_seconds(i64::MAX)
+    );
+    assert_eq!(
+        Duration::from_time_units(i64::MIN, u32::MAX, u32::MAX),
+        Duration::from_seconds(i64::MIN)
+    );
+    assert_eq!(
+        Duration::from_time_units(1 << 62, 4, 8),
+        Duration::from_seconds(1 << 61)
+    );
     assert_eq!(
         Duration::from_time_units(i64::MAX, 1, 1),
         Duration::from_seconds(i64::MAX)
@@ -1293,6 +1304,14 @@ fn scaled_by() {
 
     assert_eq!(Duration::from_seconds(i64::MAX).scaled_by(2, 1), Duration::max());
     assert_eq!(Duration::from_seconds(i64::MIN).scaled_by(2, 1), Duration::min());
+    assert_eq!(
+        Duration::from_seconds(1 << 62).scaled_by(4, 8),
+        Duration::from_seconds(1 << 61)
+    );
+    assert_eq!(
+        Duration::from_seconds(-(1 << 62)).scaled_by(4, 8),
+        Duration::from_seconds(-(1 << 61))
+    );
 }
 
 #[test]

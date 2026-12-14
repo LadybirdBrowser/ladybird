@@ -76,14 +76,10 @@ Duration Duration::from_time_units(i64 time_units, u32 numerator, u32 denominato
     VERIFY(numerator != 0);
     VERIFY(denominator != 0);
 
-    if (Checked<i64>::multiplication_would_overflow(time_units, numerator))
-        return time_units >= 0 ? Duration::max() : Duration::min();
-    auto time_units_product = time_units * numerator;
+    auto time_units_product = static_cast<__int128>(time_units) * numerator;
     auto seconds = time_units_product / denominator;
     auto time_units_remainder = time_units_product % denominator;
     if (time_units_remainder < 0) {
-        if (seconds == NumericLimits<i64>::min())
-            return Duration::min();
         seconds--;
         time_units_remainder += denominator;
     }
@@ -95,7 +91,11 @@ Duration Duration::from_time_units(i64 time_units, u32 numerator, u32 denominato
     }
     VERIFY(nanoseconds >= 0);
     VERIFY(nanoseconds < 1'000'000'000);
-    return Duration(seconds, static_cast<u32>(nanoseconds));
+    if (seconds > NumericLimits<i64>::max())
+        return Duration::max();
+    if (seconds < NumericLimits<i64>::min())
+        return Duration::min();
+    return Duration(static_cast<i64>(seconds), static_cast<u32>(nanoseconds));
 }
 
 Duration Duration::scaled_by(u32 numerator, u32 denominator) const
@@ -107,34 +107,27 @@ Duration Duration::scaled_by(u32 numerator, u32 denominator) const
     if (numerator == denominator)
         return *this;
 
-    if (Checked<i64>::multiplication_would_overflow(m_seconds, numerator))
-        return m_seconds < 0 ? Duration::min() : Duration::max();
-    auto seconds_product = m_seconds * static_cast<i64>(numerator);
-    auto seconds = seconds_product / static_cast<i64>(denominator);
-    auto seconds_remainder = seconds_product % static_cast<i64>(denominator);
+    auto seconds_product = static_cast<__int128>(m_seconds) * numerator;
+    auto seconds = seconds_product / denominator;
+    auto seconds_remainder = seconds_product % denominator;
     if (seconds_remainder < 0) {
-        if (seconds == NumericLimits<i64>::min())
-            return Duration::min();
         seconds--;
         seconds_remainder += denominator;
     }
 
     auto numerator_ns = seconds_remainder * 1'000'000'000;
-    numerator_ns += m_nanoseconds * static_cast<i64>(numerator);
-    auto total_ns = (numerator_ns + denominator / 2) / static_cast<i64>(denominator);
+    numerator_ns += static_cast<__int128>(m_nanoseconds) * numerator;
+    auto total_ns = (numerator_ns + denominator / 2) / denominator;
 
-    auto extra_seconds = total_ns / 1'000'000'000;
+    seconds += total_ns / 1'000'000'000;
     auto nanoseconds = total_ns % 1'000'000'000;
-    if (extra_seconds > 0) {
-        Checked<i64> total_seconds = seconds;
-        total_seconds += extra_seconds;
-        if (total_seconds.has_overflow())
-            return Duration::max();
-        seconds = total_seconds.value();
-    }
     VERIFY(nanoseconds >= 0);
     VERIFY(nanoseconds < 1'000'000'000);
-    return Duration(seconds, static_cast<u32>(nanoseconds));
+    if (seconds > NumericLimits<i64>::max())
+        return Duration::max();
+    if (seconds < NumericLimits<i64>::min())
+        return Duration::min();
+    return Duration(static_cast<i64>(seconds), static_cast<u32>(nanoseconds));
 }
 
 i64 Duration::to_seconds() const

@@ -242,19 +242,17 @@ impl Duration {
         assert_ne!(numerator, 0, "From time units with zero numerator");
         assert_ne!(denominator, 0, "From time units with zero denominator");
 
-        let Some(units_product) = units.checked_mul(i64::from(numerator)) else {
-            return if units >= 0 { Self::max() } else { Self::min() };
-        };
-        let denominator = i64::from(denominator);
+        let units_product = i128::from(units) * i128::from(numerator);
+        let denominator = i128::from(denominator);
         let mut seconds = units_product.div_euclid(denominator);
         let units_remainder = units_product.rem_euclid(denominator);
 
-        let mut nanoseconds = (units_remainder * i64::from(NANOSECONDS_PER_SECOND) + denominator / 2) / denominator;
-        if nanoseconds == i64::from(NANOSECONDS_PER_SECOND) {
+        let mut nanoseconds = (units_remainder * i128::from(NANOSECONDS_PER_SECOND) + denominator / 2) / denominator;
+        if nanoseconds == i128::from(NANOSECONDS_PER_SECOND) {
             seconds += 1;
             nanoseconds = 0;
         }
-        Self::from_floored_seconds_and_nanoseconds(seconds, nanoseconds as u32)
+        Self::saturating_from_floored_seconds_and_nanoseconds(seconds, nanoseconds as u32)
     }
 
     #[must_use]
@@ -268,23 +266,28 @@ impl Duration {
             return self;
         }
 
-        let Some(seconds_product) = self.seconds.checked_mul(i64::from(numerator)) else {
-            return if self.seconds < 0 { Self::min() } else { Self::max() };
-        };
-        let denominator = i64::from(denominator);
+        let seconds_product = i128::from(self.seconds) * i128::from(numerator);
+        let denominator = i128::from(denominator);
         let seconds = seconds_product.div_euclid(denominator);
         let seconds_remainder = seconds_product.rem_euclid(denominator);
 
-        let mut numerator_nanoseconds = seconds_remainder * i64::from(NANOSECONDS_PER_SECOND);
-        numerator_nanoseconds += i64::from(self.nanoseconds) * i64::from(numerator);
+        let mut numerator_nanoseconds = seconds_remainder * i128::from(NANOSECONDS_PER_SECOND);
+        numerator_nanoseconds += i128::from(self.nanoseconds) * i128::from(numerator);
         let total_nanoseconds = (numerator_nanoseconds + denominator / 2) / denominator;
 
-        let extra_seconds = total_nanoseconds / i64::from(NANOSECONDS_PER_SECOND);
-        let nanoseconds = total_nanoseconds % i64::from(NANOSECONDS_PER_SECOND);
-        let Some(seconds) = seconds.checked_add(extra_seconds) else {
+        let extra_seconds = total_nanoseconds / i128::from(NANOSECONDS_PER_SECOND);
+        let nanoseconds = total_nanoseconds % i128::from(NANOSECONDS_PER_SECOND);
+        Self::saturating_from_floored_seconds_and_nanoseconds(seconds + extra_seconds, nanoseconds as u32)
+    }
+
+    fn saturating_from_floored_seconds_and_nanoseconds(seconds: i128, nanoseconds: u32) -> Self {
+        if seconds > i128::from(i64::MAX) {
             return Self::max();
-        };
-        Self::from_floored_seconds_and_nanoseconds(seconds, nanoseconds as u32)
+        }
+        if seconds < i128::from(i64::MIN) {
+            return Self::min();
+        }
+        Self::from_floored_seconds_and_nanoseconds(seconds as i64, nanoseconds)
     }
 
     pub fn to_time_units(self, numerator: u32, denominator: u32) -> i64 {
