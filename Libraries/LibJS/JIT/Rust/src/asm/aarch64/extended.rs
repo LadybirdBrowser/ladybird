@@ -5,7 +5,7 @@
  */
 
 //! Encoders beyond what libjs_jit's code generation uses, for the WebAssembly JIT: scalar floating point of both
-//! precisions, conversions, bit counting, LSE atomics, and Advanced SIMD (NEON).
+//! precisions, conversions, bit counting, atomics, and Advanced SIMD (NEON).
 
 use super::{Assembler, Cond, Fpr, Gpr, SP, Width, rd, rm, rn, sf, vd, vm, vn};
 
@@ -271,6 +271,18 @@ impl Assembler<'_> {
         self.emit(((size as u32) << 30) | 0x08e0_fc00 | rm(rs) | rn(base) | rd(rt));
     }
 
+    /// `ldaxr`, `ldaxrb` or `ldaxrh`: a load with acquire semantics, zero-extended, that marks [base] for exclusive
+    /// access by the next `store_exclusive_release()`.
+    pub fn load_exclusive_acquire(&mut self, size: AtomicSize, rt: Gpr, base: Gpr) {
+        self.emit(((size as u32) << 30) | 0x085f_fc00 | rn(base) | rd(rt));
+    }
+
+    /// `stlxr`, `stlxrb` or `stlxrh`: a store with release semantics that only happens if [base] is still marked for
+    /// exclusive access, with `status` 0 if it did and 1 if it did not. `status` must differ from `rt` and `base`.
+    pub fn store_exclusive_release(&mut self, size: AtomicSize, status: Gpr, rt: Gpr, base: Gpr) {
+        self.emit(((size as u32) << 30) | 0x0800_fc00 | rm(status) | rn(base) | rd(rt));
+    }
+
     /// `dmb ish`.
     pub fn dmb_ish(&mut self) {
         self.emit(0xd503_3bbf);
@@ -532,6 +544,10 @@ mod tests {
         asm.atomic_rmw(AtomicRmw::Swap, AtomicSize::Double, X13, X14, X15); // swpal x13, x14, [x15]
         asm.compare_and_swap(AtomicSize::Word, X1, X2, X3); // casal w1, w2, [x3]
         asm.compare_and_swap(AtomicSize::Byte, X4, X5, X6); // casalb w4, w5, [x6]
+        asm.load_exclusive_acquire(AtomicSize::Word, X1, X2); // ldaxr w1, [x2]
+        asm.load_exclusive_acquire(AtomicSize::Half, X3, X4); // ldaxrh w3, [x4]
+        asm.store_exclusive_release(AtomicSize::Double, X5, X6, X7); // stlxr w5, x6, [x7]
+        asm.store_exclusive_release(AtomicSize::Byte, X8, X9, X10); // stlxrb w8, w9, [x10]
         asm.dmb_ish(); // dmb ish
         asm.read_counter(X1); // mrs x1, cntvct_el0
         asm.mov_vector(v(1), v(2)); // mov v1.16b, v2.16b
@@ -571,15 +587,16 @@ mod tests {
         asm.load_lane(1, 5, v(1), X2); // ld1 {v1.h}[5], [x2]
         asm.store_lane(3, 1, v(1), X2); // st1 {v1.d}[1], [x2]
         asm.vector_modified_immediate(true, true, 0b1110, 0, v(1)); // movi v1.2d, #0
-        let expected: [u32; 69] = [
+        let expected: [u32; 73] = [
             0x5ac01041, 0xdac00083, 0x93c634c5, 0x1e232841, 0x1e631841, 0x1e2648a4, 0x1e695907, 0x1e21c041, 0x1e644083,
             0x1e25c0c5, 0x1e222020, 0x1e631c41, 0x1e22c041, 0x1e624083, 0x1e220041, 0x9e630083, 0x1e7800c5, 0x9e390107,
             0x1e260041, 0x9e670083, 0x88dffc41, 0x08dffc83, 0xc89ffcc5, 0xb8e10062, 0xf8e410c5, 0x78e72128, 0x38ea318b,
-            0xf8ed81ee, 0x88e1fc62, 0x08e4fcc5, 0xd5033bbf, 0xd53be041, 0x4ea21c41, 0x4e181c83, 0x0e2058c5, 0x0e31b907,
-            0x4ea38441, 0x6e233441, 0x6e63b441, 0x6ee3e441, 0x4ea3d441, 0x6e631c41, 0x4e631c41, 0x0e63c041, 0x6ea3c041,
-            0x2ea38041, 0x4ee0b841, 0x0e616841, 0x0e617841, 0x4e214841, 0x6ea02841, 0x6f090441, 0x6f641441, 0x4f605441,
-            0x4f08a441, 0x6eb0a841, 0x4e435841, 0x6e032841, 0x4e0223c1, 0x4e040c41, 0x4e080441, 0x0e113c41, 0x0e0e2c41,
-            0x4e183c41, 0x6e140441, 0x4d40c841, 0x4d404841, 0x4d008441, 0x6f00e401,
+            0xf8ed81ee, 0x88e1fc62, 0x08e4fcc5, 0x885ffc41, 0x485ffc83, 0xc805fce6, 0x0808fd49, 0xd5033bbf, 0xd53be041,
+            0x4ea21c41, 0x4e181c83, 0x0e2058c5, 0x0e31b907, 0x4ea38441, 0x6e233441, 0x6e63b441, 0x6ee3e441, 0x4ea3d441,
+            0x6e631c41, 0x4e631c41, 0x0e63c041, 0x6ea3c041, 0x2ea38041, 0x4ee0b841, 0x0e616841, 0x0e617841, 0x4e214841,
+            0x6ea02841, 0x6f090441, 0x6f641441, 0x4f605441, 0x4f08a441, 0x6eb0a841, 0x4e435841, 0x6e032841, 0x4e0223c1,
+            0x4e040c41, 0x4e080441, 0x0e113c41, 0x0e0e2c41, 0x4e183c41, 0x6e140441, 0x4d40c841, 0x4d404841, 0x4d008441,
+            0x6f00e401,
         ];
         let code = asm.finish().unwrap();
         let words: Vec<u32> = code
