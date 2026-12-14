@@ -1,0 +1,26 @@
+Ladybird reads one layout snapshot for the selected range and uses
+the first and last lines in DOM order to trim the rendered text.
+It still accounts for lines that end in a preserved break without
+any fragments, and for text split by a first-letter pseudo-element.
+
+On macOS, each MicroWeb selection-to-string sample rebuilt a list of
+200 items, then timed 100 iterations of selectAllChildren() followed
+by toString(). Six pairs of runs balanced the order of the builds,
+with 41 samples per run after warm-up. The median fell from 13.4ms
+(IQR 12.7 to 13.9ms) to 12.5ms (IQR 11.7 to 12.9ms). Every pair
+favored the change. With the list built just once, the median fell
+from 8.0ms to 6.7ms over 41 samples per build.
+
+On the same MicroWeb page, the medians for 41 samples each came to
+4.9ms in Chrome 159.0.8154.58 (IQR 4.7 to 5.0ms), 10ms in WebKit
+26.5 (both quartiles 10ms), and 18ms in Firefox 151.0 (IQR 18 to
+19ms, with individual samples ranging from 17 to 20ms).
+
+Like Ladybird, Blink and WebKit read rendered text. Blink uses
+DomSelection::toString() and CreatePlainText() to walk the range
+with TextIteratorAlgorithm. WebKit uses DOMSelection::toString()
+and plainText() with TextIterator. In Gecko, Selection::Stringify()
+calls ToStringWithFormat() with SkipInvisibleContent and encodes
+the selection as plain text. Chrome and WebKit matched Ladybird on
+the mixed-whitespace table. Firefox kept the first letter lowercase
+after the first-letter pseudo-element changed its case.
