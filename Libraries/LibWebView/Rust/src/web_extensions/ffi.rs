@@ -2553,6 +2553,27 @@ pub extern "C" fn web_extensions_window_model_placement(
     })
 }
 
+/// The position in the strip of the UI of the window with the key that the tab moves to, for the index among the tabs
+/// of that window that extensions see.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_strip_position(
+    model: &WindowModel,
+    tab_id: u64,
+    window_key: u64,
+    index: u32,
+) -> u32 {
+    abort_on_panic(|| {
+        let mut moves = [tabs::TabMove {
+            tab_id,
+            from_key: window_key,
+            to_key: window_key,
+            index,
+        }];
+        model.to_strip_positions(&mut moves);
+        moves[0].index
+    })
+}
+
 /// 0 if there is none.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_window_model_window_with_key(model: &WindowModel, key: u64) -> u64 {
@@ -2863,32 +2884,21 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 })
                 .collect(),
             // NB: A move of tab 0 is that of the tab that Create opens. Its index counts the tabs that extensions see, as
-            //     that of tabs.move() does, so it becomes a position in the strip of the UI the same way.
+            //     that of tabs.move() does. It becomes a position in the strip of the UI once the tab is open, with
+            //     web_extensions_window_model_strip_position(), as the strip may change before.
             Ok(tabs::Action::Create {
                 placement: Some(placement),
                 ..
-            }) => {
-                let mut moves: Vec<tabs::TabMove> = placement
-                    .index
-                    .map(|index| tabs::TabMove {
-                        tab_id: 0,
-                        from_key: placement.window_key,
-                        to_key: placement.window_key,
-                        index,
-                    })
-                    .into_iter()
-                    .collect();
-                model.to_strip_positions(&mut moves);
-                moves
-                    .iter()
-                    .map(|step| FfiTabMove {
-                        tab_id: step.tab_id,
-                        from_key: step.from_key,
-                        to_key: step.to_key,
-                        index: step.index,
-                    })
-                    .collect()
-            }
+            }) => placement
+                .index
+                .map(|index| FfiTabMove {
+                    tab_id: 0,
+                    from_key: placement.window_key,
+                    to_key: placement.window_key,
+                    index,
+                })
+                .into_iter()
+                .collect(),
             _ => Vec::new(),
         };
         let urls: Vec<FfiBytes> = match &answer {
