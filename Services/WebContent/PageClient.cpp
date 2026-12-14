@@ -596,11 +596,6 @@ void PageClient::set_preferred_motion(Web::CSS::PreferredMotion motion)
     page().invalidate_style_for_preference_change();
 }
 
-void PageClient::set_is_scripting_enabled(bool is_scripting_enabled)
-{
-    page().set_is_scripting_enabled(is_scripting_enabled);
-}
-
 void PageClient::set_window_position(Web::DevicePixelPoint position)
 {
     page().set_window_position(position);

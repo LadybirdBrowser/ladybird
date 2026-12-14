@@ -312,7 +312,6 @@ endpoint WebContentServer routed by Web::PageId page_id
     set_focused_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) =|
     consume_user_activation(Web::PageId page_id, Web::HTML::UserActivationConsumption consumption) =|
     notify_about_user_activation(Web::PageId page_id, Web::HTML::CrossProcessId document_id) =|
-    set_is_scripting_enabled(Web::PageId page_id, bool is_scripting_enabled) =|
     set_top_level_traversable_is_closable_by_script(Web::PageId page_id, bool closable) =|
     set_page_is_never_rendered(Web::PageId page_id, bool is_never_rendered) =|
     set_extension_view(Web::PageId page_id, Web::WebExtensions::ExtensionViewType type, Optional<u64> tab_id, Optional<u64> window_id) =|
