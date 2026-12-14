@@ -44,7 +44,7 @@ block1:
   [  4f] InitializeLexicalBinding `i`, src:reg6
   [  54] GetBinding value_feedback:2, dst:reg6, `i`
   [  5b] Increment arith_feedback:0, dst:reg6
-  [  5f] SetLexicalBinding `i`, src:reg6
+  [  5f] SetInitializedBinding `i`, src:reg6
 
 block2:
   [  64] GetBinding value_feedback:3, dst:reg6, `i`

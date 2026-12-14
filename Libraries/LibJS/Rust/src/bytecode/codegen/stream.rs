@@ -123,7 +123,7 @@ pub struct Val {
     pub is_global: bool,
     pub is_const: bool,
     /// A binding that is known to be initialized, like a `var`.
-    pub is_var: bool,
+    pub known_initialized: bool,
     /// The binding of a declaration, which this write gives its first value. An assignment to a binding doesn't.
     pub initializes: bool,
 }
@@ -1385,7 +1385,7 @@ impl Generator<'_> {
             cache: u32::MAX,
             is_global: false,
             is_const: false,
-            is_var: false,
+            known_initialized: false,
             initializes: false,
         });
     }
@@ -2020,7 +2020,7 @@ impl Generator<'_> {
             cache: u32::MAX,
             is_global: false,
             is_const: false,
-            is_var: false,
+            known_initialized: false,
             initializes: false,
         });
     }
@@ -2151,7 +2151,7 @@ impl Generator<'_> {
             cache: u32::MAX,
             is_global: false,
             is_const: false,
-            is_var: false,
+            known_initialized: false,
             initializes: false,
         });
     }
@@ -2166,7 +2166,7 @@ impl Generator<'_> {
             cache: u32::MAX,
             is_global: false,
             is_const: false,
-            is_var: false,
+            known_initialized: false,
             initializes: false,
         });
     }
@@ -2719,7 +2719,7 @@ impl Generator<'_> {
             cache: u32::MAX,
             is_global: false,
             is_const: false,
-            is_var: false,
+            known_initialized: false,
             initializes: false,
         });
     }
@@ -2913,7 +2913,7 @@ impl Generator<'_> {
                 cache: u32::MAX,
                 is_global: false,
                 is_const,
-                is_var: false,
+                known_initialized: false,
                 initializes: false,
             });
             return;
@@ -2954,7 +2954,7 @@ impl Generator<'_> {
             cache,
             is_global: ident.is_global,
             is_const,
-            is_var: ident.is_known_initialized(),
+            known_initialized: ident.is_known_initialized(),
             initializes: false,
         });
     }
@@ -3000,7 +3000,7 @@ impl Generator<'_> {
                 } else if initializes {
                     emit_initialize_lexical_binding(self, identifier, value);
                 } else {
-                    emit_set_lexical_binding(self, identifier, value);
+                    emit_set_lexical_binding(self, identifier, value, target.known_initialized);
                 }
             }
             ValKind::MemberTarget => {
@@ -3116,7 +3116,15 @@ impl Generator<'_> {
                         identifier,
                     });
                 } else {
-                    emit_get_binding(generator, dst, identifier, target.is_var);
+                    emit_get_binding(generator, dst, identifier, target.known_initialized);
+                    // A successful read proves the binding is initialized for the following write.
+                    let target = generator
+                        .context
+                        .stream
+                        .values
+                        .last_mut()
+                        .expect("a target was evaluated");
+                    target.known_initialized = true;
                 }
             }),
             ValKind::MemberTarget => self.push_result(first_temporary, |generator, dst| {
@@ -3831,7 +3839,7 @@ impl Generator<'_> {
             cache: u32::MAX,
             is_global: ident.is_global,
             is_const: false,
-            is_var: false,
+            known_initialized: ident.is_known_initialized(),
             initializes: true,
         });
     }

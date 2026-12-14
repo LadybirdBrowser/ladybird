@@ -1145,15 +1145,6 @@ impl RuntimeFunctions for Runtime {
         bindings::set_lexical_binding(vm, pc, instruction, values)
     }
 
-    fn set_variable_binding(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::SetVariableBinding,
-        values: &mut op::SetVariableBindingValues,
-    ) -> SlowPathControl {
-        bindings::set_variable_binding(vm, pc, instruction, values)
-    }
-
     fn get_resolved_binding(
         vm: &Vm,
         pc: u32,

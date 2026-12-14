@@ -28,7 +28,7 @@ block0:
   [   1] CreateArguments dst:arguments~0, kind:Mapped
   [   4] InitializeLexicalBinding `a`, src:arg0
   [   9] InitializeLexicalBinding `b`, src:arg1
-  [   e] SetLexicalBinding `a`, src:arg2
+  [   e] SetInitializedBinding `a`, src:arg2
   [  13] GetById dst:reg5, base:arguments~0, `foo`
   [  1a] GetInitializedBinding value_feedback:0, dst:reg6, `a`
   [  21] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6

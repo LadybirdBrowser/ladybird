@@ -19,7 +19,7 @@ block0:
   [   1] GetBinding value_feedback:0, dst:reg5, `lexical`
   [   8] GetBinding value_feedback:1, dst:reg6, `constant`
   [   f] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
-  [  15] SetLexicalBinding `variable`, src:reg5
+  [  15] SetInitializedBinding `variable`, src:reg5
   [  1a] GetBinding value_feedback:2, dst:reg5, `declared`
   [  21] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined
   [  28] Return value:reg5

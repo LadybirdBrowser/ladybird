@@ -16,6 +16,7 @@ use super::Flow;
 use super::GenericInfo;
 use super::GraphBuilder;
 use super::SlotState;
+use super::environments::InitializationCheck;
 use crate::CompileFailure;
 use crate::bytecode::Instruction;
 use crate::bytecode::OpCode;
@@ -40,13 +41,15 @@ impl<'a> GraphBuilder<'a, '_> {
         info: GenericInfo,
     ) -> Result<Flow, CompileFailure> {
         match *instruction {
-            Instruction::GetBinding { dst, cache, .. } => self.build_get_binding(dst, cache, false),
-            Instruction::SetLexicalBinding { src, cache } => {
-                self.build_store_binding(FrameField::LexicalEnvironment, src, cache, false)
+            Instruction::GetBinding { dst, cache, .. } => {
+                self.build_get_binding(dst, cache, InitializationCheck::Required)
             }
-            Instruction::SetVariableBinding { src, cache } => {
-                self.build_store_binding(FrameField::VariableEnvironment, src, cache, false)
-            }
+            Instruction::SetLexicalBinding { src, cache } => self.build_store_binding(
+                FrameField::LexicalEnvironment,
+                src,
+                cache,
+                InitializationCheck::Required,
+            ),
             Instruction::ThrowIfTDZ { src } => {
                 let value = self.read(src)?;
                 let initialized = self.check_initialized(value)?;

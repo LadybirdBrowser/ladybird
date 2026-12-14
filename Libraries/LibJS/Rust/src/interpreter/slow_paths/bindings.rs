@@ -373,26 +373,6 @@ fn update_dynamic_global_variable_cache(
     }
 }
 
-fn asm_set_binding(
-    vm: &Vm,
-    pc: u32,
-    environment: Gc<Environment>,
-    strict: Strict,
-    value: Value,
-    cache: EnvironmentCoordinate,
-) -> SlowPathControl {
-    assert!(cache.is_valid());
-
-    let environment = environment_at_hops(environment, cache.hops);
-
-    asm_try!(
-        vm,
-        pc,
-        as_declarative(&environment).set_mutable_binding_direct(vm, cache.index as usize, value, strict == Strict::Yes)
-    );
-    continue_after_instruction(pc)
-}
-
 #[allow(clippy::too_many_arguments)]
 fn asm_dynamic_initialize_or_set_binding(
     vm: &Vm,
@@ -844,15 +824,19 @@ pub fn set_lexical_binding(
     instruction: &op::SetLexicalBinding,
     values: &mut op::SetLexicalBindingValues,
 ) -> SlowPathControl {
-    let next_pc = asm_set_binding(
+    let coordinate = instruction.cache.get();
+    let environment = environment_at_hops(running_lexical_environment(vm), coordinate.hops);
+    asm_try!(
         vm,
         pc,
-        running_lexical_environment(vm),
-        strict_at(vm, pc),
-        values.src,
-        instruction.cache.get(),
+        as_declarative(&environment).set_mutable_binding_direct(
+            vm,
+            coordinate.index as usize,
+            values.src,
+            strict_at(vm, pc) == Strict::Yes,
+        )
     );
-    advance_or_continue(pc, next_pc, op::SetLexicalBinding::LENGTH)
+    SlowPathControl::continue_at(pc + op::SetLexicalBinding::LENGTH)
 }
 
 pub fn dynamic_set_lexical_binding(
@@ -872,23 +856,6 @@ pub fn dynamic_set_lexical_binding(
         &EnvironmentCoordinateCacheSlot::of_running_executable(vm, instruction.cache.into()),
     );
     advance_or_continue(pc, next_pc, op::DynamicSetLexicalBinding::LENGTH)
-}
-
-pub fn set_variable_binding(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::SetVariableBinding,
-    values: &mut op::SetVariableBindingValues,
-) -> SlowPathControl {
-    let next_pc = asm_set_binding(
-        vm,
-        pc,
-        running_variable_environment(vm),
-        strict_at(vm, pc),
-        values.src,
-        instruction.cache.get(),
-    );
-    advance_or_continue(pc, next_pc, op::SetVariableBinding::LENGTH)
 }
 
 pub fn dynamic_set_variable_binding(
