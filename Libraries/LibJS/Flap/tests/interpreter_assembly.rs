@@ -24,6 +24,7 @@ fn compile_interpreter_for(target: Target) -> String {
         has_jscvt: false,
         has_lzcnt: false,
         has_bmi1: false,
+        has_lse: false,
         enable_assertions: true,
         profiling: false,
         profile: flapc::Profile::JavaScript,

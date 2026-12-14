@@ -96,6 +96,9 @@ pub struct CompileOptions {
     /// Whether the x86-64 target has BMI1, and with it TZCNT. Without it, `tzcnt` runs as `bsf`, which leaves the
     /// destination undefined for zero.
     pub has_bmi1: bool,
+    /// Whether the AArch64 target has LSE. Without it, atomic read-modify-writes are loops of exclusive loads and
+    /// stores.
+    pub has_lse: bool,
     pub enable_assertions: bool,
     /// Compile the profiling variant of the interpreter: inline functions
     /// annotated with `@profiling` keep their bodies, and the entry points get
@@ -852,6 +855,7 @@ const HEAP_REGION_OFFSET_MASK = 0x7FFFFFFFF
             has_jscvt: false,
             has_lzcnt: false,
             has_bmi1: false,
+            has_lse: false,
             enable_assertions: false,
             profiling: false,
             profile: Profile::JavaScript,

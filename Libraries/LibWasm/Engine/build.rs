@@ -75,6 +75,7 @@ fn main() {
         has_jscvt: false,
         has_lzcnt,
         has_bmi1,
+        has_lse: true,
         enable_assertions: true,
         profiling: false,
         profile: flapc::Profile::WebAssembly,
