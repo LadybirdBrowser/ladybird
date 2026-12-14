@@ -1,0 +1,10 @@
+Ladybird keeps a sticky sidebar’s descendants in the recording
+window when scrolling takes the sidebar far from its normal position.
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 all kept the text
+visible after a 5000px scroll.
+
+Blink’s PaintLayerScrollableArea invalidates sticky descendants in
+InvalidatePaintForStickyDescendants(). Gecko creates a sticky item
+in nsIFrame::BuildDisplayListForStackingContext() for the subtree.
+WebKit’s RenderLayer::recursiveUpdateLayerPositionsAfterScroll()
+updates the descendants of viewport-constrained layers.
