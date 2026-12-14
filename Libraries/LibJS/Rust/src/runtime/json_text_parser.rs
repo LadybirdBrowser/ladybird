@@ -736,9 +736,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
                     self.position += 1;
                     let object = Object::create_with_premade_shape(self.vm, shape);
                     let mut values = self.values.borrow_mut();
-                    for (offset, &value) in values[first_value..].iter().enumerate() {
-                        object.initialize_direct(offset as u32, value);
-                    }
+                    object.initialize_direct_values(&values[first_value..]);
                     values.truncate(first_value);
                     return Ok(Value::from_object(object));
                 } else {
@@ -864,9 +862,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         let keys = &tables.property_keys[first_key..];
         if let Some(shape) = tables.shapes.shape_for_keys(self.vm, self.realm, keys) {
             let object = Object::create_with_premade_shape(self.vm, shape);
-            for (offset, value) in self.values.borrow()[first_value..].iter().enumerate() {
-                object.initialize_direct(offset as u32, *value);
-            }
+            object.initialize_direct_values(&self.values.borrow()[first_value..]);
             return (object, Some(shape));
         }
 

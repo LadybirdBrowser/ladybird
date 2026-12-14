@@ -70,3 +70,20 @@ test("string values of every short length", () => {
         "caf\u00e9",
     ]);
 });
+
+test("repeated object shapes keep each object's property values in order", () => {
+    const objects = JSON.parse(
+        '[{"a":1,"b":2},{"a":3,"b":4},' +
+            '{"a":1,"b":2,"c":3,"d":4,"e":5,"f":6},{"a":7,"b":8,"c":9,"d":10,"e":11,"f":12},' +
+            '{"a":1,"b":2,"a":3,"0":4},{"a":5,"b":6,"a":7,"0":8}]'
+    );
+    expect(objects).toEqual([
+        { a: 1, b: 2 },
+        { a: 3, b: 4 },
+        { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6 },
+        { a: 7, b: 8, c: 9, d: 10, e: 11, f: 12 },
+        { 0: 4, a: 3, b: 2 },
+        { 0: 8, a: 7, b: 6 },
+    ]);
+    expect(Object.keys(objects[5])).toEqual(["0", "a", "b"]);
+});
