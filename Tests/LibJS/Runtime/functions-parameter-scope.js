@@ -254,3 +254,32 @@ test("a function in the parameters sees the parameter, not a var in a catch clau
     }
     expect(f(undefined, 1)).toEqual([1, 1]);
 });
+
+test("a dynamic lookup in a parameter expression skips captured body declarations", () => {
+    let make;
+    with ({ variable: 1, lexical: 2 }) {
+        make = function (a = variable, b = lexical) {
+            var variable;
+            let lexical = 3;
+            return [a, b, () => [variable, lexical]];
+        };
+    }
+    const [a, b, read] = make();
+    expect([a, b]).toEqual([1, 2]);
+    expect(read()).toEqual([undefined, 3]);
+});
+
+test("parameter copies cross both body environments and ignore nested scopes around var", () => {
+    function make({ x, y }, read = () => [x, y], extra = eval("var fromParameter = x + y")) {
+        {
+            let x = "block";
+            const keep = () => x;
+            var y;
+        }
+        var x;
+        let before = [x, y];
+        eval("x = 5; y = 6");
+        return () => [before, x, y, read(), fromParameter];
+    }
+    expect(make({ x: 1, y: 2 })()).toEqual([[1, 2], 5, 6, [1, 2], 3]);
+});

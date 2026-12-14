@@ -33,3 +33,11 @@ noInitializer();
 functionDeclaration();
 parameterWithDefault();
 parameterCapturedByParameter(1);
+
+function make(a) {
+    var b;
+    let c = 1;
+    return () => [a, b, c];
+}
+
+make(2)();

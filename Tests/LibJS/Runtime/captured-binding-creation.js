@@ -1,6 +1,6 @@
 const iterations = 5;
 
-test("bindings of every kind, created again with the shape of the first environment", () => {
+test("bindings of every kind share a layout and have independent values", () => {
     function create(value) {
         let mutable = value;
         const immutable = value + 1;
@@ -159,4 +159,82 @@ test("more var bindings than an environment has room for in its cell", () => {
         expect(values.slice(0, 39).every(value => value === undefined)).toBeTrue();
         expect(values[39]).toBe(i);
     }
+});
+
+test("parameter bindings start out with their arguments", () => {
+    function create(first, second, third) {
+        const before = [first, second, third];
+        var variable = first;
+        let lexical = second;
+        const write = value => (second = value);
+        write("written");
+        return () => [before, first, second, third, variable, lexical];
+    }
+    for (let i = 0; i < iterations; ++i) {
+        expect(create(i, i + 1)()).toEqual([[i, i + 1, undefined], i, "written", undefined, i, i + 1]);
+    }
+});
+
+test("parameters of the same name are one binding with the last argument", () => {
+    const create = new Function("same", "other", "same", "return () => [same, other];");
+    for (let i = 0; i < iterations; ++i) {
+        expect(create(i, "other", "last")()).toEqual(["last", "other"]);
+        expect(create(i, "other")()).toEqual([undefined, "other"]);
+    }
+});
+
+test("parameter bindings that the arguments object maps", () => {
+    function create(first, second) {
+        arguments[0] = "through arguments";
+        const write = value => (second = value);
+        write("through closure");
+        return () => [first, second, arguments[0], arguments[1]];
+    }
+    const expected = ["through arguments", "through closure", "through arguments", "through closure"];
+    for (let i = 0; i < iterations; ++i) expect(create(i, i)()).toEqual(expected);
+});
+
+test("parameter bindings that a direct eval sees", () => {
+    function create(value, source) {
+        eval(source);
+        return () => value;
+    }
+    for (let i = 0; i < iterations; ++i) {
+        expect(create(i, "")()).toBe(i);
+        expect(create(i, "value = 'eval'")()).toBe("eval");
+        expect(create(i, "var value = 'var'")()).toBe("var");
+    }
+});
+
+test("parameter bindings of a generator", () => {
+    function* create(first, second) {
+        yield () => [first, second];
+        first = second;
+        yield () => [first, second];
+    }
+    for (let i = 0; i < iterations; ++i) {
+        const generator = create(i, "second");
+        const before = generator.next().value;
+        expect(before()).toEqual([i, "second"]);
+        expect(generator.next().value()).toEqual(["second", "second"]);
+        expect(before()).toEqual(["second", "second"]);
+    }
+});
+
+test("deleting and recreating an eval binding leaves the static slots intact", () => {
+    function create(a) {
+        var b;
+        let c = 3;
+        const read = () => [a, b, c, typeof added];
+        eval("var added = 4");
+        expect(read()).toEqual([a, undefined, 3, "number"]);
+        expect(eval("delete added")).toBeTrue();
+        expect(read()).toEqual([a, undefined, 3, "undefined"]);
+        eval("var added = 'new'; b = added");
+        return read;
+    }
+    const first = create(1);
+    const second = create(2);
+    expect(first()).toEqual([1, "new", 3, "string"]);
+    expect(second()).toEqual([2, "new", 3, "string"]);
 });
