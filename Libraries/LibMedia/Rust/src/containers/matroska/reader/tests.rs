@@ -1000,6 +1000,40 @@ fn ebml_lacing() {
     assert_eq!(frame_sizes(&frames7), [10, 1, 8]);
 }
 
+fn read_frames_of_laced_block(lacing: Lacing, block_data: &[u8]) -> DecoderErrorOr<Vec<Box<[u8]>>> {
+    // The block is followed by the bytes of whatever element comes next.
+    let mut stream_data = block_data.to_vec();
+    stream_data.extend_from_slice(&[0x02; 64]);
+    let mut cursor = ReadonlyBytesCursor::new(&stream_data);
+    let mut block = Block::default();
+    block.set_lacing(lacing);
+    block.set_data(0, block_data.len());
+    let mut iterator = SampleIterator::new(Some(1), TrackBlockContexts::new(), 1_000_000, 0, 0);
+    iterator.get_frames(&mut cursor, block)
+}
+
+#[test]
+fn laced_frame_sizes_reaching_outside_the_block_are_corrupted() {
+    let assert_corrupted = |lacing: Lacing, block_data: &[u8]| {
+        let result = read_frames_of_laced_block(lacing, block_data);
+        assert_eq!(
+            result.err().map(|error| error.category()),
+            Some(DecoderErrorCategory::Corrupted)
+        );
+    };
+
+    // Three frames, the first one byte long and the second two bytes shorter than that.
+    assert_corrupted(Lacing::EBML, &[0x02, 0x81, 0xbd, 0x00]);
+    // Two frames, the first eight bytes long in a block of four.
+    assert_corrupted(Lacing::EBML, &[0x01, 0x88, 0x00, 0x00]);
+    // No room in the block for the frame count.
+    assert_corrupted(Lacing::FixedSize, &[]);
+    // Two frames, the first ten bytes long in a block of four.
+    assert_corrupted(Lacing::XIPH, &[0x01, 0x0a, 0x00, 0x00]);
+    // Three frames, whose second size lies past the end of the block.
+    assert_corrupted(Lacing::XIPH, &[0x02, 0x01]);
+}
+
 #[test]
 fn seeking() {
     let test_files = [
