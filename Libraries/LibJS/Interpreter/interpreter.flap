@@ -3511,8 +3511,12 @@ handler GetById(
 
     let load_polymorphic_value = |holder: Object, entry: PropertyLookupCache| {
         let polymorphic_value = holder.named_properties[entry.property_offset];
-        # The runtime's quick cache probe also bails out on accessors.
-        guard polymorphic_value is not Value<Accessor> else slow;
+        guard polymorphic_value is not Value<Accessor> else @cold {
+            let object: Object = unbox_object(load(base));
+            # A getter on a global object may need a different receiver (see accessor_this_value()).
+            guard object.flags lacks OBJECT_FLAG_IS_GLOBAL_OBJECT else slow;
+            goto invoke_accessor(polymorphic_value, object, entry);
+        };
         record_cache_value_feedback(cache, polymorphic_value);
         store(dst, polymorphic_value);
         dispatch_next;
