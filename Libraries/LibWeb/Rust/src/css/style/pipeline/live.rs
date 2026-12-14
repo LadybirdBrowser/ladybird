@@ -4219,22 +4219,10 @@ impl<'a> Follower<'a> {
         //     their own tests, which most selectors of a sheet have a few kinds of.
         // NB: Which shadow root a compound is matched in is of the group of trees its rule decides
         //     in, so only the compounds of the document's sheets share answers by their own tests.
-        let compound_slot = self.map.compound_memo_slot(compound);
         let shares = self.all_in_the_document
             || self.index.entries.placement(compound.entry as usize).group == super::rules::ScopeGroupID::DOCUMENT;
-        let own = match self.map.own_tests_memo_slot(compound) {
-            Some(slot) if shares => slot,
-            _ => compound_slot,
-        };
-        let leftwards = match self.map.chain_memo_slot(compound) {
-            Some(slot) if shares => slot,
-            _ => compound_slot,
-        };
-        let memoized = |follower: &mut Self, kind: MemoKind| {
-            let slot = match kind {
-                MemoKind::Own { .. } => own,
-                MemoKind::Leftwards { .. } => leftwards,
-            };
+        let (own, leftwards) = self.map.memo_slots(compound, shares);
+        let memoized = |follower: &mut Self, slot: u32, kind: MemoKind| {
             if let MemoAnswer::Answered(answer) = follower.memo.get(slot, kind) {
                 return answer;
             }
@@ -4249,12 +4237,16 @@ impl<'a> Follower<'a> {
             follower.memo.set(slot, kind, answer);
             answer
         };
-        let after = memoized(self, MemoKind::Own { before: false });
-        if after.is_some() && after == memoized(self, MemoKind::Own { before: true }) {
+        let after = memoized(self, own, MemoKind::Own { before: false });
+        if after.is_some() && after == memoized(self, own, MemoKind::Own { before: true }) {
             return false;
         }
-        let after = memoized(self, MemoKind::Leftwards { before: false });
-        let before = memoized(self, MemoKind::Leftwards { before: true });
+        // With no combinator to the left, the compound's own answer is the whole answer.
+        let Some(leftwards) = leftwards else {
+            return true;
+        };
+        let after = memoized(self, leftwards, MemoKind::Leftwards { before: false });
+        let before = memoized(self, leftwards, MemoKind::Leftwards { before: true });
         !matches!((before, after), (Some(before), Some(after)) if before == after)
     }
 
