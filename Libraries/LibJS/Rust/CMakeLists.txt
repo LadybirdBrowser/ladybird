@@ -21,8 +21,3 @@ import_rust_crate(
 
 # The runtime allocates its cells from LibGC, and its regex engine reads Unicode properties from LibUnicode.
 target_link_libraries(libjs_rust INTERFACE LibGC LibUnicode)
-if ((LINUX OR BSD) AND NOT BUILD_SHARED_LIBS)
-    # The staticlib carries its own copy of the Rust standard library and of the Rust crates it shares with
-    # LibUnicode, whose exported symbols then appear twice in static ELF links.
-    target_link_options(libjs_rust INTERFACE LINKER:--allow-multiple-definition)
-endif()

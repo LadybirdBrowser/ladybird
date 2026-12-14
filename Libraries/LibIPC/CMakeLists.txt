@@ -40,6 +40,4 @@ if ((LINUX OR BSD) AND BUILD_SHARED_LIBS)
     #     its symbols, including its copy of the Rust standard library, out of the dynamic symbol table, as ELF symbol
     #     interposition would otherwise let the other copies in the process bind to this one.
     target_link_options(LibIPC PRIVATE LINKER:--exclude-libs=liblibipc_rust.a)
-elseif (LINUX OR BSD)
-    target_link_options(LibIPC INTERFACE LINKER:--allow-multiple-definition)
 endif()

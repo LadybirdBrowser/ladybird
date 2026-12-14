@@ -136,7 +136,5 @@ function(import_js_runtime_program_crate)
         target_link_options(${ARG_CRATE_NAME}_libraries INTERFACE
             "LINKER:--exclude-libs,$<TARGET_FILE_NAME:${ARG_CRATE_NAME}>"
         )
-    elseif ((LINUX OR BSD) AND NOT BUILD_SHARED_LIBS)
-        target_link_options(${ARG_CRATE_NAME}_libraries INTERFACE LINKER:--allow-multiple-definition)
     endif()
 endfunction()

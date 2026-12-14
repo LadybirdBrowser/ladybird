@@ -64,10 +64,6 @@ target_link_libraries(Compositor PRIVATE compositorservice LibCore LibGfx LibMai
 # OpenGL framework pulled in by Skia.
 target_link_libraries(compositorservice PRIVATE LibCore LibGfx LibImageDecoderClient LibIPC LibMediaCodecs LibCompositing compositor_core ${ANGLE_TARGETS} skia)
 
-if ((LINUX OR BSD) AND NOT BUILD_SHARED_LIBS)
-    target_link_options(compositorservice INTERFACE LINKER:--allow-multiple-definition)
-endif()
-
 if (HAS_FONTCONFIG)
     target_link_libraries(compositorservice PRIVATE Fontconfig::Fontconfig)
     target_link_libraries(Compositor PRIVATE Fontconfig::Fontconfig)
