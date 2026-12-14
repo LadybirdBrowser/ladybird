@@ -18,7 +18,9 @@ use libmedia_rust::codec_parameters::{ParsedCodec, normalize_parsed_codec_for_su
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::color::color_metadata::ColorMetadata;
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
-use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
+use libmedia_rust::decoder_error::{
+    DecoderError, DecoderErrorCategory, DecoderErrorOr, is_stream_control_flow, try_copy_bytes,
+};
 use libmedia_rust::decoder_selection::MAXIMUM_DECODER_COUNT_IN_SET;
 use libmedia_rust::thread_safe_weakable::{ThreadSafeWeakRef, ThreadSafeWeakable};
 use libmedia_rust::track_type::TrackType;
@@ -748,6 +750,12 @@ impl video_decoder_client::Handler for Arc<VideoDecoderClientConnection> {
             generation,
             error,
         } = message;
+        if is_stream_control_flow(error.category()) {
+            return Err(self.disconnect_misbehaving_server(
+                "decoder failure",
+                &Error::from_string_literal("Failed with a category that only a media stream reports"),
+            ));
+        }
         self.with_decoder(decoder_id, |state| {
             if generation != state.generation {
                 return CallerWakeup::default();
