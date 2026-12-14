@@ -243,6 +243,24 @@ pub(crate) fn border_box_rect_of_fragments(arena: &impl PaintRead, node: NodeSlo
     bounds.unwrap_or_default()
 }
 
+pub(crate) fn for_each_interrupting_block_rect(
+    arena: &impl PaintRead,
+    inline: NodeSlotId,
+    mut visit: impl FnMut(CssPixelRect),
+) {
+    let Some(root) = arena.inline_pieces_root(inline) else {
+        return;
+    };
+    with_inline_pieces(arena, inline, |piece| {
+        if piece.is_geometry_only_placeholder
+            && let Some(block) = interrupting_block(arena, root, inline, piece)
+        {
+            visit(block.border_box_rect);
+        }
+        true
+    });
+}
+
 struct InterruptingBlock {
     border_box_rect: CssPixelRect,
     /// The margin box the block would have without its relative offset.

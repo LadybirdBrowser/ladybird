@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<style>
+    @font-face {
+        font-family: Ahem;
+        src: url("../data/fonts/Ahem.ttf");
+    }
+    body {
+        font: 20px/1 Ahem;
+    }
+    span {
+        background: green;
+    }
+    a::after {
+        content: "";
+        display: inline-block;
+        vertical-align: top;
+        width: 5px;
+        height: 10px;
+        border-top: 5px solid;
+        border-left: 5px solid;
+    }
+</style>
+<div><span style="padding-right: 20px">X</span></div>
+<div><a>X</a></div>
+<div><span>X XX</span></div>
+<div style="height: 40px">XX</div>
+<div>X<br>X</div>
+<div><span style="border-left: 20px solid blue"></span></div>

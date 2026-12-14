@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/css-mask-inline-absolute-ref.html">
+<style>
+    body {
+        margin: 40px;
+        font: 20px/1 sans-serif;
+    }
+    span {
+        position: relative;
+        mask-image: linear-gradient(black, black);
+        mask-clip: no-clip;
+        mask-size: 40px 20px;
+    }
+    b {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 40px;
+        height: 20px;
+        background: green;
+    }
+    div {
+        position: absolute;
+        left: 40px;
+        top: 140px;
+    }
+    div span {
+        mask-position: 10px 0;
+        mask-repeat: no-repeat;
+    }
+    div b {
+        left: 10px;
+    }
+</style>
+<span><b></b></span>
+<div><span><b></b></span></div>

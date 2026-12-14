@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::css_pixels::CssPixelRect;
 use crate::layout::fragment_tree::SvgMarkerPlacement;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::display_list::builder::PendingInlineClip;
@@ -150,9 +149,8 @@ impl<O: Observer> PaintRecorder<'_, O> {
             let group = self.recorder.begin_mask_content();
             match mask.origin {
                 MaskLayerOrigin::CssMaskLayers => {
-                    let area = crate::painting::paintable_geometry::absolute_border_box_rect(self.source, paintable);
                     self.trace_paint(Operation::Named(Some(paintable), "css-mask"), |this| {
-                        this.paint_css_mask_layers(paintable, area);
+                        this.paint_css_mask_layers(paintable);
                     });
                 }
                 MaskLayerOrigin::SvgMask | MaskLayerOrigin::SvgClip => {
@@ -245,30 +243,56 @@ impl<O: Observer> PaintRecorder<'_, O> {
         self.recorder.restore_force_dark(suspended_force_dark);
     }
 
-    fn paint_css_mask_layers(&mut self, paintable: NodeSlotId, area: CssPixelRect) {
+    fn paint_css_mask_layers(&mut self, paintable: NodeSlotId) {
+        use crate::painting::record::paint::background::{BackgroundBox, paint_background_slice};
+        use crate::painting::record::paint::background_resolution::{BackgroundPaintInputs, resolve_mask_layers};
+        use crate::painting::visual_context::BackgroundPart;
+
         let layout_arena = self.source;
         let style = layout_arena
             .node_style_if_live(paintable)
             .expect("the mask recording target holds a live layout node");
         let is_root_element = crate::painting::style_queries::node_is_root_element(layout_arena, paintable);
-        let resolved =
-            crate::painting::record::paint::background_resolution::resolve_mask_layers(self, paintable, style, area);
         // A mask's output is coverage rather than color anyone sees, and a luminance mask's lightness is its alpha,
         // so force-dark stays out of it.
         let suspended_force_dark = self.recorder.suspend_force_dark();
-        // FIXME: Respect `image-rendering` here.
-        let inputs = crate::painting::record::paint::background_resolution::BackgroundPaintInputs {
-            part: crate::painting::visual_context::BackgroundPart::Box,
-            resolved,
-            // https://drafts.csswg.org/css-backgrounds-3/#corner-clipping
-            // Although border images are not affected by border-radius, other effects that clip painting or event
-            // handling to the border, padding, or content edge must clip to their respective curves.
-            border_radii: border_radii_data(style, layout_arena, paintable),
-            image_rendering: crate::css::css_enums::image_rendering::AUTO,
-            is_root_element,
-            visible_device_rect: None,
+        let mut paint = |part, area: BackgroundBox, slice| {
+            // FIXME: Respect `image-rendering` here.
+            let inputs = BackgroundPaintInputs {
+                part,
+                resolved: resolve_mask_layers(self, paintable, style, area.rect),
+                // https://drafts.csswg.org/css-backgrounds-3/#corner-clipping
+                // Although border images are not affected by border-radius, other effects that clip painting or event
+                // handling to the border, padding, or content edge must clip to their respective curves.
+                border_radii: area.radii,
+                image_rendering: crate::css::css_enums::image_rendering::AUTO,
+                is_root_element,
+                visible_device_rect: None,
+            };
+            paint_background_slice(self, paintable, inputs, slice);
         };
-        crate::painting::record::paint::background::paint_resolved_background(self, paintable, &inputs);
+        let mut painted_piece = false;
+        if crate::painting::node_painting::is_fragmented_inline(layout_arena, paintable) {
+            let mut paint_piece = |part, area, slice| {
+                painted_piece = true;
+                paint(part, area, slice);
+            };
+            crate::painting::record::paint::inline_box::for_each_background_piece(
+                layout_arena,
+                paintable,
+                &mut paint_piece,
+            );
+            crate::painting::client_rects::for_each_interrupting_block_rect(layout_arena, paintable, |rect| {
+                paint_piece(BackgroundPart::Box, BackgroundBox::square(rect), None);
+            });
+        }
+        if !painted_piece {
+            let area = BackgroundBox {
+                rect: crate::painting::paintable_geometry::absolute_border_box_rect(layout_arena, paintable),
+                radii: border_radii_data(style, layout_arena, paintable),
+            };
+            paint(BackgroundPart::Box, area, None);
+        }
         if crate::painting::style_queries::mask_border_has_image(style.mask()) {
             self.paint_mask_border(paintable, style);
         }

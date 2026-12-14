@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/css-mask-inline-outline-ref.html">
+<style>
+    body {
+        margin: 40px;
+        font: 20px/1 sans-serif;
+    }
+    span {
+        position: relative;
+        mask-image: linear-gradient(black, black);
+        mask-clip: no-clip;
+        outline: 10px solid purple;
+    }
+    i {
+        display: inline-block;
+        width: 40px;
+        height: 20px;
+        background: green;
+    }
+    div {
+        margin-top: 60px;
+    }
+    div span {
+        outline-offset: 4px;
+    }
+</style>
+<span><i></i></span>
+<div><span><i></i></span></div>

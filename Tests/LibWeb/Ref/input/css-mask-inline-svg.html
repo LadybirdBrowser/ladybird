@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/css-mask-inline-svg-ref.html">
+<style>
+    body {
+        margin: 100px;
+    }
+    span {
+        mask-image: linear-gradient(black, black);
+        mask-clip: no-clip;
+    }
+    svg {
+        overflow: visible;
+        fill: green;
+        vertical-align: top;
+    }
+</style>
+<div><span><svg width="40" height="20" viewBox="0 0 20 10">
+    <rect x="30" width="10" height="10"/>
+</svg></span></div>
+<div><span><svg width="40" height="20">
+    <rect x="60" width="20" height="20"/>
+</svg></span></div>
+<div><span><svg width="40" height="20" viewBox="10 5 20 10">
+    <rect x="40" y="5" width="10" height="10"/>
+</svg></span></div>
+<div><span><svg width="40" height="20" viewBox="0 0 10 10" preserveAspectRatio="xMaxYMid meet">
+    <rect x="20" width="10" height="10"/>
+</svg></span></div>
+<div><span><svg width="40" height="20" viewBox="0 0 20 10">
+    <svg x="10" width="10" height="10" viewBox="0 0 5 5">
+        <rect x="10" width="5" height="5"/>
+    </svg>
+</svg></span></div>
+<div><span><svg width="40" height="20" viewBox="0 0 20 10" style="overflow: hidden">
+    <rect x="15" width="10" height="10"/>
+</svg></span></div>

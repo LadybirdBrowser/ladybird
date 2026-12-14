@@ -319,7 +319,7 @@ fn background_boxes_of_piece(
     }
 }
 
-pub(super) fn for_each_background_piece(
+pub(crate) fn for_each_background_piece(
     arena: &impl PaintRead,
     slot: NodeSlotId,
     mut visit: impl FnMut(BackgroundPart, BackgroundBox, Option<BackgroundBox>),

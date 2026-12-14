@@ -620,74 +620,90 @@ fn svg_filter_target(
     let border_box = to_float_rect(paintable_geometry::absolute_border_box_rect(layout_arena, slot));
     let mut object_bounding_box = border_box;
     if !is_outer_svg_element {
-        // What the box and its descendants paint before effects: their border boxes and outer shadows, each cut to
-        // the clips it's under and moved by the transforms it's under, in that order.
-        let mut grow = |rect: crate::css::css_pixels::CssPixelRect| {
+        for_each_paint_overflow_rect(layout_arena, slot, OverflowPurpose::SvgFilter, |rect| {
             let rect = to_float_rect(rect);
             if !rect.is_empty() {
                 object_bounding_box = object_bounding_box.united(rect);
             }
-        };
-        for shadow in outer_box_shadow_rects(layout_arena, slot) {
-            grow(shadow);
-        }
-        // A box that clips both axes cuts everything inside it to its padding box, which its border box already
-        // covers, so neither its text nor its descendants can grow the bounding box.
-        let clips_both_axes = matches!(overflow_clip_extents(layout_arena, slot), (Some(_), Some(_)));
-        if !clips_both_axes {
-            for rect in line_text_rects(layout_arena, slot) {
-                if let Some(rect) = clipped_by_overflow(layout_arena, slot, rect) {
-                    grow(rect);
-                }
-            }
-            let mut filtered_ancestors = Vec::new();
-            let mut ancestor = layout_arena.node_parent_if_live(slot);
-            while let Some(node) = ancestor {
-                filtered_ancestors.push(node);
-                ancestor = layout_arena.node_parent_if_live(node);
-            }
-            let mut pending: Vec<NodeSlotId> = layout_arena.children(slot).collect();
-            while let Some(descendant) = pending.pop() {
-                pending.extend(layout_arena.children(descendant));
-                if !layout_arena.paintable_row_is_populated(descendant) {
-                    continue;
-                }
-                // An inline box paints its border boxes too, around the text of each line it's on. And a block paints the
-                // text of its lines, which can overflow it (a long line that can't wrap, e.g.), cut to its own clip.
-                for rect in line_text_rects(layout_arena, descendant) {
-                    if let Some(rect) = clipped_by_overflow(layout_arena, descendant, rect).and_then(|rect| {
-                        rect_in_filtered_box_space(layout_arena, slot, &filtered_ancestors, descendant, rect)
-                    }) {
-                        grow(rect);
-                    }
-                }
-                let painted: Vec<CssPixelRect> = match layout_arena.node_kind_if_live(descendant) {
-                    Some(kind)
-                        if crate::layout::node_facts::kind_is_box(kind)
-                            || kind == crate::layout::node_data::NodeKind::InlineNode =>
-                    {
-                        paintable_geometry::absolute_border_box_rects_of_fragments(layout_arena, descendant)
-                            .into_iter()
-                            .chain(outer_box_shadow_rects(layout_arena, descendant))
-                            .collect()
-                    }
-                    _ => continue,
-                };
-                for rect in painted {
-                    if let Some(rect) =
-                        rect_in_filtered_box_space(layout_arena, slot, &filtered_ancestors, descendant, rect)
-                    {
-                        grow(rect);
-                    }
-                }
-            }
-        }
+        });
     }
     crate::painting::svg_filter::SvgFilterTarget {
         region,
         object_bounding_box,
         user_space_origin: (border_box.x, border_box.y),
         user_space_viewport: (border_box.width, border_box.height),
+    }
+}
+
+#[derive(Clone, Copy)]
+enum OverflowPurpose {
+    SvgFilter,
+    CssMask,
+}
+
+pub(crate) fn include_mask_overflow(layout_arena: &impl PaintRead, slot: NodeSlotId, area: &mut CssPixelRect) {
+    for_each_paint_overflow_rect(layout_arena, slot, OverflowPurpose::CssMask, |rect| area.unite(rect));
+}
+
+fn for_each_paint_overflow_rect(
+    layout_arena: &impl PaintRead,
+    slot: NodeSlotId,
+    purpose: OverflowPurpose,
+    mut grow: impl FnMut(CssPixelRect),
+) {
+    for rect in decoration_overflow_rects(layout_arena, slot, purpose) {
+        grow(rect);
+    }
+    // A box that clips both axes cuts everything inside it to its padding box, which its border box already
+    // covers, so neither its text nor its descendants can grow the bounding box.
+    let clips_both_axes = matches!(overflow_clip_extents(layout_arena, slot), (Some(_), Some(_)));
+    if !clips_both_axes {
+        for rect in line_text_rects(layout_arena, slot) {
+            if let Some(rect) = clipped_by_overflow(layout_arena, slot, rect) {
+                grow(rect);
+            }
+        }
+        let mut filtered_ancestors = Vec::new();
+        let mut ancestor = layout_arena.node_parent_if_live(slot);
+        while let Some(node) = ancestor {
+            filtered_ancestors.push(node);
+            ancestor = layout_arena.node_parent_if_live(node);
+        }
+        let mut pending: Vec<NodeSlotId> = layout_arena.children(slot).collect();
+        while let Some(descendant) = pending.pop() {
+            pending.extend(layout_arena.children(descendant));
+            if !layout_arena.paintable_row_is_populated(descendant) {
+                continue;
+            }
+            // An inline box paints its border boxes too, around the text of each line it's on. And a block paints the
+            // text of its lines, which can overflow it (a long line that can't wrap, e.g.), cut to its own clip.
+            for rect in line_text_rects(layout_arena, descendant) {
+                if let Some(rect) = clipped_by_overflow(layout_arena, descendant, rect).and_then(|rect| {
+                    rect_in_filtered_box_space(layout_arena, slot, &filtered_ancestors, descendant, rect)
+                }) {
+                    grow(rect);
+                }
+            }
+            let painted: Vec<CssPixelRect> = match layout_arena.node_kind_if_live(descendant) {
+                Some(kind)
+                    if crate::layout::node_facts::kind_is_box(kind)
+                        || kind == crate::layout::node_data::NodeKind::InlineNode =>
+                {
+                    paintable_geometry::absolute_border_box_rects_of_fragments(layout_arena, descendant)
+                        .into_iter()
+                        .chain(decoration_overflow_rects(layout_arena, descendant, purpose))
+                        .collect()
+                }
+                _ => continue,
+            };
+            for rect in painted {
+                if let Some(rect) =
+                    rect_in_filtered_box_space(layout_arena, slot, &filtered_ancestors, descendant, rect)
+                {
+                    grow(rect);
+                }
+            }
+        }
     }
 }
 
@@ -703,7 +719,7 @@ fn overflow_clip_extents(layout_arena: &impl PaintRead, node: NodeSlotId) -> (Cl
     };
     let clips_x = style.overflow_x() != overflow::VISIBLE;
     let clips_y = style.overflow_y() != overflow::VISIBLE;
-    if !clips_x && !clips_y {
+    if (!clips_x && !clips_y) || !overflow_property_applies(layout_arena, node) {
         return (None, None);
     }
     let padding_box = paintable_geometry::absolute_padding_box_rect(layout_arena, node);
@@ -721,23 +737,31 @@ fn rect_in_filtered_box_space(
     layout_arena: &impl PaintRead,
     filtered: NodeSlotId,
     filtered_ancestors: &[NodeSlotId],
-    node: NodeSlotId,
-    rect: CssPixelRect,
+    mut node: NodeSlotId,
+    mut rect: CssPixelRect,
 ) -> Option<CssPixelRect> {
-    let mut rect = crate::painting::scroll_snap::map_rect_through_node_transform(layout_arena, node, rect);
-    let mut block = layout_arena.node_containing_block_if_live(node)?;
-    while block != filtered {
+    while node != filtered {
+        rect = crate::painting::scroll_snap::map_rect_through_node_transform(layout_arena, node, rect);
+        let block = layout_arena.node_containing_block_if_live(node)?;
         // An inline box isn't a containing block, so the climb from inside a filtered inline box passes it by. It
         // ends at the first containing block that's an ancestor of the filtered box instead, since an inline box has
         // no clip or transform of its own to apply.
-        if filtered_ancestors.contains(&block) {
+        if block != filtered && filtered_ancestors.contains(&block) {
             return Some(rect);
         }
+        // An SVG viewport clips in its parent's space. Only in-flow content inherits the viewport transform.
+        if let Some(transform) = super::build::svg_viewport_transform_of(layout_arena, block)
+            && !layout_arena
+                .node_style_if_live(node)
+                .is_some_and(|style| style.is_absolutely_positioned())
+        {
+            let data = super::build::compute_svg_viewport_transform_data(layout_arena, block, transform, 1.0);
+            rect = crate::painting::scroll_snap::map_rect_through_css_transform(data.matrix, data.origin, rect);
+        }
         rect = clipped_by_overflow(layout_arena, block, rect)?;
-        rect = crate::painting::scroll_snap::map_rect_through_node_transform(layout_arena, block, rect);
-        block = layout_arena.node_containing_block_if_live(block)?;
+        node = block;
     }
-    clipped_by_overflow(layout_arena, filtered, rect)
+    Some(rect)
 }
 
 /// `rect` cut to the overflow clip of `block` along the axes it clips, or `None` where that leaves nothing.
@@ -773,17 +797,33 @@ fn line_text_rects(layout_arena: &impl PaintRead, root: NodeSlotId) -> Vec<CssPi
         .collect()
 }
 
-/// Where the outer box shadows of `node` reach, around each of its border box fragments.
-fn outer_box_shadow_rects(layout_arena: &impl PaintRead, node: NodeSlotId) -> Vec<CssPixelRect> {
+fn decoration_overflow_rects(
+    layout_arena: &impl PaintRead,
+    node: NodeSlotId,
+    purpose: OverflowPurpose,
+) -> Vec<CssPixelRect> {
     let Some(style) = layout_arena.node_style_if_live(node) else {
         return Vec::new();
     };
     let shadows = style.effects().box_shadows.as_slice();
-    if shadows.iter().all(|layer| layer.is_inner()) {
+    let outline = match purpose {
+        OverflowPurpose::CssMask => style_queries::outline_geometry(style),
+        OverflowPurpose::SvgFilter => None,
+    };
+    if outline.is_none() && shadows.iter().all(|layer| layer.is_inner()) {
         return Vec::new();
     }
     let mut rects = Vec::new();
     for border_box in paintable_geometry::absolute_border_box_rects_of_fragments(layout_arena, node) {
+        if let Some(outline) = outline {
+            let (rect, _) = crate::painting::record::paint::outline::outline_border_geometry(
+                outline.width,
+                style.misc_layout().outline_offset,
+                border_box,
+                BorderRadii::default(),
+            );
+            rects.push(rect);
+        }
         for layer in shadows.iter().filter(|layer| !layer.is_inner()) {
             let geometry =
                 crate::painting::record::paint::shadow::box_shadow_layer_geometry(layer, border_box, border_box);
@@ -1083,7 +1123,7 @@ pub(super) fn mask_layer_presence(
         && style_queries::has_css_mask_image(style.mask())
         && layout_arena
             .node_kind_if_live(slot)
-            .is_some_and(node_facts::kind_is_box)
+            .is_some_and(node_painting::has_paintable)
         && establishes_stacking_context
     {
         let mut area = paintable_geometry::absolute_border_box_rect(layout_arena, slot);
@@ -1102,6 +1142,23 @@ pub(super) fn mask_layer_presence(
                 border_widths,
                 border::ALL_PIECE_EDGES,
             ));
+        }
+        if node_painting::is_fragmented_inline(layout_arena, slot) {
+            crate::painting::client_rects::for_each_interrupting_block_rect(layout_arena, slot, |rect| {
+                area.unite(rect);
+            });
+        }
+        if style_queries::handle_value(&style.mask().mask_clip).is_some_and(|clips| {
+            style_queries::comma_items(clips).iter().any(|clip| {
+                matches!(
+                    clip,
+                    StyleValueData::Keyword {
+                        keyword: css_enums::keyword::NO_CLIP
+                    }
+                )
+            })
+        }) {
+            include_mask_overflow(layout_arena, slot, &mut area);
         }
         layers.push(MaskLayerPresenceEntry {
             origin: MaskLayerOrigin::CssMaskLayers,
