@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face {
+        font-family: Ahem;
+        src: url("../../../Ref/data/fonts/Ahem.ttf");
+    }
+    #target {
+        font: 10px/20px Ahem;
+        width: 40px;
+        overflow-wrap: anywhere;
+    }
+</style>
+<div id="target"></div>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        const target = document.getElementById("target");
+        for (const [label, content] of [
+            ["nowrap", 'ab cd <span style="white-space: nowrap">ef gh ij</span> kl mn'],
+            ["overflow-wrap", 'abcdefgh <span style="overflow-wrap: normal">ijklmnop</span> qrstuvwx'],
+            ["letter spacing", 'abcd<wbr><span style="letter-spacing: 10px">efgh</span><wbr>ijkl'],
+            ["soft hyphen", 'ab&shy;cd<span style="hyphens: none">ef&shy;gh</span>ij&shy;kl'],
+        ]) {
+            target.innerHTML = content;
+            const range = document.createRange();
+            const widths = [];
+            const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
+            while (walker.nextNode()) {
+                range.selectNodeContents(walker.currentNode);
+                for (const rect of range.getClientRects())
+                    widths.push(rect.width);
+            }
+            println(`${label}: ${target.offsetHeight}px high, fragment widths ${widths.join(", ")}`);
+        }
+    });
+</script>

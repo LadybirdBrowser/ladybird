@@ -2890,6 +2890,7 @@ impl<'context> InlineFormattingContext<'context> {
         line_builder: &mut line_builder::LineBuilder<'builder, 'context>,
         iterator: &inline_level_iterator::InlineLevelIterator,
         item: &mut inline_level_iterator::Item,
+        style: StyleValues<'_>,
         item_index: usize,
         can_break_before: bool,
         mut line_limit: Option<&mut FragmentainerLineLimit>,
@@ -2911,7 +2912,6 @@ impl<'context> InlineFormattingContext<'context> {
         {
             return false;
         }
-        let style = self.style(self.parent_node(item.node));
         let text_content = self.pass.text_content(item.node);
         let letter_spacing = style.letter_spacing().to_double() as f32;
         let word_spacing = style.word_spacing().to_double() as f32;
@@ -3009,6 +3009,7 @@ impl<'context> InlineFormattingContext<'context> {
         line_builder: &mut line_builder::LineBuilder<'builder, 'context>,
         iterator: &inline_level_iterator::InlineLevelIterator,
         item: &mut inline_level_iterator::Item,
+        style: StyleValues<'_>,
         item_index: usize,
         can_break_before: bool,
         mut line_limit: Option<&mut FragmentainerLineLimit>,
@@ -3020,13 +3021,14 @@ impl<'context> InlineFormattingContext<'context> {
                 line_builder,
                 iterator,
                 item,
+                style,
                 item_index,
                 can_break_before,
                 line_limit,
                 state_at_clamp_point,
             );
         }
-        let style = self.style(self.parent_node(item.node));
+        debug_assert!(self.overflow_break_applies_to_style(style));
         loop {
             // NB: Splitting one text item can create several lines. Observe the clamp point before creating more,
             //     preserving the first clamped line while laying out legacy scrollable overflow.
@@ -3054,9 +3056,6 @@ impl<'context> InlineFormattingContext<'context> {
                 }
                 _ => CssPixels::default(),
             };
-            if !self.overflow_break_applies_to_style(style) {
-                return false;
-            }
             let needed_inline_size =
                 item.border_box_inline_size() + hyphen + iterator.grapheme_continuation_inline_size(self, item);
             if needed_inline_size <= remaining_inline_size {
@@ -3451,6 +3450,7 @@ impl<'context> InlineFormattingContext<'context> {
         let mut items_after_clamp_point = Vec::new();
         let mut stopped_at_line_limit = false;
         let mut needs_float_fitting = !float_fit_trial;
+        let mut last_text_style = None;
         loop {
             if float_fit_trial && line_builder.float_refit().is_some() {
                 break;
@@ -3823,7 +3823,14 @@ impl<'context> InlineFormattingContext<'context> {
                     item.place_tabs_at_line_position(iterator.prepared_content(), || {
                         line_builder.inline_position_of_next_content() + start_edges
                     });
-                    let style = self.style(self.parent_node(item.node));
+                    let style = match last_text_style {
+                        Some((node, style)) if node == item.node => style,
+                        _ => {
+                            let style = self.style(self.parent_node(item.node));
+                            last_text_style = Some((item.node, style));
+                            style
+                        }
+                    };
                     if style.text_wrap_mode() == text_wrap_mode::WRAP {
                         let is_whitespace = item.is_collapsible_whitespace || item.is_ascii_whitespace(self);
                         let line_ends_in_whitespace = self
@@ -3918,6 +3925,7 @@ impl<'context> InlineFormattingContext<'context> {
                                 line_builder,
                                 iterator,
                                 &mut item,
+                                style,
                                 item_index,
                                 opportunity != TextItemWrapOpportunity::None,
                                 line_limit.as_mut(),
