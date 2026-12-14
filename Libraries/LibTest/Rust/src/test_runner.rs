@@ -335,7 +335,7 @@ pub fn print_modifiers(modifiers: &[Modifier]) {
     }
 }
 
-/// The JavaScript test runner, Test::JS::TestRunner with the ::Test::TestRunner it extends.
+/// The JavaScript test runner.
 pub struct TestRunner {
     pub host: &'static JavaScriptTestHost,
     pub test_root: String,
