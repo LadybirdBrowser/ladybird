@@ -382,8 +382,11 @@ impl Server {
         self.web_request_interception.get()
     }
 
+    /// The IDs start at 1, as 0 names no decision.
     pub fn allocate_web_request_id(&self) -> u64 {
-        self.next_web_request_id.replace(self.next_web_request_id.get() + 1)
+        let id = self.next_web_request_id.get() + 1;
+        self.next_web_request_id.set(id);
+        id
     }
 
     pub fn wait_for_web_request_decision(&self, web_request_id: u64, client_id: i32, request_id: u64) {
