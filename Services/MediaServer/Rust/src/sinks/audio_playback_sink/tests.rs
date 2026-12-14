@@ -341,6 +341,40 @@ fn audio_playback_sink_reopens_an_output_whose_requests_succeeded_before_its_los
     ));
 }
 
+#[test]
+fn audio_playback_sink_can_be_started_again_after_its_input_refused_the_format_of_its_output() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let outputs = FakeOutputs::create();
+    let sink = AudioPlaybackSink::try_create(
+        event_loop.handle(),
+        Some(Box::new(|_, _| {})),
+        FakeOutputs::factory_for(outputs.clone(), event_loop.handle()),
+    )
+    .unwrap();
+    let error_count = Arc::new(AtomicU32::new(0));
+    sink.set_on_audio_output_error(Some(Box::new({
+        let error_count = error_count.clone();
+        move |_| {
+            error_count.fetch_add(1, Ordering::SeqCst);
+        }
+    })));
+    let producer = RecordingAudioProducer::create();
+    let input: Arc<dyn AudioProducer> = producer.clone();
+    sink.connect_input(&input).unwrap();
+
+    producer.refuses_sample_specifications.store(true, Ordering::SeqCst);
+    sink.start();
+    assert_eq!(error_count.load(Ordering::SeqCst), 1);
+    assert_eq!(outputs.stream_count(), 1);
+
+    producer.refuses_sample_specifications.store(false, Ordering::SeqCst);
+    sink.start();
+    assert_eq!(error_count.load(Ordering::SeqCst), 1);
+    assert_eq!(outputs.stream_count(), 2);
+    sink.resume();
+    assert!(event_loop.pump_until(|| outputs.stream().is_playing(), TEST_TIME_LIMIT));
+}
+
 // Once what the sink was given has been played and its input has nothing more, it says that it is waiting.
 #[test]
 fn audio_playback_sink_reports_waiting_once_it_runs_dry() {

@@ -654,6 +654,7 @@ impl AudioPlaybackSink {
                 if let Some(input) = &input
                     && let Err(error) = input.set_output_sample_specification(sample_specification)
                 {
+                    sink.main_thread_data().started_creating_playback_stream = false;
                     sink.dispatch_audio_output_error(error);
                     return;
                 }
