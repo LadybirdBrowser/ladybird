@@ -970,46 +970,21 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         //     load it, see `entry.rs`) and does not keep the scratch register.
         let mut saved = GprSet::EMPTY.with(self.pinned.frame);
         let mut saved_fprs = FprSet::EMPTY;
-        self.for_each_used_register(|register| match register {
-            Register::General(register) if M::CALLEE_SAVED_GPRS.contains(register) => {
-                saved = saved.with(register);
+        for register in self.allocation.used_registers().iter() {
+            match register_of(register) {
+                Register::General(register) if M::CALLEE_SAVED_GPRS.contains(register) => {
+                    saved = saved.with(register);
+                }
+                Register::Float(register) if M::CALLEE_SAVED_FPRS.contains(register) => {
+                    saved_fprs = saved_fprs.with(register);
+                }
+                _ => {}
             }
-            Register::Float(register) if M::CALLEE_SAVED_FPRS.contains(register) => {
-                saved_fprs = saved_fprs.with(register);
-            }
-            _ => {}
-        });
+        }
         self.frame = M::frame(saved, saved_fprs, size);
         // NB: The prologue addresses the lowest byte of the frame relative to the stack pointer.
         checked_i32(u64::from(self.frame.caller_stack_offset))?;
         Ok(())
-    }
-
-    /// Calls `visit` with each register that the allocation uses, once for each use.
-    fn for_each_used_register(&self, mut visit: impl FnMut(Register)) {
-        let mut add = |location: &Location| {
-            if let Location::Register(register) = location {
-                visit(register_of(*register));
-            }
-        };
-        for node in 0..self.allocation.node_count() {
-            let node = self.allocation.node(NodeId::from_index(node));
-            node.inputs.iter().for_each(&mut add);
-            node.output.iter().for_each(&mut add);
-            for m in node.moves_before {
-                add(&m.from);
-                add(&m.to);
-            }
-            for temp in node.temps {
-                add(&Location::Register(*temp));
-            }
-        }
-        for block in 0..self.graph.blocks.len() {
-            for m in self.allocation.block_end_moves(BlockId::from_index(block)) {
-                add(&m.from);
-                add(&m.to);
-            }
-        }
     }
 
     /// Calls `with` with what the site of kind `kind` for the frame state of
