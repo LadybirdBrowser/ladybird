@@ -2079,6 +2079,15 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
+    if (namespace_name == "management"sv) {
+        auto answer = Application::extension_registry().management_request(*extension, function_name, arguments_json);
+        if (answer.error.has_value())
+            async_deliver_extension_api_response(document_id, {}, request_id, answer.error.release_value(), {});
+        else
+            async_deliver_extension_api_response(document_id, {}, request_id, {}, move(answer.result_json));
+        return;
+    }
+
     if (namespace_name == "runtime"sv && function_name == "openOptionsPage"sv) {
         auto opener = sender->navigable.top_level_traversable().view();
         auto result = ExtensionTabs::open_options_page(*extension, opener, [page = NonnullRefPtr { *this }, document_id, request_id] {

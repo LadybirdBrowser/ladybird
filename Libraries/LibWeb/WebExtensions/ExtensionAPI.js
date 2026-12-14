@@ -1734,24 +1734,10 @@
         }
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/management
-        // NB: A stub. The extension sees itself, and nothing else of the extensions.
-        const describeSelf = () => ({
-            id: bootstrap.id,
-            name: localizedManifestString(manifest.name),
-            shortName: localizedManifestString(manifest.short_name),
-            description: localizedManifestString(manifest.description),
-            version: typeof manifest.version === "string" ? manifest.version : "",
-            homepageUrl: typeof manifest.homepage_url === "string" ? manifest.homepage_url : "",
-            optionsUrl: "",
-            enabled: true,
-            mayDisable: true,
-            type: "extension",
-            installType: "development",
-            permissions: JSONParse(JSONStringify(bootstrap.permissions.api)),
-            hostPermissions: JSONParse(JSONStringify(bootstrap.permissions.hosts)),
-        });
+        // NB: The Hub tells of the extensions that the browser has.
+        const managementFunction = hubFunctions("management", takesCallbacks);
         api.management = {
-            getSelf: stubFunction(takesCallbacks, describeSelf),
+            getSelf: managementFunction("getSelf", () => []),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/management/uninstallSelf
             // NB: The browser lets no extension remove itself, and answers as the other browser does for an extension
             //     that it may not remove.
@@ -1760,11 +1746,9 @@
             }),
         };
         if (hasPermission("management")) {
-            api.management.getAll = stubFunction(takesCallbacks, () => [describeSelf()]);
-            api.management.get = stubFunction(takesCallbacks, args => {
-                if (args[0] !== bootstrap.id) throw new ErrorConstructor(`No such addon ${args[0]}`);
-                return describeSelf();
-            });
+            api.management.getAll = managementFunction("getAll", () => []);
+            api.management.get = managementFunction("get");
+            // NB: An extension cannot turn other extensions on or off.
             api.management.setEnabled = notSupported(takesCallbacks, "management.setEnabled");
             api.management.onInstalled = makeEvent().event;
             api.management.onUninstalled = makeEvent().event;

@@ -256,6 +256,24 @@ ErrorOr<ExtensionRegistry::InstallAnswer, ExtensionError> ExtensionRegistry::ans
     return InstallAnswer { move(answer.id), MUST(change_of(change, {})) };
 }
 
+ExtensionRegistry::ManagementAnswer ExtensionRegistry::management_request(Extension const& caller, StringView function_name, StringView arguments_json) const
+{
+    Vector<FFI::FfiExtension const*> extensions;
+    extensions.ensure_capacity(m_extensions.size());
+    for (auto const& extension : m_extensions)
+        extensions.unchecked_append(extension->ffi_extension({}));
+    ManagementAnswer answer;
+    FFI::web_extensions_registry_management_request(
+        m_registry, caller.ffi_extension({}), extensions.data(), extensions.size(), bytes_of(function_name), bytes_of(arguments_json), &answer,
+        [](void* context, FFI::FfiBytes result) { set_error(&static_cast<ManagementAnswer*>(context)->result_json, result); },
+        [](void* context, FFI::FfiBytes error) {
+            String message;
+            set_error(&message, error);
+            static_cast<ManagementAnswer*>(context)->error = move(message);
+        });
+    return answer;
+}
+
 Vector<InstalledExtension> ExtensionRegistry::installed() const
 {
     String list;

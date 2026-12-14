@@ -1,0 +1,20 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // An extension with the management permission sees the other extensions with management.getAll() and
+    // management.get(), but cannot turn them off.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("management"));
+        const report = new Promise(resolve =>
+            addEventListener("message", event => {
+                if (Array.isArray(event.data)) resolve(event.data);
+            })
+        );
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://${uuid}/war/page.html`;
+        document.body.appendChild(iframe);
+        for (const line of await report) println(line);
+        await internals.unloadExtension(id);
+    });
+</script>

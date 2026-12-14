@@ -1075,6 +1075,11 @@ impl ExtensionRegistry {
         std::mem::take(&mut self.installed_warnings)
     }
 
+    /// Whether the extension with the ID runs from its installed package, rather than from a folder.
+    pub fn is_loaded_from_installed_package(&self, id: &str) -> bool {
+        self.loaded_installed.contains_key(id)
+    }
+
     /// The installed extensions, and whether each is loaded.
     pub fn installed(&self) -> Vec<InstalledExtensionState> {
         self.installed
