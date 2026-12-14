@@ -18,7 +18,7 @@
     });
     const sender = await fromTab;
     lines.push(
-        `page in a tab: tab ${sender.tab?.id === tab.id}, frameId ${sender.frameId}, url ${new URL(sender.url).pathname}, origin ${sender.origin === location.origin}`
+        `page in a tab: tab ${sender.tab?.id === tab.id}, frameId ${sender.frameId}, url ${new URL(sender.url).pathname}, origin ${sender.origin === location.origin}, windowId ${sender.windowId === tab.windowId}`
     );
     await browser.tabs.remove(tab.id);
 
@@ -26,7 +26,7 @@
     await browser.runtime.sendMessage({ kind: "send back", id });
     const back = await fromBackground;
     lines.push(
-        `background page: tab ${typeof back.tab}, frameId ${typeof back.frameId}, origin ${back.origin === location.origin}`
+        `background page: tab ${typeof back.tab}, frameId ${typeof back.frameId}, origin ${back.origin === location.origin}, windowId ${typeof back.windowId}`
     );
     parent.postMessage(lines, "*");
 })();
