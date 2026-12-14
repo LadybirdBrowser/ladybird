@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // An extension may control the privacy settings that the browser fully honors. The one that loaded last controls a
+    // setting that several set, the extensions hear of each change, and a setting goes back as its extension unloads.
+    // While network prediction is off, the browser makes no speculative connection, lookup or prefetch.
+    promiseTest(async () => {
+        // NB: The settings are those of the whole browser, so copies of this test that run at the same time take turns.
+        await httpTestServer().withLock("privacy-settings", run);
+    });
+
+    async function run() {
+        const first = JSON.parse(await internals.loadTestExtension("privacy-settings"));
+        const second = JSON.parse(await internals.loadTestExtension("privacy-settings"));
+
+        const pages = new Map();
+        const waiters = new Map();
+        addEventListener("message", event => {
+            for (const [name, page] of pages) {
+                if (event.source === page) waiters.get(`${name}/${event.data.step}`)?.(event.data.value);
+            }
+        });
+        const answer = (name, step) => new Promise(resolve => waiters.set(`${name}/${step}`, resolve));
+        for (const [name, extension] of [
+            ["first", first],
+            ["second", second],
+        ]) {
+            const ready = answer(name, "ready");
+            pages.set(name, window.open(`moz-extension://${extension.uuid}/war/page.html`));
+            await ready;
+        }
+        const ask = async (name, step) => {
+            const answered = answer(name, step);
+            pages.get(name).postMessage(step, "*");
+            println(`${name}, ${step}: ${await answered}`);
+        };
+
+        let linkCount = 0;
+        const speculates = () => {
+            const before = internals.speculativeRequestCount();
+            for (const rel of ["preconnect", "dns-prefetch", "prefetch"]) {
+                const link = document.createElement("link");
+                link.rel = rel;
+                link.href = new URL(`/privacy-settings-${first.id}-${linkCount++}`, location.href).href;
+                document.head.appendChild(link);
+            }
+            return `${internals.speculativeRequestCount() - before} speculative requests`;
+        };
+
+        println(`at first: ${speculates()}`);
+        await ask("first", "set false");
+        await ask("first", "changes");
+        await ask("first", "get");
+        await ask("second", "get");
+        println(`off: ${speculates()}`);
+
+        await ask("second", "set true");
+        await ask("first", "changes");
+        await ask("first", "get");
+        await ask("second", "get");
+        println(`on again: ${speculates()}`);
+
+        println(`second unloaded: "${await internals.unloadExtension(second.id)}"`);
+        await ask("first", "changes");
+        await ask("first", "get");
+        println(`off again: ${speculates()}`);
+
+        await ask("first", "set private scope");
+        await ask("first", "set number");
+        await ask("first", "webRTC default");
+        await ask("first", "webRTC public interface only");
+        await ask("first", "webRTC get");
+        await ask("first", "hyperlink auditing false");
+        await ask("first", "hyperlink auditing true");
+        await ask("first", "hyperlink auditing get");
+
+        await ask("first", "clear");
+        await ask("first", "changes");
+        await ask("first", "set false");
+        // NB: Unloading the extension closes its page.
+        println(`first unloaded: "${await internals.unloadExtension(first.id)}"`);
+        println(`after unload: ${speculates()}`);
+    }
+</script>

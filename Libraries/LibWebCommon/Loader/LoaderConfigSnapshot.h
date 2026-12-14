@@ -33,6 +33,8 @@ struct LoaderConfig {
     NonnullRefPtr<SharedSiteCompatibilityData const> site_compatibility;
     Vector<String> preferred_languages;
     bool enable_global_privacy_control { false };
+    // Whether speculative connections and lookups are made, as for preconnect, dns-prefetch and prefetch links.
+    bool network_prediction_enabled { true };
 
     String user_agent_for(URL::Origin const& top_level_origin, URL::Origin const& origin) const { return site_compatibility->data.user_agent_for(top_level_origin, origin, user_agent); }
     bool exposes_experimental_interface(URL::Origin const& top_level_origin, URL::Origin const& origin, StringView name) const { return site_compatibility->data.exposes_experimental_interface(top_level_origin, origin, name); }

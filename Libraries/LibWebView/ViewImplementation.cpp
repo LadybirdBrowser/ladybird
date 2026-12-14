@@ -2311,6 +2311,11 @@ static void send_global_privacy_control(WebContentPage const& page)
     page.async_set_enable_global_privacy_control(Application::settings().global_privacy_control() == GlobalPrivacyControl::Yes);
 }
 
+static void send_network_prediction_enabled(WebContentPage const& page)
+{
+    page.async_set_network_prediction_enabled(Application::the().network_prediction_enabled());
+}
+
 static void send_offers_to_trust_certificates(WebContentPage const& page)
 {
     auto const& settings = Application::settings();
@@ -2338,6 +2343,7 @@ void ViewImplementation::send_preferences_to_page(WebContentPage& page)
     send_browsing_behavior(page);
     send_autoplay_settings(page);
     send_global_privacy_control(page);
+    send_network_prediction_enabled(page);
     send_offers_to_trust_certificates(page);
     auto* spell_checker = Application::the().spell_checker();
     page.async_set_spell_checking_available(spell_checker != nullptr);
@@ -5818,6 +5824,11 @@ void ViewImplementation::permission_settings_changed(Web::Permissions::Permissio
 void ViewImplementation::global_privacy_control_changed()
 {
     traversable().for_each_hosting_page(send_global_privacy_control);
+}
+
+void ViewImplementation::network_prediction_changed()
+{
+    traversable().for_each_hosting_page(send_network_prediction_enabled);
 }
 
 void ViewImplementation::config_variable_changed(ConfigVariableID id)

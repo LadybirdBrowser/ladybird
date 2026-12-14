@@ -438,6 +438,8 @@ interface Internals {
     // Resolves with the empty string once a request waits for the background page of an extension that starts.
     Promise<DOMString> extensionRequestHeldAtStart();
     Promise<DOMString> noExtensionEventWaitsForRequest(USVString url);
+    // How many speculative connections, lookups and prefetches this process made so far.
+    unsigned long long speculativeRequestCount();
     // Clicks the toolbar button of the extension with the ID, in the tab of this page. Resolves with the empty string
     // once the click is sent, or with why it was not.
     Promise<DOMString> clickExtensionAction(DOMString id);

@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use liburl_rust::url::{ExtensionFlavor, is_double_dot_path_segment, is_single_dot_path_segment};
 use serde_json::{Map, Value};
 
+use super::browser_settings;
 use super::extension_files::{ExtensionFiles, FileReader, OpenError, ResolvedFile};
 use super::extension_uuids::{ExtensionUuids, UuidError, generate_uuid};
 use super::installed::{self, InstallPrompt, InstalledExtension, InstalledExtensions};
@@ -996,6 +997,7 @@ impl ExtensionRegistry {
             },
         };
         self.load_sources.insert(extension.id.clone(), source);
+        browser_settings::did_load(&extension.id);
         Ok(extension)
     }
 
@@ -1027,6 +1029,7 @@ impl ExtensionRegistry {
     }
 
     pub fn did_unload(&mut self, id: &str) {
+        browser_settings::did_unload(id);
         self.loaded_versions.remove(id);
         self.loaded_installed.remove(id);
     }

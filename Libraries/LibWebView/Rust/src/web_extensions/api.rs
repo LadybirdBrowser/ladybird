@@ -243,6 +243,7 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
             return Answer::Error(format!("{namespace} is not available to content scripts"));
         }
         return match browser_settings::handle(
+            context.extension_id,
             namespace,
             function,
             &arguments,

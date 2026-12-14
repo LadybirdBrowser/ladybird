@@ -141,13 +141,12 @@
         Object.keys(namespace)
             .filter(name => typeof namespace[name].get === "function")
             .sort();
+    // NB: Extensions may control these, which extension-privacy-settings does while other tests run.
+    const controllable = ["networkPredictionEnabled", "webRTCIPHandlingPolicy", "hyperlinkAuditingEnabled"];
     for (const [group, names] of Object.entries(browser.privacy)) {
-        for (const name of settingNames(names))
+        for (const name of settingNames(names).filter(name => !controllable.includes(name)))
             report(`privacy.${group}.${name}: ${await settle(browser.privacy[group][name].get({}))}`);
     }
-    report(
-        `privacy.websites.hyperlinkAuditingEnabled.clear(): ${await settle(browser.privacy.websites.hyperlinkAuditingEnabled.clear({}))}`
-    );
     for (const name of settingNames(browser.browserSettings))
         report(`browserSettings.${name}: ${await settle(browser.browserSettings[name].get({}))}`);
     report(

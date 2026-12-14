@@ -3600,6 +3600,11 @@ void ConnectionFromClient::set_enable_global_privacy_control(Web::PageId, bool e
     Web::update_loader_config([&](auto& config) { config.enable_global_privacy_control = enable; });
 }
 
+void ConnectionFromClient::set_network_prediction_enabled(Web::PageId, bool enabled)
+{
+    Web::update_loader_config([&](auto& config) { config.network_prediction_enabled = enabled; });
+}
+
 void ConnectionFromClient::set_geolocation_emulated_position(Web::PageId page_id, WebView::GeolocationPositionData position, Optional<u16> error_code)
 {
     if (auto page = this->page(page_id); page.has_value())

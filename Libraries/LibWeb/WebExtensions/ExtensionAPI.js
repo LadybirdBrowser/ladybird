@@ -157,6 +157,8 @@
     const onStorageChanged = makeEvent();
     const onAlarm = makeEvent();
     const onCookieChanged = makeEvent();
+    // NB: The onChange events of the settings, by "namespace.name", one in each of the chrome and browser namespaces.
+    const settingChangeEvents = new MapConstructor();
     const onActionClicked = makeEvent();
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/onClicked
     // NB: The browser and chrome namespaces share the menu items that this page made, with their onclick functions.
@@ -840,6 +842,12 @@
         }
         if (text === "cookies.onChanged") {
             dispatchEvent(onCookieChanged, JSONParse(json));
+            return;
+        }
+        if (text === "settings.onChange") {
+            const parsed = JSONParse(json);
+            const settingEvents = call(MapPrototypeGet, settingChangeEvents, parsed[0] + "." + parsed[1]) ?? [];
+            for (let i = 0; i < settingEvents.length; ++i) dispatchEvent(settingEvents[i], [parsed[2]]);
             return;
         }
         if (text === "alarms.onAlarm") {
@@ -1656,8 +1664,7 @@
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/privacy
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserSettings
-        // NB: The Hub tells what each setting is, and no extension can change one, so set() and clear() resolve with
-        //     false.
+        // NB: The Hub tells what each setting is, and decides which an extension may set.
         const settingNamespaces = ObjectEntries(bootstrap.settings);
         for (let i = 0; i < settingNamespaces.length; ++i) {
             const namespaceName = settingNamespaces[i][0];
@@ -1666,12 +1673,18 @@
             const names = settingNamespaces[i][1];
             for (let j = 0; j < names.length; ++j) {
                 const withName = args => [names[j], args[0] ?? null];
+                const onChange = makeEvent();
+                const key = namespaceName + "." + names[j];
+                const events = call(MapPrototypeGet, settingChangeEvents, key) ?? [];
+                call(ArrayPrototypePush, events, onChange);
+                call(MapPrototypeSet, settingChangeEvents, key, events);
                 settings[names[j]] = {
                     get: settingFunction("get", withName),
                     set: settingFunction("set", withName),
                     clear: settingFunction("clear", withName),
-                    // FIXME: Fire onChange as the user changes the setting.
-                    onChange: makeEvent().event,
+                    // NB: The Hub fires it as an extension changes the setting.
+                    // FIXME: Fire it as the user changes the setting.
+                    onChange: onChange.event,
                 };
             }
             const path = call(StringPrototypeSplit, namespaceName, ".");

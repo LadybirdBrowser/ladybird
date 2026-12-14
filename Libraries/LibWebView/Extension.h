@@ -383,6 +383,8 @@ public:
     ExtensionAPIAnswer cookies_set_result(StringView cookie_json, StringView stored_cookie_json) const;
     bool has_cookie_access() const;
     // The JSON of the arguments of cookies.onChanged for a change of the cookie, if the extension sees it.
+    // The arguments of the onChange event of the setting, "namespace.name", if the extension may read it.
+    Optional<String> setting_change_event(StringView setting) const;
     Optional<String> cookie_changed_event(StringView cookie_json, bool removed, StringView cause) const;
     // Whether content scripts may use the storage area, such as "local", and hear of its changes.
     bool storage_area_is_open_to_content_scripts(StringView area_name) const;
