@@ -1166,6 +1166,35 @@ fn control_flow_cleanup_preserves_duplicate_edges_and_phi_input_order() {
 }
 
 #[test]
+fn remove_unreachable_blocks_drops_a_loop_with_no_way_in() {
+    // Every block after the entry has a predecessor, but b2 and b3 only reach each other.
+    let mut graph = Graph::default();
+    for (predecessors, target) in [
+        (vec![], 1),
+        (vec![BlockId(0), BlockId(1)], 1),
+        (vec![BlockId(3)], 3),
+        (vec![BlockId(2)], 2),
+    ] {
+        let control = node(
+            &mut graph,
+            Op::Jump {
+                target: BlockId(target),
+            },
+            vec![],
+            None,
+        );
+        graph.add_block(Block {
+            predecessors: graph.list(&predecessors),
+            control: Some(control),
+            ..Block::default()
+        });
+    }
+    super::edit::remove_unreachable_blocks(&mut graph, crate::test_zone());
+    assert_eq!(graph.blocks.len(), 2);
+    assert_eq!(graph.blocks[1].predecessors, [BlockId(0), BlockId(1)]);
+}
+
+#[test]
 fn control_flow_cleanup_counts_edges_from_all_entries() {
     // The branch at b0 used to have two edges to b2. Only one remains.
     // The OSR entry at b1 still reaches b2. Nothing reaches b3 even
