@@ -60,7 +60,6 @@ void web_css_rule_descriptors_changed(void* cell, bool src_changed, bool affects
     }
 }
 
-NativeRuleList const* web_css_style_sheet_native_rules(void* sheet);
 FlatPtr web_css_selector_list_text(void const* selectors, void* sheet);
 void* web_css_style_sheet_import_rule(void* sheet, u64 identity);
 void web_css_style_sheet_disconnect_font_faces(void* sheet, NativeRule const* rule);
@@ -123,11 +122,6 @@ void* web_css_rule_create_declarations(void* cell)
     auto declarations = CSSStyleProperties::create(RustDeclarationBlock { Parser::ValueParserFFI::rust_rule_declarations(rule.native_rule().handle()) });
     declarations->set_parent_rule(rule);
     return static_cast<GC::Cell*>(declarations.ptr());
-}
-
-NativeRuleList const* web_css_style_sheet_native_rules(void* sheet)
-{
-    return state_of_sheet(sheet).native_rules().handle();
 }
 
 FlatPtr web_css_selector_list_text(void const* selectors, void* sheet)

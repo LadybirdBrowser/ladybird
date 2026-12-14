@@ -13,7 +13,7 @@ use std::rc::Rc;
 use ak::Utf16String;
 use libcompositing_rust::css_pixels::{CssPixelRect, FfiCssPixelPoint, FfiCssPixelRect};
 use libjs_rust::api::Vm;
-use libweb_rust::{NativeMediaList, NativeRule, NativeRuleList};
+use libweb_rust::{NativeMediaList, NativeRule, NativeRuleList, NativeStyleSheet};
 
 use super::css_container_rule::CSSContainerRule;
 use super::css_counter_style_rule::CSSCounterStyleRule;
@@ -477,12 +477,21 @@ pub extern "C" fn web_css_style_rule_set_selector_text(rule: &InterfaceCell, tex
     rule.replace_selectors(&text);
 }
 
-/// A new CSSStyleSheet for the cell that holds the state of the sheet.
+/// A new CSSStyleSheet for the cell that holds the state of the sheet, and its native sheet.
+///
+/// # Safety
+///
+/// `native` must point to the live native sheet of the state.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_css_style_sheet_create(state: &LentCppCell<cpp_class::StyleSheetStateCell>) -> *mut c_void {
+pub unsafe extern "C" fn web_css_style_sheet_create(
+    state: &LentCppCell<cpp_class::StyleSheetStateCell>,
+    native: *const NativeStyleSheet,
+) -> *mut c_void {
     let vm = state.vm();
     let state = CppCell::from_lent(state);
-    cell_into_abi(CSSStyleSheet::create(vm, state))
+    // SAFETY: Guaranteed by the caller.
+    let native = unsafe { NativeStyleSheet::retained_from_raw(native) };
+    cell_into_abi(CSSStyleSheet::create(vm, state, native))
 }
 
 /// The cell that holds the state of the sheet.

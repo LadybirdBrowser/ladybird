@@ -60,7 +60,7 @@ GC_DEFINE_ALLOCATOR(StyleSheetStateCell);
 
 // NB: What the implementation of the sheets in Rust offers to the C++ code of LibWeb.
 extern "C" {
-void* web_css_style_sheet_create(void* state);
+void* web_css_style_sheet_create(void* state, Parser::ValueParserFFI::NativeStyleSheet const* native);
 void* web_css_style_sheet_state(void* sheet);
 void* web_css_style_sheet_list_create(void* scope, void* node);
 }
@@ -69,14 +69,12 @@ void* web_css_style_sheet_list_create(void* scope, void* node);
 extern "C" {
 void* web_css_style_sheet_construct(void* document, bool has_base_url, FlatPtr base_url, void* media_list, FlatPtr media_text, bool disabled);
 size_t web_css_sheet_state_external_memory_size(void* state);
-bool web_css_sheet_state_flag(void* state, u8 flag);
 void web_css_sheet_state_set_disabled(void* state, bool disabled);
 bool web_css_sheet_state_location(void* state, FlatPtr* location);
 FlatPtr web_css_sheet_state_title(void* state);
 void* web_css_sheet_state_owner_node(void* state);
 void* web_css_sheet_state_parent_style_sheet(void* state);
 void* web_css_sheet_state_media(void* state);
-Parser::ValueParserFFI::NativeRuleList const* web_css_sheet_state_native_rules(void* state);
 void* web_css_sheet_state_owner_rule(void* state);
 void* web_css_sheet_state_rule_list(void* state);
 Parser::ValueParserFFI::NativeRule const* web_css_sheet_state_parse_rule(void* state, FlatPtr rule);
@@ -102,7 +100,7 @@ GC::Ref<CSSStyleSheet> CSSStyleSheet::create(StyleSheetState& state)
 {
     auto cell = GC::Heap::the().allocate<StyleSheetStateCell>(state);
     cell->update_owner_chain();
-    auto* sheet = web_css_style_sheet_create(static_cast<GC::Cell*>(cell.ptr()));
+    auto* sheet = web_css_style_sheet_create(static_cast<GC::Cell*>(cell.ptr()), state.native_sheet().handle());
     return *static_cast<CSSStyleSheet*>(sheet);
 }
 
@@ -147,11 +145,6 @@ size_t web_css_sheet_state_external_memory_size(void* state)
     return state_of(state).external_memory_size();
 }
 
-bool web_css_sheet_state_flag(void* state, u8 flag)
-{
-    return state_of(state).native_sheet().flag(static_cast<RustStyleSheet::Flag>(flag));
-}
-
 void web_css_sheet_state_set_disabled(void* state, bool disabled)
 {
     state_of(state).set_disabled(disabled);
@@ -185,11 +178,6 @@ void* web_css_sheet_state_parent_style_sheet(void* state)
 void* web_css_sheet_state_media(void* state)
 {
     return state_of(state).media().ptr();
-}
-
-Parser::ValueParserFFI::NativeRuleList const* web_css_sheet_state_native_rules(void* state)
-{
-    return state_of(state).native_rules().handle();
 }
 
 void* web_css_sheet_state_owner_rule(void* state)

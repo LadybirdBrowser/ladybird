@@ -52,7 +52,6 @@ use crate::bindings::world::BrandedCallContext;
 unsafe extern "C" {
     fn web_css_rule_create_declarations(rule: *mut c_void) -> *mut c_void;
     fn web_css_declaration_owner(declaration: *mut c_void) -> *mut c_void;
-    fn web_css_style_sheet_native_rules(sheet: *mut c_void) -> *const c_void;
     fn web_css_selector_list_text(selectors: *const c_void, sheet: *mut c_void) -> usize;
 }
 
@@ -75,9 +74,8 @@ pub(crate) fn selector_list_text(selectors: *const c_void, sheet: Option<&CppCel
 /// The native rules of the sheet, whose cell is that of a CSSStyleSheet.
 pub(crate) fn native_rules_of_sheet(sheet: &CppCell) -> Rc<NativeRuleList> {
     // SAFETY: The cell is that of a live CSSStyleSheet.
-    let rules = unsafe { web_css_style_sheet_native_rules(sheet.as_ptr()) };
-    // SAFETY: LibWeb returns the live list of the sheet.
-    unsafe { NativeRuleList::retained_from_raw(rules.cast()) }
+    let sheet: Ref<CSSStyleSheet> = unsafe { cell_from_abi(sheet.as_ptr()) };
+    sheet.native_rules()
 }
 
 /// What an interface that inherits from CSSRule says about the memory of its objects outside the heap, which is that
