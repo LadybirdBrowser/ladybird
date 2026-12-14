@@ -1,0 +1,20 @@
+When a box-sizing:border-box ratio meets min and max sizes, Ladybird
+transfers each clamped size through the ratio, so borders and padding
+stay fixed. So a square image with 60px of left padding and maxima of
+70px by 50px comes out 60x50, in normal flow and as a float, and 65x65
+with a 65px maximum height.
+
+Chrome 159.0.8154.58 gave the same six sizes: Blink transfers the
+block-axis limits in ComputeReplacedSizeInternal(), and clamps the
+height it gets from BlockSizeFromAspectRatio().
+
+Firefox 151.0 gave 70x25 for both sets of maxima, 25x70 with the
+padding on top, and 100x100 with minimums. Gecko uses the tentative
+content dimensions as the ratio in nsLayoutUtils::
+ComputeAutoSizeWithIntrinsicDimensions(), even where the dimensions
+came from a border-box ratio in nsContainerFrame::
+ComputeSizeWithIntrinsicDimensions().
+
+WebKit 26.5 gave 70x50 and 70x65, 10x60 with the padding on top, and
+220x220 with minimums: RenderReplaced::computeReplacedLogicalHeight()
+applies the height limits after resolveHeightForRatio().
