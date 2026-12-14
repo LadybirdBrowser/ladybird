@@ -19,6 +19,7 @@
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalWindow.h>
+#include <LibWebView/RequestServerManager.h>
 #include <LibWebView/ServiceWorkerCacheStore.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/ServiceWorkerStore.h>
@@ -328,7 +329,7 @@ Optional<ServiceWorkerRegistry::Partition> ServiceWorkerRegistry::partition_of_r
 }
 
 // https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
-Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::handle_fetch_of_navigation(Web::Fetch::Infrastructure::ReservedClientContext const& reserved_client, Web::Fetch::Infrastructure::Request const& request, Function<void(Web::ServiceWorker::FetchEventResult)> on_complete)
+Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::handle_fetch_of_navigation(Web::Fetch::Infrastructure::ReservedClientContext const& reserved_client, Web::Fetch::Infrastructure::Request const& request, NavigationFrame frame, Function<void(Web::ServiceWorker::FetchEventResult)> on_complete)
 {
     // 9.5. Let storage key be the result of running obtain a storage key given reservedClient.
     // 9.6. Set registration to the result of running Match Service Worker Registration given storage key and request's
@@ -449,7 +450,7 @@ Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::h
     // NB: The worker's process settles the event's preloadResponse with the response.
     if (navigation_is_preloaded) {
         auto preload = ServiceWorkerNavigationPreload::start(
-            m_session, request, registration->navigation_preload_header_value,
+            m_session, request, frame, registration->navigation_preload_header_value,
             [weak_channel = channel->make_weak_ptr(), fetch_id](Optional<Web::ServiceWorker::FetchEventResponse> response, Optional<IPC::TransportHandle> body) {
                 if (auto channel = weak_channel.strong_ref())
                     channel->settle_navigation_preload(fetch_id, move(response), move(body));

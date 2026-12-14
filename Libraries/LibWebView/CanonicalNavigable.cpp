@@ -5,6 +5,7 @@
  */
 
 #include <LibWebView/CanonicalNavigable.h>
+#include <LibWebView/RequestServerManager.h>
 
 #include <AK/AnyOf.h>
 #include <AK/Random.h>
@@ -39,6 +40,11 @@
 #include <LibWebView/WebDriverBiDi.h>
 
 namespace WebView {
+
+NavigationFrame CanonicalNavigable::navigation_frame() const
+{
+    return { extension_frame_id(), m_parent ? static_cast<i64>(m_parent->extension_frame_id()) : -1 };
+}
 
 CanonicalNavigable::CanonicalNavigable(Web::HTML::CrossProcessId id, RefPtr<CanonicalDocument> container_document)
     : m_id(id)

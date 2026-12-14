@@ -83,7 +83,7 @@ public:
     static void environment_was_discarded(Web::HTML::EnvironmentId const&);
 
     using NavigationFetchEventId = u64;
-    Optional<NavigationFetchEventId> handle_fetch_of_navigation(Web::Fetch::Infrastructure::ReservedClientContext const&, Web::Fetch::Infrastructure::Request const&, Function<void(Web::ServiceWorker::FetchEventResult)> on_complete);
+    Optional<NavigationFetchEventId> handle_fetch_of_navigation(Web::Fetch::Infrastructure::ReservedClientContext const&, Web::Fetch::Infrastructure::Request const&, NavigationFrame, Function<void(Web::ServiceWorker::FetchEventResult)> on_complete);
 
     // The navigation's fetch was stopped before its fetch event settled, so on_complete never runs.
     void cancel_fetch_event_of_navigation(NavigationFetchEventId);

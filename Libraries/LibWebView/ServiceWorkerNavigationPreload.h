@@ -38,7 +38,7 @@ public:
 
     // The steps for the response run at most once, and the steps for the end of the preload once, unless the preload is
     // cancelled first.
-    static NonnullRefPtr<ServiceWorkerNavigationPreload> start(BrowsingSession&, Web::Fetch::Infrastructure::Request const&, ByteString const& header_value, OnResponse, Function<void()> on_finished);
+    static NonnullRefPtr<ServiceWorkerNavigationPreload> start(BrowsingSession&, Web::Fetch::Infrastructure::Request const&, NavigationFrame, ByteString const& header_value, OnResponse, Function<void()> on_finished);
 
     ~ServiceWorkerNavigationPreload();
 
