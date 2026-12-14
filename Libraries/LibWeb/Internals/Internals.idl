@@ -470,9 +470,9 @@ interface Internals {
     // for the empty string. Each item has {id, parentId, extension (its ID), type, title, enabled, checked}, and the IDs
     // are those that extensionMenuItemClickForTesting() takes.
     Promise<DOMString> extensionMenuItemsForTesting(DOMString context);
-    // Clicks the item with the ID of the last list of extensionMenuItemsForTesting(). Resolves with the empty string
-    // once the click is sent, or with why it was not.
-    Promise<DOMString> extensionMenuItemClickForTesting(unsigned long long id);
+    // Clicks the item with the ID of the last list of extensionMenuItemsForTesting(), with the keyboard modifiers as the
+    // bits of Web::UIEvents::KeyModifier. Resolves with the empty string once the click is sent, or with why it was not.
+    Promise<DOMString> extensionMenuItemClickForTesting(unsigned long long id, optional unsigned long modifiers = 0);
     // Resolves with "true" if a top-level page of the origin asked the browser for a prompt to unload, else "false".
     Promise<DOMString> beforeUnloadPromptRequested(DOMString origin);
     // Holds the prompts to unload of a top-level page of the origin from now on, as a user who does not answer yet, and

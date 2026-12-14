@@ -4,7 +4,7 @@ button: Box, First (checked), Second, ---, Parent, Child (child), Off (disabled)
 click Box: ""
 onClicked: {"menuItemId":"box","editable":false,"wasChecked":false,"checked":true,"modifiers":[],"button":0}, tab: true
 click Second: ""
-onClicked: {"menuItemId":"second","editable":false,"wasChecked":false,"checked":true,"modifiers":[],"button":0}, tab: true
+onClicked: {"menuItemId":"second","editable":false,"wasChecked":false,"checked":true,"modifiers":["Shift","Alt","Command"],"button":0}, tab: true
 button after clicks: Box (checked), First, Second (checked), ---, Parent, Child (child), Off (disabled)
     of other extensions: false
 click Child: ""

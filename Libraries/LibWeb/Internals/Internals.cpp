@@ -2976,10 +2976,10 @@ GC::Ref<WebIDL::Promise> Internals::extension_menu_items_for_testing(Utf16String
     });
 }
 
-GC::Ref<WebIDL::Promise> Internals::extension_menu_item_click_for_testing(u64 id)
+GC::Ref<WebIDL::Promise> Internals::extension_menu_item_click_for_testing(u64 id, u32 modifiers)
 {
     return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
-        page().client().page_did_request_extension_change_for_testing("menu-click"_string, String::number(id), on_answer);
+        page().client().page_did_request_extension_change_for_testing("menu-click"_string, MUST(String::formatted("{} {}", id, modifiers)), on_answer);
     });
 }
 
