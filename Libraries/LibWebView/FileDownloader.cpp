@@ -1693,6 +1693,20 @@ Vector<FileDownloader::Download> FileDownloader::downloads_of_session(IsPrivate 
     return downloads;
 }
 
+void FileDownloader::remove_inactive_download(u64 id)
+{
+    auto index = m_downloads.find_first_index_if([&](auto const& download) { return download.id == id; });
+    if (!index.has_value() || status_is_active(m_downloads[*index].status))
+        return;
+
+    auto is_private = m_downloads[*index].is_private;
+    forget_persisted_download(id);
+    m_active_downloads.remove(id);
+    m_downloads.remove(*index);
+
+    notify_download_removed(id, is_private);
+}
+
 Vector<u64> FileDownloader::prune_inactive_downloads(IsPrivate is_private)
 {
     return remove_inactive_downloads_created_since(UnixDateTime::earliest(), is_private);
