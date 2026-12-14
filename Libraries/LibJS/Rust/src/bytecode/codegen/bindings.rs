@@ -148,24 +148,20 @@ pub(super) fn emit_set_variable_binding(generator: &mut Generator<'_>, identifie
     }
 }
 
-pub(super) fn emit_typeof_binding(generator: &mut Generator<'_>, dst: Operand, identifier: IdentifierTableIndex) {
-    match location_for_instructions(generator.binding_location_for_identifier(identifier)) {
-        Some(BindingLocation::Environment(cache)) => {
-            generator.put(op::TypeofBinding { dst, identifier, cache });
-        }
-        Some(BindingLocation::Import(import_index)) => {
-            generator.put(op::GetImport {
-                dst,
-                identifier,
-                import_index,
-            });
-            generator.put(op::Typeof { dst, src: dst });
-        }
-        None => {
-            let cache = generator.next_environment_coordinate_cache();
-            generator.put(op::DynamicTypeofBinding { dst, identifier, cache });
-        }
+pub(super) fn emit_typeof_binding(
+    generator: &mut Generator<'_>,
+    dst: Operand,
+    identifier: IdentifierTableIndex,
+    known_initialized: bool,
+) {
+    let location = location_for_instructions(generator.binding_location_for_identifier(identifier));
+    if location.is_none() {
+        let cache = generator.next_environment_coordinate_cache();
+        generator.put(op::DynamicTypeofBinding { dst, identifier, cache });
+        return;
     }
+    emit_get_binding_at(generator, dst, identifier, location, known_initialized);
+    generator.put(op::Typeof { dst, src: dst });
 }
 
 /// Store through the result of ResolveGlobalBinding, which records whether the name was resolvable before the RHS.

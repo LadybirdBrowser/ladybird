@@ -186,14 +186,15 @@ Exception handlers:
   [   4 ..   15] => handler block2
 
 
-myName$90cfdaad lexical-env-teardown.js:60:5
+myName$fff29f58 lexical-env-teardown.js:60:5
   Registers: 6
   Blocks:    1
 
 block0:
   [   0] Enter
-  [   1] TypeofBinding dst:reg5, `myName`
-  [   8] Return value:reg5
+  [   1] GetBinding value_feedback:0, dst:reg5, `myName`
+  [   a] Typeof dst:reg5, src:reg5
+  [   d] Return value:reg5
 
 
 1

@@ -1225,15 +1225,6 @@ impl RuntimeFunctions for Runtime {
         bindings::delete_variable(vm, pc, instruction, values)
     }
 
-    fn typeof_binding(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::TypeofBinding,
-        values: &mut op::TypeofBindingValues,
-    ) -> SlowPathControl {
-        bindings::typeof_binding(vm, pc, instruction, values)
-    }
-
     // Calls, functions and classes: calls.rs.
 
     fn try_inline_call(

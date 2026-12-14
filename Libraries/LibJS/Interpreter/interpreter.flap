@@ -2508,12 +2508,6 @@ handler SetResolvedBinding(
     src: Operand
 ) @cold = call_slow_path(set_resolved_binding);
 
-handler TypeofBinding(
-    dst: out Operand,
-    identifier: IdentifierTableIndex,
-    cache: EnvironmentCoordinate
-) @cold = call_slow_path(typeof_binding);
-
 handler DynamicTypeofBinding(
     dst: out Operand,
     identifier: IdentifierTableIndex,
