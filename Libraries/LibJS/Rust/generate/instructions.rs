@@ -135,10 +135,7 @@ fn generate_instruction_dump_from_bytes(
         writeln!(w, "            dumper.begin_instruction(\"{}\");", op.name)?;
 
         for (index, f) in op.fields.iter().enumerate() {
-            if f.name == "m_length"
-                || f.name == "m_cache"
-                || op.array.as_ref().is_some_and(|array| array.count_field_index == index)
-            {
+            if f.name == "m_cache" || op.array.as_ref().is_some_and(|array| array.count_field_index == index) {
                 continue;
             }
 
@@ -152,8 +149,6 @@ fn generate_instruction_dump_from_bytes(
                     "Operand" => "append_operand_list",
                     "Optional<Operand>" => "append_optional_operand_list",
                     "Value" => "append_value_list",
-                    "Label" => "append_label_list",
-                    "Optional<Label>" => "append_optional_label_list",
                     _ => continue,
                 };
                 writeln!(w, "            if {count} != 0 {{")?;
@@ -203,47 +198,10 @@ fn generate_instruction_dump_from_bytes(
                     )?;
                 }
                 "Optional<IdentifierTableIndex>" => {
-                    let mut property_key_field = None;
-                    let mut property_operand_field = None;
-                    for other in &op.fields {
-                        if other.ty.trim() == "PropertyKeyTableIndex" {
-                            property_key_field = Some(rust_field_name(&other.name));
-                            break;
-                        }
-                        if other.ty.trim() == "Operand" && other.name == "m_property" {
-                            property_operand_field = Some(rust_field_name(&other.name));
-                            break;
-                        }
-                    }
-
                     writeln!(w, "            if let Some({rname}) = {rname} {{")?;
-                    if let Some(property_key_field) = property_key_field {
-                        writeln!(w, "                dumper.append(\" \\u{{1b}}[37;1m(\");")?;
-                        writeln!(w, "                dumper.append_identifier_plain({rname}.0);")?;
-                        writeln!(w, "                dumper.append(\".\");")?;
-                        writeln!(
-                            w,
-                            "                dumper.append_property_key_plain({property_key_field}.0);"
-                        )?;
-                        writeln!(w, "                dumper.append(\")\\u{{1b}}[0m\");")?;
-                    } else if let Some(property_operand_field) = property_operand_field {
-                        writeln!(w, "                dumper.append(\" \\u{{1b}}[37;1m(\");")?;
-                        writeln!(w, "                dumper.append_identifier_plain({rname}.0);")?;
-                        writeln!(w, "                dumper.append(\"[\\u{{1b}}[0m\");")?;
-                        writeln!(
-                            w,
-                            "                dumper.append_operand(\"\", {property_operand_field});"
-                        )?;
-                        writeln!(w, "                dumper.append(\"\\u{{1b}}[37;1m])\\u{{1b}}[0m\");")?;
-                    } else if op.name == "GetLength" {
-                        writeln!(w, "                dumper.append(\" \\u{{1b}}[37;1m(\");")?;
-                        writeln!(w, "                dumper.append_identifier_plain({rname}.0);")?;
-                        writeln!(w, "                dumper.append(\".length)\\u{{1b}}[0m\");")?;
-                    } else {
-                        writeln!(w, "                dumper.append(\" \\u{{1b}}[37;1m(\");")?;
-                        writeln!(w, "                dumper.append_identifier_plain({rname}.0);")?;
-                        writeln!(w, "                dumper.append(\")\\u{{1b}}[0m\");")?;
-                    }
+                    writeln!(w, "                dumper.append(\" \\u{{1b}}[37;1m(\");")?;
+                    writeln!(w, "                dumper.append_identifier_plain({rname}.0);")?;
+                    writeln!(w, "                dumper.append(\")\\u{{1b}}[0m\");")?;
                     writeln!(w, "            }}")?;
                 }
                 "StringTableIndex" => writeln!(

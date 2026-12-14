@@ -13,7 +13,6 @@ use super::instruction::instruction_name_from_opcode;
 use super::instruction::visit_labels_from_bytes;
 use super::native_disassembler::disassemble;
 use super::operand::Operand;
-use super::operand::read_u32;
 use crate::interpreter::run::should_dump_interpreter_assembly;
 use crate::layout::value::Value;
 use crate::utf16::Utf16View;
@@ -240,11 +239,6 @@ impl BytecodeDumper<'_> {
         self.append_quoted(Utf16View::of_string(&key));
     }
 
-    pub fn append_property_key_plain(&mut self, index: u32) {
-        let key = self.executable.property_key(index as usize).to_utf16_string();
-        Utf16View::of_string(&key).append_as_wtf8_to(self.output);
-    }
-
     pub fn append_string(&mut self, index: u32) {
         Utf16View::of_fly_string(&self.executable.string_table()[index as usize]).append_as_wtf8_to(self.output);
     }
@@ -303,36 +297,6 @@ impl BytecodeDumper<'_> {
             }
             first_elem = false;
             self.append_operand(name, operand);
-        }
-        self.append("]");
-    }
-
-    pub fn append_label_list(&mut self, name: &str, bytes: &[u8], offset: usize, count: usize) {
-        self.append(name);
-        self.append(":[");
-        for i in 0..count {
-            if i != 0 {
-                self.append(", ");
-            }
-            self.append_label("", read_u32(bytes, offset + i * 4));
-        }
-        self.append("]");
-    }
-
-    pub fn append_optional_label_list(&mut self, name: &str, bytes: &[u8], offset: usize, count: usize) {
-        self.append(name);
-        self.append(":[");
-        let mut first_elem = true;
-        for i in 0..count {
-            let element_offset = offset + i * 5;
-            if bytes[element_offset + 4] == 0 {
-                continue;
-            }
-            if !first_elem {
-                self.append(", ");
-            }
-            first_elem = false;
-            self.append_label("", read_u32(bytes, element_offset));
         }
         self.append("]");
     }
