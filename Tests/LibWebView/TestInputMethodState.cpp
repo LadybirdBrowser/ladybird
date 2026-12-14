@@ -204,13 +204,25 @@ TEST_CASE(input_method_state)
     view->run_javascript("document.querySelectorAll('input')[0].focus()"_string);
     wait_for_state([&](auto const& state) { return !state.is_enabled; });
     view->run_javascript("document.querySelectorAll('input')[1].focus()"_string);
-    wait_for_state([&](auto const& state) { return state.is_enabled; });
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.input_mode == Web::HTML::InputMode::Decimal; });
     VERIFY(observed_state.text_before_cursor.is_empty());
     view->run_javascript("document.querySelectorAll('input')[0].focus()"_string);
     wait_for_state([&](auto const& state) { return !state.is_enabled; });
     view->run_javascript("document.querySelectorAll('input')[2].focus()"_string);
-    wait_for_state([&](auto const& state) { return state.is_enabled; });
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.input_mode == Web::HTML::InputMode::Email; });
     VERIFY(observed_state.text_before_cursor.is_empty());
+
+    // A valid inputmode, in any case, overrides what the type suggests. An invalid one leaves it.
+    view->load_html("<!DOCTYPE html><input inputmode=\"none\"><input type=\"url\" inputmode=\"NUMERIC\"><input type=\"url\" inputmode=\"bogus\"><div contenteditable inputmode=\"tel\">x</div>"sv);
+    Core::EventLoop::current().spin_until([&]() { return loads_finished >= 12; });
+    view->run_javascript("document.querySelectorAll('input')[0].focus()"_string);
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.input_mode == Web::HTML::InputMode::None; });
+    view->run_javascript("document.querySelectorAll('input')[1].focus()"_string);
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.input_mode == Web::HTML::InputMode::Numeric; });
+    view->run_javascript("document.querySelectorAll('input')[2].focus()"_string);
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.input_mode == Web::HTML::InputMode::URL; });
+    view->run_javascript("document.querySelector('div').focus()"_string);
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.input_mode == Web::HTML::InputMode::Telephone; });
 
     outln("PASS: every input-method state change notified the view");
 }

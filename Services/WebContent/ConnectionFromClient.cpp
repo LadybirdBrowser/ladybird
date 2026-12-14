@@ -3430,6 +3430,53 @@ void ConnectionFromClient::unmark_text_from_input_method(Web::PageId page_id)
 
 static constexpr size_t maximum_input_method_surrounding_text_length = 1024;
 
+// https://html.spec.whatwg.org/multipage/interaction.html#input-modalities:-the-inputmode-attribute
+static Web::HTML::InputMode input_mode_of(Web::DOM::Node const& node)
+{
+    auto const* element = as_if<Web::HTML::HTMLElement>(node);
+    if (!element)
+        return Web::HTML::InputMode::Text;
+
+    if (auto input_mode = element->get_attribute(Web::HTML::AttributeNames::inputmode); input_mode.has_value()) {
+        if (input_mode->equals_ignoring_ascii_case("none"sv))
+            return Web::HTML::InputMode::None;
+        if (input_mode->equals_ignoring_ascii_case("text"sv))
+            return Web::HTML::InputMode::Text;
+        if (input_mode->equals_ignoring_ascii_case("tel"sv))
+            return Web::HTML::InputMode::Telephone;
+        if (input_mode->equals_ignoring_ascii_case("url"sv))
+            return Web::HTML::InputMode::URL;
+        if (input_mode->equals_ignoring_ascii_case("email"sv))
+            return Web::HTML::InputMode::Email;
+        if (input_mode->equals_ignoring_ascii_case("numeric"sv))
+            return Web::HTML::InputMode::Numeric;
+        if (input_mode->equals_ignoring_ascii_case("decimal"sv))
+            return Web::HTML::InputMode::Decimal;
+        if (input_mode->equals_ignoring_ascii_case("search"sv))
+            return Web::HTML::InputMode::Search;
+    }
+
+    // NB: An element without a valid inputmode gets the virtual keyboard its type suggests.
+    if (auto const* input_element = as_if<Web::HTML::HTMLInputElement>(*element)) {
+        using enum Web::HTML::HTMLInputElement::TypeAttributeState;
+        switch (input_element->type_state()) {
+        case Telephone:
+            return Web::HTML::InputMode::Telephone;
+        case URL:
+            return Web::HTML::InputMode::URL;
+        case Email:
+            return Web::HTML::InputMode::Email;
+        case Number:
+            return Web::HTML::InputMode::Decimal;
+        case Search:
+            return Web::HTML::InputMode::Search;
+        default:
+            break;
+        }
+    }
+    return Web::HTML::InputMode::Text;
+}
+
 void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
 {
     auto page = this->page(page_id);
@@ -3442,6 +3489,7 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
     Optional<Web::DevicePixelRect> caret_rect;
     bool is_enabled = false;
     bool is_sensitive = false;
+    auto input_mode = Web::HTML::InputMode::Text;
     i32 cursor_position = 0;
     i32 anchor_position = 0;
     Utf16String text_before_cursor;
@@ -3461,6 +3509,7 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
                 is_enabled = input_element->has_selectable_text() && input_element->is_mutable();
             else if (auto const* text_area_element = as_if<Web::HTML::HTMLTextAreaElement>(html_element))
                 is_enabled = text_area_element->is_mutable();
+            input_mode = input_mode_of(html_element);
 
             if (input_element && input_element->type_state() == Web::HTML::HTMLInputElement::TypeAttributeState::Password) {
                 // NB: Password fields report no surrounding text and are marked as sensitive. Composition still
@@ -3485,6 +3534,7 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
             // The focused area is contenteditable, or a document with designMode enabled. Qt answers Qt::ImEnabled from
             // this. While it's false, no composition begins: A dead key would be dropped before the engine ever saw it.
             is_enabled = true;
+            input_mode = input_mode_of(*focused_area);
 
             // Approximate the surrounding text as the contents of the Text node containing the selection focus. This
             // reports exactly the text a replacement request can reach. With the caret between elements, an empty
@@ -3509,7 +3559,7 @@ void ConnectionFromClient::update_input_method_state(Web::PageId page_id)
         }
     }
 
-    async_did_update_input_method_state(page_id, caret_rect, is_enabled, is_sensitive, cursor_position, anchor_position, move(text_before_cursor), move(text_after_cursor));
+    async_did_update_input_method_state(page_id, caret_rect, is_enabled, is_sensitive, cursor_position, anchor_position, move(text_before_cursor), move(text_after_cursor), input_mode);
 }
 
 void ConnectionFromClient::set_content_blocking_policy(Web::PageId page_id, bool enabled, Vector<String> disabled_sites)

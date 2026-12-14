@@ -83,3 +83,32 @@ TEST_CASE(sensitive_state_maps_to_hidden_text_hints)
     EXPECT(hints.testFlag(Qt::ImhNoPredictiveText));
     EXPECT(Ladybird::input_method_query_for_state(state, Qt::ImEnabled, 1.0).toBool());
 }
+
+TEST_CASE(input_mode_maps_to_character_hints)
+{
+    WebView::ViewImplementation::InputMethodState state;
+    state.is_enabled = true;
+
+    auto hints_for = [&](Web::HTML::InputMode input_mode) {
+        state.input_mode = input_mode;
+        return Qt::InputMethodHints { Ladybird::input_method_query_for_state(state, Qt::ImHints, 1.0).toInt() };
+    };
+
+    EXPECT(hints_for(Web::HTML::InputMode::Telephone) == Qt::ImhDialableCharactersOnly);
+    EXPECT(hints_for(Web::HTML::InputMode::URL) == Qt::ImhUrlCharactersOnly);
+    EXPECT(hints_for(Web::HTML::InputMode::Email) == Qt::ImhEmailCharactersOnly);
+    EXPECT(hints_for(Web::HTML::InputMode::Numeric) == Qt::ImhDigitsOnly);
+    EXPECT(hints_for(Web::HTML::InputMode::Decimal) == Qt::ImhFormattedNumbersOnly);
+
+    // Modes with no character hint leave ImHints to the base widget.
+    for (auto input_mode : { Web::HTML::InputMode::None, Web::HTML::InputMode::Text, Web::HTML::InputMode::Search }) {
+        state.input_mode = input_mode;
+        EXPECT(!Ladybird::input_method_query_for_state(state, Qt::ImHints, 1.0).isValid());
+    }
+
+    // A password field keeps its hidden text hints with a character hint.
+    state.is_sensitive = true;
+    auto hints = hints_for(Web::HTML::InputMode::Numeric);
+    EXPECT(hints.testFlag(Qt::ImhDigitsOnly));
+    EXPECT(hints.testFlag(Qt::ImhHiddenText));
+}
