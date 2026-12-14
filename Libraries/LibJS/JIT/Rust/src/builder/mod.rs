@@ -1026,12 +1026,21 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let mut inputs = ZoneVec::with_capacity_in(incoming.len(), self.work);
         for slot in live.iter() {
             let assigned = assigned_in_loop.is_some_and(|assigned| assigned.contains(slot));
+            let needs_phi = is_loop_header && (assigned || osr_loop_header);
+            // If all paths agree on both the value and whether frame memory holds it, take the
+            // slot as it is. Only a loop header that needs a phi can change it.
+            if !needs_phi && let Some(((_, first), rest)) = incoming.split_first() {
+                let value = first.slots[slot];
+                if rest.iter().all(|(_, frame)| frame.slots[slot] == value) {
+                    merged.slots[slot] = value;
+                    continue;
+                }
+            }
             values.clear();
             values.extend(incoming.iter().map(|(_, frame)| frame.slots[slot]));
             // NB: Back edges keep frame memory in sync with the values of the slots the loop does not assign, and
             //     the phis of the others get values memory need not hold.
             let in_sync = values.iter().all(|value| value.in_sync) && !(is_loop_header && assigned);
-            let needs_phi = is_loop_header && (assigned || osr_loop_header);
             let shared = values
                 .iter()
                 .map(|value| value.node)
