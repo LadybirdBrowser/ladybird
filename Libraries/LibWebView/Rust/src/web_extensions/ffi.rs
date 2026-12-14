@@ -1767,7 +1767,7 @@ pub unsafe extern "C" fn web_extensions_extension_web_navigation_recipients(
 }
 
 /// Whether the parser start of the document of a navigation of the tab to the URL waits for the onCommitted listeners
-/// of the extension, see web_navigation::holds_parser_start(). `documents` are as for
+/// of the extension, see web_navigation::holds_parser_start(). An empty `principal_url` is none. `documents` are as for
 /// web_extensions_extension_web_navigation_recipients().
 ///
 /// # Safety
@@ -1777,6 +1777,7 @@ pub unsafe extern "C" fn web_extensions_extension_web_navigation_recipients(
 pub unsafe extern "C" fn web_extensions_extension_holds_parser_start(
     extension: &mut FfiExtension,
     url: FfiBytes,
+    principal_url: FfiBytes,
     tab_id: u64,
     documents: *const u64,
     document_count: usize,
@@ -1786,12 +1787,14 @@ pub unsafe extern "C" fn web_extensions_extension_holds_parser_start(
             return false;
         };
         // SAFETY: The caller lends the bytes and the pairs.
-        let (url, documents) = unsafe {
+        let (url, principal_url, documents) = unsafe {
             (
                 url.to_string_lossy(),
+                principal_url.to_string_lossy(),
                 ak::slice_from_raw_parts(documents, document_count.saturating_mul(2)),
             )
         };
+        let principal_url = (!principal_url.is_empty()).then_some(principal_url.as_str());
         let documents: Vec<DocumentKey> = documents
             .as_chunks::<2>()
             .0
@@ -1800,8 +1803,10 @@ pub unsafe extern "C" fn web_extensions_extension_holds_parser_start(
             .collect();
         web_navigation.retain_documents(&documents);
         let tabs = &extension.tabs;
+        // NB: A listener may inject into an about:blank or about:srcdoc document through the document that it
+        //     inherits its origin from, with matchAboutBlank.
         super::web_navigation::holds_parser_start(web_navigation, &url, || {
-            tabs.may_inject_into(&url, None, false, Some(tab_id))
+            tabs.may_inject_into(&url, principal_url, true, Some(tab_id))
         })
     })
 }
