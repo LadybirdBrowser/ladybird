@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/iframe-paints-after-render-blocked-parse-ref.html">
+<script src="../../Text/input/include.js"></script>
+<style>
+    body { margin: 0; background: white; }
+    iframe, #poke { position: absolute; top: 0; width: 120px; height: 120px; border: 0; }
+    #pending { left: 0; }
+    #parsing { left: 130px; }
+    #poke { left: 260px; width: 20px; height: 20px; background: yellow; }
+</style>
+<iframe id="pending"></iframe>
+<iframe id="parsing"></iframe>
+<div id="poke"></div>
+<script>
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+
+    window.addEventListener("load", async () => {
+        const server = httpTestServer();
+        const prefix = `iframe-paints-after-render-blocked-parse-${location.hostname}`;
+        const body = '<body style="margin: 0; background: green"></body>';
+
+        async function load(iframe, url, isBlocked) {
+            const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+            iframe.src = url;
+            while (!isBlocked(iframe.contentDocument))
+                await nextFrame();
+            return { loaded };
+        }
+
+        // Fewer bytes than the encoding sniffer needs, so the navigation's parser stays pending.
+        const doctype = "<!DOCTYPE html>";
+        const pendingToken = `${prefix}-pending`;
+        const pendingURL = await server.createEcho("GET", `/${pendingToken}.html`, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: doctype + body,
+        });
+        const pending = await load(document.getElementById("pending"),
+            `${pendingURL}?chunks=${doctype.length}&chunk_unblock_tokens=${pendingToken}`,
+            doc => doc.URL.includes(pendingToken) && !doc.documentElement);
+
+        // A parser-blocking script stops the active parser before the body.
+        const parsingToken = `${prefix}-parsing`;
+        const scriptURL = await server.createEcho("GET", `/${parsingToken}.js`, {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: "",
+            wait_for_unblock: parsingToken,
+        });
+        const parsingURL = await server.createEcho("GET", `/${parsingToken}.html`, {
+            status: 200,
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+            body: `<!DOCTYPE html><script id="blocker" src="${scriptURL}"><\/script>` + body,
+        });
+        const parsing = await load(document.getElementById("parsing"), parsingURL,
+            doc => doc.getElementById("blocker") && !doc.body);
+
+        document.getElementById("poke").style.background = "white";
+        await nextFrame();
+        await nextFrame();
+
+        await fetch(`${server.baseURL}/unblock/${pendingToken}`);
+        await fetch(`${server.baseURL}/unblock/${parsingToken}`);
+        await pending.loaded;
+        await parsing.loaded;
+        await nextFrame();
+        await nextFrame();
+        document.documentElement.className = "";
+    });
+</script>
