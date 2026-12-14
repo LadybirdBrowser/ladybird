@@ -346,6 +346,8 @@ public:
     ExtensionActionAnswer handle_action_request(StringView namespace_name, StringView function_name, StringView arguments_json, ReadonlySpan<u64> tab_ids);
     // The name of the API of the extension's toolbar button, if it has one: action, browserAction or pageAction.
     Optional<String> action_namespace() const;
+    // The URL that runtime.setUninstallURL() set, which opens once the user removes the extension.
+    Optional<String> uninstall_url() const;
     // What the extension's toolbar button shows for the tab, or for any tab without values of its own.
     Optional<ExtensionActionState> action_state(Optional<u64> tab_id) const;
     Vector<u64> action_tabs() const;

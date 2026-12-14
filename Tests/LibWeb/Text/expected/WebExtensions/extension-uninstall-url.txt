@@ -1,0 +1,10 @@
+"https://example.com/goodbye": resolved undefined, opens "https://example.com/goodbye"
+"ftp://example.com/": rejected url must have the scheme http or https, opens "https://example.com/goodbye"
+"not a URL": rejected Invalid URL: "not a URL", opens "https://example.com/goodbye"
+1024 characters: rejected The URL is longer than 1023 characters, opens "https://example.com/goodbye"
+1023 characters: resolved undefined, opens 1023 characters
+1: rejected The URL is not a string, opens 1023 characters
+"toJSON": rejected The URL is not a string, opens 1023 characters
+1023 characters: resolved undefined, opens 1023 characters
+"": resolved undefined, opens ""
+null: resolved undefined, opens ""

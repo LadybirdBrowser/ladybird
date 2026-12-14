@@ -69,6 +69,8 @@ pub struct FfiExtension {
     cookies: Option<CookieAccess>,
     /// The lookups of dns.resolve() that wait for their answer.
     pending_dns_lookups: usize,
+    /// The URL that opens once the user removes the extension, which runtime.setUninstallURL() sets.
+    uninstall_url: Option<String>,
 }
 
 /// Text that an extension controls, as the browser prints it to the terminal: on one line, without control characters.
@@ -300,6 +302,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         menus,
         cookies,
         pending_dns_lookups: 0,
+        uninstall_url: None,
     }))
 }
 
@@ -1546,6 +1549,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             optional_permissions: &extension.extension.manifest.optional_permissions,
             user_settings: user_settings.as_ref(),
             system_languages: &system_languages,
+            uninstall_url: Some(&mut extension.uninstall_url),
         };
         let answer = api::handle_request(context, &namespace, &function, &arguments_json);
         let (kind, port_id, string) = match answer {
@@ -1574,6 +1578,23 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
         };
         // SAFETY: The caller passes a callback for `ctx`.
         unsafe { on_answer(ctx, kind, port_id, FfiBytes::from_slice(string.as_bytes())) };
+    });
+}
+
+/// Calls `on_url` with the URL that runtime.setUninstallURL() set, if there is one.
+///
+/// # Safety
+/// `extension` must be live, and `on_url` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_uninstall_url(
+    extension: &FfiExtension,
+    ctx: *mut c_void,
+    on_url: OnString,
+) {
+    abort_on_panic(|| {
+        if let Some(url) = &extension.uninstall_url {
+            report(ctx, on_url, url);
+        }
     });
 }
 

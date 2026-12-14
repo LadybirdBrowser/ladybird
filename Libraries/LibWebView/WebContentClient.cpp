@@ -1133,6 +1133,11 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
             });
             return;
         }
+        if (action == "uninstall-url"sv) {
+            auto extension = Application::extension_registry().find_by_id(argument);
+            answer(extension ? extension->uninstall_url().value_or({}) : "No loaded extension has the ID"_string);
+            return;
+        }
         if (action == "unload"sv) {
             auto result = Application::the().unload_extension(argument);
             answer(result.is_error() ? result.release_error() : String {});
