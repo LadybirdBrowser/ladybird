@@ -95,6 +95,9 @@ const weakSet = new WeakSet([weakHolder.setValue]);
 const weakRef = new WeakRef(weakHolder.refTarget);
 const registry = new FinalizationRegistry(() => {});
 registry.register(weakHolder.registryTarget, "held", weakHolder.registryToken);
+for (let i = 0; i < entryCount; ++i) registry.register(weakHolder.registryTarget, i, {});
+// Unregistering a missing token indexes the registrations.
+registry.unregister({});
 const weakBefore = {
     key: addressOf(weakHolder.key),
     primitiveKey: addressOf(weakHolder.primitiveKey),

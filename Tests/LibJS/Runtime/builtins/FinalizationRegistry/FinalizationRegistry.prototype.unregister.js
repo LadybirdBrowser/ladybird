@@ -26,6 +26,26 @@ test("basic functionality", () => {
     expect(registry.unregister(token2)).toBe(false);
 });
 
+test("unregister repeated tokens across registry growth and compaction", () => {
+    const registry = new FinalizationRegistry(() => {});
+    const target = {};
+    const tokens = Array.from({ length: 128 }, (_, i) => (i % 2 ? Symbol("token") : {}));
+    for (const token of tokens) registry.register(target, 1, token);
+
+    expect(registry.unregister(Symbol("token"))).toBeFalse();
+    for (const token of tokens) registry.register(target, 2, token);
+    for (let i = 0; i < tokens.length; i += 2) {
+        expect(registry.unregister(tokens[i])).toBeTrue();
+        expect(registry.unregister(tokens[i])).toBeFalse();
+    }
+
+    for (const token of tokens) registry.register(target, 3, token);
+    for (const token of tokens.reverse()) {
+        expect(registry.unregister(token)).toBeTrue();
+        expect(registry.unregister(token)).toBeFalse();
+    }
+});
+
 test("errors", () => {
     var registry = new FinalizationRegistry(() => {});
 
