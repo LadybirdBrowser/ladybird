@@ -177,6 +177,8 @@ struct ExtensionWebRequest {
     i64 parent_frame_id { -1 };
     // Whether a document of the background page of an extension, or of a frame in it, made the request.
     bool is_of_background_page { false };
+    // The child process that made the request, as the Hub knows it from the connection, if any.
+    Optional<u64> child_id_of_requester {};
 };
 
 // What a blocking webRequest listener asked for.

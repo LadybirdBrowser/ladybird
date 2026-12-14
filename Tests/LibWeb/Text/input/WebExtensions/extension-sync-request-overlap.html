@@ -1,0 +1,56 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A request of a web page goes to the blocking listener of an extension also while a page of that extension waits
+    // in a synchronous request for the same URL and method, which goes on without the listener.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("sync-request-overlap"));
+        println(`background page: "${await internals.extensionBackgroundPageLoaded(id)}"`);
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const url = await server.createEcho("GET", `/sync-request-overlap-${token}`, {
+            status: 200,
+            headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "Content-Type": "text/plain" },
+            body: "loaded",
+            wait_for_unblock: token,
+        });
+        const messages = [];
+        let onMessage;
+        addEventListener("message", event => {
+            messages.push(event.data);
+            onMessage?.();
+        });
+        const nextMessage = async () => {
+            while (messages.length === 0) await new Promise(resolve => (onMessage = resolve));
+            return messages.shift();
+        };
+        // NB: The extension may not see the requests of file: documents, so a page of the server makes the request. It
+        //     loads first, as its load would wait for the paused process.
+        const pageURL = await server.createEcho("GET", `/overlapping-page-${token}`, {
+            status: 200,
+            headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+            body: `<script>
+                addEventListener("message", () => {
+                    const request = fetch(${JSON.stringify(url)}, { cache: "no-store" }).then(response => response.text(), () => "cancelled");
+                    fetch(${JSON.stringify(`${server.baseURL}/unblock/${token}`)});
+                    request.then(result => parent.postMessage("page request: " + result, "*"));
+                });
+                parent.postMessage("page loaded", "*");
+            <\/script>`,
+        });
+        const page = document.createElement("iframe");
+        page.src = pageURL;
+        document.body.appendChild(page);
+        println(await nextMessage());
+
+        const frame = document.createElement("iframe");
+        frame.src = `moz-extension://${uuid}/page.html#${encodeURIComponent(url)}`;
+        document.body.appendChild(frame);
+        // NB: The server holds the synchronous request once it has it, so the page of the extension waits in it now.
+        while ((await (await fetch(server.recordedRequestCountURL(url))).json()) < 1) {}
+        page.contentWindow.postMessage("go", "*");
+        println([await nextMessage(), await nextMessage()].sort().join("\n"));
+        println(`unload: "${await internals.unloadExtension(id)}"`);
+    });
+</script>

@@ -28,6 +28,7 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/WebExtensions/ExtensionAPI.h>
 #include <LibWeb/WebIDL/CallbackType.h>
+#include <LibWeb/XHR/XMLHttpRequest.h>
 #include <LibWebCommon/WebExtensions/MatchPatternSet.h>
 
 namespace Web::WebExtensions {
@@ -581,13 +582,42 @@ void deliver_response(HTML::CrossProcessId document_id, Optional<String> const& 
     context->deliver({ HeldDelivery::Kind::Response, request_id, move(error), move(result_json) });
 }
 
-bool deliver_event(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid, u64 token, String event_name, String arguments_json)
+// Whether the details of the webRequest event, its second argument after the IDs of the listeners, tell of a request that
+// a synchronous send() of this process waits for. The documents of an extension share one event loop, so the pause stops
+// the listeners of each of them.
+static bool is_synchronous_request_of_this_process(String const& arguments_json)
+{
+    auto arguments = JsonValue::from_string(arguments_json);
+    if (arguments.is_error() || !arguments.value().is_array() || arguments.value().as_array().size() < 2)
+        return false;
+    auto const& details = arguments.value().as_array().at(1);
+    if (!details.is_object())
+        return false;
+    auto url = details.as_object().get_string("url"sv);
+    auto method = details.as_object().get_string("method"sv);
+    if (!url.has_value() || !method.has_value())
+        return false;
+    auto parsed_url = URL::Parser::basic_parse(*url);
+    return parsed_url.has_value() && XHR::is_synchronous_request_in_progress(*parsed_url, *method);
+}
+
+bool deliver_event(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid, u64 token, String event_name, String arguments_json, RequestOfThisProcess request_of_this_process)
 {
     auto context = find_context(document_id, content_script_extension_uuid);
     if (!context || !context->handler())
         return false;
     if (token != 0)
         context->did_receive_event(token);
+    // NB: A synchronous request pauses the event loop of the process, so no blocking listener in it can answer for the
+    //     request until it ends, which it never would. That request goes on without them. Every other event waits for
+    //     the pause to end, as the answers of the listeners do. Only the Hub can tell that the request is of this process,
+    //     so that a request of a page elsewhere with the same URL and method never goes without them.
+    // FIXME: An asynchronous request of this process with the same URL and method, made during the pause, also goes on
+    //        without them.
+    if (token != 0 && request_of_this_process == RequestOfThisProcess::Yes && event_name.starts_with_bytes("webRequest."sv) && HTML::main_thread_event_loop().execution_paused() && is_synchronous_request_of_this_process(arguments_json)) {
+        context->reply(token, false, false, {}, {});
+        return true;
+    }
     HeldDelivery delivery { HeldDelivery::Kind::Event, token, move(event_name), move(arguments_json) };
     // NB: A blocking webRequest event holds a request until it is answered, and that request may be one that the
     //     background scripts wait for, so it is never held.
