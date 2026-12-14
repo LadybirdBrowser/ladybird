@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-respects-a-scripted-dark-theme-ref.html">
+<style>
+    html[dark] body { background: #111; }
+    div { width: 100px; height: 40px; background: white; }
+</style>
+<div></div>
+<script>
+    internals.setForceDarkEnabled(true);
+    if (matchMedia("(prefers-color-scheme: dark)").matches)
+        document.documentElement.setAttribute("dark", "");
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+</script>

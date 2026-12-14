@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-filters-a-dark-majority-without-a-theme-ref.html">
 <style>
     body { background: white; }
     aside { position: fixed; inset: 0 49% 0 0; background: #222; z-index: 1; }
@@ -8,6 +9,6 @@
 <aside></aside>
 <main></main>
 <script>
-    internals.setForceDarkEnabled(false);
+    internals.setForceDarkEnabled(true);
     requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
 </script>

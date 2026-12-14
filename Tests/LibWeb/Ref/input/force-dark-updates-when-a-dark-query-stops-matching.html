@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-updates-when-a-dark-query-stops-matching-ref.html">
+<style>
+    body { background: #111; }
+    div { width: 100px; height: 40px; background: white; }
+</style>
+<style id="theme" media="(prefers-color-scheme: dark)">
+    body { background: #111; }
+</style>
+<div></div>
+<script>
+    internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.getElementById("theme").media = "(prefers-color-scheme: light)";
+            requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait"));
+        });
+    });
+</script>

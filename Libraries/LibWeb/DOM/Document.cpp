@@ -5093,6 +5093,46 @@ void Document::run_the_scroll_steps(double frame_timestamp)
     RustFFI::rust_dom_run_the_scroll_steps(this);
 }
 
+bool Document::has_matching_dark_color_scheme_query() const
+{
+    if (m_script_matched_dark_color_scheme)
+        return true;
+    if (m_style_sheets_match_dark_color_scheme.has_value() && m_dark_color_scheme_query_generation == style_sheet_set_generation())
+        return *m_style_sheets_match_dark_color_scheme;
+
+    CSS::MediaEnvironmentSnapshot environment { *this };
+    bool matched = false;
+    Function<void(CSS::StyleSheetState&)> check_sheet = [&](CSS::StyleSheetState& sheet) {
+        if (!matched)
+            matched = CSS::Parser::ValueParserFFI::rust_style_sheet_matches_dark_color_scheme(sheet.native_sheet().handle(), environment.ffi_environment());
+    };
+    style_scope().for_each_active_css_style_sheet(check_sheet);
+    for_each_shadow_root([&](ShadowRoot& root) {
+        if (!matched && !root.is_user_agent_internal() && root.is_connected())
+            root.style_scope().for_each_active_css_style_sheet(check_sheet);
+    });
+    m_dark_color_scheme_query_generation = style_sheet_set_generation();
+    m_style_sheets_match_dark_color_scheme = matched;
+    return matched;
+}
+
+void Document::invalidate_dark_color_scheme_query_cache()
+{
+    if (!m_style_sheets_match_dark_color_scheme.has_value())
+        return;
+    m_style_sheets_match_dark_color_scheme.clear();
+    set_needs_repaint(InvalidateDisplayList::PaintCommands);
+}
+
+void Document::note_matching_dark_color_scheme_query()
+{
+    // A script can discard its MediaQueryList as soon as it has picked a theme.
+    if (exchange(m_script_matched_dark_color_scheme, true))
+        return;
+    if (auto navigable = this->navigable(); navigable && navigable->force_dark_enabled())
+        set_needs_repaint(InvalidateDisplayList::PaintCommands);
+}
+
 void Document::add_media_query_list(GC::Ref<CSS::MediaQueryList> media_query_list)
 {
     m_media_query_lists.append(media_query_list);
@@ -5135,6 +5175,7 @@ void Document::evaluate_media_rules()
 {
     m_needs_media_rule_evaluation = false;
     CSS::Invalidation::evaluate_media_rules_and_publish_conditions(*this);
+    invalidate_dark_color_scheme_query_cache();
 }
 
 DOMImplementation* Document::implementation()

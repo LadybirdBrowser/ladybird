@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-checks-each-frames-dark-theme-ref.html">
+<style>
+    body { margin: 0; background: #111; }
+    iframe { display: block; border: 0; width: 120px; height: 80px; }
+</style>
+<iframe srcdoc="<style media='(prefers-color-scheme: dark)'>body { background: #222; }</style><div style='width: 40px; height: 40px; background: white'></div>"></iframe>
+<iframe srcdoc="<link rel=stylesheet media='(prefers-color-scheme: dark)' href='data:text/css,body{background:%23222}'><div style='width: 40px; height: 40px; background: white'></div>"></iframe>
+<iframe srcdoc="<style>@import 'data:text/css,body{background:%23222}' (prefers-color-scheme: dark);</style><div style='width: 40px; height: 40px; background: white'></div>"></iframe>
+<iframe srcdoc="<style>body { background: #222; }</style><div style='width: 40px; height: 40px; background: white'></div>"></iframe>
+<script>
+    window.onload = () => {
+        internals.setForceDarkEnabled(true);
+        requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+    };
+</script>
