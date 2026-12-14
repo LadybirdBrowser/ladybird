@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <AK/ByteString.h>
+#include <AK/Forward.h>
 #include <UI/Qt/RemoteDownloads.h>
 #include <UI/Qt/WebUIPage.h>
 
@@ -30,8 +32,12 @@ private:
     void resume_download(JsonValue const&);
     void open_download(JsonValue const&);
     void show_download_in_folder(JsonValue const&);
+    void copy_download_link(JsonValue const&);
+    JsonObject serialize_download(WebView::FileDownloader::Download const&) const;
 
     WebView::IsPrivate m_is_private { WebView::IsPrivate::No };
+    ByteString m_downloads_directory;
+    ByteString m_home_directory_prefix;
 };
 
 }
