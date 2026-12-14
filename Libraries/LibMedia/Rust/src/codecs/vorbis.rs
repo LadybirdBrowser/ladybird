@@ -11,8 +11,6 @@ use crate::media_stream::{MediaStreamCursor, MediaStreamCursorExtensions};
 const IDENTIFICATION_HEADER_SIZE: usize = 30;
 const COMMON_HEADER_SIZE: usize = 7;
 const MAXIMUM_MODE_COUNT: u8 = 64;
-// The mode number and the previous window flag must fit in the first byte of a packet, after the packet type bit.
-const MAXIMUM_SUPPORTED_MODE_COUNT: u8 = 63;
 
 fn is_header_of_type(header: &[u8], header_type: u8) -> bool {
     header.len() >= COMMON_HEADER_SIZE && header[0] == header_type && &header[1..7] == b"vorbis"
@@ -153,9 +151,6 @@ impl PacketDurationParser {
         if parser.mode_count == 0 {
             return Err(DecoderError::corrupted("Vorbis setup header has no modes"));
         }
-        if parser.mode_count > MAXIMUM_SUPPORTED_MODE_COUNT {
-            return Err(DecoderError::not_implemented());
-        }
 
         reader = BitReader::new(&reversed_setup_header);
         reader.skip_bits(bit_count_through_framing_bit);
@@ -218,3 +213,6 @@ impl PacketDurationParser {
         self.previous_block_size = self.block_sizes[0];
     }
 }
+
+#[cfg(test)]
+mod tests;
