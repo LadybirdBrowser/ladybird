@@ -230,19 +230,29 @@ impl SiteSource<'_> {
         let mut next = Some(frame_state);
         while let Some(id) = next {
             let state = graph.frame_state(id);
-            scratch.values.clear();
-            for (_, value) in &state.values {
-                let (slot, location) = locations.next(*value)?;
-                let word = artifact.location(location)?;
-                if scratch.values.len() == SiteScratch::MAX_FRAME_VALUES {
-                    return Err(CompileFailure::TooLarge);
-                }
-                scratch.values.push(u64::from(slot) << 32 | u64::from(word));
+            if state.values.len() > SiteScratch::MAX_FRAME_VALUES {
+                return Err(CompileFailure::TooLarge);
             }
-            // NB: The locations of a frame are in the order of its slots, which are in the high halves.
-            scratch.values.sort_unstable();
-            for value in &*scratch.values {
-                artifact.add_location(*value as u32)?;
+            // The builder visits live slots in order. Unless it appended e.g. an earlier argument for
+            // legacy `arguments`, the locations can go straight into the table in that same order.
+            if state.values.is_sorted_by_key(|(slot, _)| *slot) {
+                for (_, value) in &state.values {
+                    let (_, location) = locations.next(*value)?;
+                    let word = artifact.location(location)?;
+                    artifact.add_location(word)?;
+                }
+            } else {
+                scratch.values.clear();
+                for (_, value) in &state.values {
+                    let (slot, location) = locations.next(*value)?;
+                    let word = artifact.location(location)?;
+                    scratch.values.push(u64::from(slot) << 32 | u64::from(word));
+                }
+                // NB: The locations of a frame are in the order of its slots, which are in the high halves.
+                scratch.values.sort_unstable();
+                for value in &*scratch.values {
+                    artifact.add_location(*value as u32)?;
+                }
             }
             next = state.parent;
         }
