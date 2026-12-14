@@ -125,8 +125,9 @@ fn record_shadow_root_disconnecting(main_thread: &MainThread<'_>, shadow_root: N
     shadow_root.set_style_node_id(None);
 }
 
-/// The nodes of a departing subtree, in shadow-including tree order: those of a list, or those of the live tree below
-/// its root.
+/// The nodes to report in a departing subtree, in shadow-including tree order. The list always includes the root,
+/// nodes with a style identity, elements whose children wait to arrive and shadow roots. See
+/// descendant_needs_removal_report() in Node.cpp.
 enum Departing<'n> {
     Listed(&'n [NodeRef]),
     Walked,
@@ -265,8 +266,8 @@ fn record_subtree_disconnecting(
     });
 }
 
-/// Records the departure of `root`, which leaves the tree, and its shadow-including descendants: the `count` nodes at
-/// `nodes`, in shadow-including tree order, or where `count` is zero, those of the live tree below `root`.
+/// Records the departure of `root` and its shadow-including descendants. The `count` nodes at `nodes` are the list
+/// described by `Departing`. Where `count` is zero, walk the live tree from `root` instead.
 ///
 /// # Safety
 ///
@@ -296,8 +297,8 @@ pub unsafe extern "C" fn style_engine_record_subtree_disconnecting(
     record_subtree_disconnecting(&mut main_thread, root, PreviousSiblings::Arrived, departing);
 }
 
-/// Records the departure of the first children of `parent` that leave it, with their shadow-including descendants:
-/// the `count` nodes at `nodes`, in shadow-including tree order.
+/// Records the departure of the first children of `parent` that leave it, with their shadow-including descendants.
+/// The `count` nodes at `nodes` hold a list as described by `Departing` for each child, in order.
 ///
 /// # Safety
 ///
