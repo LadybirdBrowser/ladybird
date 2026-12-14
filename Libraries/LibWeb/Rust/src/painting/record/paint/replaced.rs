@@ -236,7 +236,17 @@ pub(crate) fn paint_image_foreground<O: Observer>(recorder: &mut PaintRecorder<'
     let image_rect_device_pixels = replaced_content_device_rect(recorder, paintable);
     if facts.content != crate::painting::image_content::ImageContent::None {
         // https://drafts.csswg.org/css-images/#the-object-fit
-        let concrete_object_size = run_default_sizing_algorithm(None, None, &facts.natural, image_rect.size());
+        let concrete_object_size = if object_fit == object_fit::FILL
+            && matches!(
+                facts.content,
+                crate::painting::image_content::ImageContent::Vector { .. }
+            ) {
+            // NB: An SVG image fills the content box with its viewport, even where its natural size is zero in an
+            //     axis, which leaves no concrete object size to scale.
+            image_rect.size()
+        } else {
+            run_default_sizing_algorithm(None, None, &facts.natural, image_rect.size())
+        };
 
         let draw_rect = get_replaced_box_painting_area(recorder, paintable, object_fit, concrete_object_size);
         if !draw_rect.is_empty() {
