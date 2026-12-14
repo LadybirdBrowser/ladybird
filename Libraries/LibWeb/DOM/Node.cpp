@@ -2779,10 +2779,8 @@ public:
         if (auto* element = as_if<Element>(*slottable)) {
             SlottableMixin::set_assigned_slot(*element, new_slot_element);
             CSS::record_element_assigned_slot_changed(*element, static_cast<Element*>(old_slot));
-            HTML::HTMLElement::update_inertness_after_assigned_slot_change(*element, old_slot, new_slot);
         } else {
             SlottableMixin::set_assigned_slot(*slottable, new_slot_element);
-            HTML::HTMLElement::update_inertness_after_assigned_slot_change(*slottable, old_slot, new_slot);
         }
 
         // The roles in the slottable's subtree can take their context from the elements around its slot, so they go
@@ -3916,9 +3914,6 @@ public:
     {
         auto& element = as<HTML::HTMLElement>(*dialog);
         switch (step) {
-        case RustFFI::DialogStep::BlockingChanged:
-            HTML::HTMLElement::update_inertness_after_modal_blocking_change(element);
-            return;
         case RustFFI::DialogStep::QueueCloseEventTask:
             element.queue_an_element_task(HTML::Task::Source::UserInteraction, GC::create_function(GC::Heap::the(), GC::captures(element), [](auto& self) {
                 auto close_event = Event::create(HTML::EventNames::close, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(self)));
@@ -4560,6 +4555,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .fullscreen_step = RustDOMHooks::fullscreen_step,
         .fullscreen_node = RustDOMHooks::fullscreen_node,
         .dialog_step = RustDOMHooks::dialog_step,
+        .inertness_step = HTML::HTMLElement::rust_inertness_step,
         .top_layer_step = RustDOMHooks::top_layer_step,
         .details_step = RustDOMHooks::details_step,
         .marquee_step = RustDOMHooks::marquee_step,
