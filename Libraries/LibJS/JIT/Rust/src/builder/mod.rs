@@ -318,6 +318,15 @@ impl<'a> AbstractFrame<'a> {
         }
     }
 
+    /// Hand off the frame at the end of a block. Starting the next block supplies a new one.
+    fn take(&mut self) -> Self {
+        Self {
+            slots: self.slots.take(),
+            fields: core::mem::take(&mut self.fields),
+            fresh_shapes: self.fresh_shapes.take(),
+        }
+    }
+
     fn field(&self, field: FrameField) -> Option<NodeId> {
         self.fields[field as usize]
     }
@@ -891,7 +900,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// function being walked, with the current abstract frame.
     fn enter_function(&mut self, from: BlockId) {
         let first_block = self.ir_block(0);
-        self.function.incoming[0].push((from, self.frame.clone()));
+        self.function.incoming[0].push((from, self.frame.take()));
         self.block = from;
         self.set_control(Op::Jump { target: first_block }, &[]);
     }
@@ -1173,7 +1182,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             self.reconcile_back_edge(target)?;
             self.graph.blocks[target_block.index()].predecessors.push(self.block);
         } else {
-            self.function.incoming[target].push((self.block, self.frame.clone()));
+            let frame = self.frame.take();
+            self.function.incoming[target].push((self.block, frame));
         }
         self.set_control(Op::Jump { target: target_block }, &[]);
         Ok(())
@@ -1200,21 +1210,28 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 && !self.function.started[target]
                 && self.function.incoming[target].is_empty()
             {
-                self.function.incoming[target].push((source, self.frame.clone()));
-                return (self.ir_block(target), None);
+                return (self.ir_block(target), false);
             }
             let edge = self.graph.add_block(Block {
                 predecessors: self.graph.list(&[source]),
                 ..self.graph.new_block()
             });
             self.order.push(edge);
-            (edge, Some(target))
+            (edge, true)
         });
         self.set_control(make_op(true_edge.0, false_edge.0), inputs);
-        for (edge, target) in [true_edge, false_edge] {
-            if let Some(target) = target {
+        // Each successor owns its incoming frame. Give one the current
+        // frame and copy it only for the other.
+        for ((edge, split), target, frame) in [
+            (true_edge, if_true, self.frame.clone()),
+            (false_edge, if_false, self.frame.take()),
+        ] {
+            if split {
                 self.block = edge;
+                self.frame = frame;
                 self.end_with_jump(target)?;
+            } else {
+                self.function.incoming[target].push((source, frame));
             }
         }
         Ok(())
