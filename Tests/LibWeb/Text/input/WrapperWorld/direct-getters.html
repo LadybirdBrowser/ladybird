@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="shared"><span></span><!-- comment --></div>
+<script>
+    function firstChild(node) {
+        return node.firstChild;
+    }
+
+    function firstItem(list) {
+        return list[0];
+    }
+
+    test(() => {
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+        const main = document.getElementById("shared");
+        const other = inWorld('document.getElementById("shared")');
+        const child = main.firstChild;
+        const otherChild = inWorld('document.querySelector("#shared span")');
+        const fixed = main.querySelectorAll("span");
+        const otherFixed = inWorld('document.querySelectorAll("#shared span")');
+        println(`separate wrappers: ${child !== otherChild}`);
+
+        // Keep both worlds' wrappers alive. Each prototype supplies a different getter for the same property.
+        function check(parent, list, expected) {
+            return firstChild(parent) === expected && firstItem(parent.childNodes) === expected
+                && firstItem(parent.children) === expected && firstItem(list) === expected;
+        }
+        let correct = true;
+        for (let i = 0; i < 1000; ++i) {
+            correct &&= check(main, fixed, child);
+            correct &&= check(other, otherFixed, otherChild);
+        }
+        println(`lookup uses the receiver's world: ${correct}`);
+
+        inWorld('Object.defineProperty(Node.prototype, "firstChild", { get() { return 73; } })');
+        println(`replaced in one world: ${firstChild(main) === child}, ${firstChild(other)}`);
+        main.replaceChildren();
+        // Both live lists now give undefined. The held wrappers must still be the ones in the static lists.
+        internals.gc();
+        println(`live: ${firstItem(other.childNodes)}, ${firstItem(main.children)}`);
+        println(`static: ${firstItem(otherFixed) === otherChild}, ${firstItem(fixed) === child}`);
+    });
+</script>

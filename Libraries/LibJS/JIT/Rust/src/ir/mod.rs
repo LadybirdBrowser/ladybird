@@ -1356,7 +1356,7 @@ define_ops! {
             executable: u32,
             cache: u32,
             property: u32,
-            direct_getter: Option<(CellId, List<DirectGetterFields>)>,
+            direct_getters: &'z [(CellId, List<DirectGetterFields>)],
         },
         /// The object returned by a host object's indexed getter (tagged receiver, int32 index), or
         /// the empty sentinel on a miss. An out-of-bounds index may name an inherited property.

@@ -511,9 +511,15 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         Op::ProbePropertyCache {
             executable,
             cache,
-            direct_getter: Some((getter, _)),
+            direct_getters,
             ..
-        } => inputs.after(f, format_args!("{name} cache e{executable}:{cache} direct {getter:#x}")),
+        } if !direct_getters.is_empty() => inputs.after(
+            f,
+            format_args!(
+                "{name} cache e{executable}:{cache} direct getters {}",
+                direct_getters.len()
+            ),
+        ),
         Op::ProbePropertyCache { executable, cache, .. }
         | Op::ProbeKeyedCache { executable, cache }
         | Op::ProbeKeyedStore { executable, cache }
