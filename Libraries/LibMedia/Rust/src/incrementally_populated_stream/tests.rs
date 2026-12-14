@@ -654,6 +654,34 @@ fn redundant_chunk_within_existing_chunk_at_nonzero_offset() {
     }
 }
 
+fn expect_close_keeps_every_byte_after_a_late_redundant_chunk(stream: &IncrementallyPopulatedStream, data: &[u8]) {
+    stream.add_chunk_at(0, data);
+    stream.add_chunk_at(10, &data[10..20]);
+    stream.close();
+    assert_eq!(stream.size(), data.len() as u64);
+
+    let mut cursor = stream.create_cursor();
+    cursor.seek(20, StreamSeekMode::SetPosition).unwrap();
+    let mut buffer = vec![0u8; data.len() - 20];
+    assert_eq!(cursor.read_into(&mut buffer).unwrap(), buffer.len());
+    assert_eq!(buffer, data[20..]);
+}
+
+#[test]
+fn close_keeps_the_expected_size_after_a_late_redundant_chunk() {
+    let data = make_test_data(100);
+    let stream = IncrementallyPopulatedStream::create_empty();
+    stream.set_expected_size(data.len() as u64);
+    expect_close_keeps_every_byte_after_a_late_redundant_chunk(&stream, &data);
+}
+
+#[test]
+fn close_ends_a_stream_of_unknown_size_after_its_furthest_chunk() {
+    let data = make_test_data(100);
+    let stream = IncrementallyPopulatedStream::create_empty();
+    expect_close_keeps_every_byte_after_a_late_redundant_chunk(&stream, &data);
+}
+
 #[test]
 fn remove_byte_range_splits_chunk() {
     let data = make_test_data(100);

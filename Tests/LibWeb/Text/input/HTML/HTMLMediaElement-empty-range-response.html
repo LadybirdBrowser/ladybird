@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A 206 response with an empty body fails the load instead of leaving it waiting for its range.
+    function loadWithEmptyRangeFrom(emptyFrom) {
+        return new Promise(resolve => {
+            const server = httpTestServer();
+            const fixtureURL = server.getStaticURL("Text/input/HTML/resources/empty-range-response.py");
+            const url = `${fixtureURL}?token=${crypto.randomUUID()}`;
+
+            const audio = document.createElement("audio");
+            audio.preload = "auto";
+            audio.addEventListener("loadedmetadata", () => {
+                println("loadedmetadata fired");
+                fetch(`${url}&release`);
+            });
+            audio.addEventListener("error", () => {
+                println(`error event fired with code ${audio.error?.code}`);
+                audio.remove();
+                resolve();
+            });
+            audio.src = `${url}&empty_from=${emptyFrom}`;
+            document.body.append(audio);
+        });
+    }
+
+    asyncTest(async done => {
+        println("Empty response for the first range:");
+        await loadWithEmptyRangeFrom(0);
+        println("Empty response for a later range:");
+        await loadWithEmptyRangeFrom(4096);
+        done();
+    });
+</script>

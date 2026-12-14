@@ -1,0 +1,5 @@
+Empty response for the first range:
+error event fired with code 4
+Empty response for a later range:
+loadedmetadata fired
+error event fired with code 2

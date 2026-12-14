@@ -1576,6 +1576,17 @@ void HTMLMediaElement::run_remote_mode_resource_fetch_steps(u64 first_byte, u32 
                 return;
             }
 
+            // AD-HOC: A partial response that sent none of its range leaves the bytes from there unavailable.
+            if (response_is_partial && !received_data && !reached_resource_end) {
+                if (weak_self->ready_state() == ReadyState::HaveNothing) {
+                    fetch_data->stream->close();
+                    fetch_data->failure_callback->function()(Utf16String::formatted("Partial response from byte {} has no data", first_byte));
+                    return;
+                }
+                weak_self->queue_interrupted_fetch_steps();
+                return;
+            }
+
             fetch_data->stream->close();
         });
 

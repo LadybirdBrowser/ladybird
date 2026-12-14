@@ -102,7 +102,7 @@ struct State {
     data_request_callback: Option<Arc<dyn Fn(Option<u64>) + Send + Sync>>,
     currently_requested_position: Option<u64>,
     current_append_head: u64,
-    last_appended_chunk_end: u64,
+    furthest_appended_chunk_end: u64,
     may_idle: bool,
     // Changes whenever anything that the choice of request position depends on changes.
     request_state_generation: u64,
@@ -149,7 +149,7 @@ impl IncrementallyPopulatedStream {
                 data_request_callback: None,
                 currently_requested_position: Some(0),
                 current_append_head: 0,
-                last_appended_chunk_end: 0,
+                furthest_appended_chunk_end: 0,
                 may_idle: false,
                 request_state_generation: 1,
             }),
@@ -173,7 +173,7 @@ impl IncrementallyPopulatedStream {
         {
             let mut state = stream.lock();
             state.current_append_head = size;
-            state.last_appended_chunk_end = size;
+            state.furthest_appended_chunk_end = size;
             state.chunks.insert(0, DataChunk::new(0, data));
         }
         stream.close();
@@ -230,7 +230,7 @@ impl IncrementallyPopulatedStream {
 
         let new_chunk_end = offset.wrapping_add(data.len() as u64);
         state.current_append_head = new_chunk_end;
-        state.last_appended_chunk_end = new_chunk_end;
+        state.furthest_appended_chunk_end = state.furthest_appended_chunk_end.max(new_chunk_end);
 
         let mut previous_chunk =
             find_largest_not_above(&state.chunks, offset).map(|chunk| (chunk.offset(), chunk.end()));
@@ -327,7 +327,9 @@ impl IncrementallyPopulatedStream {
 
     pub fn close(&self) {
         let mut state = self.lock();
-        state.expected_size = Some(state.last_appended_chunk_end);
+        if state.expected_size.is_none() {
+            state.expected_size = Some(state.furthest_appended_chunk_end);
+        }
         state.closed = true;
         state.note_request_state_changed_while_locked();
         self.state_changed.notify_all();
