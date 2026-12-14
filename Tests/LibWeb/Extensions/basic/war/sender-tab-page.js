@@ -18,13 +18,15 @@
     });
     const sender = await fromTab;
     lines.push(
-        `page in a tab: tab ${sender.tab?.id === tab.id}, frameId ${sender.frameId}, url ${new URL(sender.url).pathname}`
+        `page in a tab: tab ${sender.tab?.id === tab.id}, frameId ${sender.frameId}, url ${new URL(sender.url).pathname}, origin ${sender.origin === location.origin}`
     );
     await browser.tabs.remove(tab.id);
 
     const fromBackground = senderOf("sent back");
     await browser.runtime.sendMessage({ kind: "send back", id });
     const back = await fromBackground;
-    lines.push(`background page: tab ${typeof back.tab}, frameId ${typeof back.frameId}`);
+    lines.push(
+        `background page: tab ${typeof back.tab}, frameId ${typeof back.frameId}, origin ${back.origin === location.origin}`
+    );
     parent.postMessage(lines, "*");
 })();

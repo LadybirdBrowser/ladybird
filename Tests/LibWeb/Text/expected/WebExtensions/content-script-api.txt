@@ -7,7 +7,7 @@ i18n: Hello, content script!
 i18n.getAcceptLanguages(): true
 i18n.getPreferredSystemLanguages(): ["en-US"]
 echo: hello
-sender: id true, url true, frameId 0
+sender: id true, url true, frameId 0, origin true
 sender tab: number, url undefined
 storage: "stored"
 storage.session: object
