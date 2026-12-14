@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use super::executable::{Executable, append_double_formatted_like_ak, append_value_formatted_like_ak};
+use super::executable::{Executable, append_constant, append_double_formatted_like_ak, append_value_formatted_like_ak};
 use super::executable_data::ExceptionHandler;
 use super::instruction::dump_instruction_from_bytes;
 use super::instruction::instruction_is_terminator_from_opcode;
@@ -14,8 +14,6 @@ use super::instruction::visit_labels_from_bytes;
 use super::native_disassembler::disassemble;
 use super::operand::Operand;
 use super::operand::read_u32;
-use crate::bytecode::encoded_value::EncodedValue;
-use crate::bytecode::encoded_value::EncodedValueKind;
 use crate::interpreter::run::should_dump_interpreter_assembly;
 use crate::layout::value::Value;
 use crate::utf16::Utf16View;
@@ -175,7 +173,7 @@ impl BytecodeDumper<'_> {
             self.append("\x1b[0m");
         } else if raw < self.executable.argument_index_base() {
             let index = raw - self.executable.registers_and_locals_count();
-            self.append_value(self.executable.constants()[index as usize].0);
+            append_constant(self.output, self.executable.constants()[index as usize]);
         } else {
             let index = raw - self.executable.argument_index_base();
             self.append("\x1b[34marg");
@@ -184,55 +182,11 @@ impl BytecodeDumper<'_> {
         }
     }
 
-    fn append_value(&mut self, encoded: u64) {
-        match EncodedValue::from_encoded(encoded).kind() {
-            EncodedValueKind::Empty => self.append("<Empty>"),
-            EncodedValueKind::Boolean(value) => {
-                self.append("Bool(");
-                self.append(if value { "true" } else { "false" });
-                self.append(")");
-            }
-            EncodedValueKind::Int32(value) => {
-                self.append("Int32(");
-                self.append(&value.to_string());
-                self.append(")");
-            }
-            EncodedValueKind::Double(value) => {
-                self.append("Double(");
-                self.append_double(value);
-                self.append(")");
-            }
-            EncodedValueKind::BigInt => {
-                self.append("BigInt(");
-                self.append_bigint(encoded);
-                self.append(")");
-            }
-            EncodedValueKind::String => {
-                self.append("String(\"");
-                self.append_string_value(encoded);
-                self.append("\")");
-            }
-            EncodedValueKind::Undefined => self.append("Undefined"),
-            EncodedValueKind::Null => self.append("Null"),
-            EncodedValueKind::Other => {
-                self.append("Value(");
-                self.append_value_fallback(encoded);
-                self.append(")");
-            }
-        }
-    }
-
-    fn append_value_without_side_effects(&mut self, encoded: u64) {
-        match EncodedValue::from_encoded(encoded).kind() {
-            EncodedValueKind::Empty => self.append("<empty>"),
-            EncodedValueKind::Boolean(value) => self.append(if value { "true" } else { "false" }),
-            EncodedValueKind::Int32(value) => self.append(&value.to_string()),
-            EncodedValueKind::Double(value) => self.append_double(value),
-            EncodedValueKind::BigInt => self.append_bigint(encoded),
-            EncodedValueKind::String => self.append_string_value(encoded),
-            EncodedValueKind::Undefined => self.append("undefined"),
-            EncodedValueKind::Null => self.append("null"),
-            EncodedValueKind::Other => self.append_value_fallback(encoded),
+    fn append_value_without_side_effects(&mut self, value: Value) {
+        if value.is_double() {
+            append_double_formatted_like_ak(self.output, value.as_f64());
+        } else {
+            append_value_formatted_like_ak(self.output, value);
         }
     }
 
@@ -251,22 +205,6 @@ impl BytecodeDumper<'_> {
             self.append("@");
             self.append(&format!("{address:x}"));
         }
-    }
-
-    fn append_double(&mut self, value: f64) {
-        append_double_formatted_like_ak(self.output, value);
-    }
-
-    fn append_bigint(&mut self, encoded: u64) {
-        Utf16View::of_string(&Value::from_bits(encoded).as_bigint().to_utf16_string()).append_as_wtf8_to(self.output);
-    }
-
-    fn append_string_value(&mut self, encoded: u64) {
-        Utf16View::of_string(&Value::from_bits(encoded).as_string().utf16_string()).append_as_wtf8_to(self.output);
-    }
-
-    fn append_value_fallback(&mut self, encoded: u64) {
-        append_value_formatted_like_ak(self.output, Value::from_bits(encoded));
     }
 
     fn append_quoted(&mut self, text: Utf16View<'_>) {
@@ -410,7 +348,7 @@ impl BytecodeDumper<'_> {
                 self.append(", ");
             }
             let value = u64::from_ne_bytes(bytes[offset + i * 8..offset + (i + 1) * 8].try_into().unwrap());
-            self.append_value_without_side_effects(value);
+            self.append_value_without_side_effects(Value::from_bits(value));
         }
         self.append("]");
     }
