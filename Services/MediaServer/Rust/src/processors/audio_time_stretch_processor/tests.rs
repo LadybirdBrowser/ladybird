@@ -5,16 +5,89 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#![cfg(cpp_media_libraries)]
-
 use super::*;
+use crate::processors::audio_mixer::AudioMixer;
+#[cfg(cpp_media_libraries)]
 use crate::processors::audio_mixer::tests::seek_to_resume_and_pump_until_data;
+#[cfg(cpp_media_libraries)]
 use crate::producers::decoded_audio_producer::{DEFAULT_AUTO_SUSPEND_IDLE_TIMEOUT, DecodedAudioProducer};
+use crate::sinks::audio_output_factory::test_support::RecordingAudioProducer;
+#[cfg(cpp_media_libraries)]
 use crate::tests::streams::*;
+#[cfg(cpp_media_libraries)]
 use crate::tests::*;
+use libaudio_rust::channel_map::ChannelMap;
+use libcore_rust::test_support::ManuallyPumpedEventLoop;
+#[cfg(cpp_media_libraries)]
 use libmedia_rust::audio_block_timing::AudioBlockTiming;
+#[cfg(cpp_media_libraries)]
 use libmedia_rust::track_type::TrackType;
+use std::sync::atomic::Ordering;
 
+#[test]
+fn audio_time_stretch_processor_keeps_its_format_when_its_input_refuses_another() {
+    let producer = RecordingAudioProducer::create();
+    let stretcher = AudioTimeStretchProcessor::create();
+    let accepted_specification = SampleSpecification::new(44_100, ChannelMap::stereo());
+    stretcher
+        .set_output_sample_specification(accepted_specification)
+        .unwrap();
+    stretcher
+        .connect_input(&(producer.clone() as Arc<dyn AudioProducer>))
+        .unwrap();
+    stretcher.seek(Duration::zero());
+
+    producer.refuses_sample_specifications.store(true, Ordering::SeqCst);
+    assert!(
+        stretcher
+            .set_output_sample_specification(SampleSpecification::new(48_000, ChannelMap::stereo()))
+            .is_err()
+    );
+
+    let mut peeked_specification = None;
+    stretcher.peek(&mut |output| peeked_specification = output.block.map(|block| *block.sample_specification()));
+    assert!(peeked_specification == Some(accepted_specification));
+}
+
+#[test]
+fn audio_time_stretch_processor_keeps_its_format_when_a_mixer_input_refuses_another() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let mixer = AudioMixer::create(event_loop.handle());
+    let accepting_input = RecordingAudioProducer::create();
+    let refusing_input = RecordingAudioProducer::create();
+    mixer
+        .connect_input(&(accepting_input.clone() as Arc<dyn AudioProducer>))
+        .unwrap();
+    mixer
+        .connect_input(&(refusing_input.clone() as Arc<dyn AudioProducer>))
+        .unwrap();
+    let stretcher = AudioTimeStretchProcessor::create();
+    let accepted_specification = SampleSpecification::new(44_100, ChannelMap::stereo());
+    stretcher
+        .set_output_sample_specification(accepted_specification)
+        .unwrap();
+    stretcher.connect_input(&(mixer as Arc<dyn AudioProducer>)).unwrap();
+    stretcher.seek(Duration::zero());
+    let accepting_input_seek_count = accepting_input.seeks().len();
+
+    refusing_input
+        .refuses_sample_specifications
+        .store(true, Ordering::SeqCst);
+    assert!(
+        stretcher
+            .set_output_sample_specification(SampleSpecification::new(48_000, ChannelMap::stereo()))
+            .is_err()
+    );
+    let accepting_input_seeks = accepting_input.seeks();
+    assert_eq!(accepting_input_seeks.len(), accepting_input_seek_count + 1);
+    assert_eq!(accepting_input_seeks.last().unwrap().timestamp, Duration::zero());
+
+    let mut peeked_specification = None;
+    stretcher.peek(&mut |output| peeked_specification = output.block.map(|block| *block.sample_specification()));
+    assert!(peeked_specification == Some(accepted_specification));
+}
+
+#[cfg(cpp_media_libraries)]
 #[test]
 fn audio_time_stretch_processor_forwards_a_suspended_input() {
     let _installed_decoders = install_audio_decoders_for_test();
@@ -74,6 +147,7 @@ fn audio_time_stretch_processor_forwards_a_suspended_input() {
 
 // The output frame is numbered apart from the media time once it ran at a rate other than 1, so a seek that continues
 // an already written output must keep numbering from that output.
+#[cfg(cpp_media_libraries)]
 #[test]
 fn audio_time_stretch_processor_continues_output_at_the_requested_frame() {
     let _installed_decoders = install_audio_decoders_for_test();

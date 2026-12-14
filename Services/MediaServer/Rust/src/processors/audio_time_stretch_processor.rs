@@ -134,13 +134,13 @@ impl AudioTimeStretchProcessor {
         if state.sample_specification == sample_specification {
             return Ok(());
         }
+        if let Some(input) = &state.input {
+            input.set_output_sample_specification(sample_specification)?;
+        }
         state.sample_specification = sample_specification;
         state.stretcher = None;
         state.pending_block.clear();
         state.stretcher_reached_eos = false;
-        if let Some(input) = &state.input {
-            input.set_output_sample_specification(sample_specification)?;
-        }
         Ok(())
     }
 
