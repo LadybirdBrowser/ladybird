@@ -526,7 +526,17 @@ def main():
             main_paths.append(
                 PathMapping(
                     normalize_url(wpt_base_url + raw_reference_path),
-                    Path(test_type.expected_path + raw_reference_path).absolute(),
+                    Path(test_type.expected_path + resource_file_path(raw_reference_path)).absolute(),
+                )
+            )
+        elif raw_reference_path.startswith(("?", "#")):
+            # A reference with only a query or a fragment is the test's own file, with that query or fragment
+            # replacing the test's own.
+            reference_path = urljoin("/" + resource_path, raw_reference_path).lstrip("/")
+            main_paths.append(
+                PathMapping(
+                    normalize_url(wpt_base_url + "/" + reference_path),
+                    Path(test_type.expected_path + "/" + resource_file_path(reference_path)).absolute(),
                 )
             )
         else:
@@ -534,7 +544,7 @@ def main():
             main_paths.append(
                 PathMapping(
                     normalize_url(wpt_base_url + "/" + reference_path),
-                    Path(test_type.expected_path + "/" + reference_path).absolute(),
+                    Path(test_type.expected_path + "/" + resource_file_path(reference_path)).absolute(),
                 )
             )
         reference_paths.append(reference_path)
