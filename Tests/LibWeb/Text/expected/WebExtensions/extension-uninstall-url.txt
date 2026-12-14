@@ -6,5 +6,6 @@
 1: rejected The URL is not a string, opens 1023 characters
 "toJSON": rejected The URL is not a string, opens 1023 characters
 1023 characters: resolved undefined, opens 1023 characters
+"https://example.com/\ud800": resolved undefined, opens "https://example.com/�"
 "": resolved undefined, opens ""
 null: resolved undefined, opens ""
