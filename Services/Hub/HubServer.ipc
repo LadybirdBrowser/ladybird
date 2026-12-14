@@ -170,7 +170,6 @@ endpoint HubServer
     crash_compositor_process() =|
     launch_devtools_client() =|
     reset_private_browsing_session() =|
-    notify_compositor_gpu_presentation_unavailable() =|
     ui_info_changed(Hub::UIInfo info) =|
 
     process_snapshots() => (Vector<WebView::ProcessSnapshot> processes)

@@ -511,11 +511,6 @@ public:
 
     Optional<Core::TimeZoneWatcher&> time_zone_watcher();
 
-    // Called by the UI when it turns out it cannot present GPU textures shared by the Compositor
-    // (e.g. importing a shared Direct3D texture failed), so the Compositor falls back to
-    // CPU-shared backing stores.
-    void notify_compositor_gpu_presentation_unavailable();
-
     // The GPU that hardware decoders must output to for the Compositor to display their frames, if there is one.
     struct CompositorGpuDevice {
         Optional<Gfx::GpuDeviceIdentity> identity;
@@ -826,7 +821,6 @@ private:
     u64 m_compositor_presentation_id { 0 };
     // IDs are never reused, so one from before a Compositor restart names no layer of the new process.
     u64 m_next_remote_layer_id { 1 };
-    bool m_reported_compositor_gpu_presentation_unavailable { false };
     // The last GPU a Compositor reported, which outlives that Compositor until its replacement reports.
     Optional<CompositorGpuDevice> m_compositor_gpu_device;
     Vector<CompositorGpuDeviceCallback> m_callbacks_awaiting_compositor_gpu_device;

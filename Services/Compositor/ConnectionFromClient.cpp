@@ -64,15 +64,13 @@ void ConnectionFromClient::connect_video_presentation(i32 web_content_connection
         (*connection)->install_video_presentation_channel(move(handle));
 }
 
-Messages::CompositorControlServer::CreatePresentationConnectionResponse ConnectionFromClient::create_presentation_connection(bool synthesizes_scroll_momentum, bool scrolls_elastically, Optional<u64> gpu_presentation_adapter_luid)
+Messages::CompositorControlServer::CreatePresentationConnectionResponse ConnectionFromClient::create_presentation_connection(bool synthesizes_scroll_momentum, bool scrolls_elastically)
 {
     auto paired_transport = MUST(IPC::Transport::create_paired());
     // NB: The capabilities come with the connection, so the first backing stores of a context bound to it match them.
     auto capabilities = RustFFI::FfiPresentationCapabilities {
         .synthesizes_scroll_momentum = synthesizes_scroll_momentum,
         .scrolls_elastically = scrolls_elastically,
-        .has_gpu_presentation_adapter = gpu_presentation_adapter_luid.has_value(),
-        .gpu_presentation_adapter_luid = gpu_presentation_adapter_luid.value_or(0),
     };
     auto connection = ConnectionFromPresentation::construct(move(paired_transport.local), m_compositor_state, capabilities);
     auto presentation_id = connection->presentation_id().value();

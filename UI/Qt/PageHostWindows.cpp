@@ -17,7 +17,7 @@ namespace Ladybird {
 // The host has a window for the page for as long as its widget is shown in a browser window, whichever of its views it
 // shows there. Surfaces that float over the page are in layers of the browser window's composition tree, which lie
 // above the page's window. Without layers, everything that floats over the page is painted by Qt, so the page is as
-// well.
+// well, from frames that the Compositor shares in CPU memory.
 void PageHost::update_whether_host_has_page_window()
 {
     if (!m_covered_widget)

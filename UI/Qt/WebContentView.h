@@ -413,15 +413,6 @@ private:
     virtual void childEvent(QChildEvent*) override;
 #endif
 
-#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-    // The pixels of the frame on screen, read back from GPU memory once for each frame that Qt paints itself.
-    struct FrameReadFromGpu {
-        Gfx::SharedImageBuffer const* shared_image_buffer { nullptr };
-        RefPtr<Gfx::Bitmap const> bitmap;
-    };
-    mutable FrameReadFromGpu m_frame_read_from_gpu;
-#endif
-
 #ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
     QRect rect_covered_by_page_window() const;
 

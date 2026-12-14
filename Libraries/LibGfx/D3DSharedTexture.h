@@ -20,9 +20,8 @@ namespace Gfx {
 
 class Direct3DContext;
 
-// A DXGI_FORMAT_R8G8B8A8_UNORM render-target texture allocated on a shared heap so its NT handle
-// can be duplicated into another process and opened there (e.g. by the UI process via
-// ID3D11Device1::OpenSharedResource1).
+// A DXGI_FORMAT_R8G8B8A8_UNORM render-target texture allocated on a shared heap, so that another device of the process
+// can open it by its NT handle.
 class D3DSharedTexture final : public AtomicRefCounted<D3DSharedTexture> {
 public:
     static ErrorOr<NonnullRefPtr<D3DSharedTexture>> create(Direct3DContext&, IntSize);
@@ -31,7 +30,6 @@ public:
     ID3D12Resource* resource() const { return m_resource; }
     IntSize size() const { return m_size; }
 
-    ErrorOr<Core::Handle> clone_handle() const { return m_shared_handle.duplicate(); }
     // The NT handle itself, for opening the texture on another device in this process.
     void* shared_handle() const { return m_shared_handle.native(); }
 
