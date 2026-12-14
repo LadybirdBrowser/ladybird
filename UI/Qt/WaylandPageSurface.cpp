@@ -280,11 +280,11 @@ void WaylandPageSurface::retire_buffer(size_t index)
     m_buffers.remove(index);
 }
 
-void WaylandPageSurface::forget_buffers_except(ReadonlySpan<Gfx::SharedImageBuffer const*> backing_stores)
+void WaylandPageSurface::forget_buffers_except(HashTable<Gfx::SharedImageBuffer const*> const& backing_stores)
 {
     for (size_t i = m_buffers.size(); i-- > 0;) {
         auto const* backing_store = m_buffers[i]->shared_image_buffer;
-        if (!backing_store || !backing_stores.contains_slow(backing_store))
+        if (!backing_store || !backing_stores.contains(backing_store))
             retire_buffer(i);
     }
 }

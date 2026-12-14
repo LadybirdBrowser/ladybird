@@ -286,13 +286,25 @@ public:
     void did_retire_backing_stores(ReadonlySpan<i32> bitmap_ids)
     {
         m_backing_stores.retire(bitmap_ids);
-        backing_stores_were_retired();
+        let_go_of_backing_stores();
     }
     void did_present_backing_store(u64 page_id, i32 bitmap_id, Gfx::IntSize, double device_pixel_ratio);
     void did_accept_backing_store(i32 bitmap_id, Gfx::IntRect damage_rect);
-    void did_keep_front_backing_store_as_backup() { m_backing_stores.keep_front_as_backup(); }
-    void did_clear_backup_backing_store() { m_backing_stores.clear_backup(); }
-    void did_clear_backing_stores() { m_backing_stores.clear(); }
+    void did_keep_front_backing_store_as_backup()
+    {
+        m_backing_stores.keep_front_as_backup();
+        let_go_of_backing_stores();
+    }
+    void did_clear_backup_backing_store()
+    {
+        m_backing_stores.clear_backup();
+        let_go_of_backing_stores();
+    }
+    void did_clear_backing_stores()
+    {
+        m_backing_stores.clear();
+        let_go_of_backing_stores();
+    }
     void did_present_frame_in_remote_layer(Gfx::IntSize, double device_pixel_ratio);
 
     // Hands a backing store back to the page that presented it, which can have outlived the view.
@@ -304,7 +316,8 @@ public:
 protected:
     virtual void did_accept_presented_backing_store(i32, Gfx::IntRect) { }
     virtual void release_backing_store(u64 page_id, i32 bitmap_id) { release_backing_store_to_page(page_id, bitmap_id); }
-    virtual void backing_stores_were_retired() { }
+    // Some of the backing stores that the view held are gone, so whatever was made from them can go as well.
+    virtual void let_go_of_backing_stores() { }
 
     void set_page_background_color_to_system_canvas(bool dark) { HubConnection::the().async_view_set_page_background_color_to_system_canvas(view_id(), dark); }
     void set_device_pixel_ratio_and_viewport(double device_pixel_ratio, Web::DevicePixelSize);

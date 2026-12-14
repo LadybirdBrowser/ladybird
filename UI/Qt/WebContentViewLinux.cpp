@@ -75,15 +75,15 @@ QRect WebContentView::rect_covered_by_page_window() const
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
 void WebContentView::release_backing_store(u64 page_id, i32 bitmap_id)
 {
-    if (m_page_host && m_page_host->keeps_backing_store_until_desktop_compositor_releases_it(page_id, bitmap_id))
+    if (PageHost::keeps_backing_store_until_desktop_compositor_releases_it(page_id, bitmap_id))
         return;
     RemoteView::release_backing_store(page_id, bitmap_id);
 }
 
-void WebContentView::backing_stores_were_retired()
+void WebContentView::let_go_of_backing_stores()
 {
     if (m_page_host)
-        m_page_host->view_retired_backing_stores();
+        m_page_host->view_let_go_of_backing_stores();
 }
 
 bool WebContentView::show_image_over_page(QImage const& image, QPoint position)

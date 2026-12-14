@@ -489,7 +489,7 @@ private:
     void size_hidden_pages_like_the_current_one();
 
     QStackedWidget* m_stacked_widget { nullptr };
-    // Covers the page area with the page of one of the tabs, where the tabs of a window share a page host.
+    // Covers the page area with the page of one of the tabs.
     OwnPtr<PageHost> m_page_host;
     void did_get_view_of(Tab&);
     void forget_view_of(Tab&);

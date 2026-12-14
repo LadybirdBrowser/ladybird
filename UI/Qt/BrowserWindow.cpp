@@ -1241,8 +1241,6 @@ void BrowserWindow::move_tab_to_window(int index, BrowserWindow& target_window, 
     cancel_window_close_preflight();
 
     auto* tab = m_tabs_container->tab(index);
-    if (tab->is_loaded())
-        tab->view().prepare_for_window_move();
     uninitialize_tab(tab);
     {
         auto batch = batch_reports_to_hub();

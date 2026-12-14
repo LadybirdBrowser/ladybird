@@ -473,9 +473,8 @@ void install_accessibility(WebContentView* view)
     if (!ns_view)
         return;
 
-    // The overlay is a subview of the widget's NSView, and goes away with it when QWidget::destroy() drops that view
-    // (prepare_for_window_move(), as a tab moves to another window) — so finish_window_move() calls this again for the
-    // view create() made. A view that still has its overlay keeps it.
+    // The overlay is a subview of the widget's NSView, and goes away with it when Qt drops that view, so this can be
+    // called again for the view Qt makes in its place. A view that still has its overlay keeps it.
     if (get_overlay(view))
         return;
 

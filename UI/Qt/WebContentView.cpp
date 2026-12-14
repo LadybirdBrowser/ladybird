@@ -474,6 +474,12 @@ WebContentView::~WebContentView()
     release_cursor_from_pointer_lock();
 #endif
 
+#ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
+    // NB: The page can outlive the view, and must get back the backing store that the compositor of the desktop holds
+    //     for as long as a page surface shows the view's last frame.
+    if (auto paintable = current_paintable(); paintable.has_value() && paintable->bitmap_id >= 0)
+        PageHost::keeps_backing_store_until_desktop_compositor_releases_it(paintable->page_id, paintable->bitmap_id);
+#endif
     m_page_host_of_its_own = nullptr;
     if (m_page_host)
         m_page_host->remove_view(*this);
@@ -489,24 +495,11 @@ WebContentView::~WebContentView()
 #endif
 }
 
-void WebContentView::prepare_for_window_move()
-{
-#ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
-    if (m_page_host)
-        m_page_host->release_page_window_surface_for_move();
-#endif
-}
-
 void WebContentView::finish_window_move()
 {
     // NB: The dropdown moves to the new top-level window too, because the old one can close and delete it.
     if (m_select_dropdown->parentWidget() != window())
         m_select_dropdown->setParent(window(), m_select_dropdown->windowFlags());
-
-#ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
-    if (is_shown_by_page_host())
-        m_page_host->present_frame_of_shown_view();
-#endif
 }
 
 static Web::UIEvents::MouseButton get_button_from_qt_mouse_button(Qt::MouseButton button)

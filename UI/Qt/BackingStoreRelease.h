@@ -11,7 +11,8 @@
 
 namespace Ladybird {
 
-// A backing store is reusable only after both the view and the display server have stopped reading it.
+// A backing store is reusable only after both the view and the display server have stopped reading it. The display
+// server reads it through a buffer of each surface that showed it.
 class BackingStoreRelease final : public RefCounted<BackingStoreRelease> {
 public:
     explicit BackingStoreRelease(Function<void()> release)
@@ -29,9 +30,12 @@ public:
         return true;
     }
 
-    void compositor_finished_reading()
+    void compositor_holds_buffer() { ++m_buffers_held_by_compositor; }
+
+    void compositor_released_buffer()
     {
-        m_compositor_finished_reading = true;
+        VERIFY(m_buffers_held_by_compositor > 0);
+        --m_buffers_held_by_compositor;
         release_if_ready();
     }
 
@@ -40,7 +44,7 @@ public:
 private:
     void release_if_ready()
     {
-        if (!m_view_finished_reading || !m_compositor_finished_reading || !m_release)
+        if (!m_view_finished_reading || m_buffers_held_by_compositor != 0 || !m_release)
             return;
         auto release = move(m_release);
         release();
@@ -48,7 +52,7 @@ private:
 
     Function<void()> m_release;
     bool m_view_finished_reading { false };
-    bool m_compositor_finished_reading { false };
+    size_t m_buffers_held_by_compositor { 0 };
 };
 
 }

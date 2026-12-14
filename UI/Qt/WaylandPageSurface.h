@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Function.h>
+#include <AK/HashTable.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/OwnPtr.h>
 #include <AK/Vector.h>
@@ -83,7 +84,7 @@ public:
     bool is_showing() const { return m_is_attached; }
 
     // Lets go of the buffers of every backing store not listed, once the compositor no longer shows them.
-    void forget_buffers_except(ReadonlySpan<Gfx::SharedImageBuffer const*> backing_stores);
+    void forget_buffers_except(HashTable<Gfx::SharedImageBuffer const*> const& backing_stores);
 
     // A synchronized surface shows what it commits only when the parent commits next, so that both change on screen
     // together. Otherwise, it shows each commit at once.
