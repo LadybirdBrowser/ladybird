@@ -2969,6 +2969,20 @@ GC::Ref<WebIDL::Promise> Internals::answer_window_request_for_testing(Utf16Strin
     });
 }
 
+GC::Ref<WebIDL::Promise> Internals::hold_tab_placement_for_testing()
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_extension_change_for_testing("tab-placement-hold"_string, {}, on_answer);
+    });
+}
+
+GC::Ref<WebIDL::Promise> Internals::release_tab_placement_for_testing()
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_extension_change_for_testing("tab-placement-release"_string, {}, on_answer);
+    });
+}
+
 GC::Ref<WebIDL::Promise> Internals::extension_menu_items_for_testing(Utf16String const& context)
 {
     return promise_for_extension_popup_answer(window(), [&](auto on_answer) {

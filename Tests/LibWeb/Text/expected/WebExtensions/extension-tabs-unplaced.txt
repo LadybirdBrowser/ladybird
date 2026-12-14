@@ -1,0 +1,12 @@
+get: answered before the tab was placed: false
+get: resolved true, events: onCreated
+remove: answered before the tab was placed: false
+remove: resolved undefined, events: onCreated, onRemoved
+get of a tab that closed: answered before the tab was placed: false
+get of a tab that closed: rejected: Invalid tab ID: N, events: 
+unknown tab: get, query, rejected: Invalid tab ID: 999999999
+getAllFrames of the held tab: resolved 1
+flood: 1 answered at once: rejected: Invalid tab ID: N
+flood: 64 resolved after the release
+removed caller: answered before the tab was placed: false
+removed caller: done
