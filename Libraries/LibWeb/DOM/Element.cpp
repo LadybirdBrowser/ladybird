@@ -1000,6 +1000,10 @@ void Element::run_attribute_change_steps(Utf16FlyString const& local_name, Optio
             RustFFI::rust_editing_did_change_checking_state(this);
     }
 
+    // NB: Whether the focused area is mutable is part of the input method state, which asks the UI for a keyboard.
+    if (value_changed == AttributeValueChanged::Yes && local_name == HTML::AttributeNames::readonly && document().focused_area().ptr() == this)
+        document().page().client().page_did_change_input_method_context();
+
     if (value_changed == AttributeValueChanged::Yes) {
         // An SVG element's parsed attributes are layout input, published under its style node. Published here,
         // after the change steps, rather than from SVGElement's: each SVG element runs its base class's steps before it

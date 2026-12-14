@@ -136,7 +136,7 @@ fn local_name_facts_of(local_name: Utf16StringUnits<'_>, has_namespace: bool) ->
         // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#nonce-attributes
         b"nonce" => LOCAL_NAME_HAS_BASE_STEPS,
         // The names HTML::HTMLElement::attribute_changed() acts on, and its event handler content attributes.
-        b"inert" | b"popover" => LOCAL_NAME_HAS_HTML_ELEMENT_STEPS,
+        b"inert" | b"inputmode" | b"popover" => LOCAL_NAME_HAS_HTML_ELEMENT_STEPS,
         _ if ascii.starts_with(b"on") => LOCAL_NAME_HAS_HTML_ELEMENT_STEPS,
         _ => 0,
     };
