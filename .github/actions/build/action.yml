@@ -158,9 +158,12 @@ runs:
       if: ${{ inputs.os == 'Windows' }}
       working-directory: ${{ github.workspace }}
       shell: pwsh
+      env:
+        RELEASE_VERSION: ${{ inputs.version }}
       run: |
         cmake --preset ${{ inputs.build_preset }} -B Build `
-          -DLADYBIRD_BASELINE_CPU_TARGET=ON
+          -DLADYBIRD_BASELINE_CPU_TARGET=ON `
+          "-DLADYBIRD_VERSION=$env:RELEASE_VERSION"
 
     - name: Create Build Environment (Fuzzers)
       if: ${{ inputs.build_preset == 'Fuzzers' }}
