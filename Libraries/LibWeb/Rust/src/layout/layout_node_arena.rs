@@ -7648,7 +7648,7 @@ mod tests {
         )));
 
         let owed = LayoutChange::StyleNodeChanged {
-            old: Some(element),
+            old: element,
             new: None,
             generated_for: Default::default(),
         }

@@ -61,7 +61,7 @@ pub(crate) enum LayoutChange {
     /// take the new identity along with their bindings, and the old one leaves every row carrying it. The host clears the
     /// layout tree update marks the new one's previous holder left as it queues the change.
     StyleNodeChanged {
-        old: Option<StyleNodeID>,
+        old: StyleNodeID,
         new: Option<StyleNodeID>,
         generated_for: SmallVec<[u8; 4]>,
     },
@@ -291,15 +291,13 @@ impl LayoutChange {
                 new,
                 generated_for,
             } => {
-                if let (Some(old), Some(new)) = (old, new) {
+                if let Some(new) = new {
                     arena.move_bound_rows_to_style_node(old, new);
                     for generated_for in generated_for {
                         arena.move_bound_pseudo_element_rows_to_style_node(old, generated_for, new);
                     }
                 }
-                if let Some(old) = old {
-                    arena.forget_style_node(old);
-                }
+                arena.forget_style_node(old);
             }
             Self::SetAnchorNameElements {
                 scope_host,
@@ -636,12 +634,18 @@ pub(crate) fn style_node_changed(
     new: Option<StyleNodeID>,
     generated_for: &[u8],
 ) {
-    let change = LayoutChange::StyleNodeChanged {
-        old,
-        new,
-        generated_for: SmallVec::from_slice(generated_for),
-    };
-    queue(host, change);
+    // A node getting its first identity has no bound rows to move or old identity to forget.
+    // The new identity can still have marks left by a previous holder.
+    if let Some(old) = old {
+        queue(
+            host,
+            LayoutChange::StyleNodeChanged {
+                old,
+                new,
+                generated_for: SmallVec::from_slice(generated_for),
+            },
+        );
+    }
     if let Some(new) = new {
         host.write_marks(super::tree_update_marks::LayoutTreeUpdateMarkWrite::Clear(new));
     }
