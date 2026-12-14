@@ -49,3 +49,27 @@ test("throws when appending to a non-extensible packed array", () => {
     }).toThrow(TypeError);
     expect(a).toEqual([1, 2]);
 });
+
+test("named properties survive the first append and subsequent growth", () => {
+    const array = [];
+    array.first = "first";
+    array.second = "second";
+    array.third = "third";
+    for (let i = 0; i < 64; ++i) {
+        expect(array.push(i)).toBe(i + 1);
+        expect(array[i]).toBe(i);
+    }
+    delete array[2];
+    array.push(64);
+    expect(2 in array).toBeFalse();
+    expect(array[64]).toBe(64);
+    expect(array.first).toBe("first");
+    expect(array.second).toBe("second");
+    expect(array.third).toBe("third");
+});
+
+test("pushing onto a plain object preserves its named properties", () => {
+    const object = { first: 1, second: 2, third: 3 };
+    expect(Array.prototype.push.call(object, "a", "b")).toBe(2);
+    expect(object).toEqual({ 0: "a", 1: "b", first: 1, second: 2, third: 3, length: 2 });
+});
