@@ -285,6 +285,7 @@ if (NOT APPLE AND USE_VULKAN_DMABUF_IMAGES)
     )
 
     target_sources(ladybird_impl PRIVATE
+        PageHostLinux.cpp
         WebContentViewLinux.cpp
         "${WEB_CONTENT_VIEW_LINUX_VERT_SHADER_HEADER}"
         "${WEB_CONTENT_VIEW_LINUX_FRAG_SHADER_HEADER}"

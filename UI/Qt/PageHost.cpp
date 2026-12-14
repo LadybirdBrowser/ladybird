@@ -8,6 +8,9 @@
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/PageHost.h>
 #include <UI/Qt/WebContentView.h>
+#ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
+#    include <UI/Qt/WaylandPageSurface.h>
+#endif
 
 namespace Ladybird {
 
@@ -41,6 +44,9 @@ PageHost::PageHost(QWidget& covered_widget)
 #elif defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW)
     watch_widgets_that_place_the_page();
     update_whether_host_has_page_window();
+#elif defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
+    watch_widgets_that_place_the_page();
+    create_page_window();
 #endif
 }
 
@@ -50,6 +56,8 @@ PageHost::~PageHost()
         view->set_page_host({}, nullptr);
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
     destroy_layers();
+#elif defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
+    destroy_page_window();
 #endif
     destroy_in_hub();
     all_page_hosts().remove(m_id);
@@ -97,6 +105,9 @@ void PageHost::show_view(WebContentView* view)
     hide_swipe_indicator_at_once();
     present_frame_of_shown_view();
     update_page_dim();
+#elif defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
+    update_vulkan_window_mask();
+    present_frame_of_shown_view();
 #endif
 }
 
@@ -158,7 +169,7 @@ void PageHost::tell_hub_which_view_to_show()
     HubConnection::the().async_page_host_show_view(m_id, view_to_show ? Optional<u64> { view_to_show->view_id() } : Optional<u64> {});
 }
 
-#if defined(LADYBIRD_QT_USE_IOSURFACE_LAYER) || defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW)
+#if defined(LADYBIRD_QT_USE_IOSURFACE_LAYER) || defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW) || defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
 void PageHost::watch_widgets_that_place_the_page()
 {
     for (auto& widget : m_widgets_that_place_the_page) {
