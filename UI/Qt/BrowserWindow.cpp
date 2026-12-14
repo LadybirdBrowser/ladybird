@@ -26,6 +26,7 @@
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/DevToolsBanner.h>
+#include <UI/Qt/ExtensionPopover.h>
 #include <UI/Qt/ExtensionSidePanel.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
@@ -1317,6 +1318,7 @@ void BrowserWindow::set_current_tab(Tab* tab)
     m_current_tab = tab;
     m_background_tabs_from_current_tab.clear();
     m_tabs_container->show_page_of(tab);
+    update_extension_side_panel_header();
 
     if (m_current_tab) {
         m_current_tab->clear_attention();
@@ -2492,9 +2494,30 @@ void BrowserWindow::set_extension_side_panel_visible(ExtensionSidePanel& panel, 
         panel.set_panel_width(Application::settings().tab_settings().extension_side_panel_width.value_or(ExtensionSidePanel::default_width));
         panel.update_chrome_style();
         m_tabs_container->set_extension_side_panel(&panel);
+        update_extension_side_panel_header();
     } else if (m_tabs_container->extension_side_panel() == &panel) {
         m_tabs_container->set_extension_side_panel(nullptr);
     }
+}
+
+void BrowserWindow::update_extension_side_panel_header()
+{
+    auto* panel = m_tabs_container->extension_side_panel();
+    if (!panel)
+        return;
+    Hub::ExtensionAction const* sidebar = nullptr;
+    for (auto const& action : extension_actions()) {
+        if (action.extension_id != panel->extension_id())
+            continue;
+        sidebar = &action;
+        if (action.is_sidebar)
+            break;
+    }
+    if (!sidebar)
+        return;
+    auto tab_id = m_current_tab ? Optional<u64> { m_current_tab->view().view_id() } : Optional<u64> {};
+    auto const& state = extension_action_state(*sidebar, tab_id);
+    panel->set_header(qstring_from_ak_string(state.title), icon_of_extension_action(state));
 }
 
 void BrowserWindow::close_extension_side_panel(ExtensionSidePanel& panel)

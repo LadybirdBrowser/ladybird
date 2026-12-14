@@ -17,6 +17,7 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionSidebar.h>
+#include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/UpdateCheck.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentClient.h>
@@ -257,49 +258,53 @@ void Application::send_extension_actions_to_ui()
         if (!extension->is_loaded())
             continue;
         has_loaded_extensions = true;
-        if (!extension->has_browser_action())
-            continue;
         load_serials.append(extension->load_serial());
-        auto state_of = [&](Optional<u64> tab_id) -> Optional<ExtensionActionState> {
-            auto state = extension->action_state(tab_id);
-            if (!state.has_value())
-                return {};
-            auto color_of = [](Optional<Array<u8, 4>> const& rgba) -> Optional<Gfx::Color> {
-                if (!rgba.has_value())
-                    return {};
-                return Gfx::Color((*rgba)[0], (*rgba)[1], (*rgba)[2], (*rgba)[3]);
-            };
-            return ExtensionActionState {
-                .title = move(state->title),
-                .icon = extension_action_icon(*extension, *state, action_icons),
-                .badge_text = move(state->badge_text),
-                .badge_background_color = color_of(state->badge_background_color),
-                .badge_text_color = color_of(state->badge_text_color),
-                .enabled = state->enabled,
-            };
-        };
-        auto state = state_of({});
-        if (!state.has_value())
-            continue;
-        Vector<ExtensionActionTab> tabs;
-        // NB: The UI gets the values of only the tabs that windows show, and those of another tab once one shows it.
-        for (auto tab_id : extension->action_tabs()) {
-            auto view = WebView::ViewImplementation::find_view_by_id(tab_id);
-            if (!view.has_value() || !view->is_current_tab_of_window())
+        for (bool sidebar : { false, true }) {
+            if (sidebar ? !extension->has_sidebar_action() : !extension->has_browser_action())
                 continue;
-            if (auto tab_state = state_of(tab_id); tab_state.has_value())
-                tabs.append({ .tab_id = tab_id, .state = tab_state.release_value() });
+            auto state_of = [&](Optional<u64> tab_id) -> Optional<ExtensionActionState> {
+                auto state = extension->toolbar_state(tab_id, sidebar);
+                if (!state.has_value())
+                    return {};
+                auto color_of = [](Optional<Array<u8, 4>> const& rgba) -> Optional<Gfx::Color> {
+                    if (!rgba.has_value())
+                        return {};
+                    return Gfx::Color((*rgba)[0], (*rgba)[1], (*rgba)[2], (*rgba)[3]);
+                };
+                return ExtensionActionState {
+                    .title = move(state->title),
+                    .icon = sidebar && !state->icon_serial ? m_extension_sidebar_icons.icon_of(*extension, true) : extension_action_icon(*extension, *state, action_icons),
+                    .badge_text = move(state->badge_text),
+                    .badge_background_color = color_of(state->badge_background_color),
+                    .badge_text_color = color_of(state->badge_text_color),
+                    .enabled = state->enabled,
+                };
+            };
+            auto state = state_of({});
+            if (!state.has_value())
+                continue;
+            Vector<ExtensionActionTab> tabs;
+            // NB: The UI gets the values of only the tabs that windows show, and those of another tab once one shows it.
+            for (auto tab_id : sidebar ? WebView::ExtensionTabs::tab_ids() : extension->action_tabs()) {
+                auto view = WebView::ViewImplementation::find_view_by_id(tab_id);
+                if (!view.has_value() || !view->is_current_tab_of_window())
+                    continue;
+                if (auto tab_state = state_of(tab_id); tab_state.has_value())
+                    tabs.append({ .tab_id = tab_id, .state = tab_state.release_value() });
+            }
+            actions.append({
+                .extension_id = extension->id(),
+                .display_name = extension->name(),
+                .state = state.release_value(),
+                .tabs = move(tabs),
+                .pinned = (!sidebar || !extension->has_browser_action()) && extension_registry().is_pinned_to_toolbar(extension->id()),
+                .is_page_action = !sidebar && extension->action_namespace() == "pageAction"sv,
+                .has_options_page = extension->options_url().has_value(),
+                .is_sidebar = sidebar && extension->has_browser_action(),
+            });
         }
-        actions.append({
-            .extension_id = extension->id(),
-            .display_name = extension->name(),
-            .state = state.release_value(),
-            .tabs = move(tabs),
-            .pinned = extension_registry().is_pinned_to_toolbar(extension->id()),
-            .is_page_action = extension->action_namespace() == "pageAction"sv,
-            .has_options_page = extension->options_url().has_value(),
-        });
     }
+    m_extension_sidebar_icons.keep_only(load_serials);
     m_extension_toolbar_icons.keep_only(load_serials);
     m_extension_action_icons = move(action_icons);
     ui->async_extension_actions_changed(move(actions), has_loaded_extensions);

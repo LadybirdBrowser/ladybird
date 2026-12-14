@@ -49,6 +49,30 @@ addEventListener("message", async event => {
                 )
             );
             send({ result });
+        } else if (event.data === "navigate") {
+            const loaded = url =>
+                new Promise(resolve => {
+                    const listener = (id, change, tab) => {
+                        if (tab.url !== url || change.status !== "complete") return;
+                        browser.tabs.onUpdated.removeListener(listener);
+                        resolve();
+                    };
+                    browser.tabs.onUpdated.addListener(listener);
+                });
+            const first = browser.runtime.getURL("war/other.html?first");
+            const ready = loaded(first);
+            const { id } = await browser.tabs.create({ url: first, active: false });
+            await ready;
+            await api.setTitle({ tabId: id, title: "Override" });
+            await api.setPanel({ tabId: id, panel: "other.html?tab" });
+            const url = browser.runtime.getURL("war/other.html?second");
+            const done = loaded(url);
+            await browser.tabs.update(id, { url });
+            await done;
+            const title = await api.getTitle({ tabId: id });
+            const panel = new URL(await api.getPanel({ tabId: id })).search;
+            await browser.tabs.remove(id);
+            send({ result: [title, panel] });
         } else if (event.data === "override") {
             await api.setPanel({ tabId, panel: "/panel.html?second" });
             send({ result: await api.isOpen({ windowId }) });

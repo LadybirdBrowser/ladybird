@@ -386,6 +386,7 @@ public:
     bool has_browser_action() const { return m_has_browser_action; }
     bool has_sidebar_action() const { return m_has_sidebar_action; }
     Optional<String> const& action_icon_url_path() const { return m_action_icon_url_path; }
+    Optional<String> const& sidebar_icon_url_path() const { return m_sidebar_icon_url_path; }
     // The URL of the page that the extension's toolbar button opens in a popup for the tab, or for any tab without
     // one of its own, if the extension or the manifest names a file of the extension for it, or why it has none.
     ErrorOr<URL::URL, String> popup_url(Optional<u64> tab_id = {}) const;
@@ -400,7 +401,8 @@ public:
     // The URL that runtime.setUninstallURL() set, which opens once the user removes the extension.
     Optional<String> uninstall_url() const;
     // What the extension's toolbar button shows for the tab, or for any tab without values of its own.
-    Optional<ExtensionSidebarState> sidebar_state(u64 tab_id) const;
+    Optional<ExtensionActionState> toolbar_state(Optional<u64> tab_id, bool sidebar) const;
+    Optional<ExtensionSidebarState> sidebar_state(Optional<u64> tab_id) const;
     Optional<ExtensionActionState> action_state(Optional<u64> tab_id) const;
     Vector<u64> action_tabs() const;
     // Forgets what the extension set its toolbar button to show for the tab. Returns whether it set anything.
@@ -614,6 +616,7 @@ private:
     bool m_has_browser_action { false };
     bool m_has_sidebar_action { false };
     Optional<String> m_action_icon_url_path;
+    Optional<String> m_sidebar_icon_url_path;
     Optional<String> m_options_url_path;
     OwnPtr<ExtensionBackgroundPage> m_background_page;
     String m_api_bootstrap_json;

@@ -177,6 +177,19 @@ static RefPtr<Extension> loaded_extension(StringView extension_id)
     return {};
 }
 
+ErrorOr<void, String> toggle_sidebar(ViewImplementation& tab, StringView extension_id)
+{
+    auto extension = loaded_extension(extension_id);
+    auto window = ExtensionTabs::window_id_of(tab);
+    if (!extension || !ExtensionTabs::is_tab(tab) || !window.has_value() || !extension->sidebar_state(tab.view_id()).has_value())
+        return "The extension has no toolbar button"_string;
+    auto& app = Application::the();
+    if (!app.extension_sidebar_is_open(*window, extension_id))
+        return app.open_extension_sidebar(*window, *extension);
+    app.close_extension_sidebar(*window);
+    return {};
+}
+
 ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
 {
     auto extension = loaded_extension(extension_id);
@@ -187,16 +200,8 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
     if (!ExtensionTabs::tab_json(*extension, tab).has_value())
         return "The tab is in no window yet"_string;
     auto state = extension->action_state(tab.view_id());
-    if (!state.has_value()) {
-        auto window = ExtensionTabs::window_id_of(tab);
-        if (!window.has_value() || !extension->sidebar_state(tab.view_id()).has_value())
-            return "The extension has no toolbar button"_string;
-        auto& app = Application::the();
-        if (!app.extension_sidebar_is_open(*window, extension_id))
-            return app.open_extension_sidebar(*window, *extension);
-        app.close_extension_sidebar(*window);
-        return {};
-    }
+    if (!state.has_value())
+        return toggle_sidebar(tab, extension_id);
     // NB: A disabled button does nothing, as a page action that is not shown for the tab does.
     if (!state->enabled)
         return {};
@@ -254,7 +259,7 @@ String click_for_testing(ViewImplementation& tab, StringView extension_id)
 String state_for_testing(ViewImplementation const& tab, StringView extension_id)
 {
     auto extension = loaded_extension(extension_id);
-    auto state = extension ? extension->action_state(tab.view_id()) : Optional<ExtensionActionState> {};
+    auto state = extension ? extension->toolbar_state(tab.view_id(), !extension->has_browser_action()) : Optional<ExtensionActionState> {};
     if (!state.has_value())
         return "null"_string;
     auto color = [](Optional<Array<u8, 4>> const& rgba) -> JsonValue {
@@ -318,7 +323,7 @@ void tab_did_become_shown(u64 tab_id)
         return;
     }
     for (auto const& extension : Application::extension_registry().extensions()) {
-        if (extension->is_loaded() && extension->action_tabs().contains_slow(tab_id)) {
+        if (extension->is_loaded() && (extension->has_sidebar_action() || extension->action_tabs().contains_slow(tab_id))) {
             Application::the().extensions_did_change();
             return;
         }

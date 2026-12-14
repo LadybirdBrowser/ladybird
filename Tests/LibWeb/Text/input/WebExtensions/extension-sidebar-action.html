@@ -39,6 +39,7 @@
             await run("open", true);
             await loaded();
             await run("close", true);
+            await run("navigate");
         } finally {
             await internals.unloadExtension(id);
         }
