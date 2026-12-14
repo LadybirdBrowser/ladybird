@@ -52,6 +52,7 @@
 #include <LibWebCommon/HTML/FaviconChangeCause.h>
 #include <LibWebCommon/HTML/FileFilter.h>
 #include <LibWebCommon/HTML/HistoryOperation.h>
+#include <LibWebCommon/HTML/InputMode.h>
 #include <LibWebCommon/HTML/MuteState.h>
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
 #include <LibWebCommon/HTML/PreparedNavigationDescriptor.h>
@@ -642,6 +643,8 @@ public:
         Utf16String text_before_cursor;
         Utf16String text_after_cursor;
         Optional<Web::DevicePixelRect> caret_rect;
+        // The kind of virtual keyboard the focused field asks for.
+        Web::HTML::InputMode input_mode { Web::HTML::InputMode::Text };
     };
 
     void set_marked_text_from_input_method(Utf16String const& text);
