@@ -1,0 +1,10 @@
+{
+    "manifest_version": 2,
+    "name": "Reply order test extension",
+    "version": "1.0",
+    "permissions": ["storage", "tabs", "webRequest", "webRequestBlocking"],
+    "background": {
+        "scripts": ["a.js", "s1.js", "s2.js", "s3.js", "s4.js", "s5.js", "s6.js", "s7.js", "s8.js", "s9.js", "s10.js", "s11.js", "s12.js"]
+    },
+    "web_accessible_resources": ["war/*"]
+}

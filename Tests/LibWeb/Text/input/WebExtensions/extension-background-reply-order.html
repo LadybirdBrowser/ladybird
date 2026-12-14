@@ -1,0 +1,20 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The answers of the API and its events reach the generated background page after all its scripts ran.
+    promiseTest(async () => {
+        for (const name of ["reply-order", "reply-order-module"]) {
+            // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+            const { id, uuid } = JSON.parse(await internals.loadTestExtension(name));
+            const order = new Promise(resolve =>
+                addEventListener("message", event => resolve(event.data), { once: true })
+            );
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${uuid}/war/order.html`;
+            document.body.appendChild(frame);
+            println(`${name}: ${await order}`);
+            frame.remove();
+            println(`unload: "${await internals.unloadExtension(id)}"`);
+        }
+    });
+</script>
