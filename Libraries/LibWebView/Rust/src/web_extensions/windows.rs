@@ -11,7 +11,8 @@
 use serde_json::{Map, Value, json};
 
 use super::tabs::{
-    Action, Caller, PartialBounds, Tab, TabAccess, UiRequest, optional_bool, optional_string, properties, tab_id_of,
+    Action, Caller, PartialBounds, Tab, TabAccess, UiRequest, invalid_tab_id, optional_bool, optional_string,
+    properties, tab_id_of,
 };
 use super::window_model::{Event, Window, WindowState};
 
@@ -258,9 +259,7 @@ impl TabAccess {
                     None | Some(Value::Null) => None,
                     Some(id) => {
                         let id = tab_id_of(id)?;
-                        tabs.iter()
-                            .find(|tab| tab.id == id)
-                            .ok_or_else(|| format!("Invalid tab ID: {id}"))?;
+                        tabs.iter().find(|tab| tab.id == id).ok_or_else(|| invalid_tab_id(id))?;
                         Some(id)
                     }
                 };
