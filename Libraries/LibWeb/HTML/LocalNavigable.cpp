@@ -344,7 +344,7 @@ bool LocalNavigable::is_script_closable()
         return false;
 
     // AD-HOC: Script of an extension's popup can close it, however far the popup navigated.
-    if (page().is_extension_popup())
+    if (page().is_extension_popup() || page().is_extension_sidebar())
         return true;
 
     return as<LocalTraversableNavigable>(this)->is_created_by_web_content()

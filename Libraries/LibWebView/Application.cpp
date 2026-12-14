@@ -68,6 +68,7 @@
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/ExtensionSidebar.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionWebNavigation.h>
 #include <LibWebView/ExtensionWebRequests.h>
@@ -311,6 +312,7 @@ OwnPtr<MediaSessionPlatformBackend> Application::create_media_session_platform_b
 Application::~Application()
 {
     close_all_extension_popups();
+    close_all_extension_sidebars();
 
 #if !defined(AK_OS_WINDOWS)
     // No event loop runs the handlers during teardown, so a signal from here on takes its default action again.
@@ -1036,6 +1038,10 @@ ErrorOr<void, String> Application::unload_extension(StringView id)
     ExtensionDownloads::extension_did_unload(uuid);
     for (auto owner_view_id : popups_to_close)
         close_extension_popup(owner_view_id);
+    for (auto window_id : m_extension_sidebars.keys()) {
+        if (extension_sidebar_is_open(window_id, id))
+            close_extension_sidebar(window_id);
+    }
     m_extension_registry->unload(*extension);
     // NB: The settings that the extension controlled go back to what they were without it.
     extension_settings_may_have_changed();

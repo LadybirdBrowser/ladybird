@@ -183,7 +183,7 @@ ErrorOr<URL::URL, String> Application::extension_popup_url(ViewImplementation co
         return "No extension has this ID"_string;
 
     // Only the user's click on the toolbar of a tab opens a popup, which is part of that tab.
-    if (owner_view.owner_view_id().has_value() || owner_view.is_extension_background_page() || owner_view.is_extension_popup())
+    if (!owner_view.is_exposed_to_webdriver())
         return "Only a tab has the toolbar buttons of extensions"_string;
     // NB: Extensions do not run in private browsing yet, so neither do their popups.
     if (owner_view.is_private() == IsPrivate::Yes)

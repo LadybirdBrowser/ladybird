@@ -120,6 +120,11 @@ struct ExtensionDownloadsAnswer {
     bool save_as { false };
 };
 
+struct ExtensionSidebarState {
+    String title;
+    String path;
+};
+
 // What the Hub answers a request of the action API, see LibWebView/Rust/src/web_extensions/action.rs.
 struct ExtensionActionAnswer {
     bool is_error { false };
@@ -396,6 +401,7 @@ public:
     // The URL that runtime.setUninstallURL() set, which opens once the user removes the extension.
     Optional<String> uninstall_url() const;
     // What the extension's toolbar button shows for the tab, or for any tab without values of its own.
+    Optional<ExtensionSidebarState> sidebar_state(u64 tab_id) const;
     Optional<ExtensionActionState> action_state(Optional<u64> tab_id) const;
     Vector<u64> action_tabs() const;
     // Forgets what the extension set its toolbar button to show for the tab. Returns whether it set anything.

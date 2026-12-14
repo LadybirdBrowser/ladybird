@@ -37,6 +37,7 @@ add_library(ladybird_impl STATIC
     EventLoopImplementationQtEventTarget.cpp
     ExtensionInstall.cpp
     ExtensionPopover.cpp
+    ExtensionSidePanel.cpp
     ExtensionWindow.cpp
     FeedbackPopover.cpp
     FindInPageWidget.cpp

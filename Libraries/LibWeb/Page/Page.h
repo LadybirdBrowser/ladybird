@@ -298,6 +298,7 @@ public:
     // The popup of a WebExtension's toolbar button is browser UI, which script of the popup can always close, and
     // which the browser sizes to fit its content, as the page tells it.
     bool is_extension_popup() const { return m_extension_view_type == WebExtensions::ExtensionViewType::Popup; }
+    bool is_extension_sidebar() const { return m_extension_view_type == WebExtensions::ExtensionViewType::Sidebar; }
 
     // What the browser shows the page in, as the pages of an extension see it, the ID of the tab, if it is one, and the
     // ID of the window that it is in, or for a page in no tab, the window that it acts from, if there is one.

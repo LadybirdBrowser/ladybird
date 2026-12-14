@@ -3049,9 +3049,9 @@
             if (typeof fetchProperties !== "object") throw new TypeErrorConstructor("The properties are not an object");
             const viewType = fetchProperties.type;
             if (viewType !== undefined && viewType !== null) {
-                if (viewType !== "tab" && viewType !== "popup")
+                if (viewType !== "tab" && viewType !== "popup" && viewType !== "sidebar")
                     throw new TypeErrorConstructor(`${viewType} is not a view type`);
-                type = viewType === "tab" ? 1 : 2;
+                type = viewType === "tab" ? 1 : viewType === "popup" ? 2 : 4;
             }
             const id = fetchProperties.tabId;
             if (id !== undefined && id !== null) {
@@ -3099,7 +3099,7 @@
         if (incognito !== undefined && incognito !== null && typeof incognito !== "boolean")
             throw new TypeErrorConstructor("incognito is not a boolean");
         // NB: The types are those of Web::WebExtensions::ExtensionViewType.
-        const contextTypes = [null, "TAB", "POPUP", "BACKGROUND"];
+        const contextTypes = [null, "TAB", "POPUP", "BACKGROUND", "SIDE_PANEL"];
         const documentOrigin = new URLConstructor(bootstrap.baseURL).origin;
         const described = views(0, -1, -1, true);
         const contexts = [];

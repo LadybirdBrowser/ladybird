@@ -4021,6 +4021,42 @@ pub unsafe extern "C" fn web_extensions_extension_tab_did_change(
     });
 }
 
+/// # Safety
+/// The caller lends the extension and accepts the title and path for the duration of the callback.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_sidebar_state(
+    extension: &FfiExtension,
+    _tab_id: u64,
+    ctx: *mut c_void,
+    on_state: unsafe extern "C" fn(ctx: *mut c_void, title: FfiBytes, path: FfiBytes),
+) {
+    abort_on_panic(|| {
+        let extension = &extension.extension;
+        let Some(sidebar) = &extension.manifest.sidebar_action else {
+            return;
+        };
+        let Ok(path) = popup::popup_file_url_path(extension, &sidebar.default_panel) else {
+            return;
+        };
+        let title = sanitize_ui_text(
+            sidebar
+                .default_title
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| extension.display_name()),
+            super::ui_text::MAX_TITLE_LENGTH,
+        );
+        // SAFETY: The caller accepts the strings for the call.
+        unsafe {
+            on_state(
+                ctx,
+                FfiBytes::from_slice(title.as_bytes()),
+                FfiBytes::from_slice(path.as_bytes()),
+            );
+        };
+    });
+}
+
 /// What the toolbar button of an extension shows for a tab, see action::ActionState::resolved(). Its texts are as the UI
 /// may show them, and its icon is the one that the extension set, if it set one, as pixels of RGBA, four bytes each.
 #[repr(C)]

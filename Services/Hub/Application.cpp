@@ -16,6 +16,7 @@
 #include <LibURL/URL.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/ExtensionSidebar.h>
 #include <LibWebView/UpdateCheck.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentClient.h>
@@ -97,6 +98,7 @@ void Application::set_ui_info(Hub::UIInfo info)
 Application::~Application()
 {
     // NB: The popup of an extension destroys its view here, which must happen while the views are.
+    close_all_extension_sidebars();
     close_all_extension_popups();
 }
 
@@ -564,11 +566,18 @@ void Application::destroy_view(u64 view_id)
         close_extension_popup(popup->owner_view_id());
         return;
     }
+    if (auto view = m_views.get(view_id); view.has_value()) {
+        if (auto window = (*view)->extension_sidebar_window(); window.has_value()) {
+            close_extension_sidebar(*window);
+            return;
+        }
+    }
     m_views.remove(view_id);
 }
 
 void Application::destroy_all_views()
 {
+    close_all_extension_sidebars();
     close_all_extension_popups();
     m_views.clear();
 }
@@ -665,6 +674,54 @@ OwnPtr<WebView::PictureInPictureWindow> Application::create_picture_in_picture_w
     auto screen_size = owner_view.screen_size();
     auto& view = create_view(move(initial_state), traversable);
     return make<PictureInPictureWindowInUI>(view, owner_view.view_id(), video_size, WebView::PictureInPictureWindow::initial_size(video_size, screen_size));
+}
+
+class SidebarInUI final : public WebView::ExtensionSidebar {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    SidebarInUI(View& view, String id, Function<void()> destroy)
+        : ExtensionSidebar(move(id))
+        , m_view(view)
+        , m_destroy(move(destroy))
+    {
+    }
+
+    virtual ~SidebarInUI() override
+    {
+        if (auto* ui = ConnectionFromUI::the())
+            ui->async_extension_sidebar_close(m_view.view_id());
+        m_destroy();
+    }
+
+    virtual WebView::ViewImplementation& view() override { return m_view; }
+
+    virtual void set_title(String const& title) override
+    {
+        if (auto* ui = ConnectionFromUI::the())
+            ui->async_extension_sidebar_title(m_view.view_id(), title);
+    }
+
+private:
+    View& m_view;
+    Function<void()> m_destroy;
+};
+
+OwnPtr<WebView::ExtensionSidebar> Application::create_extension_sidebar(WebView::ViewImplementation& tab, u64 window_id, String extension_id)
+{
+    auto* ui = ConnectionFromUI::the();
+    if (!ui)
+        return WebView::Application::create_extension_sidebar(tab, window_id, move(extension_id));
+
+    auto initial_state = static_cast<View&>(tab).initial_state_for_related_view();
+    initial_state.page_host_id = {};
+    initial_state.is_tab = false;
+    initial_state.extension_sidebar_window = window_id;
+    auto* view = create_view_for_new_tab(move(initial_state));
+    if (!view)
+        return {};
+    ui->async_extension_sidebar_open(view->view_id(), tab.view_id());
+    return make<SidebarInUI>(*view, move(extension_id), [this, id = view->view_id()] { m_views.remove(id); });
 }
 
 OwnPtr<WebView::ExtensionPopup> Application::create_extension_popup(WebView::ViewImplementation& owner_view, String extension_id)

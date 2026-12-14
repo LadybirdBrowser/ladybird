@@ -3,13 +3,6 @@
 (async () => {
     const lines = [];
     const report = line => lines.push(line);
-    const describe = callback => {
-        try {
-            return callback();
-        } catch (error) {
-            return `error: ${error.message}`;
-        }
-    };
     const paths = windows => windows.map(view => view.location.pathname).join(", ");
 
     report(`chrome.extension: ${Object.keys(chrome.extension).sort().join(", ")}`);
@@ -34,7 +27,7 @@
             .getViews({ windowId: -2 })
             .includes(background)}`
     );
-    report(`getViews({ type: "sidebar" }): ${describe(() => chrome.extension.getViews({ type: "sidebar" }))}`);
+    report(`getViews({ type: "sidebar" }): ${chrome.extension.getViews({ type: "sidebar" }).length}`);
 
     const id = `?${crypto.randomUUID()}`;
     const ready = new Promise(resolve => (new BroadcastChannel(id).onmessage = resolve));

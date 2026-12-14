@@ -8,6 +8,7 @@
 #pragma once
 
 #include <AK/Array.h>
+#include <AK/HashMap.h>
 #include <AK/Optional.h>
 #include <AK/ScopeGuard.h>
 #include <AK/kmalloc.h>
@@ -39,6 +40,7 @@ class QWindow;
 
 namespace Ladybird {
 
+class ExtensionSidePanel;
 class MenuZoomRow;
 
 class Tab;
@@ -190,6 +192,10 @@ public:
     int tab_count() { return m_tabs_container->count(); }
     int tab_index(Tab*);
     Tab* tab_at(int index) const { return m_tabs_container->tab(index); }
+    ExtensionSidePanel* extension_side_panel(u64 view_id) const { return m_extension_side_panels.get(view_id).value_or(nullptr); }
+    ExtensionSidePanel& open_extension_side_panel(Optional<u64> hub_view_id, String extension_id);
+    void set_extension_side_panel_visible(ExtensionSidePanel&, bool);
+    void close_extension_side_panel(ExtensionSidePanel&);
     TabWidget& tab_widget() const { return *m_tabs_container; }
     WindowToolbar& toolbar() const { return m_tabs_container->toolbar(); }
     BookmarksBar& bookmarks_bar() const { return m_tabs_container->bookmarks_bar(); }
@@ -405,6 +411,7 @@ private:
     WebView::IsPrivate m_is_private { WebView::IsPrivate::No };
 
     TabWidget* m_tabs_container { nullptr };
+    HashMap<u64, ExtensionSidePanel*> m_extension_side_panels;
     Tab* m_current_tab { nullptr };
 
     struct SidebarLayout {

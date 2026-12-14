@@ -141,8 +141,16 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
     if (!ExtensionTabs::tab_json(*extension, tab).has_value())
         return "The tab is in no window yet"_string;
     auto state = extension->action_state(tab.view_id());
-    if (!state.has_value())
-        return "The extension has no toolbar button"_string;
+    if (!state.has_value()) {
+        auto window = ExtensionTabs::window_id_of(tab);
+        if (!window.has_value() || !extension->sidebar_state(tab.view_id()).has_value())
+            return "The extension has no toolbar button"_string;
+        auto& app = Application::the();
+        if (!app.extension_sidebar_is_open(*window, extension_id))
+            return app.open_extension_sidebar(*window, *extension);
+        app.close_extension_sidebar(*window);
+        return {};
+    }
     // NB: A disabled button does nothing, as a page action that is not shown for the tab does.
     if (!state->enabled)
         return {};

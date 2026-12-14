@@ -230,7 +230,11 @@ bool CanonicalNavigable::is_navigation_refused_by_extension_popup(URL::URL const
     if (!is_top_level_traversable())
         return false;
     auto view = top_level_traversable().view();
-    return view.has_value() && view->is_extension_popup() && !Application::the().extension_popup_may_show(view->view_id(), url);
+    if (!view.has_value())
+        return false;
+    if (auto window = view->extension_sidebar_window(); window.has_value())
+        return !Application::the().extension_sidebar_may_show(*window, url);
+    return view->is_extension_popup() && !Application::the().extension_popup_may_show(view->view_id(), url);
 }
 
 void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescriptor navigation, RefPtr<WebContentPage> source_page, Optional<WebContentPage::SourceOfNavigation> held_source, StartedInBrowserUI started_in_browser_ui)
@@ -1764,7 +1768,7 @@ bool CanonicalNavigable::is_script_closable() const
     if (auto view = traversable.view(); view.has_value() && view->is_extension_background_page())
         return false;
     // AD-HOC: Script of an extension's popup can close it, however far the popup navigated.
-    if (auto view = traversable.view(); view.has_value() && view->is_extension_popup())
+    if (auto view = traversable.view(); view.has_value() && (view->is_extension_popup() || view->extension_sidebar_window().has_value()))
         return true;
     return traversable.is_created_by_web_content()
         || traversable.session_history().size() == 1;
