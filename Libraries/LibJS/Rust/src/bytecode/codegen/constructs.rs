@@ -767,7 +767,7 @@ impl Generator<'_> {
                 } else {
                     self.new_label()
                 };
-                self.emit_comparison_jump(BinaryOp::StrictlyEquals, value, register, label, miss);
+                self.emit_comparison_jump(BinaryOp::StrictlyEquals, register, value, label, miss);
                 if miss != fallback {
                     self.bind_label(miss);
                 }

@@ -28,7 +28,7 @@ block0:
   [  7c] End value:reg5
 
 
-eval$79d129a0 line 1, column 8
+eval$ab06e317 line 1, column 8
   Registers: 7
   Blocks:    3
   Locals:    x~0
@@ -44,17 +44,17 @@ block0:
   [   4] Mov dst:reg6, src:Int32(1)
   [   7] Mov dst:reg5, src:Undefined
   [   a] Mov dst:x~0, src:<Empty>
-  [   d] JumpStrictlyEquals arith_feedback:0, lhs:Int32(1), rhs:reg6, true_target:block1, false_target:block2
+  [   d] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg6, rhs:1, true_target:block1, false_target:block2
 
 block1:
-  [  1a] Mov dst:reg5, src:String("hello")
-  [  1d] Mov dst:x~0, src:Int32(1)
+  [  1d] Mov dst:reg5, src:String("hello")
+  [  20] Mov dst:x~0, src:Int32(1)
 
 block2:
-  [  20] End value:reg5
+  [  23] End value:reg5
 
 
-eval$894c6c6d line 1, column 8
+eval$79d129a0 line 1, column 8
   Registers: 7
   Blocks:    3
   Constants:
@@ -68,17 +68,17 @@ block0:
   [   1] Mov dst:reg5, src:Undefined
   [   4] Mov dst:reg6, src:Int32(1)
   [   7] Mov dst:reg5, src:Undefined
-  [   a] JumpStrictlyEquals arith_feedback:0, lhs:Int32(1), rhs:reg6, true_target:block1, false_target:block2
+  [   a] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg6, rhs:1, true_target:block1, false_target:block2
 
 block1:
-  [  17] Mov dst:reg5, src:String("first")
-  [  1a] Mov dst:reg5, src:String("second")
+  [  1a] Mov dst:reg5, src:String("first")
+  [  1d] Mov dst:reg5, src:String("second")
 
 block2:
-  [  1d] End value:reg5
+  [  20] End value:reg5
 
 
-eval$5adaa406 line 1, column 8
+eval$0aae64f5 line 1, column 8
   Registers: 7
   Blocks:    4
   Constants:
@@ -92,17 +92,17 @@ block0:
   [   1] Mov dst:reg5, src:Undefined
   [   4] Mov dst:reg6, src:Int32(1)
   [   7] Mov dst:reg5, src:Undefined
-  [   a] JumpStrictlyEquals arith_feedback:0, lhs:Int32(1), rhs:reg6, true_target:block1, false_target:block2
+  [   a] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg6, rhs:1, true_target:block1, false_target:block2
 
 block1:
-  [  17] Mov dst:reg5, src:String("matched")
-  [  1a] Jump target:block3
+  [  1a] Mov dst:reg5, src:String("matched")
+  [  1d] Jump target:block3
 
 block2:
-  [  1f] Mov dst:reg5, src:String("default")
+  [  22] Mov dst:reg5, src:String("default")
 
 block3:
-  [  22] End value:reg5
+  [  25] End value:reg5
 
 
 "hello"
