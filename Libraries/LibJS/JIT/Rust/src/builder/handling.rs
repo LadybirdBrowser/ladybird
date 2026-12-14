@@ -308,7 +308,6 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::ResolveSuperBase
         | O::GetResolvedBinding
         | O::SetResolvedBinding
-        | O::TypeofBinding
         | O::DynamicTypeofBinding
         | O::TypeofGlobal
         | O::HasPrivateId

@@ -25,11 +25,12 @@ block0:
   [  30] Return value:reg5
 
 
-declared$fdffca13 module-level-bindings.mjs:13:5
+declared$ee848746 module-level-bindings.mjs:13:5
   Registers: 6
   Blocks:    1
 
 block0:
   [   0] Enter
-  [   1] TypeofBinding dst:reg5, `lexical`
-  [   8] Return value:reg5
+  [   1] GetBinding value_feedback:0, dst:reg5, `lexical`
+  [   a] Typeof dst:reg5, src:reg5
+  [   d] Return value:reg5

@@ -1847,7 +1847,7 @@ impl Generator<'_> {
             self.push_result_of(first_temporary, |dst| op::TypeofGlobal { dst, identifier, cache });
         } else {
             self.push_result(first_temporary, |generator, dst| {
-                emit_typeof_binding(generator, dst, identifier);
+                emit_typeof_binding(generator, dst, identifier, ident.is_known_initialized());
             });
         }
     }

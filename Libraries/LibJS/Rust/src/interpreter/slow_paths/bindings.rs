@@ -1254,26 +1254,6 @@ pub fn set_resolved_binding(
     SlowPathControl::continue_at(pc + op::SetResolvedBinding::LENGTH)
 }
 
-pub fn typeof_binding(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::TypeofBinding,
-    values: &mut op::TypeofBindingValues,
-) -> SlowPathControl {
-    let cache = instruction.cache.get();
-    assert!(cache.is_valid());
-
-    let environment = environment_at_hops(running_lexical_environment(vm), cache.hops);
-
-    let value = asm_try!(
-        vm,
-        pc,
-        as_declarative(&environment).get_binding_value_direct(vm, cache.index as usize)
-    );
-    values.dst = Value::from_string(value.typeof_(vm));
-    SlowPathControl::continue_at(pc + op::TypeofBinding::LENGTH)
-}
-
 pub fn dynamic_typeof_binding(
     vm: &Vm,
     pc: u32,
