@@ -275,6 +275,10 @@ impl LoweringInfo {
 
 /// What the lowering of `node` needs. Nodes without code (constants, phis, virtual objects, refinements and legacy
 /// arguments guards, which are gone before register allocation) need nothing but what every node does.
+///
+/// OPTIMIZATION: Inline this match and the one for branches so callers that only need a field or two
+/// (e.g. the clobbers in the liveness walk) don't have to compute the others.
+#[inline(always)]
 pub fn lowering_info(node: &Node) -> LoweringInfo {
     let plain = LoweringInfo::plain(node);
     match &node.op {
@@ -570,6 +574,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
 }
 
 /// What a branch on `condition` needs, beyond `plain`.
+#[inline(always)]
 fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> LoweringInfo {
     match condition {
         BranchCondition::Bool
