@@ -9,7 +9,7 @@
 
 use std::ffi::c_void;
 
-use liburl_rust::url::ExcludeFragment;
+use liburl_rust::url::{ExcludeFragment, ExtensionFlavor};
 use libwebcommon_rust::fetch::data_url::process_data_url;
 use libwebcommon_rust::fetch::request_body::RequestBody;
 use serde_json::{Value, json};
@@ -383,6 +383,43 @@ pub unsafe extern "C" fn web_extensions_registry_take_forgotten_origins(
     abort_on_panic(|| {
         for origin in registry.take_forgotten_origins() {
             report(ctx, on_origin, &origin);
+        }
+    });
+}
+
+/// Calls `on_key` with the first storage key that the origins of extensions can have, then with the first storage key
+/// after all of theirs, so that a store finds theirs in the range of its index between the two.
+///
+/// # Safety
+/// `on_key` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_storage_key_range(ctx: *mut c_void, on_key: OnString) {
+    abort_on_panic(|| {
+        let scheme = ExtensionFlavor::Firefox.scheme();
+        report(ctx, on_key, &format!("{scheme}://"));
+        // NB: '0' is the character after '/', so every key that starts with "<scheme>://" sorts before this one.
+        report(ctx, on_key, &format!("{scheme}:/0"));
+    });
+}
+
+/// # Safety
+/// `registry` must be live, and `storage_keys` must point to `count` strings that lend their bytes for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_find_orphaned_origins(
+    registry: &mut ExtensionRegistry,
+    storage_keys: *const FfiBytes,
+    count: usize,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller passes `count` strings.
+        let storage_keys: &[FfiBytes] = unsafe { ak::slice_from_raw_parts(storage_keys, count) };
+        let storage_keys: Vec<String> = storage_keys
+            .iter()
+            // SAFETY: The caller lends the bytes.
+            .map(|storage_key| unsafe { storage_key.to_string_lossy() })
+            .collect();
+        if let Err(error) = registry.find_orphaned_origins(&storage_keys) {
+            eprintln!("Kept the site data of all extension origins at this start: {error}");
         }
     });
 }

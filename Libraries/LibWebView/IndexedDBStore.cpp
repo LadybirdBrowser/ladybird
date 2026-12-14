@@ -54,6 +54,8 @@ ErrorOr<NonnullOwnPtr<IndexedDBStore>> IndexedDBStore::create(Database::Database
     statements.delete_database_records = TRY(database.prepare_statement("DELETE FROM IndexedDBRecords WHERE storage_key = ? AND database_name = ?;"sv));
     statements.set_last_write = TRY(database.prepare_statement("UPDATE IndexedDBDatabases SET last_write = ? WHERE storage_key = ? AND name = ?;"sv));
     statements.select_storage_keys_written_since = TRY(database.prepare_statement("SELECT DISTINCT storage_key FROM IndexedDBDatabases WHERE last_write >= ?;"sv));
+    // NB: The databases table has a row per database, not per record, and a database is deleted with its records.
+    statements.select_storage_keys_in_range = TRY(database.prepare_statement("SELECT DISTINCT storage_key FROM IndexedDBDatabases WHERE storage_key >= ? AND storage_key < ?;"sv));
     statements.delete_storage_key_databases = TRY(database.prepare_statement("DELETE FROM IndexedDBDatabases WHERE storage_key = ?;"sv));
     statements.delete_storage_key_records = TRY(database.prepare_statement("DELETE FROM IndexedDBRecords WHERE storage_key = ?;"sv));
     statements.estimate_size_written_since = TRY(database.prepare_statement(R"#(
@@ -221,6 +223,21 @@ Vector<String> IndexedDBStore::storage_keys_written_since(UnixDateTime since) co
             return {};
         },
         since.milliseconds_since_epoch());
+    if (result.is_error())
+        warnln("Unable to list the storage keys of IndexedDB databases: {}", result.error());
+    return storage_keys;
+}
+
+Vector<String> IndexedDBStore::storage_keys_in_range(String const& first, String const& end) const
+{
+    Vector<String> storage_keys;
+    auto result = m_database->try_execute_statement(
+        m_statements.select_storage_keys_in_range,
+        [&](auto statement_id) -> ErrorOr<void> {
+            storage_keys.append(m_database->result_column<String>(statement_id, 0));
+            return {};
+        },
+        first, end);
     if (result.is_error())
         warnln("Unable to list the storage keys of IndexedDB databases: {}", result.error());
     return storage_keys;
