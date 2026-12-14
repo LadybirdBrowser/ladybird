@@ -27,7 +27,7 @@ use crate::dom::element_factory::{self, CreatedElementName};
 use crate::dom::hooks::{self, DIRECTIONALITY_LTR, ResolvedDisplay};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
-use crate::dom::node_ref::{NodeRef, NullableNodeRef};
+use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{
     RangeCell, RangeException, RelativeBoundaryPointPosition, StartOrEnd, position_of_boundary_point,
     range_boundary_points, range_common_ancestor, range_contains_node, set_the_start_or_end,
@@ -2866,22 +2866,6 @@ pub(crate) fn normalize_sublists_in_node(
 }
 
 // The exports below answer for the editing algorithms that are still in C++.
-
-/// A boundary point as C++ receives it. It holds a GC::Ptr, so it crosses to C++ only by pointer.
-#[repr(C)]
-pub struct EditingBoundaryPoint {
-    pub node: NullableNodeRef,
-    pub offset: u32,
-}
-
-impl EditingBoundaryPoint {
-    pub(crate) fn of((node, offset): BoundaryPoint) -> Self {
-        Self {
-            node: Some(node).into(),
-            offset,
-        }
-    }
-}
 
 /// The index of the size attribute of a font element whose font size is the pixel size of `quantity`, for the medium
 /// font size at `node`, if there is one.

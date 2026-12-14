@@ -13,7 +13,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{RelativeBoundaryPointPosition, position_of_boundary_point};
-use crate::editing::algorithms::{BoundaryPoint, EditingBoundaryPoint};
+use crate::editing::algorithms::BoundaryPoint;
 use crate::editing::deletion::backspace_start_point;
 use crate::editing::visible_position::VisiblePosition;
 use crate::html::key_input::InputEventsTargetMovement;
@@ -255,7 +255,7 @@ pub(crate) fn select_all(main_thread: &mut MainThread<'_>, document: NodeRef) {
 /// The range that deleting from the collapsed selection at `start` in `document`, in `direction` by `granularity`,
 /// would delete, which the input events of the deletion target, if it stays within `host`, the editing host of
 /// `start`.
-fn collapsed_deletion_target(
+pub(crate) fn collapsed_deletion_target(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     host: NodeRef,
@@ -324,67 +324,4 @@ pub unsafe extern "C" fn rust_selection_modify(
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
     modify(&mut main_thread, document, alteration, direction, granularity);
-}
-
-/// Selects the contents of the editing host of the selection of `document`, as the Select All user action does.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_selection_select_all(document: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    select_all(&mut main_thread, document);
-}
-
-/// The start and the end of the range a deletion targets, as C++ receives them, only by pointer.
-#[repr(C)]
-pub struct DeletionTargetRange {
-    pub start: EditingBoundaryPoint,
-    pub end: EditingBoundaryPoint,
-}
-
-/// Writes the range that deleting from the collapsed selection at (`start`, `start_offset`) in `document`, in
-/// `direction` by `granularity`, would delete to `out`, and answers whether there is one that stays within `host`, the
-/// editing host of `start`. Runs no script.
-///
-/// # Safety
-///
-/// The document and the nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_collapsed_deletion_target_range(
-    document: &NodeCell,
-    host: &NodeCell,
-    start: &NodeCell,
-    start_offset: u32,
-    direction: SelectionDirection,
-    granularity: SelectionGranularity,
-    out: &mut DeletionTargetRange,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document and the nodes are live.
-    let (document, host, start) = unsafe {
-        (
-            NodeRef::from_cell(document, &main_thread),
-            NodeRef::from_cell(host, &main_thread),
-            NodeRef::from_cell(start, &main_thread),
-        )
-    };
-    let Some((target_start, target_end)) = collapsed_deletion_target(
-        &mut main_thread,
-        document,
-        host,
-        (start, start_offset),
-        direction,
-        granularity,
-    ) else {
-        return false;
-    };
-    *out = DeletionTargetRange {
-        start: EditingBoundaryPoint::of(target_start),
-        end: EditingBoundaryPoint::of(target_end),
-    };
-    true
 }

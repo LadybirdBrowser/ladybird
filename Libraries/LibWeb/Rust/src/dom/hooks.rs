@@ -52,9 +52,8 @@ use crate::html::custom_element_registry::{
 use crate::html::decoded_image::VectorNaturalSize;
 use crate::html::image::ImageCore;
 use crate::html::key_input::{
-    ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputData, InputEventsTargetEdit,
-    InputEventsTargetKind, InputType, KeyInputState, KeyScroll, KeyboardActivationStep, SelectedContentsCopy,
-    TargetRange,
+    ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputState, KeyScroll,
+    KeyboardActivationStep, SelectedContentsCopy,
 };
 use crate::html::text_control::SelectionSource;
 use crate::stage::MainThread;
@@ -525,16 +524,13 @@ pub struct KeyInputHooks {
     pub state: unsafe extern "C" fn(handler: EventHandlerRef, state: &mut KeyInputState),
     /// See [`editing_services`].
     pub editing_services: unsafe extern "C" fn(document: RawNodeRef) -> u8,
-    /// See [`input_events_target_edit`].
-    pub input_events_target_edit: unsafe extern "C" fn(
-        target: RawNodeRef,
-        kind: InputEventsTargetKind,
-        edit: InputEventsTargetEdit,
-        input_type: InputType,
-        data: &InputData,
-        typed_code_point: u32,
-        range: &mut TargetRange,
-    ) -> bool,
+    /// See [`input_type_name`].
+    pub input_type_name: unsafe extern "C" fn(input_type: InputType) -> usize,
+    /// See [`replace_word_after_typing`].
+    pub replace_word_after_typing:
+        unsafe extern "C" fn(document: RawNodeRef, target: RawNodeRef, typed_code_point: u32),
+    /// See [`sanitize_clipboard_html`].
+    pub sanitize_clipboard_html: unsafe extern "C" fn(range: NonNull<RangeCell>, html: usize) -> RawNullableNodeRef,
     /// See [`event_handler_step`].
     pub event_handler_step: unsafe extern "C" fn(
         handler: EventHandlerRef,
@@ -1436,8 +1432,6 @@ pub enum TextControlStep {
     /// Tells the page that the user interacted with the target, a field with the "webauthn" autofill token, which
     /// offers the credentials of a request with conditional mediation.
     DidFocusWebAuthenticationField,
-    /// Selects all the text of the target, as the user does.
-    SelectAll,
     /// Responds to a change of the selection of the target that the source made: schedules a selectionchange event,
     /// and repaints the target.
     SelectionWasChangedBySource,
@@ -5247,32 +5241,30 @@ pub(crate) fn editing_services(main_thread: &mut MainThread<'_>, document: NodeR
     unsafe { (hooks(main_thread).key_input.editing_services)(document) }
 }
 
-/// Makes the edit with the InputEventsTarget of the kind whose node is `target`, and answers as the edit says. Runs
-/// script.
-#[allow(clippy::too_many_arguments, reason = "the arguments of an edit")]
-pub(crate) fn input_events_target_edit(
+/// The raw word of the interned name of `input_type`, which lives as long as the process. Runs no script.
+pub(crate) fn input_type_name(main_thread: &mut MainThread<'_>, input_type: InputType) -> usize {
+    // SAFETY: The callback is called on the main thread.
+    unsafe { (hooks(main_thread).key_input.input_type_name)(input_type) }
+}
+
+/// Runs Editing::replace_word_after_typing() for the InputEventsTarget whose node is `target`, which asks the page for
+/// a replacement of the word that typing `typed_code_point` ended. Runs no script.
+pub(crate) fn replace_word_after_typing(main_thread: &mut MainThread<'_>, target: NodeRef, typed_code_point: u32) {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).key_input.replace_word_after_typing)(target.document(), target, typed_code_point) }
+}
+
+/// The fragment that `html`, which the user pastes, parses to in the context of `range`, without what could run script
+/// or load anything, or none where it parses to nothing.
+///
+/// Allocates, and can run script, as custom element reactions run once the fragment is made.
+pub(crate) fn sanitize_clipboard_html(
     main_thread: &mut MainThread<'_>,
-    target: NodeRef,
-    kind: InputEventsTargetKind,
-    edit: InputEventsTargetEdit,
-    input_type: InputType,
-    data: InputData,
-    typed_code_point: u32,
-    range: &mut TargetRange,
-) -> bool {
-    // SAFETY: The callback is called on the main thread with a live node, and the caller keeps the string of the data
-    //         alive.
-    unsafe {
-        (hooks(main_thread).key_input.input_events_target_edit)(
-            target,
-            kind,
-            edit,
-            input_type,
-            &data,
-            typed_code_point,
-            range,
-        )
-    }
+    range: NonNull<RangeCell>,
+    html: &ak::Utf16String,
+) -> Option<NodeRef> {
+    // SAFETY: The callback is called on the main thread with a live range, and reads the string during the call.
+    unsafe { (hooks(main_thread).key_input.sanitize_clipboard_html)(range, html.raw_identity()) }.into()
 }
 
 /// Takes the step of the event handler `handler`, which answers as the step says. Can run script.

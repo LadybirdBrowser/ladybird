@@ -65,8 +65,6 @@ public:
 private:
     explicit HTMLTextAreaElement(DOM::RustMadePrefix);
 
-    virtual EventResult handle_return_key(Utf16FlyString const& ui_input_type) override;
-
     virtual void visit_edges(Cell::Visitor&) override;
 
     // ^DOM::Element

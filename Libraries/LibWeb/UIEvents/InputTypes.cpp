@@ -14,32 +14,34 @@ namespace Web::UIEvents::InputTypes {
 ENUMERATE_INPUT_TYPES
 #undef __ENUMERATE_INPUT_TYPE
 
-Utf16FlyString const& input_type_name(DOM::RustFFI::InputType input_type)
+size_t input_type_name(DOM::RustFFI::InputType input_type)
 {
     using InputType = DOM::RustFFI::InputType;
     switch (input_type) {
     case InputType::InsertText:
-        return insertText;
+        return insertText.raw_identity();
     case InputType::InsertLineBreak:
-        return insertLineBreak;
+        return insertLineBreak.raw_identity();
     case InputType::InsertParagraph:
-        return insertParagraph;
+        return insertParagraph.raw_identity();
     case InputType::InsertFromPaste:
-        return insertFromPaste;
+        return insertFromPaste.raw_identity();
     case InputType::InsertReplacementText:
-        return insertReplacementText;
+        return insertReplacementText.raw_identity();
     case InputType::DeleteContentBackward:
-        return deleteContentBackward;
+        return deleteContentBackward.raw_identity();
     case InputType::DeleteContentForward:
-        return deleteContentForward;
+        return deleteContentForward.raw_identity();
     case InputType::DeleteWordBackward:
-        return deleteWordBackward;
+        return deleteWordBackward.raw_identity();
     case InputType::DeleteWordForward:
-        return deleteWordForward;
+        return deleteWordForward.raw_identity();
     case InputType::DeleteHardLineForward:
-        return deleteHardLineForward;
+        return deleteHardLineForward.raw_identity();
     case InputType::DeleteByCut:
-        return deleteByCut;
+        return deleteByCut.raw_identity();
+    case InputType::InsertCompositionText:
+        return insertCompositionText.raw_identity();
     }
     VERIFY_NOT_REACHED();
 }

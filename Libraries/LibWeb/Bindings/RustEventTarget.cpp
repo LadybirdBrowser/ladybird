@@ -294,7 +294,7 @@ RustUIEvent* web_bindings_create_user_input_event(DOM::Node* target, DOM::RustFF
     if (type == DOM::RustFFI::UserInputEventType::TextInput)
         event_init.view = document.navigable()->active_window_proxy();
     if (type == DOM::RustFFI::UserInputEventType::BeforeInput)
-        *input_type_name = UIEvents::InputTypes::input_type_name(input_type).raw_identity();
+        *input_type_name = UIEvents::InputTypes::input_type_name(input_type);
     auto event = RustUIEvent::create(user_input_event_type(type), event_init, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(document)));
 
     // https://html.spec.whatwg.org/multipage/interaction.html#user-activation-processing-model

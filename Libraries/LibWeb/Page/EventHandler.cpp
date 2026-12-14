@@ -26,14 +26,12 @@
 #include <LibWeb/Compositor/NavigablePresenter.h>
 #include <LibWeb/DOM/DOMEventListener.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/EditingHostManager.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/EditingHistory.h>
-#include <LibWeb/Editing/TextReplacement.h>
 #include <LibWeb/HTML/DragDataStore.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
@@ -1852,7 +1850,7 @@ EventHandler::KeyboardScrollSnapshot EventHandler::keyboard_scroll_snapshot() co
 
     if (document->page().focused_navigable().ptr() != m_navigable.ptr()
         || !document->page().client().has_focus()
-        || !document->has_committed_viewport_box() || document->active_input_events_target()
+        || !document->has_committed_viewport_box() || DOM::RustFFI::rust_html_active_input_events_target(document.ptr(), nullptr)
         || should_ignore_device_input_event() || has_blocking_keyboard_listeners
         || focused_area_activates_on_space(focused_area.ptr()) || is<HTML::NavigableContainer>(focused_area.ptr())
         || is<HTML::HTMLMediaElement>(focused_area.ptr()))
@@ -2624,76 +2622,6 @@ void EventHandler::key_input_state(EventHandler* handler, DOM::RustFFI::KeyInput
     handler->fill_key_input_state(*state);
 }
 
-static Optional<Utf16String> input_data_string(DOM::RustFFI::InputData const& data)
-{
-    if (data.string)
-        return Utf16String::from_raw(data.string);
-    if (data.has_code_point)
-        return Utf16String::from_code_point(data.code_point);
-    return {};
-}
-
-static InputEventsTarget& input_events_target_of(DOM::Node& node, DOM::RustFFI::InputEventsTargetKind kind)
-{
-    if (kind == DOM::RustFFI::InputEventsTargetKind::EditingHost)
-        return *as<DOM::Document>(node).editing_host_manager();
-    return as<HTML::FormAssociatedTextControlElement>(node);
-}
-
-bool EventHandler::input_events_target_edit(DOM::Node* node, DOM::RustFFI::InputEventsTargetKind kind, DOM::RustFFI::InputEventsTargetEdit edit, DOM::RustFFI::InputType input_type, DOM::RustFFI::InputData const* data, u32 typed_code_point, DOM::RustFFI::TargetRange* range)
-{
-    using Edit = DOM::RustFFI::InputEventsTargetEdit;
-    auto& target = input_events_target_of(*node, kind);
-    auto const& input_type_string = UIEvents::InputTypes::input_type_name(input_type);
-    switch (edit) {
-    case Edit::Insert:
-        target.handle_insert(input_type_string, input_data_string(*data).value_or({}));
-        if (typed_code_point)
-            Editing::replace_word_after_typing(node->document(), target, typed_code_point);
-        return true;
-    case Edit::ReturnKey:
-        if (target.handle_return_key(input_type_string) != EventResult::Handled)
-            target.handle_insert(input_type_string, input_data_string(*data).value_or({}));
-        Editing::replace_word_after_typing(node->document(), target, typed_code_point);
-        return true;
-    case Edit::Delete:
-        target.handle_delete(input_type_string);
-        return true;
-    case Edit::ReplaceWordAfterTyping:
-        Editing::replace_word_after_typing(node->document(), target, typed_code_point);
-        return true;
-    case Edit::InsertFromClipboard: {
-        Optional<Utf16String> html;
-        if (data->has_html)
-            html = Utf16String::from_raw(data->html);
-        target.handle_insert_from_clipboard(input_type_string, input_data_string(*data).value_or({}), html.map([](auto const& html) -> Utf16View { return html; }));
-        return true;
-    }
-    case Edit::DeletionTargetRange: {
-        auto deletion_range = target.deletion_target_range(input_type_string);
-        if (!deletion_range)
-            return false;
-        *range = {
-            .start_container = deletion_range->start_container(),
-            .start_offset = static_cast<u32>(deletion_range->start_offset()),
-            .end_container = deletion_range->end_container(),
-            .end_offset = static_cast<u32>(deletion_range->end_offset()),
-        };
-        return true;
-    }
-    case Edit::MouseSelectionScope:
-        range->start_container = target.mouse_selection_scope();
-        return range->start_container != nullptr;
-    case Edit::SetSelectionAnchor:
-        target.set_selection_anchor(*range->start_container, range->start_offset, typed_code_point ? TextAffinity::Upstream : TextAffinity::Downstream);
-        return true;
-    case Edit::SetSelectionFocus:
-        target.set_selection_focus(*range->start_container, range->start_offset, typed_code_point ? TextAffinity::Upstream : TextAffinity::Downstream);
-        return true;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 DOM::RustFFI::EventResult EventHandler::key_input_step(EventHandler* handler, DOM::RustFFI::EventHandlerStep step, DOM::Node* document, u32 modifiers)
 {
     using Step = DOM::RustFFI::EventHandlerStep;
@@ -3296,7 +3224,7 @@ void EventHandler::show_context_menu(GC::Ref<DOM::Node> target, CSSPixelPoint vi
             misspelled_word = misspelling->word;
         m_navigable->page().record_context_menu_misspelling({}, move(misspelling));
 
-        auto for_input_events_target = document->active_input_events_target() ? ContextMenuForInputEventsTarget::Yes : ContextMenuForInputEventsTarget::No;
+        auto for_input_events_target = DOM::RustFFI::rust_html_active_input_events_target(document.ptr(), nullptr) ? ContextMenuForInputEventsTarget::Yes : ContextMenuForInputEventsTarget::No;
         m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Page, .target = context_menu_node, .position = page_viewport_position });
         m_navigable->page().client().page_did_request_context_menu(local_root_id, m_navigable->id(), page_viewport_position, for_input_events_target, move(misspelled_word), selected_text_range_at_context_menu_position());
     }

@@ -217,8 +217,6 @@ private:
     virtual void computed_properties_changed() override;
     bool installed_style_needs_shadow_tree() const;
 
-    virtual EventResult handle_return_key(Utf16FlyString const& ui_input_type) override;
-
     // ^DOM::EventTarget
     virtual void did_lose_focus() override;
     virtual void did_receive_focus() override;

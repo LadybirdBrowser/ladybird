@@ -90,14 +90,12 @@
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/DOM/DocumentOrShadowRoot.h>
 #include <LibWeb/DOM/DocumentType.h>
-#include <LibWeb/DOM/EditingHostManager.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/FragmentDirective.h>
 #include <LibWeb/DOM/HTMLCollection.h>
-#include <LibWeb/DOM/InputEventsTarget.h>
 #include <LibWeb/DOM/LiveNodeList.h>
 #include <LibWeb/DOM/MutationObserver.h>
 #include <LibWeb/DOM/MutationType.h>
@@ -850,7 +848,6 @@ Document::Document(RustMadePrefix prefix, Page& page, GC::Ref<EventTarget> relev
     , m_commit_messages(make<CommitMessages>(*this))
     , m_fonts(CSS::FontFaceSet::create(relevant_settings_object()))
     , m_temporary_document_for_fragment_parsing(temporary_document_for_fragment_parsing == TemporaryDocumentForFragmentParsing::Yes)
-    , m_editing_host_manager(EditingHostManager::create(*this))
 {
     m_rust_custom_property_registry = CSS::ComputedValuesFFI::rust_custom_property_registry_create();
     m_animations = Animations::RustFFI::animations_document_animations_create();
@@ -1174,7 +1171,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_elements_with_pending_top_layer_membership_change);
     visitor.visit(m_devtools_console);
     visitor.visit(m_previously_repainted_cursor_position);
-    visitor.visit(m_editing_host_manager);
     visitor.visit(m_local_storage_holder);
     visitor.visit(m_session_storage_holder);
     visitor.visit(m_render_blocking_elements);
@@ -9147,34 +9143,6 @@ void Document::parse_html_from_a_string(Utf16View html, void* configuration)
     parser->run_and_record_source();
 }
 
-InputEventsTarget* Document::active_input_events_target(Node const* for_node)
-{
-    auto focused_area = this->focused_area();
-    if (!focused_area)
-        return nullptr;
-
-    auto* form_text_element = as_if<HTML::FormAssociatedTextControlElement>(*focused_area);
-    auto for_node_is_within_focused_area = [&] {
-        return !for_node || for_node->find_in_shadow_including_ancestry([&](Node const& it) { return &it == focused_area.ptr(); });
-    };
-
-    // NB: A focused text control edits its own value, even when it is also editable or an editing host (for example
-    //     <input contenteditable> or an <input> inside a contenteditable element). So we check for it first. Inputs
-    //     without a text editing cursor (such as checkboxes) leave editing to the editing host.
-    auto const* input_element = as_if<HTML::HTMLInputElement>(*focused_area);
-    bool const is_text_entry_control = form_text_element && (!input_element || input_element->can_have_text_editing_cursor());
-    if (is_text_entry_control && for_node_is_within_focused_area())
-        return form_text_element;
-
-    if (focused_area->is_editable_or_editing_host()) {
-        if (!for_node || m_editing_host_manager->is_within_active_contenteditable(*for_node))
-            return m_editing_host_manager.ptr();
-    }
-    if (form_text_element && for_node_is_within_focused_area())
-        return form_text_element;
-    return nullptr;
-}
-
 GC::Ptr<DOM::Position> Document::cursor_position() const
 {
     auto const focused_area = this->focused_area();
@@ -9222,7 +9190,7 @@ Optional<CSSPixelRect> Document::current_caret_rect()
 
 void Document::reset_cursor_blink_cycle()
 {
-    m_cursor_blink_cycle_start_time_ns = MonotonicTime::now().nanoseconds();
+    m_document_core.cursor_blink_cycle_start_time_ns = MonotonicTime::now().nanoseconds();
 }
 
 void Document::set_cursor_position_needs_repaint()

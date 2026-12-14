@@ -148,12 +148,6 @@ WebIDL::UnsignedLong HTMLTextAreaElement::rows() const
     return 2;
 }
 
-EventResult HTMLTextAreaElement::handle_return_key(Utf16FlyString const& input_type)
-{
-    handle_insert(input_type, Utf16String::from_code_point(0x0A)); // Avoid the platform codepoint
-    return EventResult::Handled;
-}
-
 bool HTMLTextAreaElement::is_focusable() const
 {
     return enabled() && meets_focusable_area_rendering_requirements();

@@ -951,13 +951,6 @@ void HTMLInputElement::form_owner_changed()
     update_radio_button_group_registration();
 }
 
-// NB: libweb_rust handles the key, see Rust/src/html/input_interaction.rs.
-EventResult HTMLInputElement::handle_return_key(Utf16FlyString const&)
-{
-    DOM::RustFFI::rust_html_input_handle_return_key(this);
-    return EventResult::Handled;
-}
-
 GC::Ptr<DecodedImageData> HTMLInputElement::image_data() const
 {
     if (auto const* state = m_type_specific_state.ptr(); state && state->resource_request())

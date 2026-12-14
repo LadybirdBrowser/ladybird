@@ -16,7 +16,6 @@
 #include <LibWeb/CSS/PseudoClass.h>
 #include <LibWeb/CSS/Zoom.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/EditingHostManager.h>
 #include <LibWeb/DOM/ElementRareData.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/LiveNodeList.h>
@@ -29,7 +28,6 @@
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/ElementInternals.h>
 #include <LibWeb/HTML/HTMLAnchorElement.h>
-#include <LibWeb/HTML/HTMLBRElement.h>
 #include <LibWeb/HTML/HTMLBaseElement.h>
 #include <LibWeb/HTML/HTMLBodyElement.h>
 #include <LibWeb/HTML/HTMLDetailsElement.h>
@@ -838,45 +836,7 @@ void HTMLElement::did_receive_focus()
     if (auto* select = as_if<HTMLSelectElement>(*this))
         forget_select_type_ahead(*select);
 
-    if (!first_is_one_of(content_editable_state(), ContentEditableState::True, ContentEditableState::PlaintextOnly))
-        return;
-
-    auto editing_host = document().editing_host_manager();
-    editing_host->set_active_contenteditable_element(this);
-
-    // Don't update the selection if we're already part of the active range.
-    if (auto range = document().get_selection()->range()) {
-        if (is_inclusive_ancestor_of(range->start_container()) || is_inclusive_ancestor_of(range->end_container()))
-            return;
-    }
-
-    // AD-HOC: Place the cursor at the first valid caret position inside the editing host, matching other browsers:
-    //         the start of the first non-whitespace text node, or before the first <br> when there is no text. This
-    //         matters for editor frameworks (e.g. Draft.js) that only reconcile DOM mutations occurring inside their
-    //         rendered leaf elements.
-    DOM::Text* first_text = nullptr;
-    for_each_in_inclusive_subtree_of_type<DOM::Text>([&](auto& node) {
-        if (node.data().is_ascii_whitespace())
-            return TraversalDecision::Continue;
-        first_text = &node;
-        return TraversalDecision::Break;
-    });
-    if (first_text) {
-        editing_host->set_selection_anchor(*first_text, 0);
-        return;
-    }
-
-    HTMLBRElement* first_br = nullptr;
-    for_each_in_inclusive_subtree_of_type<HTMLBRElement>([&](auto& node) {
-        first_br = &node;
-        return TraversalDecision::Break;
-    });
-    if (first_br && first_br->parent()) {
-        editing_host->set_selection_anchor(*first_br->parent(), first_br->index());
-        return;
-    }
-
-    editing_host->set_selection_anchor(*this, 0);
+    DOM::RustFFI::rust_html_editing_host_focus_changed(this, true);
 }
 
 void HTMLElement::did_lose_focus()
@@ -886,10 +846,7 @@ void HTMLElement::did_lose_focus()
         return;
     }
 
-    if (!first_is_one_of(content_editable_state(), ContentEditableState::True, ContentEditableState::PlaintextOnly))
-        return;
-
-    document().editing_host_manager()->set_active_contenteditable_element(nullptr);
+    DOM::RustFFI::rust_html_editing_host_focus_changed(this, false);
 }
 
 // https://html.spec.whatwg.org/multipage/infrastructure.html#dom-trees:concept-node-remove-ext

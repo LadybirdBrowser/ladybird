@@ -1593,12 +1593,11 @@ public:
     GC::Ptr<GC::ForeignCell> devtools_console() const { return m_devtools_console; }
     void set_devtools_console(GC::Ref<GC::ForeignCell> devtools_console) { m_devtools_console = devtools_console; }
 
-    InputEventsTarget* active_input_events_target(DOM::Node const* for_node = nullptr);
     GC::Ptr<DOM::Position> cursor_position() const;
     void set_cursor_position_needs_repaint();
     Optional<CSSPixelRect> current_caret_rect();
 
-    i64 cursor_blink_cycle_start_time_ns() const { return m_cursor_blink_cycle_start_time_ns; }
+    i64 cursor_blink_cycle_start_time_ns() const { return m_document_core.cursor_blink_cycle_start_time_ns; }
 
     URL::Origin site_for_cookies() const;
 
@@ -1679,8 +1678,6 @@ public:
     Vector<GC::Ptr<ViewTransition::ViewTransition>>& update_callback_queue() { return m_update_callback_queue; }
 
     void reset_cursor_blink_cycle();
-
-    GC::Ref<EditingHostManager> editing_host_manager() const { return *m_editing_host_manager; }
 
     // AD-HOC: Whether a platform input-method composition is in progress in this document. Any input event fired for an
     //         edit made with this set has isComposing=true — whichever path fires it: editing commands for an editing
@@ -2413,8 +2410,6 @@ private:
 
     GC::Ptr<GC::ForeignCell> m_devtools_console;
 
-    i64 m_cursor_blink_cycle_start_time_ns { 0 };
-
     // The cursor position most recently invalidated for caret painting, so that moving the caret to another node
     // also repaints the node it moved away from.
     GC::Ptr<DOM::Position> m_previously_repainted_cursor_position;
@@ -2431,7 +2426,6 @@ private:
     mutable OwnPtr<Unicode::Segmenter> m_line_segmenter;
     mutable OwnPtr<Unicode::Segmenter> m_word_segmenter;
 
-    GC::Ref<EditingHostManager> m_editing_host_manager;
     bool m_is_input_method_composing { false };
 
     // https://html.spec.whatwg.org/multipage/webstorage.html#session-storage-holder
