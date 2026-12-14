@@ -1,0 +1,4 @@
+nowrap: 100px high, fragment widths 20, 20, 80, 20, 20
+overflow-wrap: 100px high, fragment widths 40, 40, 80, 40, 40
+letter spacing: 80px high, fragment widths 40, 40, 40, 40
+soft hyphen: 80px high, fragment widths 30, 20, 20, 20, 20, 20
