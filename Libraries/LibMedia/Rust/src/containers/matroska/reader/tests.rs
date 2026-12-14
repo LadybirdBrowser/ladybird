@@ -585,6 +585,26 @@ fn reader_limits_linked_seek_head_traversal() {
 }
 
 #[test]
+fn seek_head_skips_unknown_children() {
+    let mut data = Vec::new();
+    let seek_head = begin_ebml_master(&mut data, SEEK_HEAD_ELEMENT_ID);
+    append_ebml_binary(&mut data, 0x4321, &[0x00, 0x00]);
+    let seek = begin_ebml_master(&mut data, SEEK_ELEMENT_ID);
+    append_ebml_uint(&mut data, SEEK_ID_ELEMENT_ID, u64::from(CUES_ID), 4);
+    append_ebml_uint(&mut data, SEEK_POSITION_ELEMENT_ID, 1234, 0);
+    finish_ebml_master(&mut data, seek);
+    finish_ebml_master(&mut data, seek_head);
+
+    let mut reader = Reader::new();
+    let result = with_streamer_from_bytes(&data, |streamer| {
+        assert_eq!(streamer.read_element_id().unwrap(), SEEK_HEAD_ELEMENT_ID);
+        reader.parse_seek_head(streamer, &mut HashSet::new())
+    });
+    assert!(result.is_ok());
+    assert_eq!(reader.seek_entries.get(&CUES_ID), Some(&1234));
+}
+
+#[test]
 fn reader_ignores_cue_positions_for_undeclared_tracks() {
     let stream = IncrementallyPopulatedStream::create_from_data(&make_matroska_with_cue_points_for_tracks(&[
         vec![1, 2],
