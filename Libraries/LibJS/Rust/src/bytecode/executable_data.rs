@@ -84,9 +84,13 @@ impl EnvironmentLayout {
     }
 
     pub(crate) fn memory_size(&self) -> usize {
-        size_of::<Self>()
-            + self.names.capacity() * size_of::<ak::Utf16FlyString>()
-            + if self.flags.spilled() { self.flags.capacity() } else { 0 }
+        // IndexSet stores each name with its hash and keeps a separate table of
+        // indices. Estimate the latter from the set's capacity, since the table's
+        // bucket count and padding are private.
+        let capacity = self.names.capacity();
+        let entries = capacity * size_of::<(ak::Utf16FlyString, usize)>();
+        let indices = capacity * (size_of::<usize>() + size_of::<u8>());
+        size_of::<Self>() + entries + indices + if self.flags.spilled() { self.flags.capacity() } else { 0 }
     }
 }
 
