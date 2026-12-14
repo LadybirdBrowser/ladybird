@@ -553,7 +553,7 @@ static Web::UIEvents::MouseButton get_buttons_from_qt_mouse_buttons(Qt::MouseBut
     return result;
 }
 
-static Web::UIEvents::KeyModifier get_modifiers_from_qt_keyboard_modifiers(Qt::KeyboardModifiers modifiers)
+Web::UIEvents::KeyModifier get_modifiers_from_qt_keyboard_modifiers(Qt::KeyboardModifiers modifiers)
 {
     auto result = Web::UIEvents::KeyModifier::Mod_None;
     if (modifiers.testFlag(Qt::AltModifier))

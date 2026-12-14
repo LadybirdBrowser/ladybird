@@ -18,6 +18,7 @@
 #include <UI/Qt/Tab.h>
 #include <UI/Qt/WebContentView.h>
 
+#include <QGuiApplication>
 #include <QMenu>
 
 namespace Ladybird {
@@ -391,7 +392,9 @@ void add_extension_menu_items(QMenu& menu, u64 view_id, Vector<WebView::Extensio
             continue;
         }
         auto* action = add_menu_action(*target, item.title, [view_id, item_id = item.id] {
-            HubConnection::the().async_view_click_extension_menu_item(view_id, item_id);
+            // NB: The window system is asked, as an open menu may keep Qt from seeing keys that were pressed meanwhile.
+            auto modifiers = get_modifiers_from_qt_keyboard_modifiers(QGuiApplication::queryKeyboardModifiers());
+            HubConnection::the().async_view_click_extension_menu_item(view_id, item_id, modifiers);
         });
         action->setEnabled(item.enabled);
         if (item.type.is_one_of("checkbox"sv, "radio"sv)) {
