@@ -7,6 +7,14 @@
             deleted: [{ name: "old-session" }],
         });
 
+        const target = CookieChangeEvent.prototype;
+        const first = Reflect.get(target, "changed", event);
+        const second = Reflect.get(target, "changed", event);
+        const other = new CookieChangeEvent("change");
+        println(`Reflect.get preserves identity: ${first === second}`);
+        println(`Reflect.get uses the receiver: ${Reflect.get(target, "changed", other) !== first}`);
+        println(`Reflect.get shares the cached value: ${first === event.changed}`);
+
         println(`changed same object: ${event.changed === event.changed}`);
         println(`deleted same object: ${event.deleted === event.deleted}`);
         println(`changed frozen: ${Object.isFrozen(event.changed)}`);

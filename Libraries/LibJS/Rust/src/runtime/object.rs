@@ -102,6 +102,7 @@ pub struct CacheableGetPropertyMetadata {
     pub property_offset: Option<u32>,
     pub prototype: Option<Gc<Object>>,
     pub property_absence_is_cacheable: bool,
+    pub allow_cached_accessors: bool,
 }
 
 impl Default for CacheableGetPropertyMetadata {
@@ -111,6 +112,7 @@ impl Default for CacheableGetPropertyMetadata {
             property_offset: None,
             prototype: None,
             property_absence_is_cacheable: true,
+            allow_cached_accessors: true,
         }
     }
 }
@@ -2683,6 +2685,9 @@ impl Object {
             );
         };
 
+        let allow_cached_accessors = cacheable_metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.allow_cached_accessors);
         let mut update_inline_cache = |property_offset: u32| {
             // Non-standard: If the caller has requested cacheable metadata and the property is an own property, fill it in.
             let Some(cacheable_metadata) = cacheable_metadata.as_deref_mut() else {
@@ -2760,6 +2765,9 @@ impl Object {
                     && let Some(cache_object) = cache_object
                     && let Some(cached_value) = cache_object.get_engine_private_property(cached_value_key)
                 {
+                    if !allow_cached_accessors {
+                        return Ok(cached_value.value);
+                    }
                     // NB: An inherited receiver cache keeps the accessor's offset in the prototype lookup cache.
                     update_inline_cache(if cache_object == self.as_gc() {
                         cached_value
@@ -2772,7 +2780,9 @@ impl Object {
                 }
             }
 
-            update_inline_cache(property_offset);
+            if allow_cached_accessors || accessor.is_none_or(|accessor| accessor.cached_value_key().is_none()) {
+                update_inline_cache(property_offset);
+            }
         }
 
         // 7. Return ? Call(getter, Receiver).
