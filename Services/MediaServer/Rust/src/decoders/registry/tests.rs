@@ -117,7 +117,7 @@ static TEST_AUDIO_DECODERS: [AudioDecoderRegistration; 2] = [
 ];
 
 // Installs test decoders in place of FFmpeg's.
-fn install_test_decoders() -> MutexGuard<'static, ()> {
+pub(crate) fn install_test_decoders() -> MutexGuard<'static, ()> {
     let guard = lock_installed_decoders_for_test();
     install_video_decoders(vec![VideoDecoderSet::Registrations(&TEST_VIDEO_DECODERS)]);
     install_audio_decoders(vec![&TEST_AUDIO_DECODERS]);

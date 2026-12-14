@@ -15,7 +15,7 @@ use libmedia_rust::containers::matroska::document::{
     track_from_track_entry,
 };
 use libmedia_rust::containers::matroska::element_ids::*;
-use libmedia_rust::containers::matroska::reader::{ElementIterationDecision, Reader};
+use libmedia_rust::containers::matroska::reader::{ElementIterationDecision, Reader, block_timestamp_to_duration};
 use libmedia_rust::containers::matroska::streamer::Streamer;
 use libmedia_rust::containers::matroska::track_block_context::{TrackBlockContext, TrackBlockContexts};
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
@@ -23,7 +23,8 @@ use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::insertion_ordered_map::InsertionOrderedMap;
 use libmedia_rust::media_stream::{MediaStreamCursor, StreamSeekMode};
 use libmedia_rust::track::Track;
-use std::collections::HashSet;
+use std::cmp::max;
+use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::sync::Arc;
 
@@ -34,6 +35,13 @@ struct MediaSegmentParsingData {
     remaining_bytes: Option<usize>,
     seen_track_numbers: HashSet<u64>,
     last_block_timestamp: Duration,
+    block_waiting_for_duration: Option<BlockWaitingForDuration>,
+}
+
+// The block at the parsing position, which has no duration and waits for the next block of its track.
+struct BlockWaitingForDuration {
+    // Counted from the start of the waiting block to the next element to look at.
+    scanned_length: usize,
 }
 
 // https://w3c.github.io/mse-byte-stream-format-webm/
@@ -41,7 +49,7 @@ struct MediaSegmentParsingData {
 pub struct WebMByteStreamParser {
     segment_information: Option<SegmentInformation>,
     track_entries: TrackEntries,
-    tracks_needing_codec_configuration: HashSet<u64>,
+    track_parsing_states: HashMap<u64, TrackParsingState>,
     track_block_contexts: TrackBlockContexts,
 
     video_tracks: Vec<Track>,
@@ -50,6 +58,12 @@ pub struct WebMByteStreamParser {
 
     current_media_segment_data: Option<MediaSegmentParsingData>,
     cluster_has_been_read: bool,
+}
+
+#[derive(Default)]
+struct TrackParsingState {
+    needs_codec_configuration: bool,
+    previous_duration_from_next_block: Duration,
 }
 
 fn codec_id_for_track(track_entries: &TrackEntries, track_number: u64) -> CodecID {
@@ -194,7 +208,10 @@ impl WebMByteStreamParser {
             tracks_for_type.push(track_from_track_entry(track_entry, is_first_of_type));
             self.track_block_contexts
                 .insert(track_number, TrackBlockContext::from_track_entry(track_entry));
-            self.tracks_needing_codec_configuration.insert(track_number);
+            self.track_parsing_states
+                .entry(track_number)
+                .or_default()
+                .needs_codec_configuration = true;
         }
 
         self.current_media_segment_data = None;
@@ -246,13 +263,152 @@ fn try_read_cluster_header(
         remaining_bytes,
         seen_track_numbers: HashSet::new(),
         last_block_timestamp: Duration::min(),
+        block_waiting_for_duration: None,
     })
+}
+
+enum LookAheadElement {
+    Block { track_number: u64, timestamp_offset: i16 },
+    ClusterEnd,
+    Other,
+}
+
+fn read_look_ahead_block_header(
+    streamer: &mut Streamer<'_>,
+    header_end_limit: usize,
+) -> DecoderErrorOr<LookAheadElement> {
+    let track_number = streamer.read_variable_size_integer()?;
+    let timestamp_offset = streamer.read_i16()?;
+    streamer.read_octet()?;
+    if streamer.position() > header_end_limit {
+        return Err(DecoderError::corrupted("Block is smaller than its header"));
+    }
+    Ok(LookAheadElement::Block {
+        track_number,
+        timestamp_offset,
+    })
+}
+
+// Returns where the element ends. Payloads are skipped, so they do not need to be buffered yet.
+fn read_look_ahead_element(
+    streamer: &mut Streamer<'_>,
+    cluster_has_unknown_size: bool,
+) -> DecoderErrorOr<(LookAheadElement, usize)> {
+    let element_id = streamer.read_element_id()?;
+    if cluster_has_unknown_size && matches!(element_id, EBML_MASTER_ELEMENT_ID | CLUSTER_ELEMENT_ID) {
+        return Ok((LookAheadElement::ClusterEnd, streamer.position()));
+    }
+
+    let element_end_from_size = |streamer: &mut Streamer<'_>, size: usize| {
+        streamer
+            .position()
+            .checked_add(size)
+            .ok_or_else(|| DecoderError::corrupted("Element extends past the representable size"))
+    };
+    let read_known_element_end = |streamer: &mut Streamer<'_>| {
+        let Some(size) = streamer.read_element_size()? else {
+            return Err(DecoderError::corrupted(
+                "Cannot skip past an element with an unknown size",
+            ));
+        };
+        element_end_from_size(streamer, size)
+    };
+
+    if element_id == SIMPLE_BLOCK_ID {
+        let content_size = streamer.read_variable_size_integer()?;
+        let element_end = element_end_from_size(streamer, content_size as usize)?;
+        let block = read_look_ahead_block_header(streamer, element_end)?;
+        return Ok((block, element_end));
+    }
+
+    let element_end = read_known_element_end(streamer)?;
+    if element_id != BLOCK_GROUP_ID {
+        return Ok((LookAheadElement::Other, element_end));
+    }
+    while streamer.position() < element_end {
+        let child_element_id = streamer.read_element_id()?;
+        if child_element_id == BLOCK_ID {
+            let content_size = streamer.read_variable_size_integer()?;
+            let block_end = element_end_from_size(streamer, content_size as usize)?;
+            if block_end > element_end {
+                return Err(DecoderError::corrupted("Block extends past the end of its BlockGroup"));
+            }
+            let block = read_look_ahead_block_header(streamer, block_end)?;
+            return Ok((block, element_end));
+        }
+        let child_element_end = read_known_element_end(streamer)?;
+        streamer.seek_to_position(child_element_end)?;
+    }
+    Ok((LookAheadElement::Other, element_end))
+}
+
+// Fails with EndOfStream until the next block of the track or the end of the cluster is buffered.
+fn duration_until_next_block_of_track(
+    streamer: &mut Streamer<'_>,
+    state: &mut BlockReadingState<'_>,
+    block_position: usize,
+    block_end: usize,
+    track_number: u64,
+    timestamp: Duration,
+) -> DecoderErrorOr<Duration> {
+    let media_segment_data = &mut *state.media_segment_data;
+    let remaining_bytes = media_segment_data.remaining_bytes;
+    let look_ahead = media_segment_data
+        .block_waiting_for_duration
+        .get_or_insert_with(|| BlockWaitingForDuration {
+            scanned_length: block_end.wrapping_sub(block_position),
+        });
+
+    let next_block_timestamp = loop {
+        if remaining_bytes.is_some_and(|remaining_bytes| look_ahead.scanned_length >= remaining_bytes) {
+            break None;
+        }
+        let element_position = block_position.saturating_add(look_ahead.scanned_length);
+        seek_cursor_to(streamer.cursor(), element_position)?;
+        let (element, element_end) = read_look_ahead_element(streamer, remaining_bytes.is_none())?;
+        let scanned_length = element_end.wrapping_sub(block_position);
+        if remaining_bytes.is_some_and(|remaining_bytes| scanned_length > remaining_bytes) {
+            return Err(DecoderError::corrupted(
+                "An element extends past the end of its Cluster",
+            ));
+        }
+        match element {
+            LookAheadElement::Block {
+                track_number: element_track_number,
+                timestamp_offset,
+            } if element_track_number == track_number => {
+                let Some(context) = state.track_block_contexts.get(&track_number) else {
+                    return Err(DecoderError::corrupted("Block belongs to an unknown track"));
+                };
+                break Some(block_timestamp_to_duration(
+                    media_segment_data.timecode,
+                    state.segment_information.timestamp_scale(),
+                    context,
+                    timestamp_offset,
+                ));
+            }
+            LookAheadElement::ClusterEnd => break None,
+            LookAheadElement::Block { .. } | LookAheadElement::Other => {
+                look_ahead.scanned_length = scanned_length;
+            }
+        }
+    };
+    media_segment_data.block_waiting_for_duration = None;
+    seek_cursor_to(streamer.cursor(), block_end)?;
+
+    let track_parsing_state = state.track_parsing_states.entry(track_number).or_default();
+    let Some(next_block_timestamp) = next_block_timestamp else {
+        return Ok(track_parsing_state.previous_duration_from_next_block);
+    };
+    let duration = max(next_block_timestamp - timestamp, Duration::zero());
+    track_parsing_state.previous_duration_from_next_block = duration;
+    Ok(duration)
 }
 
 struct BlockReadingState<'a> {
     segment_information: &'a SegmentInformation,
     track_entries: &'a TrackEntries,
-    tracks_needing_codec_configuration: &'a mut HashSet<u64>,
+    track_parsing_states: &'a mut HashMap<u64, TrackParsingState>,
     track_block_contexts: &'a mut TrackBlockContexts,
     media_segment_data: &'a mut MediaSegmentParsingData,
     result: &'a mut ParseMediaSegmentResult,
@@ -282,6 +438,13 @@ fn try_read_block(
                 state.track_block_contexts,
             )?
         };
+        if let Some(remaining_bytes) = state.media_segment_data.remaining_bytes
+            && streamer.position().wrapping_sub(block_position) > remaining_bytes
+        {
+            return Err(DecoderError::corrupted(
+                "An element extends past the end of its Cluster",
+            ));
+        }
 
         // NB: The parser calculates the timestamp from the context selected by the block's track identifier.
         //     Produce an error if one is not found.
@@ -307,6 +470,17 @@ fn try_read_block(
             return Ok(ControlFlow::Continue(()));
         }
         let current_position = streamer.position();
+        let duration = match block.duration() {
+            Some(duration) => duration,
+            None => duration_until_next_block_of_track(
+                streamer,
+                state,
+                block_position,
+                current_position,
+                block.track_number(),
+                timestamp,
+            )?,
+        };
         seek_cursor_to(streamer.cursor(), data_position)?;
 
         // FIXME: Support lacing.
@@ -331,8 +505,9 @@ fn try_read_block(
 
         // Every decode sequence begins with the track's configuration, so that a decoder can be created
         // for the frame that starts it.
+        let track_parsing_state = state.track_parsing_states.entry(block.track_number()).or_default();
         let mut codec_configuration: Option<Box<[u8]>> = None;
-        if state.tracks_needing_codec_configuration.remove(&block.track_number()) {
+        if std::mem::take(&mut track_parsing_state.needs_codec_configuration) {
             codec_configuration = Some(Box::from(codec_initialization_data_for_track(
                 state.track_entries,
                 block.track_number(),
@@ -343,7 +518,7 @@ fn try_read_block(
             codec_id_for_track(state.track_entries, block.track_number()),
             timestamp,
             timestamp,
-            block.duration().unwrap_or(Duration::zero()),
+            duration,
             flags,
             frame_data,
             codec_configuration,
@@ -495,6 +670,9 @@ impl ByteStreamParser for WebMByteStreamParser {
 
             self.current_media_segment_data = Some(cluster_header);
             self.cluster_has_been_read = true;
+            for track_parsing_state in self.track_parsing_states.values_mut() {
+                track_parsing_state.previous_duration_from_next_block = Duration::zero();
+            }
         }
 
         assert!(self.current_media_segment_data.is_some());
@@ -503,7 +681,7 @@ impl ByteStreamParser for WebMByteStreamParser {
         let mut state = BlockReadingState {
             segment_information,
             track_entries: &self.track_entries,
-            tracks_needing_codec_configuration: &mut self.tracks_needing_codec_configuration,
+            track_parsing_states: &mut self.track_parsing_states,
             track_block_contexts: &mut self.track_block_contexts,
             media_segment_data: self.current_media_segment_data.as_mut().unwrap(),
             result: &mut result,
@@ -589,4 +767,4 @@ impl ByteStreamParser for WebMByteStreamParser {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
