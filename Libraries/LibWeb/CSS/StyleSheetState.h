@@ -18,6 +18,7 @@
 #include <AK/Utf16View.h>
 #include <AK/Weakable.h>
 #include <LibGC/Cell.h>
+#include <LibGC/Member.h>
 #include <LibGC/Weak.h>
 #include <LibWeb/CSS/CSSRule.h>
 #include <LibWeb/CSS/CSSRuleList.h>
@@ -106,7 +107,7 @@ public:
     void recalculate_rule_caches();
     void record_conditions_for_owners();
 
-    HashTable<GC::Ptr<DOM::Node>> const& owning_documents_or_shadow_roots() const { return m_owning_documents_or_shadow_roots; }
+    ReadonlySpan<GC::Member<DOM::Node>> owning_documents_or_shadow_roots() const;
     void add_owning_document_or_shadow_root(DOM::Node& document_or_shadow_root);
     void remove_owning_document_or_shadow_root(DOM::Node& document_or_shadow_root);
     void invalidate_owners();
@@ -142,8 +143,8 @@ public:
     bool is_injected() const { return m_is_injected; }
     void set_injected() { m_is_injected = true; }
 
-    GC::Ptr<DOM::Document const> constructor_document() const { return m_constructor_document; }
-    void set_constructor_document(GC::Ptr<DOM::Document const> constructor_document) { m_constructor_document = constructor_document; }
+    GC::Ptr<DOM::Document const> constructor_document() const;
+    void set_constructor_document(GC::Ptr<DOM::Document const>);
 
     bool disallow_modification() const { return m_native_sheet.flag(RustStyleSheet::Flag::DisallowModification); }
 
@@ -155,21 +156,17 @@ public:
     LoadingState loading_state() const;
     void check_if_loading_completed();
 
-    u64 style_engine_occurrence_id() const { return m_style_engine_occurrence_id; }
-    void set_style_engine_occurrence_id(u64 identity) { m_style_engine_occurrence_id = identity; }
+    u64 style_engine_occurrence_id() const;
+    void set_style_engine_occurrence_id(u64);
 
     // The sheet's StyleEngine program handle, one-based, or 0 while it has none.
-    [[nodiscard]] SheetID style_engine_sheet_id() const { return m_style_engine_sheet_id; }
-    void set_style_engine_sheet_id(SheetID sheet_id) { m_style_engine_sheet_id = sheet_id; }
+    [[nodiscard]] SheetID style_engine_sheet_id() const;
+    void set_style_engine_sheet_id(SheetID);
 
     // Whether the sheet's rules are compiled in a program the document's sheets with the same contents share.
-    [[nodiscard]] bool shares_compiled_style_sheet() const { return m_shares_compiled_style_sheet; }
-    void set_shares_compiled_style_sheet(bool shares) { m_shares_compiled_style_sheet = shares; }
-    [[nodiscard]] bool compiled_style_sheet_is_unshareable() const { return m_compiled_style_sheet_is_unshareable; }
-    void mark_compiled_style_sheet_unshareable() { m_compiled_style_sheet_is_unshareable = true; }
+    [[nodiscard]] bool shares_compiled_style_sheet() const;
 
-    DOM::Element* owner_node() { return m_owner_node.ptr(); }
-    DOM::Element const* owner_node() const { return m_owner_node.ptr(); }
+    DOM::Element* owner_node() const;
     void set_owner_node(DOM::Element*);
 
     Optional<String> href() const;
@@ -184,8 +181,8 @@ public:
     //         See fetch_a_style_resource().
     Optional<ReferrerPolicy::ReferrerPolicy> fetched_referrer_policy() const { return m_fetched_referrer_policy; }
 
-    Utf16String const& title() const { return m_title; }
-    void set_title(Utf16String title) { m_title = move(title); }
+    Utf16String const& title() const;
+    void set_title(Utf16String);
 
     GC::Ref<MediaList> media() const;
     RustMediaList const& native_media_list() const { return m_native_sheet.media(); }
@@ -216,7 +213,6 @@ private:
     Parser::ParsingParams make_parsing_params() const;
 
     RustStyleSheet m_native_sheet;
-    u64 m_style_engine_occurrence_id;
     struct DocumentMediaState {
         AK_ALLOC_WITH_KMALLOC;
 
@@ -228,12 +224,10 @@ private:
     Vector<NonnullOwnPtr<DocumentMediaState>> m_document_media_states;
     mutable GC::Weak<CSSStyleSheet> m_cssom_sheet;
     mutable GC::Weak<MediaList> m_media;
-    GC::Ptr<DOM::Element> m_owner_node;
     WeakPtr<StyleSheetState> m_parent_style_sheet;
     Optional<::URL::URL> m_location;
     Optional<::URL::URL> m_requested_url;
     Optional<ReferrerPolicy::ReferrerPolicy> m_fetched_referrer_policy;
-    Utf16String m_title;
 
     mutable GC::Weak<CSSRuleList> m_rules;
     GC::Ptr<DOM::Document> m_parsing_document;
@@ -244,15 +238,10 @@ private:
     WeakPtr<StyleSheetImport> m_owner_import;
 
     Optional<::URL::URL> m_base_url;
-    GC::Ptr<DOM::Document const> m_constructor_document;
-    HashTable<GC::Ptr<DOM::Node>> m_owning_documents_or_shadow_roots;
     OwnPtr<StyleRuleCache> m_rule_cache;
 
     Vector<StyleSheetImport&> m_critical_subresources;
 
-    SheetID m_style_engine_sheet_id;
-    bool m_shares_compiled_style_sheet { false };
-    bool m_compiled_style_sheet_is_unshareable { false };
     bool m_is_injected { false };
     bool m_visiting_edges { false };
 };

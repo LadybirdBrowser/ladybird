@@ -23,6 +23,7 @@
 #include <LibWeb/CSS/StyleSheetInvalidation.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/DOM/StyleElementBase.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
@@ -31,6 +32,7 @@
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::CSS {
@@ -102,8 +104,7 @@ WebIDL::ExceptionOr<NonnullRefPtr<StyleSheetState>> StyleSheetState::create_cons
 }
 
 StyleSheetState::StyleSheetState(RustRuleList rules, GC::Ptr<DOM::Document> document, RustMediaList media, Optional<::URL::URL> location, Optional<ReferrerPolicy::ReferrerPolicy> fetched_referrer_policy, StyleSheetImport const* import)
-    : m_native_sheet(move(rules), move(media))
-    , m_style_engine_occurrence_id(m_native_sheet.identity())
+    : m_native_sheet(move(rules), move(media), this)
     , m_parent_style_sheet(import ? import->parent_style_sheet() : nullptr)
     , m_fetched_referrer_policy(fetched_referrer_policy)
     , m_parsing_document(document)
@@ -215,14 +216,16 @@ void StyleSheetState::visit_edges(GC::Cell::Visitor& visitor)
     m_visiting_edges = true;
     ScopeGuard finish = [&] { m_visiting_edges = false; };
     visitor.visit(m_cssom_sheet.ptr());
-    visitor.visit(m_owner_node);
+    auto& engine = m_native_sheet.engine();
+    visitor.visit(engine.owner_node);
     visitor.visit(m_media.ptr());
     visitor.visit(m_rules.ptr());
     visitor.visit(m_parsing_document);
-    visitor.visit(m_constructor_document);
+    visitor.visit(engine.constructor_document);
     for (auto const& import : m_imports)
         import.value->visit_edges(visitor);
-    visitor.visit(m_owning_documents_or_shadow_roots);
+    for (auto const& owner : owning_documents_or_shadow_roots())
+        visitor.visit(owner);
     // NB: Weak back-references and font-face connections are traced by their owners.
     visitor.ignore(m_parent_style_sheet);
     visitor.ignore(m_owner_import);
@@ -236,13 +239,13 @@ void StyleSheetState::visit_edges(GC::Cell::Visitor& visitor)
 size_t StyleSheetState::external_memory_size() const
 {
     size_t size = sizeof(*this);
-    size = JS::saturating_add_external_memory_size(size, JS::utf16_string_external_memory_size(m_title));
+    size = JS::saturating_add_external_memory_size(size, JS::utf16_string_external_memory_size(title()));
     if (!m_rules)
         size = JS::saturating_add_external_memory_size(size, m_native_sheet.rules().external_memory_size());
     size = JS::saturating_add_external_memory_size(size, JS::hash_map_external_memory_size(m_css_connected_font_faces));
     size = JS::saturating_add_external_memory_size(size, JS::vector_external_memory_size(m_import_rules));
     size = JS::saturating_add_external_memory_size(size, JS::hash_map_external_memory_size(m_imports));
-    size = JS::saturating_add_external_memory_size(size, JS::hash_table_external_memory_size(m_owning_documents_or_shadow_roots));
+    size = JS::saturating_add_external_memory_size(size, StyleEngineFFI::rust_style_sheet_owners_external_memory_size(m_native_sheet.handle()));
     size = JS::saturating_add_external_memory_size(size, JS::vector_external_memory_size(m_critical_subresources));
     return size;
 }
@@ -364,7 +367,7 @@ void StyleSheetState::add_owning_document_or_shadow_root(DOM::Node& document_or_
     // NB: Only a document that becomes an owner asks whether one was, so a sheet's thousandth shadow root does not
     //     walk the owners before it.
     auto had_document_owner = document_or_shadow_root.is_document() && has_document_owner();
-    m_owning_documents_or_shadow_roots.set(document_or_shadow_root);
+    StyleEngineFFI::rust_style_sheet_add_owner(m_native_sheet.handle(), &document_or_shadow_root);
     document_or_shadow_root.document().note_style_sheet_set_change();
 
     // CSSOM's "add a CSS style sheet" steps bail out once the disabled flag is set, so ownership alone should not
@@ -387,9 +390,9 @@ void StyleSheetState::add_owning_document_or_shadow_root(DOM::Node& document_or_
 void StyleSheetState::remove_owning_document_or_shadow_root(DOM::Node& document_or_shadow_root)
 {
     bool is_removing_last_document_owner = false;
-    if (document_or_shadow_root.is_document() && m_owning_documents_or_shadow_roots.contains(document_or_shadow_root)) {
+    if (document_or_shadow_root.is_document() && StyleEngineFFI::rust_style_sheet_has_owner(m_native_sheet.handle(), &document_or_shadow_root)) {
         is_removing_last_document_owner = true;
-        for (auto& owner : m_owning_documents_or_shadow_roots) {
+        for (auto& owner : owning_documents_or_shadow_roots()) {
             if (owner.ptr() != &document_or_shadow_root && owner->is_document()) {
                 is_removing_last_document_owner = false;
                 break;
@@ -404,7 +407,7 @@ void StyleSheetState::remove_owning_document_or_shadow_root(DOM::Node& document_
     if (!disabled())
         forget_font_feature_values();
 
-    m_owning_documents_or_shadow_roots.remove(document_or_shadow_root);
+    StyleEngineFFI::rust_style_sheet_remove_owner(m_native_sheet.handle(), &document_or_shadow_root);
     document_or_shadow_root.document().note_style_sheet_set_change();
 
     for (auto const& import_rule : m_import_rules) {
@@ -431,13 +434,7 @@ void StyleSheetState::set_disabled(bool disabled)
 
     // A disabled sheet contributes nothing, so its declarations have to be taken back wherever they
     // were winning, and given back when it comes round again.
-    GC::RootVector<GC::Ref<DOM::Node>> owners;
-    for (auto const& owner : owning_documents_or_shadow_roots())
-        owners.append(*owner);
-    for (auto const& owner : owners) {
-        if (owning_documents_or_shadow_roots().contains(owner))
-            record_stylesheet_conditions(*this, owner, !disabled && native_media_list().matches());
-    }
+    record_conditions_for_owners();
 
     if (!disabled) {
         if (document) {
@@ -455,7 +452,7 @@ void StyleSheetState::set_disabled(bool disabled)
 
 void StyleSheetState::for_each_owning_style_scope(Function<void(StyleScope&)> const& callback) const
 {
-    for (auto& document_or_shadow_root : m_owning_documents_or_shadow_roots) {
+    for (auto& document_or_shadow_root : owning_documents_or_shadow_roots()) {
         auto& style_scope = document_or_shadow_root->is_shadow_root()
             ? as<DOM::ShadowRoot>(*document_or_shadow_root).style_scope()
             : document_or_shadow_root->document().style_scope();
@@ -521,7 +518,7 @@ void StyleSheetState::synchronize_fonts_after_rule_change()
 
 bool StyleSheetState::has_document_owner() const
 {
-    for (auto& document_or_shadow_root : m_owning_documents_or_shadow_roots) {
+    for (auto& document_or_shadow_root : owning_documents_or_shadow_roots()) {
         if (document_or_shadow_root->is_document())
             return true;
     }
@@ -542,10 +539,10 @@ bool StyleSheetState::has_counter_style_rules() const
 
 GC::Ptr<DOM::Document> StyleSheetState::owning_document() const
 {
-    if (!m_owning_documents_or_shadow_roots.is_empty())
-        return (*m_owning_documents_or_shadow_roots.begin())->document();
+    if (auto owners = owning_documents_or_shadow_roots(); !owners.is_empty())
+        return owners.first()->document();
 
-    if (auto* element = const_cast<StyleSheetState*>(this)->owner_node())
+    if (auto* element = owner_node())
         return element->document();
 
     return nullptr;
@@ -569,13 +566,7 @@ Optional<::URL::URL> StyleSheetState::style_resource_base_url() const
 // `invalidate_owners` resets that baseline first and compares for itself.
 void StyleSheetState::record_conditions_for_owners()
 {
-    GC::RootVector<GC::Ref<DOM::Node>> owners;
-    for (auto const& owner : owning_documents_or_shadow_roots())
-        owners.append(*owner);
-    for (auto const& owner : owners) {
-        if (owning_documents_or_shadow_roots().contains(owner))
-            record_stylesheet_conditions(*this, owner, native_media_list().matches() && !disabled());
-    }
+    record_stylesheet_conditions_for_owners(*this, native_media_list().matches() && !disabled());
 }
 
 bool StyleSheetState::evaluate_media_queries(DOM::Document const& document)
@@ -832,9 +823,65 @@ Optional<Utf16String> StyleSheetState::href_for_bindings() const
     return {};
 }
 
+ReadonlySpan<GC::Member<DOM::Node>> StyleSheetState::owning_documents_or_shadow_roots() const
+{
+    auto const& owners = m_native_sheet.engine().owners;
+    return { owners.items, owners.size };
+}
+
+GC::Ptr<DOM::Document const> StyleSheetState::constructor_document() const
+{
+    return static_cast<DOM::Document const*>(m_native_sheet.engine().constructor_document.ptr());
+}
+
+void StyleSheetState::set_constructor_document(GC::Ptr<DOM::Document const> document)
+{
+    m_native_sheet.engine().constructor_document = const_cast<DOM::Document*>(document.ptr());
+}
+
+u64 StyleSheetState::style_engine_occurrence_id() const
+{
+    return m_native_sheet.engine().occurrence_id;
+}
+
+void StyleSheetState::set_style_engine_occurrence_id(u64 identity)
+{
+    m_native_sheet.engine().occurrence_id = identity;
+}
+
+SheetID StyleSheetState::style_engine_sheet_id() const
+{
+    return m_native_sheet.engine().engine_sheet_id;
+}
+
+void StyleSheetState::set_style_engine_sheet_id(SheetID sheet_id)
+{
+    m_native_sheet.engine().engine_sheet_id = sheet_id.value();
+}
+
+bool StyleSheetState::shares_compiled_style_sheet() const
+{
+    return m_native_sheet.engine().flags & DOM::RustFFI::SHEET_ENGINE_SHARES_COMPILED_STYLE_SHEET;
+}
+
+DOM::Element* StyleSheetState::owner_node() const
+{
+    return static_cast<DOM::Element*>(m_native_sheet.engine().owner_node.ptr());
+}
+
 void StyleSheetState::set_owner_node(DOM::Element* element)
 {
-    m_owner_node = element;
+    m_native_sheet.engine().owner_node = element;
+}
+
+Utf16String const& StyleSheetState::title() const
+{
+    return m_native_sheet.engine().title;
+}
+
+void StyleSheetState::set_title(Utf16String title)
+{
+    m_native_sheet.engine().title = move(title);
 }
 
 void StyleSheetState::set_parent_css_style_sheet(StyleSheetState* parent)

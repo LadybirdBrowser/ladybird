@@ -41,17 +41,12 @@ extern "C" {
 void style_engine_set_highlight_observing_elements(DocumentHost const*, u8 kind, ReadonlySpan<StyleNodeID> nodes);
 void style_engine_set_custom_highlight_observing_elements(DocumentHost const*, ReadonlySpan<StyleNodeID> nodes, ReadonlySpan<StyleAtomID> names);
 void style_engine_set_fold_id_and_class_name_case(DocumentHost const*, bool fold);
-void style_engine_set_html_element_namespace(DocumentHost const*, StyleAtomID namespace_atom);
 void style_engine_mark_relation_only_style_node(DocumentHost const*, StyleNodeID node);
 void style_engine_set_node_dom_paint_facts(DocumentHost const*, StyleNodeID node, u8 facts);
 void style_engine_set_element_unique_node_id(DocumentHost const*, StyleNodeID node, u64 unique_node_id);
 void style_engine_record_environment_change(DocumentHost const*, u8 changes);
 void style_engine_record_custom_property_registration_change(DocumentHost const*);
 void style_engine_flush(DocumentHost const*);
-void style_engine_finish_sheet_rules_replacement(DocumentHost const*, SheetID sheet, u32 declaration_block);
-void style_engine_attach_sheet(DocumentHost const*, SheetID sheet, TreeScopeID tree_scope, SheetID before_sheet);
-void style_engine_attach_sheet_occurrence(DocumentHost const*, SheetID sheet, TreeScopeID tree_scope, u64 identity, u64 before, bool conditions_hold);
-void style_engine_set_sheet_occurrence_conditions(DocumentHost const*, TreeScopeID tree_scope, u64 identity, bool conditions_hold);
 void style_engine_end_deferred_geometry_transaction_flush(DocumentHost const*);
 void style_engine_record_container_query_input(DocumentHost const*, StyleNodeID node);
 void style_engine_record_derived_element_style_input(DocumentHost const*, StyleNodeID node, u8 reaction, u8 inherited_style_groups);
@@ -163,10 +158,6 @@ public:
     // holds it while it holds the identity, which a base record or an assigned or pinned animation-overlay generation
     // keeps; an InstalledStyle holds it longer.
     [[nodiscard]] StyleEngineFFI::Record const* host_record(Layout::BegunRead const& read, StyleRecordID style_record) const;
-    // A sheet the host numbers itself, which the engine adds as it applies the host's writes.
-    [[nodiscard]] SheetID add_sheet(StyleEngineFFI::FfiCascadeOrigin origin);
-    // Ends a replacement of the sheet's rules that style_engine_begin_sheet_rules_replacement() began.
-    void finish_sheet_rules_replacement(SheetID sheet);
 
     // Interns one selector-mentioned name and returns its process-global atom, retained by this
     // document.
@@ -191,10 +182,6 @@ public:
 
     // A name both a selector and the DOM produce as text, with no interned identity on either side:
     // a language subtag and a `:dir()` keyword. Matched ASCII case-insensitively.
-
-    // The namespace an element of an HTML document is an HTML element in, or none in any other document. It changes
-    // only with the document's kind, so only a change goes to the engine.
-    void publish_html_element_namespace(StyleAtomID);
 
     // Interns the name an attribute fact is published under. The document host works out the other names it answers to
     // once per name, as demand expansion revisits every live attribute.
@@ -388,7 +375,6 @@ private:
     bool m_css_transitions_may_observe_style_changes { false };
     void set_geometry_read_deferred_transaction(bool) const;
     mutable bool m_geometry_read_deferred_transaction { false };
-    StyleAtomID m_html_element_namespace;
 };
 
 }

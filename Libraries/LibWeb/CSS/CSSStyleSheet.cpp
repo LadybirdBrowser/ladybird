@@ -71,8 +71,6 @@ void* web_css_style_sheet_construct(void* document, bool has_base_url, FlatPtr b
 size_t web_css_sheet_state_external_memory_size(void* state);
 void web_css_sheet_state_set_disabled(void* state, bool disabled);
 bool web_css_sheet_state_location(void* state, FlatPtr* location);
-FlatPtr web_css_sheet_state_title(void* state);
-void* web_css_sheet_state_owner_node(void* state);
 void* web_css_sheet_state_parent_style_sheet(void* state);
 void* web_css_sheet_state_media(void* state);
 void* web_css_sheet_state_owner_rule(void* state);
@@ -157,16 +155,6 @@ bool web_css_sheet_state_location(void* state, FlatPtr* location)
         return false;
     *location = href.release_value().into_raw();
     return true;
-}
-
-FlatPtr web_css_sheet_state_title(void* state)
-{
-    return Utf16String { state_of(state).title() }.into_raw();
-}
-
-void* web_css_sheet_state_owner_node(void* state)
-{
-    return static_cast<GC::Cell*>(state_of(state).owner_node());
 }
 
 void* web_css_sheet_state_parent_style_sheet(void* state)

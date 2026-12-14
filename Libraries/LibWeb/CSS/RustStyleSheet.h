@@ -9,6 +9,12 @@
 #include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/CSS/RustRule.h>
 
+namespace Web::DOM::RustFFI {
+
+struct SheetEngineState;
+
+}
+
 namespace Web::CSS {
 
 class RustStyleSheet {
@@ -19,8 +25,8 @@ public:
     using Flag = Parser::ValueParserFFI::NativeStyleSheetFlag;
     using MediaState = Parser::ValueParserFFI::NativeStyleSheetMediaState;
 
-    RustStyleSheet(RustRuleList rules, RustMediaList media)
-        : m_sheet(Parser::ValueParserFFI::rust_style_sheet_create(rules.handle(), media.handle()))
+    RustStyleSheet(RustRuleList rules, RustMediaList media, void const* companion)
+        : m_sheet(Parser::ValueParserFFI::rust_style_sheet_create(rules.handle(), media.handle(), companion))
         , m_rules(Parser::ValueParserFFI::rust_style_sheet_rules(m_sheet), RustRuleList::Ownership::Borrow)
         , m_media(Parser::ValueParserFFI::rust_style_sheet_media(m_sheet), RustMediaList::Ownership::Borrow)
     {
@@ -40,6 +46,8 @@ public:
     bool flag(Flag flag) const { return Parser::ValueParserFFI::rust_style_sheet_flag(m_sheet, flag); }
     void set_flag(Flag flag, bool value) { Parser::ValueParserFFI::rust_style_sheet_set_flag(m_sheet, flag, value); }
     Parser::ValueParserFFI::NativeStyleSheet const* handle() const { return m_sheet; }
+    // NB: The engine state starts the native sheet.
+    DOM::RustFFI::SheetEngineState& engine() const { return *reinterpret_cast<DOM::RustFFI::SheetEngineState*>(const_cast<Parser::ValueParserFFI::NativeStyleSheet*>(m_sheet)); }
 
 private:
     // These are non-owning views into the Rust sheet. NativeStyleSheet owns the lists.

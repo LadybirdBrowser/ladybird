@@ -80,6 +80,13 @@ impl Inherits<StyleSheet> for CSSStyleSheet {
 }
 
 impl CSSStyleSheet {
+    #[cfg_attr(
+        ladybird_gc_lints,
+        expect(
+            gc_container_on_stack,
+            reason = "the CSS::StyleSheetState of the sheet traces the nodes it holds"
+        )
+    )]
     pub(crate) fn create(vm: &Vm, state: CppCell, native: Rc<NativeStyleSheet>) -> Ref<Self> {
         allocate(vm, |_| Self {
             style_sheet: StyleSheet::new(state, native),
@@ -96,6 +103,10 @@ impl CSSStyleSheet {
 
     pub(crate) fn native_rules(&self) -> Rc<NativeRuleList> {
         self.style_sheet.native_rules()
+    }
+
+    pub(crate) fn native(&self) -> &NativeStyleSheet {
+        self.style_sheet.native()
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-cssstylesheet

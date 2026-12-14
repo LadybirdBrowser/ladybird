@@ -95,6 +95,11 @@ pub struct OwnedRc<T> {
 }
 
 impl<T> OwnedRc<T> {
+    pub(crate) fn get(&self) -> Option<&T> {
+        // SAFETY: A non-null pointer is a reference this handle owns.
+        unsafe { self.pointer.as_ref() }
+    }
+
     fn take(&mut self) -> Option<std::rc::Rc<T>> {
         let pointer = std::mem::replace(&mut self.pointer, std::ptr::null());
         // SAFETY: A non-null pointer comes from `Rc::into_raw()`, and its reference is this handle's own.

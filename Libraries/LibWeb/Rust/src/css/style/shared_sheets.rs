@@ -88,10 +88,14 @@ impl SharedCompiledSheets {
     }
 
     fn release(&self, host: &DocumentHost, sheet: &SharedCompiledSheet) {
-        super::rule_writes::style_engine_begin_sheet_rules_replacement(host, sheet.sheet);
+        super::rule_writes::begin_sheet_rules_replacement(host, sheet.sheet);
         let declaration_block = host.next_declaration_block_version();
-        // SAFETY: The host is live and on its thread.
-        unsafe { super::boundary::finish_sheet_rules_replacement(host, sheet.sheet, declaration_block) };
+        if let Some(sheet) = sheet.sheet.checked_sub(1).map(super::pipeline::rule_store::SheetID) {
+            host.queue_change(ArenaChange::Style(StyleChange::FinishSheetRulesReplacement {
+                sheet,
+                declaration_block,
+            }));
+        }
         self.by_contents.borrow_mut().remove(&sheet.contents.identity());
         let mut sheets = self.sheets.borrow_mut();
         let variants = sheets.get_mut(&sheet.contents_lookup).expect("the sheet is shared");
@@ -105,6 +109,9 @@ impl SharedCompiledSheets {
     }
 }
 
+/// Lends the media environment of a document to a visit of it.
+pub(crate) type LendMediaEnvironment<'a> = dyn FnMut(&mut dyn FnMut(FfiMediaEnvironment<'_>)) + 'a;
+
 /// Where a host lends the environment of its document to a call, which it makes with `context` and the environment.
 pub type FfiWithMediaEnvironment =
     unsafe extern "C" fn(*mut c_void, *mut c_void, unsafe extern "C" fn(*mut c_void, FfiMediaEnvironment<'_>));
@@ -113,23 +120,15 @@ pub type FfiWithMediaEnvironment =
 /// sheets with the same contents and base URL, compiling one if none does, and answers the sheet number of the program,
 /// or 0 where the sheet is to have one of its own. `with_environment` lends the document's media environment for a
 /// compilation, which notes in `declares_transitions` whether a rule declares transitions.
-///
-/// # Safety
-///
-/// `with_environment` must call its callback once, with an environment that stays valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_sheet_share_compiled(
+pub(crate) fn share_compiled(
     host: &DocumentHost,
     sheet: &NativeStyleSheet,
-    tree_scope: u32,
-    base_url: ak::Span<'_, u8>,
-    environment_context: *mut c_void,
-    with_environment: FfiWithMediaEnvironment,
+    tree_scope: TreeScopeID,
+    base_url: &[u8],
+    with_environment: &mut LendMediaEnvironment<'_>,
     declares_transitions: &mut bool,
 ) -> u32 {
-    let tree_scope = TreeScopeID(tree_scope);
     let shared_sheets = host.shared_compiled_sheets();
-    let base_url = base_url.as_slice();
     let Some(contents) = sheet.rules().shared_contents() else {
         return 0;
     };
@@ -151,7 +150,7 @@ pub unsafe extern "C" fn rust_style_sheet_share_compiled(
     } else {
         let contents_key = PointerKey::new(&contents, ());
         let contents = NativeStyleSheet::new(NativeRuleList::from_parsed(contents), MediaList::new(Arc::default()));
-        let sheet_id = super::rule_writes::style_engine_add_sheet(host, super::bridge::FfiCascadeOrigin::Author);
+        let sheet_id = super::rule_writes::add_sheet(host, super::bridge::FfiCascadeOrigin::Author);
         let shared = Rc::new(SharedCompiledSheet {
             contents_lookup,
             base_url: base_url.into(),
@@ -164,8 +163,7 @@ pub unsafe extern "C" fn rust_style_sheet_share_compiled(
             *declares_transitions |= compile_shared_contents(&shared.contents, environment.borrow(), host, sheet_id);
             evaluate_media_queries(host, &shared, environment);
         };
-        // SAFETY: Guaranteed by the caller.
-        unsafe { lend_environment(environment_context, with_environment, &mut compile) };
+        with_environment(&mut compile);
         shared_sheets
             .by_contents
             .borrow_mut()
@@ -216,16 +214,15 @@ fn evaluate_media_queries(host: &DocumentHost, shared: &SharedCompiledSheet, env
 
 /// Detaches the occurrence `identity` of `sheet` from each of `tree_scopes`. A sheet that shares a compiled program keeps
 /// the program for a while after no tree scope holds it, and stops naming it unless `keeps_sharing`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_detach_occurrences(
+pub(crate) fn detach_occurrences(
     host: Option<&DocumentHost>,
     sheet: &NativeStyleSheet,
-    tree_scopes: ak::Span<'_, u32>,
+    tree_scopes: &[u32],
     identity: u64,
     keeps_sharing: bool,
 ) {
     let shared = sheet.shared_compiled();
-    for &tree_scope in tree_scopes.as_slice() {
+    for &tree_scope in tree_scopes {
         let host = host.expect("a document holds the sheet");
         let tree_scope = TreeScopeID(tree_scope);
         host.queue_change(ArenaChange::Style(StyleChange::DetachSheetOccurrence {
@@ -262,7 +259,8 @@ pub extern "C" fn rust_style_sheet_detach_occurrences(
 ///
 /// # Safety
 ///
-/// As for [`rust_style_sheet_share_compiled`]; `with_environment` must not destroy the host.
+/// `with_environment` must call its callback once, with an environment that stays valid for the call, and must not
+/// destroy the host.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_style_sheets_evaluate_shared_compiled_media(
     host: &DocumentHost,

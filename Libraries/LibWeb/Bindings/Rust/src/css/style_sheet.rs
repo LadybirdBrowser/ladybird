@@ -7,7 +7,6 @@
 //! StyleSheet, https://drafts.csswg.org/cssom/#the-stylesheet-interface
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::Utf16String;
@@ -27,8 +26,6 @@ unsafe extern "C" {
     fn web_css_sheet_state_external_memory_size(state: *mut c_void) -> usize;
     fn web_css_sheet_state_set_disabled(state: *mut c_void, disabled: bool);
     fn web_css_sheet_state_location(state: *mut c_void, location: *mut usize) -> bool;
-    fn web_css_sheet_state_title(state: *mut c_void) -> usize;
-    fn web_css_sheet_state_owner_node(state: *mut c_void) -> *mut c_void;
     fn web_css_sheet_state_parent_style_sheet(state: *mut c_void) -> *mut c_void;
     fn web_css_sheet_state_media(state: *mut c_void) -> *mut c_void;
 }
@@ -38,13 +35,20 @@ pub(crate) struct StyleSheet {
     /// The cell that holds the Web::CSS::StyleSheetState, which attaches the sheet to its documents and loads it.
     state: CppCell,
     /// The sheet's native rules, media and flags, which the state holds too.
-    #[gc(untraced)]
+    #[gc(untraced = "the CSS::StyleSheetState of the sheet traces the nodes it holds")]
     native: Rc<NativeStyleSheet>,
 }
 
 impl Wrappable for StyleSheet {}
 
 impl StyleSheet {
+    #[cfg_attr(
+        ladybird_gc_lints,
+        expect(
+            gc_container_on_stack,
+            reason = "the CSS::StyleSheetState of the sheet traces the nodes it holds"
+        )
+    )]
     pub(crate) fn new(state: CppCell, native: Rc<NativeStyleSheet>) -> Self {
         Self { state, native }
     }
@@ -64,6 +68,10 @@ impl StyleSheet {
 
     pub(crate) fn flag(&self, flag: NativeStyleSheetFlag) -> bool {
         self.native.flag(flag)
+    }
+
+    pub(crate) fn native(&self) -> &NativeStyleSheet {
+        &self.native
     }
 
     pub(crate) fn native_rules(&self) -> Rc<NativeRuleList> {
@@ -94,12 +102,12 @@ impl StyleSheet {
     // https://drafts.csswg.org/cssom/#dom-stylesheet-ownernode
     pub(crate) fn owner_node(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<CppInterface>> {
         // The ownerNode attribute must return the owner node.
-        // SAFETY: The cell is live.
-        let Some(node) = NonNull::new(unsafe { web_css_sheet_state_owner_node(self.state()) }) else {
+        // SAFETY: The node is wrapped before anything calls into C++.
+        let Some(node) = (unsafe { self.native.owner_node_cell(cx) }) else {
             return Ok(None);
         };
-        // SAFETY: LibWeb returns a live cell.
-        let node = unsafe { CppCell::from_raw(node.as_ptr()) };
+        // SAFETY: The sheet traces its owner node, which is live.
+        let node = unsafe { CppCell::from_raw(std::ptr::from_ref(node).cast_mut().cast()) };
         Ok(Some(wrap_cpp_cell(cx, &node)))
     }
 
@@ -115,8 +123,7 @@ impl StyleSheet {
     // https://drafts.csswg.org/cssom/#dom-stylesheet-title
     pub(crate) fn title(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
         // The title attribute must return the title or null if title is the empty string.
-        // SAFETY: The cell is live, and LibWeb hands over the string.
-        let title = unsafe { Utf16String::from_raw_owned(web_css_sheet_state_title(self.state())) };
+        let title = self.native.title();
         Ok((!title.is_empty()).then_some(title))
     }
 

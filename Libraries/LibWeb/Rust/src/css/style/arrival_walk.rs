@@ -1309,18 +1309,6 @@ fn record_node_moved_in_dom_order(main_thread: &MainThread<'_>, node: NodeRef, o
     dom_inputs::link_nodes_in_dom_order(host, main_thread, &[node]);
 }
 
-/// See [`identity_of_shadow_root`].
-///
-/// # Safety
-///
-/// `shadow_root` must be a live shadow root of the document of `host`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_identify_shadow_root(host: &DocumentHost, shadow_root: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let (_, shadow_root) = unsafe { main_thread_and_node(shadow_root) };
-    identity_of_shadow_root(host, shadow_root)
-}
-
 /// See [`record_element_assigned_slot_changed`].
 ///
 /// # Safety

@@ -33,17 +33,11 @@ use crate::css::css_style_sheet::CSSStyleSheet;
 use crate::webidl::observable_array::{
     ObservableArrayType, append, clear, element_value, length, observable_array_hooks,
 };
+use libweb_rust::NativeStyleSheetFlag;
+use libweb_rust::dom::bindings::OnMainThreadByContract;
+use libweb_rust::dom::node::NodeCell;
 
 unsafe extern "C" {
-    /// Whether the constructed flag of the CSS::CSSStyleSheet is set.
-    fn web_dom_adopted_style_sheet_is_constructed(sheet: *mut c_void) -> bool;
-
-    /// Whether the constructor document of the CSS::CSSStyleSheet is the node document of the DOM::Node.
-    fn web_dom_adopted_style_sheet_was_constructed_for(sheet: *mut c_void, node: *mut c_void) -> bool;
-
-    /// Whether the DOM::Node is one of the documents or shadow roots that own the CSS::CSSStyleSheet.
-    fn web_dom_adopted_style_sheet_is_owned_by(sheet: *mut c_void, node: *mut c_void) -> bool;
-
     /// Announces to the style engine that the DOM::Node adopts the CSS::CSSStyleSheet, before the sheet that the
     /// engine places after it, which is null if it places none.
     fn web_dom_adopted_style_sheet_attached(node: *mut c_void, sheet: *mut c_void, before: *mut c_void);
@@ -75,6 +69,16 @@ static ADOPTED_STYLE_SHEETS_CLASS: JSHostClass = JSHostClass::new(
 /// The document or the shadow root that the array belongs to.
 fn document_or_shadow_root(array: Gc<HostArray>) -> *mut c_void {
     array.host_data.as_ptr()
+}
+
+/// [`document_or_shadow_root`] as the cell of the node.
+///
+/// # Safety
+///
+/// The array must be live for as long as the cell is used.
+unsafe fn document_or_shadow_root_cell<'a>(array: Gc<HostArray>) -> &'a NodeCell {
+    // SAFETY: The host data of the array is its document or shadow root, which the caller vouches is live.
+    unsafe { &*array.host_data.as_ptr().cast::<NodeCell>() }
 }
 
 /// The style sheet that the value is the wrapper of, if it is one.
@@ -131,13 +135,12 @@ impl ObservableArrayType for AdoptedStyleSheets {
                 Err(Exception::Dom("NotAllowedError", ak::Utf16String::from_utf8(message)).throw(cx))
             })
         };
-        let sheet = style_sheet.as_ptr().cast();
-        // SAFETY: The value keeps the sheet alive, and the array its document or shadow root.
-        if !unsafe { web_dom_adopted_style_sheet_is_constructed(sheet) } {
+        if !style_sheet.native().flag(NativeStyleSheetFlag::Constructed) {
             return not_allowed_error("StyleSheet's constructed flag is not set.");
         }
-        // SAFETY: As above.
-        if !unsafe { web_dom_adopted_style_sheet_was_constructed_for(sheet, document_or_shadow_root(array)) } {
+        // SAFETY: The array keeps its document or shadow root alive, and the check runs on the main thread.
+        let (node, cx) = unsafe { (document_or_shadow_root_cell(array), OnMainThreadByContract::new()) };
+        if !style_sheet.native().was_constructed_for(cx, node) {
             return not_allowed_error("Sharing a StyleSheet between documents is not allowed.");
         }
         Ok(())
@@ -166,9 +169,10 @@ impl ObservableArrayType for AdoptedStyleSheets {
         };
         let sheet = style_sheet.as_ptr().cast();
         let node = document_or_shadow_root(array);
-        // SAFETY: The value keeps the sheet alive, and the array its document or shadow root.
-        if !unsafe { web_dom_adopted_style_sheet_is_constructed(sheet) }
-            || !unsafe { web_dom_adopted_style_sheet_is_owned_by(sheet, node) }
+        // SAFETY: The array keeps its document or shadow root alive, and the check runs on the main thread.
+        let (node_cell, cx) = unsafe { (document_or_shadow_root_cell(array), OnMainThreadByContract::new()) };
+        if !style_sheet.native().flag(NativeStyleSheetFlag::Constructed)
+            || !style_sheet.native().is_owned_by(cx, node_cell)
         {
             return Ok(());
         }

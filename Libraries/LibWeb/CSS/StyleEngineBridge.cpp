@@ -108,16 +108,6 @@ Vector<StyleNodeID> StyleEngine::take_elements_awaiting_preparation_for_style_co
     return nodes;
 }
 
-SheetID StyleEngine::add_sheet(StyleEngineFFI::FfiCascadeOrigin origin)
-{
-    return SheetID { StyleEngineFFI::style_engine_add_sheet(m_render_document->host(), origin) };
-}
-
-void StyleEngine::finish_sheet_rules_replacement(SheetID sheet)
-{
-    StyleEngineFFI::style_engine_finish_sheet_rules_replacement(host(), sheet, StyleEngineFFI::style_engine_next_declaration_block_version(host()));
-}
-
 void StyleEngine::set_element_inline_style_properties(StyleNodeID node, Parser::ValueParserFFI::DeclarationBlock const* declarations)
 {
     if (StyleEngineFFI::style_engine_set_element_inline_style_properties(host(), node.value(), declarations))
@@ -221,13 +211,6 @@ bool StyleEngine::has_starting_style_rules()
 StyleAtomID StyleEngine::intern_atom(Utf16FlyString const& name)
 {
     return StyleAtomID { StyleEngineFFI::document_host_intern_atom(host(), name.raw_identity()) };
-}
-
-void StyleEngine::publish_html_element_namespace(StyleAtomID namespace_atom)
-{
-    // NB: The engine keeps the atom it was told alive, so an equal one names the same namespace.
-    if (exchange(m_html_element_namespace, namespace_atom) != namespace_atom)
-        StyleEngineFFI::style_engine_set_html_element_namespace(host(), namespace_atom);
 }
 
 StyleEngine::WithheldFeaturesNowRead StyleEngine::take_withheld_features_now_read(Layout::BegunRead const& read)
