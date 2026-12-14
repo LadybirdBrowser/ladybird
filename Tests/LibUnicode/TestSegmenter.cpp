@@ -281,6 +281,31 @@ TEST_CASE(next_boundary_inclusive)
     check(6, 6);
 }
 
+TEST_CASE(next_boundary_after_seeking)
+{
+    auto segmenter = Unicode::Segmenter::create(Unicode::SegmenterGranularity::Grapheme);
+    auto check = [&](size_t first, size_t second, size_t end) {
+        EXPECT_EQ(segmenter->next_boundary(0), first);
+        EXPECT_EQ(segmenter->next_boundary(first), second);
+        EXPECT_EQ(segmenter->next_boundary(second), end);
+        EXPECT(!segmenter->next_boundary(end).has_value());
+
+        EXPECT_EQ(segmenter->previous_boundary(second), first);
+        EXPECT_EQ(segmenter->next_boundary(first), second);
+        EXPECT_EQ(segmenter->next_boundary(first), second);
+        EXPECT_EQ(segmenter->current_boundary(), second);
+
+        EXPECT(!segmenter->previous_boundary(0).has_value());
+        EXPECT_EQ(segmenter->next_boundary(0), first);
+    };
+
+    segmenter->set_segmented_text("ä👏🏾猫"_string);
+    check(2, 10, 13);
+
+    segmenter->set_segmented_text(u"ä👏🏾猫"_utf16);
+    check(1, 5, 6);
+}
+
 TEST_CASE(ascii_line_segmentation)
 {
     auto empty_segmenter = Unicode::Segmenter::try_create_for_ascii_line({});

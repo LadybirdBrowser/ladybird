@@ -591,16 +591,24 @@ public:
 
     virtual Optional<size_t> next_boundary(size_t boundary, Inclusive inclusive) override
     {
-        auto icu_boundary = align_boundary(boundary);
-
         // ICU's isBoundary() moves the iterator to the first boundary at or
         // after the offset, including when the offset isn't a boundary itself.
         if (inclusive == Inclusive::Yes) {
-            m_segmenter->isBoundary(icu_boundary);
+            m_segmenter->isBoundary(align_boundary(boundary));
             return static_cast<size_t>(m_segmenter->current());
         }
 
-        if (auto index = m_segmenter->following(icu_boundary); index != icu::BreakIterator::DONE)
+        // A caller walking the text in order starts at the boundary we just returned.
+        // ICU is already in place and the offset is at the start of a code point.
+        auto current = m_segmenter->current();
+        if (current >= 0 && static_cast<size_t>(current) == boundary) {
+            if (auto index = m_segmenter->next(); index != icu::BreakIterator::DONE)
+                return static_cast<size_t>(index);
+            // After preceding(0), ICU can be at offset zero but still return DONE from
+            // next(). Seek explicitly in that case as well as for an arbitrary offset.
+        }
+
+        if (auto index = m_segmenter->following(align_boundary(boundary)); index != icu::BreakIterator::DONE)
             return static_cast<size_t>(index);
 
         return {};
