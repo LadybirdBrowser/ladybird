@@ -246,8 +246,11 @@ static void inject_now(DOM::Document& document, ContentInjection const& injectio
 static bool time_came(DOM::Document const& document, ContentInjectionTime time)
 {
     switch (time) {
+    // INTEROP: A script that runs at document_start in a document whose parser has yet to start, as one whose parser
+    //          start is held, waits for its document element, as content scripts do, so that it can add elements to
+    //          the document, as in other browsers.
     case ContentInjectionTime::DocumentStart:
-        return true;
+        return document.ready_to_run_scripts() || document.document_element() || document.readiness() != HTML::DocumentReadyState::Loading;
     case ContentInjectionTime::DocumentEnd:
         return document.readiness() != HTML::DocumentReadyState::Loading;
     case ContentInjectionTime::DocumentIdle:
