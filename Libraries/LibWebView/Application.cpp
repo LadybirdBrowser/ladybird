@@ -1146,14 +1146,29 @@ void Application::remove_installed_extension(StringView id)
 {
     ScopeGuard update_pages = [] { ExtensionsUI::installed_extensions_changed(); };
     auto change = m_extension_registry->remove_installed(id);
-    // NB: A loaded extension stops first, so that what it keeps can be deleted with it.
+    // NB: A loaded extension stops first, so that what it keeps can be deleted with it. Only a running extension can
+    //     have set the URL to open once it is removed, as in other browsers.
+    Optional<String> uninstall_url;
     if (!change.is_error() && change.value() == InstalledExtensionChange::UnloadNow) {
+        if (auto extension = m_extension_registry->find_by_id(id))
+            uninstall_url = extension->uninstall_url();
         (void)unload_extension(id);
         change = m_extension_registry->remove_installed(id);
     }
     clear_site_data_of_forgotten_extensions();
-    if (change.is_error())
+    if (change.is_error()) {
         show_extension_error(*this, "Couldn’t remove extension"_string, { "Some files couldn’t be deleted."_string, change.release_error() });
+        return;
+    }
+    // NB: A removal that waits for the next start, as in a browser that does not own the profile, opens nothing.
+    if (change.value() != InstalledExtensionChange::Done)
+        return;
+    // NB: The Hub checked that the URL is an http or https URL as it was set. The tab is never private.
+    auto url = uninstall_url.has_value() ? URL::Parser::basic_parse(*uninstall_url) : Optional<URL::URL> {};
+    if (!url.has_value())
+        return;
+    if (auto view = open_blank_new_tab(Web::HTML::ActivateTab::Yes, nullptr, MayBePrivate::No); view.has_value())
+        view->load_from_browser_ui(*url);
 }
 
 // NB: Nothing can reach what the pages of a forgotten UUID kept, and an extension that gets the UUID again, as one with

@@ -108,7 +108,7 @@ storage.managed.get(): rejects Managed storage manifest not found
 storage.managed.onChanged: true
 runtime.setUninstallURL("https://example.com/goodbye"): resolves undefined
 runtime.setUninstallURL(""): resolves undefined
-runtime.setUninstallURL("ftp://example.com/"): rejects Invalid URL: "ftp://example.com/".
+runtime.setUninstallURL("ftp://example.com/"): rejects url must have the scheme http or https
 chrome.windows.getCurrent(callback): true, lastError: undefined
 chrome.windows.get(999999999, callback): lastError: Invalid window ID: 999999999
 after the page changed built-ins: moz-extension://c0ffee00-0000-4000-8000-000000000001/popup/popup.html?from=manifest

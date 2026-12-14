@@ -1,0 +1,6 @@
+{
+    "manifest_version": 2,
+    "name": "Uninstall URL test extension",
+    "version": "1.0",
+    "web_accessible_resources": ["war/*"]
+}
