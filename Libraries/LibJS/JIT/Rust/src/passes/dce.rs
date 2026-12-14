@@ -44,37 +44,41 @@ fn remove_dead_nodes(graph: &mut Graph, work: &Zone) {
     let live = work.alloc_slice_fill(count, false);
     let live_frames = work.alloc_slice_fill(graph.frame_states.len(), false);
     let mut pending = ZoneVec::with_capacity_in(count.min(256), work);
-    for block in &graph.blocks {
-        for node in block.nodes() {
+    // Visit users before their inputs where possible. By the time we reach
+    // a live input we've already marked it and needn't look at its effects.
+    for root in graph.blocks.iter().flat_map(|block| block.nodes()).rev() {
+        if live[root.index()] {
+            continue;
+        }
+        let data = graph.node(root);
+        if data.repr.is_some() && is_removable(&data.op) {
+            continue;
+        }
+        live[root.index()] = true;
+        pending.push(root);
+        while let Some(node) = pending.pop() {
             let data = graph.node(node);
-            if (data.repr.is_none() || !is_removable(&data.op)) && !live[node.index()] {
-                live[node.index()] = true;
-                pending.push(node);
-            }
-        }
-    }
-    while let Some(node) = pending.pop() {
-        let data = graph.node(node);
-        for &input in &data.inputs {
-            if !live[input.index()] {
-                live[input.index()] = true;
-                pending.push(input);
-            }
-        }
-        let mut frame = data.frame_state;
-        while let Some(id) = frame {
-            if live_frames[id.index()] {
-                break;
-            }
-            live_frames[id.index()] = true;
-            let state = graph.frame_state(id);
-            for &(_, value) in &state.values {
-                if !live[value.index()] {
-                    live[value.index()] = true;
-                    pending.push(value);
+            for &input in &data.inputs {
+                if !live[input.index()] {
+                    live[input.index()] = true;
+                    pending.push(input);
                 }
             }
-            frame = state.parent;
+            let mut frame = data.frame_state;
+            while let Some(id) = frame {
+                if live_frames[id.index()] {
+                    break;
+                }
+                live_frames[id.index()] = true;
+                let state = graph.frame_state(id);
+                for &(_, value) in &state.values {
+                    if !live[value.index()] {
+                        live[value.index()] = true;
+                        pending.push(value);
+                    }
+                }
+                frame = state.parent;
+            }
         }
     }
     for block in &mut graph.blocks {
