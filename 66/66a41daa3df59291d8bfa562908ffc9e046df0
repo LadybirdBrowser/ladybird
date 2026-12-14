@@ -1,0 +1,10 @@
+Ladybird keeps a single image from the content property inside the
+outside marker box. Blink’s PseudoElement::AttachLayoutTree() adds
+the image as a child of the marker. Gecko’s nsCSSFrameConstructor::
+CreateGeneratedContent() adds a GeneratedImageContent child. WebKit’s
+RenderTreeBuilder::List::buildMarkerContentRenderers() puts generated
+content in the marker’s container when marker content is enabled.
+
+Chrome 159.0.8154.58 and Firefox 151.0 placed the 5px image at x=35
+with the text at x=40, as Ladybird does. WebKit 26.5 ignored the
+content property, showing the list-style image when one was set.
