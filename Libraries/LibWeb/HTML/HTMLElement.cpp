@@ -437,6 +437,10 @@ void HTMLElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
     } else if (name == HTML::AttributeNames::inert) {
         // NB: libweb_rust updates the inertness, see Rust/src/html/inertness.rs.
         DOM::RustFFI::rust_html_update_inertness(this, DOM::RustFFI::InertnessUpdate::InertAttributeChanged);
+    } else if (name == HTML::AttributeNames::inputmode) {
+        // NB: The input mode of the focused area is part of the input method state, which asks the UI for a keyboard.
+        if (document().focused_area().ptr() == this)
+            document().page().client().page_did_change_input_method_context();
     }
 
     // 1. If namespace is not null, or localName is not the name of an event handler content attribute on element, then return.

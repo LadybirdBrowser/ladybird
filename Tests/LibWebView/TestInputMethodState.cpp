@@ -224,5 +224,19 @@ TEST_CASE(input_method_state)
     view->run_javascript("document.querySelector('div').focus()"_string);
     wait_for_state([&](auto const& state) { return state.is_enabled && state.input_mode == Web::HTML::InputMode::Telephone; });
 
+    // A change of the inputmode of the focused area pushes fresh state with no input event.
+    view->run_javascript("document.querySelector('div').inputMode = 'none'"_string);
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.input_mode == Web::HTML::InputMode::None; });
+    view->run_javascript("document.querySelector('div').removeAttribute('inputmode')"_string);
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.input_mode == Web::HTML::InputMode::Text; });
+
+    // So does a change of whether the focused field is read-only.
+    view->run_javascript("document.querySelectorAll('input')[1].focus()"_string);
+    wait_for_state([&](auto const& state) { return state.is_enabled && state.input_mode == Web::HTML::InputMode::Numeric; });
+    view->run_javascript("document.querySelectorAll('input')[1].readOnly = true"_string);
+    wait_for_state([&](auto const& state) { return !state.is_enabled; });
+    view->run_javascript("document.querySelectorAll('input')[1].readOnly = false"_string);
+    wait_for_state([&](auto const& state) { return state.is_enabled; });
+
     outln("PASS: every input-method state change notified the view");
 }
