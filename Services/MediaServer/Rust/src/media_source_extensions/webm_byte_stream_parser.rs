@@ -228,7 +228,7 @@ fn try_read_cluster_header(
     }
 
     let timestamp_scale = segment_information.unwrap().timestamp_scale();
-    let timecode = Duration::from_nanoseconds(clamp_to::<i64, _>(streamer.read_u64()?.wrapping_mul(timestamp_scale)));
+    let timecode = Duration::from_nanoseconds(clamp_to::<i64, _>(streamer.read_u64()?.saturating_mul(timestamp_scale)));
 
     let mut remaining_bytes = None;
     if let Some(cluster_size) = cluster_size {

@@ -129,6 +129,25 @@ fn a_block_that_extends_past_the_end_of_its_cluster_is_an_error() {
 }
 
 #[test]
+fn cluster_timecodes_saturate_when_the_timestamp_scale_overflows_them() {
+    let mut data = vp9_in_webm_initialization_segment();
+    let contents = cluster_contents_with_a_block_of_each_track(1u64 << 62);
+    append_cluster(&mut data, contents.len() as u64, &contents);
+
+    let result = parse_media_segment_after_initialization_segment(&data).unwrap();
+    assert!(result.completed_segment);
+    let video_frame = result
+        .coded_frames
+        .iter()
+        .find(|frame| frame.track_number == 1)
+        .unwrap();
+    assert_eq!(
+        video_frame.coded_frame.presentation_timestamp(),
+        Duration::from_nanoseconds(i64::MAX)
+    );
+}
+
+#[test]
 fn a_cluster_whose_header_is_incomplete_waits_for_more_data() {
     let data = read_test_file("./vp9_alpha_ramp.webm");
 
