@@ -2114,7 +2114,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 let Field::Bits(bits) = field else {
                     unreachable!("take_cell_fields() left only plain bits");
                 };
-                bytes.extend(bits.to_le_bytes()[..size as usize].iter().copied());
+                bytes.extend_from_slice(&bits.to_le_bytes()[..size as usize]);
                 next_field += 1;
             }
             let mut index = 0;
