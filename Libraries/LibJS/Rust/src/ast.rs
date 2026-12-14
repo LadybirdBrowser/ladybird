@@ -616,7 +616,6 @@ impl SyntaxTree<'_> {
         FunctionRow(match id.source {
             FunctionSource::Function | FunctionSource::StaticInitializer { .. } => self.b(id.node),
             FunctionSource::DefaultConstructor => self.extra(self.b(id.node) + 4),
-            FunctionSource::ClassFieldInitializer => self.b(self.b(id.node)),
         })
     }
 
@@ -681,11 +680,6 @@ impl SyntaxTree<'_> {
                 function.parsing_insights.uses_this_from_environment = false;
                 function
             }
-            FunctionSource::ClassFieldInitializer => self.synthetic_function(
-                None,
-                Statement::with_form(self, node, StatementForm::ClassFieldInitializer),
-                FunctionParameters::empty(self),
-            ),
             FunctionSource::StaticInitializer { class_start } => self.synthetic_function(
                 None,
                 Statement::with_form(self, node, StatementForm::StaticBlockBody { class_start }),
@@ -953,8 +947,6 @@ enum FunctionSource {
     Function,
     /// The constructor of the class node, which does not spell one out.
     DefaultConstructor,
-    /// The initializer of the field node.
-    ClassFieldInitializer,
     /// The static block node.
     StaticInitializer { class_start: u32 },
 }
@@ -1148,10 +1140,6 @@ impl<'a> ClassElementNode<'a> {
             tag::CLASS_FIELD | tag::COMPUTED_CLASS_FIELD => ClassElement::Field {
                 key: self.property_key(a, inner_tag == tag::COMPUTED_CLASS_FIELD),
                 initializer: (b != 0).then(|| Expression::new(tree, tree.a(b))),
-                initializer_function: FunctionId {
-                    node: inner,
-                    source: FunctionSource::ClassFieldInitializer,
-                },
                 is_static,
             },
             tag::CLASS_STATIC_BLOCK => {
@@ -1196,8 +1184,6 @@ pub enum ClassElement<'a> {
     Field {
         key: Expression<'a>,
         initializer: Option<Expression<'a>>,
-        /// The function that evaluates `initializer`, if there is one.
-        initializer_function: FunctionId,
         is_static: bool,
     },
     StaticInitializer {
@@ -1498,7 +1484,6 @@ pub struct CallExpressionData<'a> {
 #[derive(Clone, Copy)]
 pub struct SuperCallData<'a> {
     pub arguments: CallArguments<'a>,
-    pub is_synthetic: bool,
 }
 
 // =============================================================================
@@ -1734,28 +1719,6 @@ pub struct FunctionDeclarationData<'a> {
     pub function_id: FunctionId,
     pub name: Option<Identifier<'a>>,
     pub kind: FunctionKind,
-}
-
-/// The body of the function that evaluates the initializer of a class field.
-#[derive(Clone, Copy)]
-pub struct ClassFieldInitializerData<'a> {
-    pub expression: Expression<'a>,
-    /// The key of the field.
-    pub key: Expression<'a>,
-}
-
-impl ClassFieldInitializerData<'_> {
-    /// The name that an anonymous function in the field gets.
-    pub fn field_name(&self) -> Utf16String {
-        match self.key.kind() {
-            ExpressionKind::Identifier(identifier) => identifier.text().into(),
-            ExpressionKind::StringLiteral(literal) => literal.value(),
-            ExpressionKind::PrivateIdentifier(identifier) => identifier.name(),
-            ExpressionKind::NumericLiteral(literal) => crate::host::js_number_to_utf16(literal.value()),
-            ExpressionKind::BigIntLiteral(literal) => bigint_literal_digits(literal).into(),
-            _ => Utf16String::default(),
-        }
-    }
 }
 
 /// The digits of the source text of a BigInt literal, which ends in `n`.
@@ -2116,7 +2079,6 @@ pub struct AssignmentExpressionData<'a> {
     pub op: AssignmentOp,
     pub lhs: AssignmentLhs<'a>,
     pub rhs: Expression<'a>,
-    pub lhs_is_parenthesized: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -2381,7 +2343,6 @@ impl<'a> Expression<'a> {
                         value: Expression::with_form(tree, node, ExpressionForm::DefaultConstructorArgument),
                         is_spread: true,
                     }),
-                    is_synthetic: true,
                 });
             }
             ExpressionForm::DefaultConstructorArgument => {
@@ -2456,7 +2417,6 @@ impl<'a> Expression<'a> {
             }),
             tag::CALL if tree.tag(a) == tag::SUPER => ExpressionKind::SuperCall(SuperCallData {
                 arguments: CallArguments::List(List::new(tree, b, ())),
-                is_synthetic: false,
             }),
             tag::CALL | tag::NEW => {
                 let data = CallExpressionData {
@@ -2502,7 +2462,6 @@ impl<'a> Expression<'a> {
             op,
             lhs,
             rhs: Expression::new(tree, b),
-            lhs_is_parenthesized: tree.tag(a) == tag::PAREN,
         })
     }
 }
@@ -2525,8 +2484,6 @@ enum StatementForm {
     ExportedExpression,
     /// The declaration of `export default` of a function node.
     ExportedFunction,
-    /// The evaluation of the initializer of a class field node.
-    ClassFieldInitializer,
     /// The body of the default constructor of a class node.
     DefaultConstructorBody,
     /// The `return super(...args)` of the default constructor of a class node.
@@ -2578,9 +2535,6 @@ pub enum StatementKind<'a> {
     // Module
     Import(ImportStatementData<'a>),
     Export(ExportStatementData<'a>),
-
-    // Special
-    ClassFieldInitializer(ClassFieldInitializerData<'a>),
 }
 
 impl<'a> Statement<'a> {
@@ -2612,7 +2566,6 @@ impl<'a> Statement<'a> {
             }
             StatementForm::StaticBlockBody { class_start } => class_start,
             StatementForm::ExportedExpression => Expression::new(tree, node).source_offset(),
-            StatementForm::ClassFieldInitializer => Expression::new(tree, tree.a(tree.b(node))).source_offset(),
             StatementForm::ExpressionBodyReturn
             | StatementForm::ExportedFunction
             | StatementForm::DefaultConstructorBody
@@ -2629,12 +2582,6 @@ impl<'a> Statement<'a> {
             }
             StatementForm::StaticBlockBody { class_start } => {
                 tree.range_between(class_start, tree.block_end(tree.a(node)))
-            }
-            StatementForm::ClassFieldInitializer => {
-                let initializer = tree.b(node);
-                let mut range = Expression::new(tree, tree.a(initializer)).range();
-                range.end = tree.script.positions.lines.position(tree.pos(initializer));
-                range
             }
             _ => tree.range(self.source_offset()),
         }
@@ -2744,17 +2691,6 @@ impl<'a> Statement<'a> {
             StatementForm::ExportedFunction => {
                 let name = tree.script.index.name[tree.b(node) as usize];
                 return StatementKind::FunctionDeclaration(tree.function_declaration(node, name));
-            }
-            StatementForm::ClassFieldInitializer => {
-                return StatementKind::ClassFieldInitializer(ClassFieldInitializerData {
-                    expression: Expression::new(tree, tree.a(tree.b(node))),
-                    key: ClassElementNode {
-                        tree,
-                        node,
-                        class_start: 0,
-                    }
-                    .property_key(tree.a(node), tree.tag(node) == tag::COMPUTED_CLASS_FIELD),
-                });
             }
             StatementForm::DefaultConstructorBody => {
                 let has_super_class = tree.extra(tree.b(node)) != 0;
