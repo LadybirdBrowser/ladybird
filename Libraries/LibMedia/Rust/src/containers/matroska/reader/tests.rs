@@ -1961,3 +1961,95 @@ fn segment_duration_is_truncated_to_nanoseconds_and_ignored_when_nan() {
     assert_eq!(parse_duration(-1e300), Some(Duration::from_nanoseconds(i64::MIN)));
     assert!(parse_duration(f64::NAN).is_none());
 }
+
+struct TestTrack {
+    number: u64,
+    track_type: u64,
+    codec_id: &'static str,
+    default_duration: Option<u64>,
+}
+
+// A 20ms Opus packet: a CELT fullband 20ms frame configuration with one frame.
+const OPUS_PACKET_OF_20_MILLISECONDS: [u8; 3] = [0xf8, 0xff, 0xfe];
+
+fn make_matroska_with_tracks(tracks: &[TestTrack], append_cluster_contents: ClusterContentsAppender<'_>) -> Vec<u8> {
+    let mut data = Vec::new();
+    let ebml_header = begin_ebml_master(&mut data, EBML_MASTER_ELEMENT_ID);
+    append_ebml_string(&mut data, DOCTYPE_ELEMENT_ID, "webm");
+    append_ebml_uint(&mut data, DOCTYPE_VERSION_ELEMENT_ID, 4, 0);
+    finish_ebml_master(&mut data, ebml_header);
+
+    let segment = begin_ebml_master(&mut data, SEGMENT_ELEMENT_ID);
+    let info = begin_ebml_master(&mut data, SEGMENT_INFORMATION_ELEMENT_ID);
+    append_ebml_uint(&mut data, TIMESTAMP_SCALE_ID, 1000000, 0);
+    finish_ebml_master(&mut data, info);
+
+    let tracks_element = begin_ebml_master(&mut data, TRACK_ELEMENT_ID);
+    for track in tracks {
+        let track_entry = begin_ebml_master(&mut data, TRACK_ENTRY_ID);
+        append_ebml_uint(&mut data, TRACK_NUMBER_ID, track.number, 0);
+        append_ebml_uint(&mut data, TRACK_UID_ID, track.number, 0);
+        append_ebml_uint(&mut data, TRACK_TYPE_ID, track.track_type, 0);
+        append_ebml_string(&mut data, TRACK_CODEC_ID, track.codec_id);
+        if let Some(default_duration) = track.default_duration {
+            append_ebml_uint(&mut data, TRACK_DEFAULT_DURATION_ID, default_duration, 0);
+        }
+        if track.track_type == 1 {
+            let video = begin_ebml_master(&mut data, TRACK_VIDEO_ID);
+            append_ebml_uint(&mut data, PIXEL_WIDTH_ID, 16, 0);
+            append_ebml_uint(&mut data, PIXEL_HEIGHT_ID, 16, 0);
+            finish_ebml_master(&mut data, video);
+        }
+        finish_ebml_master(&mut data, track_entry);
+    }
+    finish_ebml_master(&mut data, tracks_element);
+
+    let cluster = begin_ebml_master(&mut data, CLUSTER_ELEMENT_ID);
+    append_ebml_uint(&mut data, TIMESTAMP_ID, 0, 0);
+    append_cluster_contents(&mut data);
+    finish_ebml_master(&mut data, cluster);
+    finish_ebml_master(&mut data, segment);
+    data
+}
+
+fn append_simple_block_of_track(data: &mut Vec<u8>, track_number: u8, timestamp: i16, frame: &[u8]) {
+    let mut block = vec![
+        0x80 | track_number,
+        (timestamp >> 8) as u8,
+        (timestamp & 0xff) as u8,
+        0x80,
+    ];
+    block.extend_from_slice(frame);
+    append_ebml_binary(data, SIMPLE_BLOCK_ID, &block);
+}
+
+fn next_block_timestamp_and_duration(
+    iterator: &mut SampleIterator,
+    cursor: &mut dyn MediaStreamCursor,
+) -> (Duration, Option<Duration>) {
+    let block = iterator.next_block(cursor).unwrap();
+    (block.timestamp().unwrap(), block.duration())
+}
+
+#[test]
+fn a_duration_parsed_from_the_packet_takes_precedence_over_the_default_duration() {
+    let append_cluster_contents = |data: &mut Vec<u8>| {
+        append_simple_block_of_track(data, 1, 0, &OPUS_PACKET_OF_20_MILLISECONDS);
+    };
+    let opus_track_with_default_duration = TestTrack {
+        number: 1,
+        track_type: 2,
+        codec_id: "A_OPUS",
+        default_duration: Some(10_000_000),
+    };
+    let data = make_matroska_with_tracks(&[opus_track_with_default_duration], &append_cluster_contents);
+    let stream = IncrementallyPopulatedStream::create_from_data(&data);
+    let reader = reader_from_stream(&stream).unwrap();
+    let mut cursor = stream.create_cursor();
+    let mut iterator = reader.create_sample_iterator(Some(1)).unwrap();
+
+    assert_eq!(
+        next_block_timestamp_and_duration(&mut iterator, &mut *cursor),
+        (Duration::zero(), Some(Duration::from_milliseconds(20)))
+    );
+}

@@ -1108,7 +1108,7 @@ impl Reader {
                 streamer.seek_to_position(content_end)?;
             }
 
-            set_block_duration_to_default(&mut block, context);
+            set_unknown_block_duration_to_default(&mut block, context);
         }
 
         Ok(block)
@@ -1205,7 +1205,7 @@ impl Reader {
                 }
                 block.set_duration(Duration::from_nanoseconds(duration_nanoseconds));
             } else {
-                set_block_duration_to_default(&mut block, context);
+                set_unknown_block_duration_to_default(&mut block, context);
             }
         }
 
@@ -1979,8 +1979,8 @@ fn block_timestamp_to_duration(
     cluster_timestamp + Duration::from_nanoseconds(timestamp_offset_in_cluster_offset)
 }
 
-fn set_block_duration_to_default(block: &mut Block, context: &TrackBlockContext) {
-    if context.default_duration != 0 {
+fn set_unknown_block_duration_to_default(block: &mut Block, context: &TrackBlockContext) {
+    if block.duration().is_none() && context.default_duration != 0 {
         block.set_duration(Duration::from_nanoseconds(clamp_to::<i64, _>(context.default_duration)));
     }
 }
