@@ -1,0 +1,40 @@
+Ladybird keeps a stationary pointer at the same device-pixel position
+when the browser zooms, then updates hover after layout. Blink keeps
+the widget position in MouseEventManager::SetLastKnownMousePosition()
+and uses it in RecomputeMouseHoverStateIfNeeded(). WebKit converts
+the window position in updateMouseEventTargetAfterLayoutIfNeeded().
+Gecko dispatches from the stored pointer location in PresShell::
+ProcessSynthMouseOrPointerMoveEvent().
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 all moved hover
+to the link under the stationary pointer at 110% CSS zoom. Injecting
+Ctrl and a wheel step left browser zoom unchanged in those headless
+runs. The Ladybird test changes browser zoom through the UI process.
+
+Ladybird rescales each pointer’s screen position for movement when
+the browser zooms. The local root hit tests again to locate the
+pointer in each iframe. A pointercancel keeps the coordinates of
+the last event dispatched to that pointer.
+
+Blink’s UpdateMouseMovementXY() subtracts screen positions. Gecko’s
+MouseEvent::GetMovementPoint() converts both device points at the
+current scale before subtracting them. WebKit’s MouseEvent::create()
+uses the platform event’s movementDelta().
+
+In a same-process iframe at 110% browser zoom, Chrome for Testing
+149.0.7827.55 and Firefox 151.0 reported movementX of 4 and movementY
+of -4 for a small move across the zoom change. WebKit 26.5 reported
+zero on both axes for injected moves even at 100%, so that run
+couldn’t confirm how it handles movement across a zoom change.
+
+Ladybird rescales only the top-level viewport position. Each embedder
+maps the pointer into the child viewport after layout. For a remote
+child it sends that position, or a leave, without firing a mousemove.
+
+The other engines also map mouse input into the target frame. In
+Chromium, RenderWidgetHostInputEventRouter::DispatchMouseEvent()
+sets the widget position Blink gets. WebKit uses convertFromRootView()
+in EventHandler::userInputEventDataForRemoteFrame(). Gecko calls
+TransformParentToChild() in BrowserParent::SendRealMouseEvent().
+This comparison covers input routing in the source. It doesn’t
+establish how those browsers update remote hover on a zoom.
