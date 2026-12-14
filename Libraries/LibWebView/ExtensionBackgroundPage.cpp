@@ -134,6 +134,7 @@ void ExtensionBackgroundPage::start()
     m_load_finished_at = {};
     m_started_document_id = {};
     m_start_has_ended = false;
+    ++m_start_serial;
     // NB: A watch for requests that waited before the view existed is kept, as it follows the view it now has.
     m_view->on_load_finish = [this](URL::URL const& loaded_url) {
         auto const& background_page_url = m_extension.background_page_url();
@@ -216,7 +217,14 @@ void ExtensionBackgroundPage::request_waits_for_start()
         auto host = m_view->traversable().active_document().host();
         if (!host || !host->is_open())
             return {};
+        m_watched_start_serial = m_start_serial;
         return host; }, [this] {
+        // NB: The page stopped responding before it crashed and started again, so the watch goes on with the new one.
+        if (m_watched_start_serial != m_start_serial) {
+            m_start_responsiveness_watch = nullptr;
+            request_waits_for_start();
+            return;
+        }
         warnln("The background page of the extension {} does not respond, so the requests that wait for it go on", m_extension.id());
         stop_holding_requests(); });
 }
