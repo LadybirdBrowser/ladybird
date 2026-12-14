@@ -610,6 +610,15 @@ impl StreamIdentification {
     }
 
     pub fn end_units_of_granule_position(&self, granule_position: i64) -> i64 {
+        let end_units = self.unclamped_end_units_of_granule_position(granule_position);
+        if self.codec_id == CodecID::Opus {
+            return end_units.max(0);
+        }
+        end_units
+    }
+
+    // Opus positions within the pre-skip end before the start of the stream.
+    pub fn unclamped_end_units_of_granule_position(&self, granule_position: i64) -> i64 {
         assert!(granule_position >= 0);
         if self.codec_id == CodecID::Theora {
             let shift = u32::from(self.theora_keyframe_granule_shift);
@@ -622,7 +631,7 @@ impl StreamIdentification {
             return frame_count;
         }
         if self.codec_id == CodecID::Opus {
-            return granule_position.wrapping_sub(i64::from(self.opus_pre_skip));
+            return granule_position.saturating_sub(i64::from(self.opus_pre_skip));
         }
         granule_position
     }

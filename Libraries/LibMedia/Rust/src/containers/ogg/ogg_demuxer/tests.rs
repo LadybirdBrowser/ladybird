@@ -417,6 +417,88 @@ fn demuxer_leaves_opus_pre_skip_out_and_trims_the_last_packet() {
 }
 
 #[test]
+fn opus_granule_positions_within_the_pre_skip_end_at_the_start() {
+    let mut packet = [0u8; 19];
+    packet[..8].copy_from_slice(b"OpusHead");
+    packet[8] = 1;
+    packet[9] = 1;
+    packet[10..12].copy_from_slice(&(OPUS_PRE_SKIP as u16).to_le_bytes());
+    let identification = identify_stream(&packet).unwrap().unwrap();
+
+    assert_eq!(identification.end_units_of_granule_position(0), 0);
+    assert_eq!(identification.end_units_of_granule_position(OPUS_PRE_SKIP - 1), 0);
+    assert_eq!(identification.end_units_of_granule_position(OPUS_PRE_SKIP + 960), 960);
+}
+
+fn serialize_page(flags: u8, granule_position: i64, sequence_number: u32, packets: &[&[u8]]) -> Vec<u8> {
+    let mut segment_sizes = Vec::new();
+    let mut payload = Vec::new();
+    for packet in packets {
+        assert!(packet.len() < 255);
+        segment_sizes.push(packet.len() as u8);
+        payload.extend_from_slice(packet);
+    }
+    let mut page = Vec::new();
+    page.extend_from_slice(b"OggS");
+    page.push(0);
+    page.push(flags);
+    page.extend_from_slice(&granule_position.to_le_bytes());
+    page.extend_from_slice(&1u32.to_le_bytes());
+    page.extend_from_slice(&sequence_number.to_le_bytes());
+    page.extend_from_slice(&[0; 4]);
+    page.push(segment_sizes.len() as u8);
+    page.extend_from_slice(&segment_sizes);
+    page.extend_from_slice(&payload);
+
+    let mut crc: u32 = 0;
+    for &byte in &page {
+        crc ^= u32::from(byte) << 24;
+        for _ in 0..8 {
+            crc = (crc << 1) ^ if crc & 0x8000_0000 != 0 { 0x04C1_1DB7 } else { 0 };
+        }
+    }
+    page[22..26].copy_from_slice(&crc.to_le_bytes());
+    page
+}
+
+#[test]
+fn demuxer_places_the_last_opus_page_after_a_page_within_the_pre_skip() {
+    const PRE_SKIP: u16 = 2000;
+    let mut identification_header = [0u8; 19];
+    identification_header[..8].copy_from_slice(b"OpusHead");
+    identification_header[8] = 1;
+    identification_header[9] = 1;
+    identification_header[10..12].copy_from_slice(&PRE_SKIP.to_le_bytes());
+    identification_header[12..16].copy_from_slice(&48000u32.to_le_bytes());
+    let mut comment_header = Vec::new();
+    comment_header.extend_from_slice(b"OpusTags");
+    comment_header.extend_from_slice(&[0; 8]);
+    // A single 20ms CELT frame of 960 samples.
+    let packet: &[u8] = &[0xF8, 0];
+
+    let mut data = serialize_page(0x02, 0, 0, &[&identification_header]);
+    data.extend(serialize_page(0, 0, 1, &[&comment_header]));
+    data.extend(serialize_page(0, 960, 2, &[packet]));
+    data.extend(serialize_page(0x04, 2880, 3, &[packet, packet]));
+
+    let demuxer = demuxer_for(&data).unwrap();
+    let (_track, mut reader) = track_of_type(&*demuxer, TrackType::Audio);
+    let frames = read_every_frame(&mut *reader);
+    let timing: Vec<(Duration, Duration)> = frames
+        .iter()
+        .map(|frame| (frame.presentation_timestamp(), frame.duration()))
+        .collect();
+    assert_eq!(
+        timing,
+        [
+            (Duration::zero(), Duration::zero()),
+            (Duration::zero(), Duration::zero()),
+            (Duration::zero(), time_of_sample(2880 - i64::from(PRE_SKIP), 48000)),
+        ]
+    );
+}
+
+#[test]
 fn demuxer_reads_theora_frames_and_their_keyframes() {
     let demuxer = demuxer_for(&read_fixture("Ogg/theora_vorbis_10fps.ogg")).unwrap();
     let (_track, mut reader) = track_of_type(&*demuxer, TrackType::Video);
