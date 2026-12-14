@@ -183,11 +183,10 @@ flatpak run --user --command=sh --devel org.ladybird.Ladybird
 
 ## Building the Windows installer
 
-The native Windows build is still experimental, and so are its packages. There is no `Distribution` preset for Windows
-yet, and a build of another preset targets the CPU of the build machine. A browser that is to run on other machines
-has to target a common CPU instead, and the crash reports it sends can only be read with the symbols of the same build.
-So turn on `LADYBIRD_BASELINE_CPU_TARGET` and `LADYBIRD_GENERATE_SYMBOL_FILES` in the build directory and build again
-before packaging it. In a Visual Studio command prompt:
+There is no `Distribution` preset for Windows yet, and a build of another preset targets the CPU of the build machine. A
+browser that is to run on other machines has to target a common CPU instead, and the crash reports it sends can only be
+read with the symbols of the same build. So turn on `LADYBIRD_BASELINE_CPU_TARGET` and `LADYBIRD_GENERATE_SYMBOL_FILES`
+in the build directory and build again before packaging it. In a Visual Studio command prompt:
 
 ```
 cmake -B Build\release -DLADYBIRD_BASELINE_CPU_TARGET=ON -DLADYBIRD_GENERATE_SYMBOL_FILES=ON
