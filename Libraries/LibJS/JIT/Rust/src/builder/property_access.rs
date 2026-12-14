@@ -44,6 +44,7 @@ use crate::ir::AccessorPart;
 use crate::ir::Block;
 use crate::ir::BranchCondition;
 use crate::ir::Comparison;
+use crate::ir::FrameField;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::ShapeCheck;
@@ -1020,6 +1021,50 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             cell,
         });
         Ok(Some((entries, key_check)))
+    }
+
+    /// Builds `dst = base.#property` from the instruction's property cache.
+    pub(super) fn try_build_get_private_by_id(
+        &mut self,
+        dst: Operand,
+        base: Operand,
+        cache: u32,
+    ) -> Result<bool, CompileFailure> {
+        let Some((entries, key_check)) = self.private_cache_entries(cache)? else {
+            return Ok(false);
+        };
+        self.build_get(dst, base, entries, key_check)
+    }
+
+    /// Builds `base.#property = src` from the instruction's property cache.
+    pub(super) fn try_build_put_private_by_id(
+        &mut self,
+        base: Operand,
+        src: Operand,
+        cache: u32,
+    ) -> Result<bool, CompileFailure> {
+        let Some((entries, key_check)) = self.private_cache_entries(cache)? else {
+            return Ok(false);
+        };
+        self.build_put(base, src, entries, key_check)
+    }
+
+    /// The entries of a private access's cache, whose key is the private
+    /// environment, with the check that it is the running one. Returns
+    /// nothing if the cache saw several.
+    fn private_cache_entries(&mut self, cache: u32) -> Result<Option<KeyedEntries<'a>>, CompileFailure> {
+        let Some(entries) = self.cache_entries(cache) else {
+            return Ok(None);
+        };
+        let Some((expected, cell)) = entries[0].key else {
+            return Ok(None);
+        };
+        if entries.iter().any(|entry| entry.key != entries[0].key) || !self.may_speculate(ExitKind::UnexpectedValue) {
+            return Ok(None);
+        }
+        let environment = self.frame_field(FrameField::PrivateEnvironment)?;
+        let key = self.emit(Op::BoxCell, &[environment], Some(Repr::Tagged));
+        Ok(Some((entries, Some(KeyCheck { key, expected, cell }))))
     }
 
     /// Checks that a key that is not a constant is the one speculated on.
