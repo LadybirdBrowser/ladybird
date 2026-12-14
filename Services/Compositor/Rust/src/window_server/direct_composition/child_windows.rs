@@ -16,7 +16,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CS_OWNDC, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HTTRANSPARENT, MSG,
     RegisterClassExW, SendMessageW, TranslateMessage, WM_APP, WM_CLOSE, WM_ERASEBKGND, WM_NCHITTEST, WNDCLASSEXW,
     WS_CHILDWINDOW, WS_DISABLED, WS_EX_NOPARENTNOTIFY, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_POPUP,
-    WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
 
@@ -104,7 +103,7 @@ extern "system" fn parking_window_procedure(window: HWND, message: u32, w_param:
                     WS_EX_NOPARENTNOTIFY | WS_EX_NOREDIRECTIONBITMAP,
                     CHILD_WINDOW_CLASS_NAME,
                     w!(""),
-                    WS_CHILDWINDOW | WS_DISABLED | WS_VISIBLE,
+                    WS_CHILDWINDOW | WS_DISABLED,
                     0,
                     0,
                     1,

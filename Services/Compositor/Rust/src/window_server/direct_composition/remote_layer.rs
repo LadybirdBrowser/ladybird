@@ -33,8 +33,8 @@ use windows::Win32::Graphics::DirectComposition::{
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE, DXGI_ALPHA_MODE_IGNORE, DXGI_ALPHA_MODE_PREMULTIPLIED};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::WindowsAndMessaging::{
-    SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOREDRAW, SWP_NOSENDCHANGING, SWP_NOZORDER,
-    SetWindowPos,
+    SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOCOPYBITS, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOREDRAW, SWP_NOSENDCHANGING,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetWindowPos,
 };
 use windows::core::{IUnknown, Interface};
 use windows_numerics::Matrix3x2;
@@ -162,6 +162,9 @@ pub(super) struct LayerState {
     painted_size: IntSize,
     window_size: IntSize,
     window_size_to_show: IntSize,
+    /// The window is hidden while the layer shows nothing, so that it covers nothing of the window it lies in, which
+    /// the presentation paints there meanwhile.
+    window_is_shown: bool,
 }
 
 pub(super) struct DirectCompositionRemoteLayer {
@@ -207,6 +210,7 @@ impl DirectCompositionRemoteLayer {
                 painted_size: IntSize::default(),
                 window_size: IntSize::default(),
                 window_size_to_show: IntSize::default(),
+                window_is_shown: false,
             })),
         })
     }
@@ -370,7 +374,8 @@ impl LayerState {
         if !std::mem::take(&mut self.natives.has_changes_to_show) {
             return;
         }
-        if self.window_size != self.window_size_to_show {
+        let window_is_to_show = !self.painted_size.is_empty();
+        if window_is_to_show && self.window_size != self.window_size_to_show {
             // SAFETY: The window is live, and the DPI awareness of the thread is put back after.
             unsafe {
                 let dpi_awareness = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -399,6 +404,41 @@ impl LayerState {
                 SetThreadDpiAwarenessContext(dpi_awareness);
             }
             self.window_size = self.window_size_to_show;
+        }
+        if self.window_is_shown != window_is_to_show {
+            // NB: Hiding the window uncovers a part of the window it lies in, which the presentation has to paint
+            //     again, so that call leaves redrawing on.
+            let shows_or_hides = if window_is_to_show {
+                SWP_SHOWWINDOW | SWP_NOREDRAW
+            } else {
+                SWP_HIDEWINDOW
+            };
+            // SAFETY: The window is live.
+            let result = unsafe {
+                SetWindowPos(
+                    self.window,
+                    None,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE
+                        | SWP_NOSIZE
+                        | SWP_NOZORDER
+                        | SWP_NOACTIVATE
+                        | SWP_NOSENDCHANGING
+                        | SWP_NOOWNERZORDER
+                        | shows_or_hides,
+                )
+            };
+            if result.is_err() {
+                // SAFETY: The call reads the error of this thread.
+                ak::warnln!(
+                    "Compositor: Unable to show or hide the window of a remote layer: error {}",
+                    unsafe { GetLastError() }.0
+                );
+            }
+            self.window_is_shown = window_is_to_show;
         }
         if let Some(swap_chain) = &mut self.frame_swap_chain {
             swap_chain.show_drawing();
