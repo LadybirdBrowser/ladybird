@@ -1,0 +1,16 @@
+Harness status: OK
+
+Found 11 tests
+
+11 Pass
+Pass	Setting defaultValue in a textarea should NOT move the cursor to the end
+Pass	Setting defaultValue in a textarea with a value should NOT make any difference
+Pass	Setting textContent in a textarea should NOT move selection{Start,End} to the end
+Pass	Adding children to a textarea should NOT move selection{Start,End} to the end
+Pass	Removing children from a textarea should NOT update selection{Start,End}
+Pass	Setting the same value (with different newlines) in a textarea should NOT update selection{Start,End}
+Pass	Removing child nodes in non-dirty textarea should make selection{Start,End} 0
+Pass	Setting value to a shorter string than defaultValue should correct the cursor position
+Pass	Shortening value by turning the input type into 'url' should correct selection{Start,End}
+Pass	Shortening value by turning the input type into 'color' and back to 'text' should correct selection{Start,End}
+Pass	Resetting a value to a shorter string than defaultValue should correct the cursor position
