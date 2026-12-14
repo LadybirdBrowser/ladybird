@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    @namespace url("http://www.w3.org/2000/svg");
+    :root > *|*.on .a,
+    :root > *|div.on::part(x) {
+        padding-left: 12px;
+    }
+    *|div:nth-child(1 of :root > *|*.nested) .a,
+    *|div:nth-child(1 of :root > *|div.nested)::part(x) {
+        padding-left: 24px;
+    }
+</style>
+<script>
+    test(() => {
+        // Only the ::part() selector can match the HTML root through the default SVG namespace.
+        const host = document.createElement("div");
+        document.documentElement.append(host);
+        const shadow = host.attachShadow({ mode: "open" });
+        shadow.innerHTML = '<span part="x">part</span>';
+        const part = shadow.firstElementChild;
+        println(getComputedStyle(part).paddingLeft);
+        for (const name of ["on", "nested"]) {
+            host.classList.add(name);
+            println(getComputedStyle(part).paddingLeft);
+            host.classList.remove(name);
+            println(getComputedStyle(part).paddingLeft);
+        }
+    });
+</script>
