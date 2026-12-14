@@ -209,15 +209,6 @@ String StringView::to_ascii_lowercase_string() const
     return result;
 }
 
-StringView StringView::substring_view_starting_from_substring(StringView substring) const
-{
-    char const* remaining_characters = substring.characters_without_null_termination();
-    VERIFY(remaining_characters >= m_characters);
-    VERIFY(remaining_characters <= m_characters + m_length);
-    size_t remaining_length = m_length - (remaining_characters - m_characters);
-    return { remaining_characters, remaining_length };
-}
-
 StringView StringView::substring_view_starting_after_substring(StringView substring) const
 {
     char const* remaining_characters = substring.characters_without_null_termination() + substring.length();
