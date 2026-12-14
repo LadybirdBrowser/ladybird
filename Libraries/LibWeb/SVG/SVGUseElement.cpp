@@ -81,9 +81,9 @@ void SVGUseElement::inserted()
 {
     Base::inserted();
 
-    // Only use elements in the document's node tree react to changes of the elements they reference, mirroring the
-    // document-wide traversal this registry replaced.
-    if (root().is_document())
+    if (!is_connected())
+        return;
+    if (!is_use_element_shadow_root(root()))
         register_for_referenced_element_changes();
 
     // The insertion that connected us may have inserted our referenced element along with us, with its insertion
@@ -91,8 +91,6 @@ void SVGUseElement::inserted()
     // drops our shadow tree (see adopted_from()), we may now be in an author's shadow tree, and an external document
     // may have finished loading while we were disconnected. If our shadow tree has not been populated yet, or was
     // copied from an element our reference no longer resolves to, try resolving the reference again.
-    if (!is_connected())
-        return;
     if (auto instance_root = this->instance_root()) {
         if (instance_root->corresponding_element().ptr() != referenced_element().ptr())
             request_reclone();
@@ -112,8 +110,7 @@ void SVGUseElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancest
 {
     Base::removed_from(is_subtree_root, old_ancestor, old_root);
 
-    if (old_root.is_document())
-        unregister_for_referenced_element_changes();
+    unregister_for_referenced_element_changes();
 
     // NB: The request of a disconnected use element must not delay the load event, which matters for an instance in a
     //     shadow tree that is being discarded. inserted() processes the URL again.
@@ -129,13 +126,6 @@ void SVGUseElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> old_
 
     if (!old_ancestor)
         return;
-
-    auto was_in_document_tree = old_ancestor->root().is_document();
-    auto is_in_document_tree = root().is_document();
-    if (was_in_document_tree && !is_in_document_tree)
-        unregister_for_referenced_element_changes();
-    else if (!was_in_document_tree && is_in_document_tree)
-        register_for_referenced_element_changes();
 
     // A move into another node tree may change the element our reference resolves to.
     if (auto instance_root = this->instance_root()) {
@@ -295,14 +285,13 @@ void SVGUseElement::svg_element_changed_before_parsing_complete(SVGElement& svg_
 
 void SVGUseElement::svg_element_removed(SVGElement& svg_element)
 {
-    if (!m_href.has_value() || !m_href->fragment().has_value() || !is_referenced_element_same_document()) {
+    auto instance = instance_root();
+    if (!instance || instance->corresponding_element().ptr() != &svg_element)
         return;
-    }
 
-    auto id = decode_fragment_identifier(*m_href->fragment());
-    if (svg_element.get_attribute_value("id"_utf16_fly_string) == id) {
-        shadow_root()->remove_all_children();
-    }
+    shadow_root()->remove_all_children();
+    if (referenced_element())
+        request_reclone();
 }
 
 // https://svgwg.org/svg2-draft/linking.html#processingURL-target

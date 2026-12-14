@@ -32,7 +32,37 @@
         return sr ? sr.childNodes.length : 0;
     }
 
-    asyncTest((done) => {
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        for (const tree of ["document", "shadow"]) {
+            const host = document.body.appendChild(document.createElement("div"));
+            const root = tree === "shadow" ? host.attachShadow({ mode: "open" }) : host;
+            root.innerHTML = `<svg>
+                <defs>
+                    <rect id="x" width="10" height="10"/>
+                    <rect id="x" width="30" height="30"/>
+                    <rect id="other" width="40" height="40"/>
+                </defs>
+                <use href="#x"/>
+            </svg>`;
+            const [first, second, other] = root.querySelectorAll("rect");
+            const use = root.querySelector("use");
+            const shadow = internals.getShadowRoot(use);
+            println(`${tree} initial width: ${use.getBBox().width}`);
+            const instance = shadow.firstChild;
+            other.remove();
+            await new Promise(requestAnimationFrame);
+            println(`${tree} removed unrelated: ${use.getBBox().width}, same instance: ${shadow.firstChild === instance}`);
+            second.remove();
+            await new Promise(requestAnimationFrame);
+            println(`${tree} removed second: ${use.getBBox().width}, same instance: ${shadow.firstChild === instance}`);
+            first.after(second);
+            first.remove();
+            await new Promise(requestAnimationFrame);
+            println(`${tree} removed first: ${use.getBBox().width}`);
+            host.remove();
+        }
+
         setTimeout(() => {
             println(`Initial shadow children: ${shadowChildCount(deepUse)}`);
 
