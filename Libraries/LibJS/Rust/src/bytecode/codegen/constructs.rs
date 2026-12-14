@@ -1032,7 +1032,7 @@ impl Generator<'_> {
         let extra = tree.node_b(statement);
         let (right, body) = (tree.extra_at(extra), tree.extra_at(extra + 1));
         let environment: Option<ScopeEnvironment> =
-            bindings.map(|bindings| self.enter_scope_environment(bindings, false, None));
+            bindings.map(|bindings| self.enter_scope_environment(bindings, false));
         self.push_control(Control::Block { environment });
         self.current_source_offset = SourceOffset(tree.node_pos(statement));
         if let LoopTarget::Declared {

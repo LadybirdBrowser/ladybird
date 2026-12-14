@@ -256,10 +256,7 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::GetInitializedBinding
         | O::SetLexicalBinding
         | O::SetVariableBinding
-        | O::InitializeLexicalBinding
-        | O::InitializeVariableBinding
-        // Bindings that environments of a shape get next.
-        | O::CreateVariable => EXPANDED,
+        | O::InitializeLexicalBinding => EXPANDED,
 
         // Global variables through the interpreter's global variable caches.
         O::GetGlobal | O::SetGlobal => EXPANDED,
@@ -300,7 +297,6 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::DynamicGetBinding
         | O::DynamicGetInitializedBinding
         | O::DynamicInitializeLexicalBinding
-        | O::DynamicInitializeVariableBinding
         | O::DynamicSetLexicalBinding
         | O::DynamicSetVariableBinding
         | O::ResolveBinding

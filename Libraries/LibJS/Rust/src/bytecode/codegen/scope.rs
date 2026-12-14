@@ -22,6 +22,7 @@ use crate::ast::Name;
 use crate::ast::Resolution;
 use crate::ast::SyntaxTree;
 use crate::bytecode::executable_data::ConstantValue;
+use crate::bytecode::executable_data::EnvironmentLayout;
 use crate::bytecode::executable_data::ExecutableData;
 use crate::bytecode::executable_data::FunctionSfdMetadata;
 use crate::bytecode::executable_data::LocalVariableMetadata;
@@ -47,7 +48,6 @@ use libjs_parser::token::N_DOT_UNBOUND;
 use super::EnclosingEnvironmentScope;
 use super::bindings::*;
 use super::context::Generator;
-use super::environment::BindingLocation;
 use super::environment::LexicalBindingKind;
 use super::nodes::Identifier;
 use super::stream::Control;
@@ -216,7 +216,6 @@ pub struct CodeScope {
     bitmap_start: usize,
     bitmap_end: usize,
     next_bit: usize,
-    environment_binding_count: u32,
     /// Simple parameters in source order, including duplicates for mapped arguments.
     simple_parameters: Vec<SimpleParameter>,
     /// Whether the body has a scope of its own, apart from the parameters.
@@ -226,7 +225,6 @@ pub struct CodeScope {
     /// During parameter initialization, argument slots from this index onward are still in their dead zone.
     pub(super) current_parameter: Option<u32>,
     is_in_parameters: bool,
-    has_function_in_parameters: bool,
     parameter_function_count: u32,
     has_mapped_parameters: bool,
     /// What the summary has on bindings that come up early, as a range of it, which waits for the end of the parameters.
@@ -242,12 +240,8 @@ pub struct CodeScope {
     arguments_from_frame: Option<ArgumentsKind>,
     /// Whether a call of the function creates an environment of its own, which the environment coordinates count.
     has_function_environment: bool,
-    /// Whether the lexical declarations of the function have an environment of their own.
-    has_lexical_environment: bool,
     /// Whether the parameters have an environment of their own, for what an `eval` in them declares.
     has_parameter_expressions_with_eval: bool,
-    /// How many of the bindings are in the function environment, if the body has a variable environment of its own.
-    function_environment_binding_count: Option<u32>,
     /// The scopes with bindings that exist from their start, by position.
     scope_bindings: Vec<ScopeBindings>,
     /// How many environments of scopes are open.
@@ -576,12 +570,10 @@ impl Generator<'_> {
         scope.next_function_is_eager = false;
         scope.next_block = BlockId::default();
         scope.current_block = BlockId::default();
-        scope.environment_binding_count = 0;
         scope.has_parameter_scope = false;
         scope.has_parameter_expressions = false;
         scope.current_parameter = None;
         scope.is_in_parameters = false;
-        scope.has_function_in_parameters = false;
         scope.parameter_function_count = 0;
         scope.var_of_arguments_is_captured = false;
         scope.has_lexical_arguments = false;
@@ -591,8 +583,6 @@ impl Generator<'_> {
         scope.has_mapped_parameters = false;
         scope.deferred_early_bindings = None;
         scope.has_parameter_expressions_with_eval = false;
-        scope.has_lexical_environment = false;
-        scope.function_environment_binding_count = None;
         scope.next_bit = 0;
         if scope.generation == 0 {
             scope.generation = 1;
@@ -670,7 +660,7 @@ impl Generator<'_> {
         }
         let bindings = self.scope_bindings_at(position)?;
         self.declare_scope_bindings(bindings);
-        (bindings.captured_count != 0).then(|| self.enter_scope_environment(bindings, is_catch, None))
+        (bindings.captured_count != 0).then(|| self.enter_scope_environment(bindings, is_catch))
     }
 
     pub(super) fn end_scope(&mut self, environment: Option<ScopeEnvironment>) {
@@ -724,18 +714,13 @@ impl Generator<'_> {
         }
     }
 
-    /// Creates the environment of a scope, in `register` if the scope had one before.
-    pub(super) fn enter_scope_environment(
-        &mut self,
-        bindings: ScopeBindings,
-        is_catch: bool,
-        register: Option<Operand>,
-    ) -> ScopeEnvironment {
+    /// Creates the environment of a scope.
+    pub(super) fn enter_scope_environment(&mut self, bindings: ScopeBindings, is_catch: bool) -> ScopeEnvironment {
         self.note_creates_environment();
         let parent = self.current_lexical_environment();
         let held = self.hold_registers();
-        let register = register.unwrap_or_else(|| self.held_register());
-        self.create_lexical_environment(register, bindings.captured_count, is_catch);
+        let register = self.held_register();
+        self.create_lexical_environment(register, is_catch);
         self.context.scope.scope_environment_depth += 1;
         self.for_each_scope_binding(bindings, |generator, binding| {
             if binding.is_captured {
@@ -784,9 +769,7 @@ impl Generator<'_> {
                 names.push((identifier, value));
             }
         });
-        self.pop_lexical_environment();
-        self.context.scope.scope_environment_depth -= 1;
-        self.enter_scope_environment(bindings, false, Some(environment.register));
+        self.recreate_lexical_environment(environment.register, environment.parent);
         for (identifier, value) in names {
             emit_initialize_lexical_binding(self, identifier, value);
         }
@@ -826,24 +809,21 @@ impl Generator<'_> {
             Some(_) => {
                 let value = generator.temporary();
                 let identifier = generator.intern_identifier(name);
-                // NB: This runs where the body starts, before any scope around the `var` has an environment.
-                let location = generator
-                    .variable_environment_coordinate_for_identifier(identifier)
-                    .map(BindingLocation::Environment);
-                emit_get_binding_at(generator, value, identifier, location, false);
+                generator.emit_get_parameter(value, identifier, generator.context.scope.scope_environment_depth);
                 value
             }
         };
         let location = if is_captured {
-            self.in_head(|generator| {
-                let first_temporary = generator.next_temporary();
-                let identifier = generator.intern_identifier(name);
-                let value = initial_value(generator);
-                generator.create_variable_binding(identifier);
-                emit_initialize_variable_binding(generator, identifier, value);
-                generator.release_temporaries_from(first_temporary);
-            });
-            self.context.scope.environment_binding_count += 1;
+            let identifier = self.intern_identifier(name);
+            self.create_variable_binding(identifier);
+            if parameter.is_some() {
+                self.in_head(|generator| {
+                    let first_temporary = generator.next_temporary();
+                    let value = initial_value(generator);
+                    emit_set_variable_binding(generator, identifier, value);
+                    generator.release_temporaries_from(first_temporary);
+                });
+            }
             Location::Environment
         } else {
             let index = self.context.scope.add_local(name, BindingKind::Plain);
@@ -889,18 +869,9 @@ impl Generator<'_> {
     /// Allocate a lexical binding, either from the early bindings summary or at its declaration.
     fn add_lexical_binding(&mut self, binding: ScopeBinding, shadowed: Option<BindingId>) -> BindingId {
         if binding.is_captured {
-            self.in_head(|generator| generator.create_lexical_variable(binding));
-            self.note_lexical_environment_binding();
+            self.create_lexical_variable(binding);
         }
         self.context.scope.add_scope_binding(binding, shadowed)
-    }
-
-    /// A lexical declaration of the function got a place in an environment, which may be one of their own.
-    fn note_lexical_environment_binding(&mut self) {
-        let scope = &mut self.context.scope;
-        if !scope.has_lexical_environment {
-            scope.environment_binding_count += 1;
-        }
     }
 
     /// Whether the next binding that the code declares is one that nested functions capture.
@@ -944,9 +915,8 @@ impl Generator<'_> {
                 // NB: What an `eval` in the parameters declares stays out of the environment of the parameters.
                 self.note_creates_environment();
                 self.context.scope.has_parameter_expressions_with_eval = true;
-                let capacity = u32_from_usize(shapes.len());
                 self.in_head(|generator| {
-                    generator.push_new_lexical_environment(capacity);
+                    generator.push_new_lexical_environment();
                 });
             }
             let mut first_name = 0;
@@ -956,7 +926,7 @@ impl Generator<'_> {
                 first_name = end;
             }
             if needs_arguments_object {
-                self.create_arguments_object(flags, false, false);
+                self.create_arguments_object(flags, false);
             }
             if reads_arguments_from_frame {
                 self.read_arguments_from_frame(ArgumentsKind::Unmapped);
@@ -968,7 +938,6 @@ impl Generator<'_> {
         let parameter_names = names;
         let mut names = std::mem::take(&mut self.context.scope.simple_parameters);
         names.clear();
-        let mut has_duplicates = false;
         let first_parameter_binding = self.context.scope.bindings.len();
         let first_parameter = self.context.scope.parameters.len();
         for (index, &name) in parameter_names.iter().enumerate() {
@@ -978,7 +947,6 @@ impl Generator<'_> {
                 Some(first) => self.context.scope.binding(first).location == Location::Environment,
                 None => self.next_binding_is_captured() || (forces_environment && !reads_arguments_from_frame),
             };
-            has_duplicates |= first.is_some();
             names.push(SimpleParameter {
                 name,
                 is_captured,
@@ -1025,26 +993,16 @@ impl Generator<'_> {
                 needs_arguments_object = false;
             }
         }
-        let creates_bindings = is_mapped && !names.is_empty() && names.iter().all(|parameter| parameter.is_captured);
-        let has_environment_parameters = names.iter().any(|parameter| parameter.is_captured);
-        if has_environment_parameters || needs_arguments_object {
-            self.in_head(|generator| {
-                for parameter in &names {
-                    if !parameter.is_captured || !parameter.is_first {
-                        continue;
-                    }
-                    let identifier = generator.intern_identifier(parameter.name);
-                    if creates_bindings {
-                        generator.record_environment_binding_created_elsewhere(identifier);
-                    } else {
-                        generator.create_lexical_binding(identifier, LexicalBindingKind::Mutable);
-                    }
-                    generator.context.scope.environment_binding_count += 1;
-                }
-            });
+        let mut has_environment_parameters = false;
+        for parameter in &names {
+            if parameter.is_captured && parameter.is_first {
+                has_environment_parameters = true;
+                let identifier = self.intern_identifier(parameter.name);
+                self.create_lexical_binding(identifier, LexicalBindingKind::Mutable);
+            }
         }
         if needs_arguments_object {
-            self.create_arguments_object(flags, is_mapped, creates_bindings);
+            self.create_arguments_object(flags, is_mapped);
         }
         if reads_arguments_from_frame {
             self.read_arguments_from_frame(if self.strict {
@@ -1055,23 +1013,19 @@ impl Generator<'_> {
         }
         if has_environment_parameters {
             self.in_head(|generator| {
-                let undefined = generator.context.constants.add_undefined();
+                // OPTIMIZATION: No code can observe the initial undefined of duplicate
+                // parameters before the first argument is stored. Later occurrences
+                // assign to the same binding, in source order.
                 for (index, parameter) in names.iter().enumerate() {
                     if !parameter.is_captured {
                         continue;
                     }
                     let identifier = generator.intern_identifier(parameter.name);
-                    if has_duplicates {
-                        if parameter.is_first {
-                            emit_initialize_lexical_binding(generator, identifier, undefined);
-                        }
-                        emit_set_lexical_binding(generator, identifier, Operand::argument(u32_from_usize(index)));
+                    let argument = Operand::argument(u32_from_usize(index));
+                    if parameter.is_first {
+                        emit_initialize_lexical_binding(generator, identifier, argument);
                     } else {
-                        emit_initialize_lexical_binding(
-                            generator,
-                            identifier,
-                            Operand::argument(u32_from_usize(index)),
-                        );
+                        emit_set_lexical_binding(generator, identifier, argument);
                     }
                 }
             });
@@ -1100,9 +1054,6 @@ impl Generator<'_> {
                 generator.create_lexical_binding(identifier, LexicalBindingKind::Mutable);
                 emit_initialize_lexical_binding(generator, identifier, Operand::argument(index));
             });
-            if !is_duplicate {
-                self.context.scope.environment_binding_count += 1;
-            }
             Location::Environment
         } else {
             Location::Argument(index)
@@ -1138,11 +1089,8 @@ impl Generator<'_> {
     fn declare_complex_parameter_name(&mut self, name: Name, argument: Option<u32>) {
         let is_captured = self.next_binding_is_captured();
         let location = if is_captured {
-            self.in_head(|generator| {
-                let identifier = generator.intern_identifier(name);
-                generator.create_lexical_binding(identifier, LexicalBindingKind::Mutable);
-            });
-            self.context.scope.environment_binding_count += 1;
+            let identifier = self.intern_identifier(name);
+            self.create_lexical_binding(identifier, LexicalBindingKind::Mutable);
             Location::Environment
         } else if let Some(index) = argument {
             Location::Argument(index)
@@ -1172,7 +1120,7 @@ impl Generator<'_> {
     pub(super) fn create_arguments_object_of_static_block(&mut self) {
         let flags = self.context.scope.flags;
         if flags & function_flag::CONTAINS_EVAL != 0 {
-            self.create_arguments_object(flags, false, false);
+            self.create_arguments_object(flags, false);
         }
     }
 
@@ -1205,18 +1153,16 @@ impl Generator<'_> {
         (self.context.scope.binding(binding).location == Location::Frame).then_some(kind)
     }
 
-    fn create_arguments_object(&mut self, flags: u32, is_mapped: bool, creates_bindings: bool) {
+    fn create_arguments_object(&mut self, flags: u32, is_mapped: bool) {
         let name = Name(N_ARGUMENTS);
         let is_captured = flags & (function_flag::CAPTURES_ARGUMENTS | function_flag::CONTAINS_EVAL) != 0
             || self.context.scope.var_of_arguments_is_captured;
-        let is_strict = self.strict;
         let kind = if is_mapped {
             ArgumentsKind::Mapped
         } else {
             ArgumentsKind::Unmapped
         };
         let location = if is_captured {
-            self.context.scope.environment_binding_count += 1;
             Location::Environment
         } else {
             Location::Local(self.context.scope.add_local(name, BindingKind::Plain))
@@ -1227,14 +1173,15 @@ impl Generator<'_> {
         };
         self.in_head(|generator| {
             if dst.is_none() {
-                generator.record_environment_binding(ak::Utf16FlyString::from_utf8("arguments"));
+                let identifier = generator.intern_identifier(name);
+                let kind = if generator.strict {
+                    LexicalBindingKind::Immutable
+                } else {
+                    LexicalBindingKind::Mutable
+                };
+                generator.create_lexical_binding(identifier, kind);
             }
-            generator.put(op::CreateArguments {
-                dst,
-                kind: kind as u8,
-                is_immutable: is_strict,
-                creates_parameter_bindings: creates_bindings,
-            });
+            generator.put(op::CreateArguments { dst, kind: kind as u8 });
         });
         let in_parameters = self.context.scope.has_parameter_scope;
         self.context.scope.add_binding(Binding {
@@ -1272,66 +1219,56 @@ impl Generator<'_> {
         if has_parameter_scope {
             self.begin_body_head();
         }
-        let captured_count = self.captured_bindings_of_body(early_start, early_end);
+        let has_body_bindings = (self.contains_direct_call_to_eval_in_non_strict_mode
+            || self.context.scope.has_parameter_expressions)
+            && self.body_has_captured_bindings(early_start, early_end);
         let scope = &self.context.scope;
-        let parameters_have_environment = scope.environment_binding_count != 0;
 
         // 10.2.11 FunctionDeclarationInstantiation ( func, argList ), https://tc39.es/ecma262/#sec-functiondeclarationinstantiation
         // 30. Else,
         //     a. NOTE: A separate Environment Record is needed to ensure that closures created by expressions in the formal parameter list do not have visibility of declarations in the function body.
         //     b. Let variableEnv be NewDeclarativeEnvironment(envRecord).
-        // NB: Only when something can tell the two environments apart.
+        // OPTIMIZATION: Share the record if the parameters only use the frame.
+        // Even without a closure, a free name (e.g. through with) must not find
+        // a body binding in the middle of evaluating a parameter expression.
         let needs_variable_environment = scope.has_parameter_expressions_with_eval
             || (scope.has_parameter_expressions
-                && captured_count != 0
-                && (scope.has_function_in_parameters || parameters_have_environment));
+                && has_body_bindings
+                && (function_count != 0
+                    || scope.flags & function_flag::CONTAINS_EVAL != 0
+                    || scope
+                        .bindings
+                        .iter()
+                        .any(|binding| matches!(binding.location, Location::Environment | Location::Outer))));
         if needs_variable_environment {
             self.note_creates_environment();
             self.keeps_own_environments = true;
             let environment = self.held_register();
-            self.in_head(|generator| {
-                generator.put(op::CreateVariableEnvironment {
-                    capacity: captured_count,
-                });
-                generator.put(op::GetLexicalEnvironment { dst: environment });
-            });
-            self.push_static_variable_environment(environment);
-            let scope = &mut self.context.scope;
-            if scope.has_parameter_expressions_with_eval {
-                // NB: The parameters have an environment of their own, so the function environment only gets what an
-                //     `eval` in them declares.
-                scope.environment_binding_count = 0;
-            }
-            scope.function_environment_binding_count = Some(scope.environment_binding_count);
+            self.in_head(|generator| generator.create_variable_environment(environment));
         }
-        if self.contains_direct_call_to_eval_in_non_strict_mode && captured_count != 0 {
+        if self.contains_direct_call_to_eval_in_non_strict_mode && has_body_bindings {
             // NB: The lexical declarations are apart from the variables, for a `var` from an `eval` to clash with.
             self.note_creates_environment();
             self.in_head(|generator| {
-                generator.push_new_lexical_environment(captured_count);
+                generator.push_new_lexical_environment();
             });
-            self.context.scope.has_lexical_environment = true;
         }
         self.declare_early_bindings(early_start, early_end);
     }
 
-    /// How many bindings of the function the summary has left that functions nested in it capture.
-    fn captured_bindings_of_body(&self, mut early_start: usize, early_end: usize) -> u32 {
+    /// Whether the remaining bindings of the function include one in an environment.
+    fn body_has_captured_bindings(&self, mut early_start: usize, early_end: usize) -> bool {
         let summaries = &self.tree.script.index.summaries;
         let scope = &self.context.scope;
-        let mut count = 0;
         while early_start < early_end {
-            count += read_varint(summaries, &mut early_start) & 1;
+            if read_varint(summaries, &mut early_start) & 1 != 0 {
+                return true;
+            }
         }
-        let first_byte = scope.bitmap_start + scope.next_bit / 8;
-        if first_byte < scope.bitmap_end {
-            count += (summaries[first_byte] & 0xFFu8 << (scope.next_bit % 8)).count_ones();
-            count += summaries[first_byte + 1..scope.bitmap_end]
-                .iter()
-                .map(|byte| byte.count_ones())
-                .sum::<u32>();
-        }
-        count
+        let first = scope.bitmap_start + scope.next_bit / 8;
+        first < scope.bitmap_end
+            && (summaries[first] >> (scope.next_bit % 8) != 0
+                || summaries[first + 1..scope.bitmap_end].iter().any(|&byte| byte != 0))
     }
 
     /// A declaration of `name` came up.
@@ -1571,7 +1508,6 @@ impl Generator<'_> {
     fn register_nested_function(&mut self, row: u32, name: Option<ak::Utf16FlyString>) -> u32 {
         let is_in_block = self.context.scope.is_in_block();
         let scope = &mut self.context.scope;
-        scope.has_function_in_parameters |= scope.is_in_parameters;
         let is_eager = std::mem::take(&mut scope.next_function_is_eager);
         if scope.with_depth != 0 {
             self.note_resolutions_in_with(row);
@@ -1722,7 +1658,7 @@ impl Generator<'_> {
         let parent = self.current_lexical_environment();
         let held = self.hold_registers();
         let register = self.held_register();
-        self.create_lexical_environment(register, 1, false);
+        self.create_lexical_environment(register, false);
         self.context.scope.scope_environment_depth += 1;
         let identifier = self.intern_identifier(name);
         self.create_lexical_binding(identifier, LexicalBindingKind::Immutable);
@@ -1870,7 +1806,7 @@ impl Generator<'_> {
         let parent = self.current_lexical_environment();
         let held = self.hold_registers();
         let register = self.held_register();
-        self.create_lexical_environment(register, 1, false);
+        self.create_lexical_environment(register, false);
         let scope = &mut self.context.scope;
         scope.scope_environment_depth += 1;
         scope.block_begin();
@@ -1941,6 +1877,7 @@ impl Generator<'_> {
                 SliceBlock::room_for::<PendingSharedFunctionData>(nested_count)
                     + SliceBlock::room_for::<PendingClassBlueprint>(self.class_blueprints.len())
                     + SliceBlock::room_for::<ConstantValue>(self.context.constants.values.len())
+                    + SliceBlock::room_for::<Option<Arc<EnvironmentLayout>>>(self.context.environment_layouts.len())
                     + self.context.names.room_for_link_tables(),
             )
         };
@@ -2011,6 +1948,7 @@ impl Generator<'_> {
             assembled.number_of_arguments,
             self.strict,
             self.cache_counts,
+            link_block.slice(context.environment_layouts.drain(..)),
             identifier_table,
             string_table,
             assembled.binding_names,
@@ -2033,11 +1971,7 @@ impl Generator<'_> {
         let context = &mut *self.context;
         let scope = &context.scope;
         let flags = scope.flags;
-        let environment_binding_count = scope.environment_binding_count;
-        let function_environment_binding_count = scope
-            .function_environment_binding_count
-            .unwrap_or(environment_binding_count);
-        assert!(scope.has_function_environment || environment_binding_count == 0);
+        assert!(scope.has_function_environment || context.function_environment_layout.is_none());
         let parameter_names: Box<[ak::Utf16FlyString]> = if scope.has_mapped_parameters {
             scope
                 .simple_parameters
@@ -2056,8 +1990,7 @@ impl Generator<'_> {
                     || flags & (function_flag::SCOPE_USES_THIS | function_flag::INSIGHT_USES_THIS) != 0,
                 this_value_needs_environment_resolution: this_from_environment,
                 function_environment_needed: scope.has_function_environment,
-                function_environment_bindings_count: function_environment_binding_count,
-                var_environment_bindings_count: environment_binding_count - function_environment_binding_count,
+                function_environment_layout: context.function_environment_layout.take(),
                 contains_eval: flags & function_flag::CONTAINS_EVAL != 0,
             },
         }

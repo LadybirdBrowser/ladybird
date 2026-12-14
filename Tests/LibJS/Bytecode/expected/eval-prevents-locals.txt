@@ -14,24 +14,27 @@ block0:
   [  22] End value:reg5
 
 
-with_eval$1ce02b58 eval-prevents-locals.js:6:9
+with_eval$5acd368c eval-prevents-locals.js:6:9
   Registers: 8
   Blocks:    1
+  Function environment:
+    [0] `arguments` Mutable = <Empty>
+  Environment layout 0:
+    [0] `x` Mutable = <Empty>
   Constants:
     [0] = Int32(1)
     [1] = String("")
 
 block0:
   [   0] EnterCoercingThis
-  [   1] CreateArguments is_immutable:false, creates_parameter_bindings:false
-  [   6] GetLexicalEnvironment dst:reg4
-  [   8] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
-  [  14] CreateVariable `x`, is_immutable:false, is_strict:false
-  [  1a] InitializeLexicalBinding `x`, src:Int32(1)
-  [  1f] DynamicGetCalleeAndThisFromEnvironment value_feedback:0, callee:reg6, this_value:reg7, `eval`
-  [  28] CallDirectEval call_feedback:0, dst:reg6, callee:reg6, this_value:reg7, arguments:[String("")]
-  [  30] GetBinding value_feedback:1, dst:reg6, `x`
-  [  37] Return value:reg6
+  [   1] CreateArguments kind:Mapped
+  [   4] GetLexicalEnvironment dst:reg4
+  [   6] CreateLexicalEnvironment dst:reg5, parent:reg4, layout:0, is_catch_environment:false
+  [   e] InitializeLexicalBinding `x`, src:Int32(1)
+  [  13] DynamicGetCalleeAndThisFromEnvironment value_feedback:0, callee:reg6, this_value:reg7, `eval`
+  [  1c] CallDirectEval call_feedback:0, dst:reg6, callee:reg6, this_value:reg7, arguments:[String("")]
+  [  24] GetBinding value_feedback:1, dst:reg6, `x`
+  [  2b] Return value:reg6
 
 
 eval$d8dbb89d
@@ -46,27 +49,29 @@ block0:
   [   4] End value:reg5
 
 
-outer_eval$b694f1f8 eval-prevents-locals.js:14:9
+outer_eval$93be17bb eval-prevents-locals.js:14:9
   Registers: 8
   Blocks:    1
+  Function environment:
+    [0] `arguments` Mutable = <Empty>
+    [1] `inner` Mutable = Undefined
+  Environment layout 0: (empty)
   Constants:
     [0] = String("")
     [1] = Undefined
 
 block0:
   [   0] EnterCoercingThis
-  [   1] CreateArguments is_immutable:false, creates_parameter_bindings:false
-  [   6] GetLexicalEnvironment dst:reg4
-  [   8] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
-  [  14] CreateVariable `inner`, is_immutable:false, is_strict:false
-  [  1a] InitializeVariableBinding `inner`, src:Undefined
-  [  1f] NewFunction dst:reg6, shared_function_data_index:0 (inner)
-  [  24] SetVariableBinding `inner`, src:reg6
-  [  29] DynamicGetCalleeAndThisFromEnvironment value_feedback:0, callee:reg6, this_value:reg7, `eval`
-  [  32] CallDirectEval call_feedback:0, dst:reg6, callee:reg6, this_value:reg7, arguments:[String("")]
-  [  3a] GetInitializedBinding value_feedback:1, dst:reg7, `inner`
-  [  41] Call call_feedback:1, dst:reg7, callee:reg7, this_value:Undefined
-  [  48] Return value:reg7
+  [   1] CreateArguments kind:Mapped
+  [   4] GetLexicalEnvironment dst:reg4
+  [   6] CreateLexicalEnvironment dst:reg5, parent:reg4, layout:0, is_catch_environment:false
+  [   e] NewFunction dst:reg6, shared_function_data_index:0 (inner)
+  [  13] SetVariableBinding `inner`, src:reg6
+  [  18] DynamicGetCalleeAndThisFromEnvironment value_feedback:0, callee:reg6, this_value:reg7, `eval`
+  [  21] CallDirectEval call_feedback:0, dst:reg6, callee:reg6, this_value:reg7, arguments:[String("")]
+  [  29] GetInitializedBinding value_feedback:1, dst:reg7, `inner`
+  [  30] Call call_feedback:1, dst:reg7, callee:reg7, this_value:Undefined
+  [  37] Return value:reg7
 
 
 eval$d8dbb89d

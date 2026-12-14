@@ -146,9 +146,6 @@ impl fmt::Display for ConditionText {
             BranchCondition::Builtin(id) => return write!(f, "Builtin {id}"),
             BranchCondition::PropertyIteratorCacheValid => "PropertyIteratorCacheValid",
             BranchCondition::BindingMutable { index } => return write!(f, "BindingMutable {index}"),
-            BranchCondition::NextBindingOfShape { name, flags } => {
-                return write!(f, "NextBindingOfShape {name:#x} {flags}");
-            }
         };
         f.write_str(name)
     }
@@ -238,7 +235,6 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         Op::LoadOuterEnvironment => inputs.after(f, format_args!("LoadOuterEnvironment")),
         Op::LoadEnvironmentBinding { index } => inputs.after(f, format_args!("LoadEnvironmentBinding {index}")),
         Op::StoreEnvironmentBinding { index } => inputs.after(f, format_args!("StoreEnvironmentBinding {index}")),
-        Op::AppendEnvironmentBinding => inputs.after(f, format_args!("AppendEnvironmentBinding")),
         Op::SetLexicalEnvironment => inputs.after(f, format_args!("SetLexicalEnvironment")),
         Op::LeavePrivateEnvironment => inputs.after(f, format_args!("LeavePrivateEnvironment")),
         Op::KeepOwnEnvironments => inputs.after(f, format_args!("KeepOwnEnvironments")),
@@ -356,9 +352,7 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
             kind: VirtualObjectKind::Closure { sample_slot },
             ..
         } => inputs.after(f, format_args!("VirtualObject closure {:#x}", sample_slot.0)),
-        Op::AllocateEnvironment { shape_cache, capacity } => {
-            inputs.after(f, format_args!("AllocateEnvironment {shape_cache} capacity {capacity}"))
-        }
+        Op::AllocateEnvironment { layout } => inputs.after(f, format_args!("AllocateEnvironment {layout}")),
         Op::AllocateFunction {
             executable,
             shared_function_data_index,

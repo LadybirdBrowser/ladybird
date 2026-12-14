@@ -696,8 +696,9 @@ fn try_field_type_info(ty: &str) -> Option<FieldType> {
             "StringTableIndex" => ("StringTableIndex", 2, "u32_newtype"),
             "Optional<StringTableIndex>" => ("Option<StringTableIndex>", 2, "optional_u32_newtype"),
             "EnvironmentCoordinate" => ("EnvironmentCoordinate", 3, "env_coord"),
-            "Builtin" | "Completion::Type" | "IteratorHint" | "EnvironmentMode" | "PutKind" | "ArgumentsKind"
-            | "FunctionNamePrefix" => ("u8", 1, "u8"),
+            "Builtin" | "Completion::Type" | "IteratorHint" | "PutKind" | "ArgumentsKind" | "FunctionNamePrefix" => {
+                ("u8", 1, "u8")
+            }
             "Value" => ("u64", 8, "u64"),
             "PropertyLookupCacheIndex"
             | "ProfiledPropertyLookupCacheIndex"
@@ -705,9 +706,7 @@ fn try_field_type_info(ty: &str) -> Option<FieldType> {
             | "EnvironmentCoordinateCacheIndex"
             | "ObjectShapeCacheIndex" => ("u32", 2, "cache_index"),
             // NB: The sites of these are rare and they cannot share a slot, so they stay wide.
-            "TemplateObjectCacheIndex" | "ObjectPropertyIteratorCacheIndex" | "EnvironmentShapeCacheIndex" => {
-                ("u32", 4, "u32")
-            }
+            "TemplateObjectCacheIndex" | "ObjectPropertyIteratorCacheIndex" => ("u32", 4, "u32"),
             "ArithFeedbackIndex" | "CallFeedbackIndex" | "KeyedFeedbackIndex" | "ValueFeedbackIndex" => {
                 ("u16", 2, "u16")
             }

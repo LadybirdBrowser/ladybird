@@ -1511,17 +1511,6 @@ impl SnapshotBuilder<'_> {
             has_instance_elements,
             literal_instance_fields,
             derived_instance_fields,
-            // NB: Only the compiled function's own code creates bindings by name.
-            identifiers: if entry.function.is_none() {
-                self.list(
-                    executable
-                        .identifier_table()
-                        .iter()
-                        .map(|identifier| identifier.raw_identity() as u64),
-                )
-            } else {
-                List::empty()
-            },
             property_key_names: self.list(executable.property_keys().iter().map(|key| {
                 if key.is_string() {
                     key.as_string().raw_identity() as u64

@@ -1,6 +1,8 @@
-$78986e0e lexical-env-teardown.js:13:1
+$5c65d984 lexical-env-teardown.js:13:1
   Registers: 9
   Blocks:    1
+  Environment layout 0:
+    [0] `myName` Immutable = <Empty>
   Constants:
     [0] = Undefined
 
@@ -33,42 +35,42 @@ block0:
   [  ad] GetGlobal value_feedback:9, dst:reg8, `catchTeardown`
   [  b5] Call call_feedback:8, dst:reg8, callee:reg8, this_value:Undefined
   [  bc] Call call_feedback:9, dst:reg5, callee:reg7, this_value:reg6, arguments:[reg8]
-  [  c4] CreateLexicalEnvironment dst:reg7, parent:reg4, capacity:1, is_catch_environment:false
-  [  d0] CreateVariable `myName`, is_immutable:true, is_strict:false
-  [  d6] NewFunction dst:reg6, shared_function_data_index:0 (myName)
-  [  db] InitializeLexicalBinding `myName`, src:reg6
-  [  e0] SetLexicalEnvironment environment:reg4
-  [  e2] SetGlobal `namedFn`, src:reg6
-  [  e8] GetGlobal value_feedback:10, dst:reg6, `console`
-  [  f0] GetById dst:reg7, base:reg6, `log`
-  [  f7] GetGlobal value_feedback:11, dst:reg8, `namedFn`
-  [  ff] Call call_feedback:10, dst:reg8, callee:reg8, this_value:Undefined
-  [ 106] Call call_feedback:11, dst:reg5, callee:reg7, this_value:reg6, arguments:[reg8]
-  [ 10e] End value:reg5
+  [  c4] CreateLexicalEnvironment dst:reg7, parent:reg4, layout:0, is_catch_environment:false
+  [  cc] NewFunction dst:reg6, shared_function_data_index:0 (myName)
+  [  d1] InitializeLexicalBinding `myName`, src:reg6
+  [  d6] SetLexicalEnvironment environment:reg4
+  [  d8] SetGlobal `namedFn`, src:reg6
+  [  de] GetGlobal value_feedback:10, dst:reg6, `console`
+  [  e6] GetById dst:reg7, base:reg6, `log`
+  [  ed] GetGlobal value_feedback:11, dst:reg8, `namedFn`
+  [  f5] Call call_feedback:10, dst:reg8, callee:reg8, this_value:Undefined
+  [  fc] Call call_feedback:11, dst:reg5, callee:reg7, this_value:reg6, arguments:[reg8]
+  [ 104] End value:reg5
 
 
-withTeardown$b57268de lexical-env-teardown.js:7:9
+withTeardown$d468ee78 lexical-env-teardown.js:7:9
   Registers: 9
   Blocks:    1
   Locals:    inner~0
+  Function environment:
+    [0] `outer` Mutable = <Empty>
   Constants:
     [0] = Int32(1)
     [1] = Int32(10)
 
 block0:
   [   0] Enter
-  [   1] CreateVariable `outer`, is_immutable:false, is_strict:false
-  [   7] GetLexicalEnvironment dst:reg4
-  [   9] InitializeLexicalBinding `outer`, src:Int32(1)
-  [   e] NewObject dst:reg5
-  [  12] InitObjectLiteralProperty object:reg5, `x`, src:Int32(10), shape_cache_index:0, property_slot:0
-  [  1b] EnterObjectEnvironment dst:reg6, object:reg5
-  [  1e] DynamicGetBinding value_feedback:0, dst:reg7, `x`
-  [  26] DynamicGetBinding value_feedback:1, dst:reg8, `outer`
-  [  2e] Add arith_feedback:0, dst:inner~0, lhs:reg7, rhs:reg8
-  [  34] SetLexicalEnvironment environment:reg4
-  [  36] GetBinding value_feedback:2, dst:reg5, `outer`
-  [  3d] Return value:reg5
+  [   1] GetLexicalEnvironment dst:reg4
+  [   3] InitializeLexicalBinding `outer`, src:Int32(1)
+  [   8] NewObject dst:reg5
+  [   c] InitObjectLiteralProperty object:reg5, `x`, src:Int32(10), shape_cache_index:0, property_slot:0
+  [  15] EnterObjectEnvironment dst:reg6, object:reg5
+  [  18] DynamicGetBinding value_feedback:0, dst:reg7, `x`
+  [  20] DynamicGetBinding value_feedback:1, dst:reg8, `outer`
+  [  28] Add arith_feedback:0, dst:inner~0, lhs:reg7, rhs:reg8
+  [  2e] SetLexicalEnvironment environment:reg4
+  [  30] GetBinding value_feedback:2, dst:reg5, `outer`
+  [  37] Return value:reg5
 
 
 blockTeardown$e0c89ee5 lexical-env-teardown.js:17:9

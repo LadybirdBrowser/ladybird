@@ -74,11 +74,10 @@ pub const FUNCTION_ENVIRONMENT_FUNCTION_OBJECT_OFFSET: usize =
 pub const FUNCTION_ENVIRONMENT_THIS_VALUE_OFFSET: usize = core::mem::offset_of!(FunctionEnvironment, this_value);
 
 impl FunctionEnvironment {
-    /// A new environment with room for `binding_capacity` bindings in its cell, if a size class has that much.
     pub fn create(
         vm: &Vm,
         outer_environment: Option<Gc<Environment>>,
-        binding_capacity: usize,
+        shape: Option<Gc<crate::layout::environment::EnvironmentShape>>,
     ) -> Gc<FunctionEnvironment> {
         allocate_environment(
             vm,
@@ -88,7 +87,7 @@ impl FunctionEnvironment {
                 function_object: NullableMember::null(),
                 new_target: NullableMember::null(),
             },
-            binding_capacity,
+            shape,
             &FUNCTION_ENVIRONMENT_CELL_SIZES,
             |environment| &environment.base,
         )

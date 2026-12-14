@@ -44,7 +44,6 @@ pub struct NativeFunctionMethods {
     pub call: fn(&NativeFunction, &Vm) -> ThrowCompletionOr<Value>,
     pub construct: fn(&NativeFunction, &Vm, Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>>,
     pub function_environment_needed: fn(&NativeFunction) -> bool,
-    pub function_environment_bindings_count: fn(&NativeFunction) -> usize,
     /// For a function that the embedder calls as a step that cannot fail. Its own steps must have a bounded stack use.
     pub ignores_stack_space_limit: bool,
 }
@@ -54,7 +53,6 @@ pub static NATIVE_FUNCTION_VIRTUAL_METHODS: NativeFunctionMethods = NativeFuncti
     // Needs to be overridden if [[Construct]] is needed.
     construct: |_, _, _| unreachable!("NativeFunction::construct has to be overridden"),
     function_environment_needed: |_| false,
-    function_environment_bindings_count: |_| 0,
     ignores_stack_space_limit: false,
 };
 
@@ -322,13 +320,6 @@ impl NativeFunction {
                 native_javascript_backed_function,
                 None,
             );
-            let shared_data = native_javascript_backed_function.shared_data();
-            let function_environment_bindings_count = shared_data.function_environment_bindings_count();
-            local_environment.set_environment_shape_cache(
-                shared_data.function_environment_shape_cache(),
-                function_environment_bindings_count,
-            );
-            local_environment.ensure_capacity(function_environment_bindings_count);
 
             // 8. Set the LexicalEnvironment of calleeContext to localEnv.
             callee_context.lexical_environment.set(Some(local_environment.upcast()));
@@ -395,13 +386,6 @@ impl NativeFunction {
                 native_javascript_backed_function,
                 None,
             );
-            let shared_data = native_javascript_backed_function.shared_data();
-            let function_environment_bindings_count = shared_data.function_environment_bindings_count();
-            local_environment.set_environment_shape_cache(
-                shared_data.function_environment_shape_cache(),
-                function_environment_bindings_count,
-            );
-            local_environment.ensure_capacity(function_environment_bindings_count);
 
             // 8. Set the LexicalEnvironment of calleeContext to localEnv.
             callee_context.lexical_environment.set(Some(local_environment.upcast()));
@@ -443,10 +427,6 @@ impl NativeFunction {
 
     pub fn function_environment_needed(&self) -> bool {
         (self.methods().function_environment_needed)(self)
-    }
-
-    pub fn function_environment_bindings_count(&self) -> usize {
-        (self.methods().function_environment_bindings_count)(self)
     }
 
     pub fn name_for_call_stack(&self) -> Utf16String {

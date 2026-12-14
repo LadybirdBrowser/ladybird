@@ -14,33 +14,33 @@ block0:
   [  22] End value:reg5
 
 
-var_access$79f083e0 var-binding-access.js:5:9
+var_access$ebd7399b var-binding-access.js:5:9
   Registers: 6
   Blocks:    1
-  Constants:
-    [0] = Undefined
-    [1] = Int32(1)
-
-block0:
-  [   0] Enter
-  [   1] CreateVariable `x`, is_immutable:false, is_strict:false
-  [   7] InitializeVariableBinding `x`, src:Undefined
-  [   c] SetLexicalBinding `x`, src:Int32(1)
-  [  11] NewFunction dst:reg5, shared_function_data_index:0
-  [  16] GetInitializedBinding value_feedback:0, dst:reg5, `x`
-  [  1d] Return value:reg5
-
-
-let_access$d3e2e386 var-binding-access.js:14:9
-  Registers: 6
-  Blocks:    1
+  Function environment:
+    [0] `x` Mutable = Undefined
   Constants:
     [0] = Int32(1)
 
 block0:
   [   0] Enter
-  [   1] CreateVariable `x`, is_immutable:false, is_strict:false
-  [   7] InitializeLexicalBinding `x`, src:Int32(1)
-  [   c] NewFunction dst:reg5, shared_function_data_index:0
-  [  11] GetBinding value_feedback:0, dst:reg5, `x`
-  [  18] Return value:reg5
+  [   1] SetLexicalBinding `x`, src:Int32(1)
+  [   6] NewFunction dst:reg5, shared_function_data_index:0
+  [   b] GetInitializedBinding value_feedback:0, dst:reg5, `x`
+  [  12] Return value:reg5
+
+
+let_access$743b61a8 var-binding-access.js:14:9
+  Registers: 6
+  Blocks:    1
+  Function environment:
+    [0] `x` Mutable = <Empty>
+  Constants:
+    [0] = Int32(1)
+
+block0:
+  [   0] Enter
+  [   1] InitializeLexicalBinding `x`, src:Int32(1)
+  [   6] NewFunction dst:reg5, shared_function_data_index:0
+  [   b] GetBinding value_feedback:0, dst:reg5, `x`
+  [  12] Return value:reg5

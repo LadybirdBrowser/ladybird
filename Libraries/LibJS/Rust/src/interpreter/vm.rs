@@ -69,7 +69,6 @@ use crate::runtime::common_property_names::CommonPropertyNames;
 use crate::runtime::completion::{Must, Throw, ThrowCompletionOr};
 use crate::runtime::cyclic_module::{CyclicModule, promise_of};
 use crate::runtime::declarative_environment::DeclarativeEnvironment;
-use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::environment_coordinate::EnvironmentCoordinate;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_data::{ErrorDataCell, StackFrameSyntax};
@@ -92,7 +91,6 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::reference::{BaseType, Reference};
 use crate::runtime::regexp_prototype::RegexCache;
 use crate::runtime::shape::{ConstructShapeCache, PrototypeTransitionCache};
-use crate::runtime::shared_function_instance_data::SharedFunctionInstanceData;
 use crate::runtime::source_text_module::SourceTextModule;
 use crate::runtime::symbol::{self, GlobalSymbolRegistry, Symbol, enumerate_well_known_symbols};
 use crate::runtime::synthetic_module::parse_json_module;
@@ -2699,17 +2697,6 @@ impl Vm {
 
     pub fn active_function_object(&self) -> Option<Gc<FunctionObject>> {
         self.running_execution_context_ref().function.get()
-    }
-
-    pub fn active_shared_function_data(&self) -> Option<Gc<SharedFunctionInstanceData>> {
-        let function = self.active_function_object()?;
-        if let Some(ecmascript_function) = as_ecmascript_function_object(function) {
-            return Some(ecmascript_function.shared_data());
-        }
-        if let Some(native_javascript_backed_function) = function.downcast::<NativeJavaScriptBackedFunction>() {
-            return Some(native_javascript_backed_function.shared_data());
-        }
-        None
     }
 }
 

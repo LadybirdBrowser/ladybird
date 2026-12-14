@@ -113,23 +113,6 @@ pub(super) fn emit_initialize_lexical_binding(
     }
 }
 
-pub(super) fn emit_initialize_variable_binding(
-    generator: &mut Generator<'_>,
-    identifier: IdentifierTableIndex,
-    src: Operand,
-) {
-    // Var bindings are resolved from vm.variable_environment(), not from the
-    // current lexical environment. Use the generator's variable-environment
-    // anchor so nested lexical scopes do not affect the coordinate hops.
-    if let Some(cache) = generator.variable_environment_coordinate_for_identifier(identifier) {
-        generator.note_binding_name(identifier);
-        generator.put(op::InitializeVariableBinding { cache, src });
-    } else {
-        let cache = generator.next_environment_coordinate_cache();
-        generator.put(op::DynamicInitializeVariableBinding { identifier, src, cache });
-    }
-}
-
 pub(super) fn emit_set_lexical_binding(generator: &mut Generator<'_>, identifier: IdentifierTableIndex, src: Operand) {
     if let Some(cache) = generator.environment_coordinate_for_identifier(identifier) {
         generator.note_binding_name(identifier);
@@ -141,8 +124,9 @@ pub(super) fn emit_set_lexical_binding(generator: &mut Generator<'_>, identifier
 }
 
 pub(super) fn emit_set_variable_binding(generator: &mut Generator<'_>, identifier: IdentifierTableIndex, src: Operand) {
-    // See emit_initialize_variable_binding for why var coordinates use a
-    // different lookup anchor than ordinary lexical operations.
+    // Var bindings are resolved from vm.variable_environment(), not from the
+    // current lexical environment. Use the generator's variable-environment
+    // anchor so nested lexical scopes do not affect the coordinate hops.
     if let Some(cache) = generator.variable_environment_coordinate_for_identifier(identifier) {
         generator.note_binding_name(identifier);
         generator.put(op::SetVariableBinding { cache, src });

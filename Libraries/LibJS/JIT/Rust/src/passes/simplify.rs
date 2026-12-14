@@ -290,7 +290,6 @@ fn constant_condition(graph: &Graph, condition: BranchCondition, input: NodeId, 
         | BranchCondition::Builtin(_)
         | BranchCondition::PropertyIteratorCacheValid
         | BranchCondition::BindingMutable { .. }
-        | BranchCondition::NextBindingOfShape { .. }
         | BranchCondition::ElementsKind(_)
         | BranchCondition::IndexInBounds
         | BranchCondition::MagicalLength

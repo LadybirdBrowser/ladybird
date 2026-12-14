@@ -2554,7 +2554,7 @@ pub(crate) mod inlining {
         let creates_environment = assemble(|_| {
             vec![
                 Instruction::Enter,
-                Instruction::CreateVariableEnvironment { capacity: 1 },
+                Instruction::CreateVariableEnvironment { layout: 0 },
                 Instruction::Return { value: a(0) },
             ]
         });
@@ -2805,6 +2805,8 @@ pub(crate) mod inlining {
 }
 
 mod arguments {
+    use libjs_abi::ArgumentsKind;
+
     use super::*;
     use crate::builder::tests::inlining::call;
     use crate::builder::tests::property_access::add_caches;
@@ -2818,9 +2820,11 @@ mod arguments {
     fn create_arguments(mapped: bool) -> Instruction<'static> {
         Instruction::CreateArguments {
             dst: Some(l(0)),
-            kind: u8::from(!mapped),
-            is_immutable: false,
-            creates_parameter_bindings: false,
+            kind: if mapped {
+                ArgumentsKind::Mapped
+            } else {
+                ArgumentsKind::Unmapped
+            } as u8,
         }
     }
 
@@ -2962,6 +2966,7 @@ mod arguments {
             ]
         });
         assert!(build(&writes_argument, |_| {}).contains("Generic CreateArguments"));
+
         let reads_length = |mapped| {
             assemble(move |_| {
                 vec![

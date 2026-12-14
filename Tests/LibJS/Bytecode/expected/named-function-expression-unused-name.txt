@@ -15,43 +15,48 @@ block0:
   [  23] End value:reg5
 
 
-outer$9da49473 named-function-expression-unused-name.js:6:20
+outer$c222fc2d named-function-expression-unused-name.js:6:20
   Registers: 7
   Blocks:    1
   Locals:    unused~0, used~1, nested~2
+  Function environment:
+    [0] `x` Mutable = <Empty>
+  Environment layout 0:
+    [0] `g` Immutable = <Empty>
+  Environment layout 1:
+    [0] `h` Immutable = <Empty>
 
 block0:
   [   0] Enter
-  [   1] CreateVariable `x`, is_immutable:false, is_strict:false
-  [   7] InitializeLexicalBinding `x`, src:arg0
-  [   c] GetLexicalEnvironment dst:reg4
-  [   e] NewFunction dst:unused~0, shared_function_data_index:0 (f)
-  [  13] CreateLexicalEnvironment dst:reg6, parent:reg4, capacity:1, is_catch_environment:false
-  [  1f] CreateVariable `g`, is_immutable:true, is_strict:false
-  [  25] NewFunction dst:reg5, shared_function_data_index:1 (g)
-  [  2a] InitializeLexicalBinding `g`, src:reg5
-  [  2f] SetLexicalEnvironment environment:reg4
-  [  31] Mov dst:used~1, src:reg5
-  [  34] CreateLexicalEnvironment dst:reg6, parent:reg4, capacity:1, is_catch_environment:false
-  [  40] CreateVariable `h`, is_immutable:true, is_strict:false
-  [  46] NewFunction dst:reg5, shared_function_data_index:2 (h)
-  [  4b] InitializeLexicalBinding `h`, src:reg5
-  [  50] SetLexicalEnvironment environment:reg4
-  [  52] Mov dst:nested~2, src:reg5
-  [  55] NewArray dst:reg5, elements:[unused~0, used~1, nested~2]
-  [  5b] Return value:reg5
+  [   1] InitializeLexicalBinding `x`, src:arg0
+  [   6] GetLexicalEnvironment dst:reg4
+  [   8] NewFunction dst:unused~0, shared_function_data_index:0 (f)
+  [   d] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:0, is_catch_environment:false
+  [  15] NewFunction dst:reg5, shared_function_data_index:1 (g)
+  [  1a] InitializeLexicalBinding `g`, src:reg5
+  [  1f] SetLexicalEnvironment environment:reg4
+  [  21] Mov dst:used~1, src:reg5
+  [  24] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:1, is_catch_environment:false
+  [  2c] NewFunction dst:reg5, shared_function_data_index:2 (h)
+  [  31] InitializeLexicalBinding `h`, src:reg5
+  [  36] SetLexicalEnvironment environment:reg4
+  [  38] Mov dst:nested~2, src:reg5
+  [  3b] NewArray dst:reg5, elements:[unused~0, used~1, nested~2]
+  [  41] Return value:reg5
 
 
-outerWithEval$2115805d named-function-expression-unused-name.js:19:5
+outerWithEval$4857d927 named-function-expression-unused-name.js:19:5
   Registers: 7
   Blocks:    1
+  Function environment: (empty)
+  Environment layout 0:
+    [0] `i` Immutable = <Empty>
 
 block0:
   [   0] Enter
   [   1] GetLexicalEnvironment dst:reg4
-  [   3] CreateLexicalEnvironment dst:reg6, parent:reg4, capacity:1, is_catch_environment:false
-  [   f] CreateVariable `i`, is_immutable:true, is_strict:false
-  [  15] NewFunction dst:reg5, shared_function_data_index:0 (i)
-  [  1a] InitializeLexicalBinding `i`, src:reg5
-  [  1f] SetLexicalEnvironment environment:reg4
-  [  21] Return value:reg5
+  [   3] CreateLexicalEnvironment dst:reg6, parent:reg4, layout:0, is_catch_environment:false
+  [   b] NewFunction dst:reg5, shared_function_data_index:0 (i)
+  [  10] InitializeLexicalBinding `i`, src:reg5
+  [  15] SetLexicalEnvironment environment:reg4
+  [  17] Return value:reg5

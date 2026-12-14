@@ -1,6 +1,8 @@
-$698689c4 named-function-expression.js:4:1
+$4d53f53a named-function-expression.js:4:1
   Registers: 9
   Blocks:    4
+  Environment layout 0:
+    [0] `Oops` Immutable = <Empty>
   Constants:
     [0] = Undefined
     [1] = Null
@@ -10,22 +12,21 @@ block0:
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:reg5, src:Undefined
   [   6] ResolveGlobalBinding dst:reg6, `Oops`
-  [   c] CreateLexicalEnvironment dst:reg8, parent:reg4, capacity:1, is_catch_environment:false
-  [  18] CreateVariable `Oops`, is_immutable:true, is_strict:false
-  [  1e] NewFunction dst:reg7, shared_function_data_index:0 (Oops)
-  [  23] InitializeLexicalBinding `Oops`, src:reg7
-  [  28] SetLexicalEnvironment environment:reg4
-  [  2a] JumpFalse condition:reg6, target:block2
+  [   c] CreateLexicalEnvironment dst:reg8, parent:reg4, layout:0, is_catch_environment:false
+  [  14] NewFunction dst:reg7, shared_function_data_index:0 (Oops)
+  [  19] InitializeLexicalBinding `Oops`, src:reg7
+  [  1e] SetLexicalEnvironment environment:reg4
+  [  20] JumpFalse condition:reg6, target:block2
 
 block1:
-  [  30] SetGlobal `Oops`, src:reg7
-  [  36] Jump target:block3
+  [  26] SetGlobal `Oops`, src:reg7
+  [  2c] Jump target:block3
 
 block2:
-  [  3b] SetResolvedBinding environment:Null, `Oops`, src:reg7
+  [  31] SetResolvedBinding environment:Null, `Oops`, src:reg7
 
 block3:
-  [  40] Mov dst:reg5, src:reg7
-  [  43] GetGlobal value_feedback:0, dst:reg6, `Oops`
-  [  4b] GetById dst:reg5, base:reg6, `x`
-  [  52] End value:reg5
+  [  36] Mov dst:reg5, src:reg7
+  [  39] GetGlobal value_feedback:0, dst:reg6, `Oops`
+  [  41] GetById dst:reg5, base:reg6, `x`
+  [  48] End value:reg5

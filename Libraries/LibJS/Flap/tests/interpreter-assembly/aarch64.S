@@ -72,9 +72,7 @@ asm_dispatch_table:
     .quad asm_handler_GetInitializedBinding
     .quad asm_handler_DynamicGetInitializedBinding
     .quad asm_handler_InitializeLexicalBinding
-    .quad asm_handler_InitializeVariableBinding
     .quad asm_handler_DynamicInitializeLexicalBinding
-    .quad asm_handler_DynamicInitializeVariableBinding
     .quad asm_handler_SetLexicalBinding
     .quad asm_handler_SetVariableBinding
     .quad asm_handler_DynamicSetLexicalBinding
@@ -90,7 +88,6 @@ asm_dispatch_table:
     .quad asm_handler_SetFunctionName
     .quad asm_handler_NewArrayWithLength
     .quad asm_handler_ArrayAppend
-    .quad asm_handler_CreateVariable
     .quad asm_handler_EnterObjectEnvironment
     .quad asm_handler_PostfixIncrement
     .quad asm_handler_Div
@@ -238,6 +235,9 @@ asm_dispatch_table:
     .quad asm_handler_JumpStrictlyInequalsLoopRhsInt32
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
@@ -769,18 +769,10 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_InitializeLexicalBinding_hot_end
     .quad asm_handler_InitializeLexicalBinding_cold
     .quad asm_handler_InitializeLexicalBinding_cold_end
-    .quad asm_handler_InitializeVariableBinding
-    .quad asm_handler_InitializeVariableBinding_hot_end
-    .quad asm_handler_InitializeVariableBinding_cold
-    .quad asm_handler_InitializeVariableBinding_cold_end
     .quad asm_handler_DynamicInitializeLexicalBinding
     .quad asm_handler_DynamicInitializeLexicalBinding_hot_end
     .quad asm_handler_DynamicInitializeLexicalBinding_cold
     .quad asm_handler_DynamicInitializeLexicalBinding_cold_end
-    .quad asm_handler_DynamicInitializeVariableBinding
-    .quad asm_handler_DynamicInitializeVariableBinding_hot_end
-    .quad asm_handler_DynamicInitializeVariableBinding_cold
-    .quad asm_handler_DynamicInitializeVariableBinding_cold_end
     .quad asm_handler_SetLexicalBinding
     .quad asm_handler_SetLexicalBinding_hot_end
     .quad asm_handler_SetLexicalBinding_cold
@@ -841,10 +833,6 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_ArrayAppend_hot_end
     .quad asm_handler_ArrayAppend_cold
     .quad asm_handler_ArrayAppend_cold_end
-    .quad asm_handler_CreateVariable
-    .quad asm_handler_CreateVariable_hot_end
-    .quad asm_handler_CreateVariable_cold
-    .quad asm_handler_CreateVariable_cold_end
     .quad asm_handler_EnterObjectEnvironment
     .quad asm_handler_EnterObjectEnvironment_hot_end
     .quad asm_handler_EnterObjectEnvironment_cold
@@ -1433,6 +1421,18 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_hot_end
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold_end
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback_hot_end
+    .quad asm_handler_fallback_cold
+    .quad asm_handler_fallback_cold_end
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback_hot_end
+    .quad asm_handler_fallback_cold
+    .quad asm_handler_fallback_cold_end
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback_hot_end
+    .quad asm_handler_fallback_cold
+    .quad asm_handler_fallback_cold_end
     .quad asm_handler_fallback
     .quad asm_handler_fallback_hot_end
     .quad asm_handler_fallback_cold
@@ -3829,35 +3829,6 @@ asm_handler_InitializeLexicalBinding:
 asm_handler_InitializeLexicalBinding_hot_end:
 
 .p2align 4
-asm_handler_InitializeVariableBinding:
-    ldr x0, [x28, #40]
-    add x2, x21, #1
-    ldrb w1, [x2]
-    ldurh w2, [x2, #1]
-    cbz x0, .Lasm_InitializeVariableBinding.assert_predicate_failure_11
-    cbz w1, .Lasm_InitializeVariableBinding.ssa_block_2
-.Lasm_InitializeVariableBinding.ssa_block_3:
-    ldr w0, [x0, #16]
-    add x9, x24, w0, uxtw #3
-    cmp w0, #0
-    csel x0, x9, xzr, ne
-    cbz x0, .Lasm_InitializeVariableBinding.assert_predicate_failure_27
-    subs x1, x1, #1
-    cbnz w1, .Lasm_InitializeVariableBinding.ssa_block_3
-.Lasm_InitializeVariableBinding.ssa_block_2:
-    cbz x0, .Lasm_InitializeVariableBinding.assert_predicate_failure_14
-    ldr x0, [x0, #24]
-    cbz x0, .Lasm_InitializeVariableBinding.assert_failure_0
-    ldrb w1, [x21, #4]
-    ldr x1, [x27, x1, lsl #3]
-    str x1, [x0, x2, lsl #3]
-    ldrb w9, [x21, #5]
-    add x21, x21, #5
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-asm_handler_InitializeVariableBinding_hot_end:
-
-.p2align 4
 asm_handler_DynamicInitializeLexicalBinding:
     ldr x0, [x28, #88]
     ldr x0, [x0, #200]
@@ -3898,48 +3869,6 @@ asm_handler_DynamicInitializeLexicalBinding:
     ldr x10, [x19, x9, lsl #3]
     br x10
 asm_handler_DynamicInitializeLexicalBinding_hot_end:
-
-.p2align 4
-asm_handler_DynamicInitializeVariableBinding:
-    ldr x0, [x28, #88]
-    ldr x0, [x0, #200]
-    ldrh w1, [x21, #4]
-    add x0, x0, x1, lsl #3
-    ldp w1, w2, [x0, #0]
-    movn w9, #1
-    cmp w1, w9
-    b.eq .Lasm_DynamicInitializeVariableBinding.ssa_block_1
-    ldr x0, [x28, #40]
-    cbz x0, .Lasm_DynamicInitializeVariableBinding.assert_predicate_failure_19
-    cbz w1, .Lasm_DynamicInitializeVariableBinding.ssa_block_4
-.Lasm_DynamicInitializeVariableBinding.ssa_block_5:
-    ldrb w9, [x0, #13]
-    cbz w9, .Lasm_DynamicInitializeVariableBinding.ssa_block_1
-    ldrb w9, [x0, #12]
-    cbnz w9, .Lasm_DynamicInitializeVariableBinding.ssa_block_1
-    ldr w0, [x0, #16]
-    add x9, x24, w0, uxtw #3
-    cmp w0, #0
-    csel x0, x9, xzr, ne
-    cbz x0, .Lasm_DynamicInitializeVariableBinding.ssa_block_1
-    subs x1, x1, #1
-    cbnz w1, .Lasm_DynamicInitializeVariableBinding.ssa_block_5
-.Lasm_DynamicInitializeVariableBinding.ssa_block_4:
-    cbz x0, .Lasm_DynamicInitializeVariableBinding.assert_predicate_failure_22
-    ldrb w9, [x0, #13]
-    cbz w9, .Lasm_DynamicInitializeVariableBinding.ssa_block_1
-    ldrb w9, [x0, #12]
-    cbnz w9, .Lasm_DynamicInitializeVariableBinding.ssa_block_1
-    ldr x0, [x0, #24]
-    cbz x0, .Lasm_DynamicInitializeVariableBinding.assert_failure_0
-    ldrb w1, [x21, #3]
-    ldr x1, [x27, x1, lsl #3]
-    str x1, [x0, x2, lsl #3]
-    ldrb w9, [x21, #6]
-    add x21, x21, #6
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-asm_handler_DynamicInitializeVariableBinding_hot_end:
 
 .p2align 4
 asm_handler_SetLexicalBinding:
@@ -4238,78 +4167,6 @@ asm_handler_DynamicSetVariableBinding:
     ldr x10, [x19, x9, lsl #3]
     br x10
 asm_handler_DynamicSetVariableBinding_hot_end:
-
-.p2align 4
-asm_handler_CreateVariable:
-    ldrb w9, [x21, #3]
-    cbnz w9, .Lasm_CreateVariable.ssa_block_1
-    ldr x1, [x28, #32]
-    ldrb w9, [x1, #13]
-    cbz w9, .Lasm_CreateVariable.ssa_block_1
-    ldr w0, [x1, #20]
-    add x9, x24, w0, uxtw #3
-    cmp w0, #0
-    csel x0, x9, xzr, ne
-    cbz x0, .Lasm_CreateVariable.ssa_block_1
-    ldrb w9, [x0, #40]
-    cbz w9, .Lasm_CreateVariable.ssa_block_1
-    ldr w2, [x1, #32]
-    ldr w3, [x0, #24]
-    cmp x2, x3
-    b.hs .Lasm_CreateVariable.ssa_block_1
-    ldr x3, [x0, #32]
-    cbz x3, .Lasm_CreateVariable.assert_failure_0
-    ldr x4, [x28, #88]
-    ldr x4, [x4, #248]
-    cbz x4, .Lasm_CreateVariable.assert_failure_1
-    ldurh w5, [x21, #1]
-    mov w9, #65280
-    cmp x5, x9
-    b.hs .Lasm_CreateVariable.ssa_block_1
-    ldr x3, [x3, x2, lsl #3]
-    ldr x9, [x4, x5, lsl #3]
-    cmp x9, x3
-    b.ne .Lasm_CreateVariable.ssa_block_1
-    mov w3, #2
-    ldrb w9, [x21, #4]
-    cbz w9, .Lasm_CreateVariable.ssa_block_3
-    ldrb w9, [x21, #5]
-    cbnz w9, .Lasm_CreateVariable.ssa_block_5
-    mov x3, #0
-    b .Lasm_CreateVariable.ssa_block_4
-.Lasm_CreateVariable.ssa_block_5:
-    mov w3, #1
-    b .Lasm_CreateVariable.ssa_block_4
-.Lasm_CreateVariable.ssa_block_3:
-    ldrb w9, [x21, #5]
-    cbz w9, .Lasm_CreateVariable.ssa_block_4
-    mov w3, #2
-    mov w4, #4
-    orr x3, x3, x4
-    mov w3, w3
-.Lasm_CreateVariable.ssa_block_4:
-    ldr x0, [x0, #16]
-    cbz x0, .Lasm_CreateVariable.assert_failure_2
-    ldrb w0, [x0, x2]
-    cmp x0, x3
-    b.ne .Lasm_CreateVariable.ssa_block_1
-    ldr x0, [x1, #24]
-    ldrb w3, [x1, #14]
-    cbnz w3, .Lasm_CreateVariable.ssa_block_10
-    cbz x0, .Lasm_CreateVariable.ssa_block_1
-    ldur w3, [x0, #-4]
-.Lasm_CreateVariable.ssa_block_10:
-    cmp x2, x3
-    b.hs .Lasm_CreateVariable.ssa_block_1
-    movz x9, #0x7ffb, lsl #48
-    str x9, [x0, x2, lsl #3]
-    add x0, x2, #1
-    str w0, [x1, #32]
-    ldrb w9, [x21, #6]
-    add x21, x21, #6
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-asm_handler_CreateVariable_hot_end:
 
 .p2align 4
 asm_handler_PostfixIncrement:
@@ -11484,8 +11341,6 @@ asm_handler_DynamicGetInitializedBinding_cold:
 asm_handler_DynamicGetInitializedBinding_cold_end:
 asm_handler_InitializeLexicalBinding_cold:
 asm_handler_InitializeLexicalBinding_cold_end:
-asm_handler_InitializeVariableBinding_cold:
-asm_handler_InitializeVariableBinding_cold_end:
 asm_handler_DynamicInitializeLexicalBinding_cold:
 // Cold paths for DynamicInitializeLexicalBinding
 .Lasm_DynamicInitializeLexicalBinding.ssa_block_1:
@@ -11531,51 +11386,6 @@ asm_handler_DynamicInitializeLexicalBinding_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 asm_handler_DynamicInitializeLexicalBinding_cold_end:
-asm_handler_DynamicInitializeVariableBinding_cold:
-// Cold paths for DynamicInitializeVariableBinding
-.Lasm_DynamicInitializeVariableBinding.ssa_block_1:
-    mov x0, x20
-    sub w1, w21, w26
-    str w1, [x28, #64]
-    ldrb w9, [x21, #3]
-    ldr x10, [x27, x9, lsl #3]
-.Lasm_DynamicInitializeVariableBinding.scalar_value_ready_1:
-    mov x3, x10
-    mov x0, x20
-    sub w1, w21, w26
-    mov x2, x21
-    bl CSYM(asm_slow_path_dynamic_initialize_variable_binding)
-    tbz x0, #63, 1f
-    b .Lasm_DynamicInitializeVariableBinding.scalar_result_done_2
-1:
-    tbnz x0, #32, 1f
-    b .Lasm_DynamicInitializeVariableBinding.scalar_result_done_2
-1:
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_DynamicInitializeVariableBinding.scalar_result_done_2:
-    tbz x0, #63, 1f
-    b .Lexit
-1:
-    tbnz x0, #32, 1f
-    b .Lasm_DynamicInitializeVariableBinding.slow_path_transfer_3
-1:
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_DynamicInitializeVariableBinding.slow_path_transfer_3:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-asm_handler_DynamicInitializeVariableBinding_cold_end:
 asm_handler_SetLexicalBinding_cold:
 // Cold paths for SetLexicalBinding
 .Lasm_SetLexicalBinding.ssa_block_1:
@@ -12217,47 +12027,6 @@ asm_handler_ArrayAppend_hot_end:
 asm_handler_ArrayAppend_cold:
 asm_handler_ArrayAppend_cold_end:
 
-asm_handler_CreateVariable_cold:
-// Cold paths for CreateVariable
-.Lasm_CreateVariable.ssa_block_1:
-    mov x0, x20
-    sub w1, w21, w26
-    str w1, [x28, #64]
-    mov x0, x20
-    sub w1, w21, w26
-    mov x2, x21
-    bl CSYM(asm_slow_path_create_variable)
-    tbz x0, #63, 1f
-    b .Lasm_CreateVariable.scalar_result_done_3
-1:
-    tbnz x0, #32, 1f
-    b .Lasm_CreateVariable.scalar_result_done_3
-1:
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CreateVariable.scalar_result_done_3:
-    tbz x0, #63, 1f
-    b .Lexit
-1:
-    tbnz x0, #32, 1f
-    b .Lasm_CreateVariable.slow_path_transfer_4
-1:
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CreateVariable.slow_path_transfer_4:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-asm_handler_CreateVariable_cold_end:
 .p2align 4
 asm_handler_EnterObjectEnvironment:
     mov x0, x20
@@ -21668,25 +21437,11 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_InitializeLexicalBinding.assert_failure_0:
     brk #0
-.Lasm_InitializeVariableBinding.assert_predicate_failure_11:
-    brk #0
-.Lasm_InitializeVariableBinding.assert_predicate_failure_27:
-    brk #0
-.Lasm_InitializeVariableBinding.assert_predicate_failure_14:
-    brk #0
-.Lasm_InitializeVariableBinding.assert_failure_0:
-    brk #0
 .Lasm_DynamicInitializeLexicalBinding.assert_predicate_failure_19:
     brk #0
 .Lasm_DynamicInitializeLexicalBinding.assert_predicate_failure_22:
     brk #0
 .Lasm_DynamicInitializeLexicalBinding.assert_failure_0:
-    brk #0
-.Lasm_DynamicInitializeVariableBinding.assert_predicate_failure_19:
-    brk #0
-.Lasm_DynamicInitializeVariableBinding.assert_predicate_failure_22:
-    brk #0
-.Lasm_DynamicInitializeVariableBinding.assert_failure_0:
     brk #0
 .Lasm_SetLexicalBinding.assert_predicate_failure_11:
     brk #0
@@ -21739,12 +21494,6 @@ asm_assertion_failure_traps:
 .Lasm_DynamicSetVariableBinding.assert_failure_2:
     brk #0
 .Lasm_DynamicSetVariableBinding.assert_failure_3:
-    brk #0
-.Lasm_CreateVariable.assert_failure_0:
-    brk #0
-.Lasm_CreateVariable.assert_failure_1:
-    brk #0
-.Lasm_CreateVariable.assert_failure_2:
     brk #0
 .Lasm_DynamicGetCalleeAndThisFromEnvironment.assert_predicate_failure_19:
     brk #0

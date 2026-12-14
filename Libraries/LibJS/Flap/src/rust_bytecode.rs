@@ -98,7 +98,7 @@ pub fn read_expr_for_type(ty: &str, offset: &str, reader: &str) -> String {
         "u8" => format!("u32::from(bytes[{offset}])"),
         "u16" => format!("{reader}read_u16(bytes, {offset})"),
         "i32" => format!("{reader}read_u32(bytes, {offset}) as i32"),
-        "u32" | "TemplateObjectCacheIndex" | "ObjectPropertyIteratorCacheIndex" | "EnvironmentShapeCacheIndex" => {
+        "u32" | "TemplateObjectCacheIndex" | "ObjectPropertyIteratorCacheIndex" => {
             format!("{reader}read_u32(bytes, {offset})")
         }
         "PropertyLookupCacheIndex"
@@ -130,8 +130,9 @@ pub fn read_expr_for_type(ty: &str, offset: &str, reader: &str) -> String {
         "EnvironmentCoordinate" => format!(
             "EnvironmentCoordinate {{ hops: u32::from(bytes[{offset}]), index: u32::from({reader}read_u16(bytes, {offset} + 1)) }}"
         ),
-        "Builtin" | "Completion::Type" | "IteratorHint" | "EnvironmentMode" | "PutKind" | "ArgumentsKind"
-        | "FunctionNamePrefix" => format!("bytes[{offset}]"),
+        "Builtin" | "Completion::Type" | "IteratorHint" | "PutKind" | "ArgumentsKind" | "FunctionNamePrefix" => {
+            format!("bytes[{offset}]")
+        }
         other => unreachable!("Unknown field type: {other}"),
     }
 }

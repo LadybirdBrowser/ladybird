@@ -1,6 +1,8 @@
-$ff150115 parameter-environment-capacity.js:10:1
+$20cf77bf parameter-environment-capacity.js:10:1
   Registers: 8
   Blocks:    1
+  Environment layout 0:
+    [0] `Strict` StrictImmutable = <Empty>
   Constants:
     [0] = Undefined
 
@@ -8,39 +10,40 @@ block0:
   [   0] Enter
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:reg5, src:Undefined
-  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, capacity:1, is_catch_environment:false
-  [  12] CreateVariable `Strict`, is_immutable:true, is_strict:true
-  [  18] SetLexicalEnvironment environment:reg4
-  [  1a] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
-  [  28] DynamicInitializeLexicalBinding `Strict`, src:reg6
-  [  2e] GetGlobal value_feedback:0, dst:reg6, `sloppy`
-  [  36] Call call_feedback:0, dst:reg5, callee:reg6, this_value:Undefined
-  [  3d] GetGlobal value_feedback:1, dst:reg6, `Strict`
-  [  45] CallConstruct call_feedback:1, dst:reg6, callee:reg6
-  [  4b] GetById dst:reg7, base:reg6, `method`
-  [  52] Call call_feedback:2, dst:reg5, callee:reg7, this_value:reg6
-  [  59] End value:reg5
+  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, layout:0, is_catch_environment:false
+  [   e] SetLexicalEnvironment environment:reg4
+  [  10] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
+  [  1e] DynamicInitializeLexicalBinding `Strict`, src:reg6
+  [  24] GetGlobal value_feedback:0, dst:reg6, `sloppy`
+  [  2c] Call call_feedback:0, dst:reg5, callee:reg6, this_value:Undefined
+  [  33] GetGlobal value_feedback:1, dst:reg6, `Strict`
+  [  3b] CallConstruct call_feedback:1, dst:reg6, callee:reg6
+  [  41] GetById dst:reg7, base:reg6, `method`
+  [  48] Call call_feedback:2, dst:reg5, callee:reg7, this_value:reg6
+  [  4f] End value:reg5
 
 
-sloppy$1d12fb36 parameter-environment-capacity.js:6:17
+sloppy$a138e4ce parameter-environment-capacity.js:6:17
   Registers: 6
   Blocks:    3
+  Function environment:
+    [0] `a` Mutable = <Empty>
+    [1] `arguments` Mutable = <Empty>
   Constants:
     [0] = Int32(1)
 
 block0:
   [   0] Enter
-  [   1] CreateVariable `a`, is_immutable:false, is_strict:false
-  [   7] CreateArguments is_immutable:false, creates_parameter_bindings:false
-  [   c] JumpUndefined condition:arg0, true_target:block1, false_target:block2
+  [   1] CreateArguments kind:Unmapped
+  [   4] JumpUndefined condition:arg0, true_target:block1, false_target:block2
 
 block1:
-  [  16] Mov dst:arg0, src:Int32(1)
+  [   e] Mov dst:arg0, src:Int32(1)
 
 block2:
-  [  19] InitializeLexicalBinding `a`, src:arg0
-  [  1e] NewFunction dst:reg5, shared_function_data_index:0
-  [  23] Return value:reg5
+  [  11] InitializeLexicalBinding `a`, src:arg0
+  [  16] NewFunction dst:reg5, shared_function_data_index:0
+  [  1b] Return value:reg5
 
 
 Strict$3395ae05
@@ -54,31 +57,33 @@ block0:
   [   1] End value:Undefined
 
 
-method$6a0aa579 parameter-environment-capacity.js:11:12
+method$3d406a8f parameter-environment-capacity.js:11:12
   Registers: 7
   Blocks:    3
+  Function environment:
+    [0] `mode` Mutable = <Empty>
+    [1] `index` Mutable = <Empty>
+  Environment layout 0:
+    [0] `active` StrictImmutable = <Empty>
   Constants:
     [0] = String("x")
     [1] = String("a")
 
 block0:
   [   0] EnterWithOwnEnvironments
-  [   1] CreateVariable `mode`, is_immutable:false, is_strict:false
-  [   7] CreateVariable `index`, is_immutable:false, is_strict:false
-  [   d] GetLexicalEnvironment dst:reg4
-  [   f] JumpUndefined condition:arg0, true_target:block1, false_target:block2
+  [   1] GetLexicalEnvironment dst:reg4
+  [   3] JumpUndefined condition:arg0, true_target:block1, false_target:block2
 
 block1:
-  [  19] Mov dst:arg0, src:String("x")
+  [   d] Mov dst:arg0, src:String("x")
 
 block2:
-  [  1c] InitializeLexicalBinding `mode`, src:arg0
-  [  21] InitializeLexicalBinding `index`, src:arg1
-  [  26] CreateVariableEnvironment capacity:1
-  [  2b] GetLexicalEnvironment dst:reg5
-  [  2d] CreateVariable `active`, is_immutable:true, is_strict:true
-  [  33] GetBinding value_feedback:0, dst:reg6, `mode`
-  [  3a] StrictlyEquals arith_feedback:0, dst:reg6, lhs:reg6, rhs:String("a")
-  [  40] InitializeLexicalBinding `active`, src:reg6
-  [  45] NewFunction dst:reg6, shared_function_data_index:0
-  [  4a] Return value:reg6
+  [  10] InitializeLexicalBinding `mode`, src:arg0
+  [  15] InitializeLexicalBinding `index`, src:arg1
+  [  1a] CreateVariableEnvironment layout:0
+  [  1f] GetLexicalEnvironment dst:reg5
+  [  21] GetBinding value_feedback:0, dst:reg6, `mode`
+  [  28] StrictlyEquals arith_feedback:0, dst:reg6, lhs:reg6, rhs:String("a")
+  [  2e] InitializeLexicalBinding `active`, src:reg6
+  [  33] NewFunction dst:reg6, shared_function_data_index:0
+  [  38] Return value:reg6

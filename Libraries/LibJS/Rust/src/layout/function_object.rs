@@ -191,7 +191,9 @@ pub struct CallEnvironmentTemplate {
     pub header: CellHeader,
     pub size_class: u64,
     pub cell_size: u64,
-    pub binding_values_offset: u64,
+    pub binding_values_offset: u32,
+    /// One bit per inline value (one for undefined, zero for empty), followed by a one.
+    pub initial_values: u32,
     pub binds_this: u64,
     pub has_function_fields: u64,
     pub words: [u64; FUNCTION_ENVIRONMENT_WORDS],

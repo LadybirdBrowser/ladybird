@@ -10,7 +10,7 @@ use core::cell::Cell;
 
 use ak::ScopeGuard;
 use ak::Utf16FlyString;
-use libjs_abi::{EnvironmentMode, register};
+use libjs_abi::register;
 
 use super::{strict_at, throw_error};
 use crate::bytecode::encoding::IdentifierTableIndex;
@@ -32,7 +32,6 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::declarative_environment::DeclarativeEnvironment;
 use crate::runtime::environment::{Environment, InitializeBindingHint};
 use crate::runtime::environment_coordinate::EnvironmentCoordinate;
-use crate::runtime::environment_shape::{EnvironmentShape, EnvironmentShapeCache};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_environment::FunctionEnvironment;
@@ -45,7 +44,6 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::reference::{BaseType, Reference};
 use crate::runtime::shape::ShapeKey;
 use crate::runtime::source_text_module::SourceTextModule;
-use crate::utf16::utf16_formatted;
 
 /// The environment `coordinate` refers to from `environment`, if the interpreter may keep finding the binding there:
 /// every environment on the way must be declarative and not open to eval adding bindings.
@@ -101,108 +99,19 @@ pub fn update_environment_coordinate_cache(
     }
 }
 
-/// What CreateLexicalEnvironment does besides storing the new environment as the running context's lexical
-/// environment and in its destination.
-pub fn create_lexical_environment(
-    vm: &Vm,
-    parent: Gc<Environment>,
-    shape_cache: EnvironmentShapeCache,
-    capacity: u32,
-    is_catch_environment: bool,
-) -> Gc<DeclarativeEnvironment> {
-    // NB: NewDeclarativeEnvironment(parent), with room for the bindings the code creates.
-    let environment = DeclarativeEnvironment::create_with_binding_capacity(vm, Some(parent), capacity as usize);
-    environment.set_environment_shape_cache(shape_cache, capacity as usize);
-    environment.ensure_capacity(capacity as usize);
-    environment.set_is_catch_environment(is_catch_environment);
-    environment
+fn running_lexical_environment(vm: &Vm) -> Gc<Environment> {
+    vm.lexical_environment()
+        .expect("the running execution context has its environments")
 }
 
-/// What CreateVariableEnvironment does besides storing the new environment as the running context's variable and
-/// lexical environment. The shape cache is the active function's var environment shape, when `capacity` is the
-/// number of var bindings that function declares.
-pub fn create_variable_environment(
-    vm: &Vm,
-    lexical_environment: Gc<Environment>,
-    shape_cache: Option<EnvironmentShapeCache>,
-    capacity: u32,
-) -> Gc<DeclarativeEnvironment> {
-    // NB: NewDeclarativeEnvironment(lexicalEnvironment), with room for the bindings the code creates.
-    let var_environment =
-        DeclarativeEnvironment::create_with_binding_capacity(vm, Some(lexical_environment), capacity as usize);
-    if let Some(shape_cache) = shape_cache {
-        var_environment.set_environment_shape_cache(shape_cache, capacity as usize);
-    }
-    var_environment.ensure_capacity(capacity as usize);
-    var_environment
-}
-
-fn running_execution_context_environment(vm: &Vm, mode: EnvironmentMode) -> Gc<Environment> {
-    let context = vm
-        .running_execution_context_if_any()
-        .expect("bindings are created in an execution context");
-    match mode {
-        EnvironmentMode::Lexical => context.lexical_environment.get(),
-        EnvironmentMode::Var => context.variable_environment(),
-    }
-    .expect("the running execution context has its environments")
-}
-
-/// The flags of the binding CreateVariable creates in a declarative environment: those of
-/// CreateImmutableBinding(name, is_strict) or CreateMutableBinding(name, is_strict).
-pub fn create_variable_binding_flags(is_immutable: bool, is_strict: bool) -> u8 {
-    match (is_immutable, is_strict) {
-        (true, true) => EnvironmentShape::BINDING_FLAG_STRICT,
-        (true, false) => 0,
-        (false, true) => EnvironmentShape::BINDING_FLAG_MUTABLE | EnvironmentShape::BINDING_FLAG_CAN_BE_DELETED,
-        (false, false) => EnvironmentShape::BINDING_FLAG_MUTABLE,
-    }
-}
-
-/// What CreateVariable does.
-pub fn create_variable(
-    vm: &Vm,
-    name: &Utf16FlyString,
-    mode: EnvironmentMode,
-    is_immutable: bool,
-    is_strict: bool,
-) -> ThrowCompletionOr<()> {
-    let environment = running_execution_context_environment(vm, mode);
-
-    // OPTIMIZATION: An environment that has its final shape from the start gets the bindings its shape has, in order,
-    //               whose names it has no other bindings of.
-    if let Some(environment) = environment.as_declarative_environment()
-        && environment.create_next_binding_of_shape(name, create_variable_binding_flags(is_immutable, is_strict))
-    {
-        return Ok(());
-    }
-
-    // Note: This is papering over an issue where "FunctionDeclarationInstantiation" creates these bindings for us.
-    //       Instead of crashing in there, we'll just raise an exception here.
-    if mode == EnvironmentMode::Lexical && environment.has_binding(vm, name, None)? {
-        return vm.throw_completion_with_utf16_message(
-            ErrorKind::InternalError,
-            utf16_formatted("Lexical environment already has binding '{}'", &[name]),
-        );
-    }
-
-    if is_immutable {
-        return environment.create_immutable_binding(vm, name, is_strict);
-    }
-    environment.create_mutable_binding(vm, name, is_strict)
+fn running_variable_environment(vm: &Vm) -> Gc<Environment> {
+    vm.variable_environment()
+        .expect("the running execution context has its environments")
 }
 
 /// VM::get_identifier(), copied out of the executable's identifier table.
 fn get_identifier(vm: &Vm, index: &IdentifierTableIndex) -> Utf16FlyString {
     vm.current_executable().get_identifier(index).clone()
-}
-
-fn environment_mode_of(raw_mode: u8) -> EnvironmentMode {
-    match raw_mode {
-        0 => EnvironmentMode::Lexical,
-        1 => EnvironmentMode::Var,
-        _ => unreachable!("{raw_mode} is not an EnvironmentMode"),
-    }
 }
 
 /// What a binding helper returns to continue after its instruction.
@@ -488,14 +397,10 @@ fn update_dynamic_global_variable_cache(
     }
 }
 
-fn running_lexical_environment(vm: &Vm) -> Gc<Environment> {
-    running_execution_context_environment(vm, EnvironmentMode::Lexical)
-}
-
 fn asm_initialize_or_set_binding(
     vm: &Vm,
     pc: u32,
-    environment_mode: EnvironmentMode,
+    environment: Gc<Environment>,
     initialization_mode: BindingInitializationMode,
     strict: Strict,
     value: Value,
@@ -503,7 +408,7 @@ fn asm_initialize_or_set_binding(
 ) -> SlowPathControl {
     assert!(cache.is_valid());
 
-    let environment = environment_at_hops(running_execution_context_environment(vm, environment_mode), cache.hops);
+    let environment = environment_at_hops(environment, cache.hops);
 
     if initialization_mode == BindingInitializationMode::Initialize {
         asm_try!(
@@ -535,15 +440,13 @@ fn asm_initialize_or_set_binding(
 fn asm_dynamic_initialize_or_set_binding(
     vm: &Vm,
     pc: u32,
-    environment_mode: EnvironmentMode,
+    environment: Gc<Environment>,
     initialization_mode: BindingInitializationMode,
     identifier_index: &IdentifierTableIndex,
     strict: Strict,
     value: Value,
     cache: &EnvironmentCoordinateCacheSlot,
 ) -> SlowPathControl {
-    let environment = running_execution_context_environment(vm, environment_mode);
-
     if let Some(cached_environment) = get_cached_environment(environment, cache.get()) {
         let index = cache.get().get().index as usize;
         match initialization_mode {
@@ -629,32 +532,13 @@ pub fn initialize_lexical_binding(
     let next_pc = asm_initialize_or_set_binding(
         vm,
         pc,
-        EnvironmentMode::Lexical,
+        running_lexical_environment(vm),
         BindingInitializationMode::Initialize,
         strict_at(vm, pc),
         values.src,
         instruction.cache.get(),
     );
     advance_or_continue(pc, next_pc, op::InitializeLexicalBinding::LENGTH)
-}
-
-/// Only JIT code calls this: the interpreter initializes bindings inline.
-pub fn initialize_variable_binding(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::InitializeVariableBinding,
-    values: &mut op::InitializeVariableBindingValues,
-) -> SlowPathControl {
-    let next_pc = asm_initialize_or_set_binding(
-        vm,
-        pc,
-        EnvironmentMode::Var,
-        BindingInitializationMode::Initialize,
-        strict_at(vm, pc),
-        values.src,
-        instruction.cache.get(),
-    );
-    advance_or_continue(pc, next_pc, op::InitializeVariableBinding::LENGTH)
 }
 
 pub fn dynamic_get_binding(
@@ -1023,7 +907,7 @@ pub fn dynamic_initialize_lexical_binding(
     let next_pc = asm_dynamic_initialize_or_set_binding(
         vm,
         pc,
-        EnvironmentMode::Lexical,
+        running_lexical_environment(vm),
         BindingInitializationMode::Initialize,
         &instruction.identifier,
         strict_at(vm, pc),
@@ -1031,25 +915,6 @@ pub fn dynamic_initialize_lexical_binding(
         &EnvironmentCoordinateCacheSlot::of_running_executable(vm, instruction.cache.into()),
     );
     advance_or_continue(pc, next_pc, op::DynamicInitializeLexicalBinding::LENGTH)
-}
-
-pub fn dynamic_initialize_variable_binding(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::DynamicInitializeVariableBinding,
-    values: &mut op::DynamicInitializeVariableBindingValues,
-) -> SlowPathControl {
-    let next_pc = asm_dynamic_initialize_or_set_binding(
-        vm,
-        pc,
-        EnvironmentMode::Var,
-        BindingInitializationMode::Initialize,
-        &instruction.identifier,
-        strict_at(vm, pc),
-        values.src,
-        &EnvironmentCoordinateCacheSlot::of_running_executable(vm, instruction.cache.into()),
-    );
-    advance_or_continue(pc, next_pc, op::DynamicInitializeVariableBinding::LENGTH)
 }
 
 pub fn set_lexical_binding(
@@ -1061,7 +926,7 @@ pub fn set_lexical_binding(
     let next_pc = asm_initialize_or_set_binding(
         vm,
         pc,
-        EnvironmentMode::Lexical,
+        running_lexical_environment(vm),
         BindingInitializationMode::Set,
         strict_at(vm, pc),
         values.src,
@@ -1079,7 +944,7 @@ pub fn dynamic_set_lexical_binding(
     let next_pc = asm_dynamic_initialize_or_set_binding(
         vm,
         pc,
-        EnvironmentMode::Lexical,
+        running_lexical_environment(vm),
         BindingInitializationMode::Set,
         &instruction.identifier,
         strict_at(vm, pc),
@@ -1098,7 +963,7 @@ pub fn set_variable_binding(
     let next_pc = asm_initialize_or_set_binding(
         vm,
         pc,
-        EnvironmentMode::Var,
+        running_variable_environment(vm),
         BindingInitializationMode::Set,
         strict_at(vm, pc),
         values.src,
@@ -1116,7 +981,7 @@ pub fn dynamic_set_variable_binding(
     let next_pc = asm_dynamic_initialize_or_set_binding(
         vm,
         pc,
-        EnvironmentMode::Var,
+        running_variable_environment(vm),
         BindingInitializationMode::Set,
         &instruction.identifier,
         strict_at(vm, pc),
@@ -1291,27 +1156,6 @@ pub fn dynamic_typeof_binding(
     SlowPathControl::continue_at(pc + op::DynamicTypeofBinding::LENGTH)
 }
 
-pub fn create_variable_slow_path(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::CreateVariable,
-    _values: &mut op::CreateVariableValues,
-) -> SlowPathControl {
-    let name = get_identifier(vm, &instruction.identifier);
-    asm_try!(
-        vm,
-        pc,
-        create_variable(
-            vm,
-            &name,
-            environment_mode_of(instruction.mode),
-            instruction.is_immutable,
-            instruction.is_strict,
-        )
-    );
-    SlowPathControl::continue_at(pc + op::CreateVariable::LENGTH)
-}
-
 pub fn enter_object_environment(
     vm: &Vm,
     pc: u32,
@@ -1335,13 +1179,9 @@ pub fn create_lexical_environment_slow_path(
 ) -> SlowPathControl {
     let parent = values.parent.as_environment();
     let executable = vm.current_executable();
-    let environment = create_lexical_environment(
-        vm,
-        parent,
-        executable.environment_shape_cache(instruction.shape_cache),
-        instruction.capacity,
-        instruction.is_catch_environment,
-    );
+    let environment =
+        DeclarativeEnvironment::create_with_shape(vm, Some(parent), executable.environment_shape(instruction.layout));
+    environment.set_is_catch_environment(instruction.is_catch_environment);
     values.dst = Value::from_environment(environment);
     vm.running_execution_context_ref()
         .lexical_environment
@@ -1361,16 +1201,6 @@ pub fn create_private_environment(
     SlowPathControl::continue_at(pc + op::CreatePrivateEnvironment::LENGTH)
 }
 
-/// The var environment shape cache of the active function's shared data, when `capacity` is its var binding count:
-/// Vm::active_shared_function_data() with SharedFunctionInstanceData::var_environment_bindings_count() and
-/// var_environment_shape_cache(). Only code that runs without a function object has no shared data.
-/// The active function's var environment shape cache, if this environment is the one its shared data describes.
-fn var_environment_shape_cache_of_active_function(vm: &Vm, capacity: u32) -> Option<EnvironmentShapeCache> {
-    let shared_data = vm.active_shared_function_data()?;
-    (capacity as usize == shared_data.var_environment_bindings_count())
-        .then(|| shared_data.var_environment_shape_cache())
-}
-
 pub fn create_variable_environment_slow_path(
     vm: &Vm,
     pc: u32,
@@ -1378,15 +1208,10 @@ pub fn create_variable_environment_slow_path(
     _values: &mut op::CreateVariableEnvironmentValues,
 ) -> SlowPathControl {
     let running_execution_context = vm.running_execution_context_ref();
-    let shape_cache = var_environment_shape_cache_of_active_function(vm, instruction.capacity);
-    let var_environment = create_variable_environment(
+    let var_environment = DeclarativeEnvironment::create_with_shape(
         vm,
-        running_execution_context
-            .lexical_environment
-            .get()
-            .expect("the running execution context has a lexical environment"),
-        shape_cache,
-        instruction.capacity,
+        Some(running_lexical_environment(vm)),
+        vm.current_executable().environment_shape(instruction.layout),
     );
     running_execution_context.set_variable_environment(Some(var_environment.upcast()));
     running_execution_context

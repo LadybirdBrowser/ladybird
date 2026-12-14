@@ -1096,13 +1096,6 @@ pub fn create_arguments(
         let shared_data = as_ecmascript_function_object(function)
             .expect("only ECMAScript functions have mapped arguments objects")
             .shared_data();
-        // NB: The bytecode leaves creating the bindings of the parameters that a mapped arguments object aliases to it,
-        //     which makes them all at once in the function environment, in the order of the parameters.
-        if instruction.creates_parameter_bindings {
-            for name in shared_data.parameter_binding_names() {
-                environment.create_mutable_binding(vm, name, false).must();
-            }
-        }
         create_mapped_arguments_object(vm, function, shared_data, passed_arguments, environment)
     } else {
         create_unmapped_arguments_object(vm, passed_arguments)
@@ -1114,11 +1107,6 @@ pub fn create_arguments(
     }
 
     let arguments_name = vm.names.arguments.as_string();
-    if instruction.is_immutable {
-        environment.create_immutable_binding(vm, arguments_name, false).must();
-    } else {
-        environment.create_mutable_binding(vm, arguments_name, false).must();
-    }
     environment
         .initialize_binding(
             vm,

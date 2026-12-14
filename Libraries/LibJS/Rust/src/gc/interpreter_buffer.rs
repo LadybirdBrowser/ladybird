@@ -133,12 +133,6 @@ impl<T: Copy> InterpreterBuffer<T> {
     }
 }
 
-impl InterpreterBuffer<u8> {
-    pub fn to_vec(&self) -> Vec<u8> {
-        (0..self.size()).map(|index| self.get(index)).collect()
-    }
-}
-
 impl<T: Copy> Default for InterpreterBuffer<T> {
     fn default() -> Self {
         Self::new()

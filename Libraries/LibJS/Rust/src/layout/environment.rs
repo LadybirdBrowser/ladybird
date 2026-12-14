@@ -20,6 +20,8 @@ pub const BINDING_FLAG_STRICT: u8 = 1 << 0;
 /// Set in a binding's flags when the binding can be assigned to.
 pub const BINDING_FLAG_MUTABLE: u8 = 1 << 1;
 pub const BINDING_FLAG_CAN_BE_DELETED: u8 = 1 << 2;
+/// A var binding that starts out initialized, unlike a binding in the temporal dead zone.
+pub const BINDING_FLAG_INITIALIZED_TO_UNDEFINED: u8 = 1 << 3;
 
 #[repr(C)]
 pub struct Environment {
@@ -81,11 +83,10 @@ pub struct PrivateEnvironment {
 #[repr(C)]
 pub struct EnvironmentShape {
     pub header: CellHeader,
-    pub binding_flags: InterpreterBuffer<u8>,
-    /// The first of the names of the bindings (the one-word Utf16FlyStrings of the storage), one per flag, which never
-    /// change.
-    pub binding_names: *const usize,
-    /// Whether no two bindings have the same name, and none has the empty name.
-    pub has_unique_binding_names: bool,
+    /// The interpreter reads the immutable flags in the shared layout directly.
+    pub binding_flags: *const u8,
+    pub binding_flags_size: u32,
+    /// For inline records, the slots that need undefined instead of the default empty value.
+    pub inline_undefined_mask: u32,
     pub storage: EnvironmentShapeStorage,
 }

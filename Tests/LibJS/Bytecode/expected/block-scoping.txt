@@ -20,10 +20,14 @@ block0:
   [  50] End value:reg5
 
 
-closureOverBlockScope$2ccaddba block-scoping.js:2:15
+closureOverBlockScope$916f17ce block-scoping.js:2:15
   Registers: 8
   Blocks:    1
   Locals:    fns~0
+  Environment layout 0:
+    [0] `x` Mutable = <Empty>
+  Environment layout 1:
+    [0] `y` Mutable = <Empty>
   Constants:
     [0] = Int32(1)
     [1] = Int32(2)
@@ -33,26 +37,24 @@ block0:
   [   0] Enter
   [   1] GetLexicalEnvironment dst:reg4
   [   3] NewArray dst:fns~0
-  [   6] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
-  [  12] CreateVariable `x`, is_immutable:false, is_strict:false
-  [  18] InitializeLexicalBinding `x`, src:Int32(1)
-  [  1d] GetById dst:reg6, base:fns~0, `push`
-  [  24] NewFunction dst:reg7, shared_function_data_index:0
-  [  29] Call call_feedback:0, dst:reg6, callee:reg6, this_value:fns~0, arguments:[reg7]
-  [  31] SetLexicalEnvironment environment:reg4
-  [  33] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
-  [  3f] CreateVariable `y`, is_immutable:false, is_strict:false
-  [  45] InitializeLexicalBinding `y`, src:Int32(2)
-  [  4a] GetById dst:reg6, base:fns~0, `push`
-  [  51] NewFunction dst:reg7, shared_function_data_index:1
-  [  56] Call call_feedback:1, dst:reg6, callee:reg6, this_value:fns~0, arguments:[reg7]
-  [  5e] SetLexicalEnvironment environment:reg4
-  [  60] GetByValue keyed_feedback:0, dst:reg5, base:fns~0, property:Int32(0)
-  [  68] Call call_feedback:2, dst:reg5, callee:reg5, this_value:fns~0
-  [  6f] GetByValue keyed_feedback:1, dst:reg6, base:fns~0, property:Int32(1)
-  [  77] Call call_feedback:3, dst:reg6, callee:reg6, this_value:fns~0
-  [  7e] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
-  [  84] Return value:reg5
+  [   6] CreateLexicalEnvironment dst:reg5, parent:reg4, layout:0, is_catch_environment:false
+  [   e] InitializeLexicalBinding `x`, src:Int32(1)
+  [  13] GetById dst:reg6, base:fns~0, `push`
+  [  1a] NewFunction dst:reg7, shared_function_data_index:0
+  [  1f] Call call_feedback:0, dst:reg6, callee:reg6, this_value:fns~0, arguments:[reg7]
+  [  27] SetLexicalEnvironment environment:reg4
+  [  29] CreateLexicalEnvironment dst:reg5, parent:reg4, layout:1, is_catch_environment:false
+  [  31] InitializeLexicalBinding `y`, src:Int32(2)
+  [  36] GetById dst:reg6, base:fns~0, `push`
+  [  3d] NewFunction dst:reg7, shared_function_data_index:1
+  [  42] Call call_feedback:1, dst:reg6, callee:reg6, this_value:fns~0, arguments:[reg7]
+  [  4a] SetLexicalEnvironment environment:reg4
+  [  4c] GetByValue keyed_feedback:0, dst:reg5, base:fns~0, property:Int32(0)
+  [  54] Call call_feedback:2, dst:reg5, callee:reg5, this_value:fns~0
+  [  5b] GetByValue keyed_feedback:1, dst:reg6, base:fns~0, property:Int32(1)
+  [  63] Call call_feedback:3, dst:reg6, callee:reg6, this_value:fns~0
+  [  6a] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
+  [  70] Return value:reg5
 
 
 $32605c78 block-scoping.js:5:18
@@ -75,10 +77,12 @@ block0:
   [   8] Return value:reg5
 
 
-breakThroughBlockScopes$b425784a block-scoping.js:16:9
+breakThroughBlockScopes$926b01a0 block-scoping.js:16:9
   Registers: 7
   Blocks:    6
   Locals:    result~0, i~1, f~2
+  Environment layout 0:
+    [0] `x` Mutable = <Empty>
   Constants:
     [0] = Undefined
     [1] = Int32(0)
@@ -91,28 +95,27 @@ block0:
   [   9] Jump target:block4
 
 block1:
-  [   e] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
-  [  1a] CreateVariable `x`, is_immutable:false, is_strict:false
-  [  20] InitializeLexicalBinding `x`, src:i~1
-  [  25] NewFunction dst:f~2, shared_function_data_index:0 (f)
-  [  2a] GetBinding value_feedback:0, dst:reg6, `x`
-  [  31] JumpGreaterThanRhsInt32 arith_feedback:0, lhs:reg6, rhs:1, true_target:block2, false_target:block3
+  [   e] CreateLexicalEnvironment dst:reg5, parent:reg4, layout:0, is_catch_environment:false
+  [  16] InitializeLexicalBinding `x`, src:i~1
+  [  1b] NewFunction dst:f~2, shared_function_data_index:0 (f)
+  [  20] GetBinding value_feedback:0, dst:reg6, `x`
+  [  27] JumpGreaterThanRhsInt32 arith_feedback:0, lhs:reg6, rhs:1, true_target:block2, false_target:block3
 
 block2:
-  [  41] Mov dst:result~0, src:f~2
-  [  44] SetLexicalEnvironment environment:reg4
-  [  46] Jump target:block5
+  [  37] Mov dst:result~0, src:f~2
+  [  3a] SetLexicalEnvironment environment:reg4
+  [  3c] Jump target:block5
 
 block3:
-  [  4b] SetLexicalEnvironment environment:reg4
-  [  4d] Increment arith_feedback:1, dst:i~1
+  [  41] SetLexicalEnvironment environment:reg4
+  [  43] Increment arith_feedback:1, dst:i~1
 
 block4:
-  [  51] JumpLessThanLoopRhsInt32 arith_feedback:2, lhs:i~1, rhs:3, true_target:block1, false_target:block5
+  [  47] JumpLessThanLoopRhsInt32 arith_feedback:2, lhs:i~1, rhs:3, true_target:block1, false_target:block5
 
 block5:
-  [  61] Call call_feedback:0, dst:reg5, callee:result~0, this_value:Undefined
-  [  68] Return value:reg5
+  [  57] Call call_feedback:0, dst:reg5, callee:result~0, this_value:Undefined
+  [  5e] Return value:reg5
 
 
 f$c099b840 block-scoping.js:20:21

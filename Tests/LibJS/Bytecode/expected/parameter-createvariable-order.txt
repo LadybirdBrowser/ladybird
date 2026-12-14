@@ -15,25 +15,26 @@ block0:
   [  16] End value:reg5
 
 
-f$7421d283 parameter-createvariable-order.js:2:9
+f$d1056351 parameter-createvariable-order.js:2:9
   Registers: 6
   Blocks:    1
   Locals:    inner~0
+  Function environment:
+    [0] `a` Mutable = <Empty>
+    [1] `b` Mutable = <Empty>
+    [2] `c` Mutable = <Empty>
   Constants:
     [0] = Undefined
 
 block0:
   [   0] Enter
-  [   1] CreateVariable `a`, is_immutable:false, is_strict:false
-  [   7] InitializeLexicalBinding `a`, src:arg0
-  [   c] CreateVariable `b`, is_immutable:false, is_strict:false
-  [  12] InitializeLexicalBinding `b`, src:arg1
-  [  17] CreateVariable `c`, is_immutable:false, is_strict:false
-  [  1d] InitializeLexicalBinding `c`, src:arg2
-  [  22] Mov dst:inner~0, src:Undefined
-  [  25] NewFunction dst:inner~0, shared_function_data_index:0 (inner)
-  [  2a] Call call_feedback:0, dst:reg5, callee:inner~0, this_value:Undefined
-  [  31] Return value:reg5
+  [   1] InitializeLexicalBinding `a`, src:arg0
+  [   6] InitializeLexicalBinding `b`, src:arg1
+  [   b] InitializeLexicalBinding `c`, src:arg2
+  [  10] Mov dst:inner~0, src:Undefined
+  [  13] NewFunction dst:inner~0, shared_function_data_index:0 (inner)
+  [  18] Call call_feedback:0, dst:reg5, callee:inner~0, this_value:Undefined
+  [  1f] Return value:reg5
 
 
 inner$d6f13465 parameter-createvariable-order.js:3:9

@@ -19,48 +19,54 @@ block0:
   [  38] End value:reg5
 
 
-simple$2e7b1705 captured-parameters.js:5:5
+simple$6f2c1349 captured-parameters.js:5:5
   Registers: 6
   Blocks:    1
+  Function environment:
+    [0] `a` Mutable = <Empty>
+    [1] `b` Mutable = <Empty>
 
 block0:
   [   0] Enter
-  [   1] CreateVariable `a`, is_immutable:false, is_strict:false
-  [   7] InitializeLexicalBinding `a`, src:arg0
-  [   c] CreateVariable `b`, is_immutable:false, is_strict:false
-  [  12] InitializeLexicalBinding `b`, src:arg1
-  [  17] NewFunction dst:reg5, shared_function_data_index:0
-  [  1c] Return value:reg5
+  [   1] InitializeLexicalBinding `a`, src:arg0
+  [   6] InitializeLexicalBinding `b`, src:arg1
+  [   b] NewFunction dst:reg5, shared_function_data_index:0
+  [  10] Return value:reg5
 
 
-sameName$b4ddf6d7 captured-parameters.js:9:5
+sameName$71690983 captured-parameters.js:9:5
   Registers: 6
   Blocks:    1
+  Function environment:
+    [0] `a` Mutable = <Empty>
+    [1] `b` Mutable = <Empty>
 
 block0:
   [   0] Enter
-  [   1] CreateVariable `a`, is_immutable:false, is_strict:false
-  [   7] InitializeLexicalBinding `a`, src:arg0
-  [   c] CreateVariable `b`, is_immutable:false, is_strict:false
-  [  12] InitializeLexicalBinding `b`, src:arg1
-  [  17] SetLexicalBinding `a`, src:arg2
-  [  1c] NewFunction dst:reg5, shared_function_data_index:0
-  [  21] Return value:reg5
+  [   1] InitializeLexicalBinding `a`, src:arg0
+  [   6] InitializeLexicalBinding `b`, src:arg1
+  [   b] SetLexicalBinding `a`, src:arg2
+  [  10] NewFunction dst:reg5, shared_function_data_index:0
+  [  15] Return value:reg5
 
 
-mapped$d4c16a8f captured-parameters.js:13:5
+mapped$3468ec6d captured-parameters.js:13:5
   Registers: 6
   Blocks:    1
+  Function environment:
+    [0] `a` Mutable = <Empty>
+    [1] `b` Mutable = <Empty>
+    [2] `arguments` Mutable = <Empty>
   Constants:
     [0] = Int32(0)
     [1] = Int32(1)
 
 block0:
   [   0] Enter
-  [   1] CreateArguments is_immutable:false, creates_parameter_bindings:true
-  [   6] InitializeLexicalBinding `a`, src:arg0
-  [   b] InitializeLexicalBinding `b`, src:arg1
-  [  10] GetInitializedBinding value_feedback:0, dst:reg5, `arguments`
-  [  17] PutByValue keyed_feedback:0, base:reg5, property:Int32(0), src:Int32(1), kind:Normal
-  [  20] NewFunction dst:reg5, shared_function_data_index:0
-  [  25] Return value:reg5
+  [   1] CreateArguments kind:Mapped
+  [   4] InitializeLexicalBinding `a`, src:arg0
+  [   9] InitializeLexicalBinding `b`, src:arg1
+  [   e] GetInitializedBinding value_feedback:0, dst:reg5, `arguments`
+  [  15] PutByValue keyed_feedback:0, base:reg5, property:Int32(0), src:Int32(1), kind:Normal
+  [  1e] NewFunction dst:reg5, shared_function_data_index:0
+  [  23] Return value:reg5

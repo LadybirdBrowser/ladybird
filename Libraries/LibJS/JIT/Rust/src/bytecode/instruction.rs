@@ -492,12 +492,7 @@ mod tests {
                 dst: operand(5),
                 cache: EnvironmentCoordinate { hops: 1, index: 2 },
             },
-            Instruction::CreateArguments {
-                dst: None,
-                kind: 1,
-                is_immutable: true,
-                creates_parameter_bindings: false,
-            },
+            Instruction::CreateArguments { dst: None, kind: 1 },
             Instruction::AddRhsInt32 {
                 arith_feedback: 0,
                 dst: operand(5),

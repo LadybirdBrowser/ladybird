@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use libjs_abi::ArgumentsKind;
+
 use super::executable::{Executable, append_constant, append_double_formatted_like_ak, append_value_formatted_like_ak};
 use super::executable_data::ExceptionHandler;
 use super::instruction::dump_instruction_from_bytes;
@@ -270,6 +272,17 @@ impl BytecodeDumper<'_> {
             3 => "Prototype",
             4 => "Own",
             _ => unreachable!("invalid PutKind"),
+        };
+        self.append(name);
+        self.append(":");
+        self.append(kind);
+    }
+
+    pub fn append_arguments_kind(&mut self, name: &str, value: u8) {
+        let kind = match value {
+            kind if kind == ArgumentsKind::Mapped as u8 => "Mapped",
+            kind if kind == ArgumentsKind::Unmapped as u8 => "Unmapped",
+            _ => unreachable!("invalid ArgumentsKind"),
         };
         self.append(name);
         self.append(":");

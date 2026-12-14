@@ -1,6 +1,8 @@
-$5946f3de construct-spread.js:1:1
+$378c7d34 construct-spread.js:1:1
   Registers: 9
   Blocks:    1
+  Environment layout 0:
+    [0] `C` StrictImmutable = <Empty>
   Constants:
     [0] = Undefined
     [1] = Int32(0)
@@ -9,30 +11,29 @@ block0:
   [   0] Enter
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:reg5, src:Undefined
-  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, capacity:1, is_catch_environment:false
-  [  12] CreateVariable `C`, is_immutable:true, is_strict:true
-  [  18] SetLexicalEnvironment environment:reg4
-  [  1a] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
-  [  28] DynamicInitializeLexicalBinding `C`, src:reg6
-  [  2e] NewPrimitiveArray dst:reg6, elements:[1, 2]
-  [  44] DynamicInitializeLexicalBinding `a`, src:reg6
-  [  4a] GetGlobal value_feedback:0, dst:reg6, `C`
-  [  52] NewArray dst:reg7
-  [  55] GetGlobal value_feedback:1, dst:reg8, `a`
-  [  5d] ArrayAppend dst:reg7, src:reg8, is_spread:true
-  [  61] CallConstructWithArgumentArray call_feedback:0, dst:reg5, callee:reg6, arguments:reg7
-  [  67] GetGlobal value_feedback:2, dst:reg6, `C`
-  [  6f] NewArray dst:reg7, elements:[Int32(0)]
-  [  73] GetGlobal value_feedback:3, dst:reg8, `a`
-  [  7b] ArrayAppend dst:reg7, src:reg8, is_spread:true
-  [  7f] CallConstructWithArgumentArray call_feedback:1, dst:reg5, callee:reg6, arguments:reg7
-  [  85] GetGlobal value_feedback:4, dst:reg6, `f`
-  [  8d] Call call_feedback:2, dst:reg6, callee:reg6, this_value:Undefined
-  [  94] NewArray dst:reg7
-  [  97] GetGlobal value_feedback:5, dst:reg8, `a`
-  [  9f] ArrayAppend dst:reg7, src:reg8, is_spread:true
-  [  a3] CallConstructWithArgumentArray call_feedback:3, dst:reg5, callee:reg6, arguments:reg7
-  [  a9] End value:reg5
+  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, layout:0, is_catch_environment:false
+  [   e] SetLexicalEnvironment environment:reg4
+  [  10] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
+  [  1e] DynamicInitializeLexicalBinding `C`, src:reg6
+  [  24] NewPrimitiveArray dst:reg6, elements:[1, 2]
+  [  3a] DynamicInitializeLexicalBinding `a`, src:reg6
+  [  40] GetGlobal value_feedback:0, dst:reg6, `C`
+  [  48] NewArray dst:reg7
+  [  4b] GetGlobal value_feedback:1, dst:reg8, `a`
+  [  53] ArrayAppend dst:reg7, src:reg8, is_spread:true
+  [  57] CallConstructWithArgumentArray call_feedback:0, dst:reg5, callee:reg6, arguments:reg7
+  [  5d] GetGlobal value_feedback:2, dst:reg6, `C`
+  [  65] NewArray dst:reg7, elements:[Int32(0)]
+  [  69] GetGlobal value_feedback:3, dst:reg8, `a`
+  [  71] ArrayAppend dst:reg7, src:reg8, is_spread:true
+  [  75] CallConstructWithArgumentArray call_feedback:1, dst:reg5, callee:reg6, arguments:reg7
+  [  7b] GetGlobal value_feedback:4, dst:reg6, `f`
+  [  83] Call call_feedback:2, dst:reg6, callee:reg6, this_value:Undefined
+  [  8a] NewArray dst:reg7
+  [  8d] GetGlobal value_feedback:5, dst:reg8, `a`
+  [  95] ArrayAppend dst:reg7, src:reg8, is_spread:true
+  [  99] CallConstructWithArgumentArray call_feedback:3, dst:reg5, callee:reg6, arguments:reg7
+  [  9f] End value:reg5
 
 
 C$16234245

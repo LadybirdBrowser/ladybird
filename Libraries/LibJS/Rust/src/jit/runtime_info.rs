@@ -70,7 +70,6 @@ use crate::runtime::function_environment::{
     FUNCTION_ENVIRONMENT_FUNCTION_OBJECT_OFFSET, FUNCTION_ENVIRONMENT_THIS_VALUE_OFFSET,
 };
 use crate::runtime::generator_object::GeneratorObject;
-use crate::runtime::module_environment::ModuleEnvironment;
 use crate::runtime::object::{ObjectMethods, PropertyKind};
 use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::string_object::StringObject;
@@ -278,8 +277,6 @@ fn runtime_layout() -> RuntimeLayout {
         environment_outer: offset(offset_of!(Environment, outer)),
         native_function_realm: offset(offset_of!(NativeFunction, realm)),
         realm_random_number_generator_state: offset(offset_of!(Realm, random_number_generator_state)),
-        environment_declarative: offset(offset_of!(Environment, declarative)),
-        module_environment_class: core::ptr::from_ref(ModuleEnvironment::CLASS) as u64,
         array_iterator_class: core::ptr::from_ref(ArrayIterator::CLASS) as u64,
         array_iterator_array: offset(offset_of!(ArrayIterator, array)),
         array_iterator_index: offset(offset_of!(ArrayIterator, index)),
@@ -292,16 +289,12 @@ fn runtime_layout() -> RuntimeLayout {
             GeneratorObject,
             pending_completion.completion_type
         )),
-        declarative_environment_binding_values_size: offset(offset_of!(DeclarativeEnvironment, binding_count)),
-        declarative_environment_inline_binding_capacity: offset(offset_of!(Environment, inline_binding_capacity)),
-        environment_shape_binding_names: offset(offset_of!(EnvironmentShape, binding_names)),
-        environment_shape_has_unique_binding_names: offset(offset_of!(EnvironmentShape, has_unique_binding_names)),
         declarative_environment_binding_values: offset(offset_of!(DeclarativeEnvironment, binding_values)),
         declarative_environment_shape: offset(offset_of!(Environment, shape)),
         declarative_environment_rare_data: offset(offset_of!(DeclarativeEnvironment, rare_data)),
         rare_data_binding_flags: offset(offset_of!(DeclarativeEnvironmentRareData, binding_flags.data)),
-        environment_shape_binding_flags_size: offset(offset_of!(EnvironmentShape, binding_flags.size)),
-        environment_shape_binding_flags: offset(offset_of!(EnvironmentShape, binding_flags.data)),
+        environment_shape_binding_flags_size: offset(offset_of!(EnvironmentShape, binding_flags_size)),
+        environment_shape_binding_flags: offset(offset_of!(EnvironmentShape, binding_flags)),
         declarative_environment_serial: offset(offset_of!(GlobalDeclarativeEnvironment, serial_number)),
         realm_global_object: offset(offset_of!(Realm, global_object)),
         realm_global_declarative_environment: offset(offset_of!(Realm, global_declarative_environment)),
@@ -324,8 +317,6 @@ fn runtime_layout() -> RuntimeLayout {
         global_variable_cache_property_offset: entry(offset_of!(PropertyLookupCacheEntry, property_offset)),
         global_variable_cache_writes_data_property: entry(offset_of!(PropertyLookupCacheEntry, writes_data_property)),
         binding_flag_mutable: BINDING_FLAG_MUTABLE,
-        binding_flag_strict: EnvironmentShape::BINDING_FLAG_STRICT,
-        binding_flag_can_be_deleted: EnvironmentShape::BINDING_FLAG_CAN_BE_DELETED,
         property_iterator_fast_path: offset(offset_of!(ObjectPropertyIteratorCacheData, fast_path)),
         property_iterator_shape: offset(offset_of!(ObjectPropertyIteratorCacheData, shape)),
         property_iterator_shape_is_dictionary: offset(offset_of!(ObjectPropertyIteratorCacheData, shape_is_dictionary)),
@@ -654,6 +645,7 @@ fn dynamic_call_layout(vm: &Vm) -> DynamicCallLayout {
             CallEnvironmentTemplate,
             binding_values_offset
         )),
+        call_environment_template_initial_values: offset(offset_of!(CallEnvironmentTemplate, initial_values)),
         call_environment_template_binds_this: offset(offset_of!(CallEnvironmentTemplate, binds_this)),
         call_environment_template_has_function_fields: offset(offset_of!(CallEnvironmentTemplate, has_function_fields)),
         call_environment_template_words: offset(offset_of!(CallEnvironmentTemplate, words)),

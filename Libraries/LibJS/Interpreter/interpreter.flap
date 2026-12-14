@@ -347,16 +347,6 @@ inline fn walk_cached_environment_chain(
     declarative_environment
 }
 
-inline fn initialize_binding(
-    source_operand: in Operand,
-    cache: EnvironmentCoordinate,
-    initial_environment: Environment
-) {
-    let [environment, binding_index] = walk_environment_chain(initial_environment, cache);
-    environment.binding_values[binding_index] = load(source_operand);
-    dispatch_next;
-}
-
 inline fn set_binding(
     source_operand: in Operand,
     cache: EnvironmentCoordinate,
@@ -2399,12 +2389,11 @@ handler DynamicGetInitializedBinding(
 handler InitializeLexicalBinding(
     cache: EnvironmentCoordinate,
     src: in Operand
-) = initialize_binding(src, cache, exec_ctx.lexical_environment);
-
-handler InitializeVariableBinding(
-    cache: EnvironmentCoordinate,
-    src: in Operand
-) = initialize_binding(src, cache, exec_ctx.variable_environment);
+) {
+    let [environment, binding_index] = walk_environment_chain(exec_ctx.lexical_environment, cache);
+    environment.binding_values[binding_index] = load(src);
+    dispatch_next;
+}
 
 handler DynamicInitializeLexicalBinding(
     identifier: IdentifierTableIndex,
@@ -2418,24 +2407,6 @@ handler DynamicInitializeLexicalBinding(
     guard let [hops, binding_index] = load_cached_environment_coordinate(cache) else slow;
     guard let environment = walk_cached_environment_chain(
         exec_ctx.lexical_environment,
-        hops
-    ) else slow;
-    environment.binding_values[binding_index] = load(src);
-    dispatch_next;
-}
-
-handler DynamicInitializeVariableBinding(
-    identifier: IdentifierTableIndex,
-    src: in Operand,
-    cache: EnvironmentCoordinateCacheIndex
-) {
-    let slow = || @cold {
-        call_slow_path(dynamic_initialize_variable_binding);
-    };
-
-    guard let [hops, binding_index] = load_cached_environment_coordinate(cache) else slow;
-    guard let environment = walk_cached_environment_chain(
-        exec_ctx.variable_environment,
         hops
     ) else slow;
     environment.binding_values[binding_index] = load(src);
@@ -2558,59 +2529,6 @@ handler ArrayAppend(
     src: Operand,
     is_spread: bool
 ) @cold = call_slow_path(array_append);
-
-handler CreateVariable(
-    identifier: IdentifierTableIndex,
-    mode: EnvironmentMode,
-    is_immutable: bool,
-    is_strict: bool
-) {
-    let slow = || @cold {
-        call_slow_path(create_variable);
-    };
-
-    # NB: An environment that has its final shape from the start gets the bindings its shape has, in order.
-    guard load(mode) == ENVIRONMENT_MODE_LEXICAL else slow;
-    let lexical_environment = exec_ctx.lexical_environment;
-    guard lexical_environment.declarative != 0 else slow;
-    let environment: DeclarativeEnvironment = alias(lexical_environment);
-    let shape = environment.shape;
-    guard shape != 0 else slow;
-    guard shape.has_unique_binding_names != 0 else slow;
-
-    let index = environment.binding_count;
-    guard index < shape.binding_flags_size else slow;
-    let names = shape.binding_names;
-    let identifiers = exec_ctx.executable.identifier_table;
-    let identifier_index = u32(load(identifier));
-    guard identifier_index < WIDE_NAME_INDEX_MARK else slow;
-    guard names[index] == identifiers[identifier_index] else slow;
-
-    let mut flags: i32 = BINDING_FLAG_MUTABLE;
-    if load(is_immutable) != 0 {
-        flags = 0;
-        if load(is_strict) != 0 {
-            flags = BINDING_FLAG_STRICT;
-        }
-    } else {
-        if load(is_strict) != 0 {
-            flags = BINDING_FLAG_MUTABLE | BINDING_FLAG_CAN_BE_DELETED;
-        }
-    }
-    let shape_flags = shape.binding_flags;
-    guard i32(shape_flags[index]) == flags else slow;
-
-    let binding_values = environment.binding_values_or_null;
-    let mut capacity = u32(environment.inline_binding_capacity);
-    if capacity == 0 {
-        guard binding_values != 0 else slow;
-        capacity = binding_values.capacity;
-    }
-    guard index < capacity else slow;
-    binding_values[index] = Value<Empty>;
-    environment.binding_count = index + 1;
-    dispatch_next;
-}
 
 handler EnterObjectEnvironment(
     dst: out Operand,
@@ -4823,23 +4741,20 @@ handler CreateRestParams(
 
 handler CreateArguments(
     dst: out Optional<Operand>,
-    kind: ArgumentsKind,
-    is_immutable: bool,
-    creates_parameter_bindings: bool
+    kind: ArgumentsKind
 ) @cold = call_slow_path(create_arguments);
 
 handler CreateLexicalEnvironment(
     dst: out Operand,
     parent: Operand,
-    capacity: u32,
-    shape_cache: EnvironmentShapeCacheIndex,
+    layout: u32,
     is_catch_environment: bool
 ) @cold = call_slow_path(create_lexical_environment);
 
 handler CreatePrivateEnvironment() @cold = call_slow_path(create_private_environment);
 
 handler CreateVariableEnvironment(
-    capacity: u32
+    layout: u32
 ) @cold = call_slow_path(create_variable_environment);
 
 handler DeleteById(

@@ -27,7 +27,6 @@ use crate::bytecode::executable::Executable;
 use crate::gc::class::{Extends, GcCell, class_of};
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::gc::visitor::{SlotKind, record_cell_slots};
-use crate::interpreter::slow_paths::bindings::create_lexical_environment;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::environment::{DeclarativeEnvironment, Environment, PrivateEnvironment};
@@ -385,7 +384,7 @@ pub fn make_call_environment_template(vm: &Vm, function: Gc<EcmascriptFunctionOb
     let has_inline_binding_values = binding_count != 0;
     if !environment.rare_data.is_null()
         || environment.binding_values_are_inline() != has_inline_binding_values
-        || environment.binding_count.get() != 0
+        || environment.binding_count.get() as usize != binding_count
         || (has_inline_binding_values && environment.shape.get().is_none())
     {
         return;
@@ -395,12 +394,16 @@ pub fn make_call_environment_template(vm: &Vm, function: Gc<EcmascriptFunctionOb
     } else {
         size_of::<DeclarativeEnvironment>()
     };
+    // A one past the last slot tells the shared call stub when to stop.
+    let initial_values =
+        (1u32 << binding_count) | environment.shape.get().map_or(0, |shape| shape.inline_undefined_mask);
     let mut template = CallEnvironmentTemplate {
+        initial_values,
         header: CellHeader::for_class(CallEnvironmentTemplate::CLASS),
         size_class: size_class as u64,
         cell_size: u64::from(cell_size),
         binding_values_offset: if has_inline_binding_values {
-            cell_bytes as u64
+            offset(cell_bytes)
         } else {
             0
         },
@@ -467,15 +470,12 @@ pub fn function_environment_template(
     if shape.is_none() && binding_count != 0 {
         return None;
     }
-    let image = cell_image(
-        snapshot,
-        sample,
-        if has_function_fields {
-            size_of::<FunctionEnvironment>()
-        } else {
-            size_of::<DeclarativeEnvironment>()
-        },
-    )?;
+    let header_size = if has_function_fields {
+        size_of::<FunctionEnvironment>()
+    } else {
+        size_of::<DeclarativeEnvironment>()
+    };
+    let image = cell_image(snapshot, sample, header_size + binding_count * size_of::<Value>())?;
     let cells = snapshot.begin();
     if let Some(shape) = shape {
         snapshot.push(cell(header_of(shape)));
@@ -490,7 +490,7 @@ pub fn function_environment_template(
         cell_size,
         words: image.words,
         slots: image.slots,
-        inline_binding_values: binding_count != 0,
+        inline_values_offset: if binding_count != 0 { offset(header_size) } else { 0 },
         binding_values_offset: offset(core::mem::offset_of!(DeclarativeEnvironment, binding_values)),
         binds_this,
         this_value_offset: offset(FUNCTION_ENVIRONMENT_THIS_VALUE_OFFSET),
@@ -499,8 +499,7 @@ pub fn function_environment_template(
 }
 
 /// The templates of the lexical environments the `CreateLexicalEnvironment` instructions of `executable` create (see
-/// `LexicalEnvironmentTemplateSnapshot`), indexed by environment shape cache, for the caches that have their final
-/// shape. This allocates samples, so it may collect garbage. The templates refer to their shapes, which `cell` gets.
+/// `LexicalEnvironmentTemplateSnapshot`), indexed by layout, for environments that fit in a cell. This allocates samples, so it may collect garbage. The templates refer to their shapes, which `cell` gets.
 pub fn lexical_environment_templates(
     vm: &Vm,
     executable: Gc<Executable>,
@@ -510,10 +509,9 @@ pub fn lexical_environment_templates(
 ) -> List<Option<LexicalEnvironmentTemplateSnapshot>> {
     let heap = vm.heap();
     let templates = snapshot.begin();
-    for index in 0..executable.environment_shape_cache_count() {
+    for index in 0..executable.environment_shape_count() {
         let template = (|| {
-            let cache = executable.environment_shape_cache(index);
-            let shape = cache.shape();
+            let shape = executable.environment_shape(index);
             let binding_count = shape.map_or(0, |shape| shape.size());
             let (allocator, cell_size) = match inline_binding_size_class(binding_count) {
                 Some(size_class) => {
@@ -527,24 +525,26 @@ pub fn lexical_environment_templates(
                 ),
                 None => return None,
             };
-            let sample = create_lexical_environment(
-                vm,
-                realm.global_environment().upcast(),
-                cache,
-                u32::try_from(binding_count).ok()?,
-                false,
-            );
+            let sample =
+                DeclarativeEnvironment::create_with_shape(vm, Some(realm.global_environment().upcast()), shape);
             if !sample.rare_data.is_null() || sample.binding_values_are_inline() != (binding_count != 0) {
                 return None;
             }
-            let image = cell_image(snapshot, sample, size_of::<DeclarativeEnvironment>())?;
+            let image = cell_image(
+                snapshot,
+                sample,
+                size_of::<DeclarativeEnvironment>() + binding_count * size_of::<Value>(),
+            )?;
             Some(LexicalEnvironmentTemplateSnapshot {
                 allocator: allocator.as_ptr() as u64,
                 cell_size,
                 words: image.words,
                 slots: image.slots,
-                binding_count: u32::try_from(binding_count).ok()?,
-                inline_binding_values: binding_count != 0,
+                inline_values_offset: if binding_count != 0 {
+                    offset(size_of::<DeclarativeEnvironment>())
+                } else {
+                    0
+                },
                 binding_values_offset: offset(core::mem::offset_of!(DeclarativeEnvironment, binding_values)),
                 outer_offset: offset(core::mem::offset_of!(Environment, outer)),
                 shape: shape.map(|shape| cell(header_of(shape))),
@@ -555,8 +555,7 @@ pub fn lexical_environment_templates(
     snapshot.end(templates)
 }
 
-/// `Environment* libjs_jit_create_lexical_environment(VM*, Environment* parent, Executable*, u32 shape_cache, u32
-/// capacity)`: what CreateLexicalEnvironment without a catch environment creates, for JIT code.
+/// `Environment* libjs_jit_create_lexical_environment(VM*, Environment* parent, Executable*, u32 layout)`: what CreateLexicalEnvironment without a catch environment creates, for JIT code.
 ///
 /// JIT code calls this with its VM, a live parent environment and the executable of its frame.
 #[jit_abi]
@@ -564,17 +563,9 @@ pub extern "C" fn libjs_jit_create_lexical_environment(
     vm: &Vm,
     parent: Gc<Environment>,
     executable: Gc<Executable>,
-    shape_cache: u32,
-    capacity: u32,
+    layout: u32,
 ) -> *mut DeclarativeEnvironment {
-    create_lexical_environment(
-        vm,
-        parent,
-        executable.environment_shape_cache(shape_cache),
-        capacity,
-        false,
-    )
-    .as_ptr()
+    DeclarativeEnvironment::create_with_shape(vm, Some(parent), executable.environment_shape(layout)).as_ptr()
 }
 
 /// The sample of each closure template with its words, by shared function data index.

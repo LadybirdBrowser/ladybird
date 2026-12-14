@@ -267,7 +267,7 @@ impl Vm {
         // NB: The top-level code runs once, so the script lets it go when this returns, on every path.
         let _forget_executable_guard = ScopeGuard::new(|| script_record.forget_executable());
         if should_dump_bytecode() {
-            executable.dump();
+            executable.dump(None);
         }
 
         let registers_and_locals_count = executable.registers_and_locals_count();

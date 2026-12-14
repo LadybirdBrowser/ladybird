@@ -1,6 +1,8 @@
-$d2e84320 named-class-expression-no-lhs-name-leak.js:1:1
+$3817a71e named-class-expression-no-lhs-name-leak.js:1:1
   Registers: 13
   Blocks:    10
+  Environment layout 0:
+    [0] `Foo` StrictImmutable = <Empty>
   Constants:
     [0] = Undefined
 
@@ -16,35 +18,34 @@ block1:
   [  17] JumpUndefined condition:reg10, true_target:block2, false_target:block3
 
 block2:
-  [  21] CreateLexicalEnvironment dst:reg12, parent:reg4, capacity:1, is_catch_environment:false
-  [  2d] CreateVariable `Foo`, is_immutable:true, is_strict:true
-  [  33] SetLexicalEnvironment environment:reg4
-  [  35] NewClass dst:reg11, class_environment:reg12, class_blueprint_index:0, element_keys_are_in_array:false
-  [  43] Mov dst:reg10, src:reg11
+  [  21] CreateLexicalEnvironment dst:reg12, parent:reg4, layout:0, is_catch_environment:false
+  [  29] SetLexicalEnvironment environment:reg4
+  [  2b] NewClass dst:reg11, class_environment:reg12, class_blueprint_index:0, element_keys_are_in_array:false
+  [  39] Mov dst:reg10, src:reg11
 
 block3:
-  [  46] SetGlobal `C`, src:reg10
+  [  3c] SetGlobal `C`, src:reg10
 
 block4:
-  [  4c] JumpTrue condition:reg9, target:block9
+  [  42] JumpTrue condition:reg9, target:block9
 
 block5:
-  [  52] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
-  [  59] Jump target:block9
+  [  48] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
+  [  4f] Jump target:block9
 
 block6:
-  [  5e] Catch value_feedback:0, dst:reg10
-  [  62] SetLexicalEnvironment environment:reg4
-  [  64] JumpTrue condition:reg9, target:block8
+  [  54] Catch value_feedback:0, dst:reg10
+  [  58] SetLexicalEnvironment environment:reg4
+  [  5a] JumpTrue condition:reg9, target:block8
 
 block7:
-  [  6a] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:reg10
+  [  60] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:reg10
 
 block8:
-  [  71] Throw src:reg10
+  [  67] Throw src:reg10
 
 block9:
-  [  73] End value:reg5
+  [  69] End value:reg5
 
 Exception handlers:
-  [  17 ..   4c] => handler block6
+  [  17 ..   42] => handler block6

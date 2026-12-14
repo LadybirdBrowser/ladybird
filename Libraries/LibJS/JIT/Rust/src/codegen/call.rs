@@ -1160,9 +1160,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         super::allocation::hold_image_slots(&mut fields, &self.snapshot[template.slots])?;
         self.emit_constant_fields_with_vector(cell, temp, &mut fields, Some(M::ARGUMENT_FPRS[0]), &[])?;
         self.spare_fields = fields;
-        if template.inline_binding_values {
+        if template.inline_values_offset != 0 {
             self.masm
-                .load_effective_address(temp, &Address::new(cell, super::checked_i32(template_bytes)?));
+                .load_effective_address(temp, &Address::new(cell, template.inline_values_offset as i32));
             self.masm.store64(&at(cell, template.binding_values_offset), temp);
         } else {
             self.masm.store_imm64(&at(cell, template.binding_values_offset), 0);

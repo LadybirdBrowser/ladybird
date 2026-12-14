@@ -230,6 +230,10 @@ fn generate_instruction_dump_from_bytes(
                     w,
                     "            dumper.append_piece(|dumper| dumper.append_put_kind(\"{rname}\", {rname}));"
                 )?,
+                "ArgumentsKind" => writeln!(
+                    w,
+                    "            dumper.append_piece(|dumper| dumper.append_arguments_kind(\"{rname}\", {rname}));"
+                )?,
                 "ArithFeedbackIndex"
                 | "ValueFeedbackIndex"
                 | "CallFeedbackIndex"

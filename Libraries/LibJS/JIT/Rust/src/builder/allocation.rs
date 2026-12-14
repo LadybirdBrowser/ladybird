@@ -217,36 +217,27 @@ impl GraphBuilder<'_, '_> {
 impl GraphBuilder<'_, '_> {
     /// Builds `CreateLexicalEnvironment` of the compiled function as an
     /// `AllocateEnvironment` that becomes the frame's lexical environment, if
-    /// its shape cache has a template for environments with `capacity`
-    /// bindings. Returns false, having built nothing, otherwise.
+    /// its layout has an allocation template. Returns false, having built nothing, otherwise.
     pub(super) fn try_build_create_lexical_environment(
         &mut self,
         dst: Operand,
         parent: Operand,
-        capacity: u32,
-        shape_cache: u32,
+        layout: u32,
     ) -> Result<bool, CompileFailure> {
         if self.function.is_virtual() {
             return Ok(false);
         }
         let Some(template) = self.snapshot[self.function.executable.lexical_environment_templates]
-            .get(shape_cache as usize)
+            .get(layout as usize)
             .and_then(Option::as_ref)
         else {
             return Ok(false);
         };
-        if template.binding_count != capacity {
-            return Ok(false);
-        }
         if let Some(shape) = template.shape {
             self.embed(shape);
         }
         let parent = self.read(parent)?;
-        let environment = self.emit(
-            Op::AllocateEnvironment { shape_cache, capacity },
-            &[parent],
-            Some(Repr::Tagged),
-        );
+        let environment = self.emit(Op::AllocateEnvironment { layout }, &[parent], Some(Repr::Tagged));
         let address = self.emit(Op::SetLexicalEnvironment, &[environment], Some(Repr::Pointer));
         self.frame.set_field(FrameField::LexicalEnvironment, address);
         self.write(dst, environment)?;
@@ -360,15 +351,13 @@ mod tests {
                 Instruction::CreateLexicalEnvironment {
                     dst: r(6),
                     parent: r(5),
-                    capacity: 2,
-                    shape_cache: 0,
+                    layout: 0,
                     is_catch_environment: false,
                 },
                 Instruction::CreateLexicalEnvironment {
                     dst: r(7),
                     parent: r(6),
-                    capacity: 1,
-                    shape_cache: 1,
+                    layout: 1,
                     is_catch_environment: false,
                 },
                 Instruction::Return { value: r(7) },
@@ -379,15 +368,14 @@ mod tests {
         let template = crate::snapshot::LexicalEnvironmentTemplateSnapshot {
             allocator: 0x5000,
             cell_size: 88,
-            words: snapshot.add(&[0; 9]),
+            words: snapshot.add(&[0; 11]),
             slots: crate::snapshot::List::default(),
-            binding_count: 2,
-            inline_binding_values: true,
+            inline_values_offset: 72,
             binding_values_offset: 48,
             outer_offset: 16,
             shape: Some(SHAPE),
         };
-        // NB: Cache 1 has no template.
+        // NB: Layout 1 has no template.
         snapshot.executables[0].lexical_environment_templates = snapshot.add(&[Some(template), None]);
         let graph = crate::builder::build_graph(&snapshot, crate::test_zone()).unwrap();
         let ops = graph
@@ -405,10 +393,7 @@ mod tests {
         assert_eq!(
             ops,
             vec![
-                Op::AllocateEnvironment {
-                    shape_cache: 0,
-                    capacity: 2
-                },
+                Op::AllocateEnvironment { layout: 0 },
                 Op::SetLexicalEnvironment,
                 Op::CallSlowPath {
                     opcode: crate::bytecode::OpCode::CreateLexicalEnvironment,
