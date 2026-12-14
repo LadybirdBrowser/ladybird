@@ -76,6 +76,10 @@ private:
     // Whether the start of the page ended, as its scripts ran, or it went to a page of another origin.
     bool m_start_has_ended { false };
     RefPtr<ResponsivenessWatch> m_start_responsiveness_watch;
+    // Counts the starts of the page. The watch remembers the start whose page it watched last, so that a page that
+    // stopped responding cannot release the requests that wait for the start that replaced it.
+    u64 m_start_serial { 0 };
+    u64 m_watched_start_serial { 0 };
     // Whether runtime.onInstalled fired in the page, which it does once for an extension that is new to the profile.
     bool m_has_fired_installed { false };
     // Whether runtime.onStartup is yet to fire in the page, which it does once.
