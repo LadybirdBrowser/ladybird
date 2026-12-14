@@ -71,8 +71,15 @@ const CONTEXTS: [(&str, u16); 8] = [
     ("audio", 1 << 7),
 ];
 
-/// "all" stands for every context of a page.
+/// "all" stands for every context of a page, and for BUTTON_CONTEXT.
 const ALL_CONTEXTS: u16 = (1 << 8) - 1;
+
+/// The context of the menu of the extension's toolbar button, which "all" stands for too, as in other browsers. Its name
+/// depends on the manifest, see ExtensionMenus::new().
+const BUTTON_CONTEXT: u16 = 1 << 8;
+
+/// The most top-level items of the extension that the menu of its toolbar button shows, as other browsers show.
+const MAX_BUTTON_TOP_LEVEL_ITEMS: usize = 6;
 
 /// The contexts that the other browser takes, but that no menu of this browser is for, so an item for them alone is
 /// never shown.
@@ -108,6 +115,9 @@ struct Item {
 /// What a context menu is for, as the Hub knows it.
 #[derive(Debug, Default)]
 pub struct MenuContext<'a> {
+    /// Whether the menu is that of the extension's toolbar button, for the tab that shows the page, rather than one of
+    /// the page.
+    pub for_button: bool,
     pub page_url: &'a str,
     /// The URL of the document in a frame that the menu is for, and the ID of the frame. The menu of the page itself
     /// has none, and frame ID 0.
@@ -133,6 +143,9 @@ pub struct PageAccess {
 
 impl MenuContext<'_> {
     fn contexts(&self) -> u16 {
+        if self.for_button {
+            return BUTTON_CONTEXT;
+        }
         let bit = |name: &str| {
             CONTEXTS
                 .iter()
@@ -164,9 +177,17 @@ impl MenuContext<'_> {
 }
 
 /// The menu items of one extension, in their order. The items under one item are in that order too.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct ExtensionMenus {
     items: Vec<Item>,
+    /// The name of the context of the menu of the toolbar button.
+    button_context: &'static str,
+}
+
+impl Default for ExtensionMenus {
+    fn default() -> Self {
+        Self::new("action")
+    }
 }
 
 fn is_valid_id(id: &Value) -> bool {
@@ -220,6 +241,21 @@ impl Tree {
 }
 
 impl ExtensionMenus {
+    /// The menus of an extension whose toolbar button is for the context of the name: "action" in Manifest V3, and
+    /// "browser_action" or "page_action" before it, as other browsers name them. An item for the other names is valid
+    /// there too, but no menu shows it.
+    pub fn new(button_context: &'static str) -> Self {
+        Self {
+            items: Vec::new(),
+            button_context,
+        }
+    }
+
+    /// Forgets all items, as removeAll() does.
+    pub fn clear(&mut self) {
+        self.items.clear();
+    }
+
     fn find(&self, id: &Value) -> Option<usize> {
         self.items.iter().position(|item| item.id == *id)
     }
@@ -294,7 +330,9 @@ impl ExtensionMenus {
             for context in contexts {
                 let name = context.as_str().unwrap_or_default();
                 if name == "all" {
-                    item.contexts |= ALL_CONTEXTS;
+                    item.contexts |= ALL_CONTEXTS | BUTTON_CONTEXT;
+                } else if name == self.button_context {
+                    item.contexts |= BUTTON_CONTEXT;
                 } else if let Some((_, bit)) = CONTEXTS.iter().find(|(context, _)| *context == name) {
                     item.contexts |= bit;
                 } else if !OTHER_CONTEXTS.contains(&name) {
@@ -479,7 +517,7 @@ impl ExtensionMenus {
                 Ok(Value::Array(ids))
             }
             ("removeAll", []) => {
-                self.items.clear();
+                self.clear();
                 Ok(Value::Null)
             }
             // NB: The browser builds each menu as it opens, from what the items are then, so a menu that is open
@@ -513,11 +551,18 @@ impl ExtensionMenus {
         };
         let tree = self.tree();
         let mut shown = Vec::new();
+        let mut shown_top_level_items = 0;
         // NB: A menu shows no item under an item that it does not show.
         let mut stack: Vec<usize> = tree.roots.iter().rev().copied().collect();
         while let Some(index) = stack.pop() {
             let item = &self.items[index];
             if shows(item) {
+                if context.for_button && item.parent.is_none() {
+                    if shown_top_level_items == MAX_BUTTON_TOP_LEVEL_ITEMS {
+                        continue;
+                    }
+                    shown_top_level_items += 1;
+                }
                 shown.push(index);
                 stack.extend(tree.children_of(item).iter().rev());
             }
@@ -601,12 +646,17 @@ impl ExtensionMenus {
         if let Some(parent) = &item.parent {
             info.insert("parentMenuItemId".to_owned(), parent.clone());
         }
-        info.insert("viewType".to_owned(), json!("tab"));
+        // NB: The menu of the toolbar button is for no document of the page.
+        if !context.for_button {
+            info.insert("viewType".to_owned(), json!("tab"));
+        }
         if let Some(media_type) = context.media_type {
             info.insert("mediaType".to_owned(), json!(media_type));
         }
         info.insert("editable".to_owned(), json!(context.editable));
-        info.insert("frameId".to_owned(), json!(context.frame_id));
+        if !context.for_button {
+            info.insert("frameId".to_owned(), json!(context.frame_id));
+        }
         if access.page {
             info.insert("pageUrl".to_owned(), json!(context.page_url));
         }
@@ -652,6 +702,7 @@ mod tests {
     }
 
     const PAGE: MenuContext = MenuContext {
+        for_button: false,
         page_url: "https://a.example/",
         frame_url: None,
         frame_id: 0,
@@ -674,6 +725,90 @@ mod tests {
             .iter()
             .map(|item| item["id"].clone())
             .collect()
+    }
+
+    #[test]
+    fn the_menu_of_the_toolbar_button_shows_its_own_items_and_at_most_six_at_the_top() {
+        let button = MenuContext {
+            for_button: true,
+            ..PAGE
+        };
+        let mut menus = ExtensionMenus::new("browser_action");
+        for (id, contexts) in [
+            ("page", json!(["page"])),
+            ("all", json!(["all"])),
+            ("action", json!(["action"])),
+            ("page_action", json!(["page_action"])),
+            ("button", json!(["browser_action"])),
+            ("both", json!(["page", "browser_action"])),
+        ] {
+            assert!(create(&mut menus, json!({ "id": id, "title": id, "contexts": contexts })).is_ok());
+        }
+        assert!(
+            create(
+                &mut menus,
+                json!({ "id": "child", "title": "Child", "parentId": "button" })
+            )
+            .is_ok()
+        );
+        assert_eq!(
+            ids(&menus.shown_items(&button)),
+            [json!("all"), json!("button"), json!("child"), json!("both")]
+        );
+        assert_eq!(
+            ids(&menus.shown_items(&PAGE)),
+            [json!("page"), json!("all"), json!("both")]
+        );
+        for n in 0..6 {
+            let id = format!("more {n}");
+            assert!(
+                create(
+                    &mut menus,
+                    json!({ "id": id, "title": id, "contexts": ["browser_action"] })
+                )
+                .is_ok()
+            );
+        }
+        assert!(
+            menus
+                .handle(DOCUMENT, "update", &[json!("both"), json!({ "visible": false })])
+                .is_ok()
+        );
+        let shown = ids(&menus.shown_items(&button));
+        assert_eq!(
+            shown,
+            [
+                json!("all"),
+                json!("button"),
+                json!("child"),
+                json!("more 0"),
+                json!("more 1"),
+                json!("more 2"),
+                json!("more 3")
+            ]
+        );
+        assert!(!menus.can_click(&json!("more 4"), &button));
+        let info = menus.click(&json!("child"), &button, SEES).unwrap();
+        assert_eq!(info.get("pageUrl"), Some(&json!("https://a.example/")));
+        assert_eq!(info.get("frameId"), None);
+        assert_eq!(info.get("viewType"), None);
+        // NB: Manifest V3 names the button "action".
+        let mut menus = ExtensionMenus::default();
+        assert!(
+            create(
+                &mut menus,
+                json!({ "id": "v3", "title": "V3", "contexts": ["action", "browser_action"] })
+            )
+            .is_ok()
+        );
+        assert!(
+            create(
+                &mut menus,
+                json!({ "id": "v2", "title": "V2", "contexts": ["browser_action"] })
+            )
+            .is_ok()
+        );
+        assert_eq!(ids(&menus.shown_items(&button)), [json!("v3")]);
     }
 
     #[test]

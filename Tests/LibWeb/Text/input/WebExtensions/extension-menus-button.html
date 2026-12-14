@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    // The menu of the toolbar button of an extension shows the items that it made for the "action" context, at most six
+    // at the top, and a click on one is told to the extension as a click on its button for the tab.
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("menus-button"));
+        const { messages, nextMessage } = messageQueue();
+        try {
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/war/page.html`;
+            document.body.appendChild(iframe);
+            await nextMessage(message => message.ready);
+            const run = async command => {
+                iframe.contentWindow.postMessage({ command }, "*");
+                for (const line of (await nextMessage(message => message.command === command)).lines) println(line);
+            };
+            const describe = item =>
+                `${item.type === "separator" ? "---" : item.title}${item.parentId !== null ? " (child)" : ""}${item.enabled ? "" : " (disabled)"}${item.checked ? " (checked)" : ""}`;
+            const items = async (label, context) => {
+                const all = JSON.parse(await internals.extensionMenuItemsForTesting(JSON.stringify(context)));
+                println(`${label}: ${all.filter(item => item.extension === id).map(describe).join(", ")}`);
+                // NB: Other tests load extensions of their own at the same time, whose page items may show.
+                if (context.buttonOf) println(`    of other extensions: ${all.some(item => item.extension !== id)}`);
+                return all;
+            };
+            const click = async (all, title) => {
+                const answer = await internals.extensionMenuItemClickForTesting(all.find(item => item.title === title).id);
+                println(`click ${title}: "${answer}"`);
+                const { clicked, tabIsNumber } = await nextMessage(message => message.clicked !== undefined);
+                println(`onClicked: ${JSON.stringify(clicked)}, tab: ${tabIsNumber}`);
+            };
+
+            await run("create");
+            await items("page", {});
+            // NB: A click names an item of the last menu.
+            const button = await items("button", { buttonOf: id });
+            await click(button, "Box");
+            await click(button, "Second");
+            await click(await items("button after clicks", { buttonOf: id }), "Child");
+            await run("update");
+            await items("button after update", { buttonOf: id });
+            await run("removeAll");
+            await items("button after removeAll", { buttonOf: id });
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>
