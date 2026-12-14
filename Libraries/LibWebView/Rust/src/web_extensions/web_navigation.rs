@@ -34,6 +34,11 @@ pub const EVENTS: [&str; 9] = [
 /// How many listeners a document may have, and how many URL filters a listener.
 const MAX_LISTENERS_PER_DOCUMENT: usize = 1024;
 const MAX_URL_FILTERS: usize = 1024;
+/// How long, in bytes, a regular expression of a URL filter may be, and how many URL filters with regular expressions
+/// the listeners of a document may have, with how many bytes of them in all.
+const MAX_PATTERN_LENGTH: usize = 2048;
+const MAX_URL_FILTERS_WITH_PATTERNS_PER_DOCUMENT: usize = 1024;
+const MAX_PATTERN_BYTES_PER_DOCUMENT: usize = 256 * 1024;
 
 /// A condition of a URL filter, which all of the filter's conditions must meet.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/events/UrlFilter
@@ -48,9 +53,19 @@ enum Condition {
     Ports(Vec<(u16, u16)>),
     /// Blocks of IP addresses, one of which a host that is an IP address must be in.
     CidrBlocks(Vec<CidrBlock>),
-    /// A regular expression, which nothing matches yet.
-    // FIXME: Match urlMatches and originAndPathMatches, which are regular expressions.
-    Unsupported,
+    /// A regular expression, of the length, which the extension's own page matches with the JavaScript regular
+    /// expressions of its realm, after the Hub decided that the other conditions are met. It can only narrow what the
+    /// listener sees. The page keeps the patterns of its listeners, so the Hub keeps only their length.
+    Matches(RegExpPart, usize),
+}
+
+/// The string that a regular expression of a URL filter is matched against.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum RegExpPart {
+    /// The URL without its fragment, for urlMatches.
+    Url,
+    /// The URL without its query and fragment, for originAndPathMatches.
+    OriginAndPath,
 }
 
 /// The part of a URL that a condition is about.
@@ -155,7 +170,17 @@ fn parse_url_filter(filter: &Value) -> Result<UrlFilter, String> {
                     })
                     .collect::<Result<_, _>>()?,
             ),
-            ("urlMatches" | "originAndPathMatches", Value::String(_)) => Condition::Unsupported,
+            ("urlMatches" | "originAndPathMatches", Value::String(pattern)) => {
+                if pattern.len() > MAX_PATTERN_LENGTH {
+                    return Err(format!("The {name} of a URL filter is too long"));
+                }
+                let part = if name == "urlMatches" {
+                    RegExpPart::Url
+                } else {
+                    RegExpPart::OriginAndPath
+                };
+                Condition::Matches(part, pattern.len())
+            }
             // NB: The browser has no IP addresses of hosts that are names, so only hosts that are IP addresses match.
             ("cidrBlocks", Value::Array(blocks)) => Condition::CidrBlocks(
                 blocks
@@ -215,9 +240,30 @@ fn matches(filter: &UrlFilter, url: &Url) -> bool {
             Condition::CidrBlocks(blocks) => {
                 ip_address_of_host(url).is_some_and(|address| blocks.iter().any(|block| block.contains(address)))
             }
-            Condition::Unsupported => false,
+            // NB: A URL without an origin and a path, as about:blank, has nothing for originAndPathMatches to match, as
+            //     other browsers do.
+            Condition::Matches(RegExpPart::OriginAndPath, _) => !url.has_opaque_path(),
+            Condition::Matches(RegExpPart::Url, _) => true,
         }
     })
+}
+
+/// The number of bytes of the regular expressions of the filter, if it has any.
+fn pattern_bytes_of(filter: &UrlFilter) -> Option<usize> {
+    filter
+        .iter()
+        .filter_map(|condition| match condition {
+            Condition::Matches(_, length) => Some(*length),
+            _ => None,
+        })
+        .reduce(|total, length| total + length)
+}
+
+/// How many URL filters with regular expressions the listeners have, and how many bytes of them.
+fn pattern_usage<'a>(filters: impl Iterator<Item = &'a UrlFilter>) -> (usize, usize) {
+    filters
+        .filter_map(pattern_bytes_of)
+        .fold((0, 0), |(count, bytes), length| (count + 1, bytes + length))
 }
 
 /// A navigation, or a change of a frame's document, that an event tells of.
@@ -271,6 +317,19 @@ impl WebNavigationListeners {
                 if listeners.len() >= MAX_LISTENERS_PER_DOCUMENT && !listeners.contains_key(&id) {
                     return Err("The page has too many listeners".to_owned());
                 }
+                // NB: Each URL filter with regular expressions that matches a navigation is named in its event, so
+                //     their number per document bounds what an event sends.
+                let (count, bytes) = pattern_usage(
+                    listeners
+                        .iter()
+                        .filter(|(other, _)| **other != id)
+                        .filter_map(|(_, listener)| listener.urls.as_ref())
+                        .chain(urls.iter())
+                        .flatten(),
+                );
+                if count > MAX_URL_FILTERS_WITH_PATTERNS_PER_DOCUMENT || bytes > MAX_PATTERN_BYTES_PER_DOCUMENT {
+                    return Err("The page has too many regular expressions in URL filters".to_owned());
+                }
                 listeners.insert(id, Listener { event, urls });
                 Ok(())
             }
@@ -323,21 +382,50 @@ impl WebNavigationListeners {
         }
         let details = Value::Object(details);
 
+        // NB: A listener whose URL filters only match if regular expressions match too is sent with the indexes of those
+        //     filters, and with the strings that they are matched against, for the page to match the patterns that it
+        //     kept before it calls the listener.
+        let strings_to_match = url.as_ref().map(|url| {
+            let mut origin_and_path = url.clone();
+            origin_and_path.set_query(None);
+            origin_and_path.set_fragment(None);
+            json!([
+                url.serialize(ExcludeFragment::Yes),
+                origin_and_path.serialize(ExcludeFragment::Yes)
+            ])
+        });
         let mut recipients = Vec::new();
         for (document, listeners) in &self.listeners {
-            let ids: Vec<u64> = listeners
-                .iter()
-                .filter(|(_, listener)| {
-                    listener.event == event
-                        && listener.urls.as_ref().is_none_or(|filters| {
-                            url.as_ref()
-                                .is_some_and(|url| filters.iter().any(|filter| matches(filter, url)))
-                        })
-                })
-                .map(|(&id, _)| id)
-                .collect();
-            if !ids.is_empty() {
-                recipients.push((*document, json!([ids, details]).to_string()));
+            let mut ids = Vec::new();
+            let mut ids_with_regular_expressions = Vec::new();
+            for (&id, listener) in listeners.iter().filter(|(_, listener)| listener.event == event) {
+                let Some(filters) = &listener.urls else {
+                    ids.push(id);
+                    continue;
+                };
+                let Some(url) = &url else { continue };
+                let mut indexes = Vec::new();
+                for (index, filter) in filters.iter().enumerate().filter(|(_, filter)| matches(filter, url)) {
+                    if pattern_bytes_of(filter).is_none() {
+                        indexes.clear();
+                        ids.push(id);
+                        break;
+                    }
+                    indexes.push(index);
+                }
+                if !indexes.is_empty() {
+                    ids_with_regular_expressions.push(json!([id, indexes]));
+                }
+            }
+            if ids_with_regular_expressions.is_empty() {
+                if !ids.is_empty() {
+                    recipients.push((*document, json!([ids, details]).to_string()));
+                }
+            } else {
+                recipients.push((
+                    *document,
+                    json!([ids, details, ids_with_regular_expressions, strings_to_match]).to_string(),
+                ));
             }
         }
         recipients
@@ -466,6 +554,91 @@ mod tests {
         assert_eq!(ids_for(&listeners, "about:blank"), Vec::<u64>::new());
         listeners.retain_documents(&[]);
         assert_eq!(ids_for(&listeners, "https://example.com/"), Vec::<u64>::new());
+    }
+
+    #[test]
+    fn regular_expressions_are_sent_with_the_listeners_whose_other_conditions_match() {
+        let mut listeners = WebNavigationListeners::default();
+        listen(&mut listeners, 1, r#"{"url":[{"urlMatches":"a"}]}"#).unwrap();
+        listen(
+            &mut listeners,
+            2,
+            r#"{"url":[{"hostEquals":"other.com","urlMatches":"a"},{"originAndPathMatches":"b"}]}"#,
+        )
+        .unwrap();
+        listen(
+            &mut listeners,
+            3,
+            r#"{"url":[{"urlMatches":"a"},{"hostEquals":"example.com"}]}"#,
+        )
+        .unwrap();
+        listen(
+            &mut listeners,
+            4,
+            r#"{"url":[{"hostEquals":"other.com","urlMatches":"a"}]}"#,
+        )
+        .unwrap();
+        let recipients = listeners.recipients("onCommitted", &navigation("https://example.com/p?q#f"));
+        let arguments: Value = serde_json::from_str(&recipients[0].1).unwrap();
+        assert_eq!(arguments[0], json!([3]));
+        assert_eq!(arguments[2], json!([[1, [0]], [2, [1]]]));
+        assert_eq!(
+            arguments[3],
+            json!(["https://example.com/p?q", "https://example.com/p"])
+        );
+
+        // NB: A URL without an origin and a path has nothing for originAndPathMatches to match.
+        let recipients = listeners.recipients("onCommitted", &navigation("about:blank"));
+        let arguments: Value = serde_json::from_str(&recipients[0].1).unwrap();
+        assert_eq!(arguments[2], json!([[1, [0]], [3, [0]]]));
+
+        let too_long = format!(
+            r#"{{"url":[{{"urlMatches":"{}"}}]}}"#,
+            "a".repeat(MAX_PATTERN_LENGTH + 1)
+        );
+        assert!(listen(&mut listeners, 5, &too_long).is_err());
+    }
+
+    #[test]
+    fn events_do_not_grow_with_the_regular_expressions_of_url_filters() {
+        let event_length = |pattern_length: usize| {
+            let mut listeners = WebNavigationListeners::default();
+            let filter = format!(r#"{{"url":[{{"urlMatches":"{}"}}]}}"#, "a".repeat(pattern_length));
+            listen(&mut listeners, 1, &filter).unwrap();
+            // NB: The time stamp of each event is another number, with its own number of digits.
+            let mut arguments: Value =
+                serde_json::from_str(&listeners.recipients("onCommitted", &navigation("https://example.com/"))[0].1)
+                    .unwrap();
+            arguments[1].as_object_mut().unwrap().remove("timeStamp");
+            arguments.to_string().len()
+        };
+        assert_eq!(event_length(1), event_length(MAX_PATTERN_LENGTH));
+    }
+
+    #[test]
+    fn a_page_has_a_bounded_number_of_regular_expressions() {
+        let mut listeners = WebNavigationListeners::default();
+        let filter = |count: usize, pattern_length: usize| {
+            let entry = format!(r#"{{"urlMatches":"{}"}}"#, "a".repeat(pattern_length));
+            format!(r#"{{"url":[{}]}}"#, vec![entry; count].join(","))
+        };
+        listen(
+            &mut listeners,
+            1,
+            &filter(MAX_URL_FILTERS_WITH_PATTERNS_PER_DOCUMENT, 1),
+        )
+        .unwrap();
+        assert!(listen(&mut listeners, 2, &filter(1, 1)).is_err());
+        // NB: A listener that is added again replaces what it had.
+        listen(&mut listeners, 1, &filter(1, 1)).unwrap();
+        listen(&mut listeners, 2, &filter(1, 1)).unwrap();
+        for id in [1, 2] {
+            listeners.handle((1, 1), "removeListener", &[json!(id)]).unwrap();
+        }
+        let per_listener = MAX_PATTERN_BYTES_PER_DOCUMENT / MAX_PATTERN_LENGTH / 2;
+        listen(&mut listeners, 2, &filter(per_listener, MAX_PATTERN_LENGTH)).unwrap();
+        listen(&mut listeners, 3, &filter(per_listener, MAX_PATTERN_LENGTH)).unwrap();
+        assert!(listen(&mut listeners, 4, &filter(1, MAX_PATTERN_LENGTH)).is_err());
     }
 
     #[test]
