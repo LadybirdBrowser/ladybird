@@ -1973,16 +1973,25 @@ impl<'pass> FlexFormattingContext<'pass> {
         }
     }
 
+    // https://drafts.csswg.org/css-align-3/#gap-percent
+    // INTEROP: A percentage gap resolves against zero where the container's size in its axis is indefinite, for its
+    //          layout as for its intrinsic size contributions, as in other engines.
     fn main_gap(&self) -> CssPixels {
-        self.container
-            .main_gap
-            .to_px(self.inner_main_size_used(&self.container_cells))
+        let basis = if self.has_definite_main_size_used(&self.container_cells) {
+            self.inner_main_size_used(&self.container_cells)
+        } else {
+            CssPixels::default()
+        };
+        self.container.main_gap.to_px(basis)
     }
 
     fn cross_gap(&self) -> CssPixels {
-        self.container
-            .cross_gap
-            .to_px(self.inner_cross_size_used(&self.container_cells))
+        let basis = if self.has_definite_cross_size_used(&self.container_cells) {
+            self.inner_cross_size_used(&self.container_cells)
+        } else {
+            CssPixels::default()
+        };
+        self.container.cross_gap.to_px(basis)
     }
 
     // https://www.w3.org/TR/css-flexbox-1/#algo-line-break

@@ -3,10 +3,10 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
     BlockContainer <body> at [0,0] [0+0+0 800 0+0+0] [0+0+0 5400 0+0+0] children: not-inline
       BlockContainer <div.cb> at [0,0] positioned [0+0+0 400 0+0+400] [0+0+0 300 0+0+0] children: not-inline
         Box <div#columnGrow.root.column> at [5,9] positioned flex-container(column) [0+2+3 190 3+2+0] [0+2+7 40 5+2+0] [FFC] children: not-inline
-          BlockContainer <div.item> at [5,9] flex-item [0+0+0 20 0+0+0] [0+0+0 16 0+0+0] [BFC] children: not-inline
+          BlockContainer <div.item> at [5,9] flex-item [0+0+0 20 0+0+0] [0+0+0 20 0+0+0] [BFC] children: not-inline
           BlockContainer <div> at [5,29] flex-item [0+0+0 190 0+0+0] [0+0+0 0 0+0+0] [BFC] children: not-inline
             BlockContainer <div.half> at [5,29] [0+0+0 10 0+0+180] [0+0+0 0 0+0+0] children: not-inline
-          BlockContainer <div.item> at [5,33] flex-item [0+0+0 20 0+0+0] [0+0+0 16 0+0+0] [BFC] children: not-inline
+          BlockContainer <div.item> at [5,29] flex-item [0+0+0 20 0+0+0] [0+0+0 20 0+0+0] [BFC] children: not-inline
       BlockContainer <div.cb> at [0,300] positioned [0+0+0 400 0+0+400] [0+0+0 300 0+0+0] children: not-inline
         Box <div#columnMaxPx.root.column> at [5,305] positioned flex-container(column) [0+1+4 190 4+1+0] [0+1+4 20 4+1+0] [FFC] children: not-inline
           BlockContainer <div.item> at [5,305] flex-item [0+0+0 20 0+0+0] [0+0+0 10 0+0+0] [BFC] children: not-inline
@@ -20,9 +20,9 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
         Box <div#rowWrap.root.row> at [0,900] positioned flex-container(row) [0+0+0 50 0+0+0] [0+0+0 55 0+0+0] [FFC] children: not-inline
           BlockContainer <div.item> at [0,900] flex-item [0+0+0 20 0+0+0] [0+0+0 20 0+0+0] [BFC] children: not-inline
           BlockContainer <div.item> at [20,900] flex-item [0+0+0 20 0+0+0] [0+0+0 35 0+0+0] [BFC] children: not-inline
-          BlockContainer <div.item> at [0,940.5] flex-item [0+0+0 20 0+0+0] [0+0+0 20 0+0+0] [BFC] children: not-inline
-          BlockContainer <div> at [20,940.5] flex-item [0+0+0 20 0+0+0] [0+0+0 20 0+0+0] [BFC] children: not-inline
-            BlockContainer <div.half> at [20,940.5] [0+0+0 10 0+0+10] [0+0+0 10 0+0+0] children: not-inline
+          BlockContainer <div.item> at [0,935] flex-item [0+0+0 20 0+0+0] [0+0+0 20 0+0+0] [BFC] children: not-inline
+          BlockContainer <div> at [20,935] flex-item [0+0+0 20 0+0+0] [0+0+0 20 0+0+0] [BFC] children: not-inline
+            BlockContainer <div.half> at [20,935] [0+0+0 10 0+0+10] [0+0+0 10 0+0+0] children: not-inline
       BlockContainer <div.cb> at [0,1200] positioned [0+0+0 400 0+0+400] [0+0+0 300 0+0+0] children: not-inline
         Box <div#rowMaxPercent.root.row> at [3,1203] positioned flex-container(row) [0+0+3 200 3+0+0] [0+0+3 30 3+0+0] [FFC] children: not-inline
           BlockContainer <div.item> at [3,1203] flex-item [0+0+0 20 0+0+0] [0+0+0 50 0+0+0] [BFC] children: not-inline
