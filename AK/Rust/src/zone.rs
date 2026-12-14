@@ -285,9 +285,15 @@ impl<'zone, T> ZoneVec<'zone, T> {
     where
         T: Clone,
     {
-        let mut list = Self::with_capacity_in(values.len(), zone);
-        list.extend_from_slice(values);
-        list
+        let len = Self::checked_capacity(values.len());
+        let copy = zone.alloc_uninit_slice(values.len()).write_clone_of_slice(values);
+        Self {
+            zone,
+            first: NonNull::from(copy).cast(),
+            len,
+            capacity: len,
+            elements: PhantomData,
+        }
     }
 
     /// A list of `len` copies of `value`.
@@ -346,9 +352,13 @@ impl<'zone, T> ZoneVec<'zone, T> {
         unsafe { crate::slice_from_raw_parts_mut(self.first.as_ptr(), self.len()) }
     }
 
+    fn checked_capacity(len: usize) -> u32 {
+        u32::try_from(len).expect("a list of a zone has room for fewer than 2^32 elements")
+    }
+
     /// Makes `buffer`, which the zone gave out, the memory of the list. The list has no elements in other memory.
     fn set_buffer(&mut self, buffer: &'zone mut [MaybeUninit<T>]) {
-        self.capacity = u32::try_from(buffer.len()).expect("a list of a zone has room for fewer than 2^32 elements");
+        self.capacity = Self::checked_capacity(buffer.len());
         self.first = NonNull::from(buffer).cast();
     }
 
@@ -371,8 +381,8 @@ impl<'zone, T> ZoneVec<'zone, T> {
         let capacity = needed.max(self.capacity() * 2).clamp(4, u32::MAX as usize);
         let first = self.first.cast::<MaybeUninit<T>>();
         // NB: A list that is the last thing the zone gave out grows where it is.
-        // SAFETY: A list with capacity has its memory from the zone as one slice (see set_buffer()), and only the
-        //         list refers to it. When a slice comes back, it takes the place of `first`.
+        // SAFETY: A list with capacity has its memory from the zone as one slice, and only the list refers
+        //         to it. When a slice comes back, it takes the place of `first`.
         if let Some(buffer) = unsafe { self.zone.grow_in_place(first, self.capacity(), capacity) } {
             self.set_buffer(buffer);
             return;
@@ -762,6 +772,7 @@ mod tests {
         let zone = Zone::new(4095, c"test");
         zone.alloc_slice_fill(4095, 1u8);
         assert!(zone.alloc_slice_copy::<u64>(&[]).is_empty());
+        assert!(ZoneVec::<u64>::from_slice_in(&[], &zone).is_empty());
         assert_eq!(zone.used(), 4095);
     }
 
