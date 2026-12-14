@@ -1,0 +1,28 @@
+<!doctype html>
+<script src="include.js"></script>
+<script src="work-test.js"></script>
+<style>
+    body { margin: 0; font: 16px/20px monospace; }
+    section { display: flex; width: 240px; }
+    article { display: flex; width: 200px; }
+    header { display: flex; width: 160px; align-items: center; }
+    span { height: 50%; }
+    aside { height: 84px; }
+</style>
+<template id="fixture">
+    <section>
+        <article><header id="item"><span id="label">News</span></header></article>
+        <aside></aside>
+    </section>
+</template>
+<script>
+    test(() => {
+        // Measure the item at its content height, then lay it out at its stretched height.
+        // Placing it at the provisional height of the article would add a third run.
+        const section = document.getElementById("fixture").content.cloneNode(true);
+        const work = layoutWork(() => document.body.appendChild(section));
+        println(`item runs: ${work.count({ event: "run", action: "RUN", box: "Box<HEADER>#item" })}`);
+        println(`stretched height: ${document.getElementById("item").offsetHeight}`);
+        println(`percentage height: ${document.getElementById("label").offsetHeight}`);
+    });
+</script>

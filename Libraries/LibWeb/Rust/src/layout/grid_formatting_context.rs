@@ -3732,7 +3732,7 @@ impl<'pass> GridFormattingContext<'pass> {
     fn own_block_size_is_being_measured(&self) -> bool {
         self.layout_input
             .as_ref()
-            .is_some_and(|input| input.sizing.root_is_measured_for_its_content_block_size)
+            .is_some_and(|input| input.sizing.content_block_size_measurement.is_some())
     }
 
     fn grid_container_maximum_size(&self, axis: Axis) -> Option<CssPixels> {
@@ -6839,7 +6839,7 @@ impl<'pass> GridFormattingContext<'pass> {
             constraints,
             ParticipationInParentFormattingContext::Item,
         );
-        input.sizing.root_is_measured_for_its_content_block_size = true;
+        input.sizing.content_block_size_measurement = Some(geometry::ContentBlockSizeMeasurement::SizeOnly);
         self.place_items_and_size_tracks(input, false);
         self.track_sum(Axis::Row)
     }

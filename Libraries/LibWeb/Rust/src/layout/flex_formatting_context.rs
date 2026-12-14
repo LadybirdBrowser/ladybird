@@ -737,7 +737,8 @@ impl<'pass> FlexFormattingContext<'pass> {
                 .as_ref()
                 .unwrap()
                 .sizing
-                .root_is_measured_for_its_content_block_size
+                .content_block_size_measurement
+                .is_some()
             && !self
                 .available_space_for_items
                 .unwrap()
@@ -2784,7 +2785,8 @@ impl<'pass> FlexFormattingContext<'pass> {
                 .as_ref()
                 .unwrap()
                 .sizing
-                .root_is_measured_for_its_content_block_size
+                .content_block_size_measurement
+                .is_some()
         {
             let (min, min_property) = self.container_computed_cross_min_size();
             let cross_min = if crate::layout::sizing_context::is_plain_auto(min) {
@@ -4332,7 +4334,7 @@ impl<'pass> FlexFormattingContext<'pass> {
     fn resolve_own_auto_block_size_from_max_content_main_size(&mut self) {
         let sizing = self.layout_input.as_ref().unwrap().sizing;
         let resolution_space = self.own_automatic_block_size_resolution_space;
-        if resolution_space.is_none() && !sizing.root_is_measured_for_its_content_block_size {
+        if resolution_space.is_none() && sizing.content_block_size_measurement.is_none() {
             return;
         }
         if self.main_axis_is_horizontal() {
@@ -4369,7 +4371,7 @@ impl<'pass> FlexFormattingContext<'pass> {
     fn block_size_was_handed_over(&self) -> bool {
         let layout_input = self.layout_input.as_ref().unwrap();
         matches!(layout_input.available_space.inline_size, AvailableSize::Definite(_))
-            && !layout_input.sizing.root_is_measured_for_its_content_block_size
+            && layout_input.sizing.content_block_size_measurement.is_none()
     }
 
     /// Whether this run measures the content block size of a multi-line column container with an automatic block size.
@@ -4382,7 +4384,8 @@ impl<'pass> FlexFormattingContext<'pass> {
                 .as_ref()
                 .unwrap()
                 .sizing
-                .root_is_measured_for_its_content_block_size
+                .content_block_size_measurement
+                .is_some()
             && !matches!(
                 self.layout_input.as_ref().unwrap().available_space.block_size,
                 AvailableSize::Definite(_)
@@ -4463,7 +4466,7 @@ impl<'pass> FlexFormattingContext<'pass> {
         let sizing = self.layout_input.as_ref().unwrap().sizing;
         if let Some(resolution_space) = self.own_automatic_block_size_resolution_space {
             self.resolve_own_auto_block_size(self.automatic_block_size_from_line_cross_sizes(), resolution_space);
-        } else if sizing.root_is_measured_for_its_content_block_size {
+        } else if sizing.content_block_size_measurement.is_some() {
             self.set_container_cross_size(self.automatic_block_size_from_line_cross_sizes());
         }
     }
@@ -4868,6 +4871,8 @@ impl<'pass> FlexFormattingContext<'pass> {
         layout_input: LayoutInput,
         own_automatic_block_size_resolution_space: Option<AvailableSpace>,
     ) {
+        let measure_only =
+            layout_input.sizing.content_block_size_measurement == Some(geometry::ContentBlockSizeMeasurement::SizeOnly);
         self.own_automatic_block_size_resolution_space = own_automatic_block_size_resolution_space;
         self.prepare_items(layout_input);
 
@@ -4876,6 +4881,12 @@ impl<'pass> FlexFormattingContext<'pass> {
         self.collect_flex_items_into_flex_lines();
         self.resolve_own_auto_block_size_from_largest_line();
         self.grow_block_size_transferred_through_aspect_ratio_to_content();
+        // OPTIMIZATION: When measuring only the block size we can stop once it is known. In a
+        //               column that is after the items have been collected into lines. In a row
+        //               we also need the cross sizes of those lines.
+        if measure_only && !self.main_axis_is_horizontal() {
+            return;
+        }
         // 6. Resolve the flexible lengths
         self.resolve_flexible_lengths();
         // Cross Size Determination
@@ -4889,6 +4900,11 @@ impl<'pass> FlexFormattingContext<'pass> {
         self.calculate_cross_size_of_each_flex_line();
         // 9. Handle 'align-content: stretch'.
         self.handle_align_content_stretch();
+        // Steps 11 to 14 size and position the items within the lines whose sizes we already know.
+        if measure_only {
+            self.resolve_own_auto_block_size_from_line_cross_sizes();
+            return;
+        }
         // 10. Collapse visibility:collapse items.
         // FIXME: This
 

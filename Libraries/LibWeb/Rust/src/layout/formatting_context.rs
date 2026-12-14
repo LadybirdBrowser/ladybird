@@ -3023,7 +3023,7 @@ pub(super) fn empty_root_needs_no_formatting_context_algorithm(
         }
         FormattingContextType::Flex => {
             !float_flex_container_resolves_its_own_automatic_block_size(input)
-                && !input.sizing.root_is_measured_for_its_content_block_size
+                && input.sizing.content_block_size_measurement.is_none()
         }
         _ => false,
     }
