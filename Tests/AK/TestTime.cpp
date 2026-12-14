@@ -1028,6 +1028,9 @@ TEST_CASE(time_units)
     EXPECT_EQ(Duration::from_time_units((NumericLimits<i64>::max() / 2), 2, 1), Duration::from_seconds(NumericLimits<i64>::max() - 1));
     EXPECT_EQ(Duration::from_time_units((NumericLimits<i64>::max() / 2) + 1, 2, 1), Duration::max());
     EXPECT_EQ(Duration::from_time_units(NumericLimits<i64>::max(), 2, 1), Duration::max());
+    EXPECT_EQ(Duration::from_time_units(NumericLimits<i64>::max(), NumericLimits<u32>::max(), NumericLimits<u32>::max()), Duration::from_seconds(NumericLimits<i64>::max()));
+    EXPECT_EQ(Duration::from_time_units(NumericLimits<i64>::min(), NumericLimits<u32>::max(), NumericLimits<u32>::max()), Duration::from_seconds(NumericLimits<i64>::min()));
+    EXPECT_EQ(Duration::from_time_units(1ll << 62, 4, 8), Duration::from_seconds(1ll << 61));
     EXPECT_EQ(Duration::from_time_units((NumericLimits<i64>::min() / 2), 2, 1), Duration::from_seconds(NumericLimits<i64>::min()));
     EXPECT_EQ(Duration::from_time_units((NumericLimits<i64>::min() / 2) - 1, 2, 1), Duration::from_seconds(NumericLimits<i64>::min()));
 
@@ -1121,6 +1124,10 @@ TEST_CASE(scaled_by)
     EXPECT_EQ(Duration::from_seconds(NumericLimits<i64>::min()).scaled_by(2, 1), Duration::min());
     EXPECT_EQ(Duration::max().scaled_by(3, 2), Duration::max());
     EXPECT_EQ(Duration::min().scaled_by(3, 2), Duration::min());
+
+    // No saturation when only the intermediate product overflows.
+    EXPECT_EQ(Duration::from_seconds(1ll << 62).scaled_by(4, 8), Duration::from_seconds(1ll << 61));
+    EXPECT_EQ(Duration::from_seconds(-(1ll << 62)).scaled_by(4, 8), Duration::from_seconds(-(1ll << 61)));
 
     // Saturation when the scaled nanoseconds carry past the maximum second.
     EXPECT_EQ((Duration::from_seconds(NumericLimits<i64>::max() / 3) + Duration::from_nanoseconds(999'999'999)).scaled_by(3, 1), Duration::max());
