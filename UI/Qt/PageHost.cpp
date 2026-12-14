@@ -36,11 +36,14 @@ PageHost::PageHost(QWidget& covered_widget)
 
     m_time_left_to_keep_frame_of_view_shown_before.setSingleShot(true);
     m_time_left_to_keep_frame_of_view_shown_before.setInterval(TIME_TO_KEEP_FRAME_OF_VIEW_SHOWN_BEFORE_MS);
-#if defined(LADYBIRD_QT_USE_IOSURFACE_LAYER) || defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
     QObject::connect(&m_time_left_to_keep_frame_of_view_shown_before, &QTimer::timeout, this, [this] {
+#if defined(LADYBIRD_QT_USE_IOSURFACE_LAYER) || defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
         present_frame_of_shown_view();
-    });
+#else
+        if (m_shown_view)
+            m_shown_view->update();
 #endif
+    });
 #if defined(LADYBIRD_QT_USE_IOSURFACE_LAYER) || defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW) || defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
     watch_widgets_that_place_the_page();
 #endif
@@ -87,6 +90,10 @@ void PageHost::remove_view(WebContentView& view)
         return;
     if (m_shown_view == &view)
         show_view(nullptr);
+#ifndef LADYBIRD_QT_USE_IOSURFACE_LAYER
+    if (m_view_shown_before == &view)
+        m_view_shown_before = nullptr;
+#endif
     view.set_page_host({}, nullptr);
     if (m_views_that_belong_to_host_in_hub.remove(&view))
         HubConnection::the().async_view_set_page_host(view.view_id(), {});
@@ -102,6 +109,9 @@ void PageHost::show_view(WebContentView* view)
     if (m_shown_view == view)
         return;
     auto* view_shown_before = exchange(m_shown_view, view);
+#ifndef LADYBIRD_QT_USE_IOSURFACE_LAYER
+    m_view_shown_before = view_shown_before;
+#endif
     tell_hub_which_view_to_show();
     if (view && view_shown_before)
         m_time_left_to_keep_frame_of_view_shown_before.start();
@@ -140,6 +150,22 @@ void PageHost::destroy_in_hub()
     m_view_shown_in_hub = nullptr;
     HubConnection::the().async_page_host_destroy(m_id);
 }
+
+#ifndef LADYBIRD_QT_USE_IOSURFACE_LAYER
+WebContentView* PageHost::view_shown_before_whose_frame_qt_paints() const
+{
+    if (!m_shown_view || !m_time_left_to_keep_frame_of_view_shown_before.isActive())
+        return nullptr;
+#    ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
+    if (page_window_shows_page_of(*m_shown_view))
+        return nullptr;
+#    elif defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
+    if (!qt_paints_every_frame())
+        return nullptr;
+#    endif
+    return m_view_shown_before;
+}
+#endif
 
 void PageHost::view_was_opened_in_hub(WebContentView& view)
 {
