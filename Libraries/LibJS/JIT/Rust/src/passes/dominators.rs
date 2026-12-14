@@ -30,12 +30,10 @@ pub struct Dominators<'w> {
     tree_intervals: ZoneVec<'w, (u32, u32)>,
     /// The children of each block in the dominator tree, in linear order.
     children: Lists<'w, BlockId>,
-    /// The reachable blocks in reverse postorder.
+    /// The reachable blocks in reverse postorder, then just those with several predecessors.
     order: ZoneVec<'w, BlockId>,
-    /// The place of each reachable block in `order`, plus one.
+    /// The rank of each block in reverse postorder, or zero until we first visit it.
     ranks: ZoneVec<'w, u32>,
-    /// Whether each block has an immediate dominator or the virtual root above every entry as its dominator so far.
-    processed: ZoneVec<'w, bool>,
     /// The blocks that a walk still has to enter or leave, and whether it is to leave them.
     pending: ZoneVec<'w, (BlockId, bool)>,
 }
@@ -54,7 +52,6 @@ impl<'w> Dominators<'w> {
             children: Lists::new_in(work),
             order: ZoneVec::new_in(work),
             ranks: ZoneVec::new_in(work),
-            processed: ZoneVec::new_in(work),
             pending: ZoneVec::new_in(work),
         }
     }
@@ -141,43 +138,39 @@ impl<'w> Dominators<'w> {
         //     dominator decreases the rank, avoiding ancestor-depth scans.
         self.ranks.clear();
         self.ranks.resize(count, 0);
-        for (index, block) in self.order.iter().enumerate() {
-            self.ranks[block.index()] = index as u32 + 1;
-        }
+        let common_dominator = |predecessors: &[BlockId], idom: &[Option<BlockId>], ranks: &[u32]| {
+            let mut candidates = predecessors
+                .iter()
+                .filter(|predecessor| ranks[predecessor.index()] != 0);
+            let mut common = Some(*candidates.next()?);
+            for predecessor in candidates {
+                common = intersect(idom, |block| ranks[block.index()], common, Some(*predecessor));
+            }
+            common
+        };
+        // In reverse postorder every reachable non-entry block already has a ranked predecessor
+        // on the first pass. A block with just that predecessor has its final immediate dominator.
+        let mut rank = 0;
+        self.order.retain(|block| {
+            let index = block.index();
+            let predecessors = &graph.blocks[index].predecessors;
+            self.idom[index] = common_dominator(predecessors, &self.idom, &self.ranks);
+            rank += 1;
+            self.ranks[index] = rank;
+            predecessors.len() > 1
+        });
 
-        // NB: `None` with `processed` set means "dominated by the virtual root".
-        self.processed.clear();
-        self.processed.resize(count, false);
-        let mut changed = true;
-        while changed {
-            changed = false;
+        loop {
+            let mut changed = false;
             for block in self.order.iter().map(|block| block.index()) {
-                let predecessors = &graph.blocks[block].predecessors;
-                let new_idom = if predecessors.is_empty() {
-                    None
-                } else {
-                    let mut candidates = predecessors
-                        .iter()
-                        .filter(|predecessor| self.processed[predecessor.index()]);
-                    let Some(first) = candidates.next() else {
-                        continue;
-                    };
-                    let mut new_idom = Some(*first);
-                    for predecessor in candidates {
-                        new_idom = intersect(
-                            &self.idom,
-                            |block| self.ranks[block.index()],
-                            new_idom,
-                            Some(*predecessor),
-                        );
-                    }
-                    new_idom
-                };
-                if !self.processed[block] || self.idom[block] != new_idom {
-                    self.processed[block] = true;
+                let new_idom = common_dominator(&graph.blocks[block].predecessors, &self.idom, &self.ranks);
+                if self.idom[block] != new_idom {
                     self.idom[block] = new_idom;
                     changed = true;
                 }
+            }
+            if !changed {
+                break;
             }
         }
     }
