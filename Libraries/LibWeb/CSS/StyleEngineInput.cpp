@@ -14,7 +14,6 @@
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/Selector.h>
-#include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/CSS/Sizing.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -32,6 +31,8 @@
 #include <LibWeb/HTML/HTMLBodyElement.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLEmbedElement.h>
+#include <LibWeb/HTML/HTMLFieldSetElement.h>
+#include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
@@ -190,7 +191,7 @@ void republish_presentational_hints(DOM::Element& element)
 }
 
 // Whether the element has hints to publish that come from beside its own presentational attributes.
-static bool element_has_presentational_hints_from_context(DOM::Element const& element, SelectorMatching::ElementStateQuestions state_questions)
+static bool element_has_presentational_hints_from_context(DOM::Element const& element)
 {
     bool is_body = is<HTML::HTMLBodyElement>(element);
     if (is_body || is<HTML::HTMLInputElement>(element) || element.publishes_presentational_hints_on_arrival() || element.supports_dimension_attributes()
@@ -214,8 +215,7 @@ static bool element_has_presentational_hints_from_context(DOM::Element const& el
     }
     // A body's link, vlink and alink attributes are presentational hints on every link, by the
     // link's :link, :visited and :active state.
-    return has_flag(state_questions, SelectorMatching::ElementStateQuestions::Link)
-        && (element.matches_link_pseudo_class() || element.matches_visited_pseudo_class())
+    return (element.matches_link_pseudo_class() || element.matches_visited_pseudo_class())
         && (element.document().normal_link_color().has_value() || element.document().visited_link_color().has_value() || element.document().active_link_color().has_value());
 }
 
@@ -367,7 +367,8 @@ void publish_withheld_element_features(StyleEngine& style_engine, StyleComputer&
         auto node = element.style_node_id();
         if (now_read.local_link_state && element.matches_local_link_pseudo_class())
             StyleEngineFFI::style_engine_record_element_state_changed(&element, *local_link, true);
-        if (now_read.validity_state && SelectorMatching::element_can_have_validity(element))
+        auto const* html_element = as_if<HTML::HTMLElement>(element);
+        if (now_read.validity_state && html_element && (html_element->is_form_associated_element() || is<HTML::HTMLFormElement>(element) || is<HTML::HTMLFieldSetElement>(element)))
             Invalidation::record_validity_states(element);
         for (auto const& [name, atom] : names_now_read) {
             if (auto value = element.get_attribute_ns(name.namespace_uri, name.local_name); value.has_value()) {
@@ -394,11 +395,7 @@ void publish_withheld_element_features(StyleEngine& style_engine, StyleComputer&
 
 DOM::Node const* StyleEngineFFI::web_css_begin_subtree_arrivals(DOM::Node const* document_node)
 {
-    auto const& document = as<DOM::Document>(*document_node);
-    // The elements `:focus-within` holds on are marked one walk up from the focused area, which nothing moves while the
-    // publication lives, and an element asks its mark rather than walking the chain.
-    DOM::Element::set_marks_on_focus_within_chain(document, true);
-    return hovered_element_of(document.hovered_node());
+    return hovered_element_of(as<DOM::Document>(*document_node).hovered_node());
 }
 
 u8 StyleEngineFFI::web_css_set_style_node_id(DOM::Node const* node, u32 style_node)
@@ -438,29 +435,31 @@ void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node
     if (asks & ARRIVAL_ASKS_SYNCHRONIZE_ATTRIBUTES)
         element.synchronize_all_attributes();
 
-    auto state_questions = SelectorMatching::element_state_questions(element);
-    auto ask_local_link = SelectorMatching::AskLocalLink::Yes;
-    if (has_flag(state_questions, SelectorMatching::ElementStateQuestions::Link) && element.matches_link_pseudo_class() && (asks & ARRIVAL_ASKS_LOCAL_LINK_IS_KNOWN_UNTESTED)) {
-        ask_local_link = SelectorMatching::AskLocalLink::No;
+    if (asks & ARRIVAL_ASKS_NOTE_LOCAL_LINK_WITHHELD)
         style_engine.note_local_link_state_withheld();
-    }
-    auto ask_validity = SelectorMatching::AskValidity::Yes;
-    // A custom element's definition can make it a control, whatever its name settles.
-    if ((has_flag(state_questions, SelectorMatching::ElementStateQuestions::Control) || element.has_custom_element_definition())
-        && SelectorMatching::element_can_have_validity(element) && (asks & ARRIVAL_ASKS_VALIDITY_IS_KNOWN_UNTESTED)) {
-        ask_validity = SelectorMatching::AskValidity::No;
+    if (asks & ARRIVAL_ASKS_NOTE_VALIDITY_WITHHELD)
         style_engine.note_validity_state_withheld();
+    // NB: libweb_rust works out the other states, see Rust/src/css/element_states.rs.
+    auto set = [&](FfiStateFact fact) {
+        if (web_css_element_matches_state_fact(&element, to_underlying(fact)))
+            facts->states |= static_cast<u64>(1) << to_underlying(fact);
+    };
+    set(FfiStateFact::Target);
+    set(FfiStateFact::PictureInPicture);
+    if (asks & ARRIVAL_ASKS_FOCUS_VISIBLE)
+        set(FfiStateFact::FocusVisible);
+    if (asks & ARRIVAL_ASKS_LOCAL_LINK)
+        set(FfiStateFact::LocalLink);
+    if (asks & ARRIVAL_ASKS_MEDIA_STATES) {
+        for (auto fact : { FfiStateFact::Buffering, FfiStateFact::Muted, FfiStateFact::Paused, FfiStateFact::Playing, FfiStateFact::Seeking, FfiStateFact::Stalled })
+            set(fact);
     }
-    SelectorMatching::element_states(element, state_questions, ask_local_link, ask_validity).for_each_set([&](PseudoClass pseudo_class) {
-        if (auto fact = state_fact_for(pseudo_class); fact.has_value())
-            facts->states |= static_cast<u64>(1) << to_underlying(*fact);
-    });
 
     facts->associated_pseudo_kind_plus_one = associated_pseudo_kind_plus_one(element);
     // NB: Whether scripting is enabled is asked here, as the facts are, rather than across the boundary once more.
     if (element.local_name() == HTML::TagNames::noscript && element.document().is_scripting_enabled())
         facts->answers |= ARRIVAL_ANSWERS_NOSCRIPT_WITHOUT_BOX;
-    if (element_has_presentational_hints_from_context(element, state_questions))
+    if (element_has_presentational_hints_from_context(element))
         facts->answers |= ARRIVAL_ANSWERS_HINTS_FROM_CONTEXT;
     if (element.has_inline_style_declarations())
         facts->answers |= ARRIVAL_ANSWERS_HAS_INLINE_STYLE;
@@ -496,7 +495,7 @@ void StyleEngineFFI::web_css_publish_dom_paint_facts_of_arrivals(DOM::Node const
     }
 }
 
-void StyleEngineFFI::web_css_finish_subtree_arrivals(DOM::Node const* document_node, GC::Ref<DOM::Node> const* roots, size_t root_count, bool publishes, bool took_in)
+void StyleEngineFFI::web_css_finish_subtree_arrivals(DOM::Node const* document_node, GC::Ref<DOM::Node> const* roots, size_t root_count, bool took_in)
 {
     auto& document = const_cast<DOM::Document&>(as<DOM::Document>(*document_node));
     // The insertion that connected a subtree marked it for the layout tree build under the identity it did not have
@@ -507,8 +506,6 @@ void StyleEngineFFI::web_css_finish_subtree_arrivals(DOM::Node const* document_n
             continue;
         roots[i]->set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::NodeInsertBefore);
     }
-    if (publishes)
-        DOM::Element::set_marks_on_focus_within_chain(document, false);
     if (!took_in)
         return;
     // NB: An element shows a highlight only once it has an identity to be named by, which a hidden child can take

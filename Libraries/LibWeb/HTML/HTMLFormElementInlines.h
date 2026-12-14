@@ -29,12 +29,6 @@ inline ReadonlySpan<GC::Member<DOM::Node>> form_associated_elements_in_tree_orde
     return { elements, count };
 }
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#default-button
-inline DOM::Node const* form_default_button(HTMLFormElement const& form)
-{
-    return DOM::RustFFI::rust_html_form_default_button(&form);
-}
-
 // Restyles the old and the new default button of the form and the element, whose :default state was was_default.
 inline void form_default_button_state_maybe_changed(HTMLFormElement& form, DOM::Element& element, bool was_default)
 {
@@ -48,7 +42,6 @@ inline DOM::Element* form_item(HTMLFormElement const& form, WebIDL::UnsignedLong
 }
 
 GC::RootVector<GC::Ref<DOM::Element>> form_submittable_elements(HTMLFormElement const&);
-bool form_has_invalid_associated_element(HTMLFormElement const&);
 Variant<Empty, GC::Ref<DOM::Node>, GC::Ref<RadioNodeList>> form_named_item_or_radio_node_list(HTMLFormElement const&, Utf16FlyString const& name);
 
 }

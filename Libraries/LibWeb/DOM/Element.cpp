@@ -43,7 +43,6 @@
 #include <LibWeb/CSS/MainEffects.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/PropertyID.h>
-#include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleInvalidation.h>
@@ -273,7 +272,7 @@ Element::Element(VtableProbe probe)
         .qualified_name = QualifiedName(probe),
         .data = {},
         .subtree_name_filter = 0,
-        .style_attribute_is_dirty = false,
+        .state_flags = 0,
         .flags = 0,
         .extra_flags = 0,
         .class_state = 0,
@@ -1880,15 +1879,10 @@ bool Element::is_the_active_element() const
     return document().active_element() == this;
 }
 
-bool Element::is_being_activated() const
-{
-    return m_is_being_activated;
-}
-
 void Element::set_being_activated(bool active)
 {
-    if (m_is_being_activated != active) {
-        m_is_being_activated = active;
+    if (is_being_activated() != active) {
+        set_element_state_flag(RustFFI::ELEMENT_STATE_BEING_ACTIVATED, active);
         CSS::Invalidation::invalidate_style_after_active_state_change(*this, active);
     }
 
@@ -2043,7 +2037,7 @@ void Element::did_update_inline_style()
     VERIFY(can_defer_inline_style_attribute_update());
     VERIFY(m_inline_style);
 
-    bool had_style_attribute = m_element_core.style_attribute_is_dirty;
+    bool had_style_attribute = has_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY);
     Optional<Utf16String> old_value;
     for (auto const& attribute : m_element_core.data.span()) {
         if (!attribute.name.namespace_().has_value() && attribute.name.local_name() == HTML::AttributeNames::style) {
@@ -2056,9 +2050,9 @@ void Element::did_update_inline_style()
     if (document().has_editing_history())
         RustFFI::rust_editing_history_notify_dom_mutation(&document());
 
-    if (!m_element_core.style_attribute_is_dirty)
+    if (!has_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY))
         document().mark_style_attribute_dirty(*this);
-    m_element_core.style_attribute_is_dirty = true;
+    set_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY, true);
     // The style attribute is appended when it is next synchronized, but a selector query may skip this subtree before.
     add_to_subtree_name_filter(name_filter_bit(HTML::AttributeNames::style));
     RustFFI::MutationRecordFacts facts {
@@ -2082,11 +2076,11 @@ void Element::bump_dom_tree_version_for_attribute_change()
 
 void Element::synchronize_style_attribute() const
 {
-    if (!m_element_core.style_attribute_is_dirty)
+    if (!has_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY))
         return;
 
     auto& element = const_cast<Element&>(*this);
-    element.m_element_core.style_attribute_is_dirty = false;
+    element.set_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY, false);
 
     Optional<Utf16String> old_value;
     for (auto const& attribute : element.m_element_core.data.span()) {
@@ -2242,7 +2236,7 @@ void Element::inserted()
     }
 
     if (is_connected()) {
-        if (m_element_core.style_attribute_is_dirty)
+        if (has_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY))
             document().mark_style_attribute_dirty(*this);
         // The MathML and SVG user-agent sheets decide only for elements in their own namespaces, so
         // the first such element to connect is what brings them into the document's user-agent
@@ -2621,39 +2615,6 @@ bool Element::matches_local_link_pseudo_class() const
     if (target_url->fragment().has_value())
         return document_url.equals(*target_url, URL::ExcludeFragment::No);
     return document_url.equals(*target_url, URL::ExcludeFragment::Yes);
-}
-
-template<typename Callback>
-static void for_each_node_focus_within_holds_on(Document const& document, Callback callback)
-{
-    // https://drafts.csswg.org/selectors-4/#useraction-pseudos
-    // Specifically, if these match on a given element, they also match on the element's flat tree ancestors, up to and
-    // including the first top layer element or the root element, whichever is encountered first.
-    for (auto const* node = document.focused_area().ptr(); node; node = node->flat_tree_parent()) {
-        if (callback(*node) == IterationDecision::Break)
-            return;
-        if (auto const* element = as_if<Element>(*node); element && element->rendered_in_top_layer())
-            return;
-    }
-}
-
-bool Element::matches_focus_within_pseudo_class() const
-{
-    bool matches = false;
-    for_each_node_focus_within_holds_on(document(), [&](Node const& node) {
-        matches = &node == this;
-        return matches ? IterationDecision::Break : IterationDecision::Continue;
-    });
-    return matches;
-}
-
-void Element::set_marks_on_focus_within_chain(Document const& document, bool marked)
-{
-    for_each_node_focus_within_holds_on(document, [&](Node const& node) {
-        if (auto const* element = as_if<Element>(node))
-            const_cast<Element*>(element)->m_is_marked_on_focus_within_chain = marked;
-        return IterationDecision::Continue;
-    });
 }
 
 bool Element::has_synthetic_pseudo_elements(Layout::BegunRead const& read) const

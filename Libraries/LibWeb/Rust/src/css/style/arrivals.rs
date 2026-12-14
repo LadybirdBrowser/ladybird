@@ -24,6 +24,7 @@ use super::RelationalArrivalKeys;
 use super::bridge::FfiStateFact;
 use super::engine_calls::with_engine;
 use super::host_atoms;
+use super::input_types::StateFact;
 use super::pipeline::projection::StructuralFlags;
 use super::{element_parts, language_inputs};
 use crate::dom::element_core::ELEMENT_EXTRA_IN_TOP_LAYER;
@@ -48,8 +49,6 @@ unsafe extern "C" {
     /// transaction a geometry read deferred first where `flush_deferred_geometry_transaction`.
     fn web_css_request_frame_for_first_recorded_input(document: &NodeCell, flush_deferred_geometry_transaction: bool);
     fn web_css_is_in_style_stabilization_epoch(document: &NodeCell) -> bool;
-    /// Whether `element` matches the state pseudo-class of the state fact `fact`.
-    fn web_css_element_matches_state_fact(element: &NodeCell, fact: u8) -> bool;
 }
 
 /// How a take-in treats the children of an element that arrives in a display:none subtree. They have no boxes, and their
@@ -306,11 +305,9 @@ fn element_can_wait_to_arrive(main_thread: &MainThread<'_>, element: NodeRef, ke
             return false;
         }
     }
-    // SAFETY: The element is live.
-    !keys
-        .states
-        .iter()
-        .any(|&fact| unsafe { web_css_element_matches_state_fact(element.cell(), fact) })
+    !keys.states.iter().any(|&fact| {
+        crate::css::element_states::element_matches_state(main_thread, element, StateFact::ALL[usize::from(fact)])
+    })
 }
 
 /// The children that waited become subtrees waiting to arrive like any other. Whoever releases them outside of a take-in

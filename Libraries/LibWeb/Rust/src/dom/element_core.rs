@@ -1391,6 +1391,16 @@ pub const ELEMENT_EXTRA_HAS_REFLECTED_TOKEN_LISTS: u8 = 1 << 6;
 /// makes one, and never clears, see svg/reflected_objects.rs.
 pub const ELEMENT_EXTRA_HAS_SVG_REFLECTED_OBJECTS: u8 = 1 << 7;
 
+/// Whether script changed the declarations of the element's style attribute since C++ last wrote them to the attribute,
+/// which C++ does as the attribute is next read.
+pub const ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY: u8 = 1 << 2;
+/// Whether the element is being activated, which C++ sets as the pointer presses it, see Element::set_being_activated().
+/// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-active
+pub const ELEMENT_STATE_BEING_ACTIVATED: u8 = 1 << 0;
+/// Whether `:focus-within` holds on the element, as one walk up from the focused area marks it for the arrivals of a
+/// subtree, see css/element_states.rs.
+pub const ELEMENT_STATE_MARKED_ON_FOCUS_WITHIN_CHAIN: u8 = 1 << 1;
+
 /// The type attribute states of an input element that Rust tells apart, as the class state of the element, numbered
 /// as C++'s HTML::HTMLInputElement::TypeAttributeState numbers them.
 /// https://html.spec.whatwg.org/multipage/input.html#attr-input-type
@@ -1470,9 +1480,8 @@ pub struct ElementCore {
     /// A filter over the local names of the attributes and the classes of this element and its descendants: a name
     /// whose bit is clear is on none of them. It only ever gains bits.
     subtree_name_filter: Cell<u64>,
-    /// Whether script changed the declarations of the element's style attribute since C++ last wrote them to the
-    /// attribute, which C++ does as the attribute is next read.
-    style_attribute_is_dirty: Cell<bool>,
+    /// The ELEMENT_STATE_* flags.
+    state_flags: Cell<u8>,
     /// The ELEMENT_* flags.
     flags: Cell<u8>,
     /// The ELEMENT_EXTRA_* flags: whether the element has the objects that reflect its attributes, and where it is
@@ -1507,7 +1516,7 @@ impl ElementCore {
             qualified_name: QualifiedNameField::from_owned(name),
             data: ElementDataField::new(),
             subtree_name_filter: Cell::new(0),
-            style_attribute_is_dirty: Cell::new(false),
+            state_flags: Cell::new(0),
             flags: Cell::new(flags),
             extra_flags: Cell::new(0),
             class_state: Cell::new(0),
@@ -1536,7 +1545,7 @@ impl ElementCore {
     pub(super) fn holds_new_fields_but_name(&self) -> bool {
         self.data.header().is_null()
             && self.subtree_name_filter.get() == 0
-            && !self.style_attribute_is_dirty.get()
+            && self.state_flags.get() == 0
             && self.flags.get() == 0
             && self.extra_flags.get() == 0
             && self.class_state.get() == 0
@@ -1624,8 +1633,19 @@ impl ElementCore {
     }
 
     #[inline(always)]
+    pub(crate) fn has_state_flag(&self, flag: u8) -> bool {
+        self.state_flags.get() & flag != 0
+    }
+
+    #[inline(always)]
+    pub(crate) fn set_state_flag(&self, flag: u8, value: bool) {
+        let flags = self.state_flags.get();
+        self.state_flags.set(if value { flags | flag } else { flags & !flag });
+    }
+
+    #[inline(always)]
     pub fn style_attribute_is_dirty(&self) -> bool {
-        self.style_attribute_is_dirty.get()
+        self.has_state_flag(ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY)
     }
 
     #[inline(always)]
@@ -1694,7 +1714,7 @@ impl ElementCore {
             qualified_name,
             data: ElementDataField(UnsafeCell::new(core::ptr::null_mut())),
             subtree_name_filter: Cell::new(0),
-            style_attribute_is_dirty: Cell::new(false),
+            state_flags: Cell::new(0),
             flags: Cell::new(0),
             extra_flags: Cell::new(0),
             class_state: Cell::new(0),

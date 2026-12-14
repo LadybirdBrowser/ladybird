@@ -139,7 +139,7 @@ pub(crate) enum CustomElementState {
 
 impl CustomElementState {
     /// https://dom.spec.whatwg.org/#concept-element-defined
-    fn is_defined(self) -> bool {
+    pub(crate) fn is_defined(self) -> bool {
         // An element whose custom element state is "uncustomized" or "custom" is said to be defined.
         matches!(self, Self::Uncustomized | Self::Custom)
     }

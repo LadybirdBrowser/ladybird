@@ -197,19 +197,6 @@ pub(crate) fn is_submit_button(main_thread: &MainThread<'_>, element: NodeRef) -
     }
 }
 
-/// Whether `element`, a form-associated element, is a submit button, for C++.
-/// https://html.spec.whatwg.org/multipage/forms.html#concept-submit-button
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_is_submit_button(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
-    is_submit_button(&main_thread, element)
-}
-
 /// Whether `element` has a disabled attribute.
 #[inline(always)]
 fn has_disabled_attribute(main_thread: &MainThread<'_>, element: NodeRef) -> bool {

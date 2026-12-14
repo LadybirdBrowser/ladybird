@@ -29,7 +29,6 @@
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/PropertyID.h>
-#include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/CSS/Sizing.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
@@ -57,6 +56,7 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/Selection/Selection.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/InputEvent.h>
 #include <LibWeb/UIEvents/InputTypes.h>
@@ -733,8 +733,8 @@ bool HTMLInputElement::input_type_changed(TypeAttributeState new_state)
     //               the states it matched before the change, nor for the ones it matches after it. Only a form owner,
     //               which restyles its default button as well, takes the :default state the element had.
     auto can_record_state_changes = CSS::can_record_element_state_change(*this);
-    auto was_default = (can_record_state_changes || form()) && SelectorMatching::element_matches_state(*this, CSS::PseudoClass::Default);
-    auto was_read_write = can_record_state_changes && SelectorMatching::element_matches_state(*this, CSS::PseudoClass::ReadWrite);
+    auto was_default = (can_record_state_changes || form()) && CSS::StyleEngineFFI::style_engine_element_matches_state(this, CSS::StyleEngineFFI::FfiStateFact::Default);
+    auto was_read_write = can_record_state_changes && CSS::StyleEngineFFI::style_engine_element_matches_state(this, CSS::StyleEngineFFI::FfiStateFact::ReadWrite);
 
     if (can_record_state_changes && has_type_fact(old_state, DOM::RustFFI::INPUT_FACT_CHECKED_APPLIES) != has_type_fact(new_state, DOM::RustFFI::INPUT_FACT_CHECKED_APPLIES)) {
         CSS::Invalidation::invalidate_style_after_checked_state_change(*this);
@@ -1202,7 +1202,7 @@ void HTMLInputElement::set_is_open(bool is_open)
     if (is_open == this->is_open())
         return;
 
-    ensure_type_specific_state().is_open = is_open;
+    set_text_control_flag(DOM::RustFFI::INPUT_PICKER_IS_OPEN, is_open);
     CSS::Invalidation::invalidate_style_after_input_open_state_change(*this, is_open);
 }
 

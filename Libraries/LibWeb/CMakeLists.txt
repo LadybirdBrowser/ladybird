@@ -87,7 +87,6 @@ set(SOURCES
     CSS/Screen.cpp
     CSS/ScrollStateContainerQuery.cpp
     CSS/Selector.cpp
-    CSS/SelectorMatching.cpp
     CSS/Serialize.cpp
     CSS/Sizing.cpp
     CSS/DevToolsAppliedStyleRules.cpp
@@ -643,7 +642,6 @@ sync_rust_crate_ffi_headers(
         ComputedValuesRustFFI.h
         StyleEngineRustFFI.h
         StyleEngineStateFactsGenerated.inc
-        SelectorStateFactsGenerated.inc
         Layout/TreeBuilderRustFFI.h
         Layout/LayoutRustFFI.h
         Compositor/RenderClockRustFFI.h

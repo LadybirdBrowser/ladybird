@@ -6,7 +6,6 @@
 
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/PseudoClass.h>
-#include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -29,12 +28,12 @@ void invalidate_style_after_input_open_state_change(DOM::Element& element, bool 
 
 void invalidate_style_after_indeterminate_state_change(DOM::Element& element, bool)
 {
-    record_element_state_changed(element, PseudoClass::Indeterminate, SelectorMatching::element_matches_state(element, PseudoClass::Indeterminate));
+    record_element_state_changed(element, PseudoClass::Indeterminate, StyleEngineFFI::style_engine_element_matches_state(&element, StyleEngineFFI::FfiStateFact::Indeterminate));
 }
 
 void invalidate_style_after_default_state_change(DOM::Element& element, bool was_default)
 {
-    auto is_default = SelectorMatching::element_matches_state(element, PseudoClass::Default);
+    auto is_default = StyleEngineFFI::style_engine_element_matches_state(&element, StyleEngineFFI::FfiStateFact::Default);
     if (was_default == is_default)
         return;
     record_element_state_changed(element, PseudoClass::Default, is_default);
@@ -42,7 +41,7 @@ void invalidate_style_after_default_state_change(DOM::Element& element, bool was
 
 void invalidate_style_after_read_write_state_change(DOM::Element& element, bool was_read_write)
 {
-    auto is_read_write = SelectorMatching::element_matches_state(element, PseudoClass::ReadWrite);
+    auto is_read_write = StyleEngineFFI::style_engine_element_matches_state(&element, StyleEngineFFI::FfiStateFact::ReadWrite);
     if (was_read_write == is_read_write)
         return;
     record_element_state_changed(element, PseudoClass::ReadOnly, !is_read_write);

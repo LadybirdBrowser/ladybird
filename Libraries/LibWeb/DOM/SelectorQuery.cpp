@@ -9,7 +9,6 @@
 #include <AK/QuickSort.h>
 #include <LibGC/RootVector.h>
 #include <LibGC/WeakInlines.h>
-#include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ParentNode.h>
@@ -109,8 +108,6 @@ CSS::SelectorFFI::DomSelectorProgram const& SelectorQuery::program(Document cons
 
 namespace {
 
-#include <LibWeb/SelectorStateFactsGenerated.inc>
-
 // Every node crosses to the DOM matcher as a Node pointer, and an element is downcast from one where the matcher asks
 // about an element.
 Element const& element_from_ffi(Node const* element)
@@ -123,7 +120,6 @@ static_assert(sizeof(Utf16FlyString) == sizeof(uintptr_t));
 constexpr CSS::SelectorFFI::FfiDomSelectorCallbacks dom_selector_callbacks {
     .synchronize_style_attribute = [](Node const* element) { element_from_ffi(element).synchronize_all_attributes(); },
     .name_filter_bit = [](uintptr_t local_name) { return Element::name_filter_bit(Utf16FlyString::from_raw(local_name)); },
-    .matches_state = [](Node const* element, u8 state) { return SelectorMatching::element_matches_state(element_from_ffi(element), pseudo_classes_by_state_fact[state]); },
     .directionality = [](Node const* element) -> size_t {
         auto const& directionality = element_from_ffi(element).directionality() == Element::Directionality::Rtl ? "rtl"_utf16_fly_string : "ltr"_utf16_fly_string;
         return directionality.raw_identity(); },

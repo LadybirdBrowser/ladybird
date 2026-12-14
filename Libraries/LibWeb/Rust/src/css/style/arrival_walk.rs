@@ -23,6 +23,7 @@ use super::index::StyleAtomID;
 use super::tree::{StyleNodeID, TreeScopeID};
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::prefetch;
+use crate::css::element_states;
 use crate::css::ffi_support::{FfiUtf16View, ascii_lowercase};
 use crate::dom::element_core::{ELEMENT_EXTRA_IN_TOP_LAYER, ELEMENT_INITIAL_STYLE_FEATURES_PENDING};
 use crate::dom::hooks::DIRECTIONALITY_RTL;
@@ -44,27 +45,21 @@ use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    /// Marks the elements the focus-within chain holds on and answers the element the hover is on or inside of, or null.
+    /// Answers the element the hover is on or inside of, or null.
     fn web_css_begin_subtree_arrivals(document: &NodeCell) -> *const NodeCell;
     /// Gives `node`, an element or text node, the style node identity `style_node`, or none where it is zero, and
     /// answers an element's `SIZE_CONTAINER_*` facts.
     fn web_css_set_style_node_id(node: &NodeCell, style_node: u32) -> u8;
-    /// Answers the facts of `element` that live in its C++ state, as `asks` asks for them.
+    /// Answers the facts of `element` that live in its C++ state, as `asks` asks for them, adding the states C++ keeps the
+    /// input of to those `facts` holds.
     fn web_css_element_arrival_facts(element: &NodeCell, asks: u8, facts: &mut FfiElementArrivalFacts);
     /// Publishes what is published of `element` beside its row: its inline style, and the hints and replaced content
     /// input `publishes` names.
     fn web_css_publish_element_beside_row(element: &NodeCell, publishes: u8);
     /// Publishes the DOM paint facts of each of `nodes`, which arrived in tree order.
     fn web_css_publish_dom_paint_facts_of_arrivals(document: &NodeCell, nodes: *const NodeRef, count: usize);
-    /// Marks each of `roots` for the layout tree build, then where `publishes`, takes the marks off the focus-within
-    /// chain, and where `took_in`, has the highlights updated.
-    fn web_css_finish_subtree_arrivals(
-        document: &NodeCell,
-        roots: *const NodeRef,
-        root_count: usize,
-        publishes: bool,
-        took_in: bool,
-    );
+    /// Marks each of `roots` for the layout tree build, and where `took_in`, has the highlights updated.
+    fn web_css_finish_subtree_arrivals(document: &NodeCell, roots: *const NodeRef, root_count: usize, took_in: bool);
 }
 
 pub const SIZE_CONTAINER_IS_QUERIED: u8 = 1 << 0;
@@ -72,8 +67,11 @@ pub const SIZE_CONTAINER_DEPENDENT: u8 = 1 << 1;
 
 pub const ARRIVAL_ASKS_NEEDS_PREPARATION_ONLY: u8 = 1 << 0;
 pub const ARRIVAL_ASKS_SYNCHRONIZE_ATTRIBUTES: u8 = 1 << 1;
-pub const ARRIVAL_ASKS_LOCAL_LINK_IS_KNOWN_UNTESTED: u8 = 1 << 2;
-pub const ARRIVAL_ASKS_VALIDITY_IS_KNOWN_UNTESTED: u8 = 1 << 3;
+pub const ARRIVAL_ASKS_LOCAL_LINK: u8 = 1 << 2;
+pub const ARRIVAL_ASKS_FOCUS_VISIBLE: u8 = 1 << 3;
+pub const ARRIVAL_ASKS_MEDIA_STATES: u8 = 1 << 4;
+pub const ARRIVAL_ASKS_NOTE_LOCAL_LINK_WITHHELD: u8 = 1 << 5;
+pub const ARRIVAL_ASKS_NOTE_VALIDITY_WITHHELD: u8 = 1 << 6;
 
 pub const ARRIVAL_ANSWERS_NEEDS_PREPARATION: u16 = 1 << 0;
 pub const ARRIVAL_ANSWERS_NOSCRIPT_WITHOUT_BOX: u16 = 1 << 1;
@@ -474,6 +472,9 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
 
     /// Marks the focus-within chain and finds the hover.
     fn begin(&mut self) {
+        // The elements `:focus-within` holds on are marked one walk up from the focused area, which nothing moves while
+        // the publication lives, and an element asks its mark rather than walking the chain.
+        element_states::set_marks_on_focus_within_chain(self.document, true);
         // SAFETY: The document is live.
         let hovered = unsafe { web_css_begin_subtree_arrivals(self.document.cell()) };
         // SAFETY: The document holds the hovered node.
@@ -582,12 +583,13 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         if self.engine_reads_style_attribute {
             asks |= ARRIVAL_ASKS_SYNCHRONIZE_ATTRIBUTES;
         }
-        if self.host.known_selectors_test_local_link() == Some(false) {
-            asks |= ARRIVAL_ASKS_LOCAL_LINK_IS_KNOWN_UNTESTED;
-        }
-        if self.host.known_selectors_test_validity() == Some(false) {
-            asks |= ARRIVAL_ASKS_VALIDITY_IS_KNOWN_UNTESTED;
-        }
+        let (states, state_asks) = element_states::arrival_states(
+            main_thread,
+            element,
+            self.host.known_selectors_test_local_link() == Some(false),
+            self.host.known_selectors_test_validity() == Some(false),
+        );
+        asks |= state_asks;
         let custom_states_before = self.custom_states.len();
         with_custom_states(element, |states| {
             for state in states {
@@ -596,7 +598,10 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
                     .push(unsafe { host_atoms::intern(self.host, state.raw_identity()) }.0);
             }
         });
-        let mut facts = FfiElementArrivalFacts::default();
+        let mut facts = FfiElementArrivalFacts {
+            states,
+            ..Default::default()
+        };
         // SAFETY: The element is live, and the caller roots it.
         unsafe { web_css_element_arrival_facts(element.cell(), asks, &mut facts) };
         let custom_state_count = self.custom_states.len() - custom_states_before;
@@ -913,9 +918,11 @@ pub(super) fn record_subtree_arrivals(
                         document.cell(),
                         finished_roots.as_ptr(),
                         finished_roots.len(),
-                        publishes,
                         true,
                     );
+                }
+                if publishes {
+                    element_states::set_marks_on_focus_within_chain(document, false);
                 }
                 if let Some(publication) = &publication {
                     publication.drop_languages_read(main_thread);
@@ -1171,8 +1178,9 @@ fn publish_pending_element_features(
                 publication.finish_block(main_thread);
                 // SAFETY: The document is live.
                 unsafe {
-                    web_css_finish_subtree_arrivals(document.cell(), core::ptr::null(), 0, true, false);
+                    web_css_finish_subtree_arrivals(document.cell(), core::ptr::null(), 0, false);
                 }
+                element_states::set_marks_on_focus_within_chain(document, false);
                 publication.drop_languages_read(main_thread);
             });
         });

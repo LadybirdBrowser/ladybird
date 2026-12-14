@@ -819,7 +819,7 @@ pub struct ElementStepHooks {
     /// See [`focus_step`].
     pub focus_step: unsafe extern "C" fn(node: RawNodeRef, step: FocusStep, result: &mut RawNullableNodeRef) -> bool,
     /// See [`focus_action`].
-    pub focus_action: unsafe extern "C" fn(node: RawNodeRef, action: FocusAction, other: RawNullableNodeRef, value: u8),
+    pub focus_action: unsafe extern "C" fn(node: RawNodeRef, action: FocusAction, value: u8),
     /// See [`fullscreen_step`].
     pub fullscreen_step: unsafe extern "C" fn(node: RawNodeRef, step: FullscreenStep, flag: bool) -> bool,
     /// See [`fullscreen_node`].
@@ -2084,11 +2084,6 @@ pub enum FocusAction {
     /// Asks the process that holds the container of the node navigable of the node, a document, to carry on sequential
     /// focus navigation from that container. The value is 1 to move forward, and 0 to move backward.
     RequestSequentialFocusNavigationInRemoteParent,
-    /// Has the style engine hear that the node, an element, matches :focus where the value has bit 0 set, and not
-    /// otherwise, along with the elements whose :focus its focus holds on, and :focus-visible where bit 1 is set too.
-    PublishFocusState,
-    /// Has the style engine hear that :focus and :focus-visible moved from the node, an element, to the other node.
-    InvalidateFocusPseudoClasses,
 }
 
 /// Runs `step` for `node`, and answers what the step answers and the node it gives, or none.
@@ -2102,19 +2097,13 @@ pub(crate) fn focus_step(main_thread: &mut MainThread<'_>, node: NodeRef, step: 
     (answer, result.into())
 }
 
-/// Takes `action` for `node`, given `other` and `value`, as the action describes them.
+/// Takes `action` for `node`, given `value`, as the action describes them.
 ///
 /// Can run script, allocate and change the tree where the action fires an event, commits changes or scrolls.
 #[inline]
-pub(crate) fn focus_action(
-    main_thread: &mut MainThread<'_>,
-    node: NodeRef,
-    action: FocusAction,
-    other: Option<NodeRef>,
-    value: u8,
-) {
-    // SAFETY: The callback is called on the main thread with live nodes.
-    unsafe { (hooks(main_thread).element_steps.focus_action)(node, action, other.into(), value) };
+pub(crate) fn focus_action(main_thread: &mut MainThread<'_>, node: NodeRef, action: FocusAction, value: u8) {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).element_steps.focus_action)(node, action, value) };
 }
 
 /// A step that C++ takes for the fullscreen algorithms in Rust, see [`fullscreen_step`].

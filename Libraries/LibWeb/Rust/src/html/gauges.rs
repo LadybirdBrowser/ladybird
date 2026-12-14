@@ -399,7 +399,12 @@ pub struct MeterValues {
 pub unsafe extern "C" fn rust_html_meter_values(meter: &NodeCell) -> MeterValues {
     // SAFETY: Guaranteed by the caller.
     let (main_thread, meter) = unsafe { main_thread_and_node(meter) };
-    let element = as_element(&main_thread, meter);
+    meter_values(&main_thread, meter)
+}
+
+/// The values of `meter`, a meter element.
+pub(crate) fn meter_values(main_thread: &MainThread<'_>, meter: NodeRef) -> MeterValues {
+    let element = as_element(main_thread, meter);
     MeterValues {
         actual: actual_value(element),
         minimum: minimum_value(element),

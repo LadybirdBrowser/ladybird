@@ -64,8 +64,6 @@ pub struct FfiDomSelectorCallbacks {
     pub synchronize_style_attribute: unsafe extern "C" fn(element: &NodeCell),
     /// The bit of the DOM's filter of the attribute names and classes in a subtree for a name.
     pub name_filter_bit: unsafe extern "C" fn(local_name: usize) -> u64,
-    /// Whether the element is in a state, by the state's `StateFact` value.
-    pub matches_state: unsafe extern "C" fn(element: &NodeCell, state: u8) -> bool,
     /// The interned identity of the element's directionality: `ltr` or `rtl`.
     pub directionality: unsafe extern "C" fn(element: &NodeCell) -> usize,
     /// The element's heading level, or zero when it is not a heading.
@@ -946,7 +944,7 @@ impl<'q> SelectorSubject for DomSubject<'q> {
 
     #[inline]
     fn has_state(&self, element: Element<'q>, fact: StateFact) -> bool {
-        unsafe { (self.dom.matches_state)(element.node().cell(), fact as u8) }
+        super::element_states::element_matches_state(self.main_thread, NodeRef::from(element.node()), fact)
     }
 
     #[inline]
