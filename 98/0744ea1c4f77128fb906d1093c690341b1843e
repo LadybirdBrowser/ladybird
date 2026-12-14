@@ -1,0 +1,13 @@
+Ladybird sizes a list-style image with no natural dimensions to a
+square with sides half the marker font’s ascent. CSS Lists specifies
+a 1em square, which would make the bullets too large. Blink uses half
+the ascent in LayoutListMarkerImage::DefaultSize() and WebKit does
+the same in RenderListOutsideMarker::markerImageSize(). Gecko uses
+0.4em with a 1px minimum in ListImageDefaultLength(), called from
+nsImageFrame::ComputeIntrinsicSize().
+
+Chrome 159.0.8154.58 and WebKit 26.5 placed the outside gradient at
+x=26 through x=32 for 16px text, and at x=18 through x=32 for 32px
+text. Firefox 151.0 placed it at x=27 through x=33 and x=14 through
+x=26. Chrome and WebKit left 7px after the inside gradient, the same
+gap they leave after an outside image.
