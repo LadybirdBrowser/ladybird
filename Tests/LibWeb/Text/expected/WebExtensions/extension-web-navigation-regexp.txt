@@ -1,0 +1,7 @@
+invalid pattern: SyntaxError
+too long pattern: kept false
+seen: entry without a regular expression
+seen: originAndPathMatches
+seen: two entries
+seen: urlMatches
+seen: with hostEquals
