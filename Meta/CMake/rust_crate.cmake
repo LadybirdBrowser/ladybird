@@ -108,6 +108,15 @@ function(import_rust_crate)
         target_link_options(${ARG_CRATE_NAME} INTERFACE "LINKER:--version-script=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/rust_crate_symbols.map")
     endif()
 
+    if (NOT BUILD_SHARED_LIBS)
+        # Each staticlib carries its own copy of the Rust standard library and of the crates it shares with others.
+        if (MSVC)
+            target_link_options(${ARG_CRATE_NAME} INTERFACE LINKER:/FORCE:MULTIPLE)
+        elseif (LINUX OR BSD)
+            target_link_options(${ARG_CRATE_NAME} INTERFACE LINKER:--allow-multiple-definition)
+        endif()
+    endif()
+
     _rust_crate_link_runtime_libraries(${ARG_CRATE_NAME})
 
     # The archive on its own, without the initializer and the kept symbols of the library that imports the crate, for a
