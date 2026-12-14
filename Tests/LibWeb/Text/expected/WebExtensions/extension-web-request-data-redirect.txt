@@ -1,0 +1,30 @@
+sync XHR: 200 application/json {"answer":42}
+HEAD: 200 application/json body length 0
+sync XHR of a URL that is too long: 200 text/plain from the server
+sync XHR of a URL without a body: 200 text/plain from the server
+sync XHR of a URL that does not decode: 200 text/plain from the server
+sync XHR for an extension without access: 200 text/plain from the server
+fetch: 200 cors application/json {"answer":43}
+image: 7x5
+frame: frame from the server
+own file: 200 {"own":true}
+
+coep image: 3x2
+navigation: navigation from the server
+json: onBeforeRequest xmlhttprequest, onBeforeRedirect xmlhttprequest to data:application/json,, onCompleted xmlhttprequest 200
+head: onBeforeRequest xmlhttprequest, onBeforeRedirect xmlhttprequest to data:application/json,, onCompleted xmlhttprequest 200
+fetch: onBeforeRequest xmlhttprequest, onBeforeRedirect xmlhttprequest to data:application/json;, onCompleted xmlhttprequest 200
+image: onBeforeRequest image, onBeforeRedirect image to data:image/svg+xml,<sv, onCompleted image 200
+coep: onBeforeRequest image, onBeforeRedirect image to data:image/svg+xml,<sv, onCompleted image 200
+frame: onBeforeRequest sub_frame, onBeforeSendHeaders sub_frame, onSendHeaders sub_frame, onHeadersReceived sub_frame, onResponseStarted sub_frame, onCompleted sub_frame 200
+navigation: onBeforeRequest main_frame, onBeforeSendHeaders main_frame, onSendHeaders main_frame, onHeadersReceived main_frame, onResponseStarted main_frame, onCompleted main_frame 200
+long: onBeforeRequest xmlhttprequest, onBeforeSendHeaders xmlhttprequest, onSendHeaders xmlhttprequest, onHeadersReceived xmlhttprequest, onResponseStarted xmlhttprequest, onCompleted xmlhttprequest 200
+nobody: onBeforeRequest xmlhttprequest, onBeforeSendHeaders xmlhttprequest, onSendHeaders xmlhttprequest, onHeadersReceived xmlhttprequest, onResponseStarted xmlhttprequest, onCompleted xmlhttprequest 200
+undecodable: onBeforeRequest xmlhttprequest, onBeforeSendHeaders xmlhttprequest, onSendHeaders xmlhttprequest, onHeadersReceived xmlhttprequest, onResponseStarted xmlhttprequest, onCompleted xmlhttprequest 200
+nohosts: onBeforeRequest xmlhttprequest, onBeforeSendHeaders xmlhttprequest, onSendHeaders xmlhttprequest, onHeadersReceived xmlhttprequest, onResponseStarted xmlhttprequest, onCompleted xmlhttprequest 200
+error: A redirect to a data: URL of more than 524288 bytes is not allowed: <url>
+error: A redirect to a data: URL that cannot be decoded is not allowed: <url>
+error: A redirect to a data: URL is not allowed for this sub_frame request: <url>
+error: A redirect to a data: URL is not allowed for this xmlhttprequest request: <url>
+error: A redirect to a data: URL is not allowed for this main_frame request: <url>
+error without a body: true

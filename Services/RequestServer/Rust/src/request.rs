@@ -402,8 +402,8 @@ pub struct Request {
     /// The headers of the response that the client sees in place of those that arrived, as a webRequest listener gave
     /// them.
     web_request_client_headers: Option<HeaderList>,
-    /// The URL that a webRequest listener redirects the request to.
-    web_request_redirect: Option<Vec<u8>>,
+    /// Where a webRequest listener redirects the request to.
+    web_request_redirect: Option<WebRequestRedirect>,
     /// The If-None-Match and If-Modified-Since headers that the disk cache added to the request to revalidate the
     /// stored response. They belong to the cache, and leave the request when it stops revalidating.
     cache_validator_headers: Vec<Header>,
@@ -531,14 +531,38 @@ pub struct FetchParameters {
     pub web_request: Option<WebRequestHints>,
 }
 
+/// Where a webRequest listener redirects a request to: a URL, or a data: URL, whose MIME type and body answer the
+/// request in place of the network.
+enum WebRequestRedirect {
+    Url(Vec<u8>),
+    Data { content_type: Vec<u8>, body: Vec<u8> },
+}
+
 /// What the UI process decided for a request that waits for the webRequest listeners of extensions.
 pub struct WebRequestDecision {
     pub web_request_id: u64,
     pub cancel: bool,
     pub redirect_url: Option<URL_URL>,
+    /// The body and the MIME type that answer a request that is redirected to a data: URL.
+    pub response_body: Option<Vec<u8>>,
+    pub response_content_type: Vec<u8>,
     /// The headers that replace those of the request, before it starts, or of its response.
     pub headers: Option<Vec<HTTP_Header>>,
     pub extension_request_id: u64,
+}
+
+impl WebRequestDecision {
+    fn redirect(&mut self) -> Option<WebRequestRedirect> {
+        if let Some(body) = self.response_body.take() {
+            return Some(WebRequestRedirect::Data {
+                content_type: std::mem::take(&mut self.response_content_type),
+                body,
+            });
+        }
+        self.redirect_url
+            .take()
+            .map(|redirect_url| WebRequestRedirect::Url(redirect_url.serialized.0))
+    }
 }
 
 /// The events of requests that the UI process wants to be asked about, as their webRequest listeners exist.
@@ -2729,7 +2753,7 @@ impl Request {
 
     /// Takes what the webRequest listeners of extensions decided for the request. Returns false if the request was not
     /// waiting for that.
-    pub fn notify_web_request_decided(&mut self, decision: WebRequestDecision) -> bool {
+    pub fn notify_web_request_decided(&mut self, mut decision: WebRequestDecision) -> bool {
         if self.web_request_state == WebRequestState::Waiting(decision.web_request_id)
             && self.state == State::WaitForWebRequest
         {
@@ -2739,8 +2763,8 @@ impl Request {
                 // NB: The UI process reports a request that a listener canceled itself.
                 self.web_request_finish_reported = true;
                 self.fail_with(Requests_NetworkError::Unknown);
-            } else if let Some(redirect_url) = decision.redirect_url {
-                self.web_request_redirect = Some(redirect_url.serialized.0);
+            } else if let Some(redirect) = decision.redirect() {
+                self.web_request_redirect = Some(redirect);
                 self.transition_to_state(State::ServeWebRequestRedirect);
             } else {
                 self.transition_to_state(State::Init);
@@ -2784,7 +2808,7 @@ impl Request {
         }
         self.web_request_headers_state = WebRequestHeadersState::Decided;
         self.note_extension_request_id(decision.extension_request_id);
-        if decision.cancel || decision.redirect_url.is_some() {
+        if decision.cancel || decision.redirect_url.is_some() || decision.response_body.is_some() {
             // NB: The cache learns of the response as it arrived, whatever the listener makes of it.
             self.invalidate_disk_cache_after_unsafe_request();
         }
@@ -2794,7 +2818,7 @@ impl Request {
             self.fail_with(Requests_NetworkError::Unknown);
             return true;
         }
-        if let Some(redirect_url) = decision.redirect_url {
+        if let Some(redirect) = decision.redirect() {
             // NB: The response that arrived is dropped for the redirect, which the client learns of in its place.
             self.free_curl_structs();
             self.close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
@@ -2802,7 +2826,7 @@ impl Request {
             self.cache_status = CacheStatus::NotCached;
             let buffered = self.response_buffer.len();
             self.response_buffer.consume(buffered);
-            self.web_request_redirect = Some(redirect_url.serialized.0);
+            self.web_request_redirect = Some(redirect);
             self.transition_to_state(State::ServeWebRequestRedirect);
             return true;
         }
@@ -2936,20 +2960,41 @@ impl Request {
     }
 
     // NB: A listener redirects a request as if the server answered with a redirect, which the client follows as it
-    //     follows any other.
+    //     follows any other. A redirect to a data: URL is answered with its body instead, as the client follows no
+    //     redirect to one.
     fn handle_serve_web_request_redirect_state(&mut self) {
-        let location = self
+        let redirect = self
             .web_request_redirect
             .take()
             .expect("a request that serves a redirect of a webRequest listener has its URL");
         self.web_request_client_headers = None;
-        self.status_code = Some(307);
-        self.reason_phrase = Some(reason_phrase_for_code(307).to_owned());
         self.response_headers.clear();
-        self.response_headers.append(Header::new(b"Location", location));
-        self.response_headers.append(Header::new(b"Content-Length", b"0"));
+        let mut body = match redirect {
+            WebRequestRedirect::Url(location) => {
+                self.status_code = Some(307);
+                self.response_headers.append(Header::new(b"Location", location));
+                Vec::new()
+            }
+            WebRequestRedirect::Data { content_type, body } => {
+                self.status_code = Some(200);
+                self.response_headers.append(Header::new(b"Content-Type", content_type));
+                // NB: The answer of a listener is for any page that the request is for to embed, also one that asks
+                //     for the resource policy of what it embeds.
+                self.response_headers
+                    .append(Header::new(b"Cross-Origin-Resource-Policy", b"cross-origin"));
+                body
+            }
+        };
+        self.reason_phrase = self.status_code.map(|code| reason_phrase_for_code(code).to_owned());
+        self.response_headers
+            .append(Header::new(b"Content-Length", body.len().to_string().as_bytes()));
+        // NB: The answer to a HEAD request has the headers that a GET would get, and no body.
+        if self.method == b"HEAD" {
+            body.clear();
+        }
         // NB: The client checks a redirect of a CORS request as it checks any response to one, also for a request with
-        //     credentials, for which only the origin of the request passes.
+        //     credentials, for which only the origin of the request passes. As other browsers do, the answer of a
+        //     listener is for the request's origin to read.
         match self.request_headers.get(b"Origin") {
             Some(origin) => {
                 self.response_headers
@@ -2966,6 +3011,8 @@ impl Request {
             return;
         }
         self.transfer_headers_to_client_if_needed();
+        self.keep_response_body_prefix(&body);
+        self.response_buffer.write(&body);
         self.curl_result_code = Some(CURLE_OK);
         if self.write_queued_bytes_without_blocking().is_err() {
             self.transition_to_state(State::Error);

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A blocking listener answers a request of a document that it may access with the body of a data: URL, which the
+    // document reads as the response, also across origins. It may not do so for a navigation, for a frame, with a URL
+    // that is too long, or for a document that it has no access to: the request then goes on to the server, and the
+    // extension is told why.
+    promiseTest(async () => {
+        const { uuid } = JSON.parse(await internals.loadTestExtension("data-redirect"));
+        await internals.loadTestExtension("data-redirect-no-hosts");
+        const server = httpTestServer();
+        // NB: Other copies of this test may run at the same time, so each copy names its URLs with an ID of its own.
+        const token = crypto.randomUUID();
+        const echo = async (name, host, body, contentType = "text/plain", extraHeaders = {}) => {
+            const url = new URL(
+                await server.createEcho("GET", `/${name}-${token}`, {
+                    status: 200,
+                    headers: {
+                        "Cache-Control": "no-store",
+                        "Content-Type": contentType,
+                        "Access-Control-Allow-Origin": "*",
+                        ...extraHeaders,
+                    },
+                    body,
+                })
+            );
+            url.hostname = `${host}.dataredirect.localhost`;
+            return url.href;
+        };
+        const fromServer = name => echo(name, "target", "from the server");
+        const reportsToParent = (name, who) =>
+            echo(name, "target", `<script>${who}.postMessage("${name} from the server", "*")<\/script>`, "text/html");
+        const urls = {
+            json: await fromServer("json"),
+            head: await fromServer("head"),
+            coep: await fromServer("coep"),
+            own: `moz-extension://${uuid}/war/own.json?${token}`,
+            fetch: await fromServer("fetch"),
+            image: await fromServer("image"),
+            frame: await reportsToParent("frame", "parent"),
+            long: await fromServer("long"),
+            nobody: await fromServer("nobody"),
+            undecodable: await fromServer("undecodable"),
+            nohosts: await fromServer("nohosts"),
+        };
+        const page = await echo(
+            "page",
+            "page",
+            `<script>
+                const urls = ${JSON.stringify(urls)};
+                const lines = [];
+                const syncXHR = url => {
+                    const xhr = new XMLHttpRequest();
+                    xhr.open("GET", url, false);
+                    try {
+                        xhr.send();
+                        return \`\${xhr.status} \${xhr.getResponseHeader("Content-Type")} \${xhr.responseText.slice(0, 40)}\`;
+                    } catch (error) {
+                        return error.name;
+                    }
+                };
+                lines.push(\`sync XHR: \${syncXHR(urls.json)}\`);
+                const head = new XMLHttpRequest();
+                head.open("HEAD", urls.head, false);
+                head.send();
+                lines.push(\`HEAD: \${head.status} \${head.getResponseHeader("Content-Type")} body length \${head.responseText.length}\`);
+                lines.push(\`sync XHR of a URL that is too long: \${syncXHR(urls.long)}\`);
+                lines.push(\`sync XHR of a URL without a body: \${syncXHR(urls.nobody)}\`);
+                lines.push(\`sync XHR of a URL that does not decode: \${syncXHR(urls.undecodable)}\`);
+                lines.push(\`sync XHR for an extension without access: \${syncXHR(urls.nohosts)}\`);
+                (async () => {
+                    const response = await fetch(urls.fetch);
+                    lines.push(\`fetch: \${response.status} \${response.type} \${response.headers.get("Content-Type")} \${await response.text()}\`);
+                    const image = new Image();
+                    image.src = urls.image;
+                    await image.decode();
+                    lines.push(\`image: \${image.naturalWidth}x\${image.naturalHeight}\`);
+                    const framed = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+                    const frame = document.createElement("iframe");
+                    frame.src = urls.frame;
+                    document.body.appendChild(frame);
+                    lines.push(\`frame: \${await framed}\`);
+                    const own = await fetch(urls.own);
+                    lines.push(\`own file: \${own.status} \${await own.text()}\`);
+                    opener.postMessage(lines, "*");
+                })();
+            <\/script>`,
+            "text/html"
+        );
+
+        // NB: A page that requires a resource policy of what it embeds may embed an image that a listener answers.
+        const coepPage = await echo(
+            "coeppage",
+            "page",
+            `<img src="${urls.coep}" onload="opener.postMessage('coep image: ' + this.naturalWidth + 'x' + this.naturalHeight, '*')" onerror="opener.postMessage('coep image: blocked', '*')">`,
+            "text/html",
+            { "Cross-Origin-Embedder-Policy": "require-corp" }
+        );
+        const message = () => new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const reported = message();
+        const tab = window.open(page);
+        for (const line of await reported) println(line);
+        tab.close();
+
+        const coepLoaded = message();
+        const coepTab = window.open(coepPage);
+        println(await coepLoaded);
+        coepTab.close();
+
+        const navigated = message();
+        const navigation = window.open(await reportsToParent("navigation", "opener"));
+        println(`navigation: ${await navigated}`);
+        navigation.close();
+
+        const events = message();
+        const report = document.createElement("iframe");
+        report.src = `moz-extension://${uuid}/war/report.html#${token}`;
+        document.body.appendChild(report);
+        for (const line of await events) println(line);
+    });
+</script>

@@ -1273,6 +1273,8 @@ fn cookies_stored_after_listener(
                         web_request_id: received.web_request_id,
                         cancel: false,
                         redirect_url: None,
+                        response_body: None,
+                        response_content_type: Default::default(),
                         replaces_headers: true,
                         headers: listen(&received.response_headers),
                         extension_request_id: 0,

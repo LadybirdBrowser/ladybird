@@ -185,6 +185,12 @@ struct ExtensionWebRequest {
 struct ExtensionBlockingResponse {
     bool cancel { false };
     Optional<URL::URL> redirect_url;
+    // The body and the MIME type of the data: URL that redirect_url is, which answer the request in its place.
+    Optional<ByteBuffer> response_body;
+    ByteString response_content_type;
+    // Why the Hub passed over each data: URL that a listener gave, as the JSON of what the extension is told: a reason
+    // that the Hub names, the URL of the request, and its type.
+    Vector<String> refused_data_redirects;
     // The headers that replace those of the request, for onBeforeSendHeaders, or of the response, for
     // onHeadersReceived.
     Optional<Vector<HTTP::Header>> headers;
@@ -420,7 +426,7 @@ public:
     void for_each_web_request_recipient(StringView event_name, ExtensionWebRequest const&, ReadonlySpan<Web::HTML::CrossProcessId> documents, Function<void(Web::HTML::CrossProcessId, bool blocking, String arguments_json)> const&);
     // What the JSON answer of a blocking webRequest listener of the extension to the event of the request with the URL
     // asks for.
-    ExtensionBlockingResponse parse_blocking_response(StringView json, StringView event_name, URL::URL const& request_url) const;
+    ExtensionBlockingResponse parse_blocking_response(StringView json, StringView event_name, URL::URL const& request_url, StringView resource_type, Optional<URL::URL> const& document_url) const;
     bool uses_web_navigation() const { return m_uses_web_navigation; }
     // Whether the profile had no UUID for the extension before it loaded, so that runtime.onInstalled fires.
     bool is_new_to_profile() const { return m_is_new_to_profile; }

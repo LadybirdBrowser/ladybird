@@ -48,10 +48,12 @@ struct AwaitedDocument {
 struct PendingEvent {
     AK_ALLOC_WITH_KMALLOC;
 
-    PendingEvent(StringView event_name, DecisionID web_request_id, URL::URL url, Function<void(Decision)> on_decided)
+    PendingEvent(StringView event_name, DecisionID web_request_id, ExtensionWebRequest const& request, Function<void(Decision)> on_decided)
         : event_name(event_name)
         , web_request_id(web_request_id)
-        , url(move(url))
+        , url(request.url)
+        , resource_type(request.resource_type)
+        , document_url(request.document_url)
         , on_decided(move(on_decided))
     {
     }
@@ -60,6 +62,8 @@ struct PendingEvent {
     // The ID of the decision that RequestServer awaits, which names one hop of a redirect chain, or 0.
     DecisionID web_request_id;
     URL::URL url;
+    ByteString resource_type;
+    Optional<URL::URL> document_url;
     Function<void(Decision)> on_decided;
     // The page, worker or navigation whose resource load waits for the event, if any, only compared, never used.
     Optional<ResourceRequesterID> requester;
@@ -81,8 +85,11 @@ struct PendingEvent {
             decision.cancel |= answer.decision.cancel;
             // NB: When listeners of several extensions redirect the request, or replace its headers, the one that
             //     answers first decides.
-            if (!decision.redirect_url.has_value())
+            if (!decision.redirect_url.has_value()) {
                 decision.redirect_url = answer.decision.redirect_url;
+                decision.response_body = answer.decision.response_body;
+                decision.response_content_type = answer.decision.response_content_type;
+            }
             if (!decision.headers.has_value())
                 decision.headers = answer.decision.headers;
         }
@@ -377,7 +384,7 @@ static void decide(u64 token)
     auto& pending = **pending_event;
     // NB: A cancel overrides the rest.
     if (pending.decision.cancel)
-        pending.decision = Decision { .cancel = true, .redirect_url = {}, .headers = {}, .extension_request_id = 0 };
+        pending.decision = Decision { .cancel = true, .redirect_url = {}, .response_body = {}, .response_content_type = {}, .headers = {}, .extension_request_id = 0 };
     pending.on_decided(move(pending.decision));
 }
 
@@ -450,7 +457,7 @@ static void dispatch(StringView event_name, ExtensionWebRequest const& request, 
     }
 
     auto token = Extension::allocate_event_token();
-    auto pending = make<PendingEvent>(event_name, web_request_id, request.url, move(on_decided));
+    auto pending = make<PendingEvent>(event_name, web_request_id, request, move(on_decided));
     pending->requester = requester;
     auto event_type = MUST(String::formatted("webRequest.{}", event_name));
 
@@ -600,10 +607,18 @@ static void dispatch_for_request_server(StringView event_name, DecisionID web_re
         //     decided leads to no other event.
         auto awaiting = requests_awaiting_decision().take(web_request_id);
         if (!awaiting.has_value() || !awaiting->has_finished) {
-            if (decision.cancel)
+            if (decision.cancel) {
                 did_cancel(request);
-            else if (notify_after_decision)
+            } else if (decision.response_body.has_value() && decision.redirect_url.has_value()) {
+                // NB: RequestServer answers a redirect to a data: URL with its body, which the client then sees as the
+                //     response of the request. The redirect is told of as RequestServer would tell of one to a URL.
+                request.status_code = 307;
+                request.response_headers = { { "Location"sv, decision.redirect_url->serialize().to_byte_string() } };
+                request.redirect_url = decision.redirect_url;
+                notify("onBeforeRedirect"sv, request);
+            } else if (notify_after_decision) {
                 notify_after_decision(request, decision);
+            }
         }
         decide_request(move(decision));
     });
@@ -891,8 +906,11 @@ bool did_reply_to_event(WebContentPage& page, Web::HTML::CrossProcessId document
         pending.awaited_documents.remove(awaited);
 
     if (has_response && response_json.has_value() && response_json->bytes().size() <= max_blocking_response_length) {
-        auto response = extension->parse_blocking_response(*response_json, pending.event_name, pending.url);
-        pending.answers.append({ extension, Decision { .cancel = response.cancel, .redirect_url = move(response.redirect_url), .headers = move(response.headers), .extension_request_id = 0 } });
+        auto response = extension->parse_blocking_response(*response_json, pending.event_name, pending.url, pending.resource_type, pending.document_url);
+        // NB: The document whose listener gave a data: URL that the Hub passes over is told why, and the request goes on.
+        for (auto& refusal : response.refused_data_redirects)
+            page.async_deliver_extension_event(document_id, {}, 0, "webRequest.dataRedirectRefused"_string, move(refusal));
+        pending.answers.append({ extension, Decision { .cancel = response.cancel, .redirect_url = move(response.redirect_url), .response_body = move(response.response_body), .response_content_type = move(response.response_content_type), .headers = move(response.headers), .extension_request_id = 0 } });
         pending.decide_from_answers();
     }
     if (pending.decision.cancel || pending.awaited_documents.is_empty())

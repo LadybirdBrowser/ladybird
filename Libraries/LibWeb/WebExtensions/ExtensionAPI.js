@@ -387,6 +387,18 @@
     // NB: The Hub reads an answer of up to 4 MiB, which this many UTF-16 code units of JSON never exceed. What a listener
     //     gives for a part that does not fit is left out, and the rest of the answer still counts.
     const maxBlockingResponseLength = 1024 * 1024;
+    // The Hub refused the data: URL that a listener of this document redirected a request to, for the reason that it
+    // names, and the request goes on. The length is that of web_request.rs.
+    const maxDataRedirectLength = 512 * 1024;
+    function reportRefusedDataRedirect(reason, url, type) {
+        let message = `A redirect to a data: URL is not allowed for this ${type} request: ${url}`;
+        if (reason === "length")
+            message = `A redirect to a data: URL of more than ${maxDataRedirectLength} bytes is not allowed: ${url}`;
+        else if (reason === "body") message = "A redirect to a data: URL without a body is not allowed";
+        else if (reason === "decode")
+            message = `A redirect to a data: URL that cannot be decoded is not allowed: ${url}`;
+        report(new ErrorConstructor(message));
+    }
     function dispatchWebRequestEvent(token, ids, details) {
         // NB: The answers are kept by the position of their listener, in a Map, as arrays use built-ins that the page
         //     can change.
@@ -787,6 +799,11 @@
             return;
         }
         if (kind !== "event") return;
+        if (text === "webRequest.dataRedirectRefused") {
+            const refusal = JSONParse(json);
+            reportRefusedDataRedirect(refusal[0], refusal[1], refusal[2]);
+            return;
+        }
         if (call(StringPrototypeStartsWith, text, "webRequest.")) {
             const idsAndDetails = JSONParse(json);
             dispatchWebRequestEvent(id, idsAndDetails[0], idsAndDetails[1]);
