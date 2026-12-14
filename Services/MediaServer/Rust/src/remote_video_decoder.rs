@@ -41,6 +41,14 @@ use std::thread::ThreadId;
 const MINIMUM_RING_SIZE: usize = 4 * 1024 * 1024;
 const MAXIMUM_RING_SIZE: usize = 256 * 1024 * 1024;
 
+fn size_of_ring_to_replace(ring_size: usize, frame_size: usize) -> usize {
+    let mut new_ring_size = ring_size.wrapping_mul(2).max(MINIMUM_RING_SIZE);
+    while new_ring_size < frame_size.wrapping_mul(4) && new_ring_size < MAXIMUM_RING_SIZE {
+        new_ring_size = new_ring_size.wrapping_mul(2);
+    }
+    new_ring_size.min(MAXIMUM_RING_SIZE)
+}
+
 type ServerConnection = Connection<video_decoder_client::Endpoint, video_decoder_server::Endpoint>;
 type ServerDispatcherSlot = DispatcherSlot<video_decoder_client::Endpoint, video_decoder_server::Endpoint>;
 
@@ -1088,10 +1096,7 @@ impl RemoteVideoDecoder {
             Some(offset) => offset,
             None => {
                 // The frames still in the old ring keep it alive on the server until it has consumed them.
-                let mut ring_size = ring_size.wrapping_mul(2).max(MINIMUM_RING_SIZE);
-                while ring_size < data.len().wrapping_mul(4) && ring_size < MAXIMUM_RING_SIZE {
-                    ring_size = ring_size.wrapping_mul(2);
-                }
+                let ring_size = size_of_ring_to_replace(ring_size, data.len());
                 if data.len() > ring_size {
                     return Err(DecoderError::with_description(
                         DecoderErrorCategory::Memory,
