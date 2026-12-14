@@ -97,7 +97,6 @@ set(SOURCES
     CSS/StyleScope.cpp
     CSS/StyleSheetIdentifier.cpp
     CSS/StyleSheetImport.cpp
-    CSS/StyleSheetInvalidation.cpp
     CSS/StyleSheetState.cpp
     CSS/StyleValues/CalculatedStyleValue.cpp
     CSS/StyleValues/ColorStyleValue.cpp

@@ -20,7 +20,6 @@
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetImport.h>
-#include <LibWeb/CSS/StyleSheetInvalidation.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/RustFFI.h>
@@ -452,16 +451,6 @@ Optional<::URL::URL> StyleSheetState::style_resource_base_url() const
     if (auto document = owning_document())
         return HTML::relevant_settings_object(*document).api_base_url();
     return {};
-}
-
-// A sheet whose media stopped matching contributes nothing, so its declarations have to be taken
-// back wherever they were winning, and given back when it matches again. Publishing the activation
-// is separate from noticing the transition, because the two routes into a media change notice it in
-// different places: an ordinary re-evaluation compares against the baseline it holds, while
-// `invalidate_owners` resets that baseline first and compares for itself.
-void StyleSheetState::record_conditions_for_owners()
-{
-    record_stylesheet_conditions_for_owners(*this);
 }
 
 bool StyleSheetState::evaluate_media_queries(DOM::Document const& document)

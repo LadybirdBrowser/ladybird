@@ -307,6 +307,17 @@ fn has_counter_style_rules(sheet: &NativeStyleSheet) -> bool {
     has
 }
 
+pub(super) fn invalidate_rule_caches_of_owners(sheet: &NativeStyleSheet) {
+    if sheet.engine.owners.is_empty() {
+        return;
+    }
+    let has_counter_style_rules = has_counter_style_rules(sheet);
+    for index in 0..sheet.engine.owner_count() {
+        // SAFETY: The owner is live.
+        unsafe { web_css_scope_sheet_changed(sheet.engine.owner(index).cell(), has_counter_style_rules) };
+    }
+}
+
 fn invalidate_rule_cache_after_style_sheet_change(scope: NodeRef, sheet: &NativeStyleSheet) {
     if sheet.rules().len() == 0 {
         return;

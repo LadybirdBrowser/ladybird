@@ -17,7 +17,6 @@
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetImport.h>
-#include <LibWeb/CSS/StyleSheetInvalidation.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -716,17 +715,9 @@ void StyleEngineFFI::web_css_sheet_recalculate_rule_caches(void const* companion
     state_of(companion).recalculate_rule_caches();
 }
 
-void StyleEngineFFI::web_css_sheet_rule_caches_of_owners(void const* companion, FfiOwnerRuleCaches action)
+void StyleEngineFFI::web_css_sheet_build_rule_caches_of_owners(void const* companion)
 {
-    switch (action) {
-    case FfiOwnerRuleCaches::Invalidate:
-        invalidate_rule_cache_for_style_sheet_owners(state_of(companion));
-        return;
-    case FfiOwnerRuleCaches::Build:
-        state_of(companion).for_each_owning_style_scope([](StyleScope& style_scope) { style_scope.build_rule_cache_if_needed(); });
-        return;
-    }
-    VERIFY_NOT_REACHED();
+    state_of(companion).for_each_owning_style_scope([](StyleScope& style_scope) { style_scope.build_rule_cache_if_needed(); });
 }
 
 void StyleEngineFFI::web_css_sheet_state_ref(void const* companion)
@@ -832,11 +823,6 @@ void record_non_author_stylesheets(DOM::Document& document)
 void record_non_author_stylesheet_rule_conditions(StyleSheetState& sheet, DOM::Document& document)
 {
     StyleEngineFFI::rust_sheet_record_rule_conditions(native_of(&sheet), &document);
-}
-
-void record_stylesheet_conditions_for_owners(StyleSheetState& sheet)
-{
-    StyleEngineFFI::rust_sheet_record_conditions_for_owners(native_of(&sheet));
 }
 
 bool element_validity_is_withheld(DOM::Element& element)

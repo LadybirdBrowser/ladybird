@@ -64,9 +64,9 @@ unsafe extern "C" {
     /// change of the sheet.
     fn web_css_sheet_fonts(companion: *const c_void, document: Option<&NodeCell>, change: FfiSheetFontsChange);
     fn web_css_sheet_recalculate_rule_caches(companion: *const c_void);
-    /// Drops, or builds if it is missing, what the style scopes that own the sheet whose state is `companion` collected
-    /// from their sheets.
-    fn web_css_sheet_rule_caches_of_owners(companion: *const c_void, action: FfiOwnerRuleCaches);
+    /// Builds what the style scopes that own the sheet whose state is `companion` collect from their sheets, where it is
+    /// missing.
+    fn web_css_sheet_build_rule_caches_of_owners(companion: *const c_void);
     fn web_css_sheet_state_ref(companion: *const c_void);
     fn web_css_sheet_state_unref(companion: *const c_void);
     fn web_css_sheet_state_visit_edges(companion: *const c_void, visitor: *mut c_void);
@@ -110,13 +110,6 @@ pub enum FfiSheetFontsChange {
 pub enum RecordInEngine {
     No,
     Yes,
-}
-
-#[derive(Clone, Copy)]
-#[repr(u8)]
-pub enum FfiOwnerRuleCaches {
-    Invalidate,
-    Build,
 }
 
 impl Drop for SheetInputs {
@@ -850,8 +843,7 @@ pub(crate) fn invalidate_owners(sheet: &NativeStyleSheet) {
             record_conditions_for_owners(sheet);
         }
     }
-    // SAFETY: The state of a sheet that changes is live.
-    unsafe { web_css_sheet_rule_caches_of_owners(sheet.companion(), FfiOwnerRuleCaches::Invalidate) };
+    super::scope_sheets::invalidate_rule_caches_of_owners(sheet);
 }
 
 /// Sets the disabled flag of `sheet`.
@@ -1119,7 +1111,7 @@ pub unsafe extern "C" fn rust_sheet_rule_declarations_changed(sheet: &NativeStyl
     //     cache, and a change to a rule's declarations leaves no other style work that would build it.
     if rule_type == NativeRuleType::PositionTry {
         // SAFETY: The state of a sheet that changes is live.
-        unsafe { web_css_sheet_rule_caches_of_owners(sheet.companion(), FfiOwnerRuleCaches::Build) };
+        unsafe { web_css_sheet_build_rule_caches_of_owners(sheet.companion()) };
     }
 }
 
@@ -1216,8 +1208,7 @@ pub fn rule_inserted(_: impl OnMainThread, sheet: &NativeStyleSheet, rule: &Nati
     {
         invalidate_owners(sheet);
     } else if !crate::css::rule::is_style_rule_without_child_rules(rule) {
-        // SAFETY: The state of a sheet that changes is live.
-        unsafe { web_css_sheet_rule_caches_of_owners(sheet.companion(), FfiOwnerRuleCaches::Invalidate) };
+        super::scope_sheets::invalidate_rule_caches_of_owners(sheet);
     }
     sheet_fonts(sheet, None, FfiSheetFontsChange::Rules);
 }
@@ -1465,7 +1456,7 @@ mod ffi_test_stubs {
     #[unsafe(no_mangle)]
     extern "C" fn web_css_sheet_fonts(_: *const c_void, _: Option<&NodeCell>, _: FfiSheetFontsChange) {}
     #[unsafe(no_mangle)]
-    extern "C" fn web_css_sheet_rule_caches_of_owners(_: *const c_void, _: super::FfiOwnerRuleCaches) {}
+    extern "C" fn web_css_sheet_build_rule_caches_of_owners(_: *const c_void) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_sheet_recalculate_rule_caches(_: *const c_void) {}
     #[unsafe(no_mangle)]
