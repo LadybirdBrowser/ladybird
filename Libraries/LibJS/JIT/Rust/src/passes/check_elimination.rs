@@ -227,7 +227,7 @@ pub fn run(graph: &mut Graph, work: &Zone, steps: &mut [Zone; 2]) {
     }
 
     decisions.replacements.apply(graph);
-    edit::remove_nodes(graph, &decisions.removed);
+    edit::remove_body_nodes(graph, &decisions.removed);
     for node in decisions.assumptions.drain_all() {
         graph.nodes[node.index()].op = Op::AssumeValid;
         graph.nodes[node.index()].inputs.clear();

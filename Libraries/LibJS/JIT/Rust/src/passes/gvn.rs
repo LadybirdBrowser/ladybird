@@ -134,7 +134,7 @@ fn run_with_hash(graph: &mut Graph, work: &Zone, hash: impl Fn(&Node, &Replaceme
         return;
     }
     replacements.apply(graph);
-    edit::remove_nodes(graph, &removed);
+    edit::remove_body_nodes(graph, &removed);
 }
 
 #[cfg(test)]

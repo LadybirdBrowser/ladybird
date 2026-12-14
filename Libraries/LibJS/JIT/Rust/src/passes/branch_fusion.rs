@@ -341,5 +341,5 @@ pub fn run(graph: &mut Graph, work: &Zone) {
         data.inputs.assign(&inputs);
         removed.insert(comparison.index());
     }
-    edit::remove_nodes(graph, &removed);
+    edit::remove_body_nodes(graph, &removed);
 }

@@ -110,22 +110,22 @@ pub fn remove_refinements(graph: &mut Graph, work: &Zone) {
         return;
     }
     replacements.apply(graph);
-    remove_nodes(graph, &removed);
+    remove_body_nodes(graph, &removed);
     for check in checks {
         graph.nodes[check.index()].repr = None;
     }
 }
 
-/// Removes the nodes in `removed` from the blocks they are in. Nodes added
-/// after `removed` was made are kept.
-pub fn remove_nodes(graph: &mut Graph, removed: &ZoneBitSet) {
+/// Removes the nodes in `removed` from the bodies of their blocks. The
+/// set must not include phis. Nodes added after it was made are kept.
+pub fn remove_body_nodes(graph: &mut Graph, removed: &ZoneBitSet) {
     if removed.is_empty() {
         return;
     }
     let is_removed = |node: &NodeId| node.index() < removed.capacity() && removed.contains(node.index());
     for block in &mut graph.blocks {
         block.body.retain(|node| !is_removed(node));
-        block.phis.retain(|node| !is_removed(node));
+        debug_assert!(!block.phis.iter().any(is_removed));
     }
 }
 
@@ -452,7 +452,9 @@ pub fn remove_trivial_phis(graph: &mut Graph, work: &Zone) {
             return;
         }
         replacements.apply(graph);
-        remove_nodes(graph, &removed);
+        for block in &mut graph.blocks {
+            block.phis.retain(|node| !removed.contains(node.index()));
+        }
     }
 }
 
@@ -509,6 +511,28 @@ pub fn remove_unused_frame_states(graph: &mut Graph, work: &Zone) {
 mod tests {
     use super::*;
     use crate::code::Repr;
+
+    #[test]
+    fn removing_a_trivial_phi_can_make_another_one_trivial() {
+        let mut graph = Graph::default();
+        graph.add_block(crate::ir::Block::default());
+        let a = graph.add(Op::Constant(1), &[], Some(Repr::Int32), 0);
+        let b = graph.add(Op::Constant(2), &[], Some(Repr::Int32), 0);
+        let first = graph.add(Op::Phi, &[a, a], Some(Repr::Int32), 0);
+        let second = graph.add(Op::Phi, &[a, first], Some(Repr::Int32), 0);
+        let third = graph.add(Op::Phi, &[b, second], Some(Repr::Int32), 0);
+        let boxed = graph.add(Op::BoxInt32, &[second], Some(Repr::Tagged), 0);
+        // Visit the phis in reverse so we must come back to `second` after replacing `first`.
+        graph.blocks[0].phis.assign(&[third, second, first]);
+        graph.blocks[0].body.push(boxed);
+
+        remove_trivial_phis(&mut graph, crate::test_zone());
+
+        assert_eq!(graph.blocks[0].phis, [third]);
+        assert_eq!(graph.node(third).inputs, [b, a]);
+        assert_eq!(graph.blocks[0].body, [boxed]);
+        assert_eq!(graph.node(boxed).inputs, [a]);
+    }
 
     #[test]
     fn replacements_allocate_lazily_and_follow_updated_chains() {
