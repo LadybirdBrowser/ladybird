@@ -1,0 +1,9 @@
+Ladybird lets auto cross-axis margins place a flex item even when
+it overflows. Blink’s FlexLayoutAlgorithm::ResolvedAlignSelf() uses
+flow-start for those items. Gecko’s EnterAlignPackingSpace() skips
+them after ResolveAutoMarginsInCrossAxis(). WebKit skips alignment
+when FlexIntegrationUtils::updateAutoMarginsInCrossAxis() handles
+the margins, even with no free space.
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 agreed on both
+one and two auto margins, RTL columns and vertical writing modes.
