@@ -3655,14 +3655,14 @@ fn sequence_length<'item>(
         }
         match item.type_ {
             ItemType::Text => {
-                let style = item.text_style(context);
-                if style.text_wrap_mode() == text_wrap_mode::WRAP {
-                    if item.is_whitespace(context, prepared) {
+                if item.is_whitespace(context, prepared) {
+                    if item.text_style(context).text_wrap_mode() == text_wrap_mode::WRAP {
                         return (length, SequenceEnd::Whitespace);
                     }
-                    if stop_at_overflow_breakable_text && context.overflow_break_applies_to_style(style) {
-                        return (length, SequenceEnd::OverflowBreakableText);
-                    }
+                } else if stop_at_overflow_breakable_text
+                    && context.overflow_break_applies_to_style(item.text_style(context))
+                {
+                    return (length, SequenceEnd::OverflowBreakableText);
                 }
             }
             // NB: Whether a line can break before an atomic inline is what its item records, as checked above.
