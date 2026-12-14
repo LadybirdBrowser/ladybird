@@ -3490,8 +3490,8 @@ handler GetById(
         dispatch_next;
     };
 
-    # The other entries of a polymorphic cache (the first one did not match). Accessors and missing
-    # properties are left to the runtime's probe.
+    # The other entries of a polymorphic cache (the first one did not match).
+    # Leave missing properties to the runtime's probe.
     let try_polymorphic_entries = |object: Object, shape: Shape| {
         let polymorphic_executable = exec_ctx.executable;
         let tagged_cache: u64 = alias(polymorphic_executable.property_lookup_caches[load(cache)]);
@@ -3507,7 +3507,8 @@ handler GetById(
         let fourth_entry_address: u64 = third_entry_address + PROPERTY_LOOKUP_CACHE_ENTRY_SIZE;
         let fourth_entry: PropertyLookupCache = alias(fourth_entry_address);
         guard fourth_entry.shape != shape else use_polymorphic_entry(object, fourth_entry, shape);
-        goto try_cache;
+        # All four shapes missed. A second cache lookup cannot find this one.
+        goto slow;
     };
 
     let use_polymorphic_entry = |object: Object, entry: PropertyLookupCache, shape: Shape| {
@@ -3525,7 +3526,8 @@ handler GetById(
 
     let load_polymorphic_value = |holder: Object, entry: PropertyLookupCache| {
         let polymorphic_value = holder.named_properties[entry.property_offset];
-        guard polymorphic_value is not Value<Accessor> else try_cache;
+        # The runtime's quick cache probe also bails out on accessors.
+        guard polymorphic_value is not Value<Accessor> else slow;
         record_cache_value_feedback(cache, polymorphic_value);
         store(dst, polymorphic_value);
         dispatch_next;
@@ -3539,7 +3541,7 @@ handler GetById(
 
     guard let Value<Object>(object) = load(base) else try_primitive;
     let shape = object.shape;
-    guard let property_cache = load_property_lookup_cache(cache) else try_cache;
+    guard let property_cache = load_property_lookup_cache(cache) else slow;
     guard property_cache.shape == shape else try_polymorphic_entries(object, shape);
     guard property_cache.entry_type != PROPERTY_LOOKUP_CACHE_ENTRY_TYPE_GET_MISSING_PROPERTY else try_cache;
     let load_cached_value = |holder: Object, object: Object, property_cache: PropertyLookupCache, shape: Shape| {
