@@ -2160,6 +2160,8 @@ impl HtmlParser {
         // NB: Run Job delays the service worker jobs of a document until it has dispatched DOMContentLoaded, which the
         //     document of an aborted parser does not do.
         the_end::release_service_worker_jobs(self.document().cell());
+
+        script::discard_scripts_waiting_for_parsing(self.document());
     }
 }
 

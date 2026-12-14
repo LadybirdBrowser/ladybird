@@ -467,6 +467,12 @@ impl EndState {
             }
             Phase::WaitingForASAPScripts | Phase::WaitingForLoadEventDelay | Phase::Completed => {
                 if self.phase.get() == Phase::WaitingForASAPScripts {
+                    // NB: The parser and the scripts that execute when parsing has finished are done.
+                    script::execute_scripts_waiting_for_parsing(&mut main_thread, document_ref);
+                    if self.is_cancelled() {
+                        return;
+                    }
+
                     // 7. Spin the event loop until the set of scripts that will execute as soon as possible and the
                     //    list of scripts that will execute in order as soon as possible are empty.
                     if script::has_scripts_to_execute_as_soon_as_possible(document_ref) {
