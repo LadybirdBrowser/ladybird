@@ -23,6 +23,8 @@
 //! properties has seen yet keep their facts too: no other code can reach
 //! them.
 
+use core::ops::ControlFlow;
+
 use crate::code::Repr;
 use crate::ir::BranchCondition;
 use crate::ir::ElementsKind;
@@ -731,17 +733,19 @@ impl<'w> Facts<'w> {
         Kinds::of_condition(condition).is_some()
     }
 
-    /// Whether a branch like the one `key` names held, if it went the same
-    /// way on every path here.
-    pub fn branch_outcome(&self, key: &BranchKey) -> Option<bool> {
-        self.branch_outcomes.get(key).copied()
-    }
+    /// If this branch already went the same way on every path here, return its outcome.
+    /// Otherwise split the facts at the branch, keeping the false edge here and returning the true edge.
+    pub fn split_on_branch(&mut self, key: BranchKey) -> ControlFlow<bool, Self> {
+        let index = match self.branch_outcomes.find(&key) {
+            Ok(index) => return ControlFlow::Break(self.branch_outcomes.as_slice()[index].1),
+            Err(index) => index,
+        };
 
-    /// Records whether a branch like the one `key` names held.
-    pub fn set_branch_outcome(&mut self, key: BranchKey, holds: bool) {
-        if self.branch_outcome(&key) != Some(holds) {
-            self.branch_outcomes.insert(self.zone, key, holds);
-        }
+        // Both edges insert the same key into the same sorted list.
+        let mut passed = self.share();
+        passed.branch_outcomes.0.make_mut(self.zone).insert(index, (key, true));
+        self.branch_outcomes.0.make_mut(self.zone).insert(index, (key, false));
+        ControlFlow::Continue(passed)
     }
 
     /// Records that `value` is of `kind`, narrowing what was known.
@@ -1162,6 +1166,27 @@ mod tests {
     /// Where the elements of a part are.
     fn storage<T: Copy>(part: &Part<'_, T>) -> *const T {
         part.as_slice().as_ptr()
+    }
+
+    #[test]
+    fn both_edges_remember_the_outcome_of_a_branch() {
+        let key = |value| BranchKey {
+            condition: 0,
+            inputs: [BranchInput::Value(NodeId(value)), BranchInput::Absent],
+        };
+        let mut failed = facts();
+        // Insert between two outcomes that the edges have in common.
+        let _ = failed.split_on_branch(key(1));
+        let _ = failed.split_on_branch(key(3));
+        let ControlFlow::Continue(mut passed) = failed.split_on_branch(key(2)) else {
+            panic!("the branch was not decided");
+        };
+        assert_eq!(passed.split_on_branch(key(2)), ControlFlow::Break(true));
+        assert_eq!(failed.split_on_branch(key(2)), ControlFlow::Break(false));
+        let mut merged = Facts::merge(crate::test_zone(), [passed, failed].into_iter());
+        assert_eq!(merged.split_on_branch(key(1)), ControlFlow::Break(false));
+        assert_eq!(merged.split_on_branch(key(3)), ControlFlow::Break(false));
+        assert!(merged.split_on_branch(key(2)).is_continue());
     }
 
     #[test]
