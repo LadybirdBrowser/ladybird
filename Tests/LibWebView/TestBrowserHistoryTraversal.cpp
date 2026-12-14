@@ -113,14 +113,17 @@ TEST_CASE(browser_history_traversal)
     view->on_load_start = [&] { ++loads_started; };
 
     size_t loads_finished = 0;
-    view->on_load_finish = [&](auto const&) { ++loads_finished; };
+    Optional<String> last_finished_load;
+    view->on_load_finish = [&](URL::URL const& url) {
+        ++loads_finished;
+        last_finished_load = url.serialize();
+    };
 
     size_t browser_history_traversals_completed = 0;
     view->on_browser_history_traversal_complete = [&] { ++browser_history_traversals_completed; };
 
-    size_t expected_loads = 1;
     // Wait out the initial about:blank load; navigating before it completes would drop the navigation.
-    Core::EventLoop::current().spin_until([&]() { return loads_finished >= expected_loads; });
+    Core::EventLoop::current().spin_until([&]() { return loads_finished >= 1; });
 
     // A spare can create its initial traversable before a view adopts it. Preserve that entry across assignment.
     Core::EventLoop::current().spin_until([&]() { return app->has_spare_web_content_process(); });
@@ -150,10 +153,11 @@ TEST_CASE(browser_history_traversal)
     auto url_d = URL::Parser::basic_parse("data:text/html,<title>D</title><script>window.preventNextKeydown=true;addEventListener('keydown',e=>{if(window.preventNextKeydown){window.preventNextKeydown=false;e.preventDefault()}});window.preventNextMouseup=true;addEventListener('mouseup',e=>{if(window.preventNextMouseup){window.preventNextMouseup=false;e.preventDefault()}})</script>fourth"sv).release_value();
 
     auto view_is_at = [&](URL::URL const& url) { return view->url().serialize() == url.serialize(); };
-    // Waiting for the load count as well as the URL keeps the next step from racing the destination document.
-    auto wait_until_at = [&](URL::URL const& url, size_t new_loads = 1) {
-        expected_loads += new_loads;
-        Core::EventLoop::current().spin_until([&]() { return loads_finished >= expected_loads && view_is_at(url); });
+    // Waiting for the destination's load to finish, as well as for its URL, keeps the next step from racing the
+    // destination document. A traversal through other entries may or may not finish their loads on the way.
+    auto wait_until_at = [&](URL::URL const& url) {
+        last_finished_load.clear();
+        Core::EventLoop::current().spin_until([&] { return last_finished_load == url.serialize() && view_is_at(url); });
     };
 
     view->load_from_browser_ui(url_a);
@@ -274,13 +278,16 @@ TEST_CASE(browser_history_traversal)
     VERIFY(&restored_view->page().client() != &spare_consumer->page().client());
 
     // The restored URL is shown before the traversal runs, so wait for the document behind it to load.
-    size_t restored_view_loads_finished = 0;
+    bool restored_view_loaded = false;
     bool restored_view_traversal_completed = false;
-    restored_view->on_load_finish = [&](auto const&) { ++restored_view_loads_finished; };
+    restored_view->on_load_finish = [&](URL::URL const& url) {
+        if (url == closed_tab_url)
+            restored_view_loaded = true;
+    };
     restored_view->on_browser_history_traversal_complete = [&] { restored_view_traversal_completed = true; };
     MUST(restored_view->restore_session_history_from_snapshot(move(closed_tab_history)));
     Core::EventLoop::current().spin_until([&] {
-        return restored_view_loads_finished >= 1
+        return restored_view_loaded
             && restored_view->url() == closed_tab_url
             && restored_view_traversal_completed;
     });
