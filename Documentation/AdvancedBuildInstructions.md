@@ -139,6 +139,10 @@ three steps:
    major version of LLVM, and `llvm-profdata` has to come from that version too. With Apple Clang, use the
    `llvm-profdata` of Xcode (`xcrun llvm-profdata`) instead, whose profiles both Apple Clang and rustc read.
 
+`Meta/record-pgo-profile.py` does steps 2 and 3 with the Speedometer 3 and JetStream 3 suites of
+[web-benchmarks](https://github.com/LadybirdBrowser/web-benchmarks), which is what the release builds are optimized
+for. On macOS, it merges with the `llvm-profdata` of Xcode unless `--llvm-profdata` names another.
+
 Then build with `LADYBIRD_PGO_PROFILE` set to the merged file. The static libraries that vcpkg builds are not
 instrumented or optimized with the profile. The build does not notice when the file at that path changes, so give a new
 profile a new path.
