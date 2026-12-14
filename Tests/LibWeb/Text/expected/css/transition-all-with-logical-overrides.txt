@@ -1,0 +1,4 @@
+padding-left 3000ms, padding-right 6000ms
+25px, 25px
+opacity, padding-left, padding-right
+Kept both padding transitions: true

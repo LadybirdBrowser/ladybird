@@ -1320,18 +1320,13 @@ fn record_move_damage(
         let new_overlay = new_record.animated_overlay;
         // OPTIMIZATION: An animated value only changes the longhand its overlay entry names, so the shared groups
         //               still compute the same in both records apart from the longhands either overlay holds.
-        let mut animated = [0u64; crate::css::property_metadata::LONGHAND_WORD_COUNT];
-        for entry in old_overlay
-            .into_iter()
-            .chain(new_overlay)
-            .flat_map(|overlay| overlay.entries())
-        {
-            if let Some(index) = entry.property.checked_sub(FIRST_LONGHAND_PROPERTY_ID)
-                && usize::from(index) < NUMBER_OF_LONGHAND_PROPERTIES
-            {
-                animated[usize::from(index) / 64] |= 1 << (index % 64);
-            }
-        }
+        let mut animated = crate::css::computed_values::longhand_mask(
+            old_overlay
+                .into_iter()
+                .chain(new_overlay)
+                .flat_map(|overlay| overlay.entries())
+                .map(|entry| entry.property),
+        );
         let to_compare = shared.map_or(
             [u64::MAX; crate::css::property_metadata::LONGHAND_WORD_COUNT],
             |shared| shared.longhands_to_compare(animated),

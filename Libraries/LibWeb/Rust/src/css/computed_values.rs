@@ -3836,6 +3836,21 @@ const GROUP_VALUE_LAYOUT: GroupValueLayout = GroupValueLayout::compute();
 
 pub(crate) type LonghandMask = [u64; crate::css::property_metadata::LONGHAND_WORD_COUNT];
 
+/// The longhands named by `properties`, ignoring entries for custom properties.
+pub(crate) fn longhand_mask(properties: impl Iterator<Item = u16>) -> LonghandMask {
+    use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, NUMBER_OF_LONGHAND_PROPERTIES};
+
+    let mut mask = LonghandMask::default();
+    for property in properties {
+        if let Some(index) = property.checked_sub(FIRST_LONGHAND_PROPERTY_ID)
+            && usize::from(index) < NUMBER_OF_LONGHAND_PROPERTIES
+        {
+            mask[usize::from(index) / 64] |= 1 << (index % 64);
+        }
+    }
+    mask
+}
+
 /// The longhands whose values may change with each group. A logical alias depends on
 /// every group it can read from, whatever the writing mode and direction.
 struct GroupLonghands {
