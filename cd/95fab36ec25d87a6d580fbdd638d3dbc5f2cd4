@@ -1,0 +1,49 @@
+Ladybird uses the space between the insets for a positioned image with
+only a natural ratio. Blink’s TryCalculateOffset() uses imcb.Size()
+for the available space in ComputeReplacedSizeInternal(). Gecko’s
+InitAbsoluteConstraints() includes the offsets in the margins that
+ComputeSizeWithIntrinsicDimensions() subtracts.
+
+Chrome 159.0.8154.58 and Firefox 151.0 gave the image 50px with a single
+50% inset, as Ladybird does. WebKit 26.5 gave it the full 100px. Its
+computeConstrainedLogicalWidth() subtracts insets only when the image
+has both a left and a right inset.
+
+With both insets auto, Ladybird uses the static position. Chrome and
+Firefox also gave a square SVG at an 8px offset the remaining 1272px
+in a 1280px viewport. WebKit gave it the full 1280px.
+
+Ladybird resolves the image’s intrinsic height limits against the
+width between the insets, and takes both axes from one constrained
+pair. So, with 50px available, a square image with min-height:
+calc-size(max-content, 100px - size) gets a 50px minimum and comes out
+50x50, as in Chrome 159.0.8154.58. With a plain 80px minimum, Ladybird,
+Chrome, and Firefox 151.0 give 80x80, and WebKit 26.5 gives 100x100.
+Firefox and WebKit don’t support calc-size(), so they drop it.
+
+Ladybird reuses the block size of a positioned box only when inline
+sizing solved both axes together. An audio control with automatic
+sizes, a 40px minimum width, a zero minimum height and a 1:1 aspect
+ratio in a 100px square keeps its 40x100 size. The inline pass sizes
+it as a normal box, so the block pass computes its own result.
+
+Chrome 159.0.8154.58 gave 40x40. Blink computes both dimensions in
+ComputeReplacedSizeInternal() for the space TryCalculateOffset()
+provides. Firefox 151.0 gave 300x40. For audio, Gecko uses the
+nsContainerFrame::ComputeSize() path in nsVideoFrame::ComputeSize().
+nsVideoFrame::IntrinsicISize() gets the 300px fallback width from
+GetIntrinsicSize(). WebKit 26.5 gave 100x100. With just the left
+inset set on the inline axis, computeConstrainedLogicalWidth() in
+RenderReplaced uses the full width of the containing block, and
+computeReplacedLogicalHeight() resolves the height from the ratio.
+
+The engines disagree on the dimensions. Ladybird keeps its audio
+sizing rules here so the inset calculation for images only affects
+boxes that actually used it.
+
+A positioned square image with box-sizing:border-box, 60px of left
+padding, and maxima of 70px by 50px comes out 60x50 in Ladybird, and
+65x65 with a 65px maximum height. Its block passes reuse the size pair
+its inline pass solved, so the pair respects every limit before it’s
+stored. Chrome 159.0.8154.58 gave the same sizes; Firefox 151.0 gave
+70x40 for both, and WebKit 26.5 gave 70x50 and 70x65.
