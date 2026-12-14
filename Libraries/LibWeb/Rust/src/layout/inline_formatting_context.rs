@@ -2745,9 +2745,17 @@ impl<'context> InlineFormattingContext<'context> {
             TextIndentation::of(containing_style, self.input.containing_block_constraints.inline_basis());
         let mut max_content_lines = ContentSizingLines::<false>::new(text_indentation);
         let mut min_content_lines = ContentSizingLines::<true>::new(text_indentation);
-        for index in 0..items.len() {
-            max_content_lines.append(self, items, prepared, index);
-            min_content_lines.append(self, items, prepared, index);
+        // A text node can give us an item for every word and space. Both measurements
+        // read the same parent style for all of them.
+        let mut index = 0;
+        for run in items.chunk_by(|a, b| a.type_ == b.type_ && a.node == b.node) {
+            let text_style = (run[0].type_ == inline_level_iterator::ItemType::Text)
+                .then(|| self.style(self.parent_node(run[0].node)));
+            for _ in run {
+                max_content_lines.append(self, items, prepared, index, text_style.as_ref());
+                min_content_lines.append(self, items, prepared, index, text_style.as_ref());
+                index += 1;
+            }
         }
         max_content_lines.append_pending_start_edges();
         min_content_lines.append_pending_start_edges();
@@ -5231,6 +5239,7 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
         items: &[inline_level_iterator::Item],
         prepared: &prepared_inline_content::PreparedInlineContent,
         index: usize,
+        text_style: Option<&StyleValues<'_>>,
     ) {
         let item = &items[index];
         if item.type_ == inline_level_iterator::ItemType::FloatingElement {
@@ -5251,7 +5260,7 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
                     context.text_item_wrap_opportunity(
                         prepared,
                         item,
-                        context.style(context.parent_node(item.node)),
+                        *text_style.expect("a text item has a style"),
                         true,
                         remaining_items,
                         line_is_empty_or_ends_in_whitespace,
@@ -5320,7 +5329,7 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
                 )
             }
             inline_level_iterator::ItemType::Text => {
-                let style = context.style(context.parent_node(item.node));
+                let style = *text_style.expect("a text item has a style");
                 // https://drafts.csswg.org/css-text-3/#hanging
                 // Glyphs that conditionally hang are not taken into account when computing min-content sizes
                 // and any sizes derived thereof, but they are taken into account for max-content sizes and any sizes
