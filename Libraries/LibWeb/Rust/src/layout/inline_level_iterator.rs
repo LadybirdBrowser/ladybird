@@ -1428,7 +1428,6 @@ struct InlineContentPreparer<'pass> {
     buffers: InlineContentPreparationBuffers,
     current_node: Node,
     next_node: Node,
-    text_node_context: Option<TextNodeContext<'pass>>,
     bidi: bidi::InlineContent,
     is_unidirectional_left_to_right: bool,
     walks_within_item: bool,
@@ -1557,7 +1556,6 @@ impl<'pass> InlineContentPreparer<'pass> {
             buffers: pass.take_inline_content_preparation_buffers(),
             next_node: pass.first_child(block_container),
             current_node: NodeSlotId::INVALID,
-            text_node_context: None,
             bidi: bidi::InlineContent::default(),
             is_unidirectional_left_to_right: false,
             walks_within_item: false,
@@ -1578,11 +1576,7 @@ impl<'pass> InlineContentPreparer<'pass> {
             preparer.bidi = bidi::InlineContent::resolve(&pass, block_container, inline_basis);
         }
         preparer.skip_to_next();
-        let mut follows_collapsible_space = false;
-        while let Some(mut item) = preparer.prepare_next_item() {
-            preparer.collapse_into_preceding_space(&mut item, &mut follows_collapsible_space);
-            preparer.buffers.items.push(item);
-        }
+        preparer.prepare_items();
         let bidi_positions = if preparer.bidi.paragraphs.is_empty() {
             Box::default()
         } else {
@@ -1620,31 +1614,21 @@ impl<'pass> InlineContentPreparer<'pass> {
     /// width. (It is invisible, but retains its soft wrap opportunity, if any.)"
     /// NB: This doesn't depend on where lines break, so it's decided once for the inline formatting context, in logical
     ///     order. Out-of-flow boxes aren't in the flow of the text, so spaces collapse across them.
-    fn collapse_into_preceding_space(&self, item: &mut PreparedItem, follows_collapsible_space: &mut bool) {
-        match item.type_() {
-            ItemType::Text => {
-                if item.has(PreparedItem::COLLAPSIBLE_WHITESPACE) {
-                    if *follows_collapsible_space {
-                        item.set(PreparedItem::COLLAPSES_INTO_PRECEDING_SPACE);
-                    }
-                    *follows_collapsible_space = true;
-                } else if item.length_in_node() > 0 {
-                    let context = self
-                        .text_node_context
-                        .as_ref()
-                        .expect("a text item keeps its node's context");
-                    *follows_collapsible_space = context.should_collapse_whitespace
-                        && is_ascii_space(context.text[item.offset_in_node() + item.length_in_node() - 1]);
-                }
+    fn collapse_into_preceding_space(
+        item: &mut PreparedItem,
+        context: &TextNodeContext<'_>,
+        follows_collapsible_space: &mut bool,
+    ) {
+        if item.type_() == ItemType::ForcedBreak {
+            *follows_collapsible_space = false;
+        } else if item.has(PreparedItem::COLLAPSIBLE_WHITESPACE) {
+            if *follows_collapsible_space {
+                item.set(PreparedItem::COLLAPSES_INTO_PRECEDING_SPACE);
             }
-            ItemType::AbsolutelyPositionedElement | ItemType::FloatingElement => {}
-            ItemType::Element
-            | ItemType::BlockLevelBox
-            | ItemType::ForcedBreak
-            | ItemType::InlineEdge
-            | ItemType::Ruby => {
-                *follows_collapsible_space = false;
-            }
+            *follows_collapsible_space = true;
+        } else if item.length_in_node() > 0 {
+            *follows_collapsible_space = context.should_collapse_whitespace
+                && is_ascii_space(context.text[item.offset_in_node() + item.length_in_node() - 1]);
         }
     }
 
@@ -1821,7 +1805,7 @@ impl<'pass> InlineContentPreparer<'pass> {
         self.walks_within_item = false;
     }
 
-    fn enter_text_node(&mut self, text_node: Node) {
+    fn enter_text_node(&self, text_node: Node, facts: NodeFacts<'pass>) -> TextNodeContext<'pass> {
         let style = self.style(self.pass.parent(text_node));
         let should_wrap_lines = style.text_wrap_mode() == text_wrap_mode::WRAP;
         let should_respect_linebreaks = bidi::preserves_newlines(style.white_space_collapse());
@@ -1838,7 +1822,6 @@ impl<'pass> InlineContentPreparer<'pass> {
             self.bidi.levels_for_node(text_node).as_deref(),
             language,
         );
-        let facts = self.facts(text_node);
         let letter_spacing = style.letter_spacing().to_double() as f32;
         let word_spacing = style.word_spacing().to_double() as f32;
         let can_memoize_independent_chunks =
@@ -1850,7 +1833,7 @@ impl<'pass> InlineContentPreparer<'pass> {
         } else {
             0
         };
-        self.text_node_context = Some(TextNodeContext {
+        TextNodeContext {
             chunks,
             text: &self.pass.text_content(text_node).text,
             next_chunk_index: 0,
@@ -1869,17 +1852,17 @@ impl<'pass> InlineContentPreparer<'pass> {
             is_generated_for_pseudo_element: facts.is_generated_for_pseudo_element(),
             produces_line_box_fragment_when_empty: facts.produces_line_box_fragment_when_empty(),
             is_text_control_text: facts.is_text_control_text(),
-        });
+        }
     }
 
     /// The text node's next item, or none once it has no more and the preparer has moved past it.
-    fn prepare_text_item(&mut self, text_node: Node) -> Option<PreparedItem> {
+    fn prepare_text_item(
+        &mut self,
+        text_node: Node,
+        text_context: &mut TextNodeContext<'pass>,
+    ) -> Option<PreparedItem> {
         use text_chunker::GraphemeContinuation;
 
-        if self.text_node_context.is_none() {
-            self.enter_text_node(text_node);
-        }
-        let mut text_context = self.text_node_context.take().unwrap();
         let chunks = &text_context.chunks;
         let is_first_chunk = text_context.next_chunk_index == 0;
         let chunk = chunks.get(text_context.next_chunk_index);
@@ -1938,7 +1921,6 @@ impl<'pass> InlineContentPreparer<'pass> {
                 self.previous_text_breaks_all =
                     text_context.should_wrap_lines && text_context.style.word_break() == word_break::BREAK_ALL;
             }
-            self.text_node_context = None;
             self.previous_chunk_can_break_after = false;
             self.skip_to_next();
             return None;
@@ -1996,7 +1978,6 @@ impl<'pass> InlineContentPreparer<'pass> {
         is_last_chunk = text_context.next_chunk_index >= chunks.len();
 
         if chunk.has_breaking_newline {
-            self.text_node_context = Some(text_context);
             return Some(PreparedItem::newline(text_node, chunk.start()));
         }
         let text_type = if bidi::direction_of_level(chunk.bidi_level) == direction::RTL {
@@ -2223,112 +2204,118 @@ impl<'pass> InlineContentPreparer<'pass> {
         }
         let font_index = self.buffers.index_of_font(font);
         self.buffers.note_language(text_node, text_context.language);
-        let item = PreparedItem::text(
+        Some(PreparedItem::text(
             text_node,
             chunk.start()..chunk.start() + chunk.length(),
             shape,
             text_type,
             font_index,
             flags,
-        );
-        self.text_node_context = Some(text_context);
-        Some(item)
+        ))
     }
 
-    fn prepare_next_item(&mut self) -> Option<PreparedItem> {
-        // A node that produces no item moves on to the next one in this loop rather than in a call: a line of ten
-        // thousand empty spans would otherwise take ten thousand frames of the stack.
-        loop {
-            if self.current_node.is_invalid() {
-                return None;
-            }
+    fn prepare_items(&mut self) {
+        let mut follows_collapsible_space = false;
+        while !self.current_node.is_invalid() {
             let node = self.current_node;
             let facts = self.facts(node);
             if facts.is_text_node() {
-                match self.prepare_text_item(node) {
-                    Some(item) => return Some(item),
-                    None => continue,
+                let mut context = self.enter_text_node(node, facts);
+                while let Some(mut item) = self.prepare_text_item(node, &mut context) {
+                    Self::collapse_into_preceding_space(&mut item, &context, &mut follows_collapsible_space);
+                    self.buffers.items.push(item);
                 }
-            }
-            if facts.is_absolutely_positioned() {
-                self.skip_to_next_within_item();
-                return Some(PreparedItem::new(ItemType::AbsolutelyPositionedElement, node, 0));
-            }
-            if facts.is_floating() {
-                self.skip_to_next_within_item();
-                return Some(PreparedItem::new(ItemType::FloatingElement, node, 0));
-            }
-            if facts.is_break_node() {
-                self.previous_text = None;
-                self.previous_node = None;
-                self.skip_to_next_within_item();
-                return Some(PreparedItem::new(ItemType::ForcedBreak, node, 0));
-            }
-            if facts.is_fragmented_inline() {
-                self.skip_to_next();
-                continue;
-            }
-            if facts.is_list_item_marker_box() && !facts.list_marker_is_inside() {
-                let parent = self.pass.parent(node);
-                if parent.is_invalid()
-                    || !self.facts(parent).is_list_item_box()
-                    || !self.facts(parent).is_fragmented_inline()
-                {
-                    self.skip_to_next();
-                    continue;
+            } else if let Some(item) = self.prepare_non_text_item(node, facts) {
+                if !matches!(
+                    item.type_(),
+                    ItemType::AbsolutelyPositionedElement | ItemType::FloatingElement
+                ) {
+                    follows_collapsible_space = false;
                 }
+                self.buffers.items.push(item);
             }
-            if facts.is_word_break_opportunity_node() {
-                // https://html.spec.whatwg.org/multipage/text-level-semantics.html#the-wbr-element
-                // "The wbr element represents a line break opportunity."
-                // NB: The wbr stands in the text before the text after it as U+200B ZERO WIDTH SPACE, which the line
-                //     breaker allows a break after, if the nearest common ancestor of the wbr and that text wraps.
-                self.previous_text = Some(&ZERO_WIDTH_SPACE);
-                self.previous_node = Some(node);
-                self.previous_text_breaks_all = false;
-                self.previous_text_regional_indicators = 0;
-                self.code_unit_before_previous_text = None;
+        }
+    }
+
+    fn prepare_non_text_item(&mut self, node: Node, facts: NodeFacts<'pass>) -> Option<PreparedItem> {
+        if facts.is_absolutely_positioned() {
+            self.skip_to_next_within_item();
+            return Some(PreparedItem::new(ItemType::AbsolutelyPositionedElement, node, 0));
+        }
+        if facts.is_floating() {
+            self.skip_to_next_within_item();
+            return Some(PreparedItem::new(ItemType::FloatingElement, node, 0));
+        }
+        if facts.is_break_node() {
+            self.previous_text = None;
+            self.previous_node = None;
+            self.skip_to_next_within_item();
+            return Some(PreparedItem::new(ItemType::ForcedBreak, node, 0));
+        }
+        if facts.is_fragmented_inline() {
+            self.skip_to_next();
+            return None;
+        }
+        if facts.is_list_item_marker_box() && !facts.list_marker_is_inside() {
+            let parent = self.pass.parent(node);
+            if parent.is_invalid()
+                || !self.facts(parent).is_list_item_box()
+                || !self.facts(parent).is_fragmented_inline()
+            {
                 self.skip_to_next();
-                continue;
+                return None;
             }
-            if !facts.is_box() {
-                self.skip_to_next();
-                continue;
-            }
-            if facts.is_inline_flow_interrupting_block() {
-                self.previous_text = None;
-                self.previous_node = None;
-                self.skip_to_next_within_item();
-                return Some(PreparedItem::new(ItemType::BlockLevelBox, node, 0));
-            }
-            // https://drafts.csswg.org/css-text-3/#line-break-details
-            // "For Web-compatibility there is a soft wrap opportunity before and after each replaced element or other
-            // atomic inline, even when adjacent to a character that would normally suppress them, including U+00A0
-            // NO-BREAK SPACE. However, with the exception of U+00A0 NO-BREAK SPACE, there must be no soft wrap
-            // opportunity between atomic inlines and adjacent characters belonging to the Unicode GL, WJ, or ZWJ line
-            // breaking classes."
-            // https://drafts.csswg.org/css-text-3/#valdef-white-space-nowrap
-            // "For soft wrap opportunities defined by the boundary between two characters or atomic inlines, the
-            // white-space property on the nearest common ancestor of the two characters controls breaking"
-            // NB: The opportunity before the box is decided here, and the text after it looks for the one after it.
-            //     The box stands in the text before that text as U+FFFC OBJECT REPLACEMENT CHARACTER.
-            let can_break_before = self.previous_node.is_some_and(|previous_node| {
-                self.style(self.nearest_common_ancestor(previous_node, node))
-                    .text_wrap_mode()
-                    == text_wrap_mode::WRAP
-            });
-            self.previous_text = Some(&OBJECT_REPLACEMENT_CHARACTER);
+        }
+        if facts.is_word_break_opportunity_node() {
+            // https://html.spec.whatwg.org/multipage/text-level-semantics.html#the-wbr-element
+            // "The wbr element represents a line break opportunity."
+            // NB: The wbr stands in the text before the text after it as U+200B ZERO WIDTH SPACE, which the line
+            //     breaker allows a break after, if the nearest common ancestor of the wbr and that text wraps.
+            self.previous_text = Some(&ZERO_WIDTH_SPACE);
             self.previous_node = Some(node);
             self.previous_text_breaks_all = false;
             self.previous_text_regional_indicators = 0;
             self.code_unit_before_previous_text = None;
-            self.skip_to_next_within_item();
-            let mut flags = PreparedItem::TAKES_LEADING_EDGES | PreparedItem::TAKES_TRAILING_EDGES;
-            if can_break_before {
-                flags |= PreparedItem::CAN_BREAK_BEFORE;
-            }
-            return Some(PreparedItem::new(ItemType::Element, node, flags));
+            self.skip_to_next();
+            return None;
         }
+        if !facts.is_box() {
+            self.skip_to_next();
+            return None;
+        }
+        if facts.is_inline_flow_interrupting_block() {
+            self.previous_text = None;
+            self.previous_node = None;
+            self.skip_to_next_within_item();
+            return Some(PreparedItem::new(ItemType::BlockLevelBox, node, 0));
+        }
+        // https://drafts.csswg.org/css-text-3/#line-break-details
+        // "For Web-compatibility there is a soft wrap opportunity before and after each replaced element or other
+        // atomic inline, even when adjacent to a character that would normally suppress them, including U+00A0
+        // NO-BREAK SPACE. However, with the exception of U+00A0 NO-BREAK SPACE, there must be no soft wrap
+        // opportunity between atomic inlines and adjacent characters belonging to the Unicode GL, WJ, or ZWJ line
+        // breaking classes."
+        // https://drafts.csswg.org/css-text-3/#valdef-white-space-nowrap
+        // "For soft wrap opportunities defined by the boundary between two characters or atomic inlines, the
+        // white-space property on the nearest common ancestor of the two characters controls breaking"
+        // NB: The opportunity before the box is decided here, and the text after it looks for the one after it.
+        //     The box stands in the text before that text as U+FFFC OBJECT REPLACEMENT CHARACTER.
+        let can_break_before = self.previous_node.is_some_and(|previous_node| {
+            self.style(self.nearest_common_ancestor(previous_node, node))
+                .text_wrap_mode()
+                == text_wrap_mode::WRAP
+        });
+        self.previous_text = Some(&OBJECT_REPLACEMENT_CHARACTER);
+        self.previous_node = Some(node);
+        self.previous_text_breaks_all = false;
+        self.previous_text_regional_indicators = 0;
+        self.code_unit_before_previous_text = None;
+        self.skip_to_next_within_item();
+        let mut flags = PreparedItem::TAKES_LEADING_EDGES | PreparedItem::TAKES_TRAILING_EDGES;
+        if can_break_before {
+            flags |= PreparedItem::CAN_BREAK_BEFORE;
+        }
+        Some(PreparedItem::new(ItemType::Element, node, flags))
     }
 }
 
