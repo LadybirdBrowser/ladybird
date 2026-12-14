@@ -21,6 +21,10 @@
         println(`open connection: ${await ask("hold", { keep: true })}`);
         println(`forget and load again: "${await internals.forgetExtensionAndLoadAgain(id)}"`);
         println(`after: ${await ask("read")}`);
+        // NB: The extension keeps its UUID when it loads again, and a second forget clears what it wrote since.
+        println(`written again: ${await ask("write")}`);
+        println(`forget and load again: "${await internals.forgetExtensionAndLoadAgain(id)}"`);
+        println(`after again: ${await ask("read")}`);
         println(`unload: "${await internals.unloadExtension(id)}"`);
     });
 </script>
