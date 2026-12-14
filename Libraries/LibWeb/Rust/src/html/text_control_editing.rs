@@ -15,7 +15,6 @@
 //! but for the page that a move by a page goes, which C++ works out.
 
 use crate::css::css_pixels::CssPixels;
-use crate::dom::character_data::units_of_view;
 use crate::dom::cssom_view::{self, host_of};
 use crate::dom::dispatch;
 use crate::dom::hooks;
@@ -35,7 +34,7 @@ use crate::editing::history;
 use crate::editing::history::UndoStepCategory;
 use crate::html::autocomplete::credential_type_is_webauthn;
 use crate::html::input_shadow_tree;
-use crate::html::key_input::InputEventsTargetMovement;
+use crate::html::key_input::{InputEventsTarget, InputEventsTargetMovement};
 use crate::html::text_area;
 use crate::html::text_control::INPUT_HAS_UNCOMMITTED_CHANGES;
 use crate::html::text_control::SELECTION_DIRECTION_BACKWARD;
@@ -148,7 +147,7 @@ pub(crate) fn handle_insert(
 /// `input_type`. `data_string` is the string with those code units, where the caller has one.
 // OPTIMIZATION: Only the part of `data` that fits the maximum length is copied, and nothing where it all fits in a
 //               string the caller has.
-fn handle_insert_of_units(
+pub(crate) fn handle_insert_of_units(
     main_thread: &mut MainThread<'_>,
     control: NodeRef,
     input_type: &ak::Utf16FlyString,
@@ -422,86 +421,11 @@ pub(crate) fn edit_text_control(
             &input_type("insertParagraph"),
             &ak::Utf16String::from_ascii(b"\n"),
         ),
-        EditingCommand::SelectAll => hooks::text_control_step(
-            main_thread,
-            control,
-            TextControlStep::SelectAll,
-            false,
-            SelectionSource::Ui,
-        ),
+        EditingCommand::SelectAll => InputEventsTarget::of_node(control).select_all(main_thread),
         _ => unreachable!("only the commands that make sense for plain text apply to a text control"),
     }
 
     text_control_core(&control).set(TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE, false);
-}
-
-/// Inserts the code units of a view, `length` Latin-1 code units at `latin1` where it is not null, or UTF-16 code units
-/// at `utf16`, in place of the selection of `control`, as the user does, with the input type whose raw word is
-/// `input_type`, for C++.
-///
-/// # Safety
-///
-/// The element must be a live input or textarea element, the word must be that of a live string, the code units live
-/// for the call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_text_control_handle_insert(
-    control: &NodeCell,
-    input_type: usize,
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, control) = unsafe { main_thread_and_node(control) };
-    // SAFETY: Guaranteed by the caller.
-    let (input_type, data) = unsafe {
-        (
-            ak::Utf16FlyString::from_raw_borrowed(input_type),
-            units_of_view(latin1, utf16, length),
-        )
-    };
-    handle_insert_of_units(&mut main_thread, control, &input_type, data, None);
-}
-
-/// Deletes the part of the value of `control` that deleting with the input type whose raw word is `input_type` removes,
-/// as the user does, for C++.
-///
-/// # Safety
-///
-/// The element must be a live input or textarea element, the word must be that of a live string, and the call must be
-/// made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_text_control_handle_delete(control: &NodeCell, input_type: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, control) = unsafe { main_thread_and_node(control) };
-    // SAFETY: Guaranteed by the caller.
-    let input_type = unsafe { ak::Utf16FlyString::from_raw_borrowed(input_type) };
-    handle_delete(&mut main_thread, control, &input_type);
-}
-
-/// Writes the offsets of the data of the text node of `control` that deleting with the input type whose raw word is
-/// `input_type` removes to `start` and `end`, and answers whether there is anything to delete, for C++.
-///
-/// # Safety
-///
-/// The element must be a live input or textarea element, the word must be that of a live string, and the call must be
-/// made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_text_control_deletion_target_range(
-    control: &NodeCell,
-    input_type: usize,
-    start: &mut usize,
-    end: &mut usize,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, control) = unsafe { main_thread_and_node(control) };
-    // SAFETY: Guaranteed by the caller.
-    let input_type = unsafe { ak::Utf16FlyString::from_raw_borrowed(input_type) };
-    let Some(range) = deletion_target_range(&mut main_thread, control, &input_type) else {
-        return false;
-    };
-    (*start, *end) = range;
-    true
 }
 
 /// The affinity of a selection end that renders on the edge of the text that comes before it, as C++'s TextAffinity
@@ -510,7 +434,7 @@ const TEXT_AFFINITY_UPSTREAM: u8 = 1;
 
 /// Moves the selection end of `control` to `offset`, with the affinity `affinity`, a TEXT_AFFINITY_*, and its start
 /// along with it where `collapse` says so.
-fn move_selection_end_to(
+pub(crate) fn move_selection_end_to(
     main_thread: &mut MainThread<'_>,
     control: NodeRef,
     offset: u32,
@@ -632,7 +556,7 @@ fn move_cursor(
 }
 
 /// Responds to a change of the selection of `control` that the user made.
-fn selection_was_changed_by_user(main_thread: &mut MainThread<'_>, control: NodeRef) {
+pub(crate) fn selection_was_changed_by_user(main_thread: &mut MainThread<'_>, control: NodeRef) {
     hooks::text_control_step(
         main_thread,
         control,
@@ -838,22 +762,4 @@ pub unsafe extern "C" fn rust_html_text_control_move_cursor_by_page(
         collapse,
         CssPixels::from_raw(page_distance),
     );
-}
-
-/// Moves the selection end of `control` to `offset`, with the affinity downstream or upstream as `downstream` says, and
-/// its start along with it where `collapse` says so, for C++, which moves it where the layout says.
-///
-/// # Safety
-///
-/// The element must be a live input or textarea element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_text_control_move_selection_end_to(
-    control: &NodeCell,
-    offset: u32,
-    downstream: bool,
-    collapse: bool,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, control) = unsafe { main_thread_and_node(control) };
-    move_selection_end_to(&mut main_thread, control, offset, affinity_of(downstream), collapse);
 }

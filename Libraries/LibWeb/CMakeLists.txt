@@ -136,7 +136,6 @@ set(SOURCES
     DOM/DOMEventListener.cpp
     DOM/DOMImplementation.cpp
     DOM/DOMTokenList.cpp
-    DOM/EditingHostManager.cpp
     DOM/Element.cpp
     DOM/ElementBindingsExports.cpp
     DOM/ElementFactory.cpp

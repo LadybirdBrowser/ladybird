@@ -5,7 +5,6 @@
  */
 
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/InputEventsTarget.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/TextReplacement.h>
@@ -56,10 +55,10 @@ struct Caret {
 
 static Optional<Caret> caret_in(DOM::Document& document)
 {
-    auto* target = document.active_input_events_target();
+    auto* target = DOM::RustFFI::rust_html_active_input_events_target(&document, nullptr);
     if (!target)
         return {};
-    if (auto* control = as_if<HTML::FormAssociatedTextControlElement>(*target)) {
+    if (auto* control = target->fast_as<HTML::FormAssociatedTextControlElement>()) {
         auto text = control->form_associated_element_to_text_node();
         if (!text || control->selection_start() != control->selection_end())
             return {};
@@ -93,9 +92,10 @@ static bool is_word_code_unit(char16_t code_unit)
     return !ends_a_word(code_unit) && code_unit != '\r';
 }
 
-void replace_word_after_typing(DOM::Document& document, InputEventsTarget const& typed_into, u32 typed_code_point)
+void replace_word_after_typing(DOM::Node* document_node, DOM::Node* typed_into, u32 typed_code_point)
 {
-    if (!ends_a_word(typed_code_point) || document.active_input_events_target() != &typed_into)
+    auto& document = as<DOM::Document>(*document_node);
+    if (!ends_a_word(typed_code_point) || DOM::RustFFI::rust_html_active_input_events_target(&document, nullptr) != typed_into)
         return;
     auto caret = caret_in(document);
     if (!caret.has_value())
@@ -137,7 +137,7 @@ void replace_word_after_typing(DOM::Document& document, InputEventsTarget const&
         // The user may have typed on meanwhile, but a replacement never takes a selection or the focus from them.
         auto& document = text->document();
         auto* navigable = as_if<HTML::LocalNavigable>(document.navigable().ptr());
-        auto* target = document.active_input_events_target();
+        GC::Ptr<DOM::Node> target = DOM::RustFFI::rust_html_active_input_events_target(&document, nullptr);
         auto caret = caret_in(document);
         if (!navigable || !target || !caret.has_value() || caret->text.ptr() != text.ptr())
             return;
@@ -160,12 +160,12 @@ void replace_word_after_typing(DOM::Document& document, InputEventsTarget const&
 
         // The caret stays where it was in the text after the word, which is the only text the edit doesn't move.
         auto caret_after_word = caret->offset - word_end;
-        auto restore_caret = [&](size_t offset) {
-            target->set_selection_anchor(*text, offset);
-            target->set_selection_focus(*text, offset);
+        auto set_selection = [&](size_t anchor, size_t focus) {
+            DOM::RustFFI::rust_html_input_events_target_edit(target.ptr(), DOM::RustFFI::InputEventsTargetCommand::SetSelectionAnchor, text.ptr(), static_cast<u32>(anchor), nullptr, nullptr, 0);
+            DOM::RustFFI::rust_html_input_events_target_edit(target.ptr(), DOM::RustFFI::InputEventsTargetCommand::SetSelectionFocus, text.ptr(), static_cast<u32>(focus), nullptr, nullptr, 0);
         };
-        target->set_selection_anchor(*text, word_end - word_length);
-        target->set_selection_focus(*text, word_end);
+        auto restore_caret = [&](size_t offset) { set_selection(offset, offset); };
+        set_selection(word_end - word_length, word_end);
         if (navigable->event_handler().insert_replacement_text(replacement->text) != EventResult::Handled) {
             restore_caret(min<size_t>(caret->offset, text->length_in_utf16_code_units()));
             return;

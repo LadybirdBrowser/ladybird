@@ -164,7 +164,7 @@ pub(crate) fn clear_search_input_of_cancel_button(main_thread: &mut MainThread<'
 }
 
 /// What the Enter key does in `input`, an input element.
-fn handle_return_key(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn handle_return_key(main_thread: &mut MainThread<'_>, input: NodeRef) {
     // NB: Without a default button, only a field that blocks implicit submission submits its form on Enter.
     if let Some(form) = form_owner(input)
         && (default_button(form).is_some() || blocks_implicit_submission(type_state(input)))
@@ -313,18 +313,6 @@ pub unsafe extern "C" fn rust_html_input_commit_changes_that_lost_focus(input: &
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     did_lose_focus(&mut main_thread, input);
-}
-
-/// See [`handle_return_key`], for C++.
-///
-/// # Safety
-///
-/// The element must be a live input element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_handle_return_key(input: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
-    handle_return_key(&mut main_thread, input);
 }
 
 /// See [`step_for_user_interaction`], for C++.

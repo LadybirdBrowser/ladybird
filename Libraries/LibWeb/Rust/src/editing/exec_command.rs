@@ -8,7 +8,6 @@
 //! https://w3c.github.io/editing/docs/execCommand/#methods-to-query-and-execute-commands
 
 use crate::stage::OnMainThread;
-use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 
@@ -26,13 +25,12 @@ use crate::dom::node_core::{
 };
 use crate::dom::node_ref::NodeRef;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY;
-use crate::dom::range::{RangeCell, range_boundary_points};
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::{equals_ignoring_ascii_case, units_equal_ascii};
 use crate::dom::tree_version::{character_data_version, dom_tree_version};
 use crate::editing::algorithms::{
-    ascii, block_node_of_node, is_invisible_node, is_non_list_single_line_container, is_text, is_whitespace_node,
-    remove_extraneous_line_breaks_at_the_end_of_node,
+    BoundaryPoint, ascii, block_node_of_node, is_invisible_node, is_non_list_single_line_container, is_text,
+    is_whitespace_node, remove_extraneous_line_breaks_at_the_end_of_node,
 };
 use crate::editing::command_table::{
     EditingCommand, is_indeterminate, state as command_state, take_the_action, value as command_value,
@@ -62,16 +60,6 @@ pub enum ExecCommandError<E> {
     NotAnHtmlDocument,
     /// What getting the Trusted Types compliant value threw.
     Value(E),
-}
-
-/// What the commands that the user's edits run answer.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EditingCommandResult {
-    False,
-    True,
-    /// The document is not an HTML document, where execCommand() would throw.
-    NotAnHtmlDocument,
 }
 
 /// Sets a DOCUMENT_EDITING_* flag of a document for as long as it lives, and then restores what the flag was, so that
@@ -359,8 +347,7 @@ fn content_versions(document: NodeRef) -> [u64; 2] {
 }
 
 /// Inserts `value` as the user does where they type in an editing host of `document`, with the input type
-/// `input_type` and the editing services `services`, as C++'s EditingHostManager::handle_insert() does.
-/// https://w3c.github.io/editing/docs/execCommand/#additional-requirements
+/// `input_type` and the editing services `services`.
 pub(crate) fn insert_text_for_the_user(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
@@ -368,19 +355,52 @@ pub(crate) fn insert_text_for_the_user(
     input_type: &Utf16FlyString,
     services: u8,
 ) {
+    // https://w3c.github.io/editing/docs/execCommand/#additional-requirements
     // When the user instructs the user agent to insert text inside an editing host, such as by typing on the keyboard
     // while the cursor is in an editable node, the user agent must call execCommand("inserttext", false, value) on the
-    // relevant document, with value equal to the text the user provided.
-    let content_versions_before = content_versions(document);
-    let result = exec_command_internal(
+    // relevant document, with value equal to the text the user provided. If the user inserts multiple characters at
+    // once or in quick succession, this specification does not define whether it is treated as one insertion or several
+    // consecutive insertions.
+    //
+    // NB: The user's input type is passed along so pastes fire an input event with inputType "insertFromPaste" and
+    //     form their own undo unit, even though they run the insertText command.
+    let _ = run_user_edit(
         main_thread,
         document,
-        Some(EditingCommand::InsertText),
+        EditingCommand::InsertText,
         value,
         Some(input_type),
         services,
         None,
         None,
+    );
+}
+
+/// Runs `command` with `value` as the user's edit of `user_input_type`, if any, deleting `deletion_range` or inserting
+/// `pasted_fragment`, if given, as execCommand() does from the check whether the document is an HTML document on.
+/// `services` says what C++ knows of the services that the spellchecker and the writing suggestions use, see
+/// EDITING_SERVICE_*.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_user_edit(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    command: EditingCommand,
+    value: &Utf16String,
+    user_input_type: Option<&Utf16FlyString>,
+    services: u8,
+    deletion_range: Option<(BoundaryPoint, BoundaryPoint)>,
+    pasted_fragment: Option<NodeRef>,
+) -> Result<bool, NotAnHtmlDocument> {
+    let content_versions_before = content_versions(document);
+    let result = exec_command_internal(
+        main_thread,
+        document,
+        Some(command),
+        value,
+        user_input_type,
+        services,
+        deletion_range,
+        pasted_fragment,
     );
     match result {
         Err(NotAnHtmlDocument) => {
@@ -397,6 +417,7 @@ pub(crate) fn insert_text_for_the_user(
         }
         Ok(_) => {}
     }
+    result
 }
 
 /// An "InvalidStateError" DOMException: the document is not an HTML document.
@@ -439,7 +460,7 @@ fn exec_command_internal(
     value: &Utf16String,
     user_input_type: Option<&Utf16FlyString>,
     services: u8,
-    deletion_range: Option<NonNull<RangeCell>>,
+    deletion_range: Option<(BoundaryPoint, BoundaryPoint)>,
     pasted_fragment: Option<NodeRef>,
 ) -> Result<bool, NotAnHtmlDocument> {
     // AD-HOC: This is not directly mentioned in the spec, but all major browsers limit editing API calls to HTML documents
@@ -556,7 +577,7 @@ fn run_command(
     value: &Utf16String,
     user_input_type: Option<&Utf16FlyString>,
     services: u8,
-    deletion_range: Option<NonNull<RangeCell>>,
+    deletion_range: Option<(BoundaryPoint, BoundaryPoint)>,
     pasted_fragment: Option<NodeRef>,
     affected_editing_host: Option<NodeRef>,
     roots: &mut RootedNodes<'_>,
@@ -670,16 +691,12 @@ fn run_command(
         history::begin_recording(main_thread, document, affected_editing_host, category);
     }
 
-    if let Some(deletion_range) = deletion_range {
-        // SAFETY: The caller keeps the deletion range alive for the call.
-        let ((start_node, start_offset), (end_node, end_offset)) =
-            range_boundary_points(main_thread, unsafe { deletion_range.as_ref() });
-        let (start_node, end_node) = (NodeRef::from(start_node), NodeRef::from(end_node));
-        if let Some(selection) = selection_core::selection_object_of(document) {
-            // NB: A listener of the focus events that moving the caret above fires can change the tree so that the
-            //     deletion range no longer fits it, where setBaseAndExtent() throws. Leave the selection as it is then.
-            let _ = selection.set_base_and_extent(main_thread, (start_node, start_offset), (end_node, end_offset));
-        }
+    if let Some((start, end)) = deletion_range
+        && let Some(selection) = selection_core::selection_object_of(document)
+    {
+        // NB: A listener of the focus events that moving the caret above fires can change the tree so that the
+        //     deletion range no longer fits it, where setBaseAndExtent() throws. Leave the selection as it is then.
+        let _ = selection.set_base_and_extent(main_thread, start, end);
     }
 
     // NB: Moving the caret above focuses its editing host, and focusing an editing host such as a contenteditable
@@ -1018,53 +1035,4 @@ pub fn query_command_value(
 
     // 4. Return command's value.
     Ok(command_value(&mut main_thread, document, command))
-}
-
-/// Runs `command` with the value whose raw word is `raw_value`, as the user's edit whose input type is the fly string
-/// whose raw word is `raw_user_input_type`, if not zero, deleting `deletion_range` or inserting `pasted_fragment`, if
-/// given, as execCommand() does from the check whether the document is an HTML document on. `services` says what C++
-/// knows of the services that the spellchecker and the writing suggestions use, see EDITING_SERVICE_*.
-///
-/// # Safety
-///
-/// The document, the range and the fragment must be live, the raw words must be those of live strings, and the call
-/// must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_run_user_edit_command(
-    document: &NodeCell,
-    command: EditingCommand,
-    raw_value: usize,
-    raw_user_input_type: usize,
-    services: u8,
-    deletion_range: Option<NonNull<RangeCell>>,
-    pasted_fragment: Option<&NodeCell>,
-) -> EditingCommandResult {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The document and the fragment are live.
-    let (document, pasted_fragment) = unsafe {
-        (
-            NodeRef::from_cell(document, &main_thread),
-            pasted_fragment.map(|fragment| NodeRef::from_cell(fragment, &main_thread)),
-        )
-    };
-    // SAFETY: The caller keeps the strings alive for the call.
-    let value = unsafe { Utf16String::from_raw_borrowed(raw_value) };
-    // SAFETY: As above.
-    let user_input_type =
-        (raw_user_input_type != 0).then(|| unsafe { Utf16FlyString::from_raw_borrowed(raw_user_input_type) });
-    match exec_command_internal(
-        &mut main_thread,
-        document,
-        Some(command),
-        &value,
-        user_input_type.as_ref(),
-        services,
-        deletion_range,
-        pasted_fragment,
-    ) {
-        Ok(false) => EditingCommandResult::False,
-        Ok(true) => EditingCommandResult::True,
-        Err(NotAnHtmlDocument) => EditingCommandResult::NotAnHtmlDocument,
-    }
 }

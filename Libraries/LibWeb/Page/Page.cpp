@@ -835,7 +835,7 @@ void Page::keyboard_scroll_editability_changed(DOM::Document& document)
 {
     if (m_keyboard_scroll_state_is_current && has_local_traversable()
         && local_traversable()->active_document().ptr() == &document
-        && m_keyboard_scroll_focus_is_editable != (document.active_input_events_target() != nullptr))
+        && m_keyboard_scroll_focus_is_editable != (DOM::RustFFI::rust_html_active_input_events_target(&document, nullptr) != nullptr))
         invalidate_compositor_keyboard_scroll_state();
 }
 
@@ -847,7 +847,7 @@ Compositing::KeyboardScrollState Page::take_keyboard_scroll_state_for_compositor
     m_keyboard_scroll_event_path = move(snapshot.event_path);
     m_keyboard_scroll_dom_target = snapshot.scroll_target;
     auto document = local_traversable()->active_document();
-    m_keyboard_scroll_focus_is_editable = document && document->active_input_events_target();
+    m_keyboard_scroll_focus_is_editable = document && DOM::RustFFI::rust_html_active_input_events_target(document.ptr(), nullptr);
     auto state = snapshot.state;
     state.generation = m_keyboard_scroll_state_generation;
     m_keyboard_scroll_state_is_scrollable = state.target.has_value();
@@ -1832,11 +1832,11 @@ void Page::replace_context_menu_misspelling(Utf16String const& replacement)
         return;
     auto& document = text->document();
     auto* navigable = as_if<HTML::LocalNavigable>(document.navigable().ptr());
-    auto* target = document.active_input_events_target(text.ptr());
+    GC::Ptr<DOM::Node> target = DOM::RustFFI::rust_html_active_input_events_target(&document, text.ptr());
     if (!navigable || !target)
         return;
-    target->set_selection_anchor(*text, misspelling.start);
-    target->set_selection_focus(*text, misspelling.end);
+    DOM::RustFFI::rust_html_input_events_target_edit(target.ptr(), DOM::RustFFI::InputEventsTargetCommand::SetSelectionAnchor, text.ptr(), static_cast<u32>(misspelling.start), nullptr, nullptr, 0);
+    DOM::RustFFI::rust_html_input_events_target_edit(target.ptr(), DOM::RustFFI::InputEventsTargetCommand::SetSelectionFocus, text.ptr(), static_cast<u32>(misspelling.end), nullptr, nullptr, 0);
     (void)navigable->event_handler().insert_replacement_text(replacement);
 }
 

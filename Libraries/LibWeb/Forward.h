@@ -57,7 +57,6 @@ namespace Web {
 class AutoScrollHandler;
 class EventHandler;
 class MiddleButtonScrollHandler;
-class InputEventsTarget;
 class Page;
 class PageClient;
 class Resource;
@@ -405,7 +404,6 @@ class DocumentType;
 class DOMEventListener;
 class DOMImplementation;
 class DOMTokenList;
-class EditingHostManager;
 class Element;
 class Event;
 class EventHandler;

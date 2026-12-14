@@ -39,6 +39,7 @@ ENUMERATE_INPUT_TYPES
 #undef __ENUMERATE_INPUT_TYPE
 
 // NB: The interned name of an input type that libweb_rust fires an input event of.
-WEB_API Utf16FlyString const& input_type_name(DOM::RustFFI::InputType);
+// NB: The raw word of the name of the input type, which lives as long as the process.
+size_t input_type_name(DOM::RustFFI::InputType);
 
 }

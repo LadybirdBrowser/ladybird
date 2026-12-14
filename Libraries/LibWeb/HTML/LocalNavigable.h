@@ -619,7 +619,7 @@ private:
     void replace_input_method_marked_text(Utf16View text);
     bool apply_input_method_commit_replacement(Utf16View text, i32 replacement_start, i32 replacement_length);
     bool dispatch_composition_event(Utf16FlyString const& event_name, Utf16View data);
-    bool dispatch_input_method_replacement_events(DOM::Document&, InputEventsTarget const* target, Utf16View text);
+    bool dispatch_input_method_replacement_events(DOM::Document&, DOM::Node const* target, Utf16View text);
     void end_input_method_composition(Optional<Utf16View> final_text);
     void forget_input_method_composition_session();
     GC::Ptr<DOM::Node> m_input_method_composition_node;

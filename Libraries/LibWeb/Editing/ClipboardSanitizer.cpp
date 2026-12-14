@@ -55,12 +55,12 @@ static bool is_unsafe_attribute(DOM::Element const& element, DOM::Attr const& at
     return url.has_value() && url->scheme() == "javascript"sv;
 }
 
-GC::Ptr<DOM::DocumentFragment> sanitize_clipboard_html(DOM::Range& range, Utf16View html)
+DOM::Node* sanitize_clipboard_html(DOM::AbstractRange* range, size_t html)
 {
     // INTEROP: Blink and WebKit parse native clipboard markup in a staging document with scripting disabled before
     //          inserting it. Clipboard data is not TrustedHTML, even when it originated in another browser tab.
     // NB: Parse inert so that a script the checks below miss cannot run once the fragment is inserted.
-    auto fragment = range.create_contextual_fragment(Utf16String::from_utf16(html), HTML::ParserScriptingMode::Inert);
+    auto fragment = static_cast<DOM::Range&>(*range).create_contextual_fragment(Utf16String::from_raw(html), HTML::ParserScriptingMode::Inert);
     if (!fragment)
         return nullptr;
     GC::RootVector<GC::Ref<DOM::Element>> active_elements;
@@ -85,7 +85,7 @@ GC::Ptr<DOM::DocumentFragment> sanitize_clipboard_html(DOM::Range& range, Utf16V
 
     for (auto& element : active_elements.in_reverse())
         element->remove();
-    return fragment;
+    return fragment.ptr();
 }
 
 }

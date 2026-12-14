@@ -13,6 +13,7 @@ namespace Web::Editing {
 
 // Asks for the user's replacement for the word a typed character just ended (a macOS Text Replacement, e.g.), and makes
 // it as an "insertReplacementText" edit.
-void replace_word_after_typing(DOM::Document&, InputEventsTarget const& typed_into, u32 typed_code_point);
+// NB: The node of the InputEventsTarget typed into is its document, for an editing host, or the text control.
+void replace_word_after_typing(DOM::Node* document, DOM::Node* typed_into, u32 typed_code_point);
 
 }
