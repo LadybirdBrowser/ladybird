@@ -1377,6 +1377,36 @@ fn an_audio_output_that_fails_to_open_disables_audio() {
     assert_eq!(manager.state(), PlaybackState::Ended);
 }
 
+// A clock that replaces the playback's clock runs only while playback is playing, not from when the owner asks to play.
+#[test]
+fn a_clock_set_before_playback_is_playing_waits_for_it() {
+    let _installed_decoders = install_decoders();
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let manager = create_manager(&event_loop, PlaybackMode::Default);
+    let (source_added, promise) = resolution_flag();
+    add_stream(&manager, &load_test_file("Ogg/sine_opus_1005ms.ogg"), promise);
+    assert!(event_loop.pump_until(|| source_added.get(), Duration::from_seconds(2)));
+    let track = manager.audio_tracks()[0].clone();
+    manager.play();
+    manager.enable_an_audio_track(&track, ResumeEndedPlayback::No);
+    let clock_is_advancing = || {
+        let time_reader = manager.inner.borrow().core.time_reader.clone();
+        time_reader.time_state(MonotonicTime::now()).is_advancing
+    };
+
+    manager
+        .inner
+        .borrow_mut()
+        .handle_audio_output_error(Error::from_string_literal("The output could not be opened"));
+    assert_eq!(manager.state(), PlaybackState::Starting);
+    assert!(manager.is_playing());
+    assert!(!clock_is_advancing());
+
+    manager.start();
+    assert_eq!(manager.state(), PlaybackState::Playing);
+    assert!(clock_is_advancing());
+}
+
 // A checkpoint taken when a read unblocks leaves playback unsettled while a waiting sink has yet to report past it. A
 // sink with data to present is never behind.
 #[test]

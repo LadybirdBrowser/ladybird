@@ -754,9 +754,9 @@ impl PlaybackManagerInner {
     }
 
     fn set_clock(&mut self, clock: &Arc<dyn MediaClock>) {
-        let is_playing = self.handler.is_playing();
+        let clock_is_running = self.handler.state() == PlaybackState::Playing;
         self.core
-            .set_clock(clock, &current_time_of_handler(&*self.handler), is_playing);
+            .set_clock(clock, &current_time_of_handler(&*self.handler), clock_is_running);
     }
 
     fn handle_audio_output_error(&mut self, error: Error) {
@@ -1004,7 +1004,7 @@ impl PlaybackManagerInner {
         if self.core.started {
             self.start_audio_sink();
         }
-        if self.handler.is_playing() {
+        if self.handler.state() == PlaybackState::Playing {
             self.core.audio_sink.as_ref().unwrap().clock_resumed();
         }
     }
@@ -1880,7 +1880,7 @@ impl PlaybackManagerCore {
         &mut self,
         clock: &Arc<dyn MediaClock>,
         current_time: ReadCurrentTimeFromStateHandler<'_>,
-        is_playing: bool,
+        clock_is_running: bool,
     ) {
         let time = current_time(self);
         clock.seek(time);
@@ -1896,7 +1896,7 @@ impl PlaybackManagerCore {
             video_sink.set_time_reader(self.time_reader.clone());
         }
         clock.set_playback_rate(self.playback_rate);
-        if is_playing {
+        if clock_is_running {
             clock.resume();
         }
     }
