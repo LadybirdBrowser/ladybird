@@ -38,7 +38,6 @@ use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::TypedArrayElement;
 use ak::Zone;
-use ak::ZoneBitSet;
 use ak::ZoneVec;
 
 /// The operations that wrap where their users only read the low 32 bits.
@@ -53,12 +52,12 @@ fn can_wrap(op: &Op) -> bool {
 
 /// Whether input `index` of `user` only reads its low 32 bits, given the
 /// nodes that are to wrap.
-fn reads_low_bits(graph: &Graph, user: NodeId, index: usize, wrapping: &ZoneBitSet) -> bool {
+fn reads_low_bits(graph: &Graph, user: NodeId, index: usize, wrapping: &[bool]) -> bool {
     match graph.node(user).op {
         Op::Int32Binary { op } | Op::Int32WrappingBinary { op } if op.is_bitwise() => true,
         Op::Int32Binary {
             op: BinaryOp::Add | BinaryOp::Sub,
-        } => wrapping.contains(user.index()),
+        } => wrapping[user.index()],
         // NB: The low 32 bits of a product only depend on the low 32 bits of
         //     its factors.
         Op::Int32WrappingBinary {
@@ -133,16 +132,22 @@ fn uint32_operand(graph: &Graph, value: NodeId, float64: bool) -> Option<Uint32O
     }
 }
 
-/// Makes comparisons of uint32 values unsigned int32 comparisons of their
-/// bits.
-fn compare_uint32_bits(graph: &mut Graph) {
+/// Collect the operations that may wrap and turn comparisons of uint32
+/// values into unsigned comparisons of their bits.
+fn collect_candidates<'w>(graph: &mut Graph, work: &'w Zone) -> ZoneVec<'w, NodeId> {
+    let mut candidates = ZoneVec::new_in(work);
     for block in 0..graph.blocks.len() {
         for index in 0..graph.blocks[block].body.len() {
             let node = graph.blocks[block].body[index];
             let (comparison, float64) = match graph.node(node).op {
                 Op::Int32Compare { comparison } => (comparison, false),
                 Op::Float64Compare { comparison } => (comparison, true),
-                _ => continue,
+                ref op => {
+                    if can_wrap(op) {
+                        candidates.push(node);
+                    }
+                    continue;
+                }
             };
             let inputs = &graph.node(node).inputs;
             let (Some(lhs), Some(rhs)) = (
@@ -165,27 +170,23 @@ fn compare_uint32_bits(graph: &mut Graph) {
             data.inputs.assign(&inputs);
         }
     }
+    candidates
 }
 
 pub fn run(graph: &mut Graph, work: &Zone) {
-    compare_uint32_bits(graph);
-    let count = graph.nodes.len();
-    let mut wrapping = ZoneBitSet::new_in(count, work);
-    // The users of each node, with the index of the input that it is: those of node `n` are
-    // `user_list[user_starts[n]..user_starts[n + 1]]`.
-    let mut user_starts = ZoneVec::from_elem_in(0, count + 1, work);
-    for block in &graph.blocks {
-        for node in block.nodes() {
-            for input in &graph.node(node).inputs {
-                user_starts[input.index() + 1] += 1;
-            }
-        }
+    let candidates = collect_candidates(graph, work);
+    if candidates.is_empty() {
+        return;
     }
-    for index in 1..user_starts.len() {
-        user_starts[index] += user_starts[index - 1];
+    let wrapping = work.alloc_slice_fill(graph.nodes.len(), false);
+    for node in &candidates {
+        wrapping[node.index()] = true;
     }
-    let mut user_list = ZoneVec::from_elem_in((NodeId(0), 0), user_starts[count], work);
-    let mut user_ends = ZoneVec::from_slice_in(&user_starts[..count], work);
+
+    // Only keep the uses of candidates. For the other nodes we just need
+    // to know if a boxing of a candidate is used at all.
+    let mut uses = ZoneVec::new_in(work);
+    let used = work.alloc_slice_fill(graph.nodes.len(), false);
     // The node each frame state belongs to alone, if any: those of nodes
     // that wrap go away with their exits.
     let mut owners = ZoneVec::from_elem_in(Owner::None, graph.frame_states.len(), work);
@@ -195,22 +196,17 @@ pub fn run(graph: &mut Graph, work: &Zone) {
         }
         for node in block.nodes() {
             let data = graph.node(node);
-            if can_wrap(&data.op) {
-                wrapping.insert(node.index());
-            }
             if let Some(frame_state) = data.frame_state {
                 share(&mut owners, frame_state, Owner::Node(node));
             }
-            for (index, input) in data.inputs.iter().enumerate() {
-                user_list[user_ends[input.index()]] = (node, index);
-                user_ends[input.index()] += 1;
+            for (index, &input) in data.inputs.iter().enumerate() {
+                used[input.index()] = true;
+                if wrapping[input.index()] {
+                    uses.push((input, node, index));
+                }
             }
         }
     }
-    if wrapping.is_empty() {
-        return;
-    }
-    let users = |node: usize| &user_list[user_starts[node]..user_starts[node + 1]];
     for frame_state in &graph.frame_states {
         if let Some(parent) = frame_state.parent {
             share(&mut owners, parent, Owner::Shared);
@@ -219,36 +215,35 @@ pub fn run(graph: &mut Graph, work: &Zone) {
 
     // Start from every candidate wrapping, and drop those with users that
     // need more than the low 32 bits until none is left. Values of frame
-    // states that stay need all their bits too.
-    let mut in_frame_state = ZoneBitSet::new_in(count, work);
-    let mut candidates = ZoneVec::new_in(work);
+    // states that stay need all their bits too. As fewer operations wrap,
+    // the set of values required by frame states can only grow.
     loop {
-        in_frame_state.clear();
+        let mut changed = false;
         for (frame_state, owner) in graph.frame_states.iter().zip(&owners) {
-            if matches!(owner, Owner::Node(node) if wrapping.contains(node.index())) {
+            if matches!(owner, Owner::Node(node) if wrapping[node.index()]) {
                 continue;
             }
             for (_, value) in &frame_state.values {
-                in_frame_state.insert(value.index());
+                used[value.index()] = true;
+                if wrapping[value.index()] {
+                    wrapping[value.index()] = false;
+                    changed = true;
+                }
             }
         }
-        // NB: Boxings nothing uses are left for dead code elimination; the
-        //     builder boxes every result it writes to a slot.
-        let is_unused_boxing = |node: NodeId| {
-            graph.node(node).op == Op::BoxInt32
-                && users(node.index()).is_empty()
-                && !in_frame_state.contains(node.index())
-        };
-        let mut changed = false;
-        candidates.clear();
-        candidates.extend(wrapping.iter());
-        for node in candidates.iter().copied() {
-            let keeps_checking = in_frame_state.contains(node)
-                || users(node)
-                    .iter()
-                    .any(|(user, index)| !is_unused_boxing(*user) && !reads_low_bits(graph, *user, *index, &wrapping));
-            if keeps_checking {
-                wrapping.remove(node);
+        // Visit users before their inputs where possible, so a chain of
+        // additions can stop wrapping in one pass.
+        for &(input, user, index) in uses.iter().rev() {
+            if !wrapping[input.index()] {
+                continue;
+            }
+            // NB: The builder boxes every result it writes to a slot.
+            //     Dead code elimination will remove unused boxings.
+            if !used[user.index()] && graph.node(user).op == Op::BoxInt32 {
+                continue;
+            }
+            if !reads_low_bits(graph, user, index, wrapping) {
+                wrapping[input.index()] = false;
                 changed = true;
             }
         }
@@ -256,9 +251,10 @@ pub fn run(graph: &mut Graph, work: &Zone) {
             break;
         }
     }
-
-    for node in wrapping.iter() {
-        super::edit::make_wrapping(graph, NodeId::from_index(node));
+    for &node in &candidates {
+        if wrapping[node.index()] {
+            super::edit::make_wrapping(graph, node);
+        }
     }
 }
 
