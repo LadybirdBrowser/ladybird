@@ -1,0 +1,12 @@
+Ladybird rounds cumulative growth across flexible grid tracks.
+Blink’s GridTrackSizingAlgorithm::ExpandFlexibleTracks() retains
+fractional space between track sets. WebKit does that per-track in
+computeFlexSizedTracksGrowth(). Gecko’s StretchFlexibleTracks()
+rounds each share in app units, which represent thirds exactly.
+
+Chrome 159.0.8154.58 and Firefox 151.0 fit all four columns in the
+1376px grid, as Ladybird does. WebKit 26.5 lost 1/64px and fit only
+three. Rounding the total keeps the full span at the intended size.
+
+For three pairs of 2fr and 1fr tracks in 100px, Chrome and WebKit
+lost 1/64px. Ladybird matches Firefox on the full 100px span.
