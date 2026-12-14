@@ -1004,8 +1004,10 @@ impl PlaybackManagerInner {
         if self.core.started {
             self.start_audio_sink();
         }
-        if self.handler.state() == PlaybackState::Playing {
-            self.core.audio_sink.as_ref().unwrap().clock_resumed();
+        if self.handler.state() == PlaybackState::Playing
+            && let Some(audio_sink) = &self.core.audio_sink
+        {
+            audio_sink.clock_resumed();
         }
     }
 
