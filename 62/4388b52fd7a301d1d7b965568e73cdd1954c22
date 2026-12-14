@@ -1,0 +1,13 @@
+Ladybird measures an orthogonal item’s intrinsic contribution to
+a column flexbox without imposing a height from preliminary flexing
+when the container’s height is indefinite. Blink’s column path in
+FlexLayoutAlgorithm::ComputeMinMaxSizes() measures the contribution
+with BuildSpaceForIntrinsicInlineSize(). Gecko’s nsLayoutUtils::
+MeasureIntrinsicContentSize() reflows the orthogonal child with
+unconstrained dimensions. For orthogonal items, WebKit’s FlexLayout::
+intrinsicLogicalWidthsForFlexItem() uses the child’s intrinsic block
+size for both contributions.
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 gave the text a
+single 20px column in both vertical writing modes. A fixed maximum
+height short enough to wrap the text gave two columns.
