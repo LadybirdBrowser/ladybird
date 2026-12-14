@@ -440,7 +440,15 @@ fn transform_operation(
     for (index, value) in values.iter().enumerate() {
         let data = value.data();
         let lowered_value = match *parameters.get(index)? {
-            TRANSFORM_PARAMETER_ANGLE => angle_radians(data)? as f32,
+            TRANSFORM_PARAMETER_ANGLE => {
+                let radians = angle_radians(data)?;
+                // NB: A zero angle interpolates differently from a nonzero one, so keep an angle too small for an f32
+                //     on the main thread rather than let it pass as zero.
+                if radians != 0.0 && (radians as f32) == 0.0 {
+                    return None;
+                }
+                radians as f32
+            }
             TRANSFORM_PARAMETER_LENGTH | TRANSFORM_PARAMETER_LENGTH_NONE | TRANSFORM_PARAMETER_LENGTH_PERCENTAGE => {
                 device_pixels(
                     length_px_unrounded(data, percentage_basis(function, index, reference_box))?,
@@ -472,8 +480,13 @@ fn transform_operation(
         } else {
             return None;
         };
-        let angle = if axis < 0.0 { -lowered[3] } else { lowered[3] };
-        lowered = vec![angle];
+        // NB: A rotation about a negative axis is the opposite rotation about the positive one, but it interpolates
+        //     with a rotation about the positive axis through a quaternion, which the compositor does not do. The main
+        //     thread also takes an axis too short to normalize as the z axis.
+        if axis <= 1e-5 {
+            return None;
+        }
+        lowered = vec![lowered[3]];
     }
     // https://drafts.csswg.org/css-transforms-2/#transform-primitives
     // Translations and scales take the operation of their primitive, through which the main thread interpolates two
@@ -486,6 +499,8 @@ fn transform_operation(
         (Kind::ScaleX, &[x]) => Some((Kind::Scale, vec![x, 1.0])),
         (Kind::ScaleY, &[y]) => Some((Kind::Scale, vec![1.0, y])),
         (Kind::ScaleZ, &[z]) => Some((Kind::Scale3d, vec![1.0, 1.0, z])),
+        // NB: A rotation about z is the same as a rotation in the plane.
+        (Kind::RotateZ, &[angle]) => Some((Kind::Rotate, vec![angle])),
         _ => None,
     };
     let (kind, lowered) = primitive.unwrap_or((kind, lowered));
@@ -693,6 +708,7 @@ fn build_keyframe_value_cache(request: &Request, host: &Host, key: KeyframeValue
         .collect();
     if let Some(values) = &mut values {
         give_each_transform_list_position_one_translation_and_scale_primitive(values);
+        give_zero_rotations_the_axis_of_the_other_keyframes(values);
     }
     KeyframeValueCache { key, values }
 }
@@ -762,6 +778,53 @@ fn give_each_transform_list_position_one_translation_and_scale_primitive(values:
                 {
                     *operation = replacement;
                 }
+            }
+        }
+    }
+}
+
+/// https://drafts.csswg.org/css-transforms-2/#interpolation-of-transform-functions
+/// "Otherwise the rotation angle gets interpolated numerically and the rotation vector of the non-zero angle is used"
+/// Where the keyframes rotate about different axes at a position of their transform lists, and only the ones rotating
+/// about one of those axes have a non-zero angle, every keyframe takes the rotation about that axis. The compositor
+/// interpolates operations of one kind.
+fn give_zero_rotations_the_axis_of_the_other_keyframes(values: &mut [Option<VisualAnimationValue>]) {
+    use FfiVisualAnimationTransformOperationKind as Kind;
+    const ROTATIONS: [Kind; 3] = [Kind::Rotate, Kind::RotateX, Kind::RotateY];
+    let mut transform_lists: Vec<&mut Vec<VisualAnimationTransformOperation>> = values
+        .iter_mut()
+        .filter_map(|value| match value {
+            Some(VisualAnimationValue::Transform(operations)) => Some(operations),
+            _ => None,
+        })
+        .collect();
+    let Some(position_count) = transform_lists.iter().map(|operations| operations.len()).min() else {
+        return;
+    };
+    for position in 0..position_count {
+        if !transform_lists
+            .iter()
+            .all(|operations| ROTATIONS.contains(&operations[position].kind))
+        {
+            continue;
+        }
+        let mut kinds_with_angle = transform_lists
+            .iter()
+            .map(|operations| &operations[position])
+            .filter(|operation| operation.values()[0] != 0.0)
+            .map(|operation| operation.kind);
+        let Some(kind_of_every_keyframe) = kinds_with_angle.next() else {
+            continue;
+        };
+        if kinds_with_angle.any(|kind| kind != kind_of_every_keyframe) {
+            continue;
+        }
+        for operations in &mut transform_lists {
+            let operation = &mut operations[position];
+            if operation.kind != kind_of_every_keyframe
+                && let Some(replacement) = VisualAnimationTransformOperation::new(kind_of_every_keyframe, &[0.0])
+            {
+                *operation = replacement;
             }
         }
     }
@@ -1500,8 +1563,8 @@ mod tests {
         );
         assert!(animation.is_valid());
 
-        // A translation takes its primitive's two values, and a rotation about one axis the
-        // rotation about that axis, signed by the axis.
+        // A translation takes its primitive's two values, and a rotation about one positive axis the
+        // rotation about that axis. A rotation about z is a plane rotation.
         let lowered = transform_operations_from_style_value(
             AnimatedProperty::Transform,
             &value_list(vec![
@@ -1509,7 +1572,7 @@ mod tests {
                 transformation(transform_function::TRANSLATE, vec![percentage(50.0)]),
                 transformation(
                     transform_function::ROTATE3D,
-                    vec![number_value(0.0), number_value(0.0), number_value(-1.0), deg(90.0)],
+                    vec![number_value(0.0), number_value(0.0), number_value(2.0), deg(90.0)],
                 ),
             ]),
             (200.0, 100.0),
@@ -1521,9 +1584,41 @@ mod tests {
             Some(vec![
                 operation(Kind::Translate, &[3.0, 0.0]),
                 operation(Kind::Translate, &[200.0, 0.0]),
-                operation(Kind::RotateZ, &[-std::f32::consts::FRAC_PI_2]),
+                operation(Kind::Rotate, &[std::f32::consts::FRAC_PI_2]),
             ])
         );
+        // A rotation about a negative axis stays on the main thread, which interpolates it with a rotation about the
+        // positive axis through a quaternion.
+        let about_negative_axis = transform_operations_from_style_value(
+            AnimatedProperty::Transform,
+            &value_list(vec![transformation(
+                transform_function::ROTATE3D,
+                vec![number_value(0.0), number_value(0.0), number_value(-1.0), deg(90.0)],
+            )]),
+            (200.0, 100.0),
+            2.0,
+            None,
+        );
+        assert_eq!(about_negative_axis, None);
+        let about_tiny_axis = transform_operations_from_style_value(
+            AnimatedProperty::Transform,
+            &value_list(vec![transformation(
+                transform_function::ROTATE3D,
+                vec![number_value(0.000_001), number_value(0.0), number_value(0.0), deg(90.0)],
+            )]),
+            (200.0, 100.0),
+            2.0,
+            None,
+        );
+        assert_eq!(about_tiny_axis, None);
+        let by_underflowing_angle = transform_operations_from_style_value(
+            AnimatedProperty::Transform,
+            &value_list(vec![transformation(transform_function::ROTATE_X, vec![deg(1e-45)])]),
+            (200.0, 100.0),
+            2.0,
+            None,
+        );
+        assert_eq!(by_underflowing_angle, None);
         let tilted = transform_operations_from_style_value(
             AnimatedProperty::Transform,
             &value_list(vec![transformation(
