@@ -253,10 +253,21 @@ fn parse_port(port: &str) -> Result<Option<u16>, MatchPatternError> {
 //     must be written in a pattern as they are in the URL. A "#" is left as it is, so that a pattern that has one
 //     never matches, since URLs are matched without their fragment.
 pub(crate) fn percent_encode_path(path: &str) -> String {
+    percent_encode(path, &[' ', '"', '<', '>'])
+}
+
+// Percent-encodes what the URL parser percent-encodes in an opaque path, as that of "data:text/html,<b>": only controls
+// and what is not ASCII.
+// NB: The URL parser also encodes a space that ends the opaque path before a query or a fragment, which the caller
+//     does.
+fn percent_encode_opaque_path(path: &str) -> String {
+    percent_encode(path, &[])
+}
+
+fn percent_encode(path: &str, also_encoded: &[char]) -> String {
     let mut encoded = String::with_capacity(path.len());
     for character in path.chars() {
-        let needs_encoding =
-            !character.is_ascii() || character.is_ascii_control() || matches!(character, ' ' | '"' | '<' | '>');
+        let needs_encoding = !character.is_ascii() || character.is_ascii_control() || also_encoded.contains(&character);
         if !needs_encoding {
             encoded.push(character);
             continue;
@@ -647,9 +658,31 @@ impl MatchPatternSet {
             if rest.is_empty() {
                 return Err(error(MatchPatternError::EmptyPath));
             }
-            let rest = normalize_percent_encoding(&percent_encode_path(rest)).into_owned();
-            let glob = Glob::new(&rest, QuestionMark::Literal).map_err(|_| error(MatchPatternError::TooLong))?;
-            set.patterns_without_host.push((scheme.to_ascii_lowercase(), glob));
+            // NB: A URL of such a scheme has a path if what follows the scheme starts with "/", and an opaque path
+            //     otherwise, which ends at the query or the fragment. A pattern that starts with "*" may stand for
+            //     either, so it is kept in both encodings.
+            let encode_opaque = || {
+                let end = rest.find(['?', '#']).unwrap_or(rest.len());
+                let (path, tail) = rest.split_at(end);
+                let mut encoded = percent_encode_opaque_path(path);
+                if !tail.is_empty() && encoded.ends_with(' ') {
+                    encoded.pop();
+                    encoded.push_str("%20");
+                }
+                encoded + &percent_encode_path(tail)
+            };
+            let encodings = if rest.starts_with('/') {
+                vec![percent_encode_path(rest)]
+            } else if rest.starts_with('*') {
+                vec![percent_encode_path(rest), encode_opaque()]
+            } else {
+                vec![encode_opaque()]
+            };
+            for encoded in encodings {
+                let encoded = normalize_percent_encoding(&encoded).into_owned();
+                let glob = Glob::new(&encoded, QuestionMark::Literal).map_err(|_| error(MatchPatternError::TooLong))?;
+                set.patterns_without_host.push((scheme.to_ascii_lowercase(), glob));
+            }
         }
         Ok(set)
     }
@@ -736,7 +769,9 @@ impl MatchPatternSet {
             None => Cow::Borrowed(url.path_and_query.as_ref()),
             Some(host) => {
                 let port = url.port.map(|port| format!(":{port}")).unwrap_or_default();
-                Cow::Owned(format!("//{}{port}{}", host.serialization, url.path_and_query))
+                // NB: The URL keeps the percent-encoding of such a host as it is written, which the pattern does not.
+                let host = normalize_percent_encoding(host.serialization);
+                Cow::Owned(format!("//{host}{port}{}", url.path_and_query))
             }
         };
         self.patterns_without_host
@@ -1246,6 +1281,28 @@ mod tests {
             MatchPatternSet::parse_request_filter([format!("moz-extension://{other}/*").as_str()], own).unwrap();
         assert!(!of_other.matches(&own_page));
         assert!(!of_other.matches(&other_page));
+    }
+
+    #[test]
+    fn link_targets_are_matched_as_the_url_parser_writes_the_url() {
+        let targets = |pattern: &str, spec: &str| {
+            MatchPatternSet::parse_link_targets([pattern])
+                .unwrap()
+                .matches(&url(spec))
+        };
+        assert!(targets("abp://ex%61mple/x", "abp://ex%61mple/x"));
+        assert!(targets("abp://example/x", "abp://ex%61mple/x"));
+        assert!(targets("data:text/html,<b>a b</b>", "data:text/html,<b>a b</b>"));
+        assert!(targets("data:text/html,caf\u{e9}", "data:text/html,caf\u{e9}"));
+        assert!(!targets("data:text/html,<b>", "data:text/html,%3Cb%3E"));
+        assert!(targets("x:/a b", "x:/a%20b"));
+        assert!(targets("x:/a b", "x:/a b"));
+        assert!(targets("x:*a b", "x:/a%20b"));
+        assert!(targets("x:*a b", "x:a b"));
+        assert!(targets("mailto:a@b.c?subject=a b", "mailto:a@b.c?subject=a b"));
+        assert!(targets("mailto:*?subject=a b", "mailto:a@b.c?subject=a%20b"));
+        assert!(targets("mailto:a <b>?x", "mailto:a <b>?x"));
+        assert!(targets("mailto:a ?x", "mailto:a ?x"));
     }
 
     #[test]
