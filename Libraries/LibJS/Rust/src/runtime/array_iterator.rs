@@ -217,10 +217,8 @@ pub fn iterated_array_like_element(vm: &Vm, array: &Object, index: u64) -> Throw
     // NB: The index is passed to the storage as the u32 it takes, which truncates indices past 2^32 - 1.
     let storage_index = index as u32;
     if !array.may_interfere_with_indexed_property_access() {
-        if array.indexed_has(storage_index) {
-            if let Some(element) = array.indexed_get(storage_index)
-                && !element.value.is_accessor()
-            {
+        if let Some(element) = array.indexed_get(storage_index) {
+            if !element.value.is_accessor() {
                 return Ok(element.value);
             }
         }
