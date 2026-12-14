@@ -443,8 +443,12 @@
                 toggle.setAttribute("aria-haspopup", "menu");
                 toggle.setAttribute("aria-expanded", "false");
 
+                const removeItem = createMenuItem("Remove from list", "removeDownload", download.id);
+                removeItem.classList.add("download-remove");
+
                 const dropdown = createElement("div", { className: "menu-dropdown hidden" }, [
                     createMenuItem("Copy link", "copyDownloadLink", download.id),
+                    removeItem,
                 ]);
                 dropdown.setAttribute("role", "menu");
 
@@ -539,6 +543,8 @@
 
                 updateProgress(row.querySelector(".download-progress"), download);
                 updateDetails(row.querySelector(".download-details"), download);
+                const isActive = download.status === "in-progress" || download.status === "paused";
+                row.querySelector(".download-remove").classList.toggle("hidden", isActive);
                 row.querySelector(".download-menu-toggle").setAttribute(
                     "aria-label",
                     `Actions for ${download.fileName}`

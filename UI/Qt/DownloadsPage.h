@@ -32,6 +32,7 @@ private:
     void resume_download(JsonValue const&);
     void open_download(JsonValue const&);
     void show_download_in_folder(JsonValue const&);
+    void remove_download(JsonValue const&);
     void copy_download_link(JsonValue const&);
     JsonObject serialize_download(WebView::FileDownloader::Download const&) const;
 
