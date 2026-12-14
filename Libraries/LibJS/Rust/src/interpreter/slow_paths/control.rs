@@ -110,7 +110,7 @@ pub fn fallback_handler(vm: &Vm, pc: u32) -> SlowPathControl {
 /// The array of an array literal with `elements`, where the empty value is a hole.
 fn create_array_literal(vm: &Vm, elements: impl ExactSizeIterator<Item = Value>) -> Gc<Array> {
     let array = Array::create(vm, current_realm(vm), 0, None).must();
-    array.set_indexed_literal_elements(elements);
+    array.set_indexed_property_elements_from(elements);
     array
 }
 

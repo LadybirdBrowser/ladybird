@@ -4903,11 +4903,11 @@ impl Object {
     }
 
     pub fn set_indexed_property_elements(&self, values: &[Value]) {
-        self.set_indexed_literal_elements(values.iter().copied());
+        self.set_indexed_property_elements_from(values.iter().copied());
     }
 
     /// Initialize consecutive indexed properties. An empty value in an array literal represents a hole.
-    pub fn set_indexed_literal_elements(&self, values: impl ExactSizeIterator<Item = Value>) {
+    pub fn set_indexed_property_elements_from(&self, values: impl ExactSizeIterator<Item = Value>) {
         self.free_indexed_elements();
         let size = u32::try_from(values.len()).expect("an array-like size fits in u32");
         if size == 0 {
