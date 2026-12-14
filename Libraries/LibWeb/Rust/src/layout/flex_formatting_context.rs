@@ -4221,12 +4221,7 @@ impl<'pass> FlexFormattingContext<'pass> {
             )
     }
 
-    fn calculate_cross_content_contribution(
-        &self,
-        index: usize,
-        resolve_percentage_min_max_sizes: bool,
-        max_content: bool,
-    ) -> CssPixels {
+    fn calculate_cross_content_contribution(&self, index: usize, max_content: bool) -> CssPixels {
         let cross_size_auto = self.should_treat_cross_size_as_auto(index)
             || self.cross_size_is_cyclic_percentage_of_aspect_ratio_item(index);
         let mut size = if cross_size_auto {
@@ -4254,15 +4249,12 @@ impl<'pass> FlexFormattingContext<'pass> {
             );
         }
         let min = self.computed_cross_min_size(index);
-        let max = self.computed_cross_max_size(index);
-        let clamp_min = if !min.is_auto() && (resolve_percentage_min_max_sizes || !min.contains_percentage()) {
+        let clamp_min = if !min.is_auto() {
             self.specified_cross_min_size(index)
         } else {
             CssPixels::default()
         };
-        let clamp_max = if !self.should_treat_max_size_as_none(index, true)
-            && (resolve_percentage_min_max_sizes || !max.contains_percentage())
-        {
+        let clamp_max = if !self.should_treat_max_size_as_none(index, true) {
             self.specified_cross_max_size(index)
         } else {
             CssPixels::from_raw(i32::MAX)
@@ -4598,53 +4590,29 @@ impl<'pass> FlexFormattingContext<'pass> {
     }
 
     // https://drafts.csswg.org/css-flexbox-1/#intrinsic-cross-sizes
-    fn calculate_intrinsic_cross_size_of_flex_container(&mut self) -> CssPixels {
+    fn calculate_intrinsic_cross_size_of_flex_container(&self) -> CssPixels {
         let min_content = self.available_space_for_items.unwrap().cross == AvailableSize::MinContent;
-        // The min-content/max-content cross size of a single-line flex container
-        // is the largest min-content contribution/max-content contribution (respectively) of its flex items.
-        if self.is_single_line() {
-            let calculate_largest = |context: &Self, resolve_percentages: bool| {
-                (0..context.flex_items.len())
-                    .map(|index| context.calculate_cross_content_contribution(index, resolve_percentages, !min_content))
-                    .max()
-                    .unwrap_or_default()
-            };
-            // NB: Its baseline-aligned items also need room for the offsets that align their baselines, as in layout.
-            let baseline_extent = if self.flex_lines.is_empty() {
-                CssPixels::default()
-            } else {
-                self.baseline_extent_and_largest_uncollected_size(0).0
-            };
-            let first = calculate_largest(self, false).max(baseline_extent);
-            self.set_container_cross_size(first);
-            return calculate_largest(self, true).max(baseline_extent);
+        // A single line and a multi-line column under a min-content constraint both take
+        // the largest contribution. Percentage min/max sizes use the available space and
+        // percentage bases already assigned to the items, so we need only one pass.
+        if self.is_single_line() || (!self.is_row_layout() && min_content) {
+            let largest = (0..self.flex_items.len())
+                .map(|index| self.calculate_cross_content_contribution(index, !min_content))
+                .max()
+                .unwrap_or_default();
+            // NB: Baseline-aligned items also need room for the offsets that align their baselines, as in layout.
+            if self.is_single_line() {
+                let baseline_extent = if self.flex_lines.is_empty() {
+                    CssPixels::default()
+                } else {
+                    self.baseline_extent_and_largest_uncollected_size(0).0
+                };
+                return largest.max(baseline_extent);
+            }
+            return largest;
         }
-        // row multi-line flex container cross-size
 
-        // The min-content/max-content cross size is the sum of the flex line cross sizes resulting from
-        // sizing the flex container under a cross-axis min-content constraint/max-content constraint (respectively).
-
-        // NOTE: We fall through to the ad-hoc section below.
-        if !self.is_row_layout() && min_content {
-            // column multi-line flex container cross-size
-
-            // The min-content cross size is the largest min-content contribution among all of its flex items.
-            let calculate_largest = |context: &Self, resolve_percentages: bool| {
-                (0..context.flex_items.len())
-                    .map(|index| context.calculate_cross_content_contribution(index, resolve_percentages, false))
-                    .max()
-                    .unwrap_or_default()
-            };
-            let first = calculate_largest(self, false);
-            self.set_container_cross_size(first);
-            return calculate_largest(self, true);
-        }
-        // The max-content cross size is the sum of the flex line cross sizes resulting from
-        // sizing the flex container under a cross-axis max-content constraint,
-        // using the largest max-content cross-size contribution among the flex items
-        // as the available space in the cross axis for each of the flex items during layout.
-
-        // NOTE: We fall through to the ad-hoc section below.
+        // Otherwise sum the flex line cross sizes, including the gaps between lines.
         let mut sum = self
             .flex_lines
             .iter()
@@ -4718,7 +4686,7 @@ impl<'pass> FlexFormattingContext<'pass> {
                 .any(|index| self.flex_item_details[index].inputs.preferred_aspect_ratio.is_some())
             {
                 let widest = (0..self.flex_items.len())
-                    .map(|index| self.calculate_cross_content_contribution(index, true, true))
+                    .map(|index| self.calculate_cross_content_contribution(index, true))
                     .max()
                     .unwrap_or_default();
                 let mut space = layout_input.available_space;
