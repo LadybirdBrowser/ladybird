@@ -311,6 +311,7 @@ pub unsafe extern "C" fn dns_resolver_lookup(
         let options = LookupOptions {
             validate_dnssec_locally,
             query_aaaa_without_global_ipv6,
+            ..LookupOptions::default()
         };
         let now = resolver.instant(now_ms);
         resolver.resolver.lookup(&name, Class(class), &types, options, now)

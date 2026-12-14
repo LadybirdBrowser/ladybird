@@ -8,6 +8,7 @@
 #include <AK/HashMap.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
+#include <AK/JsonValue.h>
 #include <AK/Random.h>
 #include <LibCore/ElapsedTimer.h>
 #include <LibCore/EventLoop.h>
@@ -2150,11 +2151,18 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
             else
                 page->async_deliver_extension_api_response(document_id, {}, request_id, move(record.value), {});
         };
+        // NB: The Hub names the host, and how the lookup may use what the resolver remembers.
+        auto lookup = MUST(JsonValue::from_string(answer.value)).as_object();
+        auto cache_use = Requests::RequestClient::HostCacheUse::Normal;
+        if (lookup.get_bool("cacheOnly"sv).value_or(false))
+            cache_use = Requests::RequestClient::HostCacheUse::Only;
+        else if (lookup.get_bool("bypassCache"sv).value_or(false))
+            cache_use = Requests::RequestClient::HostCacheUse::Bypass;
         auto instance = Application::request_server_manager().browser_instance(Application::default_session());
         if (instance.is_error() || !instance.value()->ui_client().is_open())
             on_resolved({}, {});
         else
-            instance.value()->ui_client().resolve_host(answer.value.to_byte_string(), move(on_resolved));
+            instance.value()->ui_client().resolve_host(lookup.get_string("host"sv)->to_byte_string(), cache_use, move(on_resolved));
         break;
     }
     }

@@ -7,7 +7,7 @@ resolve("name.dns.localhost",["disable_ipv6"]): {"addresses":["127.0.0.1"],"isTR
 resolve("name.dns.localhost",["disable_ipv4"]): {"addresses":["::1"],"isTRR":false}
 resolve("Name.DNS.localhost",["canonical_name","disable_ipv6"]): {"addresses":["127.0.0.1"],"isTRR":false,"canonicalName":"name.dns.localhost"}
 resolve("name.dns.localhost",["disable_ipv4","disable_ipv6"]): error: NS_ERROR_UNKNOWN_HOST
-resolve("name.dns.localhost",["offline"]): error: NS_ERROR_OFFLINE
+resolve("name.dns.localhost",["offline"]): {"addresses":["127.0.0.1","::1"],"isTRR":false}
 resolve("name.dns.localhost",["nothing"]): error: "nothing" is not a flag of dns.resolve()
 resolve("name.dns.localhost","bypass_cache"): error: dns.resolve() takes a hostname and a list of flags
 resolve("user@name.dns.localhost"): error: NS_ERROR_UNKNOWN_HOST

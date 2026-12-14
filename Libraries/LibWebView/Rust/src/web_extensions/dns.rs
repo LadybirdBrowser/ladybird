@@ -44,7 +44,8 @@ const UNKNOWN_HOST_ERROR: &str = "NS_ERROR_UNKNOWN_HOST";
 pub enum Resolution {
     /// The call resolves with the record, as JSON, as the hostname is an IP address.
     Record(String),
-    /// The browser looks up the hostname, and the call resolves with record() of what it finds.
+    /// The browser looks up the hostname, and the call resolves with record() of what it finds. The JSON names the
+    /// host, and whether the lookup may answer only from what the resolver remembers, or must look up past that.
     LookUp(String),
 }
 
@@ -138,15 +139,14 @@ pub fn resolve(arguments: &[Value]) -> Result<Resolution, String> {
     if host.len() > MAX_HOSTNAME_LENGTH {
         return Err(UNKNOWN_HOST_ERROR.to_owned());
     }
-    // FIXME: Answer a lookup that may not use the network from what the resolver remembers, and let bypass_cache skip
-    //        that, once RequestServer can look up a host in its cache alone or past it.
-    if request.has_flag("offline") {
-        return Err("NS_ERROR_OFFLINE".to_owned());
-    }
     if request.has_flag("disable_ipv4") && request.has_flag("disable_ipv6") {
         return Err(UNKNOWN_HOST_ERROR.to_owned());
     }
-    Ok(Resolution::LookUp(host.to_owned()))
+    let cache_only = request.has_flag("offline");
+    Ok(Resolution::LookUp(
+        json!({ "host": host, "cacheOnly": cache_only, "bypassCache": !cache_only && request.has_flag("bypass_cache") })
+            .to_string(),
+    ))
 }
 
 /// The record that dns.resolve() with the arguments, as JSON, answers with for the addresses that the lookup found, one
@@ -154,7 +154,14 @@ pub fn resolve(arguments: &[Value]) -> Result<Resolution, String> {
 /// them.
 pub fn record(arguments_json: &str, addresses: &str, canonical_name: &str) -> Result<String, String> {
     let arguments: Vec<Value> = serde_json::from_str(arguments_json).map_err(|error| error.to_string())?;
-    Request::parse(&arguments)?.record(addresses.lines().filter_map(|line| line.parse().ok()), canonical_name)
+    let request = Request::parse(&arguments)?;
+    let record = request.record(addresses.lines().filter_map(|line| line.parse().ok()), canonical_name);
+    // NB: As other browsers do, a lookup that may not use the network fails as offline when the resolver does not
+    //     remember the host.
+    if record.is_err() && request.has_flag("offline") {
+        return Err("NS_ERROR_OFFLINE".to_owned());
+    }
+    record
 }
 
 #[cfg(test)]
@@ -169,7 +176,9 @@ mod tests {
     fn hostnames_are_checked_before_they_are_looked_up() {
         assert_eq!(
             resolve_json(json!(["Example.COM", []])),
-            Ok(Resolution::LookUp("example.com".to_owned()))
+            Ok(Resolution::LookUp(
+                json!({ "host": "example.com", "cacheOnly": false, "bypassCache": false }).to_string()
+            ))
         );
         for hostname in [
             "a b",
@@ -202,10 +211,18 @@ mod tests {
                 "example.com",
                 ["bypass_cache", "canonical_name", "disable_ipv6"]
             ])),
-            Ok(Resolution::LookUp("example.com".to_owned()))
+            Ok(Resolution::LookUp(
+                json!({ "host": "example.com", "cacheOnly": false, "bypassCache": true }).to_string()
+            ))
         );
         assert_eq!(
-            resolve_json(json!(["example.com", ["offline"]])),
+            resolve_json(json!(["example.com", ["offline", "bypass_cache"]])),
+            Ok(Resolution::LookUp(
+                json!({ "host": "example.com", "cacheOnly": true, "bypassCache": false }).to_string()
+            ))
+        );
+        assert_eq!(
+            record(&json!(["example.com", ["offline"]]).to_string(), "", ""),
             Err("NS_ERROR_OFFLINE".to_owned())
         );
         assert_eq!(

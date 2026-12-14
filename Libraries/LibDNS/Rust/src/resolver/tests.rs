@@ -956,6 +956,8 @@ fn dnssec_harness(server: &crate::dnssec::tests::Server) -> Harness {
 const VALIDATE: LookupOptions = LookupOptions {
     validate_dnssec_locally: true,
     query_aaaa_without_global_ipv6: false,
+    cache_only: false,
+    bypass_cache: false,
 };
 
 #[test]

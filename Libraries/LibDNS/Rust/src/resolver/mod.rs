@@ -159,6 +159,10 @@ pub struct LookupOptions {
     /// Asks the system resolver for AAAA records even when no global IPv6 route exists, as a host on the local
     /// network may still be reachable over IPv6.
     pub query_aaaa_without_global_ipv6: bool,
+    /// Answers only from the cache, and fails for a name that it does not hold.
+    pub cache_only: bool,
+    /// Asks again past what the cache holds, which the answer then replaces.
+    pub bypass_cache: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -591,11 +595,15 @@ impl Resolver {
             .collect();
 
         if !is_server_address
+            && !options.bypass_cache
             && let Some(entry) = self.cache.lookup(name, &queried_types, now)
             && (!options.validate_dnssec_locally || is_system_resolver_name || Cache::was_validated(entry))
         {
             let result = entry.snapshot_for(&queried_types);
             return self.settle_lookup_waiter(waiter, Ok(result), now);
+        }
+        if options.cache_only {
+            return self.settle_lookup_waiter(waiter, Err(Error::new("The name is not in the cache")), now);
         }
 
         if uses_system_resolver {

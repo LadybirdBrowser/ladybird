@@ -78,6 +78,8 @@ fn lookup_through_a_configured_udp_dns_server() {
         client.post(request_server::messages::ResolveHost {
             lookup_id: 1,
             host: ByteString(b"example.test".to_vec()),
+            cache_only: false,
+            bypass_cache: false,
         });
         let addresses = client
             .wait_for(|message| match message {
@@ -112,6 +114,8 @@ fn lookups_give_the_name_that_aliases_lead_to() {
             client.post(request_server::messages::ResolveHost {
                 lookup_id,
                 host: ByteString(host.as_bytes().to_vec()),
+                cache_only: false,
+                bypass_cache: false,
             });
             let resolved = client
                 .wait_for(|message| match message {
