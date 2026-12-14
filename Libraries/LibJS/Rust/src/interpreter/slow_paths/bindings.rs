@@ -413,11 +413,7 @@ fn asm_dynamic_initialize_or_set_binding(
     cache.update(environment, coordinate);
     match initialization_mode {
         BindingInitializationMode::Initialize => {
-            asm_try!(
-                vm,
-                pc,
-                reference.initialize_referenced_binding(vm, value, InitializeBindingHint::Normal)
-            );
+            asm_try!(vm, pc, reference.initialize_referenced_binding(vm, value));
         }
         BindingInitializationMode::Set => {
             asm_try!(vm, pc, reference.put_value(vm, value));

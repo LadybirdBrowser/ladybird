@@ -177,14 +177,14 @@ impl Reference {
         base.delete_binding(vm, &self.name)
     }
 
-    // 6.2.4.8 InitializeReferencedBinding ( V, W ), https://tc39.es/ecma262/#sec-object.prototype.hasownproperty
-    // 1.2.1.1 InitializeReferencedBinding ( V, W, hint ), https://tc39.es/proposal-explicit-resource-management/#sec-initializereferencedbinding
-    pub fn initialize_referenced_binding(
-        &self,
-        vm: &Vm,
-        value: Value,
-        hint: InitializeBindingHint,
-    ) -> ThrowCompletionOr<()> {
-        self.base_environment().initialize_binding(vm, &self.name, value, hint)
+    // 6.2.4.8 InitializeReferencedBinding ( V, W ), https://tc39.es/ecma262/#sec-initializereferencedbinding
+    pub fn initialize_referenced_binding(&self, vm: &Vm, value: Value) -> ThrowCompletionOr<()> {
+        // 1. Assert: IsUnresolvableReference(V) is false.
+        // 2. Let base be V.[[Base]].
+        // 3. Assert: base is an Environment Record.
+        let base = self.base_environment();
+
+        // 4. Return ? base.InitializeBinding(V.[[ReferencedName]], W).
+        base.initialize_binding(vm, &self.name, value, InitializeBindingHint::Normal)
     }
 }
