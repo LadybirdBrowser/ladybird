@@ -2030,16 +2030,13 @@ impl<'z> Graph<'z> {
         id: FrameStateId,
         work: &'a Zone,
     ) -> impl Iterator<Item = (u32, NodeId)> + 'a {
-        self.chain_values(id).chain(
-            core::iter::once_with(move || self.virtual_objects(id, work))
-                .flatten()
-                .flat_map(|object| {
-                    self.node(object)
-                        .inputs
-                        .iter()
-                        .map(|property| (VIRTUAL_OBJECT_PROPERTY, *property))
-                }),
-        )
+        self.chain_values(id)
+            .chain(self.virtual_objects(id, work).into_iter().flat_map(|object| {
+                self.node(object)
+                    .inputs
+                    .iter()
+                    .map(|property| (VIRTUAL_OBJECT_PROPERTY, *property))
+            }))
     }
 
     /// The virtual objects the values of a frame state chain refer to,
