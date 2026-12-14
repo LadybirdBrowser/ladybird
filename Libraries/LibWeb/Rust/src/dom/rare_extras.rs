@@ -29,6 +29,7 @@ use core::ffi::c_void;
 use libgc_api::Trace;
 
 use super::collection::CachedCollections;
+use super::cssom_view::ElementScrollState;
 use super::fullscreen::PendingFullscreenEventsField;
 use super::hooks;
 use super::node_ref::NodeRef;
@@ -131,6 +132,8 @@ pub(crate) struct RarerExtras {
     pub(crate) document_focus: DocumentFocusField,
     /// The list of speculative fetch URLs of a document.
     pub(crate) speculative_fetch_urls: SpeculativeFetchUrlsField,
+    /// What an element has scrolled to.
+    pub(crate) element_scroll: OnceCell<Box<ElementScrollState>>,
 }
 
 impl RareExtras {

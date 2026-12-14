@@ -684,12 +684,7 @@ pub extern "C" fn render_state_set_implicit_anchor_element(host: &DocumentHost, 
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_set_element_scroll_offset(host: &DocumentHost, element: u32, offset: FfiCssPixelPoint) {
-    let Some(element) = StyleNodeID::from_raw(element) else {
-        return;
-    };
-    let offset = offset.into();
+pub(crate) fn set_element_scroll_offset(host: &DocumentHost, element: StyleNodeID, offset: CssPixelPoint) {
     host.note_scrolled_since_layout_update();
     queue(host, LayoutChange::SetElementScrollOffset { element, offset });
 }

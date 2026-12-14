@@ -3236,9 +3236,8 @@ bool LocalNavigable::store_scroll_offset(Web::AsyncScrollNodeStableID stable_nod
         auto pseudo_element = pseudo_element_from_async_scroll_node_stable_id(stable_node_id);
         if (stable_node_id.kind == Web::AsyncScrollNodeKind::PseudoElement && (!pseudo_element.has_value() || !element->get_synthetic_pseudo_element(*pseudo_element).has_value()))
             return false;
-        if (element->scroll_offset(pseudo_element) == scroll_offset)
+        if (!element->store_scroll_offset({}, pseudo_element, scroll_offset))
             return false;
-        element->store_scroll_offset({}, pseudo_element, scroll_offset);
 
         // https://drafts.csswg.org/cssom-view-1/#scrolling-events
         // Whenever an element gets scrolled (whether in response to user interaction or by an API), the user agent must

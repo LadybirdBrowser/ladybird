@@ -1063,7 +1063,7 @@ fn for_each_shadow_root(document: NodeRef, callback: &mut dyn FnMut(NodeRef)) {
     unsafe { web_css_for_each_shadow_root(document.cell(), (&raw mut callback).cast(), call) };
 }
 
-fn layout_node_arena_host(document: NodeRef, create: bool) -> Option<&'static DocumentHost> {
+pub(crate) fn layout_node_arena_host(document: NodeRef, create: bool) -> Option<&'static DocumentHost> {
     // SAFETY: The document is live, and the host lives as long as it.
     unsafe {
         web_css_layout_node_arena_host(document.cell(), create)
