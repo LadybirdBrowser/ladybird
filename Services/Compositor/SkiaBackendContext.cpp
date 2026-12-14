@@ -23,6 +23,7 @@
 
 #ifdef USE_DIRECTX
 #    include <AK/Windows.h>
+#    include <Compositor/SkiaDirect3DMemoryAllocator.h>
 #    include <gpu/ganesh/d3d/GrD3DBackendContext.h>
 #    include <gpu/ganesh/d3d/GrD3DDirectContext.h>
 #endif
@@ -349,6 +350,7 @@ RefPtr<SkiaBackendContext> SkiaBackendContext::create_direct3d_context(NonnullRe
     backend_context.fDevice.retain(direct3d_context->device());
     backend_context.fQueue.retain(direct3d_context->queue());
     backend_context.fProtectedContext = GrProtected::kNo;
+    backend_context.fMemoryAllocator = create_skia_direct3d_memory_allocator(*direct3d_context);
 
     auto context = GrDirectContexts::MakeD3D(backend_context);
     if (!context) {

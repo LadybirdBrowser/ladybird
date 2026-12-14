@@ -69,7 +69,7 @@ if (HAS_FONTCONFIG)
 endif()
 
 if (HAS_DIRECTX)
-    target_sources(compositorservice PRIVATE Direct3DCompletionFence.cpp)
+    target_sources(compositorservice PRIVATE Direct3DCompletionFence.cpp SkiaDirect3DMemoryAllocator.cpp)
 endif()
 
 if (HAS_VULKAN)
