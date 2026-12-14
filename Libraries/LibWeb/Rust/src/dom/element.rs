@@ -6,13 +6,10 @@
 
 //! Elements as Rust reaches them: nodes whose cells embed an element core, which Rust reads in place.
 
-use core::ptr::NonNull;
-
 use super::element_core::Attribute;
 use super::element_core::ELEMENT_IS_CUSTOM;
 use super::element_core::ElementCore;
 use super::node::Node;
-use super::node::NodeCell;
 use super::node_ref::NodeRef;
 use super::prefix::CUSTOM_ELEMENT_STATE_CUSTOM;
 use super::prefix::CUSTOM_ELEMENT_STATE_FAILED;
@@ -22,6 +19,7 @@ use super::prefix::CUSTOM_ELEMENT_STATE_UNDEFINED;
 use super::prefix::ElementPrefix;
 use super::prefix::prefix_of;
 use super::strings::FlyStringField;
+use crate::css::state_invalidation::invalidate_after_custom_element_state_change;
 use crate::css::style::pipeline::Record;
 use crate::stage::MainThread;
 
@@ -120,11 +118,6 @@ pub(crate) fn as_element<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) 
     element.read(main_thread).as_element().expect("the node is an element")
 }
 
-unsafe extern "C" {
-    /// Invalidates the style of `element`, which became defined or stopped being defined.
-    fn web_dom_element_invalidate_style_after_custom_element_state_change(element: NonNull<NodeCell>);
-}
-
 /// https://dom.spec.whatwg.org/#concept-element-custom-element-state
 /// An element’s custom element state is one of "undefined", "failed", "uncustomized", "precustomized", or "custom".
 #[repr(u8)]
@@ -174,7 +167,7 @@ pub(crate) fn is_custom(node: NodeRef) -> bool {
 /// Sets the custom element state of `element` to `state`.
 ///
 /// Runs no script.
-pub(crate) fn set_custom_element_state(_main_thread: &mut MainThread<'_>, element: NodeRef, state: CustomElementState) {
+pub(crate) fn set_custom_element_state(main_thread: &mut MainThread<'_>, element: NodeRef, state: CustomElementState) {
     let old_state = custom_element_state(element);
     if old_state == state {
         return;
@@ -191,8 +184,7 @@ pub(crate) fn set_custom_element_state(_main_thread: &mut MainThread<'_>, elemen
         return;
     }
 
-    // SAFETY: The element is live.
-    unsafe { web_dom_element_invalidate_style_after_custom_element_state_change(NonNull::from(element.cell())) };
+    invalidate_after_custom_element_state_change(main_thread, element);
 }
 
 /// Sets the namespace prefix of `element` to `prefix`.

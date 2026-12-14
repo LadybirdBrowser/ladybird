@@ -13,15 +13,8 @@
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
-#include <LibWeb/HTML/HTMLInputElement.h>
 
 namespace Web::CSS::Invalidation {
-
-void invalidate_style_after_checked_state_change(DOM::Element& element)
-{
-    record_element_state_changed(element, PseudoClass::Checked, element.matches_checked_pseudo_class());
-    record_element_state_changed(element, PseudoClass::Unchecked, element.matches_unchecked_pseudo_class());
-}
 
 // A control's value decides whether its placeholder shows, and a value can move without an
 // attribute moving with it: a textarea with no dirty value flag takes its value from its children,
@@ -31,7 +24,7 @@ void invalidate_style_after_placeholder_shown_change(DOM::Element& element)
 {
     if (!can_record_element_state_change(element))
         return;
-    record_element_state_changed(element, PseudoClass::PlaceholderShown, element.matches_placeholder_shown_pseudo_class());
+    StyleEngineFFI::style_engine_record_element_state(&element, StyleEngineFFI::FfiStateFact::PlaceholderShown);
 }
 
 // A control's validity is also its form's and its ancestor fieldsets': `:invalid` on a form is a

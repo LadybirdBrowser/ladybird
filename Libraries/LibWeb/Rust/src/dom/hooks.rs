@@ -1522,8 +1522,6 @@ pub enum FormStep {
     IsSandboxedForms,
     /// Answers whether the target, a default button, has activation behavior.
     HasActivationBehavior,
-    /// Restyles the target, whose :default state was the flag, as it may have changed.
-    InvalidateStyleAfterDefaultStateChange,
     /// Answers the checkedness of the target, an input element.
     Checkedness,
     /// Answers whether the directionality of the target, an element, is 'ltr'.

@@ -10,19 +10,28 @@
 use std::collections::HashSet;
 
 use crate::css::element_states::{
-    ValidityState, element_range_state, elements_that_have_the_focus, indicates_focus, user_validity_state,
-    validity_state,
+    ValidityState, element_matches_state, element_range_state, elements_that_have_the_focus, indicates_focus,
+    user_validity_state, validity_state,
 };
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
+use crate::css::style::input_types::StateFact;
+use crate::css::style::language_inputs::invalidate_style_after_directionality_change;
+use crate::dom::element::as_element;
+use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::flat_tree_parent;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
+use crate::dom::strings::{BorrowedString, units_equal_ascii};
 use crate::dom::top_layer::rendered_in_top_layer;
+use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::input::InputRangeState;
+use crate::html::input_state::{INPUT_FACT_CHECKED_APPLIES, INPUT_FACT_READONLY_APPLIES, facts, type_state};
+use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
+use ak::Utf16StringUnits;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -140,6 +149,195 @@ pub(crate) fn invalidate_after_pseudo_class_state_change(
             }
         });
     });
+}
+
+/// Has the style engine hear whether `element` is in the state `fact` now.
+fn record_current_state(main_thread: &MainThread<'_>, element: NodeRef, fact: FfiStateFact) {
+    let value = element_matches_state(main_thread, element, StateFact::ALL[fact as usize]);
+    record_element_state_changed(element, fact, value);
+}
+
+/// Has the style engine hear whether `element` matches `:default` now, where it moved from `was_default`.
+pub(crate) fn invalidate_after_default_state_change(main_thread: &MainThread<'_>, element: NodeRef, was_default: bool) {
+    let is_default = element_matches_state(main_thread, element, StateFact::Default);
+    if was_default == is_default {
+        return;
+    }
+    record_element_state_changed(element, FfiStateFact::Default, is_default);
+}
+
+/// Has the style engine hear whether `element` matches `:read-write` and `:read-only` now, where `:read-write` moved
+/// from `was_read_write`.
+fn invalidate_after_read_write_state_change(main_thread: &MainThread<'_>, element: NodeRef, was_read_write: bool) {
+    let is_read_write = element_matches_state(main_thread, element, StateFact::ReadWrite);
+    if was_read_write == is_read_write {
+        return;
+    }
+    record_element_state_changed(element, FfiStateFact::ReadOnly, !is_read_write);
+    record_element_state_changed(element, FfiStateFact::ReadWrite, is_read_write);
+}
+
+/// Has the style engine hear the states of `element` that its custom element state decides: `:defined`, and for a
+/// form-associated custom element, `:enabled`, `:disabled` and the validity states.
+pub(crate) fn invalidate_after_custom_element_state_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    if element.style_node_id().is_none() {
+        return;
+    }
+    record_current_state(main_thread, element, FfiStateFact::Defined);
+    record_current_state(main_thread, element, FfiStateFact::Enabled);
+    record_current_state(main_thread, element, FfiStateFact::Disabled);
+    hooks::invalidate_style_after_validity_change(main_thread, element);
+}
+
+/// Whether `element` is an input element the readonly attribute applies to, or a textarea element.
+fn can_be_read_write(element: NodeRef) -> bool {
+    (element.class_id().is_a(NodeClassId::HTMLInputElement)
+        && facts(type_state(element)) & INPUT_FACT_READONLY_APPLIES != 0)
+        || element.class_id().is_a(NodeClassId::HTMLTextAreaElement)
+}
+
+// An attribute is not only something selectors test by name: some of them decide a pseudo-class,
+// and the engine that owns state invalidation has to hear that as a state fact rather than infer it
+// from an attribute name. Each fact is published as the truth the element now has.
+//
+// `disabled` is not element-local. A disabled fieldset or optgroup disables the controls under it,
+// so the fact has to be published for the subtree and not only for the element the attribute was
+// written on.
+fn record_states_implied_by_attribute(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: Utf16StringUnits<'_>,
+    had_old_value: bool,
+) {
+    let is_input = element.class_id().is_a(NodeClassId::HTMLInputElement);
+    let named = |ascii: &str| units_equal_ascii(name, ascii);
+    if named("disabled") {
+        for descendant in std::iter::once(element).chain(element.descendants()) {
+            if !descendant.is_element() {
+                continue;
+            }
+            let matches_disabled = element_matches_state(main_thread, descendant, StateFact::Disabled);
+            let matches_enabled = element_matches_state(main_thread, descendant, StateFact::Enabled);
+            if !matches_disabled && !matches_enabled {
+                continue;
+            }
+            record_element_state_changed(descendant, FfiStateFact::Disabled, matches_disabled);
+            record_element_state_changed(descendant, FfiStateFact::Enabled, matches_enabled);
+            if can_be_read_write(descendant) && !has_attribute(as_element(main_thread, descendant), "readonly") {
+                let is_read_write = element_matches_state(main_thread, descendant, StateFact::ReadWrite);
+                invalidate_after_read_write_state_change(main_thread, descendant, !is_read_write);
+            }
+            hooks::invalidate_style_after_validity_change(main_thread, descendant);
+        }
+    } else if named("placeholder") {
+        record_current_state(main_thread, element, FfiStateFact::PlaceholderShown);
+    } else if named("checked") {
+        record_current_state(main_thread, element, FfiStateFact::Checked);
+        record_current_state(main_thread, element, FfiStateFact::Unchecked);
+        if is_input && facts(type_state(element)) & INPUT_FACT_CHECKED_APPLIES != 0 {
+            invalidate_after_default_state_change(main_thread, element, had_old_value);
+        }
+    } else if named("required") || named("type") {
+        record_current_state(main_thread, element, FfiStateFact::Required);
+        record_current_state(main_thread, element, FfiStateFact::Optional);
+        // Which states a control can hold is decided by what kind of control it is, so a type
+        // change moves them without any of them being written: a checked radio that becomes a text
+        // field is not checked, and nothing says so but the type.
+        if named("type") {
+            record_current_state(main_thread, element, FfiStateFact::Checked);
+            record_current_state(main_thread, element, FfiStateFact::Unchecked);
+            record_current_state(main_thread, element, FfiStateFact::PlaceholderShown);
+            record_current_state(main_thread, element, FfiStateFact::Indeterminate);
+            if is_input {
+                invalidate_style_after_directionality_change(main_thread, element);
+            }
+        }
+    } else if named("readonly") {
+        let can_be_read_write = can_be_read_write(element);
+        if can_be_read_write && element_matches_state(main_thread, element, StateFact::Enabled) {
+            let is_read_write = element_matches_state(main_thread, element, StateFact::ReadWrite);
+            invalidate_after_read_write_state_change(main_thread, element, !is_read_write);
+        }
+        // NB: The readonly attribute bars an input element from constraint validation even where it does not apply.
+        if can_be_read_write || is_input || is_form_associated_custom_element(element) {
+            hooks::invalidate_style_after_validity_change(main_thread, element);
+        }
+    } else if named("switch") || (named("value") && element.class_id().is_a(NodeClassId::HTMLProgressElement)) {
+        record_current_state(main_thread, element, FfiStateFact::Indeterminate);
+    } else if named("selected") && element.class_id().is_a(NodeClassId::HTMLOptionElement) {
+        invalidate_after_default_state_change(main_thread, element, had_old_value);
+    }
+}
+
+/// Has the style engine hear whether each element `:focus-within` would hold on with `from` as the focused area matches
+/// `:focus-within` now, for C++.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn style_engine_republish_focus_within_chain(from: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, from) = unsafe { main_thread_and_node(from) };
+    let mut node = Some(from);
+    while let Some(current) = node {
+        if current.is_element() {
+            record_current_state(&main_thread, current, FfiStateFact::FocusWithin);
+            if rendered_in_top_layer(current) {
+                return;
+            }
+        }
+        node = flat_tree_parent(current);
+    }
+}
+
+/// Has the style engine hear whether `element` is in the state `fact` now, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn style_engine_record_element_state(element: &NodeCell, fact: FfiStateFact) {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+    record_current_state(&main_thread, element, fact);
+}
+
+/// Has the style engine hear whether `element` is in the state `fact` now, `:default` or `:read-write`, where it moved
+/// from `was`, for C++. With `:read-write` goes `:read-only`.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn style_engine_record_element_state_moved(element: &NodeCell, fact: FfiStateFact, was: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+    match fact {
+        FfiStateFact::Default => invalidate_after_default_state_change(&main_thread, element, was),
+        FfiStateFact::ReadWrite => invalidate_after_read_write_state_change(&main_thread, element, was),
+        _ => unreachable!("only :default and :read-write move from a known state"),
+    }
+}
+
+/// Has the style engine hear the states of `element` that the attribute named `local_name`, which had a value before
+/// it changed as `had_old_value` says, decides, for C++.
+///
+/// # Safety
+///
+/// The element must be live, `local_name` the raw word of a live AK::Utf16FlyString, and the call must be made on the
+/// main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn style_engine_record_states_implied_by_attribute(
+    element: &NodeCell,
+    local_name: usize,
+    had_old_value: bool,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    // SAFETY: The caller holds the name for the call.
+    let local_name = unsafe { BorrowedString::from_raw(local_name) };
+    record_states_implied_by_attribute(&mut main_thread, element, local_name.units(), had_old_value);
 }
 
 /// Has the style engine hear the validity states `element` now has, for C++.

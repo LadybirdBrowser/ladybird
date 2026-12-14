@@ -970,7 +970,7 @@ void Node::after_move_link(MoveScope& scope, Node& old_parent, Node& old_parent_
 void Node::end_move(MoveScope& scope, Node& old_parent, Node& new_parent, GC::Ptr<Node> old_previous_sibling)
 {
     for (auto const& state : scope.previous_read_write_states)
-        CSS::Invalidation::invalidate_style_after_read_write_state_change(*state.element, state.value);
+        CSS::StyleEngineFFI::style_engine_record_element_state_moved(state.element.ptr(), CSS::StyleEngineFFI::FfiStateFact::ReadWrite, state.value);
     if (!scope.previous_read_write_states.is_empty())
         CSS::Invalidation::invalidate_style_after_focused_element_keyboard_input_change(document());
 
@@ -3442,9 +3442,6 @@ public:
             return has_flag(as<Document>(*target).active_sandboxing_flag_set(), HTML::SandboxingFlagSet::SandboxedForms);
         case RustFFI::FormStep::HasActivationBehavior:
             return target->has_activation_behavior();
-        case RustFFI::FormStep::InvalidateStyleAfterDefaultStateChange:
-            CSS::Invalidation::invalidate_style_after_default_state_change(as<Element>(*target), flag);
-            return false;
         case RustFFI::FormStep::Checkedness:
             return as<HTML::HTMLInputElement>(*target).checked();
         case RustFFI::FormStep::HasLtrDirectionality:

@@ -1028,6 +1028,11 @@ pub unsafe extern "C" fn style_engine_record_element_state_changed(
 pub unsafe extern "C" fn style_engine_waiting_element_state_change_matters(element: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     let (_, element) = unsafe { main_thread_and_node(element) };
+    waiting_element_state_change_matters(element)
+}
+
+/// Whether a state that `element`, which waits to arrive, takes may release the children waiting with it.
+pub(crate) fn waiting_element_state_change_matters(element: NodeRef) -> bool {
     let Some(host) = tracking_host(&element) else {
         return false;
     };

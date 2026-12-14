@@ -20,6 +20,7 @@ use std::time::Instant;
 use libgc_api::Trace;
 use libgc_api::WeakImpl;
 
+use crate::css::state_invalidation::invalidate_after_default_state_change;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::element::as_element;
 use crate::dom::element_core::FORM_CONSTRUCTING_ENTRY_LIST;
@@ -1248,14 +1249,8 @@ pub(crate) fn default_button_state_maybe_changed(
 ) {
     let core = form_core(form);
     let new_default_button = default_button(form);
-    let mut invalidate = |element: NodeRef, previous_state: bool| {
-        hooks::form_step(
-            main_thread,
-            element,
-            FormStep::InvalidateStyleAfterDefaultStateChange,
-            None,
-            previous_state,
-        );
+    let invalidate = |element: NodeRef, previous_state: bool| {
+        invalidate_after_default_state_change(main_thread, element, previous_state);
     };
 
     if !core.default_button_for_style_initialized.get() {
