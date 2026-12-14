@@ -1060,7 +1060,7 @@ fn queue_packets(status: &mut TrackStatus, header: &PageHeader, mut packets: Vec
         }
     };
     if header.has_granule_position() {
-        let page_end = identification.end_units_of_granule_position(header.granule_position);
+        let page_end = identification.unclamped_end_units_of_granule_position(header.granule_position);
         if header.ends_stream()
             && let Some(running_end_units) = status.running_end_units
             && !packets.is_empty()
@@ -1121,11 +1121,13 @@ fn queue_packets(status: &mut TrackStatus, header: &PageHeader, mut packets: Vec
         // Audio before the start of the stream is decoded but not played. Opus decoders drop the pre-skip themselves,
         // as they do for Matroska, so for Opus it is only left out of the frame's time.
         let mut presentation_time = start_time;
+        let mut presentation_end_time = end_time;
         let mut leading_discard = Duration::zero();
         if identification.r#type == TrackType::Audio && start_time < Duration::zero() {
-            presentation_time = end_time.min(Duration::zero());
+            presentation_time = Duration::zero();
+            presentation_end_time = end_time.max(Duration::zero());
             if identification.codec_id != CodecID::Opus {
-                leading_discard = presentation_time - start_time;
+                leading_discard = end_time.min(Duration::zero()) - start_time;
             }
         }
 
@@ -1133,7 +1135,7 @@ fn queue_packets(status: &mut TrackStatus, header: &PageHeader, mut packets: Vec
             identification.codec_id,
             status.link_start_offset + presentation_time,
             status.link_start_offset + presentation_time,
-            end_time - presentation_time,
+            presentation_end_time - presentation_time,
             flags,
             packet,
             None,
