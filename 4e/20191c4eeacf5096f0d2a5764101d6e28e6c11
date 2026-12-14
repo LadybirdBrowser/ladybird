@@ -1,0 +1,8 @@
+A text field’s scrollWidth and scrollHeight in Ladybird are the
+scrolling area of the box its text scrolls in, plus the difference
+between the field’s padding box and that box’s. That’s WebKit’s
+RenderTextControlSingleLine::scrollWidth() and scrollHeight(). Blink
+and Gecko scroll the inner box for the field, so their clientWidth
+leaves out the padding too, and the overflow beyond clientWidth comes
+out the same in all of them. Run in Chrome 159.0.8154.58, Firefox 151.0,
+and WebKit 26.5, the test’s checks all pass (WebKit within 2px).
