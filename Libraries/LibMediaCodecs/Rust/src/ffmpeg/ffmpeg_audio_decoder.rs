@@ -7,7 +7,8 @@
 
 use crate::audio_discard_intervals::AudioDiscardIntervals;
 use crate::ffmpeg::ffmpeg_decoder_shim::{
-    FFmpegDecoderOptions, FFmpegDecoderSession, FFmpegLibrary, FFmpegPacket, FFmpegSampleFormat, FFmpegStatus,
+    FFMPEG_NO_TIMESTAMP, FFmpegDecoderOptions, FFmpegDecoderSession, FFmpegLibrary, FFmpegPacket, FFmpegSampleFormat,
+    FFmpegStatus,
 };
 use crate::ffmpeg::ffmpeg_helpers::{ffmpeg_decoder_name, hardware_concurrency, hexadecimal_with_sign};
 use ak::math::clamp_to;
@@ -32,6 +33,8 @@ pub struct FFmpegAudioDecoder {
     // The frame's own sample rate and channel layout sit at positions that change between libavcodec majors,
     // so they are taken from the codec context as each frame arrives.
     frame_sample_specification: SampleSpecification,
+    frame_timestamp: Duration,
+    frame_end_timestamp: Duration,
     discard_intervals: AudioDiscardIntervals,
 }
 
@@ -212,6 +215,8 @@ impl FFmpegAudioDecoder {
             session,
             frame_read_offset: 0,
             frame_sample_specification: SampleSpecification::default(),
+            frame_timestamp: Duration::zero(),
+            frame_end_timestamp: Duration::zero(),
             discard_intervals: AudioDiscardIntervals::default(),
         })
     }
@@ -286,6 +291,12 @@ impl FFmpegAudioDecoder {
         }
 
         self.frame_sample_specification = SampleSpecification::new(sample_rate as u32, channel_map);
+        self.frame_timestamp = self.frame_end_timestamp;
+        if frame.presentation_timestamp != FFMPEG_NO_TIMESTAMP {
+            self.frame_timestamp = Duration::from_microseconds(frame.presentation_timestamp);
+        }
+        self.frame_end_timestamp =
+            self.frame_timestamp + Duration::from_time_units(i64::from(frame.frame_count), 1, sample_rate as u32);
         self.frame_read_offset = 0;
         Ok(())
     }
@@ -304,7 +315,7 @@ impl FFmpegAudioDecoder {
 
         let total_frame_count = frame.frame_count as usize;
         let channel_count = usize::from(sample_specification.channel_map().channel_count());
-        let mut timestamp = Duration::from_microseconds(frame.presentation_timestamp);
+        let mut timestamp = self.frame_timestamp;
         timestamp += Duration::from_time_units(
             clamp_to::<i64, _>(self.frame_read_offset),
             1,
@@ -463,6 +474,7 @@ impl AudioDecoder for FFmpegAudioDecoder {
         self.session.flush();
         self.session.release_frame();
         self.frame_read_offset = 0;
+        self.frame_end_timestamp = Duration::zero();
         self.discard_intervals.clear();
     }
 

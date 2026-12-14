@@ -210,6 +210,9 @@ pub enum FFmpegSampleFormat {
     S64,
 }
 
+// FFmpeg's AV_NOPTS_VALUE.
+pub const FFMPEG_NO_TIMESTAMP: i64 = i64::MIN;
+
 #[repr(C)]
 pub struct FFmpegAudioFrame {
     pub planes: *const *const u8,
