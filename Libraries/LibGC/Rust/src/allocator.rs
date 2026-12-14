@@ -801,21 +801,6 @@ pub unsafe extern "C" fn rust_gc_allocator_sweep_pending_block(
 ///
 /// As for allocator_from().
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_gc_allocator_has_blocks_pending_sweep(allocator: *const Allocator) -> bool {
-    // SAFETY: Forwarded from the caller.
-    abort_on_panic(|| {
-        !unsafe { allocator_from(allocator) }
-            .lists
-            .borrow()
-            .pending_sweep
-            .is_empty()
-    })
-}
-
-/// # Safety
-///
-/// As for allocator_from().
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_gc_allocator_block_count(allocator: *const Allocator) -> usize {
     // SAFETY: Forwarded from the caller.
     abort_on_panic(|| unsafe { allocator_from(allocator) }.lists.borrow().blocks.len())
