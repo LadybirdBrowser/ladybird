@@ -41,8 +41,6 @@ public:
     // The layer that shows a surface or the shadow it casts, if any.
     static FloatingSurfaceLayer* of(QWidget&);
 
-    bool fills_surface() const { return m_fill_color.has_value(); }
-
     // A surface fades in the layer, since Qt draws a widget that fades from what it last painted of it, and the layer
     // keeps Qt from painting it.
     void set_opacity(qreal);

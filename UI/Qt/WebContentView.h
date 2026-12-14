@@ -414,11 +414,6 @@ private:
 #endif
 
 #ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-    virtual void childEvent(QChildEvent*) override;
-    virtual bool eventFilter(QObject*, QEvent*) override;
-    bool has_visible_child_over_page() const;
-    void update_whether_qt_paints_over_page();
-
     // The pixels of the frame on screen, read back from GPU memory once for each frame that Qt paints itself.
     struct FrameReadFromGpu {
         Gfx::SharedImageBuffer const* shared_image_buffer { nullptr };

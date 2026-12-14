@@ -1347,7 +1347,8 @@ void WebContentView::schedule_repaint()
 #else
 #    ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
     m_frame_read_from_gpu = {};
-    update_whether_qt_paints_over_page();
+    if (m_page_host)
+        m_page_host->overlays_of_view_may_have_changed(*this);
 #    endif
     update();
 #endif

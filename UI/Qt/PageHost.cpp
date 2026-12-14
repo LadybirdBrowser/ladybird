@@ -180,10 +180,6 @@ void PageHost::tell_hub_whether_view_belongs_to_host(WebContentView& view)
 {
     // The Hub knows nothing of a view that it could not open, until opening it again succeeds.
     auto belongs_to_host = m_exists_in_hub && view.view_id() != 0;
-#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-    // A child of the view that Qt paints lies under the page's window, so Qt paints the page as well meanwhile.
-    belongs_to_host = belongs_to_host && !view.has_visible_child_over_page();
-#endif
     if (belongs_to_host == m_views_that_belong_to_host_in_hub.contains(&view))
         return;
     if (belongs_to_host) {
@@ -202,6 +198,10 @@ void PageHost::tell_hub_which_view_to_show()
     if (!m_exists_in_hub)
         return;
     auto* view_to_show = m_shown_view && m_views_that_belong_to_host_in_hub.contains(m_shown_view) ? m_shown_view : nullptr;
+#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
+    if (view_to_show && view_to_show->is_page_covered_by_overlay())
+        view_to_show = nullptr;
+#endif
     if (view_to_show == m_view_shown_in_hub)
         return;
     m_view_shown_in_hub = view_to_show;
