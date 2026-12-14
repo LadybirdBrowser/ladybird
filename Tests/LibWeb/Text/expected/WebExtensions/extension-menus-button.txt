@@ -1,0 +1,18 @@
+page: Page, All
+button: Box, First (checked), Second, ---, Parent, Child (child), Off (disabled)
+    of other extensions: false
+click Box: ""
+onClicked: {"menuItemId":"box","editable":false,"wasChecked":false,"checked":true,"modifiers":[],"button":0}, tab: true
+click Second: ""
+onClicked: {"menuItemId":"second","editable":false,"wasChecked":false,"checked":true,"modifiers":[],"button":0}, tab: true
+button after clicks: Box (checked), First, Second (checked), ---, Parent, Child (child), Off (disabled)
+    of other extensions: false
+click Child: ""
+onClicked: {"menuItemId":"child","parentMenuItemId":"parent","editable":false,"modifiers":[],"button":0}, tab: true
+update box: undefined
+remove first: undefined
+button after update: Box again (checked), Second (checked), ---, Parent, Child (child), Off (disabled), All
+    of other extensions: false
+removeAll: undefined
+button after removeAll: 
+    of other extensions: false
