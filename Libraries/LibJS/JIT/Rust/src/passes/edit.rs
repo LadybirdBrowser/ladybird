@@ -7,10 +7,12 @@
 //! Graph edits shared by the passes: replacing values, removing nodes, and
 //! cleaning up the control flow graph after control nodes lost successors.
 
+use crate::code::{ExitKind, Repr};
 use crate::ir::BlockId;
 use crate::ir::FrameState;
 use crate::ir::FrameStateId;
 use crate::ir::Graph;
+use crate::ir::Node;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use ak::Zone;
@@ -294,6 +296,36 @@ pub fn fold_branches_to_one_target(graph: &mut Graph, work: &Zone) -> bool {
         clean_up_control_flow(graph, work);
     }
     changed
+}
+
+/// Only speculate on a phi input if we can resume at the block and the check never exited there.
+pub fn can_check_at_entry(graph: &Graph, block: BlockId, kind: ExitKind) -> bool {
+    let Some(state) = graph.block(block).start_frame_state else {
+        return false;
+    };
+    let state = graph.frame_state(state);
+    !graph.exit_sites.contains(&(state.executable, state.pc, kind))
+}
+
+/// Checks a phi input on the incoming edge, before the jump to the phi's block.
+pub fn check_at_end<'z>(
+    graph: &mut Graph<'z>,
+    predecessor: BlockId,
+    value: NodeId,
+    op: Op<'z>,
+    repr: Repr,
+    state: FrameState<'z>,
+) -> NodeId {
+    let check = Node {
+        op,
+        inputs: graph.list(&[value]),
+        repr: Some(repr),
+        pc: state.pc,
+        frame_state: Some(graph.add_frame_state(state)),
+    };
+    let id = graph.add_node(check);
+    graph.blocks[predecessor.index()].body.push(id);
+    id
 }
 
 /// A frame state for exits at the end of `predecessor`, resuming at the

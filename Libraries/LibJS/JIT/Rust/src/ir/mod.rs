@@ -1628,6 +1628,15 @@ pub struct Node<'z> {
 }
 
 impl<'z> Node<'z> {
+    /// Whether this node can only produce an object or null.
+    pub fn is_object_or_null(&self) -> bool {
+        match self.op {
+            Op::CheckObject | Op::CheckObjectOrNull | Op::Constant(value::NULL) => true,
+            Op::LoadDirectGetter { descriptor, .. } => descriptor.field.kind.is_wrapper(),
+            _ => false,
+        }
+    }
+
     /// A node without a frame state.
     pub fn new(op: Op<'z>, inputs: ZoneVec<'z, NodeId>, repr: Option<Repr>, pc: u32) -> Self {
         Self {

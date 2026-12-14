@@ -17,13 +17,12 @@
 
 use super::edit;
 use super::edit::Replacements;
-use crate::code::{Dependency, ExitKind, Repr};
+use crate::code::{Dependency, Repr};
 use crate::ir::BinaryOp;
 use crate::ir::BlockId;
 use crate::ir::BranchCondition;
 use crate::ir::Comparison;
 use crate::ir::Graph;
-use crate::ir::Node;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::value;
@@ -308,57 +307,40 @@ fn constant_condition(graph: &Graph, condition: BranchCondition, input: NodeId, 
     }
 }
 
-/// A tagged direct getter produces an object or null. A loop walking links usually tests a phi of the
-/// initial link and the next one. Check the interpreter's value once at the OSR entry, if there is one.
-fn guard_wrapper_link(graph: &mut Graph, block: BlockId, input: NodeId, work: &Zone) -> bool {
-    let is_link = |id| {
-        let node = graph.node(id);
-        matches!(node.op, Op::LoadDirectGetter { .. }) && node.repr == Some(Repr::Tagged)
-    };
-    if is_link(input) {
+/// An object or null is truthy exactly when it is an object, in the absence of HTMLDDA.
+/// When all the compiled paths agree, check the interpreter's input once on OSR entry.
+fn object_or_null(graph: &mut Graph, block: BlockId, input: NodeId, work: &Zone) -> bool {
+    if graph.node(input).is_object_or_null() {
         return true;
     }
     let phi = graph.node(input);
-    if phi.op != Op::Phi || !phi.inputs.iter().copied().any(is_link) || !graph.block(block).phis.contains(&input) {
+    if phi.op != Op::Phi || !graph.block(block).phis.contains(&input) {
         return false;
     }
-    let mut entry = None;
-    for (index, &value) in phi.inputs.iter().enumerate() {
-        if is_link(value) || graph.constant_value(value) == Some(value::NULL) {
-            continue;
-        }
-        let predecessor = graph.block(block).predecessors[index];
-        if entry.is_some()
-            || !matches!(graph.node(value).op, Op::LoadSlot { .. })
-            || !graph.osr_entries.iter().any(|&(_, entry)| entry == predecessor)
-            || graph.control(predecessor).op != (Op::Jump { target: block })
-        {
-            return false;
-        }
-        entry = Some((predecessor, index, value));
+    let mut unknown = phi
+        .inputs
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|&(_, id)| !graph.node(id).is_object_or_null());
+    let Some((index, value)) = unknown.next() else {
+        return true;
+    };
+    let predecessor = graph.block(block).predecessors[index];
+    let op = Op::CheckObjectOrNull;
+    if unknown.next().is_some()
+        || !matches!(graph.node(value).op, Op::LoadSlot { .. })
+        || !graph.osr_entries.iter().any(|&(_, entry)| entry == predecessor)
+        || graph.control(predecessor).op != (Op::Jump { target: block })
+        || !edit::can_check_at_entry(graph, block, op.exit_kind().expect("checks can exit"))
+    {
+        return false;
     }
-    if let Some((predecessor, index, value)) = entry {
-        let Some(state) = edit::frame_state_entering(graph, block, predecessor, work) else {
-            return false;
-        };
-        if graph
-            .exit_sites
-            .contains(&(state.executable, state.pc, ExitKind::BadType))
-        {
-            return false;
-        }
-        let pc = state.pc;
-        let frame_state = Some(graph.add_frame_state(state));
-        let check = graph.add_node(Node {
-            op: Op::CheckObjectOrNull,
-            inputs: graph.list(&[value]),
-            repr: Some(Repr::Tagged),
-            frame_state,
-            pc,
-        });
-        graph.blocks[predecessor.index()].body.push(check);
-        graph.nodes[input.index()].inputs[index] = check;
-    }
+    let Some(state) = edit::frame_state_entering(graph, block, predecessor, work) else {
+        return false;
+    };
+    let check = edit::check_at_end(graph, predecessor, value, op, Repr::Tagged, state);
+    graph.nodes[input.index()].inputs[index] = check;
     true
 }
 
@@ -713,9 +695,8 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
             .map(|holds| Op::Jump {
                 target: if holds { if_true } else { if_false },
             }),
-            // Without HTMLDDA objects, a link is truthy exactly when it is an object.
             (Op::BranchTruthy { if_true, if_false, .. }, Some(input))
-                if no_htmldda_objects && guard_wrapper_link(graph, block, input, work) =>
+                if no_htmldda_objects && object_or_null(graph, block, input, work) =>
             {
                 control_inputs.push(input);
                 Some(Op::Branch {
