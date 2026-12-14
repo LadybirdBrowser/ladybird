@@ -1,0 +1,5 @@
+separate wrappers: true
+lookup uses the receiver's world: true
+replaced in one world: true, 73
+live: undefined, undefined
+static: true, true

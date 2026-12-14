@@ -639,9 +639,9 @@ impl Op<'_> {
             //     them, so it stays right after the call (which the verifier
             //     checks). Its input, the call, ties it there.
             Op::SlowPathOutput { .. } => OpInfo::pure(I::TAGGED),
-            Op::ProbePropertyCache { direct_getter, .. } => {
+            Op::ProbePropertyCache { direct_getters, .. } => {
                 let mut reads = Locations::NAMED;
-                if direct_getter.is_some() {
+                if !direct_getters.is_empty() {
                     reads = reads.union(Locations::HOST_FIELDS);
                 }
                 OpInfo::pure(I::TAGGED).with_properties(P::reading(reads))

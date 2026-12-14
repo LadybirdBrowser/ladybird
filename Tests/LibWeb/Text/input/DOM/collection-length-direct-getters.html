@@ -9,6 +9,10 @@
         return collection.length;
     }
 
+    function sharedLength(group) {
+        return group.length;
+    }
+
     function lengths(live, fixed, children, byClass) {
         return [listLength(live), listLength(fixed), collectionLength(children), collectionLength(byClass)].join(", ");
     }
@@ -48,10 +52,12 @@
         for (let i = 0; i < 1000; ++i) {
             lengths(live, fixed, children, byClass);
             specialLengths(labels, selected, controls, group);
+            sharedLength(i % 2 ? live : children);
         }
 
         println(`childNodes, querySelectorAll, children, class: ${lengths(live, fixed, children, byClass)}`);
         parent.append("text", document.createElement("a"));
+        println(`mixed lengths: ${sharedLength(live)}, ${sharedLength(children)}, ${sharedLength(fixed)}`);
         println(`append: ${lengths(live, fixed, children, byClass)}`);
         parent.lastElementChild.className = "a";
         println(`class change: ${lengths(live, fixed, children, byClass)}`);
@@ -76,6 +82,7 @@
         const descriptor = Object.getOwnPropertyDescriptor(HTMLCollection.prototype, "length");
         Object.defineProperty(HTMLCollection.prototype, "length", { ...descriptor, get() { return 73; } });
         const replaced = collectionLength(children);
+        println(`mixed with replacement: ${sharedLength(live)}, ${sharedLength(children)}`);
         Object.defineProperty(HTMLCollection.prototype, "length", descriptor);
         println(`replaced and restored: ${replaced}, ${collectionLength(children)}`);
         println(`wrong list receiver: ${rejectsReceiver(listLength, NodeList.prototype)}`);

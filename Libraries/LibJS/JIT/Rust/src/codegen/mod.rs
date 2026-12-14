@@ -2095,10 +2095,9 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 executable,
                 cache,
                 property,
-                direct_getter,
+                direct_getters,
             } => {
-                let direct_getter = direct_getter.map(|(function, fields)| (function, self.snapshot[fields][0]));
-                self.emit_probe_property_cache(node_id, *executable, *cache, *property, direct_getter)?;
+                self.emit_probe_property_cache(node_id, *executable, *cache, *property, direct_getters)?;
             }
             Op::ProbeKeyedCache { executable, cache } => self.emit_probe_keyed_cache(node_id, *executable, *cache)?,
             Op::ProbeDirectIndexedGetter { getters } => self.emit_direct_indexed_getter(node_id, *getters),

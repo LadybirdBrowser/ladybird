@@ -74,6 +74,7 @@
         println(collectionItem(byClass, 2).nodeName);
         parent.prepend(document.createElement("p"));
         first.remove();
+        // Keep first alive to check its identity in the static list. The live lists must forget it.
         internals.gc();
         println(readAll(live));
         println(readElements(children));
@@ -99,17 +100,20 @@
         println(listItem(fixed, 6));
         println(listItem(live, 6).nodeName);
         delete NodeList.prototype[6];
+        // Out-of-range and negative indices are undefined without an inherited property.
         println(listItem(fixed, 6));
         println(listItem(fixed, -1));
         println(listItem(fixed, "0") === first);
         println(listItem(fixed, 2 ** 32));
         println(listItem(new Proxy(fixed, { get() { return "proxy"; } }), 0));
+        // Giving an object the prototype doesn't give it indexed properties.
         println(listItem(Object.create(NodeList.prototype), 0));
         const other = new Event("test");
         Object.setPrototypeOf(other, NodeList.prototype);
         println(listItem(other, 0));
         println(listItem(["array"], 0));
         parent.replaceChildren();
+        // Both live lists should give undefined at index zero. The static list still has all six elements.
         internals.gc();
         println(listItem(live, 0));
         println(collectionItem(children, 0));

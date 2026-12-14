@@ -27,6 +27,7 @@ use crate::ir::value;
 use crate::regalloc::Location;
 use crate::snapshot::CellId;
 use crate::snapshot::DirectGetterFields;
+use crate::snapshot::List;
 use crate::snapshot::PropertyCacheKind;
 
 /// A probe of all entries of a property lookup cache by the runtime.
@@ -326,7 +327,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         executable: u32,
         cache_index: u32,
         property: u32,
-        direct_getter: Option<(CellId, DirectGetterFields)>,
+        direct_getters: &[(CellId, List<DirectGetterFields>)],
     ) -> Result<(), CompileFailure> {
         let output = self.output(node);
         let scratch = self.pinned.scratch;
@@ -424,25 +425,34 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
         let property = self.cached_property_address(&registers, object);
         self.masm.load64(entry, &property);
-        let accessor = direct_getter.map_or(fail, |_| self.masm.new_label());
+        let accessor = if direct_getters.is_empty() {
+            fail
+        } else {
+            self.masm.new_label()
+        };
         self.branch_on_tag(Condition::Equal, entry, value::ACCESSOR_TAG, scratch, accessor);
         self.masm.move64(output, entry);
-        if let Some((function, fields)) = direct_getter {
-            debug_assert!(fields.class.is_some());
+        if !direct_getters.is_empty() {
             self.masm.jump(done);
             self.masm.bind(accessor);
             // Both the inline and the VM cache leave the actual property in `entry`. Its holder
             // may be a prototype, so recover the original receiver from the tagged input.
             self.emit_unbox_cell(entry, entry);
-            self.masm.branch32_memory_cell(
-                Condition::NotEqual,
-                &Address::new(entry, self.runtime.offsets.accessor_getter as i32),
-                function.compressed(),
-                fail,
-            );
-            self.branch_on_tag(Condition::NotEqual, base, value::OBJECT_TAG, scratch, fail);
-            self.emit_unbox_cell(object, base);
-            self.emit_direct_getter_load(object, fields, [shape, entry], (output, Repr::Tagged), fail);
+            self.unbox_object_or_branch(object, base, fail);
+            let getter = Address::new(entry, self.runtime.offsets.accessor_getter as i32);
+            for (index, &(function, fields)) in direct_getters.iter().enumerate() {
+                let fields = self.snapshot[fields][0];
+                debug_assert!(fields.class.is_some());
+                let last = index + 1 == direct_getters.len();
+                let next = if last { fail } else { self.masm.new_label() };
+                self.masm
+                    .branch32_memory_cell(Condition::NotEqual, &getter, function.compressed(), next);
+                self.emit_direct_getter_load(object, fields, [shape, entry], (output, Repr::Tagged), fail);
+                if !last {
+                    self.masm.jump(done);
+                    self.masm.bind(next);
+                }
+            }
         }
         if let (Some(name), Some(vm_cache)) = (vm_cache_name, vm_cache) {
             self.deferred_vm_cache_probes.push(DeferredVmCacheProbe {

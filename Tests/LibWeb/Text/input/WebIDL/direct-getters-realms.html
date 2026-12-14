@@ -16,7 +16,7 @@
         const local = document.createElement("input");
         const remote = other.document.createElement("input");
 
-        // Ask for the setter before the getter, first in the other realm.
+        // Ask for the setter before the getter, first in the other realm. Only the remote input is checked.
         set(remote, true);
         set(local, false);
         const descriptor = Object.getOwnPropertyDescriptor;

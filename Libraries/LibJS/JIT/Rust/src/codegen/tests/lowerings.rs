@@ -3254,8 +3254,7 @@ fn get_by_id_reads_direct_getter_wrappers_of_compressed_fields_inline() {
 
 fn read_direct_getter(
     fake: &FakeCachedObject,
-    function: &[u64],
-    fields: crate::snapshot::DirectGetterFields,
+    getters: &[(&[u64], crate::snapshot::DirectGetterFields)],
     kind: crate::snapshot::PropertyCacheKind,
     exit: Option<crate::code::ExitKind>,
 ) -> u64 {
@@ -3277,22 +3276,27 @@ fn read_direct_getter(
         &program,
         &[fake.value()],
         |snapshot| {
-            let function = CellId::from_address(function.as_ptr() as u64);
-            let mut entry = own(PropertyCacheEntryType::GetOwnProperty, fake.shape.as_ptr() as u64, 1);
-            entry.holds_accessor = true;
-            entry.accessor_function = Some(AccessorFunctionSnapshot {
-                function,
-                intrinsic: None,
-                inline_executable: None,
-                cached_value_offset: None,
-                native: Some(NativeCallTarget {
+            let mut entries = Vec::new();
+            for (index, &(function, fields)) in getters.iter().enumerate() {
+                let shape = if index == 0 { &*fake.shape } else { low_cell(&[0; 12]) };
+                let function = CellId::from_address(function.as_ptr() as u64);
+                let mut entry = own(PropertyCacheEntryType::GetOwnProperty, shape.as_ptr() as u64, 1);
+                entry.holds_accessor = true;
+                entry.accessor_function = Some(AccessorFunctionSnapshot {
                     function,
-                    realm: CellId::from_address(crate::builder::tests::inlining::REALM),
-                    entry: core::num::NonZeroU64::new(fake_native_getter as *const () as u64),
-                    direct_getter: snapshot.add(&[fields]),
-                }),
-            });
-            let mut lookup = cache(vec![entry]);
+                    intrinsic: None,
+                    inline_executable: None,
+                    cached_value_offset: None,
+                    native: Some(NativeCallTarget {
+                        function,
+                        realm: CellId::from_address(crate::builder::tests::inlining::REALM),
+                        entry: core::num::NonZeroU64::new(fake_native_getter as *const () as u64),
+                        direct_getter: snapshot.add(&[fields]),
+                    }),
+                });
+                entries.push(entry);
+            }
+            let mut lookup = cache(entries);
             lookup.kind = kind;
             if let Some(exit) = exit {
                 snapshot.executables[0].exit_sites = snapshot.add(&[(program.offsets[1], exit)]);
@@ -3325,7 +3329,7 @@ fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
         })),
         value: DirectGetterValue::ImmutableUint16,
     };
-    let get = |fake: &FakeCachedObject, kind| read_direct_getter(fake, function, fields, kind, None);
+    let get = |fake: &FakeCachedObject, kind| read_direct_getter(fake, &[(function, fields)], kind, None);
     // The megamorphic cache has one recent entry and two hash tables of 16 entries each.
     let mut megamorphic = vec![0_u64; 8 * (1 + 2 * 16)];
     let (primary, _) = megamorphic_indices(fake.shape.as_ptr() as u64, 0);
@@ -3359,6 +3363,43 @@ fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
         fake.object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
     }
     std::hint::black_box((&accessor, &implementation, &megamorphic));
+}
+
+#[test]
+fn property_cache_uses_the_field_of_the_matching_getter() {
+    use crate::snapshot::{ClassIdRange, DirectGetterClass, DirectGetterFields, DirectGetterValue, PropertyCacheKind};
+    let first = low_cell(&[0; 4]);
+    let second = low_cell(&[0; 4]);
+    let mut accessor = [0, compressed(first)];
+    let accessor_value = u64::from(value::ACCESSOR_TAG) << 48 | accessor.as_ptr() as u64;
+    let mut fake = FakeCachedObject::new(&[value::int32(10), accessor_value]);
+    let implementation = [1_u16, 23, 45, 0];
+    fake.object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
+    fake.object[10] = implementation.as_ptr() as u64;
+    let field = |offset| DirectGetterFields {
+        wrapper_implementation: 80,
+        implementation_value: offset,
+        class: Some(DirectGetterClass::Id(ClassIdRange {
+            offset: 0,
+            first: 1,
+            last: 1,
+        })),
+        value: DirectGetterValue::Uint16,
+    };
+    let read = || {
+        read_direct_getter(
+            &fake,
+            &[(first, field(2)), (second, field(4))],
+            PropertyCacheKind::Polymorphic,
+            None,
+        )
+    };
+    assert_eq!(read(), value::int32(23));
+    accessor[1] = compressed(second);
+    assert_eq!(read(), value::int32(45));
+    accessor[1] = 0;
+    assert_eq!(read(), MARKER);
+    std::hint::black_box((&accessor, &implementation));
 }
 
 #[test]
@@ -3551,7 +3592,7 @@ fn cached_direct_getters_need_a_current_value_or_a_fixed_field() {
             class: None,
             value: DirectGetterValue::CachedUint32(cache),
         };
-        read_direct_getter(&fake, function, fields, PropertyCacheKind::Monomorphic, None)
+        read_direct_getter(&fake, &[(function, fields)], PropertyCacheKind::Monomorphic, None)
     };
     assert_eq!(read(cache), value::int32(21));
     implementation.extra_state = 1;
@@ -3601,7 +3642,7 @@ fn floating_point_getters_box_numbers_just_like_arithmetic() {
         // Exercise both an unboxed load and the tagged result of the accessor call's inline path.
         for exit in [None, Some(crate::code::ExitKind::SlowPath)] {
             assert_eq!(
-                read_direct_getter(&fake, function, fields, PropertyCacheKind::Monomorphic, exit),
+                read_direct_getter(&fake, &[(function, fields)], PropertyCacheKind::Monomorphic, exit),
                 expected
             );
         }
@@ -3633,7 +3674,7 @@ fn direct_getters_check_the_host_class_and_unsigned_range() {
             }),
             value,
         };
-        read_direct_getter(&fake, function, fields, PropertyCacheKind::Monomorphic, exit)
+        read_direct_getter(&fake, &[(function, fields)], PropertyCacheKind::Monomorphic, exit)
     };
     implementation[0] = u32::from_ne_bytes([0x84, 0, 0, 0]);
     assert_eq!(read(&host_class, false, DirectGetterValue::Flag(4), None), value::TRUE);
@@ -3713,7 +3754,7 @@ fn get_by_id_reads_direct_getter_wrappers_inline_from(compressed_field: bool) {
         },
     };
     let get = |fake: &FakeCachedObject, exit| {
-        read_direct_getter(fake, function, fields, PropertyCacheKind::Monomorphic, exit)
+        read_direct_getter(fake, &[(function, fields)], PropertyCacheKind::Monomorphic, exit)
     };
     let check = |fake: &FakeCachedObject, expected| {
         assert_eq!(get(fake, None), expected);

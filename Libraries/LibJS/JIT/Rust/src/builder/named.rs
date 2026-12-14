@@ -9,8 +9,7 @@
 //! `PutById` probe the cache of the instruction, `GetLength` branches on
 //! arrays, other objects (through the cache) and strings, and
 //! `IteratorClose` probes the cache for the return method of the iterator.
-//! What the probes do not handle, like accessors, takes the instruction's
-//! slow path.
+//! Accessors without a matching direct getter take the instruction's slow path.
 
 use super::Flow;
 use super::GraphBuilder;
@@ -24,6 +23,7 @@ use crate::ir::BranchCondition;
 use crate::ir::Comparison;
 use crate::ir::NodeId;
 use crate::ir::Op;
+use ak::ZoneVec;
 
 impl<'a> GraphBuilder<'a, '_> {
     /// Builds `GetById` (`Handling::Expanded`): the property the cache has
@@ -134,18 +134,25 @@ impl<'a> GraphBuilder<'a, '_> {
         for prototype in prototypes.into_iter().flatten() {
             self.embed(prototype);
         }
-        // OPTIMIZATION: The cache may see many shapes that all use one getter. The probe checks the
-        //               getter itself, so it can also handle new shapes if the getter checks its receiver.
-        let caches = &self.snapshot[self.function.executable.property_caches];
-        let direct_getter = caches.get(cache as usize).and_then(|cache| {
-            self.snapshot[cache.entries].iter().find_map(|entry| {
-                let target = entry.accessor_function?.native?;
-                let fields = self.snapshot[target.direct_getter].first()?;
-                fields.class.map(|_| (target.function, target.direct_getter))
-            })
-        });
-        if let Some((function, _)) = direct_getter {
-            self.embed(function);
+        // OPTIMIZATION: Dispatch once per distinct getter, even when many shapes share one. The probe
+        //               can also handle new shapes if the getter checks its receiver.
+        let snapshot = self.snapshot;
+        let caches = &snapshot[self.function.executable.property_caches];
+        let mut direct_getters = ZoneVec::new_in(self.graph.zone);
+        if let Some(cache) = caches.get(cache as usize) {
+            for entry in &snapshot[cache.entries] {
+                let Some(target) = entry.accessor_function.and_then(|accessor| accessor.native) else {
+                    continue;
+                };
+                if snapshot[target.direct_getter]
+                    .first()
+                    .is_some_and(|fields| fields.class.is_some())
+                    && !direct_getters.iter().any(|&(getter, _)| getter == target.function)
+                {
+                    self.embed(target.function);
+                    direct_getters.push((target.function, target.direct_getter));
+                }
+            }
         }
         let executable = self.function.index;
         let property = self.emit(
@@ -153,7 +160,7 @@ impl<'a> GraphBuilder<'a, '_> {
                 executable,
                 cache,
                 property,
-                direct_getter,
+                direct_getters: direct_getters.into_slice(),
             },
             &[object],
             Some(Repr::Tagged),
