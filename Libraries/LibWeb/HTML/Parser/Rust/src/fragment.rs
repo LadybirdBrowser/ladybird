@@ -70,10 +70,25 @@ struct RustHtmlFragmentTape {
     attributes: Vec<RustFfiHtmlFragmentAttribute>,
     open_elements: Vec<UnclosedElement>,
     /// The tags of the elements to make, once each, and the identity of the fly string of each, by tag slot.
-    tags: Vec<TagId>,
+    tags: Vec<ScannedTag>,
     tag_names: Vec<usize>,
     /// One more than the tag slot of each tag in `tags`, by tag id, and 0 for every other tag.
     tag_slots: Vec<u8>,
+}
+
+struct ScannedTag {
+    tag: TagId,
+    /// Remember the first list so that an intervening tag with different
+    /// attributes doesn't evict a repeating one.
+    first_attributes: Option<AttributeRun>,
+}
+
+/// The input from the first attribute through the closing '>', and the
+/// attributes it produced on the tape.
+struct AttributeRun {
+    markup: std::ops::Range<usize>,
+    start: u32,
+    length: u32,
 }
 
 /// An element whose start tag the scanner has read, and whose end tag it has not read yet.
@@ -219,7 +234,7 @@ fn scan<T: CodeUnit>(input: &[T], tape: &mut RustHtmlFragmentTape) -> bool {
     tape.operations.clear();
     tape.attributes.clear();
     tape.open_elements.clear();
-    for tag in tape.tags.drain(..) {
+    for ScannedTag { tag, .. } in tape.tags.drain(..) {
         tape.tag_slots[tag.index()] = 0;
     }
     tape.tag_names.clear();
@@ -369,26 +384,11 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
             return false;
         }
 
-        let first_attribute = self.tape.attributes.len();
-        loop {
-            self.skip_whitespace();
-            if self.peek() == u16::from(b'>') || self.peek() == u16::from(b'/') {
-                break;
-            }
-            if !self.scan_attribute(tag, first_attribute) {
-                return false;
-            }
-        }
-
         let is_void = tag == tag_id!("br") || tag == tag_id!("input");
-        if self.consume(b'/') && !is_void {
-            return false;
-        }
-        if !self.consume(b'>') {
-            return false;
-        }
-
         let tag_slot = self.tag_slot(tag);
+        let Some((start, length)) = self.scan_attributes(tag_slot, is_void) else {
+            return false;
+        };
         self.tape.operations.push(RustFfiHtmlFragmentOperation {
             kind: if is_void {
                 RustFfiHtmlFragmentOperationKind::AppendVoidElement
@@ -398,8 +398,8 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
             is_ascii: false,
             is_newline_then_spaces: false,
             tag_slot,
-            start: first_attribute as u32,
-            length: (self.tape.attributes.len() - first_attribute) as u32,
+            start,
+            length,
         });
         if !is_void {
             self.tape.open_elements.push(UnclosedElement {
@@ -409,6 +409,51 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
             });
         }
         true
+    }
+
+    fn scan_attributes(&mut self, tag_slot: u8, is_void: bool) -> Option<(u32, u32)> {
+        self.skip_whitespace();
+        if self.consume(b'>') {
+            return Some((0, 0));
+        }
+        // OPTIMIZATION: The same start tag often appears in every item of a list.
+        //               For the same tag name and identical input through the closing
+        //               '>', we can refer to the attributes already on the tape. We
+        //               checked the nesting of this element before getting here.
+        let slot = usize::from(tag_slot);
+        if let Some(run) = &self.tape.tags[slot].first_attributes
+            && let Some(candidate) = self.input[self.offset..].get(..run.markup.len())
+            && candidate.last().is_some_and(|&last| last.into() == u16::from(b'>'))
+            && candidate == &self.input[run.markup.clone()]
+        {
+            self.offset += run.markup.len();
+            return Some((run.start, run.length));
+        }
+        let tag = self.tape.tags[slot].tag;
+        let markup_start = self.offset;
+        let first_attribute = self.tape.attributes.len();
+        while self.peek() != u16::from(b'>') && self.peek() != u16::from(b'/') {
+            if !self.scan_attribute(tag, first_attribute) {
+                return None;
+            }
+            self.skip_whitespace();
+        }
+        if self.consume(b'/') && !is_void {
+            return None;
+        }
+        if !self.consume(b'>') {
+            return None;
+        }
+        let length = (self.tape.attributes.len() - first_attribute) as u32;
+        let start = first_attribute as u32;
+        if length != 0 && self.tape.tags[slot].first_attributes.is_none() {
+            self.tape.tags[slot].first_attributes = Some(AttributeRun {
+                markup: markup_start..self.offset,
+                start,
+                length,
+            });
+        }
+        Some((start, length))
     }
 
     /// Scans one attribute of a start tag of `tag`, whose attributes so far start at `first_attribute`.
@@ -514,7 +559,10 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
         let index = tag.index();
         if self.tape.tag_slots[index] == 0 {
             let tag_name = self.tag_name(tag);
-            self.tape.tags.push(tag);
+            self.tape.tags.push(ScannedTag {
+                tag,
+                first_attributes: None,
+            });
             self.tape.tag_names.push(tag_name);
             // NB: There are fewer supported tags than a byte holds.
             self.tape.tag_slots[index] = self.tape.tags.len() as u8;
@@ -659,6 +707,28 @@ mod tests {
         assert!(scan(b"<i></i><div></div>".as_slice(), &mut tape));
         assert_eq!(slots(&tape), [0, 1]);
         assert_eq!(tape.tag_names, [tag_id!("i").index(), tag_id!("div").index()]);
+    }
+
+    #[test]
+    fn identical_start_tags_share_attributes_within_one_scan() {
+        let mut tape = RustHtmlFragmentTape::default();
+        let markup = b"<div class='row'><input checked></div><div class='row'><input type='text'><input checked></div>";
+        assert!(scan(markup.as_slice(), &mut tape));
+        assert_eq!(tape.operations[0], tape.operations[3]);
+        assert_ne!(tape.operations[1], tape.operations[4]);
+        assert_eq!(tape.operations[1], tape.operations[5]);
+        assert_eq!(tape.attributes.len(), 3);
+        assert!(scan(b"<div class='row'></div>".as_slice(), &mut tape));
+        assert_eq!(tape.attributes.len(), 1);
+        let row = scan_str("<div class='café'></div>").unwrap();
+        assert_eq!(
+            scan_str("<div class='café'></div><div  class='café'></div>").unwrap(),
+            row.repeat(2)
+        );
+        assert!(!accepts("<div type='radio'></div><input type='radio'>"));
+        assert!(!accepts("<a href='x'><a href='x'></a></a>"));
+        assert!(!accepts("<input checked><input checked checked>"));
+        assert!(!accepts("<input checked><input checked"));
     }
 
     #[test]
