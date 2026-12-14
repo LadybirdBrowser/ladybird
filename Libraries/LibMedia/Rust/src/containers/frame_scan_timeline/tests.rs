@@ -628,6 +628,19 @@ fn a_seek_among_the_bytes_after_the_last_frame_lands_where_the_frames_end() {
 }
 
 #[test]
+fn a_seek_a_nanosecond_before_the_frames_end_lands_on_the_last_frame() {
+    // The target is less than half a tick before the end of the last frame.
+    let mut fixture = Fixture::estimated(Duration::from_milliseconds(2_000));
+    fixture.set_non_frame_bytes(FILE_BYTE_SIZE - 200, FILE_BYTE_SIZE);
+    fixture.arrive(0, FILE_BYTE_SIZE);
+    fixture.scan();
+
+    let seeked = fixture.seek_to(Duration::from_milliseconds(23_952) - Duration::from_nanoseconds(1));
+    assert_eq!(seeked.byte_position, 99_700);
+    assert_eq!(seeked.timestamp, Duration::from_milliseconds(23_928));
+}
+
+#[test]
 fn a_range_reaches_the_next_across_bytes_that_hold_no_frames() {
     // Once the bytes between the two ranges arrive, the first walks through the ones holding no frames
     // to the second, which moves back by the time the gap had given them.
