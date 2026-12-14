@@ -29,6 +29,7 @@ pub use dump::dump;
 pub use dump::node_text;
 
 use ak::Zone;
+use ak::ZoneMap;
 use ak::ZoneVec;
 
 use crate::bytecode::OpCode;
@@ -1709,6 +1710,9 @@ pub struct Graph<'z> {
     pub zone: &'z Zone,
     /// Every node the graph ever had: passes remove nodes from blocks, never from here.
     pub nodes: ZoneVec<'z, Node<'z>>,
+    /// The constant node of each value and representation. Like the nodes themselves,
+    /// these stay in the graph from the builder through all the passes.
+    pub(crate) constants: ZoneMap<'z, (u64, Repr), NodeId>,
     /// Only escape analysis adds virtual objects. Until then frame state walks need no second
     /// pass to find their properties.
     pub has_virtual_objects: bool,
@@ -1785,6 +1789,7 @@ impl<'z> Graph<'z> {
         Self {
             zone,
             nodes: ZoneVec::new_in(zone),
+            constants: ZoneMap::new_in(zone),
             has_virtual_objects: false,
             has_virtual_arguments: false,
             blocks: ZoneVec::new_in(zone),
@@ -1816,6 +1821,7 @@ impl<'z> Graph<'z> {
         let Graph {
             zone: _,
             nodes,
+            constants,
             has_virtual_objects,
             has_virtual_arguments,
             blocks,
@@ -1842,6 +1848,7 @@ impl<'z> Graph<'z> {
         unwritten.union_with(unwritten_slots);
         Graph {
             zone,
+            constants: ZoneMap::from_iter_in(constants.iter().map(|(&key, &id)| (key, id)), zone),
             has_virtual_objects: *has_virtual_objects,
             has_virtual_arguments: *has_virtual_arguments,
             nodes: ZoneVec::from_iter_in(
@@ -1918,6 +1925,19 @@ impl<'z> Graph<'z> {
     pub fn add(&mut self, op: Op<'z>, inputs: &[NodeId], repr: Option<Repr>, pc: u32) -> NodeId {
         let inputs = self.list(inputs);
         self.add_node(Node::new(op, inputs, repr, pc))
+    }
+
+    /// The tagged constant node with `bits`, adding it if it is new.
+    pub fn constant(&mut self, bits: u64) -> NodeId {
+        self.typed_constant(bits, Repr::Tagged)
+    }
+
+    /// The constant node with `bits` in representation `repr`, adding it if it is new.
+    pub fn typed_constant(&mut self, bits: u64, repr: Repr) -> NodeId {
+        if let Some(&node) = self.constants.get(&(bits, repr)) {
+            return node;
+        }
+        self.add(Op::Constant(bits), &[], Some(repr), 0)
     }
 
     /// Records that the code relies on `dependency`, which makes the
@@ -2092,7 +2112,12 @@ impl<'z> Graph<'z> {
         let id = NodeId::from_index(self.nodes.len());
         match node.op {
             Op::VirtualObject { .. } => self.has_virtual_objects = true,
-            Op::Constant(bits) if value::virtual_arguments_kind(bits).is_some() => self.has_virtual_arguments = true,
+            Op::Constant(bits) => {
+                self.has_virtual_arguments |= value::virtual_arguments_kind(bits).is_some();
+                if let Some(repr) = node.repr {
+                    self.constants.insert((bits, repr), id);
+                }
+            }
             _ => {}
         }
         self.nodes.push(node);
@@ -2344,6 +2369,23 @@ mod tests {
             assert!(matches!(graph.node(control).op, Op::Jump { target } if target == new_id(2)));
             assert_eq!(graph.osr_entries, [(10, new_id(3))]);
         }
+    }
+
+    #[test]
+    fn constants_are_shared_by_bits_and_representation_even_in_a_copy() {
+        let mut graph = Graph::default();
+        let zero = graph.add(Op::Constant(0), &[], Some(Repr::Int32), 0);
+        let tagged = graph.constant(0);
+        assert_ne!(tagged, zero);
+        assert_eq!(graph.typed_constant(0, Repr::Int32), zero);
+        assert_eq!(graph.constant(0), tagged);
+
+        let mut copy = graph.clone_in(crate::test_zone());
+        assert_eq!(copy.typed_constant(0, Repr::Int32), zero);
+        assert_eq!(copy.constant(0), tagged);
+        copy.constant(1);
+        assert_eq!(copy.nodes.len(), 3);
+        assert_eq!(graph.nodes.len(), 2);
     }
 
     #[test]

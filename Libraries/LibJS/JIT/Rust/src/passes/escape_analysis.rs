@@ -45,7 +45,6 @@
 //! of the callee, so closures that would be one escape at those too.
 
 use super::edit;
-use super::edit::Constants;
 use super::edit::Replacements;
 use crate::code::ExitKind;
 use crate::code::Repr;
@@ -532,8 +531,7 @@ fn replace_objects<'w>(graph: &mut Graph, analysis: &Analysis, work: &'w Zone) -
             .is_some_and(|root| !analysis.escaped.contains(root.index()))
     };
 
-    let mut constants = Constants::new(graph, work);
-    let undefined = constants.get(graph, value::UNDEFINED);
+    let undefined = graph.constant(value::UNDEFINED);
     let mut replacements = Replacements::new(graph, work);
     let mut removed = ZoneBitSet::new_in(graph.nodes.len(), work);
     let block_count = graph.blocks.len();

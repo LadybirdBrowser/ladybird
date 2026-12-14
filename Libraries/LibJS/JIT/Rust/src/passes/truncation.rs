@@ -29,7 +29,6 @@
 //! they first become unsigned comparisons of those bits, which leaves the
 //! shifts unused.
 
-use super::edit::Constants;
 use crate::code::Repr;
 use crate::ir::BinaryOp;
 use crate::ir::ElementsKind;
@@ -136,8 +135,7 @@ fn uint32_operand(graph: &Graph, value: NodeId, float64: bool) -> Option<Uint32O
 
 /// Makes comparisons of uint32 values unsigned int32 comparisons of their
 /// bits.
-fn compare_uint32_bits(graph: &mut Graph, work: &Zone) {
-    let mut constants = Constants::new(graph, work);
+fn compare_uint32_bits(graph: &mut Graph) {
     for block in 0..graph.blocks.len() {
         for index in 0..graph.blocks[block].body.len() {
             let node = graph.blocks[block].body[index];
@@ -158,7 +156,7 @@ fn compare_uint32_bits(graph: &mut Graph, work: &Zone) {
             }
             let inputs = [lhs, rhs].map(|operand| match operand {
                 Uint32Operand::Bits(value) => value,
-                Uint32Operand::Constant(integer) => constants.get_typed(graph, u64::from(integer), Repr::Int32),
+                Uint32Operand::Constant(integer) => graph.typed_constant(u64::from(integer), Repr::Int32),
             });
             let data = &mut graph.nodes[node.index()];
             data.op = Op::Int32Compare {
@@ -170,7 +168,7 @@ fn compare_uint32_bits(graph: &mut Graph, work: &Zone) {
 }
 
 pub fn run(graph: &mut Graph, work: &Zone) {
-    compare_uint32_bits(graph, work);
+    compare_uint32_bits(graph);
     let count = graph.nodes.len();
     let mut wrapping = ZoneBitSet::new_in(count, work);
     // The users of each node, with the index of the input that it is: those of node `n` are

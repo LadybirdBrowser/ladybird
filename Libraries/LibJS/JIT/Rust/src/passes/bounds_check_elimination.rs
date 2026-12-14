@@ -47,7 +47,6 @@ use ak::Zone;
 use ak::ZoneVec;
 
 use super::dominators::Dominators;
-use super::edit::Constants;
 use super::edit::Replacements;
 use crate::code::ExitKind;
 use crate::code::Repr;
@@ -693,10 +692,9 @@ pub fn run(graph: &mut Graph, work: &Zone) {
         replacements.replace(check, graph.node(check).inputs[0]);
         removed.insert(check.index());
     }
-    let mut constants = Constants::new(graph, work);
     let mut guard_nodes = ZoneVec::new_in(work);
     for (value, bound) in guards.iter().copied() {
-        let count = constants.get_typed(graph, u64::from((bound as i32).cast_unsigned()), Repr::Int32);
+        let count = graph.typed_constant(u64::from((bound as i32).cast_unsigned()), Repr::Int32);
         let (frame_state, pc) = (graph.node(value).frame_state, graph.node(value).pc);
         let guard = graph.add_node(Node {
             op: Op::CheckBounds,
@@ -723,7 +721,7 @@ pub fn run(graph: &mut Graph, work: &Zone) {
         let replacement = if offset == 0 {
             value
         } else {
-            let offset = constants.get_typed(graph, u64::from((offset as i32).cast_unsigned()), Repr::Int32);
+            let offset = graph.typed_constant(u64::from((offset as i32).cast_unsigned()), Repr::Int32);
             let sum = graph.add(
                 Op::Int32WrappingBinary { op: BinaryOp::Add },
                 &[value, offset],
