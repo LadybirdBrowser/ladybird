@@ -890,8 +890,12 @@ struct VideoPlayback {
 
 impl VideoPlayback {
     fn create() -> Self {
+        Self::create_with_audio_output_factory(AudioOutputFactory::create_null())
+    }
+
+    fn create_with_audio_output_factory(audio_output_factory: Arc<AudioOutputFactory>) -> Self {
         let event_loop = ManuallyPumpedEventLoop::create();
-        let manager = create_manager(&event_loop, PlaybackMode::Default);
+        let manager = PlaybackManager::create(event_loop.handle(), audio_output_factory, PlaybackMode::Default);
         let added_tracks = Rc::new(RefCell::new(None));
         {
             let added_tracks = added_tracks.clone();
@@ -1398,6 +1402,34 @@ fn an_audio_output_that_fails_to_open_disables_audio() {
 
     manager.disable_an_audio_track(&track);
     assert_eq!(manager.state(), PlaybackState::Ended);
+}
+
+// A source with audio that is added during playback starts its audio sink at once, and an output that fails to open
+// as it starts leaves playback going without audio.
+#[test]
+fn an_audio_output_that_fails_to_open_during_playback_disables_audio() {
+    let _installed_decoders = install_decoders();
+    let failing_output_factory = AudioOutputFactory::create(Box::new(|_, _, _, completion| {
+        completion(Err(Error::from_string_literal("The output could not be opened")));
+    }));
+    let playback = VideoPlayback::create_with_audio_output_factory(failing_output_factory);
+    let manager = &playback.manager;
+    let handle = manager.reserve_video_sink_handle(&playback.track);
+    PlaybackManager::set_video_sink_ticking(handle, true);
+    let edge = ScriptedVideoEdge::attach(handle);
+    start_playing(&edge, manager);
+
+    let (source_added, promise) = resolution_flag();
+    add_stream(manager, &load_test_file("Ogg/sine_opus_1005ms.ogg"), promise);
+    assert!(
+        playback
+            .event_loop
+            .pump_until(|| source_added.get(), Duration::from_seconds(2))
+    );
+    assert_eq!(manager.state(), PlaybackState::Playing);
+    assert!(manager.inner.borrow().core.audio_disabled_reason.is_some());
+    let time_reader = manager.inner.borrow().core.time_reader.clone();
+    assert!(time_reader.time_state(MonotonicTime::now()).is_advancing);
 }
 
 // A clock that replaces the playback's clock runs only while playback is playing, not from when the owner asks to play.
