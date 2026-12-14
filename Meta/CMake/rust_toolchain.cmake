@@ -23,19 +23,27 @@ if (NOT DEFINED CACHE{RUST_TARGET_TRIPLE})
     set(RUST_TARGET_TRIPLE "${host_triple}" CACHE INTERNAL "Rust target triple")
 endif()
 
-function(rust_check_linker_plugin_lto result_var reason_var)
-    set(${result_var} FALSE PARENT_SCOPE)
-
+function(rust_llvm_major_version result_var)
     execute_process(
         COMMAND "${RUST_RUSTC}" -vV
         OUTPUT_VARIABLE rustc_verbose
         WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     )
-    if (NOT rustc_verbose MATCHES "LLVM version: ([0-9]+)")
+    if (rustc_verbose MATCHES "LLVM version: ([0-9]+)")
+        set(${result_var} "${CMAKE_MATCH_1}" PARENT_SCOPE)
+    else()
+        set(${result_var} "" PARENT_SCOPE)
+    endif()
+endfunction()
+
+function(rust_check_linker_plugin_lto result_var reason_var)
+    set(${result_var} FALSE PARENT_SCOPE)
+
+    rust_llvm_major_version(rustc_llvm_version)
+    if (NOT rustc_llvm_version)
         set(${reason_var} "rustc does not name its LLVM version" PARENT_SCOPE)
         return()
     endif()
-    set(rustc_llvm_version "${CMAKE_MATCH_1}")
 
     # CMake identifies the linker once for a build directory, so this asks the compiler about the one selected now.
     set(linker_option "")
