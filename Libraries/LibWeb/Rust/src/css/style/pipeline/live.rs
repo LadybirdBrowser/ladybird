@@ -2797,9 +2797,9 @@ struct FollowScratch {
     later_blooms: HashMap<StyleNodeID, u64>,
 }
 
-/// What the changed element being followed matches of each compound on its own and from it
-/// leftwards, after and before, by the map's memo slot of the compound or of its kind of own tests,
-/// which a follower forgets for the next element.
+/// The answers for one changed element, before and after the transaction. We cache
+/// a compound's own tests separately from the walk to its left, so compounds with
+/// different tests can still share the result of that walk.
 struct CompoundMemo {
     /// The stamp of the element whose answers each slot holds: starting the next element is a new
     /// stamp, not a clearing.
@@ -2809,8 +2809,7 @@ struct CompoundMemo {
     stamp: u16,
 }
 
-/// What a memo answer of a compound is: of the element on its own or from it leftwards, after or
-/// before the transaction.
+/// Which part of the selector was matched and on which side of the transaction.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MemoKind {
     Own { before: bool },
@@ -4228,51 +4227,41 @@ impl<'a> Follower<'a> {
             }
             let answer = match kind {
                 MemoKind::Own { before } => follower.evaluate(compound, element, before),
-                // NB: The compound's own tests were answered first, which the walk leftwards starts from.
-                MemoKind::Leftwards { before } => {
-                    let known = follower.memo.get(own, MemoKind::Own { before });
-                    follower.matches_from_knowing(compound, element, before, known)
-                }
+                MemoKind::Leftwards { before } => follower.matches_left_of(compound, element, before),
             };
             follower.memo.set(slot, kind, answer);
             answer
         };
         let after = memoized(self, own, MemoKind::Own { before: false });
-        if after.is_some() && after == memoized(self, own, MemoKind::Own { before: true }) {
+        let before = memoized(self, own, MemoKind::Own { before: true });
+        if after.is_some() && after == before {
             return false;
         }
-        // With no combinator to the left, the compound's own answer is the whole answer.
         let Some(leftwards) = leftwards else {
             return true;
         };
-        let after = memoized(self, leftwards, MemoKind::Leftwards { before: false });
-        let before = memoized(self, leftwards, MemoKind::Leftwards { before: true });
+
+        // Only a match of the compound itself can depend on the rest of the selector.
+        let mut matches = |own, before| match own {
+            Some(true) => memoized(self, leftwards, MemoKind::Leftwards { before }),
+            answer => answer,
+        };
+        let after = matches(after, false);
+        let before = matches(before, true);
         !matches!((before, after), (Some(before), Some(after)) if before == after)
     }
 
-    /// Whether `element` matches the selector `compound` is of, from that compound leftwards, in
-    /// the facts from before the transaction where it is `before`, or none where that cannot be
-    /// told.
+    /// Whether `element` matched `compound` and everything to its left, or none if unknown.
     fn matches_from(&mut self, compound: Dependency, element: StyleNodeID, before: bool) -> Option<bool> {
-        self.matches_from_knowing(compound, element, before, MemoAnswer::Unasked)
-    }
-
-    /// As [`Self::matches_from`], with what the element answers for the compound's own tests
-    /// where `own` says it is known.
-    fn matches_from_knowing(
-        &mut self,
-        compound: Dependency,
-        element: StyleNodeID,
-        before: bool,
-        own: MemoAnswer,
-    ) -> Option<bool> {
-        let own = match own {
-            MemoAnswer::Answered(own) => own,
-            MemoAnswer::Unasked => self.evaluate(compound, element, before),
-        };
-        if !own? {
+        if !self.evaluate(compound, element, before)? {
             return Some(false);
         }
+        self.matches_left_of(compound, element, before)
+    }
+
+    /// Whether an element matching `compound` matches the selector to its left,
+    /// using the facts before the transaction where `before` is set.
+    fn matches_left_of(&mut self, compound: Dependency, element: StyleNodeID, before: bool) -> Option<bool> {
         let Some((combinator, left)) = self.map.left(compound) else {
             return Some(true);
         };
@@ -4927,6 +4916,43 @@ mod tests {
         remove_class(&mut engine, nodes[2], "item");
         run_style_update(&mut engine, nodes[0]);
         assert_live_matches_cold(&mut engine, nodes[0]);
+    }
+
+    #[test]
+    fn invalidation_checks_a_common_selector_prefix_once() {
+        use super::super::counters::StyleCounter;
+        use super::super::test_support::*;
+
+        fn tests_for(selectors: &str) -> u64 {
+            let (mut engine, nodes) = document_with_children(2);
+            let sheet = add_sheet(&mut engine, TreeScopeID::DOCUMENT);
+            add_rules(&mut engine, sheet, &format!("{selectors} {{ color: green }}"));
+            add_class(&mut engine, nodes[0], "list");
+            start_live_on(&mut engine, nodes[0], 1);
+            let tests = |engine: &StyleEngine| {
+                engine
+                    .retained
+                    .live_counters
+                    .get(StyleCounter::InvalidationTests as u32)
+            };
+            let before = tests(&engine);
+            add_class(&mut engine, nodes[1], "on");
+            run_style_update(&mut engine, nodes[0]);
+            let checked = tests(&engine) - before;
+            assert_live_matches_cold(&mut engine, nodes[0]);
+            checked
+        }
+
+        // There are no descendants to visit. Only the shared prefix has to be tested.
+        let one = tests_for(".list > .on .a");
+        assert!(one > 0);
+        assert_eq!(tests_for(".list > .on .a, .list > .on .b, .list > .on .c"), one);
+
+        // The second compound has different tests, but still walks to the same parent.
+        assert_eq!(
+            tests_for(".list > .on .a, .list > div.on .b"),
+            one + tests_for("div.on .b")
+        );
     }
 
     #[test]
