@@ -444,6 +444,22 @@ impl ExtensionUuids {
         self.forget_if(id, |_| true, delete_what_was_kept)
     }
 
+    /// Unpins the UUID of the extension with the ID, once what was kept for it is deleted, and returns it. A pinned UUID
+    /// is never in the file, so this leaves what the file binds the ID to for forget().
+    pub fn unpin(
+        &mut self,
+        id: &str,
+        delete_what_was_kept: impl FnOnce(&str) -> Result<(), String>,
+    ) -> Result<Option<String>, String> {
+        let Some(uuid) = self.pinned_uuids.get(id).cloned() else {
+            return Ok(None);
+        };
+        delete_what_was_kept(&uuid)?;
+        self.pinned_uuids.remove(id);
+        self.pinned_blocking_listeners.remove(id);
+        Ok(Some(uuid))
+    }
+
     /// Forgets the UUID of the extension with the ID as forget() does, but only if the ID is bound to the directory, a
     /// canonical path, so that what another extension with the ID uses is kept.
     pub fn forget_if_bound_to(
@@ -983,6 +999,27 @@ mod tests {
         second.reread().unwrap();
         assert!(second.is_in_use(&new_uuid));
         assert!(!second.is_in_use(&uuid));
+    }
+
+    #[test]
+    fn a_pinned_uuid_is_in_use_until_it_is_unpinned() {
+        let mut uuids = ExtensionUuids::load(None).unwrap();
+        let uuid = "00000000-0000-4000-8000-0000000000aa";
+        uuids.pin("a@example.com", uuid).unwrap();
+        assert!(uuids.is_in_use(uuid));
+
+        // Each unpin deletes what was kept for it, as the extension may have been pinned to it again since.
+        for _ in 0..2 {
+            let mut deleted = Vec::new();
+            let forgotten = uuids.unpin("a@example.com", |uuid| {
+                deleted.push(uuid.to_owned());
+                Ok(())
+            });
+            assert_eq!(forgotten, Ok(Some(uuid.to_owned())));
+            assert_eq!(deleted, [uuid]);
+            assert!(!uuids.is_in_use(uuid));
+            uuids.pin("a@example.com", uuid).unwrap();
+        }
     }
 
     #[test]
