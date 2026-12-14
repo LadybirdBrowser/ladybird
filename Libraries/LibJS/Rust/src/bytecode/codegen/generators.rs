@@ -541,31 +541,24 @@ fn generate_yield(
     generator.jump(continuation.received);
 }
 
-/// How the resources of a scope are disposed of, if the scope has `using` or `await using` declarations.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum DisposalKind {
-    Sync,
-    Async,
-}
-
 /// Disposes of the resources in `stack`, which replaces the completion with a throw completion if a dispose method throws.
 // https://tc39.es/ecma262/#sec-disposeresources
 pub(super) fn emit_dispose_resources(
     generator: &mut Generator<'_>,
-    kind: DisposalKind,
+    kind: DisposableResourceKind,
     stack: Operand,
     completion_type: Operand,
     completion_value: Operand,
 ) {
     match kind {
-        DisposalKind::Sync => {
+        DisposableResourceKind::SyncDispose => {
             generator.put(op::DisposeResources {
                 stack,
                 completion_type,
                 completion_value,
             });
         }
-        DisposalKind::Async => {
+        DisposableResourceKind::AsyncDispose => {
             // NB: DisposeResources awaits between some of its steps here, so the bytecode performs it one step at a
             //     time, with an Await after each step that asks for one.
             let awaited = CompletionRegisters::allocate(generator);

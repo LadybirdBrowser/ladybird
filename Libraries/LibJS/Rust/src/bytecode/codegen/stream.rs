@@ -54,7 +54,6 @@ use super::emitter::FrameLayout;
 use super::emitter::OperandPosition;
 use super::environment::location_for_instructions;
 use super::generators::CompletionRegisters;
-use super::generators::DisposalKind;
 use super::generators::emit_dispose_resources;
 use super::generators::generate_await_of_value;
 use super::generators::generate_await_with_completions;
@@ -595,7 +594,7 @@ pub(super) enum FinalizerKind {
 pub(super) struct Disposal {
     stack: Operand,
     held: HeldRegisters,
-    kind: DisposalKind,
+    kind: DisposableResourceKind,
 }
 
 /// What is going on around the code being emitted, innermost last.
@@ -1224,14 +1223,10 @@ impl Generator<'_> {
     }
 
     /// Start a disposal scope at its first resource. Any `await using` makes the whole scope asynchronous.
-    pub(super) fn begin_disposal(&mut self, hint: DisposableResourceKind) {
-        let kind = match hint {
-            DisposableResourceKind::SyncDispose => DisposalKind::Sync,
-            DisposableResourceKind::AsyncDispose => DisposalKind::Async,
-        };
+    pub(super) fn begin_disposal(&mut self, kind: DisposableResourceKind) {
         if let Some(disposal) = self.current_disposal() {
-            if kind == DisposalKind::Async {
-                disposal.kind = DisposalKind::Async;
+            if kind == DisposableResourceKind::AsyncDispose {
+                disposal.kind = kind;
             }
             return;
         }
