@@ -25,7 +25,7 @@ namespace WebView::ExtensionContentScripts {
 // NB: An about:blank or about:srcdoc frame inherits its origin from its parent, if the origin is the same, and a parent
 //     that is such a frame itself inherited it from its own parent.
 // FIXME: Match a top-level about:blank document against the URL of the document that it inherits its origin from.
-static Optional<URL::URL> principal_url_of(CanonicalNavigable const& navigable, URL::Origin const& origin)
+Optional<URL::URL> principal_url_of(CanonicalNavigable const& navigable, URL::Origin const& origin)
 {
     if (origin.is_opaque())
         return {};

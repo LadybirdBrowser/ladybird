@@ -16,6 +16,7 @@
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionWebNavigation.h>
@@ -58,6 +59,8 @@ struct HeldParserStart {
     Web::HTML::CrossProcessId operation_id;
     Web::HTML::CrossProcessId navigable_id;
     Web::HTML::CrossProcessId document_id;
+    // The URL of the document that the held document inherits its origin from, if it does.
+    Optional<URL::URL> principal_url;
     // Whether the document became active, and the listeners got the event.
     bool is_active { false };
     struct Recipient {
@@ -223,7 +226,13 @@ static void fire(StringView event_name, ExtensionNavigation const& navigation, O
         WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
             documents.append(document_id);
             pages.set(document_id, page); }, WebContentPage::IncludeDocumentsToCommit::Yes);
-        auto awaits_recipients = held_parser_start_token.has_value() && extension->may_inject_into(navigation.url, {}, false, navigation.tab_id);
+        // NB: A listener may inject into an about:blank or about:srcdoc document through the document that it inherits
+        //     its origin from, with matchAboutBlank.
+        bool awaits_recipients = false;
+        if (held_parser_start_token.has_value()) {
+            if (auto hold = held_parser_starts().find(*held_parser_start_token); hold != held_parser_starts().end())
+                awaits_recipients = extension->may_inject_into(navigation.url, hold->value.principal_url, true, navigation.tab_id);
+        }
         // NB: Only an active document is waited for: one that is yet to commit may never run its listeners.
         HashTable<Web::HTML::CrossProcessId> active_documents;
         if (awaits_recipients)
@@ -272,12 +281,13 @@ bool hold_parser_start(Web::HTML::CrossProcessId operation_id, CanonicalNavigabl
     auto navigation = navigation_of(navigable, document.creation_url());
     if (!navigation.has_value())
         return false;
+    auto principal_url = ExtensionContentScripts::principal_url_of(navigable, document.origin());
     auto holds = any_of(Application::extension_registry().extensions(), [&](auto const& extension) {
         if (!extension->uses_web_navigation())
             return false;
         Vector<Web::HTML::CrossProcessId> documents;
         WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage&, Web::HTML::CrossProcessId document_id) { documents.append(document_id); }, WebContentPage::IncludeDocumentsToCommit::Yes);
-        return extension->holds_parser_start(document.creation_url(), navigation->tab_id, documents);
+        return extension->holds_parser_start(document.creation_url(), principal_url, navigation->tab_id, documents);
     });
     if (!holds)
         return false;
@@ -301,7 +311,7 @@ bool hold_parser_start(Web::HTML::CrossProcessId operation_id, CanonicalNavigabl
     });
     if (Application::the().web_content_options().is_test_mode == IsTestMode::No)
         cap->start();
-    held_parser_starts().set(token, { .token = token, .page = page, .operation_id = operation_id, .navigable_id = navigable.id(), .document_id = document.id(), .is_active = false, .awaited_recipients = {}, .cap = move(cap) });
+    held_parser_starts().set(token, { .token = token, .page = page, .operation_id = operation_id, .navigable_id = navigable.id(), .document_id = document.id(), .principal_url = move(principal_url), .is_active = false, .awaited_recipients = {}, .cap = move(cap) });
     return true;
 }
 
