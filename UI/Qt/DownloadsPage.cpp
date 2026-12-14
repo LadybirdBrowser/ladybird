@@ -6,6 +6,10 @@
 
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
+#include <LibCore/StandardPaths.h>
+#include <LibFileSystem/FileSystem.h>
+#include <LibWebView/URL.h>
+#include <UI/Qt/Application.h>
 #include <UI/Qt/DownloadsPage.h>
 
 namespace Ladybird {
@@ -34,19 +38,31 @@ static String path_string_for_display(StringView path)
     return String::from_utf8_with_replacement_character(path, String::WithBOMHandling::No);
 }
 
-static JsonObject serialize_download(FileDownloader::Download const& download)
+static bool file_of_download_is_missing(FileDownloader::Download const& download)
 {
+    return download.status == FileDownloader::DownloadStatus::Completed && !FileSystem::exists(download.destination.string());
+}
+
+JsonObject DownloadsPage::serialize_download(FileDownloader::Download const& download) const
+{
+    auto directory = download.destination.dirname();
     JsonObject serialized;
     serialized.set("id"sv, download.id);
     serialized.set("url"sv, download.url.serialize());
     serialized.set("fileName"sv, path_string_for_display(download.destination.basename()));
-    serialized.set("destination"sv, path_string_for_display(download.destination.string().view()));
+    serialized.set("directory"sv, path_string_for_display(directory));
+    if (directory != m_downloads_directory) {
+        auto folder = directory.starts_with(m_home_directory_prefix)
+            ? ByteString::formatted("~/{}", directory.substring_view(m_home_directory_prefix.length()))
+            : ByteString { directory };
+        serialized.set("folder"sv, path_string_for_display(folder));
+    }
     serialized.set("status"sv, status_to_string(download.status));
+    serialized.set("fileIsMissing"sv, file_of_download_is_missing(download));
     serialized.set("downloadedSize"sv, download.downloaded_size);
     serialized.set("totalSize"sv, download.total_size.has_value() ? JsonValue { *download.total_size } : JsonValue {});
     serialized.set("error"sv, download.error.value_or(String {}));
     serialized.set("canResume"sv, download.can_resume);
-    serialized.set("connectionCount"sv, download.connection_count);
     serialized.set("isWaitingToRetry"sv, download.is_waiting_to_retry);
     serialized.set("bytesPerSecond"sv, download.bytes_per_second.has_value() ? JsonValue { *download.bytes_per_second } : JsonValue {});
 
@@ -77,6 +93,8 @@ static bool is_download_of_session(FileDownloader::Download const& download, Web
 DownloadsPage::DownloadsPage(u64 web_ui_id, WebView::IsPrivate is_private)
     : WebUIPage(web_ui_id)
     , m_is_private(is_private)
+    , m_downloads_directory(Core::StandardPaths::downloads_directory())
+    , m_home_directory_prefix(ByteString::formatted("{}/", Core::StandardPaths::home_directory()))
 {
 }
 
@@ -96,6 +114,8 @@ void DownloadsPage::received_message(String const& name, JsonValue const& data)
         open_download(data);
     else if (name == "showDownloadInFolder"sv)
         show_download_in_folder(data);
+    else if (name == "copyDownloadLink"sv)
+        copy_download_link(data);
 }
 
 void DownloadsPage::download_added(FileDownloader::Download const& download)
@@ -191,6 +211,11 @@ void DownloadsPage::open_download(JsonValue const& data)
 
     if (!consume_user_activation())
         return;
+
+    if (file_of_download_is_missing(*download)) {
+        download_updated(*download);
+        return;
+    }
     RemoteDownloads::the().open(download->id);
 }
 
@@ -206,6 +231,15 @@ void DownloadsPage::show_download_in_folder(JsonValue const& data)
     if (!consume_user_activation())
         return;
     RemoteDownloads::the().show_in_folder(download->id);
+}
+
+void DownloadsPage::copy_download_link(JsonValue const& data)
+{
+    auto download = download_from_message(data, m_is_private);
+    if (!download.has_value() || !consume_user_activation())
+        return;
+
+    Application::the().set_clipboard_text(MUST(String::from_byte_string(WebView::url_text_to_copy(download->url))));
 }
 
 }
