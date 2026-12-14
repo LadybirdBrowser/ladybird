@@ -14,6 +14,12 @@ test("basic functionality", () => {
     expect(string.at(-Infinity)).toBeUndefined();
 });
 
+test("negative indices are truncated before counting from the end", () => {
+    expect("abc".at(-0.9)).toBe("a");
+    expect("abc".at(-1.9)).toBe("c");
+    expect("abc".at(-(2 ** 32))).toBeUndefined();
+});
+
 test("UTF-16", () => {
     var s = "😀";
     expect(s).toHaveLength(2);
