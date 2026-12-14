@@ -1,0 +1,11 @@
+[["/panel.html","Reading list"],false,["/war/other.html","Tab"],["/panel.html","Global"],["/panel.html","Global"],"?global","?first","Only one of tabId and windowId can be specified.","Access denied for URL https://example.com/","sidebarAction.open may only be called from a user input handler","sidebarAction.close may only be called from a user input handler","sidebarAction.toggle may only be called from a user input handler","sidebarAction.open may only be called from a user input handler"]
+["open",true]
+?first
+true
+?second
+?first
+?second
+["toggle",false]
+["open",true]
+?second
+["close",false]

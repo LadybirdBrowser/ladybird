@@ -59,6 +59,52 @@ static bool shows_the_same(Vector<Optional<ExtensionActionState>> const& a, Vect
     return true;
 }
 
+ErrorOr<Optional<String>, String> handle_sidebar_request(Extension& extension, Optional<u64> current_window, bool user_activation, StringView namespace_name, StringView function_name, StringView arguments_json)
+{
+    if (!extension.is_loaded() || !extension.has_sidebar_action())
+        return "The extension has no sidebarAction API"_string;
+    auto& app = Application::the();
+    if (function_name.is_one_of("open"sv, "close"sv, "toggle"sv, "isOpen"sv)) {
+        auto window = current_window;
+        if (function_name == "isOpen"sv) {
+            auto arguments = JsonValue::from_string(arguments_json);
+            if (arguments.is_error() || !arguments.value().is_array())
+                return "Invalid arguments"_string;
+            auto const& array = arguments.value().as_array();
+            if (!array.is_empty()) {
+                if (!array.at(0).is_object())
+                    return "Invalid arguments"_string;
+                auto const& details = array.at(0).as_object();
+                if (auto id = details.get_i64("windowId"sv); id.has_value() && *id != -2) {
+                    if (*id < 0 || !ExtensionTabs::active_tab_of(*id).has_value())
+                        return MUST(String::formatted("Invalid window ID: {}", *id));
+                    window = *id;
+                }
+            }
+            return Optional<String> { window.has_value() && app.extension_sidebar_is_open(*window, extension.id()) ? "true"_string : "false"_string };
+        }
+        if (!user_activation)
+            return MUST(String::formatted("sidebarAction.{} may only be called from a user input handler", function_name));
+        if (!window.has_value())
+            return "No current window"_string;
+        auto open = app.extension_sidebar_is_open(*window, extension.id());
+        if (function_name == "open"sv || (function_name == "toggle"sv && !open))
+            TRY(app.open_extension_sidebar(*window, extension));
+        else if (open)
+            app.close_extension_sidebar(*window);
+        return Optional<String> {};
+    }
+    auto tab_ids = ExtensionTabs::tab_ids();
+    auto answer = extension.handle_action_request(namespace_name, function_name, arguments_json, tab_ids);
+    if (answer.is_error)
+        return move(answer.value);
+    if (answer.changed) {
+        app.refresh_extension_sidebars(extension.id());
+        app.extensions_did_change();
+    }
+    return Optional<String> { move(answer.value) };
+}
+
 void handle_request(WebContentPage& page, Extension& extension, Web::HTML::CrossProcessId document_id, u64 request_id, StringView namespace_name, StringView function_name, StringView arguments_json)
 {
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/action/getUserSettings
@@ -171,6 +217,7 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
     ClickAwaitingListeners click { .token = Extension::allocate_event_token(), .event_name = event_name, .awaited_documents = {} };
     WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
         click.awaited_documents.set(document_id, &page);
+        page.note_extension_click(document_id, click.token);
         page.async_deliver_extension_event(document_id, {}, click.token, event_name, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
     if (click.awaited_documents.is_empty()) {
         clicks_awaiting_listeners().remove(extension->id());

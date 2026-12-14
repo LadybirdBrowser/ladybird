@@ -119,11 +119,11 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    fn unchanged(result: Value) -> Self {
+    pub(super) fn unchanged(result: Value) -> Self {
         Self { result, changed: false }
     }
 
-    fn changed() -> Self {
+    pub(super) fn changed() -> Self {
         Self {
             result: Value::Null,
             changed: true,
@@ -253,7 +253,7 @@ fn icon_of_image_data(image: &Value) -> Result<ActionIcon, String> {
 
 // The icon of setIcon(), from the images of each size that its imageData gives, as the page decoded them: the
 // smallest that is at least as wide as the toolbar's icons, or else the widest. Gives none for an imageData of null.
-fn icon_of_details(details: &Map<String, Value>) -> Result<Option<ActionIcon>, String> {
+pub(super) fn icon_of_details(details: &Map<String, Value>) -> Result<Option<ActionIcon>, String> {
     // NB: The page loads and decodes the images of paths, and sends their pixels.
     if details.contains_key("path") {
         return Err("The icon's path was not loaded".to_owned());

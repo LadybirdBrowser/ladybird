@@ -11,6 +11,7 @@
 #include <LibWebCommon/WebView/Utilities.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionSidebar.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/HeadlessWebView.h>
@@ -113,8 +114,26 @@ ErrorOr<void, String> Application::open_extension_sidebar(u64 window_id, Extensi
         sidebar->attach();
         m_extension_sidebars.set(window_id, sidebar.release_nonnull());
     }
-    m_extension_sidebars.get(window_id).value()->show(url.release_value(), move(state->title));
+    m_extension_sidebars.get(window_id).value()->show(url.release_value(), move(state->action.title));
     return {};
+}
+
+void Application::refresh_extension_sidebar(u64 window_id)
+{
+    auto sidebar = m_extension_sidebars.get(window_id);
+    if (!sidebar.has_value())
+        return;
+    auto extension = extension_registry().find_by_id((*sidebar)->extension_id());
+    if (!extension || open_extension_sidebar(window_id, *extension).is_error())
+        close_extension_sidebar(window_id);
+}
+
+void Application::refresh_extension_sidebars(StringView extension_id)
+{
+    for (auto window_id : m_extension_sidebars.keys()) {
+        if (extension_sidebar_is_open(window_id, extension_id))
+            refresh_extension_sidebar(window_id);
+    }
 }
 
 void Application::close_extension_sidebar(u64 window_id)

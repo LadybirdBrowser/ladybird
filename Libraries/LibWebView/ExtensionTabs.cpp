@@ -382,6 +382,8 @@ static void placement_did_change(Vector<FFI::FfiPlacementEvent> events, DeliverE
 {
     schedule_tick();
     for (auto const& event : events) {
+        if (event.kind == FFI::FfiPlacementEventKind::TabActivated)
+            Application::the().refresh_extension_sidebar(event.window_id);
         if (event.kind == FFI::FfiPlacementEventKind::WindowRemoved)
             Application::the().close_extension_sidebar(event.window_id);
         if (event.kind == FFI::FfiPlacementEventKind::TabRemoved) {

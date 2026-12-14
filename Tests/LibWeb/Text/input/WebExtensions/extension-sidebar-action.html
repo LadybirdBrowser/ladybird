@@ -1,0 +1,46 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("sidebar-action"));
+        try {
+            const { nextMessage } = messageQueue();
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/war/sidebar.html`;
+            document.body.appendChild(iframe);
+            await nextMessage(message => message.ready);
+            const report = async data => JSON.parse(await internals.reportWindowForTesting(JSON.stringify(data)));
+            const { window: key } = await report({ window: null, tabs: ["this"], current: 0 });
+            const run = async (command, click = false) => {
+                iframe.contentWindow.postMessage(command, "*");
+                if (click) {
+                    const reply = await nextMessage(message => message.armed || "result" in message);
+                    if (!reply.armed) throw new Error(reply.result);
+                    const error = await internals.clickExtensionAction(id);
+                    if (error) throw new Error(error);
+                }
+                const { result } = await nextMessage(message => "result" in message);
+                println(JSON.stringify(result));
+                return result;
+            };
+            const loaded = async () => println((await nextMessage(message => message.panel)).panel);
+            const values = await run("values");
+            if (!Array.isArray(values)) throw new Error(`Unexpected sidebar values: ${JSON.stringify(values)}`);
+            await run("open", true);
+            await loaded();
+            await run("override");
+            await loaded();
+            const { tabs } = await report({ window: key, tabs: ["this", "new"], current: 1 });
+            await loaded();
+            await report({ window: key, tabs, current: 0 });
+            await loaded();
+            await run("toggle", true);
+            await run("open", true);
+            await loaded();
+            await run("close", true);
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>
