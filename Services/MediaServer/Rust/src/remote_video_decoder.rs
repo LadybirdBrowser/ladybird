@@ -1187,10 +1187,6 @@ impl VideoDecoder for RemoteVideoDecoder {
             self.start_server_decoder()?;
         }
 
-        if let Some(new_codec_configuration) = coded_frame.new_codec_configuration() {
-            self.codec_configuration = try_copy_bytes(new_codec_configuration)?.into_vec();
-        }
-
         let analyzed_frame = self.bitstream_analysis.as_mut().unwrap().analyze(coded_frame)?;
         let frame_to_send = analyzed_frame.restricted_frame.as_ref().unwrap_or(coded_frame);
         let ring_offset = self.write_to_ring(frame_to_send.data())?;
@@ -1198,6 +1194,9 @@ impl VideoDecoder for RemoteVideoDecoder {
         let mut new_codec_configuration = None;
         if let Some(configuration) = frame_to_send.new_codec_configuration() {
             new_codec_configuration = Some(try_copy_bytes(configuration)?.into_vec());
+        }
+        if let Some(configuration) = coded_frame.new_codec_configuration() {
+            self.codec_configuration = try_copy_bytes(configuration)?.into_vec();
         }
 
         let mut state = self.state.mutex.lock().unwrap();
