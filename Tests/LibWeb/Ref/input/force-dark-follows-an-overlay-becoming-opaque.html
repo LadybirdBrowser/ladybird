@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-follows-an-overlay-becoming-opaque-ref.html">
+<style>
+    @media (prefers-color-scheme: dark) {}
+    body { background: #111; }
+    main { position: fixed; inset: 0; background: white; will-change: opacity; opacity: 0.999; }
+</style>
+<main></main>
+<script>
+    internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.querySelector("main").style.opacity = "1";
+            requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait"));
+        });
+    });
+</script>

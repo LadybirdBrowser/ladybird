@@ -1285,15 +1285,9 @@ fn svg_marker_clip_rect(layout_arena: &impl PaintRead, slot: NodeSlotId, scale: 
     ))
 }
 
-pub(crate) fn compute_clip_data(layout_arena: &impl PaintRead, slot: NodeSlotId, pixel_ratio: f64) -> Option<ClipData> {
+pub(crate) fn overflow_clip(layout_arena: &impl PaintRead, slot: NodeSlotId) -> Option<(CssPixelRect, BorderRadii)> {
+    let clip_rect = overflow_clip_rect(layout_arena, slot)?;
     let kind = layout_arena.node_kind_if_live(slot);
-    let converter = DevicePixelConverter::new(pixel_ratio);
-    let rect = if kind == Some(NodeKind::SVGMarkerBox) {
-        svg_marker_clip_rect(layout_arena, slot, pixel_ratio as f32)?
-    } else {
-        let clip_rect = overflow_clip_rect(layout_arena, slot)?;
-        converter.rounded_device_rect(clip_rect).to_float()
-    };
     let style = layout_arena.node_style_if_live(slot)?;
 
     // https://drafts.csswg.org/css-overflow-3/#corner-clipping
@@ -1316,6 +1310,18 @@ pub(crate) fn compute_clip_data(layout_arena: &impl PaintRead, slot: NodeSlotId,
         padding_edge_border_radii(style, layout_arena, slot)
     } else {
         BorderRadii::default()
+    };
+    Some((clip_rect, radii))
+}
+
+pub(crate) fn compute_clip_data(layout_arena: &impl PaintRead, slot: NodeSlotId, pixel_ratio: f64) -> Option<ClipData> {
+    let converter = DevicePixelConverter::new(pixel_ratio);
+    let (rect, radii) = if layout_arena.node_kind_if_live(slot) == Some(NodeKind::SVGMarkerBox) {
+        let rect = svg_marker_clip_rect(layout_arena, slot, pixel_ratio as f32)?;
+        (rect, BorderRadii::default())
+    } else {
+        let (clip_rect, radii) = overflow_clip(layout_arena, slot)?;
+        (converter.rounded_device_rect(clip_rect).to_float(), radii)
     };
     Some(ClipData {
         rect,

@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-counts-only-the-painted-background-ref.html">
+<style>
+    @media (prefers-color-scheme: dark) { body { background: white; } }
+    main { position: fixed; inset: 0; width: 60vw; height: 100vh; box-sizing: border-box; padding: 40vh 20vw; background: black content-box; }
+</style>
+<main></main>
+<script>
+    internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+</script>

@@ -63,9 +63,8 @@ pub fn brightness(color: Color) -> i32 {
     weighted / 1000
 }
 
-/// A page whose background (its canvas, or a box covering the page) is darker than mid-gray has a dark theme of its
-/// own, and force-dark leaves it alone. The cutoff is fixed rather than taken from the thresholds, which tune what the
-/// filter inverts, not whether it runs.
+/// Classify one background color sampled across the canvas. The cutoff stays at mid-gray regardless of the
+/// brightness thresholds that decide which colors the filter inverts.
 pub fn canvas_is_already_dark(canvas: Color) -> bool {
     brightness(canvas) < 128
 }
@@ -691,7 +690,8 @@ mod tests {
     }
 
     #[test]
-    fn only_a_canvas_darker_than_mid_gray_is_already_dark() {
+    fn only_background_samples_darker_than_mid_gray_count_as_dark() {
+        assert!(canvas_is_already_dark(Color::from_rgb(0x41, 0x53, 0x64)));
         assert!(canvas_is_already_dark(Color::from_rgb(0x0f, 0x0f, 0x0f)));
         assert!(canvas_is_already_dark(Color::from_rgb(127, 127, 127)));
         assert!(!canvas_is_already_dark(Color::from_rgb(128, 128, 128)));

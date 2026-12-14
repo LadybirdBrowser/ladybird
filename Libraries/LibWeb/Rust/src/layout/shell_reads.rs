@@ -307,6 +307,20 @@ pub extern "C" fn layout_row_order_for_painting(host: &DocumentHost, id: NodeSlo
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn layout_row_background_samples(
+    host: &DocumentHost,
+    id: NodeSlotId,
+    viewport: &super::FfiCssPixelRect,
+    image_samples: &mut u64,
+) -> u64 {
+    let (color, images) = read_rows(host, |rows| {
+        crate::painting::record::paint::background_resolution::background_samples(rows, id, (*viewport).into())
+    });
+    *image_samples = images;
+    color
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn layout_row_alters_what_it_paints(host: &DocumentHost, id: NodeSlotId) -> bool {
     read_rows(host, |rows| {
         rows.node_style_if_live(id)

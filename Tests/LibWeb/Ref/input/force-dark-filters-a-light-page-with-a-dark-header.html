@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-filters-a-light-page-with-a-dark-header-ref.html">
+<style>
+    body { background: white; }
+    header { position: fixed; inset: 0 0 auto; height: 60px; background: #222; }
+</style>
+<header></header>
+<script>
+    internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+</script>

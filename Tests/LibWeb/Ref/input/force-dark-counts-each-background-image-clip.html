@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-counts-each-background-image-clip-ref.html">
+<style>
+    @media (prefers-color-scheme: dark) {}
+    body { background: #111; }
+    main { position: fixed; inset: 0; box-sizing: border-box; padding: 50vh 50vw;
+           background-image: linear-gradient(#222, #222), none; background-clip: border-box, content-box; }
+    div { position: fixed; inset: 0; width: 40px; height: 40px; background: white; }
+</style>
+<main></main>
+<div></div>
+<script>
+    internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+</script>

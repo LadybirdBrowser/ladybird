@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-keeps-filtering-after-scrolling-past-light-content-ref.html">
+<style>
+    body { margin: 0; }
+    iframe { display: block; border: 0; width: 100vw; height: 100vh; }
+</style>
+<script>
+    internals.setForceDarkEnabled(true);
+</script>
+<iframe srcdoc="<!DOCTYPE html>
+    <style>
+        html { scrollbar-width: none; }
+        body { margin: 0; height: 200vh; background: #415364; }
+        main { margin-left: 220px; height: 100vh; background: white; }
+        div { width: 100px; height: 40px; }
+    </style>
+    <main></main><div></div>"></iframe>
+<script>
+    window.onload = async () => {
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        const child = document.querySelector("iframe").contentWindow;
+        await frame();
+        child.scrollTo(0, child.innerHeight);
+        await frame();
+        if (child.scrollY === child.innerHeight)
+            child.document.querySelector("div").style.background = "white";
+        await frame();
+        document.documentElement.classList.remove("reftest-wait");
+    };
+</script>

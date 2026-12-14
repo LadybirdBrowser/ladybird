@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<style>
+    body { background: white; }
+    div { overflow: hidden; width: 10px; height: 10px; }
+    main { position: absolute; inset: 0 40% 0 0; background: #222; }
+    aside { position: fixed; inset: 0 0 0 80%; background: white; }
+</style>
+<div><main></main></div>
+<aside></aside>
+<script>
+    internals.setForceDarkEnabled(false);
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+</script>

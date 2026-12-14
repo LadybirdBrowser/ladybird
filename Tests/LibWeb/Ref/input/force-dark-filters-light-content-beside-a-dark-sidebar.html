@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-filters-light-content-beside-a-dark-sidebar-ref.html">
+<style>
+    body { background: #415364; }
+    main { position: fixed; inset: 0 0 0 220px; background: white; }
+</style>
+<main></main>
+<script>
+    internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+</script>

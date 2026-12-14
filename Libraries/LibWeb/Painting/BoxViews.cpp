@@ -472,6 +472,10 @@ void repaint_after_style_change(Layout::Node const& node, CSS::RequiredInvalidat
 {
     if (invalidation.needs_repaint())
         set_needs_repaint(node, invalidation.invalidates_hit_test_display_list() ? InvalidateDisplayList::PaintCommandsAndHitTestList : InvalidateDisplayList::PaintCommands);
+    else if (invalidation.background_visibility_changed) {
+        if (auto navigable = node.document().navigable())
+            navigable->invalidate_cached_background_darkness();
+    }
     if (invalidation.repaint_propagated_text_decorations)
         invalidate_propagated_text_decoration_caches(node);
     if (invalidation.needs_stacking_context_tree_rebuild())

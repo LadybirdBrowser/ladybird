@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-ignores-dark-overflow-outside-a-clip-ref.html">
+<style>
+    @media (prefers-color-scheme: dark) { body { background: white; } }
+    div { width: 10px; height: 10px; overflow: hidden; }
+    main { width: 60vw; height: 100vh; background: black; }
+</style>
+<div><main></main></div>
+<script>
+    internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+</script>
