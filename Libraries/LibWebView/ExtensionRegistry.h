@@ -157,6 +157,13 @@ public:
     ErrorOr<InstalledExtensionChange, String> set_installed_enabled(StringView id, bool enabled);
     ErrorOr<InstalledExtensionChange, String> remove_installed(StringView id);
 
+    // Runs management.getAll() or management.get() for the extension. See management.rs.
+    struct ManagementAnswer {
+        Optional<String> error;
+        String result_json;
+    };
+    ManagementAnswer management_request(Extension const&, StringView function_name, StringView arguments_json) const;
+
     Vector<NonnullRefPtr<Extension>> const& extensions() const { return m_extensions; }
     RefPtr<Extension> find_by_id(StringView id) const;
 

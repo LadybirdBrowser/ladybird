@@ -1,0 +1,37 @@
+// Reports what management.getAll() and management.get() tell of this extension and of the basic test extension.
+(async () => {
+    const lines = [];
+    const settle = promise =>
+        promise.then(
+            value => `resolved ${JSON.stringify(value)}`,
+            error => `rejected ${error.message}`
+        );
+    const describe = info =>
+        [
+            info.name,
+            info.shortName,
+            info.description,
+            info.version,
+            info.type,
+            info.installType,
+            info.enabled,
+            info.mayDisable,
+            info.optionsUrl.replace(location.origin, "<origin>"),
+            info.homepageUrl,
+            JSON.stringify(info.permissions),
+        ].join(", ");
+    const all = await browser.management.getAll();
+    const self = all.find(info => info.id === browser.runtime.id);
+    lines.push(`getAll(), self: ${describe(self)}`);
+    const getSelf = await browser.management.getSelf();
+    lines.push(
+        `getSelf() is get(): ${JSON.stringify(getSelf) === JSON.stringify(await browser.management.get(self.id))}`
+    );
+    const basic = all.find(info => info.id === "basic@extensions.tests.ladybird.org");
+    lines.push(`getAll(), other extension: ${basic.name}, ${basic.enabled}, ${basic.installType}`);
+    lines.push(`get(), other extension: ${(await browser.management.get(basic.id)).name}`);
+    lines.push(`get(), missing: ${await settle(browser.management.get("missing@example.com"))}`);
+    lines.push(`get(), not a string: ${await settle(browser.management.get(1))}`);
+    lines.push(`setEnabled(): ${await settle(browser.management.setEnabled(basic.id, false))}`);
+    parent.postMessage(lines, "*");
+})();

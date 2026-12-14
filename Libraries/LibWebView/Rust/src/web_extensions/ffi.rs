@@ -25,6 +25,7 @@ use super::cookies::{self, CookieAccess, CookieToSet, JarCookie, JarRules, Outco
 use super::dns;
 use super::extension_files::FileReader;
 use super::installed::InstallPrompt;
+use super::management;
 use super::manifest::{ContentScriptWorld, RunAt};
 use super::menus::{ExtensionMenus, MenuContext, PageAccess};
 use super::parse_url;
@@ -577,6 +578,61 @@ pub unsafe extern "C" fn web_extensions_registry_installed(
             })
             .collect();
         report(ctx, on_list, &serde_json::Value::Array(list).to_string());
+    });
+}
+
+/// Runs management.getSelf(), getAll() or get() for the extension, which tell of the loaded extensions and of the
+/// installed ones, with the arguments as JSON. Calls `on_result` with the result as JSON, or `on_error`.
+///
+/// # Safety
+/// `registry` and `caller` must be live, `extensions` must point to `count` live extensions, the strings must lend their
+/// bytes for the call, and the callbacks must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_management_request(
+    registry: &ExtensionRegistry,
+    caller: &FfiExtension,
+    extensions: *const *const FfiExtension,
+    count: usize,
+    function: FfiBytes,
+    arguments_json: FfiBytes,
+    ctx: *mut c_void,
+    on_result: OnString,
+    on_error: OnString,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (function, arguments_json) = unsafe { (function.to_string_lossy(), arguments_json.to_string_lossy()) };
+        // SAFETY: The caller passes `count` live extensions.
+        let extensions: &[*const FfiExtension] = unsafe { ak::slice_from_raw_parts(extensions, count) };
+        // NB: Every extension may describe itself, as in other browsers.
+        let result = if function == "getSelf" || caller.extension.manifest.permissions.has("management") {
+            api::read_arguments("management", &function, &arguments_json).and_then(|arguments| {
+                let loaded: Vec<management::LoadedExtension> = extensions
+                    .iter()
+                    // SAFETY: The caller passes live extensions.
+                    .map(|extension| unsafe { &**extension })
+                    .map(|extension| management::LoadedExtension {
+                        extension: &extension.extension,
+                        base_url: &extension.base_url,
+                        options_url_path: extension.options_url_path.as_deref(),
+                        is_installed: registry.is_loaded_from_installed_package(&extension.extension.id),
+                    })
+                    .collect();
+                management::handle(
+                    &caller.extension.id,
+                    &function,
+                    &arguments,
+                    &loaded,
+                    &registry.installed(),
+                )
+            })
+        } else {
+            Err("The extension does not have the management permission".to_owned())
+        };
+        match result {
+            Ok(value) => report(ctx, on_result, &value.to_string()),
+            Err(error) => report(ctx, on_error, &error),
+        }
     });
 }
 
