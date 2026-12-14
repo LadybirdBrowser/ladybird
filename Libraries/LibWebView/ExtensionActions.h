@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Error.h>
+#include <AK/Optional.h>
 #include <AK/String.h>
 #include <AK/StringView.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
@@ -20,6 +21,8 @@
 // LibWebView/Rust/src/web_extensions/action.rs, and tells the UI when it changes. What an extension set for a tab lasts
 // until the tab navigates to another document, or closes.
 namespace WebView::ExtensionActions {
+
+ErrorOr<Optional<String>, String> handle_sidebar_request(Extension&, Optional<u64> current_window, bool user_activation, StringView namespace_name, StringView function_name, StringView arguments_json);
 
 // Runs the function of the action API that the document of the extension called, with its arguments as a JSON array,
 // and answers the page.

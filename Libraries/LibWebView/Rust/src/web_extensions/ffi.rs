@@ -70,6 +70,7 @@ pub struct FfiExtension {
     content_scripts: ContentScripts,
     registered_content_scripts: Option<RegisteredContentScripts>,
     action: Option<ActionState>,
+    sidebar: Option<super::sidebar::Sidebar>,
     /// The items of the context menus, with the menus or contextMenus permission.
     menus: Option<ExtensionMenus>,
     /// The cookies that the extension may see, with the cookies permission.
@@ -253,6 +254,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
     let tabs = TabAccess::new(&extension.manifest, extension.flavor, &extension.uuid);
     let content_scripts = ContentScripts::new(extension.content_scripts.iter().map(|script| &script.entry));
     let action = ActionState::new(&extension);
+    let sidebar = super::sidebar::Sidebar::new(&extension);
     let mut extension = FfiExtension {
         extension,
         base_url,
@@ -267,6 +269,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         content_scripts,
         registered_content_scripts: None,
         action,
+        sidebar,
         menus: None,
         cookies: None,
         downloads: ExtensionDownloads::default(),
@@ -986,6 +989,7 @@ pub struct FfiExtensionInfo {
     pub has_background: bool,
     pub background_page_url_path: FfiBytes,
     pub has_browser_action: bool,
+    pub has_sidebar_action: bool,
     /// The path of the extension URL of the icon that the extension's toolbar button shows, or empty if it has none.
     pub action_icon_url_path: FfiBytes,
     /// The path of the extension URL of the options page, or empty if it has none.
@@ -1015,6 +1019,7 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
             has_background: extension.background_page_url_path.is_some(),
             background_page_url_path: bytes(extension.background_page_url_path.as_deref().unwrap_or("")),
             has_browser_action: inner.manifest.browser_action.is_some(),
+            has_sidebar_action: inner.manifest.sidebar_action.is_some(),
             action_icon_url_path: bytes(extension.action_icon_url_path.as_deref().unwrap_or("")),
             options_url_path: bytes(extension.options_url_path.as_deref().unwrap_or("")),
             uses_web_requests: extension.web_requests.is_some(),
@@ -4015,6 +4020,9 @@ pub unsafe extern "C" fn web_extensions_extension_tab_did_change(
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
         let url = unsafe { url.to_string_lossy() };
+        if is_gone && let Some(sidebar) = &mut extension.sidebar {
+            sidebar.clear_tab(tab_id);
+        }
         extension
             .tabs
             .tab_did_change(tab_id, (!is_gone).then_some(url.as_str()));
@@ -4026,32 +4034,34 @@ pub unsafe extern "C" fn web_extensions_extension_tab_did_change(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_sidebar_state(
     extension: &FfiExtension,
-    _tab_id: u64,
+    tab_id: u64,
     ctx: *mut c_void,
-    on_state: unsafe extern "C" fn(ctx: *mut c_void, title: FfiBytes, path: FfiBytes),
+    on_state: unsafe extern "C" fn(
+        ctx: *mut c_void,
+        title: FfiBytes,
+        path: FfiBytes,
+        serial: u64,
+        width: u32,
+        height: u32,
+        pixels: FfiBytes,
+    ),
 ) {
     abort_on_panic(|| {
-        let extension = &extension.extension;
-        let Some(sidebar) = &extension.manifest.sidebar_action else {
-            return;
-        };
-        let Ok(path) = popup::popup_file_url_path(extension, &sidebar.default_panel) else {
-            return;
-        };
-        let title = sanitize_ui_text(
-            sidebar
-                .default_title
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| extension.display_name()),
-            super::ui_text::MAX_TITLE_LENGTH,
-        );
-        // SAFETY: The caller accepts the strings for the call.
+        let Some(sidebar) = &extension.sidebar else { return };
+        let tab = Some(tab_id);
+        let Some(path) = sidebar.path(tab) else { return };
+        let title = sidebar.shown_title(tab);
+        let icon = sidebar.icon(tab);
+        // SAFETY: The caller accepts the strings and pixels for the call.
         unsafe {
             on_state(
                 ctx,
                 FfiBytes::from_slice(title.as_bytes()),
                 FfiBytes::from_slice(path.as_bytes()),
+                icon.map_or(0, |i| i.serial),
+                icon.map_or(0, |i| i.width),
+                icon.map_or(0, |i| i.height),
+                FfiBytes::from_slice(icon.map_or(&[], |i| i.rgba.as_slice())),
             );
         };
     });
@@ -4104,22 +4114,28 @@ pub unsafe extern "C" fn web_extensions_extension_handle_action_request(
                 ak::slice_from_raw_parts(tab_ids, tab_count),
             )
         };
-        let outcome = match (
-            &mut extension.action,
-            api::read_arguments(&namespace, &function, &arguments_json),
-        ) {
-            (None, _) => Err(format!("The extension has no {namespace} API")),
-            (_, Err(error)) => Err(error),
-            (Some(state), Ok(arguments)) => state.handle(
-                &extension.extension,
-                action::Request {
-                    namespace: &namespace,
-                    function: &function,
-                    arguments: &arguments,
-                    tab_ids,
-                },
-            ),
-        };
+        let outcome = api::read_arguments(&namespace, &function, &arguments_json).and_then(|arguments| {
+            let request = action::Request {
+                namespace: &namespace,
+                function: &function,
+                arguments: &arguments,
+                tab_ids,
+            };
+            let unavailable = || format!("The extension has no {namespace} API");
+            if namespace == "sidebarAction" {
+                extension
+                    .sidebar
+                    .as_mut()
+                    .ok_or_else(unavailable)?
+                    .handle(&extension.extension, request)
+            } else {
+                extension
+                    .action
+                    .as_mut()
+                    .ok_or_else(unavailable)?
+                    .handle(&extension.extension, request)
+            }
+        });
         let (is_error, changed, string) = match outcome {
             Ok(outcome) => (false, outcome.changed, outcome.result.to_string()),
             Err(error) => (true, false, error),

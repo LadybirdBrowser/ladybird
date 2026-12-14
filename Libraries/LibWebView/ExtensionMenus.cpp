@@ -269,7 +269,10 @@ static ErrorOr<void, String> click_item(ViewImplementation& view, u64 item_id, u
     auto arguments = MUST(String::formatted("[{},{},false]", object.serialized(), tab_json.value_or("null"_string)));
     auto owner_arguments = MUST(String::formatted("[{},{},true]", object.serialized(), tab_json.value_or("null"_string)));
     auto event_name = "menus.onClicked"_string;
-    WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, event_name, document_id == onclick_document ? owner_arguments : arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+    auto token = Extension::allocate_event_token();
+    WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
+        page.note_extension_click(document_id, token);
+        page.async_deliver_extension_event(document_id, {}, token, event_name, document_id == onclick_document ? owner_arguments : arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
     return {};
 }
 

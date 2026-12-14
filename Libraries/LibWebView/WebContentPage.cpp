@@ -1641,6 +1641,17 @@ static bool may_synthesize_input(WebContentPage const& page)
     return view.has_value() && view->is_running_webdriver_input_command_in(page);
 }
 
+void WebContentPage::note_extension_click(Web::HTML::CrossProcessId document_id, u64 token, MonotonicTime now)
+{
+    m_extension_clicks.set(document_id, ExtensionClick { token, now + AK::Duration::from_seconds(30) });
+}
+
+bool WebContentPage::has_extension_user_activation(Web::HTML::CrossProcessId document_id) const
+{
+    auto click = m_extension_clicks.get(document_id);
+    return (click.has_value() && MonotonicTime::now() < click->expires) || has_transient_user_activation();
+}
+
 bool WebContentPage::has_transient_user_activation() const
 {
     // NB: Automation lets a renderer synthesize the input that gives it activation.
@@ -2101,6 +2112,16 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
 
     if (namespace_name == "webNavigation"sv && function_name.is_one_of("getFrame"sv, "getAllFrames"sv)) {
         ExtensionWebNavigation::handle_frames_request(*this, *extension, document_id, request_id, function_name, arguments_json);
+        return;
+    }
+
+    if (namespace_name == "sidebarAction"sv) {
+        auto view = sender->navigable.top_level_traversable().view();
+        auto result = ExtensionActions::handle_sidebar_request(*extension, view.has_value() ? ExtensionTabs::window_id_of(*view) : Optional<u64> {}, has_extension_user_activation(document_id), namespace_name, function_name, arguments_json);
+        if (result.is_error())
+            async_deliver_extension_api_response(document_id, {}, request_id, result.release_error(), {});
+        else
+            async_deliver_extension_api_response(document_id, {}, request_id, {}, result.release_value());
         return;
     }
 
@@ -2573,6 +2594,11 @@ void WebContentPage::did_reply_to_extension_event(Web::HTML::CrossProcessId docu
         return;
     if (ExtensionPorts::did_reply_to_connect(*this, document_id, content_script_extension_uuid, token, has_listeners))
         return;
+    if (!content_script_extension_uuid.has_value()) {
+        auto click = m_extension_clicks.find(document_id);
+        if (click != m_extension_clicks.end() && click->value.token == token)
+            m_extension_clicks.remove(click);
+    }
     if (!content_script_extension_uuid.has_value() && ExtensionActions::did_reply_to_click(*this, document_id, token, has_listeners))
         return;
     auto it = pending_extension_messages().find(token);

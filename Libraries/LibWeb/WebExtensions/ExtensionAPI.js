@@ -377,6 +377,22 @@
         });
     }
 
+    let handlingClick = false;
+    function dispatchClick(id, event, args, onclick) {
+        const previous = handlingClick;
+        handlingClick = true;
+        let hasListeners = onclick !== undefined;
+        try {
+            if (onclick !== undefined) callListeners(new MapConstructor([[onclick, true]]), args);
+            const listeners = event.snapshot();
+            hasListeners ||= call(MapPrototypeGetSize, listeners) > 0;
+            callListeners(listeners, args);
+        } finally {
+            handlingClick = previous;
+            if (id !== 0) reply(id, hasListeners, false, null, null);
+        }
+    }
+
     function dispatchEvent(event, args) {
         callListeners(event.snapshot(), args);
     }
@@ -1434,8 +1450,7 @@
         }
         if (bootstrap.action !== null && text === `${bootstrap.action}.onClicked`) {
             // NB: The Hub asks whether a page listens, to note a click that nothing hears.
-            if (id !== 0) reply(id, call(MapPrototypeGetSize, onActionClicked.snapshot()) > 0, false, null, null);
-            dispatchEvent(onActionClicked, JSONParse(json));
+            dispatchClick(id, onActionClicked, JSONParse(json));
             return;
         }
         if (text === "menus.onClicked") {
@@ -1444,8 +1459,7 @@
             // NB: The Hub tells which page gave the onclick that stays, as each page keeps the onclicks it gave.
             const onclick =
                 parsed[2] === true ? call(MapPrototypeGet, menuItemOnclicks, parsed[0].menuItemId) : undefined;
-            if (onclick !== undefined) callListeners(new MapConstructor([[onclick, true]]), args);
-            dispatchEvent(onMenuClicked, args);
+            dispatchClick(id, onMenuClicked, args, onclick);
             return;
         }
         if (text === "history.onVisited") {
@@ -2863,6 +2877,7 @@
         }
         // NB: Only an extension with a toolbar button has the API of the button.
         if (bootstrap.action !== null) api[bootstrap.action] = buildAction(bootstrap.action, takesCallbacks);
+        if (bootstrap.sidebarAction) api.sidebarAction = buildSidebarAction(takesCallbacks);
         // NB: Only an extension with the publicSuffix permission has the publicSuffix API.
         if (bootstrap.publicSuffix === true) api.publicSuffix = publicSuffixAPI;
         addSchemaEnums(api, false);
@@ -3035,6 +3050,37 @@
         // FIXME: Fire onUserSettingsChanged as the user puts the button in the toolbar or takes it out.
         if (namespaceName === "action") action.onUserSettingsChanged = makeEvent().event;
         return action;
+    }
+
+    const activation = isContentScript ? null : navigatorObject.userActivation;
+    const isActive = activation && ObjectGetOwnPropertyDescriptor(ObjectGetPrototypeOf(activation), "isActive").get;
+
+    function buildSidebarAction(takesCallbacks) {
+        const hub = hubFunctions("sidebarAction", takesCallbacks);
+        const change = name =>
+            promiseFunction(takesCallbacks, async () => {
+                if (!handlingClick && !call(isActive, activation))
+                    throw new ErrorConstructor(`sidebarAction.${name} may only be called from a user input handler`);
+                await request("sidebarAction", name, []);
+            });
+        return {
+            getPanel: hub("getPanel"),
+            setPanel: promiseFunction(takesCallbacks, async args => {
+                const { panel, tabId, windowId } = args[0];
+                const url = panel ? new URLConstructor(panel, globalObject.location.href).href : panel;
+                await request("sidebarAction", "setPanel", [{ panel: url, tabId, windowId }]);
+            }),
+            getTitle: hub("getTitle"),
+            setTitle: hub("setTitle", firstArgument, nothing),
+            setIcon: promiseFunction(takesCallbacks, async args => {
+                if (args[0].imageData != null) throw new ErrorConstructor("imageData isn't supported yet");
+                await request("sidebarAction", "setIcon", [await setIconDetailsForHub(args[0])]);
+            }),
+            isOpen: hub("isOpen", args => [args[0] ?? {}]),
+            open: change("open"),
+            close: change("close"),
+            toggle: change("toggle"),
+        };
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extension/getViews

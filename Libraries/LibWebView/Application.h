@@ -191,6 +191,8 @@ public:
     // The URL of the popup that open_extension_popup() would open, or why it would not.
     ErrorOr<URL::URL, String> extension_popup_url(ViewImplementation const& owner_view, StringView extension_id) const;
     ErrorOr<void, String> open_extension_sidebar(u64 window_id, Extension const&);
+    void refresh_extension_sidebar(u64 window_id);
+    void refresh_extension_sidebars(StringView extension_id);
     void close_extension_sidebar(u64 window_id);
     void close_all_extension_sidebars();
     bool extension_sidebar_is_open(u64 window_id, StringView extension_id) const;

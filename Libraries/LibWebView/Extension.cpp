@@ -67,6 +67,7 @@ Extension::Extension(FFI::FfiExtension* extension)
     m_version = string_of(info.version);
     m_content_security_policy = string_of(info.content_security_policy);
     m_has_browser_action = info.has_browser_action;
+    m_has_sidebar_action = info.has_sidebar_action;
     if (info.action_icon_url_path.length != 0)
         m_action_icon_url_path = string_of(info.action_icon_url_path);
     if (info.options_url_path.length != 0)
@@ -372,8 +373,16 @@ Optional<ExtensionSidebarState> Extension::sidebar_state(u64 tab_id) const
 {
     Optional<ExtensionSidebarState> result;
     if (m_extension) {
-        FFI::web_extensions_extension_sidebar_state(m_extension, tab_id, &result, [](void* context, FFI::FfiBytes title, FFI::FfiBytes path) {
-            *static_cast<Optional<ExtensionSidebarState>*>(context) = ExtensionSidebarState { string_of(title), string_of(path) };
+        FFI::web_extensions_extension_sidebar_state(m_extension, tab_id, &result, [](void* context, FFI::FfiBytes title, FFI::FfiBytes path, u64 serial, u32 width, u32 height, FFI::FfiBytes pixels) {
+            ExtensionSidebarState state;
+            state.path = string_of(path);
+            state.action.title = string_of(title);
+            state.action.icon_serial = serial;
+            state.action.icon_width = width;
+            state.action.icon_height = height;
+            if (serial)
+                state.action.icon_rgba = MUST(ByteBuffer::copy(pixels.data, pixels.length));
+            *static_cast<Optional<ExtensionSidebarState>*>(context) = move(state);
         });
     }
     return result;

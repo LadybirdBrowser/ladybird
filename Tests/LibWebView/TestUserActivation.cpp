@@ -245,3 +245,52 @@ TEST_CASE(modified_click_background_tab)
     VERIFY(popup_activate_tabs[4] == Web::HTML::ActivateTab::No);
     outln("a script's modified click opens a background tab only from another world or for such a click of the user");
 }
+
+TEST_CASE(extension_click_activation_lasts_until_delivery_finishes)
+{
+    Test::HeadlessTestEnvironment environment { "TestExtensionClick"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    auto view = WebView::HeadlessWebView::create(move(theme), { 800, 600 });
+    size_t loads = 0;
+    view->on_load_finish = [&](auto const&) { ++loads; };
+    Core::EventLoop::current().spin_until([&] { return loads == 1; });
+    auto& page = view->page();
+    auto document = view->traversable().active_document().id();
+    Web::HTML::CrossProcessId other { .namespace_id = 0xfeed0000, .local_id = 1 };
+    EXPECT(!page.has_extension_user_activation(document));
+    page.note_extension_click(document, 1, MonotonicTime::now() - AK::Duration::from_seconds(6));
+    EXPECT(page.has_extension_user_activation(document));
+    EXPECT(!page.has_extension_user_activation(other));
+    auto& client = static_cast<WebContentClientPageStub&>(page);
+    page.note_extension_click(document, 2);
+    client.did_reply_to_extension_event(document, {}, 1, true, false, {}, {});
+    EXPECT(page.has_extension_user_activation(document));
+    client.did_reply_to_extension_event(document, {}, 2, true, false, {}, {});
+    EXPECT(!page.has_extension_user_activation(document));
+    EXPECT(!page.has_transient_user_activation());
+}
+
+TEST_CASE(extension_click_activation_expires_and_ends_on_navigation)
+{
+    Test::HeadlessTestEnvironment environment { "TestExtensionClickExpiry"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    auto view = WebView::HeadlessWebView::create(move(theme), { 800, 600 });
+    size_t loads = 0;
+    view->on_load_finish = [&](auto const&) { ++loads; };
+    Core::EventLoop::current().spin_until([&] { return loads == 1; });
+    auto& page = view->page();
+    auto document = view->traversable().active_document().id();
+    page.note_extension_click(document, 1, MonotonicTime::now() - AK::Duration::from_seconds(30));
+    EXPECT(!page.has_extension_user_activation(document));
+    page.note_extension_click(document, 2);
+    EXPECT(page.has_extension_user_activation(document));
+    view->load_html("<!doctype html><title>Next document</title>"sv);
+    Core::EventLoop::current().spin_until([&] { return loads >= 2; });
+    EXPECT(&page == &view->page());
+    EXPECT(document != view->traversable().active_document().id());
+    EXPECT(!page.has_extension_user_activation(document));
+}

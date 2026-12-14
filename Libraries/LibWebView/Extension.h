@@ -120,11 +120,6 @@ struct ExtensionDownloadsAnswer {
     bool save_as { false };
 };
 
-struct ExtensionSidebarState {
-    String title;
-    String path;
-};
-
 // What the Hub answers a request of the action API, see LibWebView/Rust/src/web_extensions/action.rs.
 struct ExtensionActionAnswer {
     bool is_error { false };
@@ -152,6 +147,11 @@ struct ExtensionActionState {
     u32 icon_width { 0 };
     u32 icon_height { 0 };
     ByteBuffer icon_rgba;
+};
+
+struct ExtensionSidebarState {
+    ExtensionActionState action;
+    String path;
 };
 
 // A navigation, or a change of a frame's document, that the webNavigation listeners of extensions may see.
@@ -386,6 +386,7 @@ public:
     void pages_process_lost();
 
     bool has_browser_action() const { return m_has_browser_action; }
+    bool has_sidebar_action() const { return m_has_sidebar_action; }
     Optional<String> const& action_icon_url_path() const { return m_action_icon_url_path; }
     // The URL of the page that the extension's toolbar button opens in a popup for the tab, or for any tab without
     // one of its own, if the extension or the manifest names a file of the extension for it, or why it has none.
@@ -613,6 +614,7 @@ private:
     u64 m_load_serial { 0 };
     Optional<URL::URL> m_background_page_url;
     bool m_has_browser_action { false };
+    bool m_has_sidebar_action { false };
     Optional<String> m_action_icon_url_path;
     Optional<String> m_options_url_path;
     OwnPtr<ExtensionBackgroundPage> m_background_page;
