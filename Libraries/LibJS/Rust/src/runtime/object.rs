@@ -4473,6 +4473,7 @@ impl Object {
         self.indexed_elements.set(core::ptr::null_mut());
     }
 
+    #[inline]
     pub fn indexed_get(&self, index: u32) -> Option<ValueAndAttributes> {
         match self.indexed_storage_kind() {
             IndexedStorageKind::None => None,
