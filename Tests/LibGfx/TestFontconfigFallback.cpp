@@ -5,6 +5,8 @@
  */
 
 #include <AK/ScopeGuard.h>
+#include <LibCore/ResourceImplementation.h>
+#include <LibCore/ResourceImplementationFile.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/SystemFontMatcher.h>
@@ -31,6 +33,10 @@ TEST_SETUP
     VERIFY(FcFontSetAdd(fonts, missing));
     swap(fonts->fonts[0], fonts->fonts[1]);
     VERIFY(FcConfigAppFontAddFile(config, reinterpret_cast<FcChar8 const*>("test-inputs/fonts/styles.ttc")));
+#ifdef TEST_RESOURCE_ROOT
+    Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(MUST(String::from_utf8(TEST_RESOURCE_ROOT ""sv))));
+    VERIFY(FcConfigAppFontAddFile(config, reinterpret_cast<FcChar8 const*>("test-inputs/fonts/colrv1-noname.ttf")));
+#endif
 
     // Lato covers the requested character on disk, but the configuration excludes its glyphs for bold text.
     constexpr auto rules = R"(<fontconfig>
@@ -64,3 +70,28 @@ TEST_CASE(fallback_respects_configured_character_coverage)
     if (match.has_value())
         EXPECT_EQ(match->get<Gfx::SystemFontFile>().path.bytes_as_string_view(), path.view());
 }
+
+#ifdef TEST_RESOURCE_ROOT
+TEST_CASE(emoji_fallback_uses_the_bundled_font_only_for_missing_glyphs)
+{
+    auto match = [](u32 code_point, bool emoji) {
+        return Gfx::SystemFontMatcher::match_code_point(code_point, {}, 400, Gfx::FontWidth::Normal, 0, emoji);
+    };
+    auto beetle = match(0x1f41e, true);
+    EXPECT(beetle.has_value());
+    if (beetle.has_value()) {
+        auto font = MUST(Gfx::SystemFontMatcher::load(*beetle))->font(12);
+        EXPECT(font->is_emoji_font());
+        EXPECT(font->horizontal_advance_of_code_point(0x1f41e).has_value());
+    }
+    EXPECT(!match(0x1f41e, false).has_value());
+    EXPECT(!match(0x10ffff, true).has_value());
+
+    auto grin = match(0x1f600, true);
+    EXPECT(grin.has_value());
+    if (grin.has_value()) {
+        auto installed = MUST(FileSystem::real_path("test-inputs/fonts/colrv1-noname.ttf"sv));
+        EXPECT_EQ(grin->get<Gfx::SystemFontFile>().path.bytes_as_string_view(), installed.view());
+    }
+}
+#endif

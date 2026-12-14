@@ -739,6 +739,18 @@
         },
         {
           "type": "file",
+          "url": "https://raw.githubusercontent.com/googlefonts/noto-emoji/8998f5dd683424a73e2314a8c1f1e359c19e8742/fonts/Noto-COLRv1.ttf",
+          "dest": "Caches/NotoEmoji/8998f5dd683424a73e2314a8c1f1e359c19e8742/",
+          "sha256": "0ae57fe58645638523ba35f388d93739d292539a9acb84df5700c81b1e1a28d2"
+        },
+        {
+          "type": "file",
+          "url": "https://raw.githubusercontent.com/googlefonts/noto-emoji/8998f5dd683424a73e2314a8c1f1e359c19e8742/fonts/LICENSE",
+          "dest": "Caches/NotoEmoji/8998f5dd683424a73e2314a8c1f1e359c19e8742/",
+          "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2"
+        },
+        {
+          "type": "file",
           "url": "https://ffmpeg.org/releases/ffmpeg-6.1.6.tar.xz",
           "dest": "Caches/FFmpegHeaders/",
           "sha256": "d4fcb164028dd3beee5d92c0ac72e46aac6973c75ea12dc14de07bf8f407370a"

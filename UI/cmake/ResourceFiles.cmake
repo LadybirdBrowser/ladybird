@@ -36,6 +36,9 @@ set(INTERNAL_RESOURCES
     WebCompat.json
 )
 list(TRANSFORM INTERNAL_RESOURCES PREPEND "${LADYBIRD_SOURCE_DIR}/Base/res/ladybird/")
+if (NOTO_EMOJI_FONT)
+    list(APPEND INTERNAL_RESOURCES "${NOTO_EMOJI_FONT}")
+endif()
 
 set(ABOUT_PAGES
     about.html

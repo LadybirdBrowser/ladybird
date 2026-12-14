@@ -106,6 +106,9 @@ include_directories(${CMAKE_BINARY_DIR}/Services)
 include(lagom_install)
 
 include(rust_crate)
+if (LINUX AND HAS_FONTCONFIG AND ENABLE_GUI_TARGETS)
+    include(noto_emoji)
+endif()
 include(licenses)
 include(targets)
 

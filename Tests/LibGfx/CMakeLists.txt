@@ -48,6 +48,10 @@ set_property(SOURCE TestSharedFontProvider.cpp APPEND PROPERTY COMPILE_DEFINITIO
 # These tests install their own process-wide Fontconfig configuration.
 if (HAS_FONTCONFIG)
     ladybird_test(TestFontconfigFallback.cpp LibGfx LIBS LibGfx Fontconfig::Fontconfig)
+    if (NOTO_EMOJI_FONT)
+        add_dependencies(TestFontconfigFallback ladybird_build_resource_files)
+        target_compile_definitions(TestFontconfigFallback PRIVATE TEST_RESOURCE_ROOT="${CMAKE_BINARY_DIR}/${IN_BUILD_PREFIX}${CMAKE_INSTALL_DATADIR}/Lagom")
+    endif()
     ladybird_test(TestFontconfigFamilies.cpp LibGfx LIBS LibGfx Fontconfig::Fontconfig)
     ladybird_test(TestFontconfigMonospacedDefault.cpp LibGfx LIBS LibGfx Fontconfig::Fontconfig)
 endif()
