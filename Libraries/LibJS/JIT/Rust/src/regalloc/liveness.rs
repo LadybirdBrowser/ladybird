@@ -41,9 +41,8 @@ const NOT_LISTED: Run = Run::NOT_WRITTEN;
 /// gives all the blocks at one time. The values are walked in the order of their indices, so the list of the values
 /// that are live into a block is sorted as it is written.
 pub(super) struct ValueLiveness<'w> {
-    /// The values live into each block and out of each block, sorted.
+    /// The values live into each block, sorted.
     pub live_in: Lists<'w, NodeId>,
-    live_out: Lists<'w, NodeId>,
     /// For each node, the values whose last use (on this path) it is, as a part of `dying`.
     deaths: ZoneVec<'w, Run>,
     dying: ZoneVec<'w, NodeId>,
@@ -59,16 +58,14 @@ pub(super) struct ValueLiveness<'w> {
     blocks: ZoneVec<'w, u32>,
     /// The uses of values as inputs, as the value in the high half and the position in the low half.
     use_pairs: ZoneVec<'w, u64>,
-    /// Where the walks up start: the value in the high half, then the block, then whether the value is only known to
-    /// flow out of the block (to a phi) in the lowest bit.
+    /// Where the walks up start: the value in the high half and the block in the low half.
     seeds: ZoneVec<'w, u64>,
-    /// For each block, the value (plus one) that was last found live into it and out of it.
-    marks: ZoneVec<'w, Marks>,
+    /// For each block, the value (plus one) that was last found live into it.
+    marks: ZoneVec<'w, u32>,
     /// The blocks a walk up has still to pass.
     pending: ZoneVec<'w, u32>,
     /// What the walks found: the block in the high half and the value in the low half, in the order of the values.
     in_pairs: ZoneVec<'w, u64>,
-    out_pairs: ZoneVec<'w, u64>,
     /// For each frame state, the allocated values that a node uses through it, as a part of `frame_uses`.
     frame_runs: ZoneVec<'w, Run>,
     frame_uses: ZoneVec<'w, NodeId>,
@@ -137,12 +134,6 @@ struct Clobbers {
     float_clobbers: u32,
 }
 
-#[derive(Clone, Copy, Default)]
-struct Marks {
-    live_in: u32,
-    live_out: u32,
-}
-
 fn pair(high: u32, low: u32) -> u64 {
     u64::from(high) << 32 | u64::from(low)
 }
@@ -161,7 +152,6 @@ impl<'w> ValueLiveness<'w> {
     pub fn compute(graph: &Graph, size: &Size, work: &'w Zone) -> Result<Self, CompileFailure> {
         let mut liveness = Self {
             live_in: Lists::new_in(work),
-            live_out: Lists::new_in(work),
             deaths: ZoneVec::from_elem_in(Run::default(), size.nodes, work),
             // NB: Most values die once for each use.
             dying: ZoneVec::with_capacity_in(size.inputs, work),
@@ -171,10 +161,9 @@ impl<'w> ValueLiveness<'w> {
             blocks: ZoneVec::from_elem_in(0, size.nodes, work),
             use_pairs: ZoneVec::with_capacity_in(size.inputs, work),
             seeds: ZoneVec::with_capacity_in(size.inputs, work),
-            marks: ZoneVec::from_elem_in(Marks::default(), size.blocks, work),
+            marks: ZoneVec::from_elem_in(0, size.blocks, work),
             pending: ZoneVec::with_capacity_in(size.blocks, work),
             in_pairs: ZoneVec::new_in(work),
-            out_pairs: ZoneVec::new_in(work),
             frame_runs: ZoneVec::from_elem_in(NOT_LISTED, size.frame_states, work),
             frame_uses: ZoneVec::new_in(work),
             live: ZoneVec::from_elem_in(0, size.nodes, work),
@@ -187,10 +176,6 @@ impl<'w> ValueLiveness<'w> {
     #[inline]
     pub fn is_live_in(&self, block: BlockId, value: NodeId) -> bool {
         self.live_in.get(block.index()).binary_search(&value).is_ok()
-    }
-
-    pub fn is_live_out(&self, block: BlockId, value: NodeId) -> bool {
-        self.live_out.get(block.index()).binary_search(&value).is_ok()
     }
 
     /// The values whose last use (on this path) `node` is.
@@ -230,22 +215,19 @@ impl<'w> ValueLiveness<'w> {
         check_items(self.frame_uses.len())
     }
 
-    fn note_use(&mut self, value: NodeId, position: u32, block: usize, flows_out: bool) -> Result<(), CompileFailure> {
+    fn note_use(&mut self, value: NodeId, position: u32, block: usize) -> Result<(), CompileFailure> {
         self.uses.count(value.index());
         self.use_pairs.push(pair(value.0, position));
-        self.add_seed(value, block, flows_out)
+        self.add_seed(value, block)
     }
 
-    /// Notes that `value` is used in `block`, at a node or (`flows_out`) by a phi of a block that `block` continues
-    /// at. Fails the compile if the seeds would be past their limit (see `check_items()`).
-    fn add_seed(&mut self, value: NodeId, block: usize, flows_out: bool) -> Result<(), CompileFailure> {
-        // NB: A use in the block of the definition makes the value live into no block.
-        if !flows_out && self.blocks[value.index()] as usize == block {
+    /// Start a walk up from a use in this block unless it also defines the value.
+    fn add_seed(&mut self, value: NodeId, block: usize) -> Result<(), CompileFailure> {
+        if self.blocks[value.index()] as usize == block {
             return Ok(());
         }
-        // A block visits all local uses before its outgoing phi inputs. Remember only
-        // the latest seed for each value in `live`, which is unused until the scatter.
-        let seed = (block as u32) << 1 | u32::from(flows_out);
+        // A use as a phi input on the outgoing edge starts the same walk as a use in the block.
+        let seed = block as u32;
         if self.live[value.index()] == seed + 1 {
             return Ok(());
         }
@@ -257,23 +239,13 @@ impl<'w> ValueLiveness<'w> {
         Ok(())
     }
 
-    /// Returns whether to visit the predecessors of this block. A value live out of a block
-    /// is live into it as well, unless the block defines it. A use in the block can mark it
-    /// live in before we learn that it also flows out.
-    fn mark_live(&mut self, block: u32, value: u32, definition: u32, flows_out: bool) -> bool {
-        let marks = &mut self.marks[block as usize];
-        if flows_out {
-            if marks.live_out == value + 1 {
-                return false;
-            }
-            marks.live_out = value + 1;
-            self.live_out.count(block as usize);
-            self.out_pairs.push(pair(block, value));
-        }
-        if block == definition || marks.live_in == value + 1 {
+    /// Returns whether to visit the predecessors of this block.
+    fn mark_live_in(&mut self, block: u32, value: u32, definition: u32) -> bool {
+        let mark = &mut self.marks[block as usize];
+        if block == definition || *mark == value + 1 {
             return false;
         }
-        marks.live_in = value + 1;
+        *mark = value + 1;
         self.live_in.count(block as usize);
         self.in_pairs.push(pair(block, value));
         true
@@ -300,13 +272,13 @@ impl<'w> ValueLiveness<'w> {
                 let position = self.positions[node_id.index()];
                 for input in &node.inputs {
                     if is_allocated_value(graph, *input) {
-                        self.note_use(*input, position, index, false)?;
+                        self.note_use(*input, position, index)?;
                     }
                 }
                 if let Some(frame) = node.frame_state {
                     self.list_frame_uses(graph, frame, work)?;
                     for use_index in self.frame_runs[frame.index()].range() {
-                        self.add_seed(self.frame_uses[use_index], index, false)?;
+                        self.add_seed(self.frame_uses[use_index], index)?;
                     }
                 }
             }
@@ -316,7 +288,7 @@ impl<'w> ValueLiveness<'w> {
                 let end = self.positions[graph.control_id(block_id).index()];
                 for (_, input) in phi_inputs_from(graph, block_id, successor) {
                     if is_allocated_value(graph, input) {
-                        self.note_use(input, end, index, true)?;
+                        self.note_use(input, end, index)?;
                     }
                 }
             }
@@ -332,7 +304,6 @@ impl<'w> ValueLiveness<'w> {
 
         // Walk up from the uses of each value, as far as the block of its definition.
         self.live_in.begin_counts(block_count);
-        self.live_out.begin_counts(block_count);
         self.seeds.sort_unstable();
         let mut index = 0;
         while index < self.seeds.len() {
@@ -340,10 +311,9 @@ impl<'w> ValueLiveness<'w> {
             let definition = self.blocks[value as usize];
             self.pending.clear();
             while index < self.seeds.len() && high(self.seeds[index]) == value {
-                let seed = low(self.seeds[index]);
-                let (block, flows_out) = (seed >> 1, seed & 1 != 0);
+                let block = low(self.seeds[index]);
                 index += 1;
-                if self.mark_live(block, value, definition, flows_out) {
+                if self.mark_live_in(block, value, definition) {
                     self.pending.push(block);
                 }
             }
@@ -352,30 +322,25 @@ impl<'w> ValueLiveness<'w> {
                 // usually no need to push anything onto the worklist.
                 while let Some((last, others)) = graph.blocks[block as usize].predecessors.split_last() {
                     for predecessor in others {
-                        if self.mark_live(predecessor.0, value, definition, true) {
+                        if self.mark_live_in(predecessor.0, value, definition) {
                             self.pending.push(predecessor.0);
                         }
                     }
                     block = last.0;
-                    if !self.mark_live(block, value, definition, true) {
+                    if !self.mark_live_in(block, value, definition) {
                         break;
                     }
                 }
             }
             // NB: How many blocks a value is live into is known only when its walk is done.
             check_items(self.in_pairs.len())?;
-            check_items(self.out_pairs.len())?;
         }
         // NB: The pairs are in the order of the values, so the list of each block comes out sorted.
-        fn fill_lists(lists: &mut Lists<NodeId>, pairs: &[u64]) {
-            lists.end_counts(NodeId(0));
-            for pair in pairs {
-                lists.fill(high(*pair) as usize, NodeId(low(*pair)));
-            }
-            lists.end_fill();
+        self.live_in.end_counts(NodeId(0));
+        for &pair in &self.in_pairs {
+            self.live_in.fill(high(pair) as usize, NodeId(low(pair)));
         }
-        fill_lists(&mut self.live_in, &self.in_pairs);
-        fill_lists(&mut self.live_out, &self.out_pairs);
+        self.live_in.end_fill();
 
         // OPTIMIZATION: Rather than marking every value live across each call or float clobbering slow path there,
         //               which takes time quadratic in the size of code that keeps many values live past many of them
@@ -394,9 +359,20 @@ impl<'w> ValueLiveness<'w> {
             // the value is live from its definition to the use we saw first. In SSA
             // we can't see another use once we walk past its definition.
             let mark = index as u32 + 1;
-            for value in self.live_out.get(index) {
-                self.live[value.index()] = mark;
-                self.live_since[value.index()] = clobbers;
+            // A value is live out of this block if it is live into a successor or is used by a phi
+            // on the edge to that successor.
+            // Marking the same value again is harmless, so we don't need to form the union.
+            for &successor in graph.successors(block_id).iter() {
+                for &value in self.live_in.get(successor.index()) {
+                    self.live[value.index()] = mark;
+                    self.live_since[value.index()] = clobbers;
+                }
+                for (_, input) in phi_inputs_from(graph, block_id, successor) {
+                    if is_allocated_value(graph, input) {
+                        self.live[input.index()] = mark;
+                        self.live_since[input.index()] = clobbers;
+                    }
+                }
             }
             for node_id in block.body.iter().chain(&block.control).rev() {
                 let node = graph.node(*node_id);
@@ -455,6 +431,11 @@ impl<'w> ValueLiveness<'w> {
                     }
                 }
                 self.deaths[node_id.index()] = Run::new(deaths, self.dying.len());
+            }
+            for phi in &block.phis {
+                if self.live[phi.index()] != mark {
+                    self.flags[phi.index()] |= DEAD_OUTPUT;
+                }
             }
             // NB: Every call clobbers the floating-point registers too.
             if clobbers.float_clobbers != 0 {
@@ -578,9 +559,37 @@ mod tests {
         graph.blocks[2].control = Some(graph.add(Op::Return, &[phi], None, 0));
         let size = Size::of(&graph).unwrap();
         let liveness = ValueLiveness::compute(&graph, &size, crate::test_zone()).unwrap();
-        assert!(liveness.is_live_out(BlockId(1), phi));
+        assert!(liveness.is_live_in(BlockId(2), phi));
         assert!(liveness.needs_spill(phi));
         assert!(!liveness.needs_spill(input));
+    }
+
+    #[test]
+    fn a_use_on_a_phi_edge_keeps_the_input_live_to_the_end_of_the_block() {
+        let mut graph = Graph::default();
+        let entry = graph.add_block(Block::default());
+        let target = graph.add_block(Block::default());
+        let value = graph.add(Op::LoadSlot { slot: 0 }, &[], Some(Repr::Tagged), 0);
+        let check = graph.add(Op::CheckObject, &[value], Some(Repr::Tagged), 0);
+        let jump = graph.add(Op::Jump { target }, &[], None, 0);
+        graph.blocks[entry.index()].body.extend_from_slice(&[value, check]);
+        graph.blocks[entry.index()].control = Some(jump);
+
+        let phi = graph.add(Op::Phi, &[value], Some(Repr::Tagged), 0);
+        let unused = graph.add(Op::Phi, &[check], Some(Repr::Tagged), 0);
+        let returned = graph.add(Op::Return, &[phi], None, 0);
+        graph.blocks[target.index()].predecessors.push(entry);
+        graph.blocks[target.index()].phis.extend_from_slice(&[phi, unused]);
+        graph.blocks[target.index()].control = Some(returned);
+
+        let size = Size::of(&graph).unwrap();
+        let liveness = ValueLiveness::compute(&graph, &size, crate::test_zone()).unwrap();
+        assert!(liveness.live_in.get(target.index()).is_empty());
+        assert!(liveness.dies_at(check).is_empty());
+        assert!(!liveness.is_dead_output(check));
+        assert_eq!(liveness.dies_at(returned), [phi]);
+        assert!(!liveness.is_dead_output(phi));
+        assert!(liveness.is_dead_output(unused));
     }
 
     #[test]
@@ -617,12 +626,9 @@ mod tests {
         for _ in 0..2 {
             let liveness = ValueLiveness::compute(&graph, &size, crate::test_zone()).unwrap();
             assert!(liveness.live_in.get(0).is_empty());
-            assert!(liveness.live_out.get(block_count - 1).is_empty());
             for index in 1..block_count {
                 assert_eq!(liveness.live_in.get(index), [values[index - 1]]);
-                assert_eq!(liveness.live_out.get(index - 1), [values[index - 1]]);
                 assert!(liveness.is_live_in(BlockId::from_index(index), values[index - 1]));
-                assert!(!liveness.is_live_out(BlockId::from_index(index), values[index - 1]));
                 assert_eq!(liveness.dies_at(values[index]), [values[index - 1]]);
                 assert!(!liveness.is_dead_output(values[index - 1]));
             }
