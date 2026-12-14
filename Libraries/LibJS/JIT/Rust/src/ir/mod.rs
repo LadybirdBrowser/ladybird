@@ -408,6 +408,22 @@ pub enum Comparison {
 }
 
 impl Comparison {
+    /// The result of comparing two int32 constants.
+    pub fn compare_int32(self, lhs: i32, rhs: i32) -> bool {
+        match self {
+            Comparison::LessThan => lhs < rhs,
+            Comparison::LessThanEquals => lhs <= rhs,
+            Comparison::GreaterThan => lhs > rhs,
+            Comparison::GreaterThanEquals => lhs >= rhs,
+            Comparison::StrictlyEquals | Comparison::LooselyEquals => lhs == rhs,
+            Comparison::StrictlyInequals | Comparison::LooselyInequals => lhs != rhs,
+            Comparison::Below => lhs.cast_unsigned() < rhs.cast_unsigned(),
+            Comparison::BelowOrEqual => lhs.cast_unsigned() <= rhs.cast_unsigned(),
+            Comparison::Above => lhs.cast_unsigned() > rhs.cast_unsigned(),
+            Comparison::AboveOrEqual => lhs.cast_unsigned() >= rhs.cast_unsigned(),
+        }
+    }
+
     /// The comparison of the bits of two int32 values, read as unsigned
     /// integers, that compares them like this one compares the integers.
     pub fn unsigned(self) -> Self {

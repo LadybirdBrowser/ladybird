@@ -1434,6 +1434,29 @@ impl<'a> GraphBuilder<'a, '_> {
             self.end_hot_path(&mut paths, &[result]);
             started = true;
         }
+        // A relational comparison with an integer converts null to zero and
+        // undefined to NaN. Only null can give a true result on this path.
+        if equality.is_none() && feedback & arith_feedback::OTHER != 0 && int32s {
+            let integer = |id| self.graph.int32_constant(id).or_else(|| self.int32_constant_of(id));
+            let nullish = match (integer(lhs), integer(rhs)) {
+                (Some(n), None) => Some((rhs, comparison.compare_int32(n, 0))),
+                (None, Some(n)) => Some((lhs, comparison.compare_int32(0, n))),
+                _ => None,
+            };
+            if let Some((other, null_matches)) = nullish
+                && self.start_next_case(&mut paths)
+            {
+                let other = self.tagged(other);
+                self.branch_to_next_case(&mut paths, BranchCondition::Nullish, &[other], true);
+                let result = if null_matches {
+                    let null = self.constant(value::NULL);
+                    self.emit(Op::TaggedEquals { equal: true }, &[other, null], Some(Repr::Bool))
+                } else {
+                    self.typed_constant(0, Repr::Bool)
+                };
+                self.end_hot_path(&mut paths, &[result]);
+            }
+        }
         if let Some(equal) = equality
             && strings
             && (!started || self.start_next_case(&mut paths))
