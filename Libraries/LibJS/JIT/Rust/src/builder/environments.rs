@@ -15,7 +15,6 @@ use super::Flow;
 use super::GraphBuilder;
 use crate::CompileFailure;
 use crate::bytecode::EnvironmentCoordinate;
-use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
 use crate::code::Repr;
 use crate::ir::BranchCondition;
@@ -23,9 +22,6 @@ use crate::ir::FrameField;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::value;
-
-/// The coordinate of an instruction whose binding is not known statically.
-const INVALID_HOPS: u32 = 0xFFFF_FFFE;
 
 impl GraphBuilder<'_, '_> {
     /// `field` of the running execution context. Inlined callees need no
@@ -104,55 +100,30 @@ impl GraphBuilder<'_, '_> {
         Ok(self.typed_constant(unsafe { cell.address() }, Repr::Pointer))
     }
 
-    /// Builds the binding instructions that have a static environment
-    /// coordinate as IR, or returns `None`, having built nothing, for those
-    /// that do not.
-    pub(super) fn try_build_binding(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
-        match *instruction {
-            Instruction::GetBinding { dst, cache, .. } => self.build_get_binding(dst, cache, false),
-            Instruction::GetInitializedBinding { dst, cache, .. } => self.build_get_binding(dst, cache, true),
-            Instruction::SetLexicalBinding { src, cache, .. } => {
-                self.build_store_binding(FrameField::LexicalEnvironment, src, cache, false)
-            }
-            Instruction::SetVariableBinding { src, cache, .. } => {
-                self.build_store_binding(FrameField::VariableEnvironment, src, cache, false)
-            }
-            Instruction::InitializeLexicalBinding { src, cache, .. } => {
-                self.build_store_binding(FrameField::LexicalEnvironment, src, cache, true)
-            }
-            _ => Ok(None),
-        }
-    }
-
-    /// The declarative environment `coordinate` names, from the environment
-    /// in `field`, or `None` if the coordinate is not static.
+    /// Only static coordinates reach these instructions. Dynamic binding
+    /// accesses have separate opcodes and resolve their coordinates at runtime.
     fn coordinate_environment(
         &mut self,
         field: FrameField,
         coordinate: EnvironmentCoordinate,
-    ) -> Result<Option<NodeId>, CompileFailure> {
-        if coordinate.hops == INVALID_HOPS {
-            return Ok(None);
-        }
+    ) -> Result<NodeId, CompileFailure> {
         let mut environment = self.frame_field(field)?;
         for _ in 0..coordinate.hops {
             environment = self.emit(Op::LoadOuterEnvironment, &[environment], Some(Repr::Pointer));
         }
-        Ok(Some(environment))
+        Ok(environment)
     }
 
     /// GetBinding and GetInitializedBinding: the binding at `coordinate` from
     /// the lexical environment in `dst`. Where the binding is uninitialized
     /// (unless `initialized` says it never is), the slow path throws.
-    fn build_get_binding(
+    pub(super) fn build_get_binding(
         &mut self,
         dst: Operand,
         coordinate: EnvironmentCoordinate,
         initialized: bool,
-    ) -> Result<Option<Flow>, CompileFailure> {
-        let Some(environment) = self.coordinate_environment(FrameField::LexicalEnvironment, coordinate)? else {
-            return Ok(None);
-        };
+    ) -> Result<Flow, CompileFailure> {
+        let environment = self.coordinate_environment(FrameField::LexicalEnvironment, coordinate)?;
         let binding = self.emit(
             Op::LoadEnvironmentBinding {
                 index: coordinate.index,
@@ -177,21 +148,19 @@ impl GraphBuilder<'_, '_> {
             None => binding,
         };
         self.write(dst, binding)?;
-        Ok(Some(Flow::Continue))
+        Ok(Flow::Continue)
     }
 
     /// InitializeLexicalBinding writes the slot for the first time. An assignment
     /// to a mutable binding instead throws if the slot is still empty.
-    fn build_store_binding(
+    pub(super) fn build_store_binding(
         &mut self,
         field: FrameField,
         src: Operand,
         coordinate: EnvironmentCoordinate,
         initialize: bool,
-    ) -> Result<Option<Flow>, CompileFailure> {
-        let Some(environment) = self.coordinate_environment(field, coordinate)? else {
-            return Ok(None);
-        };
+    ) -> Result<Flow, CompileFailure> {
+        let environment = self.coordinate_environment(field, coordinate)?;
         let value = self.read(src)?;
         if !initialize {
             let binding = self.emit(
@@ -211,6 +180,6 @@ impl GraphBuilder<'_, '_> {
             &[environment, value],
             None,
         );
-        Ok(Some(Flow::Continue))
+        Ok(Flow::Continue)
     }
 }

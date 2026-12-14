@@ -183,30 +183,6 @@ enum BindingInitializationMode {
     Set,
 }
 
-fn asm_get_binding(
-    vm: &Vm,
-    pc: u32,
-    dst: &mut Value,
-    cache: EnvironmentCoordinate,
-    binding_is_known_to_be_initialized: AsmBindingIsKnownToBeInitialized,
-) -> SlowPathControl {
-    assert!(cache.is_valid());
-
-    let environment = environment_at_hops(running_lexical_environment(vm), cache.hops);
-
-    let value = if binding_is_known_to_be_initialized == AsmBindingIsKnownToBeInitialized::No {
-        asm_try!(
-            vm,
-            pc,
-            as_declarative(&environment).get_binding_value_direct(vm, cache.index as usize)
-        )
-    } else {
-        as_declarative(&environment).get_initialized_binding_value_direct(cache.index as usize)
-    };
-    *dst = value;
-    continue_after_instruction(pc)
-}
-
 fn asm_dynamic_get_binding(
     vm: &Vm,
     pc: u32,
@@ -397,11 +373,10 @@ fn update_dynamic_global_variable_cache(
     }
 }
 
-fn asm_initialize_or_set_binding(
+fn asm_set_binding(
     vm: &Vm,
     pc: u32,
     environment: Gc<Environment>,
-    initialization_mode: BindingInitializationMode,
     strict: Strict,
     value: Value,
     cache: EnvironmentCoordinate,
@@ -410,29 +385,11 @@ fn asm_initialize_or_set_binding(
 
     let environment = environment_at_hops(environment, cache.hops);
 
-    if initialization_mode == BindingInitializationMode::Initialize {
-        asm_try!(
-            vm,
-            pc,
-            as_declarative(&environment).initialize_binding_direct(
-                vm,
-                cache.index as usize,
-                value,
-                InitializeBindingHint::Normal
-            )
-        );
-    } else {
-        asm_try!(
-            vm,
-            pc,
-            as_declarative(&environment).set_mutable_binding_direct(
-                vm,
-                cache.index as usize,
-                value,
-                strict == Strict::Yes
-            )
-        );
-    }
+    asm_try!(
+        vm,
+        pc,
+        as_declarative(&environment).set_mutable_binding_direct(vm, cache.index as usize, value, strict == Strict::Yes)
+    );
     continue_after_instruction(pc)
 }
 
@@ -495,50 +452,14 @@ pub fn get_binding(
     instruction: &op::GetBinding,
     values: &mut op::GetBindingValues,
 ) -> SlowPathControl {
-    let next_pc = asm_get_binding(
+    let cache = instruction.cache.get();
+    let environment = environment_at_hops(running_lexical_environment(vm), cache.hops);
+    values.dst = asm_try!(
         vm,
         pc,
-        &mut values.dst,
-        instruction.cache.get(),
-        AsmBindingIsKnownToBeInitialized::No,
+        as_declarative(&environment).get_binding_value_direct(vm, cache.index as usize)
     );
-    advance_or_continue(pc, next_pc, op::GetBinding::LENGTH)
-}
-
-/// Only JIT code calls this: the interpreter reads initialized bindings inline.
-pub fn get_initialized_binding(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::GetInitializedBinding,
-    values: &mut op::GetInitializedBindingValues,
-) -> SlowPathControl {
-    let next_pc = asm_get_binding(
-        vm,
-        pc,
-        &mut values.dst,
-        instruction.cache.get(),
-        AsmBindingIsKnownToBeInitialized::Yes,
-    );
-    advance_or_continue(pc, next_pc, op::GetInitializedBinding::LENGTH)
-}
-
-/// Only JIT code calls this: the interpreter initializes bindings inline.
-pub fn initialize_lexical_binding(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::InitializeLexicalBinding,
-    values: &mut op::InitializeLexicalBindingValues,
-) -> SlowPathControl {
-    let next_pc = asm_initialize_or_set_binding(
-        vm,
-        pc,
-        running_lexical_environment(vm),
-        BindingInitializationMode::Initialize,
-        strict_at(vm, pc),
-        values.src,
-        instruction.cache.get(),
-    );
-    advance_or_continue(pc, next_pc, op::InitializeLexicalBinding::LENGTH)
+    SlowPathControl::continue_at(pc + op::GetBinding::LENGTH)
 }
 
 pub fn dynamic_get_binding(
@@ -923,11 +844,10 @@ pub fn set_lexical_binding(
     instruction: &op::SetLexicalBinding,
     values: &mut op::SetLexicalBindingValues,
 ) -> SlowPathControl {
-    let next_pc = asm_initialize_or_set_binding(
+    let next_pc = asm_set_binding(
         vm,
         pc,
         running_lexical_environment(vm),
-        BindingInitializationMode::Set,
         strict_at(vm, pc),
         values.src,
         instruction.cache.get(),
@@ -960,11 +880,10 @@ pub fn set_variable_binding(
     instruction: &op::SetVariableBinding,
     values: &mut op::SetVariableBindingValues,
 ) -> SlowPathControl {
-    let next_pc = asm_initialize_or_set_binding(
+    let next_pc = asm_set_binding(
         vm,
         pc,
         running_variable_environment(vm),
-        BindingInitializationMode::Set,
         strict_at(vm, pc),
         values.src,
         instruction.cache.get(),

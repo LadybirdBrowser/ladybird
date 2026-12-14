@@ -1694,6 +1694,14 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     .build_suspend(Some(continuation_label), argument, SuspendKind::Await)
                     .map(Some);
             }
+            Instruction::GetInitializedBinding { dst, cache, .. } => {
+                return self.build_get_binding(dst, cache, true).map(Some);
+            }
+            Instruction::InitializeLexicalBinding { src, cache } => {
+                return self
+                    .build_store_binding(FrameField::LexicalEnvironment, src, cache, true)
+                    .map(Some);
+            }
             Instruction::GetLexicalEnvironment { dst } => {
                 let address = self.frame_field(FrameField::LexicalEnvironment)?;
                 let environment = self.emit(Op::BoxCell, &[address], Some(Repr::Tagged));
