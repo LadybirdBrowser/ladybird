@@ -487,8 +487,7 @@ impl PrimitiveString {
         // OPTIMIZATION: A few ASCII characters are copied rather than kept in their source, which a substring would keep
         //               alive and copy out of when resolved.
         if code_unit_length <= INLINE_STRING_CAPACITY
-            && string.deferred_kind() != DeferredKind::Rope
-            && let Utf16View::Ascii(characters) = string.utf16_string_view()
+            && let Some(characters) = string.flat_ascii_characters()
         {
             let mut copied_characters = [0; INLINE_STRING_CAPACITY];
             copy_few_bytes(
