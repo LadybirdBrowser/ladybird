@@ -194,6 +194,7 @@ public:
     Tab* tab_at(int index) const { return m_tabs_container->tab(index); }
     ExtensionSidePanel* extension_side_panel(u64 view_id) const { return m_extension_side_panels.get(view_id).value_or(nullptr); }
     ExtensionSidePanel& open_extension_side_panel(Optional<u64> hub_view_id, String extension_id);
+    void update_extension_side_panel_header();
     void set_extension_side_panel_visible(ExtensionSidePanel&, bool);
     void close_extension_side_panel(ExtensionSidePanel&);
     TabWidget& tab_widget() const { return *m_tabs_container; }

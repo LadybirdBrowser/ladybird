@@ -238,7 +238,7 @@ endpoint HubServer
     finish_prepared_close(u64 close_id) =|
     pip_did_resize(u64 view_id, Gfx::IntSize size) =|
     pip_did_close(u64 view_id, bool video_keeps_playing) =|
-    extension_action_clicked(u64 owner_view_id, String extension_id) =|
+    extension_action_clicked(u64 owner_view_id, String extension_id, bool sidebar) =|
     // The items of the extension for the menu of its toolbar button, which a click names as those of a context menu.
     extension_button_menu_items(u64 owner_view_id, String extension_id) => (Vector<WebView::ExtensionMenu> menus)
     open_extension_options_page(u64 owner_view_id, String extension_id) =|

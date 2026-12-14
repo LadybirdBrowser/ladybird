@@ -70,6 +70,8 @@ Extension::Extension(FFI::FfiExtension* extension)
     m_has_sidebar_action = info.has_sidebar_action;
     if (info.action_icon_url_path.length != 0)
         m_action_icon_url_path = string_of(info.action_icon_url_path);
+    if (info.sidebar_icon_url_path.length != 0)
+        m_sidebar_icon_url_path = string_of(info.sidebar_icon_url_path);
     if (info.options_url_path.length != 0)
         m_options_url_path = string_of(info.options_url_path);
     m_is_new_to_profile = info.is_new_to_profile;
@@ -369,11 +371,20 @@ Optional<String> Extension::uninstall_url() const
     return result;
 }
 
-Optional<ExtensionSidebarState> Extension::sidebar_state(u64 tab_id) const
+Optional<ExtensionActionState> Extension::toolbar_state(Optional<u64> tab_id, bool sidebar) const
+{
+    if (!sidebar)
+        return action_state(tab_id);
+    if (auto panel = sidebar_state(tab_id); panel.has_value())
+        return move(panel->action);
+    return {};
+}
+
+Optional<ExtensionSidebarState> Extension::sidebar_state(Optional<u64> tab_id) const
 {
     Optional<ExtensionSidebarState> result;
     if (m_extension) {
-        FFI::web_extensions_extension_sidebar_state(m_extension, tab_id, &result, [](void* context, FFI::FfiBytes title, FFI::FfiBytes path, u64 serial, u32 width, u32 height, FFI::FfiBytes pixels) {
+        FFI::web_extensions_extension_sidebar_state(m_extension, tab_id.has_value(), tab_id.value_or(0), &result, [](void* context, FFI::FfiBytes title, FFI::FfiBytes path, u64 serial, u32 width, u32 height, FFI::FfiBytes pixels) {
             ExtensionSidebarState state;
             state.path = string_of(path);
             state.action.title = string_of(title);

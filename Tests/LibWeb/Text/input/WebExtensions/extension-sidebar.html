@@ -10,8 +10,10 @@
             iframe.src = `moz-extension://${uuid}/war/sidebar.html`;
             document.body.appendChild(iframe);
             await nextMessage(message => message.ready);
+            const action = JSON.parse(await internals.extensionActionState(id));
+            println(`Sidebar title: ${action?.title}`);
             const error = await internals.clickExtensionAction(id);
-            if (error) return println(error);
+            if (error) throw new Error(error);
             println(JSON.stringify(await nextMessage(message => message.panel)));
             iframe.contentWindow.postMessage("open-link", "*");
             const { target } = await nextMessage(message => "target" in message);

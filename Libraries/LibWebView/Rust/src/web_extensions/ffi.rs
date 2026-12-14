@@ -61,6 +61,7 @@ pub struct FfiExtension {
     base_url: String,
     background_page_url_path: Option<String>,
     action_icon_url_path: Option<String>,
+    sidebar_icon_url_path: Option<String>,
     options_url_path: Option<String>,
     storage: Option<ExtensionStorage>,
     web_requests: Option<WebRequestListeners>,
@@ -244,6 +245,8 @@ pub unsafe extern "C" fn web_extensions_registry_did_deliver_install_event(
 fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut FfiExtension {
     let background_page_url_path = extension.background_page_url_path();
     let base_url = extension.base_url();
+    let sidebar_icon_url_path =
+        toolbar::sidebar_icon_path(&extension.manifest, toolbar::TOOLBAR_ICON_SIZE).and_then(registry::url_path_of);
     let action_icon_url_path =
         toolbar::action_icon_path(&extension.manifest, toolbar::TOOLBAR_ICON_SIZE).and_then(registry::url_path_of);
     let options_url_path = extension
@@ -260,6 +263,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         base_url,
         background_page_url_path,
         action_icon_url_path,
+        sidebar_icon_url_path,
         options_url_path,
         storage: None,
         web_requests: None,
@@ -992,6 +996,7 @@ pub struct FfiExtensionInfo {
     pub has_sidebar_action: bool,
     /// The path of the extension URL of the icon that the extension's toolbar button shows, or empty if it has none.
     pub action_icon_url_path: FfiBytes,
+    pub sidebar_icon_url_path: FfiBytes,
     /// The path of the extension URL of the options page, or empty if it has none.
     pub options_url_path: FfiBytes,
     pub uses_web_requests: bool,
@@ -1021,6 +1026,7 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
             has_browser_action: inner.manifest.browser_action.is_some(),
             has_sidebar_action: inner.manifest.sidebar_action.is_some(),
             action_icon_url_path: bytes(extension.action_icon_url_path.as_deref().unwrap_or("")),
+            sidebar_icon_url_path: bytes(extension.sidebar_icon_url_path.as_deref().unwrap_or("")),
             options_url_path: bytes(extension.options_url_path.as_deref().unwrap_or("")),
             uses_web_requests: extension.web_requests.is_some(),
             uses_web_navigation: extension.web_navigation.is_some(),
@@ -4034,6 +4040,7 @@ pub unsafe extern "C" fn web_extensions_extension_tab_did_change(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_sidebar_state(
     extension: &FfiExtension,
+    has_tab: bool,
     tab_id: u64,
     ctx: *mut c_void,
     on_state: unsafe extern "C" fn(
@@ -4048,7 +4055,7 @@ pub unsafe extern "C" fn web_extensions_extension_sidebar_state(
 ) {
     abort_on_panic(|| {
         let Some(sidebar) = &extension.sidebar else { return };
-        let tab = Some(tab_id);
+        let tab = has_tab.then_some(tab_id);
         let Some(path) = sidebar.path(tab) else { return };
         let title = sidebar.shown_title(tab);
         let icon = sidebar.icon(tab);

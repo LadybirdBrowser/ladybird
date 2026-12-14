@@ -130,6 +130,7 @@ private:
     bool m_ui_did_start { false };
     // NB: The Hub lives as long as the process does, and so does what its icons call back.
     WebView::ExtensionToolbarIcons m_extension_toolbar_icons { [this] { send_extension_actions_to_ui(); } };
+    WebView::ExtensionToolbarIcons m_extension_sidebar_icons { [this] { send_extension_actions_to_ui(); } };
     // The icons that extensions set their toolbar buttons to show, by their serials.
     HashMap<u64, Gfx::ShareableBitmap> m_extension_action_icons;
     Vector<String> m_webdriver_windows_awaiting_ui;

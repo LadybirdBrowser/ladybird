@@ -1,2 +1,3 @@
+Sidebar title: Reading list
 {"panel":"?first","onlyView":true,"outsideTabs":true}
 Link opened in a tab that outlives the sidebar: true

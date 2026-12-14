@@ -360,7 +360,7 @@ void ConnectionFromUI::set_extension_pinned(String extension_id, bool pinned)
     Application::the().set_extension_pinned(extension_id, pinned);
 }
 
-void ConnectionFromUI::extension_action_clicked(u64 owner_view_id, String extension_id)
+void ConnectionFromUI::extension_action_clicked(u64 owner_view_id, String extension_id, bool sidebar)
 {
     // NB: The UI shows the toolbar buttons of extensions in the windows of tabs.
     auto* view = find_view(owner_view_id);
@@ -368,7 +368,7 @@ void ConnectionFromUI::extension_action_clicked(u64 owner_view_id, String extens
         dbgln("Hub: The popup of an extension can only open for a tab, which the view {} is not", owner_view_id);
         return;
     }
-    if (auto result = WebView::ExtensionActions::click(*view, extension_id); result.is_error())
+    if (auto result = sidebar ? WebView::ExtensionActions::toggle_sidebar(*view, extension_id) : WebView::ExtensionActions::click(*view, extension_id); result.is_error())
         dbgln("Hub: Unable to run the toolbar button of the extension {}: {}", extension_id, result.error());
 }
 

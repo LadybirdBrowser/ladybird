@@ -104,7 +104,7 @@ namespace WebView::ExtensionTabs {
 // Whether extensions see the view as a tab.
 bool is_tab(ViewImplementation const&);
 
-Vector<u64> tab_ids();
+WEBVIEW_API Vector<u64> tab_ids();
 
 // The window of the view that extensions see: the window of a tab or of the tab of an extension's popup, or for a
 // background page, the window that had the focus last, which it acts from.

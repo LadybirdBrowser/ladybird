@@ -31,11 +31,11 @@ ExtensionToolbarIcons::~ExtensionToolbarIcons()
     release_decoder_if_idle();
 }
 
-Optional<Gfx::ShareableBitmap> ExtensionToolbarIcons::icon_of(Extension const& extension)
+Optional<Gfx::ShareableBitmap> ExtensionToolbarIcons::icon_of(Extension const& extension, bool sidebar)
 {
     if (auto icon = m_icons.get(extension.load_serial()); icon.has_value())
         return icon->bitmap;
-    auto const& url_path = extension.action_icon_url_path();
+    auto const& url_path = sidebar ? extension.sidebar_icon_url_path() : extension.action_icon_url_path();
     if (!url_path.has_value())
         return {};
 

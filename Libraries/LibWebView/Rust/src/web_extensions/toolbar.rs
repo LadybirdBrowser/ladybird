@@ -47,7 +47,19 @@ pub fn action_icon_path(manifest: &Manifest, size: u32) -> Option<&str> {
         .browser_action
         .as_ref()
         .and_then(|action| action.default_icon.as_ref());
-    let path = match action_icon {
+    icon_path(manifest, action_icon, size)
+}
+
+pub fn sidebar_icon_path(manifest: &Manifest, size: u32) -> Option<&str> {
+    let icon = manifest
+        .sidebar_action
+        .as_ref()
+        .and_then(|sidebar| sidebar.default_icon.as_ref());
+    icon_path(manifest, icon, size)
+}
+
+fn icon_path<'a>(manifest: &'a Manifest, icon: Option<&'a Icon>, size: u32) -> Option<&'a str> {
+    let path = match icon {
         Some(Icon::Any(path)) => Some(path.as_str()),
         Some(Icon::Sizes(sizes)) => icon_of_sizes(sizes, size),
         None => None,
@@ -86,6 +98,21 @@ mod tests {
             action_title(&long_title, "Name").chars().count(),
             ui_text::MAX_TITLE_LENGTH
         );
+    }
+
+    #[test]
+    fn side_panel_uses_the_extension_icon_unless_the_sidebar_has_its_own() {
+        let panel = manifest(json!({
+            "side_panel": { "default_path": "panel.html" },
+            "icons": { "48": "extension.png" }
+        }));
+        assert_eq!(sidebar_icon_path(&panel, 32), Some("extension.png"));
+        let both = manifest(json!({
+            "side_panel": { "default_path": "panel.html" },
+            "sidebar_action": { "default_panel": "panel.html", "default_icon": "sidebar.png" },
+            "icons": { "48": "extension.png" }
+        }));
+        assert_eq!(sidebar_icon_path(&both, 32), Some("sidebar.png"));
     }
 
     #[test]

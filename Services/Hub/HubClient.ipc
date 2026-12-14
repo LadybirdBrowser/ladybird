@@ -197,6 +197,7 @@ struct Hub::ExtensionAction {
     bool is_page_action;
     // Whether the extension has an options page, which the menu of the button opens.
     bool has_options_page;
+    bool is_sidebar;
 }
 
 // A group of what an extension may do, with its heading. See LibWebView/ExtensionRegistry.h.
