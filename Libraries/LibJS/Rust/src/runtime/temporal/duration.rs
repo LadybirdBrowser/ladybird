@@ -1776,10 +1776,13 @@ pub fn nudge_to_day_or_time(
     let diff_time = add_time_duration(vm, &rounded_time, &-&time_duration).must();
 
     // 5. Let wholeDays be truncate(TotalTimeDuration(timeDuration, DAY)).
-    let whole_days = total_time_duration(&time_duration, Unit::Day).to_double().trunc();
+    // NB: As a double, the total of a time just short of a whole number of days can round up to that number.
+    let whole_days = &time_duration / &*NANOSECONDS_PER_DAY;
+    let whole_days = big_int_algorithms::to_double(&whole_days);
 
     // 6. Let roundedWholeDays be truncate(TotalTimeDuration(roundedTime, DAY)).
-    let rounded_whole_days = total_time_duration(&rounded_time, Unit::Day).to_double().trunc();
+    let rounded_whole_days = &rounded_time / &*NANOSECONDS_PER_DAY;
+    let rounded_whole_days = big_int_algorithms::to_double(&rounded_whole_days);
 
     // 7. Let dayDelta be roundedWholeDays - wholeDays.
     let day_delta = rounded_whole_days - whole_days;
