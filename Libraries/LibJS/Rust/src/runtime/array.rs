@@ -57,6 +57,14 @@ const ARRAY_CELL_SIZES: [u32; ARRAY_INLINE_NAMED_CAPACITIES.len()] = {
 
 pub static ARRAY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     internal_get_own_property: Array::internal_get_own_property,
+    has_own_index: Some(|object, key| {
+        // Like [[GetOwnProperty]], consult the shape only for dictionary storage.
+        if object.indexed_storage_kind() == IndexedStorageKind::Dictionary {
+            object.storage_has(key)
+        } else {
+            object.indexed_has(key.as_number())
+        }
+    }),
     is_cacheable_for_absence_of: |_, vm, property_key| !property_key.is_number() && *property_key != vm.names.length,
     internal_set: Array::internal_set,
     internal_define_own_property: Array::internal_define_own_property,

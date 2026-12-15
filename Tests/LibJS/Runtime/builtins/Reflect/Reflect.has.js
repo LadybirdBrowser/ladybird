@@ -105,3 +105,23 @@ test("string objects expose code units and can have additional indexed propertie
     expect(Reflect.has(child, "-0")).toBeFalse();
     expect(seen).toEqual(["3", "01", "-0"]);
 });
+
+test("array indices distinguish holes, inherited elements and own accessors", () => {
+    const array = [1, , undefined];
+    Object.setPrototypeOf(array, [0, 1]);
+    const child = Object.create(array);
+    expect(Object.hasOwn(array, 1)).toBeFalse();
+    expect(1 in child).toBeTrue();
+    expect(Object.hasOwn(array, 2)).toBeTrue();
+    expect(2 in child).toBeTrue();
+    delete array[2];
+    expect(2 in child).toBeFalse();
+    Object.defineProperty(array, 2, {
+        get() {
+            throw new Error("unexpected getter");
+        },
+    });
+    expect(Object.hasOwn(array, 2)).toBeTrue();
+    expect(2 in child).toBeTrue();
+    expect(3 in child).toBeFalse();
+});
