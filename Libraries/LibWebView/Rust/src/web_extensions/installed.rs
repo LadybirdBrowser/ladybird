@@ -560,12 +560,15 @@ impl InstalledExtensions {
                 // NB: An update that has not loaded yet is still an update of the version that ran before it.
                 entry.previous_version = Some(entry.version.clone());
             }
+            // NB: An update keeps the extension disabled if the user disabled it, as other browsers do. Installing the
+            //     version that is installed again, or one that was removed, is how the user asks for it back.
+            if entry.removed || entry.version == prompt.version {
+                entry.enabled = true;
+            }
             entry.name = prompt.name.clone();
             entry.version = prompt.version.clone();
             entry.approved_hosts = Some(prompt.hosts.clone());
             entry.update_time = now;
-            // NB: The user installed the extension, so it is wanted, even if it was removed or disabled before.
-            entry.enabled = true;
             entry.removed = false;
             let path = packages.join(entry.package_file_name());
             let aside = packages.join(format!("{PENDING_PACKAGE_PREFIX}{}.previous.xpi", entry.uuid));
@@ -886,7 +889,7 @@ pub(crate) mod tests {
         assert_eq!(updated_path, path);
         assert_eq!(std::fs::read(&path).unwrap(), b"version 2");
         assert_eq!((updated.install_time, updated.update_time), (10, 20));
-        assert!(updated.enabled);
+        assert!(!updated.enabled);
         assert_eq!(updated.approved_hosts, Some(vec!["https://example.com/*".to_owned()]));
 
         let (reopened, warnings) = InstalledExtensions::open(Some(&profile.path));
