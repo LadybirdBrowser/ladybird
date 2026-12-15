@@ -4537,6 +4537,9 @@ impl LayoutNodeArena {
         if fixed {
             flags |= NodeFlag::EstablishesFixedPositionContainingBlock as u32;
         }
+        if flags == previous_flags {
+            return;
+        }
         self.write_shape(node).set_flags(flags);
 
         let previous = previous_flags & establishment_flags;
@@ -4668,9 +4671,7 @@ impl LayoutNodeArena {
         if !self.data(slot).parent.get().is_invalid() || self.data(slot).kind.get() == NodeKind::Viewport {
             self.derive_containing_block_establishment_flags(slot);
         }
-        if had_preserve_3d_transform_style
-            || super::node_facts::has_flag(self.data(slot), NodeFlag::HasPreserve3dTransformStyle)
-        {
+        if had_preserve_3d_transform_style || has_preserve_3d_transform_style {
             self.derive_containing_block_establishment_flags_of_children(slot);
         }
         self.refresh_ancestor_facts_of_anonymous_children(slot);
@@ -5226,17 +5227,22 @@ impl LayoutNodeArena {
         {
             self.remove_layout_update_flag_node(id);
         }
+        // A shape writer would save the whole chunk for readers of a fork before
+        // noticing that the flag already has this value.
+        if updated == previous {
+            return;
+        }
         self.write_shape(id).set_flags(updated);
         // A box that becomes a flex or grid item can lay out to the fragment it committed before, but orders its
         // painting differently, so its committed geometry no longer lets its commit be skipped, nor that of the boxes
         // whose committed fragments hold it.
-        if matches!(flag, NodeFlag::IsFlexItem | NodeFlag::IsGridItem) && updated != previous {
+        if matches!(flag, NodeFlag::IsFlexItem | NodeFlag::IsGridItem) {
             self.paintable_rows.invalidate_committed_geometry(id.slot_index());
             self.invalidate_committed_geometry_of_ancestors(id);
         }
         // Retaining compositor-animated content decides whether a non-invertible transform
         // still records its stacking context.
-        if flag == NodeFlag::HasAnimatedOpacityOrTransform && updated != previous {
+        if flag == NodeFlag::HasAnimatedOpacityOrTransform {
             self.note_paint_change(id, RowPaintChange::ORDER);
         }
     }
@@ -5327,8 +5333,10 @@ impl LayoutNodeArena {
             // Scanning the document's dirty list per boundary would make cleanup quadratic.
             let mut cursor = Some(root);
             while let Some(node) = cursor {
-                let mut data = self.write_shape(node);
-                data.set_flags(data.flags.get() & !flags_to_clear);
+                let flags = self.data(node).flags.get();
+                if flags & flags_to_clear != 0 {
+                    self.write_shape(node).set_flags(flags & !flags_to_clear);
+                }
                 self.remove_layout_update_flag_node(node);
                 cursor = self.next_node_in_layout_subtree_in_pre_order(root, node);
             }
@@ -8355,6 +8363,25 @@ mod tests {
         arena
             .free_subtree(other_anchor.slot)
             .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+    }
+
+    #[test]
+    fn setting_a_flag_to_its_old_value_keeps_the_chunk_shared() {
+        let mut arena = LayoutNodeArena::new();
+        let slot = arena.allocate_for_test().slot;
+        let chunk = slot.slot_index() as usize / SLOTS_PER_CHUNK;
+        let before = arena.chunks.clone();
+
+        arena.set_node_flag(slot, NodeFlag::HasAnchorNames, false);
+        assert!(arena.chunks.shares_row(chunk));
+        arena.set_node_flag(slot, NodeFlag::HasAnchorNames, true);
+        assert!(!arena.chunks.shares_row(chunk));
+        drop(before);
+
+        let after = arena.chunks.clone();
+        arena.set_node_flag(slot, NodeFlag::HasAnchorNames, true);
+        assert!(arena.chunks.shares_row(chunk));
+        drop(after);
     }
 
     #[test]
