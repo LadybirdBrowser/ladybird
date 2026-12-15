@@ -143,9 +143,10 @@ three steps:
 [web-benchmarks](https://github.com/LadybirdBrowser/web-benchmarks), which is what the release builds are optimized
 for. On macOS, it merges with the `llvm-profdata` of Xcode unless `--llvm-profdata` names another.
 
-Then build with `LADYBIRD_PGO_PROFILE` set to the merged file. The static libraries that vcpkg builds are not
-instrumented or optimized with the profile. The build does not notice when the file at that path changes, so give a new
-profile a new path.
+Then build with `LADYBIRD_PGO_PROFILE` set to the merged file. Both builds need the release of rustc that
+`rust-toolchain.toml` pins, because rustc names Rust functions after its release. The static libraries that vcpkg builds
+are not instrumented or optimized with the profile. The build does not notice when the file at that path changes, so
+give a new profile a new path.
 
 ## Building the Flatpak
 
