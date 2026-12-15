@@ -121,6 +121,8 @@ public:
     Web::HTML::NavigationPopulationRequest const& request() const { return m_request; }
     NavigationPopulationResult const& result() const;
     Web::HTML::HistoryEntryUpdates const& history_entry_updates() const { return result().history_entry_updates; }
+    // The URL that the response came from after redirects, once it has one.
+    Optional<URL::URL> response_url() const { return m_result.has_value() ? m_result->history_entry_updates.url : Optional<URL::URL> {}; }
     Web::HTML::NavigationPopulation take_population();
     // A host that refused the population before adopting its response body leaves the response's end to the loader.
     void did_refuse_handoff_before_adopting_response_body();
