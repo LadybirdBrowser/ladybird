@@ -827,15 +827,18 @@ bool Extension::has_web_request_listeners(StringView event_name) const
     return m_extension && FFI::web_extensions_extension_has_web_request_listeners(m_extension, bytes_of(event_name));
 }
 
-bool Extension::may_filter_response(URL::URL const& url) const
+bool Extension::may_filter_response(URL::URL const& url, StringView resource_type, Optional<URL::URL> const& document_url) const
 {
     auto serialized_url = url.serialize();
-    return m_extension && FFI::web_extensions_extension_may_filter_response(m_extension, bytes_of(serialized_url.bytes_as_string_view()));
+    auto serialized_document_url = document_url.has_value() ? document_url->serialize().to_byte_string() : ByteString {};
+    return m_extension && FFI::web_extensions_extension_may_filter_response(m_extension, bytes_of(serialized_url.bytes_as_string_view()), bytes_of(resource_type), bytes_of(serialized_document_url));
 }
 
-bool Extension::web_request_may_block(StringView event_name) const
+bool Extension::web_request_may_block(StringView event_name, URL::URL const& url, StringView resource_type, Optional<URL::URL> const& document_url) const
 {
-    return m_extension && FFI::web_extensions_extension_web_request_may_block(m_extension, bytes_of(event_name));
+    auto serialized_url = url.serialize();
+    auto serialized_document_url = document_url.has_value() ? document_url->serialize().to_byte_string() : ByteString {};
+    return m_extension && FFI::web_extensions_extension_web_request_may_block(m_extension, bytes_of(event_name), bytes_of(serialized_url.bytes_as_string_view()), bytes_of(resource_type), bytes_of(serialized_document_url));
 }
 
 bool Extension::has_host_permission(URL::URL const& url) const
