@@ -1,0 +1,9 @@
+{
+    "manifest_version": 2,
+    "name": "Trusted Types world test extension",
+    "version": "1.0",
+    "permissions": ["webNavigation", "*://*.trustedtypes.localhost/*"],
+    "background": {
+        "scripts": ["background.js"]
+    }
+}

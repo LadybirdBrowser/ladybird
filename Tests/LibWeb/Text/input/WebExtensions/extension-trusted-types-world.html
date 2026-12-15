@@ -1,0 +1,98 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The Trusted Types policies of a page do not govern the sinks that script of the extension's own world reaches,
+    // here a script that a listener of webNavigation.onCommitted injects before the first script of the page: its script
+    // elements run, whether their text is a text node in a closed shadow root or comes from a setter. The same sinks
+    // still require Trusted Types for the page's own script, also for a script element of the extension's world whose
+    // text the page changes, and for the scripts of the page that the extension's world copies, imports, adopts or
+    // moves with a range.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own, which acts
+        //     only on the navigations that name its ID.
+        const { id } = JSON.parse(await internals.loadTestExtension("trusted-types-world"));
+        const copy = crypto.randomUUID();
+        const server = httpTestServer();
+        const url = new URL(
+            await server.createEcho("GET", `/trusted-types-world-${copy}`, {
+                status: 200,
+                headers: {
+                    "Cache-Control": "no-store",
+                    "Content-Type": "text/html",
+                    "Content-Security-Policy": "require-trusted-types-for 'script'",
+                },
+                body: `<!DOCTYPE html><html data-ran="first:"><head><script>
+                    const root = document.documentElement;
+                    root.dataset.ran += " page";
+                    const lines = ["before the page: " + root.dataset.ran, "extension sinks: " + root.dataset.sinks];
+                    const violations = [];
+                    addEventListener("securitypolicyviolation", event => violations.push(event.effectiveDirective));
+                    const attempt = (name, steps) => {
+                        try {
+                            steps();
+                            return name + ": ok";
+                        } catch (error) {
+                            return name + ": " + error.name;
+                        }
+                    };
+                    const pageSinks = [
+                        attempt("text", () => {
+                            document.createElement("script").text = "root.dataset.ran += ' page-text';";
+                        }),
+                        attempt("innerHTML", () => {
+                            document.createElement("div").innerHTML = "<b>bold</b>";
+                        }),
+                        attempt("src", () => {
+                            document.createElement("script").src = "data:text/javascript,";
+                        }),
+                    ];
+                    const textNodeScript = document.createElement("script");
+                    textNodeScript.appendChild(document.createTextNode("root.dataset.ran += ' page-text-node';"));
+                    root.appendChild(textNodeScript);
+                    for (const id of ["borrowed-as-is", "borrowed-edited"]) {
+                        const script = document.getElementById(id);
+                        if (id === "borrowed-edited") script.firstChild.data += " root.dataset.ran += ' edited';";
+                        script.remove();
+                        script.removeAttribute("type");
+                        root.appendChild(script);
+                    }
+                    const pageScripts = document.createElement("div");
+                    pageScripts.id = "page-scripts";
+                    const template = document.createElement("template");
+                    pageScripts.append(document.createElement("div"), template);
+                    const names = ["clone", "ancestor-clone", "import", "range-clone", "range-extract", "adopt", "template"];
+                    for (const name of names) {
+                        const script = document.createElement("script");
+                        script.className = name;
+                        script.type = "text/plain";
+                        script.appendChild(document.createTextNode("root.dataset.ran += \x27 " + name + "\x27;"));
+                        if (name === "template") template.content.appendChild(script);
+                        else if (name === "ancestor-clone") pageScripts.firstChild.appendChild(script);
+                        else pageScripts.appendChild(script);
+                    }
+                    root.appendChild(pageScripts);
+                    document.dispatchEvent(new Event("copy-page-scripts"));
+                    lines.push("page sinks: " + pageSinks.join(", "));
+                    lines.push("after the page: " + root.dataset.ran);
+                    // NB: The blob script of the extension delays the load event of the page.
+                    addEventListener("load", () => {
+                        lines.push("blob script: " + (root.dataset.blob ?? "did not run"));
+                        lines.push("violations: " + violations.join(" "));
+                        opener.postMessage({ copy: "${copy}", lines }, "*");
+                    });
+                <\/script></head><body></body></html>`,
+            })
+        );
+        url.hostname = "page.trustedtypes.localhost";
+        url.searchParams.set("id", id);
+        const report = new Promise(resolve =>
+            addEventListener("message", event => {
+                if (event.data?.copy === copy) resolve(event.data.lines);
+            })
+        );
+        const popup = window.open(url.href);
+        for (const line of await report) println(line);
+        popup.close();
+        await internals.unloadExtension(id);
+    });
+</script>
