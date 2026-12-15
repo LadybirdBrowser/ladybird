@@ -24,6 +24,11 @@ CORE_API ErrorOr<void> initialize(Handle const&);
 CORE_API ErrorOr<void> initialize(int fd);
 #endif
 
+#if defined(AK_OS_LINUX) || defined(AK_OS_MACOS)
+CORE_API void record_vulkan_device(StringView);
+CORE_API void record_webgl_device(StringView render_node, StringView renderer);
+#endif
+
 // Call after loading libraries late, such as drivers and dlopen'd codecs, so that their frames are attributed to them.
 CORE_API void refresh_loaded_images();
 

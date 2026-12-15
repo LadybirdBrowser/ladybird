@@ -50,6 +50,19 @@ struct ReportFrame {
     Array<char, 2048> description {};
 };
 
+// The browser uses the space after the frames for its build description. The compositor uses it for the devices
+// it initialized, so their names survive a crash before the browser hears from it.
+constexpr u64 process_description_offset = sizeof(ReportHeader) + maximum_frames * sizeof(ReportFrame);
+
+struct VulkanDescription {
+    Array<char, 384> device {};
+};
+
+struct WebGLDescription {
+    Array<char, 32> render_node {};
+    Array<char, 512> renderer {};
+};
+
 // Bounded and allocation-free, suitable for a fatal assertion callback.
 CORE_API Assertion sanitize_assertion(AK::AssertionFailureKind, char const* message);
 // The sandbox's description of a system call it refused, e.g. "disallowed syscall fcntl (72), [...], args [...]".

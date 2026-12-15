@@ -141,6 +141,19 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         Gfx::SkiaBackendContext::initialize_gpu_backend(preferred_gpu_device);
     auto skia_backend_context = Gfx::SkiaBackendContext::the_main_thread_context();
 
+#if defined(AK_OS_LINUX) && defined(USE_VULKAN)
+    if (skia_backend_context) {
+        auto const& context = skia_backend_context->vulkan_context();
+        VkPhysicalDeviceProperties properties;
+        vkGetPhysicalDeviceProperties(context.physical_device, &properties);
+        auto name = StringView { properties.deviceName, strnlen(properties.deviceName, sizeof(properties.deviceName)) };
+        auto device = ByteString::formatted("{} ({:04x}:{:04x}), preferred: {}", name, properties.vendorID, properties.deviceID, context.is_preferred_device);
+        Core::CrashHandler::record_vulkan_device(device);
+    } else {
+        Core::CrashHandler::record_vulkan_device("none (CPU painting)"sv);
+    }
+#endif
+
     auto& event_loop = Core::EventLoop::initialize_for_current_thread();
 #ifdef AK_OS_MACOS
     if (auto result = Compositor::drain_main_dispatch_queue_in_event_loop(); result.is_error())

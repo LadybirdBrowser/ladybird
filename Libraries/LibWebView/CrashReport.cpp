@@ -43,8 +43,10 @@ void CrashReport::set_sandbox_is_disabled(DisableSandbox disable_sandbox)
 
 // A record keeps a description of the build that wrote it after its last frame, where the crash handler never writes,
 // as its length followed by its text.
-static constexpr u64 build_description_offset = sizeof(ReportHeader) + maximum_frames * sizeof(ReportFrame);
+static constexpr u64 build_description_offset = process_description_offset;
 static constexpr size_t maximum_build_description_length = 16 * KiB;
+
+static_assert(sizeof(VulkanDescription) + sizeof(WebGLDescription) <= maximum_build_description_length);
 
 #if defined(AK_OS_WINDOWS)
 
@@ -277,6 +279,30 @@ static bool read_record(Core::File& file, void* data, size_t size, u64 offset)
     return !file.read_until_filled({ data, size }).is_error();
 }
 
+static void append_compositor_devices(StringBuilder& builder, Core::File& file)
+{
+    auto append_field = [&](StringView label, ReadonlySpan<char> value) {
+        if (!value[0])
+            return;
+        builder.append(label);
+        for (auto ch : value) {
+            if (!ch)
+                break;
+            builder.append(is_ascii_printable(ch) ? ch : '?');
+        }
+        builder.append('\n');
+    };
+
+    VulkanDescription vulkan;
+    if (read_record(file, &vulkan, sizeof(vulkan), process_description_offset))
+        append_field("Compositor Vulkan device: "sv, vulkan.device);
+    WebGLDescription webgl;
+    if (read_record(file, &webgl, sizeof(webgl), process_description_offset + sizeof(VulkanDescription))) {
+        append_field("WebGL EGL render node: "sv, webgl.render_node);
+        append_field("WebGL GL_RENDERER: "sv, webgl.renderer);
+    }
+}
+
 ErrorOr<void> CrashReport::record_build_description(StringView description)
 {
     if (description.length() > maximum_build_description_length)
@@ -338,6 +364,8 @@ ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optiona
         builder.append("Platform features: []\n"sv);
     else
         builder.append(m_platform_features_description);
+    if (m_process_type == ProcessType::Compositor)
+        append_compositor_devices(builder, *m_file);
     append_termination(builder, exit_status);
 
     ReportHeader header;
