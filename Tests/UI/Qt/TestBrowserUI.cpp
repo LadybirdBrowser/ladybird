@@ -402,7 +402,9 @@ TEST_CASE(close_check_of_an_extension_window_approves_only_the_page_that_it_aske
 {
     auto window = open_extension_window();
     VERIFY(window);
-    window->view().load_html("<script>addEventListener('beforeunload', () => {});</script>"sv);
+    // A page counts as one that needs the check until it has told, so this waits for the script to have run.
+    window->view().load_html("<script>addEventListener('beforeunload', () => {}); document.title = 'Ready';</script>"sv);
+    EXPECT(QTest::qWaitFor([&] { return window->windowTitle() == "Ready - Extension"; }));
     EXPECT(QTest::qWaitFor([&] { return window->view().needs_beforeunload_check(); }));
 
     Optional<bool> approved;
