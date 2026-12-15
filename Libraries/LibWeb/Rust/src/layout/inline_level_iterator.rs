@@ -596,6 +596,10 @@ impl Item {
         self.atomic_mut().box_cells = Some(box_cells);
     }
 
+    fn from_prepared_text(index: usize, item: &PreparedItem) -> Self {
+        Self::from_text(index, item, CssPixels::nearest_value_for_f32(item.shape().width()))
+    }
+
     fn from_text(item_index: usize, prepared_item: &PreparedItem, inline_size: CssPixels) -> Self {
         debug_assert_eq!(prepared_item.type_(), ItemType::Text);
         let mut item = Self::new(ItemType::Text, prepared_item.node(), item_index);
@@ -1502,6 +1506,26 @@ impl PreparedInlineContent {
         if !context.atomic_items_are_right_to_left {
             context.bidi_paragraphs = self.bidi_paragraphs();
         }
+        // OPTIMIZATION: With only text and no inline boxes or tabs, every item takes its prepared width.
+        //               We can skip looking for atomic inlines and tracking box edges for each item.
+        if self.box_events.is_empty()
+            && self.tab_stops.is_empty()
+            && self.items.iter().all(|item| item.type_() == ItemType::Text)
+        {
+            let items = self
+                .items
+                .iter()
+                .enumerate()
+                .map(|(index, item)| Item::from_prepared_text(index, item))
+                .collect::<Vec<_>>();
+            return InlineLevelIterator {
+                entered_box_model_nodes: Vec::new(),
+                empty_inline_boxes: Default::default(),
+                items: ItemQueue::Owned(items.into_iter()),
+                items_kept_for_looking_ahead: 0,
+                prepared: self,
+            };
+        }
         let atomic_fork_candidates = if atomic_sizing != AtomicInlineSizing::Contributions {
             context.atomic_inline_fork_candidates(&self.items)
         } else {
@@ -2369,8 +2393,7 @@ impl<'context> RunItemResolver<'_, 'context> {
             {
                 self.in_flow_item_count += 1;
                 self.inline_boxes_ending_with_item.clear();
-                let width = CssPixels::nearest_value_for_f32(prepared_item.shape().width());
-                items.push(Item::from_text(index, prepared_item, width));
+                items.push(Item::from_prepared_text(index, prepared_item));
                 continue;
             }
             if !self.pending_inline_edges.is_empty()
