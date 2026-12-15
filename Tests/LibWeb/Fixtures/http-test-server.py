@@ -828,9 +828,15 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             response_reason_phrase = None
             response_headers["WWW-Authenticate"] = echo.challenge
             response_body_bytes = b"denied"
+            for header in list(response_headers):
+                if header.lower() == "content-length":
+                    response_headers[header] = str(len(response_body_bytes))
+            # A failed check stays a 401, whatever the request asks for.
+            send_not_modified = False
+            send_incomplete_response = False
         if (
             "Range" in self.headers
-            and echo.status == 200
+            and response_status == 200
             and not echo.ignore_range
             and not send_not_modified
             and not send_incomplete_response
