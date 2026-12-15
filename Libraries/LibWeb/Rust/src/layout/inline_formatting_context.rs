@@ -2402,27 +2402,16 @@ impl<'context> InlineFormattingContext<'context> {
         block_offset: CssPixels,
         line_block_size: CssPixels,
     ) -> AvailableSize {
-        if !matches!(self.input.available_space.inline_size, AvailableSize::Definite(_)) {
+        let AvailableSize::Definite(width) = self.input.available_space.inline_size else {
             return self.input.available_space.inline_size;
-        }
-        let intrusions = self.intrusion_by_floats_into_containing_block(block_offset, block_offset + line_block_size);
-        AvailableSize::definite(
-            self.input.available_space.inline_size.to_px_or_zero() - intrusions.left - intrusions.right,
-        )
+        };
+        self.intrusion_by_floats_into_containing_block(block_offset, block_offset + line_block_size)
+            .space_left_in(width)
     }
 
     pub(crate) fn any_floats_intrude_in_block_range(&self, block_start: CssPixels, block_end: CssPixels) -> bool {
-        let intrusions = self.intrusion_by_floats_into_containing_block(block_start, block_end);
-        intrusions.left > CssPixels::default() || intrusions.right > CssPixels::default()
-    }
-
-    pub(crate) fn can_fit_new_line_at_block_offset(&self, block_offset: CssPixels, line_block_size: CssPixels) -> bool {
-        if !matches!(self.input.available_space.inline_size, AvailableSize::Definite(_)) {
-            return true;
-        }
-        self.available_space_for_line(block_offset, line_block_size)
-            .to_px_or_zero()
-            > CssPixels::default()
+        self.intrusion_by_floats_into_containing_block(block_start, block_end)
+            .intrudes()
     }
 
     pub(crate) fn next_float_band_block_start_after(&self, block_offset: CssPixels) -> Option<CssPixels> {
@@ -5025,6 +5014,16 @@ struct LineBuildingState<'builder, 'context> {
 pub(crate) struct SpaceUsedByFloats {
     pub left: CssPixels,
     pub right: CssPixels,
+}
+
+impl SpaceUsedByFloats {
+    pub(super) fn intrudes(self) -> bool {
+        self.left > CssPixels::default() || self.right > CssPixels::default()
+    }
+
+    pub(super) fn space_left_in(self, width: CssPixels) -> AvailableSize {
+        AvailableSize::definite(width - self.left - self.right)
+    }
 }
 
 fn breaks_between_graphemes(style: StyleValues<'_>) -> bool {

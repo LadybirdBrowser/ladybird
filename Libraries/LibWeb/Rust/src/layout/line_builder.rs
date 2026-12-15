@@ -523,18 +523,17 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 .max_block_size_on_current_line
                 .max(line_height)
                 .max(self.float_fit_height());
-            let floats_intrude = self.context().any_floats_intrude_in_block_range(
+            let intrusions = self.context().intrusion_by_floats_into_containing_block(
                 self.current_block_offset,
                 self.current_block_offset + current_line_block_size,
             );
             // Only floats can force us past this line. Otherwise the next item goes
             // here even if it overflows, and its size at the new position does not matter.
-            if !floats_intrude {
+            if !intrusions.intrudes() {
                 break;
             }
-            if !self
-                .context()
-                .can_fit_new_line_at_block_offset(self.current_block_offset, current_line_block_size)
+            if let AvailableSize::Definite(width) = self.context().input.available_space.inline_size
+                && intrusions.space_left_in(width).to_px_or_zero() <= CssPixels::default()
             {
                 continue;
             }
