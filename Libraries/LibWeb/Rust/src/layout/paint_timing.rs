@@ -610,14 +610,13 @@ pub fn text_may_await_first_paint(cx: impl OnMainThread, document: &NodeCell) ->
 fn element_which_determines_the_containing_block_of(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
-    host: &DocumentHost,
-    read: &BegunRead,
+    rows: &super::row_reads::RowSnapshot,
+    paint: &PaintSource<'_>,
     text_row: NodeSlotId,
 ) -> Option<NodeRef> {
-    let rows = host.fresh_rows(read);
-    let mut box_ = host.read_rows(read, false, |rows| rows.node_containing_block_if_live(text_row));
+    let mut box_ = paint.node_containing_block_if_live(text_row);
     while let Some(row) = box_.filter(|row| !row.is_invalid()) {
-        if let Some(element) = dom_node_of_row(main_thread, document, &rows, row).filter(|node| node.is_element()) {
+        if let Some(element) = dom_node_of_row(main_thread, document, rows, row).filter(|node| node.is_element()) {
             return Some(element);
         }
         if rows.generated_for(row) != 0
@@ -681,39 +680,41 @@ pub fn paint_timing_frame(
         }
     }
 
-    let snapshot = host.fresh_rows(read);
     let mut text_row_elements = Vec::new();
-    text_rows.retain(|&row| {
-        // NB: A text node whose layout node is gone has its new layout node noted once it gets one.
-        if !super::layout_node_arena::main_thread_entries::render_state_node_is_live(host, read, row) {
-            return false;
-        }
-        // NB: Generated text has no DOM node. It belongs to the element whose box contains it, like any other text.
-        let text = dom_node_of_row(&mut main_thread, document, &snapshot, row)
-            .filter(|node| matches!(node.node_type(), NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE));
-        if text.is_some_and(|text| !text.is_connected() || text.document() != document) {
-            return false;
-        }
+    // Finding which elements own the pending text runs no script and changes no layout rows.
+    host.read_rows_with_snapshot(read, |snapshot, paint| {
+        text_rows.retain(|&row| {
+            // NB: A text node whose layout node is gone has its new layout node noted once it gets one.
+            if snapshot.shell_facts(row).is_none() {
+                return false;
+            }
+            // NB: Generated text has no DOM node. It belongs to the element whose box contains it, like any other text.
+            let text = dom_node_of_row(&mut main_thread, document, snapshot, row)
+                .filter(|node| matches!(node.node_type(), NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE));
+            if text.is_some_and(|text| !text.is_connected() || text.document() != document) {
+                return false;
+            }
 
-        // OPTIMIZATION: Once an element is in the set of elements with rendered text, the text nodes it owns are never
-        //               read, so a text node whose element is in it already is not looked at again. Its layout node is
-        //               noted again if its text changes, or if it is rebuilt, as it is when the node moves.
-        let Some(element) =
-            element_which_determines_the_containing_block_of(&mut main_thread, document, host, read, row)
-        else {
-            return false;
-        };
-        if element.is_in_set_of_elements_with_rendered_text() {
-            return false;
-        }
-        let style_node = element
-            .read(&main_thread)
-            .core()
-            .style_node_id()
-            .map_or(0, |id| id.raw());
-        text_row_elements.push(element);
-        rows.push(PaintTimingRow::new(row, style_node));
-        true
+            // OPTIMIZATION: Once an element is in the set of elements with rendered text, the text nodes it owns are never
+            //               read, so a text node whose element is in it already is not looked at again. Its layout node is
+            //               noted again if its text changes, or if it is rebuilt, as it is when the node moves.
+            let Some(element) =
+                element_which_determines_the_containing_block_of(&mut main_thread, document, snapshot, paint, row)
+            else {
+                return false;
+            };
+            if element.is_in_set_of_elements_with_rendered_text() {
+                return false;
+            }
+            let style_node = element
+                .read(&main_thread)
+                .core()
+                .style_node_id()
+                .map_or(0, |id| id.raw());
+            text_row_elements.push(element);
+            rows.push(PaintTimingRow::new(row, style_node));
+            true
+        });
     });
 
     let facts = crate::dom::hooks::prepare_geometry_read(
