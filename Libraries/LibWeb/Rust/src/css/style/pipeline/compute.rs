@@ -519,18 +519,17 @@ impl RetainedState {
                             }
                         )
                 }));
-        let mut plain_dependencies = (can_take_plain_values && !may_revert_native_appearance).then_some(0_u32);
+        let try_plain_winners = can_take_plain_values && !may_revert_native_appearance;
+        let mut plain_dependencies = 0_u32;
+        let plain_winners = if try_plain_winners { winners } else { &[] };
         let mut plain_block = None;
         for &Winner {
             property,
             source,
             index,
             ..
-        } in winners
+        } in plain_winners
         {
-            let Some(dependencies) = plain_dependencies else {
-                break;
-            };
             // NB: A block's winners come one after another.
             if plain_block.is_none_or(|(held, _)| held != source) {
                 plain_block = Some((
@@ -557,7 +556,6 @@ impl RetainedState {
                 || declaration.operator() != CascadeOperator::Declared
                 || is_quirk_inherit(property, written)
             {
-                plain_dependencies = None;
                 break;
             }
             let prepared = checks.dependencies();
@@ -573,39 +571,44 @@ impl RetainedState {
             ));
             decided.direct_inheritance.push((property, false));
             decided.reads.environment_reads |= property_environment_reads(property);
-            plain_dependencies = Some(dependencies | (prepared & winner_store::DEPENDENCY_BITS));
+            plain_dependencies |= prepared & winner_store::DEPENDENCY_BITS;
         }
-        if plain_dependencies.is_none() {
-            decided.easy.clear();
-            decided.direct_inheritance.clear();
-            decided.reads.environment_reads = StyleEnvironment::default();
-        }
-        if let Some(dependencies) = plain_dependencies {
-            let dependencies = winner_store::unpack_dependencies(dependencies);
+        let plain_count = decided.easy.len();
+        let is_plain = try_plain_winners && plain_count == winners.len();
+        if plain_count != 0 {
+            let dependencies = winner_store::unpack_dependencies(plain_dependencies);
             decided.reads.reads_root_font = dependencies.root_font_reads;
             decided.reads.reads_font_metric_lengths = dependencies.font_metric_relative_length;
             decided.reads.reads_own_font_metric_lengths = dependencies.font_metric_relative_length;
             decided.reads.environment_reads |= dependency_environment_reads(dependencies);
+            if !is_plain {
+                // Keep the winners we already classified. None substituted or rolled back, so
+                // only the remaining winners can change the cascade. A later zoom can make the
+                // unzoomed computation inapplicable even for a value in this prefix.
+                decided.deciding.extend_from_slice(&winners[..plain_count]);
+                decided.substituted.resize_with(plain_count, || None);
+                for (_, _, _, known) in decided.easy.iter_mut() {
+                    *known = Default::default();
+                }
+            }
         }
-        let is_plain = plain_dependencies.is_some();
         // NB: A winner decides as it is classified, in the order of the winners, until one rolls back.
         let rolls_back = may_revert_native_appearance
-            || !is_plain
-                && winners.iter().any(|&winner| {
-                    let classified = self.classify_winner(
-                        &element_declarations,
-                        custom_properties,
-                        winner.property,
-                        winner.source,
-                        winner.index,
-                        quirks_color,
-                    );
-                    let rolls_back = classified.rolls_back();
-                    if !rolls_back {
-                        decided.take(winner, classified, &defaulting);
-                    }
-                    rolls_back
-                });
+            || winners[plain_count..].iter().any(|&winner| {
+                let classified = self.classify_winner(
+                    &element_declarations,
+                    custom_properties,
+                    winner.property,
+                    winner.source,
+                    winner.index,
+                    quirks_color,
+                );
+                let rolls_back = classified.rolls_back();
+                if !rolls_back {
+                    decided.take(winner, classified, &defaulting);
+                }
+                rolls_back
+            });
         if rolls_back {
             self.decide_rolling_back(
                 &mut decided,
