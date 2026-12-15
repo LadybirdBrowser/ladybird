@@ -254,6 +254,7 @@ define_error_types! {
     TemporalMissingStartingPoint => "A starting point is required for comparing {}",
     TemporalMissingUnits => "One or both of smallestUnit or largestUnit is required",
     TemporalObjectMustBePartialTemporalObject => "Object must be a partial Temporal object",
+    TemporalRoundingNearTimeZoneTransition => "Cannot round a duration this close to a time zone transition",
     ThisHasNotBeenInitialized => "|this| has not been initialized",
     ThisIsAlreadyInitialized => "|this| is already initialized",
     ToObjectNullOrUndefined => "ToObject on null or undefined",
