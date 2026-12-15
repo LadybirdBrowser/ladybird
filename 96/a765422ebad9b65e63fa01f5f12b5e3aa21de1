@@ -1,0 +1,10 @@
+Ladybird shows long selects in a scrollable list so the mouse can
+reach the last option. Blink’s ListPicker.fixWindowSize_() limits
+the height and allows for a scrollbar. WebKit’s GTK port sizes the
+scrolled window in WebPopupMenuProxyGtk::showPopupMenu(). Gecko’s
+SelectParentHelper.open() constrains the popup to the browser and
+opens it at the select’s rectangle.
+
+Chrome 159.0.8154.58, Firefox 151.0, and WebKit 26.5 each reported
+the last option selected in a 250-option list. The popup sizing
+comparison is from source, since the page sees no native menu.
