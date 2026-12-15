@@ -6,7 +6,7 @@
 
 //! The nodes of the fragment fast path, which the scanner in the parser crate wrote down the operations for.
 
-use core::cell::RefCell;
+use core::cell::OnceCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -86,11 +86,9 @@ const NEWLINE_THEN_SPACES_TABLE_SIZE: usize = 64;
 // OPTIMIZATION: Markup indents tags with a newline followed by spaces, so many Text nodes hold such a run. Like Blink,
 //               share one string for each length of these runs instead of allocating one for every Text node.
 //               The strings are kept for the thread, so that each parse shares those the parses before it made.
-struct NewlineThenSpacesStrings([Option<Utf16String>; NEWLINE_THEN_SPACES_TABLE_SIZE]);
-
 thread_local! {
-    static NEWLINE_THEN_SPACES_STRINGS: RefCell<NewlineThenSpacesStrings> =
-        const { RefCell::new(NewlineThenSpacesStrings([const { None }; NEWLINE_THEN_SPACES_TABLE_SIZE])) };
+    static NEWLINE_THEN_SPACES_STRINGS: [OnceCell<Utf16String>; NEWLINE_THEN_SPACES_TABLE_SIZE] =
+        const { [const { OnceCell::new() }; NEWLINE_THEN_SPACES_TABLE_SIZE] };
 }
 
 /// The length of `text` where it is a run of a newline followed by spaces whose string newline_then_spaces_string()
@@ -110,17 +108,20 @@ pub(crate) fn newline_then_spaces_length(text: Utf16View<'_>) -> Option<usize> {
 }
 
 /// The string of a newline followed by spaces, `length` code units in all.
+#[inline]
 pub(crate) fn newline_then_spaces_string(length: usize) -> Utf16String {
+    #[cold]
+    fn make_indent(length: usize) -> Utf16String {
+        const INDENT: [u8; NEWLINE_THEN_SPACES_TABLE_SIZE] = {
+            let mut bytes = [b' '; NEWLINE_THEN_SPACES_TABLE_SIZE];
+            bytes[0] = b'\n';
+            bytes
+        };
+        Utf16String::from_ascii(&INDENT[..length])
+    }
+
     assert!(length > 1 && length < NEWLINE_THEN_SPACES_TABLE_SIZE);
-    NEWLINE_THEN_SPACES_STRINGS.with_borrow_mut(|strings| {
-        strings.0[length]
-            .get_or_insert_with(|| {
-                let mut bytes = [b' '; NEWLINE_THEN_SPACES_TABLE_SIZE];
-                bytes[0] = b'\n';
-                Utf16String::from_ascii(&bytes[..length])
-            })
-            .clone()
-    })
+    NEWLINE_THEN_SPACES_STRINGS.with(|strings| strings[length].get_or_init(|| make_indent(length)).clone())
 }
 
 // The longest string of one byte code units that is stored in place, see AK::Detail::MAX_SHORT_STRING_BYTE_COUNT.
