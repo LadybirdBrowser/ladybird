@@ -2525,6 +2525,7 @@ impl<'a> ProjectionEvaluator<'a> {
     }
 
     /// Keep sibling positions, and the answers of positional tests, in `workspace`.
+    /// The caller clears the positions filtered by a selector list after each transaction.
     #[must_use]
     pub(in crate::css::style) fn with_match_workspace(mut self, workspace: &'a mut MatchScratch) -> Self {
         self.subject.match_workspace = Some(workspace);
@@ -2924,6 +2925,42 @@ impl<'a> SelectorSubject for ProjectionSubject<'a> {
             for &node in nodes {
                 workspace.insert_sibling_answer(table, node, answer);
             }
+        }
+    }
+
+    // A selector list alone identifies the filter only when there is no enclosing
+    // scope, shadow tree or relative selector that could change what it matches.
+    fn remembers_of_indices(&self, bindings: &SelectorBindings<StyleNodeID>) -> bool {
+        (self.owned_match_workspace.is_some() || self.match_workspace.is_some())
+            && bindings.scope_root_instance.is_none()
+            && bindings.scope_shadow_root.is_none()
+            && bindings.relative_anchor.is_none()
+            && !bindings.matching_relative_argument
+            && self.part_exposure_scope.is_none()
+    }
+
+    fn of_index_of(
+        &self,
+        list: super::super::selector_evaluation::SelectorListKey,
+        from_end: bool,
+        node: StyleNodeID,
+    ) -> Option<i64> {
+        let workspace = self
+            .match_workspace
+            .as_deref()
+            .or(self.owned_match_workspace.as_ref())?;
+        workspace.of_indices.get(&(list, from_end, node)).copied()
+    }
+
+    fn record_of_index(
+        &mut self,
+        list: super::super::selector_evaluation::SelectorListKey,
+        from_end: bool,
+        node: StyleNodeID,
+        index: i64,
+    ) {
+        if let Some(workspace) = self.workspace_mut() {
+            workspace.of_indices.insert((list, from_end, node), index);
         }
     }
 

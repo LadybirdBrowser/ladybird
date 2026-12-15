@@ -1967,6 +1967,9 @@ impl Live {
             if let Some(path) = &mut memo.ancestors {
                 path.recycle();
             }
+            // The siblings matching an `of S` list can change even when no child moved.
+            recycle_map(&mut memo.before.of_indices);
+            recycle_map(&mut memo.after.of_indices);
             recycle_map(&mut memo.past_arrived);
             recycle_map(&mut memo.later_blooms);
         }
@@ -4984,6 +4987,32 @@ mod tests {
             steps.set(steps.get() + 1);
             let index = node.element_index().unwrap();
             (index < SIBLINGS).then(|| StyleNodeID::element(index + 1))
+        }
+    }
+
+    #[test]
+    fn positions_in_a_filtered_list_change_when_a_sibling_changes_class() {
+        use super::super::test_support::*;
+        let (mut engine, nodes) = document_with_children(32);
+        let sheet = add_sheet(&mut engine, TreeScopeID::DOCUMENT);
+        add_rules(
+            &mut engine,
+            sheet,
+            ":nth-child(2n of .item) { width: 3px; } :nth-last-child(3n of .item) + * { height: 7px; }",
+        );
+        for &node in &nodes[1..] {
+            add_class(&mut engine, node, "item");
+        }
+        start_live_on(&mut engine, nodes[0], 1);
+        for &node in &nodes[1..6] {
+            remove_class(&mut engine, node, "item");
+            run_style_update(&mut engine, nodes[0]);
+            assert_live_matches_cold(&mut engine, nodes[0]);
+        }
+        for &node in &nodes[1..6] {
+            add_class(&mut engine, node, "item");
+            run_style_update(&mut engine, nodes[0]);
+            assert_live_matches_cold(&mut engine, nodes[0]);
         }
     }
 

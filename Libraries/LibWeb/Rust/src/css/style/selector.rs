@@ -176,6 +176,9 @@ impl SiblingSequenceGeometry {
 pub struct MatchScratch {
     sibling_geometry: SiblingSequenceGeometry,
     type_positions: SiblingPositionColumn,
+    /// Positions among siblings matching an `of S` selector list, by list, direction and element.
+    /// These depend on facts as well as tree order and last for just one transaction.
+    pub(super) of_indices: HashMap<(super::selector_evaluation::SelectorListKey, bool, StyleNodeID), i64>,
     /// The answers of relative queries, by the anchor each was asked for.
     relative_answers: HashMap<RelativeAnswerKey, bool>,
     /// How many of those answers took a walk: each one here did, as an evaluation that finds one takes no walk.
@@ -254,6 +257,7 @@ impl MatchScratch {
     pub(super) fn heap_size(&self) -> usize {
         self.sibling_geometry.heap_size()
             + self.type_positions.heap_size()
+            + crate::heap_size::map_bytes(&self.of_indices)
             + crate::heap_size::map_bytes(&self.relative_answers)
             + crate::heap_size::map_bytes(&self.sibling_tables)
             + crate::heap_size::vec_bytes(&self.sibling_answers)

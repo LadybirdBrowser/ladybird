@@ -333,7 +333,7 @@ pub(crate) trait SelectorSubject {
 
     /// Whether the subject remembers the indices of elements among the siblings an `of S` list matches, which
     /// [`Self::of_index_of`] answers.
-    fn remembers_of_indices(&self) -> bool {
+    fn remembers_of_indices(&self, _bindings: &SelectorBindings<Self::Node>) -> bool {
         false
     }
 
