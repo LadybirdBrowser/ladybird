@@ -1211,7 +1211,7 @@ struct TextChunker<'text> {
     /// The fonts of the chunks, each once, which the chunks name by index.
     fonts: Vec<FontHandle>,
     first_font_and_ascii_code_points_it_resolves: Option<(&'text FontHandle, u128)>,
-    font_for_every_space: Option<&'text FontHandle>,
+    first_font_covers_text: std::cell::OnceCell<bool>,
     /// ASCII letters and digits that can stay in a single chunk in the first font.
     word_characters: u128,
 }
@@ -1222,16 +1222,6 @@ impl<'text> TextChunker<'text> {
             .frozen_font_list
             .first_font_and_ascii_code_points_it_resolves_in_text_presentation()
             .filter(|_| inputs.font_variant_emoji != font_variant_emoji::EMOJI);
-        let font_for_every_space = first_font_and_ascii_code_points_it_resolves.and_then(|(font, code_points)| {
-            let space = 1u128 << b' ';
-            let spaces_and_line_feeds = space | 1 << b'\n';
-            let every_code_point_but_spaces_and_line_feeds_resolves_to_first_font = inputs
-                .text
-                .iter()
-                .all(|&code_unit| code_unit < 128 && (code_points | spaces_and_line_feeds) & (1 << code_unit) != 0);
-            (code_points & space != 0 && every_code_point_but_spaces_and_line_feeds_resolves_to_first_font)
-                .then_some(font)
-        });
         let word_characters = if inputs.bidi_levels.is_some()
             || inputs.splits_at_orientation_changes
             || (inputs.should_wrap_lines
@@ -1269,7 +1259,7 @@ impl<'text> TextChunker<'text> {
             grapheme_end: 0,
             fonts: Vec::new(),
             first_font_and_ascii_code_points_it_resolves,
-            font_for_every_space,
+            first_font_covers_text: std::cell::OnceCell::new(),
             word_characters,
         }
     }
@@ -1408,14 +1398,15 @@ impl<'text> TextChunker<'text> {
     }
 
     fn font_for_space(&self, space_code_point: u32) -> Cow<'text, FontHandle> {
-        if let Some(font) = self.font_for_every_space {
-            return Cow::Borrowed(font);
-        }
-        // Even when other characters need fallback, the first non-emoji face can
-        // already be known to cover the ordinary spaces between words.
-        if space_code_point == 0x20
-            && let Some((font, code_points)) = self.first_font_and_ascii_code_points_it_resolves
+        // A space covered by the first font uses it even if other characters need fallback.
+        // Only other kinds of white space need to know about the rest of the text.
+        if let Some((font, code_points)) = self.first_font_and_ascii_code_points_it_resolves
             && code_points & (1 << b' ') != 0
+            && (space_code_point == 0x20
+                || *self.first_font_covers_text.get_or_init(|| {
+                    let covered = code_points | (1 << b'\n');
+                    self.text.iter().all(|&unit| unit < 128 && covered & (1 << unit) != 0)
+                }))
         {
             return Cow::Borrowed(font);
         }
