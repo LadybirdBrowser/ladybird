@@ -96,7 +96,7 @@ void AutocompleteService::record_engagement(OmniboxEngagement engagement)
     m_worker_condition.signal();
 }
 
-void AutocompleteService::search_history(ExtensionHistorySearch search, Function<void(Vector<HistoryEntry>)> on_complete)
+void AutocompleteService::search_history(ExtensionHistorySearch search, OnHistorySearchComplete on_complete)
 {
     MutexLocker locker(m_worker_mutex);
     m_pending_history_searches.append({ move(search), move(on_complete) });
@@ -131,6 +131,8 @@ intptr_t AutocompleteService::worker_main(Optional<ByteString> history_database_
                 history_store = history_store_or_error.release_value();
         }
     }
+    // NB: The store of the UI holds the history when this thread has none of its own, so extensions search there.
+    bool const reads_history_database = history_store != nullptr;
     if (!history_store)
         history_store = HistoryStore::create();
 
@@ -155,6 +157,12 @@ intptr_t AutocompleteService::worker_main(Optional<ByteString> history_database_
 
         for (auto const& engagement : engagements)
             history_store->record_omnibox_engagement(engagement, engagement.used_at);
+        if (history_search.has_value() && !reads_history_database) {
+            m_main_event_loop.deferred_invoke([on_complete = move(history_search->on_complete)]() mutable {
+                on_complete({});
+            });
+            continue;
+        }
         if (history_search.has_value()) {
             // NB: A query of the user interrupts a search of extensions, which runs again after it. A search that was
             //     interrupted once runs to its end, so that typing cannot hold it back for ever.

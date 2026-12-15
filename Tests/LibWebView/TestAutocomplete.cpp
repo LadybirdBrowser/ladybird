@@ -600,4 +600,15 @@ TEST_CASE(autocomplete)
         app->on_fetch_remote_suggestions = nullptr;
         outln("PASS: remote suggestions for the previous text stay until the ones for the new text arrive");
     }
+
+    // A service without a history database of its own leaves extension searches to the store of the UI.
+    {
+        auto search_completed = false;
+        app->autocomplete_service().search_history({ .id = 1, .text = "lady"_string, .visited_since = {}, .visited_until = {}, .max_results = 10 }, [&](auto entries) {
+            VERIFY(!entries.has_value());
+            search_completed = true;
+        });
+        Core::EventLoop::current().spin_until([&]() { return search_completed; });
+        outln("PASS: a service without a history database does not answer history searches");
+    }
 }

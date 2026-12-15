@@ -48,8 +48,9 @@ public:
     void record_engagement(OmniboxEngagement);
 
     // Finds the pages of the history that extensions search for, see ExtensionPlaces.h, and calls on_complete with them
-    // on the main thread.
-    void search_history(ExtensionHistorySearch, Function<void(Vector<HistoryEntry>)> on_complete);
+    // on the main thread, or with no value when this service has no connection to the history database.
+    using OnHistorySearchComplete = Function<void(Optional<Vector<HistoryEntry>>)>;
+    void search_history(ExtensionHistorySearch, OnHistorySearchComplete on_complete);
 
 private:
     struct Client final : public RefCounted<Client> {
@@ -85,7 +86,7 @@ private:
     Vector<OmniboxEngagement> m_pending_engagements;
     struct HistorySearch {
         ExtensionHistorySearch search;
-        Function<void(Vector<HistoryEntry>)> on_complete;
+        OnHistorySearchComplete on_complete;
         bool was_interrupted { false };
     };
     Vector<HistorySearch> m_pending_history_searches;

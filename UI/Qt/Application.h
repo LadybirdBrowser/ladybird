@@ -122,7 +122,6 @@ public:
     // The location bars make their suggestions from the history, and from the search engine through the Hub.
     virtual WebView::AutocompleteService& autocomplete_service() override { return *m_autocomplete_service; }
     // Whether the omnibox thread reads the history that the UI keeps, which it does only when the history is persisted.
-    bool autocomplete_service_reads_history() const { return m_autocomplete_service_reads_history; }
     virtual WebView::Settings& autocomplete_settings() override { return *m_settings; }
     virtual Function<void()> fetch_remote_suggestions(WebView::SearchEngine const&, String const& query, WebView::IsPrivate, Function<void(RemoteResponse)>) override;
 
@@ -425,7 +424,6 @@ private:
     OwnPtr<WebView::HistoryStore> m_history_store;
     OwnPtr<WebView::AutocompleteService> m_autocomplete_service;
     bool m_should_remove_unreferenced_favicons { false };
-    bool m_autocomplete_service_reads_history { false };
     Vector<int> m_session_signal_handlers;
     OwnPtr<Bookmarks> m_bookmarks;
     OwnPtr<BackgroundTabLoader> m_background_tab_loader;
