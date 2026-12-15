@@ -10,6 +10,7 @@ use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts;
 use crate::painting::paint_read::{GeometryRead, PaintRead};
+use crate::painting::record::change_ticks::RowPaintChange;
 use crate::painting::visual_context::dirty::VisualContextBoxDirtyKind;
 
 pub(crate) struct PhysicalOverflowDirections {
@@ -113,16 +114,9 @@ impl LayoutNodeArena {
         node: NodeSlotId,
         had_scrollable_overflow: bool,
         has_scrollable_overflow: bool,
-        changed_outside_layout: bool,
+        other_paint_changes: RowPaintChange,
     ) {
-        use crate::painting::record::change_ticks::RowPaintChange;
-        if changed_outside_layout {
-            self.scrollable_overflow.geometry_changed = true;
-        }
-        self.note_paint_change(
-            node,
-            RowPaintChange::SCROLL_METADATA | RowPaintChange::DRAWING | RowPaintChange::HIT_TESTING,
-        );
+        self.note_paint_change(node, RowPaintChange::EVERYTHING_IT_PAINTS | other_paint_changes);
         // The root background covers the viewport united with the overflow of the viewport box.
         if self.node_kind_if_live(node) == Some(NodeKind::Viewport)
             && let Some(source) = self.paint_state().root_background_source
@@ -141,7 +135,6 @@ impl LayoutNodeArena {
         }
         if had_scrollable_overflow != has_scrollable_overflow {
             self.scrollable_overflow.needs_visual_context_update = true;
-            self.note_paint_change(node, RowPaintChange::EVERYTHING_IT_PAINTS);
             self.paintable_rows_mut()
                 .note_paint_change_in_paint_subtree(node, RowPaintChange::SCROLL_METADATA);
             self.note_visual_context_box_dirty(node, VisualContextBoxDirtyKind::ScrollableOverflowFlipped);

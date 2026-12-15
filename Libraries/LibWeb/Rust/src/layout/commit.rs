@@ -814,12 +814,8 @@ impl<'tree> Commit<'_, 'tree> {
                 paint_change |= RowPaintChange::ORDER;
             }
             fragment_content_changed |= enclosing_line_root_changes.fragment_changed;
-            self.note_paint_change_of_inline_box(node, paint_change);
-        } else {
-            if offset_changed {
-                paint_change |= RowPaintChange::PLACE;
-            }
-            self.arena_mut().note_paint_change(node, paint_change);
+        } else if offset_changed {
+            paint_change |= RowPaintChange::PLACE;
         }
         if offset_changed {
             self.arena_mut()
@@ -834,8 +830,12 @@ impl<'tree> Commit<'_, 'tree> {
                 node,
                 change.had_scrollable_overflow,
                 fragment.scrollable_overflow.has_scrollable_overflow,
-                false,
+                paint_change,
             );
+        } else if painted_geometry_lives_in_enclosing_line_root {
+            self.note_paint_change_of_inline_box(node, paint_change);
+        } else {
+            self.arena_mut().note_paint_change(node, paint_change);
         }
         self.arena_mut().note_scroll_offset_may_leave_range(node);
         // A layout pass bumps no epoch, so its geometry is laid out against the epoch the node has now.
@@ -927,7 +927,7 @@ impl<'tree> Commit<'_, 'tree> {
                 slot,
                 later_fragments_had_scrollable_overflow,
                 later_fragments_have_scrollable_overflow,
-                false,
+                RowPaintChange::NONE,
             );
         }
         if !identical {
