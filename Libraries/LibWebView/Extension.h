@@ -383,7 +383,6 @@ public:
     // The JSON list of the items of the extension that a context menu shows, for the context as JSON, see
     // LibWebView/Rust/src/web_extensions/menus.rs.
     String menu_items_json(StringView context_json) const;
-    bool has_selection_menu_items() const;
     // The user clicked the item with the ID, as JSON, in a menu for the context. Returns the JSON of the OnClickData of
     // menus.onClicked, if the item is still there for the menu. The tab shows the page with the URL now.
     Optional<String> click_menu_item(StringView item_id_json, StringView context_json, URL::URL const& tab_url) const;

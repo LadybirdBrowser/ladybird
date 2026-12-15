@@ -1243,18 +1243,6 @@ pub unsafe extern "C" fn web_extensions_extension_menu_items(
     });
 }
 
-/// Whether the extension has a menu item that may show for selected text, see ExtensionMenus::has_selection_items().
-///
-/// # Safety
-/// `extension` must be live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_extensions_extension_has_selection_menu_items(extension: &FfiExtension) -> bool {
-    extension
-        .menus
-        .as_ref()
-        .is_some_and(ExtensionMenus::has_selection_items)
-}
-
 /// The user clicked the item with the ID, as JSON, in a context menu, see web_extensions_extension_menu_items(). Calls
 /// `on_info` with the JSON of a list of the OnClickData of menus.onClicked and the document whose onclick of the item
 /// runs, as the two parts of its ID or null, if the item is still there for the menu. The tab shows the page with

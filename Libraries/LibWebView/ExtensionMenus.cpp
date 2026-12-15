@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/AnyOf.h>
 #include <AK/HashMap.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
@@ -126,19 +125,10 @@ static Vector<ExtensionMenu> build(ViewImplementation& view, String context_json
     return menus;
 }
 
-bool shows_extension_items(ViewImplementation const& view)
+static bool shows_extension_items(ViewImplementation const& view)
 {
     // NB: Extensions do not run in private windows, so they add nothing to their menus.
     return view.is_private() == IsPrivate::No && ExtensionTabs::is_tab(view);
-}
-
-bool shows_selection_items(ViewImplementation const& view)
-{
-    if (!shows_extension_items(view))
-        return false;
-    return any_of(Application::extension_registry().extensions(), [](auto const& extension) {
-        return extension->is_loaded() && extension->has_selection_menu_items();
-    });
 }
 
 Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest const& request, Optional<String> const& selected_text, Optional<Web::PageId> selection_page)

@@ -570,15 +570,6 @@ impl ExtensionMenus {
         shown
     }
 
-    /// Whether any item may show for selected text.
-    pub fn has_selection_items(&self) -> bool {
-        let selection = CONTEXTS
-            .iter()
-            .find(|(name, _)| *name == "selection")
-            .map_or(0, |(_, bit)| *bit);
-        self.items.iter().any(|item| item.contexts & selection != 0)
-    }
-
     /// The items that a context menu for the context shows, as a JSON list, each before the items under it, with its
     /// ID, the ID of its parent, its type, its title, and whether it is enabled and checked.
     pub fn shown_items(&self, context: &MenuContext) -> Value {
@@ -941,19 +932,6 @@ mod tests {
             ids(&menus.shown_items(&link("https://c.example/?abp=1"))),
             [json!("abp")]
         );
-    }
-
-    #[test]
-    fn selection_items_are_those_for_the_selection_or_all() {
-        let mut menus = ExtensionMenus::default();
-        create(
-            &mut menus,
-            json!({ "id": "link", "title": "Link", "contexts": ["link"] }),
-        )
-        .unwrap();
-        assert!(!menus.has_selection_items());
-        create(&mut menus, json!({ "id": "all", "title": "All", "contexts": ["all"] })).unwrap();
-        assert!(menus.has_selection_items());
     }
 
     #[test]

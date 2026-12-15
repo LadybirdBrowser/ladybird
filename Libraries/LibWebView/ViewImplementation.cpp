@@ -6602,16 +6602,15 @@ void ViewImplementation::did_request_link_context_menu(Badge<WebContentPage>, We
     request.kind = ContextMenuKind::Link;
     request.link_navigation = move(navigation);
     request.makes_link_to_highlight = text_fragment_generation_id.has_value();
-    // NB: Extensions see the text that is selected in a link too, while the menu of the link itself does not offer it.
-    //     The menu waits for it only if an extension may show an item for it, and only from the page that asked for the
-    //     menu, which holds the link.
-    if (!ExtensionMenus::shows_selection_items(*this) || &focused_navigable_host() != &requesting_page) {
+    // NB: The selected text is asked for only from the page that asked for the menu, which holds the link.
+    if (&focused_navigable_host() != &requesting_page) {
         send_context_menu_request(move(request), content_position);
         return;
     }
     auto open_menu = [weak_this = make_weak_ptr(), request_id, request = move(request), content_position, selection_page = requesting_page.id()](Optional<String> selected_text) mutable {
         if (!weak_this || request_id != weak_this->m_context_menu_request_id)
             return;
+        request.selected_text = selected_text;
         weak_this->send_context_menu_request(move(request), content_position, selected_text, selection_page);
     };
     selected_text_with_whitespace_collapsed()
