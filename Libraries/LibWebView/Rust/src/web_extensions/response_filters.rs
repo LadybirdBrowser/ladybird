@@ -106,8 +106,8 @@ struct Usage {
 struct Link {
     id: u64,
     extension: String,
-    /// What RequestServer sent and waits to go to the extension. The Hub has not acknowledged it to RequestServer, which
-    /// passes it on itself if the link goes away.
+    /// What RequestServer sent and waits to go to the extension. The Hub has not acknowledged it to RequestServer,
+    /// which passes it on itself if the link goes away.
     input: VecDeque<Vec<u8>>,
     /// What was sent to the extension and it did not give to ondata yet, which goes on in its place if it goes away
     /// first. The renderer acknowledges a chunk as it gives it to ondata.
@@ -277,7 +277,8 @@ impl ResponseFilters {
     /// RequestServer ended the filter without the whole body, for the reason as it numbers them.
     pub fn server_failed(&mut self, server: u64, filter: u64, reason: u8) {
         let key = StreamKey { server, filter };
-        // NB: As in other browsers, the filter of a response that fails once its body started stops as if it were whole.
+        // NB: As in other browsers, the filter of a response that fails once its body started stops as if it were
+        //     whole.
         let error = if reason == SERVER_FAILURE_REDIRECTED {
             Some(CHANNEL_REDIRECTED)
         } else if reason == SERVER_FAILURE_BODY_TOO_LARGE {
