@@ -200,20 +200,13 @@ impl<'a> LonghandSource<'a> {
         }
     }
 
-    fn effective_zoom(&self) -> f32 {
-        match self {
-            Self::Longhands { longhands, .. } => longhands.effective_zoom(),
-            Self::Values { values, .. } => values.facts().effective_zoom(),
-        }
-    }
-
     /// What a style holding these values holds as bits beside its groups.
     pub(crate) fn style_bits(&self) -> crate::css::computed_value_types::StyleBits {
         match self {
-            Self::Longhands { .. } => crate::css::computed_value_types::StyleBits::of_values(
-                |property| self.handle(property),
-                self.effective_zoom(),
-            ),
+            Self::Longhands {
+                longhands,
+                animated_overlay,
+            } => longhands.style_bits(*animated_overlay),
             Self::Values { values, .. } => values.style_bits(),
         }
     }
