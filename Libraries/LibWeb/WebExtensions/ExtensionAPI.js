@@ -2468,6 +2468,18 @@
                 onVisitRemoved: onHistoryVisitRemoved.event,
             };
         }
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/bookmarks
+        if (hasPermission("bookmarks")) {
+            const bookmarksFunction = hubFunctions("bookmarks", takesCallbacks);
+            api.bookmarks = {
+                get: bookmarksFunction("get"),
+                getChildren: bookmarksFunction("getChildren"),
+                getRecent: bookmarksFunction("getRecent"),
+                getSubTree: bookmarksFunction("getSubTree"),
+                getTree: bookmarksFunction("getTree", () => []),
+                search: bookmarksFunction("search"),
+            };
+        }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/dns/resolve
         if (hasPermission("dns")) {
             api.dns = {

@@ -290,6 +290,7 @@ endpoint HubServer
     extension_history_search_done(u64 search_id, Vector<WebView::ExtensionHistoryPage> pages) =|
     history_page_visited(WebView::ExtensionHistoryPage page) =|
     history_pages_removed(bool all_history, Vector<String> urls) =|
+    extension_bookmarks_read(u64 request_id, String items_json) =|
     answer_clipboard_text(u64 request_id, Utf16String text) =|
     answer_clipboard_item(u64 request_id, Web::Clipboard::SystemClipboardItem item) =|
     answer_download_path(u64 request_id, Optional<ByteString> path) =|

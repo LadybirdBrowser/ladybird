@@ -444,6 +444,8 @@ endpoint HubClient
     // A search of extensions in the history, which the UI answers with extension_history_search_done(). See
     // LibWebView/ExtensionPlaces.h.
     extension_history_search(WebView::ExtensionHistorySearch search) =|
+    // A request of extensions for the bookmarks, which the UI answers with extension_bookmarks_read().
+    extension_bookmarks_read(u64 request_id) =|
     app_display_error_dialog(String message) =|
     app_display_openssl_mismatch(String curl_openssl_version, String linked_openssl_version) =|
     app_display_update_check_result(WebView::UpdateCheckResult::Kind kind, Optional<String> version, Optional<URL::URL> release_notes, WebView::InstallMethod install_method, WebView::UpdateCheckTrigger trigger) =|

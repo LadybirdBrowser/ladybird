@@ -28,7 +28,11 @@ struct PendingRequest {
     Web::HTML::CrossProcessId document_id;
     u64 request_id { 0 };
     String extension_id;
+    // For history.search(), the most pages that it finds.
     u32 max_results { 0 };
+    // For a function of the bookmarks API, its name and arguments.
+    String bookmarks_function;
+    String arguments_json;
 };
 
 static HashMap<u64, PendingRequest>& pending_requests()
@@ -40,6 +44,12 @@ static HashMap<u64, PendingRequest>& pending_requests()
 static Function<void(ExtensionHistorySearch const&)>& ui_history_search_handler()
 {
     static NeverDestroyed<Function<void(ExtensionHistorySearch const&)>> handler;
+    return *handler;
+}
+
+static Function<void(u64)>& ui_bookmarks_handler()
+{
+    static NeverDestroyed<Function<void(u64)>> handler;
     return *handler;
 }
 
@@ -56,6 +66,14 @@ static HistoryStore& history_store_for_testing()
     if (!*store)
         *store = HistoryStore::create();
     return **store;
+}
+
+// The bookmarks of the tests, as the JSON of their items. A normal browser never has them.
+static String& bookmarks_for_testing()
+{
+    VERIFY(is_test_mode());
+    static NeverDestroyed<String> items_json { "[]"_string };
+    return *items_json;
 }
 
 static void respond(PendingRequest const& request, Optional<String> error, Optional<String> json)
@@ -101,11 +119,47 @@ static void search_history(ExtensionHistorySearch const& search)
     history_search_done(search.id, pages);
 }
 
+static void read_bookmarks(u64 id)
+{
+    if (ui_bookmarks_handler()) {
+        ui_bookmarks_handler()(id);
+        return;
+    }
+    // NB: Without a UI, only tests have bookmarks.
+    if (!is_test_mode()) {
+        auto request = pending_requests().take(id);
+        if (request.has_value())
+            respond(*request, "The bookmarks are not available"_string, {});
+        return;
+    }
+    bookmarks_read(id, bookmarks_for_testing());
+}
+
 void handle_request(WebContentPage& page, Extension const& extension, Web::HTML::CrossProcessId document_id, u64 request_id, StringView namespace_name, StringView function_name, StringView arguments_json)
 {
     auto reject = [&](String error) {
         page.async_deliver_extension_api_response(document_id, {}, request_id, move(error), {});
     };
+    size_t pending_count = 0;
+    for (auto const& [id, pending] : pending_requests()) {
+        if (pending.extension_id == extension.id())
+            ++pending_count;
+    }
+    if (pending_count >= max_pending_requests_per_extension) {
+        reject(MUST(String::formatted("Too many calls of the {} API wait for their answer", namespace_name)));
+        return;
+    }
+    static u64 s_next_id = 1;
+    auto id = s_next_id++;
+    if (namespace_name == "bookmarks"sv) {
+        if (auto error = extension.bookmarks_check(function_name, arguments_json); error.has_value()) {
+            reject(error.release_value());
+            return;
+        }
+        pending_requests().set(id, { page, document_id, request_id, extension.id(), 0, MUST(String::from_utf8(function_name)), MUST(String::from_utf8(arguments_json)) });
+        read_bookmarks(id);
+        return;
+    }
     if (namespace_name != "history"sv || function_name != "search"sv) {
         reject(MUST(String::formatted("{}.{}() is not supported", namespace_name, function_name)));
         return;
@@ -115,18 +169,8 @@ void handle_request(WebContentPage& page, Extension const& extension, Web::HTML:
         reject(search.release_error());
         return;
     }
-    size_t pending_count = 0;
-    for (auto const& [id, pending] : pending_requests()) {
-        if (pending.extension_id == extension.id())
-            ++pending_count;
-    }
-    if (pending_count >= max_pending_requests_per_extension) {
-        reject("Too many calls of the history API wait for their answer"_string);
-        return;
-    }
-    static u64 s_next_search_id = 1;
-    search.value().id = s_next_search_id++;
-    pending_requests().set(search.value().id, { page, document_id, request_id, extension.id(), search.value().max_results });
+    search.value().id = id;
+    pending_requests().set(id, { page, document_id, request_id, extension.id(), search.value().max_results, {}, {} });
     search_history(search.value());
 }
 
@@ -135,15 +179,45 @@ void set_ui_history_search_handler(Function<void(ExtensionHistorySearch const&)>
     ui_history_search_handler() = move(handler);
     if (ui_history_search_handler())
         return;
-    auto requests = move(pending_requests());
-    for (auto const& [id, request] : requests)
-        respond(request, "The history is not available"_string, {});
+    auto requests = pending_requests();
+    for (auto const& [id, request] : requests) {
+        if (request.bookmarks_function.is_empty()) {
+            pending_requests().remove(id);
+            respond(request, "The history is not available"_string, {});
+        }
+    }
+}
+
+void set_ui_bookmarks_handler(Function<void(u64)> handler)
+{
+    ui_bookmarks_handler() = move(handler);
+    if (ui_bookmarks_handler())
+        return;
+    auto requests = pending_requests();
+    for (auto const& [id, request] : requests) {
+        if (!request.bookmarks_function.is_empty()) {
+            pending_requests().remove(id);
+            respond(request, "The bookmarks are not available"_string, {});
+        }
+    }
+}
+
+void bookmarks_read(u64 request_id, String const& items_json)
+{
+    auto request = pending_requests().take(request_id);
+    if (!request.has_value() || request->bookmarks_function.is_empty())
+        return;
+    auto answer = Extension::bookmarks_result(request->bookmarks_function, request->arguments_json, items_json);
+    if (answer.kind == ExtensionAPIAnswer::Kind::Result)
+        respond(*request, {}, move(answer.value));
+    else
+        respond(*request, move(answer.value), {});
 }
 
 void history_search_done(u64 search_id, Vector<ExtensionHistoryPage> const& pages)
 {
     auto request = pending_requests().take(search_id);
-    if (!request.has_value())
+    if (!request.has_value() || !request->bookmarks_function.is_empty())
         return;
     JsonArray array;
     for (size_t i = 0; i < pages.size() && i < request->max_results; ++i)
@@ -179,6 +253,10 @@ void history_pages_removed(bool all_history, Vector<String> const& urls)
 
 String play_ui_for_testing(StringView action, StringView json)
 {
+    if (action == "bookmarks-set"sv) {
+        bookmarks_for_testing() = MUST(String::from_utf8(json));
+        return {};
+    }
     auto parsed = JsonValue::from_string(json);
     if (parsed.is_error() || !parsed.value().is_object())
         return "Invalid JSON"_string;
