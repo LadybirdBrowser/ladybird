@@ -106,7 +106,6 @@ fn display_of(directory: &[u8]) -> String {
     String::from_utf8_lossy(directory).into_owned()
 }
 
-/// The UUIDs of the extensions of a profile, by extension ID, with the directory each ID is bound to.
 /// An ID that was forgotten, with the UUID it had. What was kept for the UUID is deleted, unless another entry of the
 /// file still holds the UUID, as a hand edit can make it.
 #[derive(Debug, PartialEq, Eq)]
@@ -115,6 +114,7 @@ pub struct Forgotten {
     pub kept_for_another_entry: bool,
 }
 
+/// The UUIDs of the extensions of a profile, by extension ID, with the directory each ID is bound to.
 #[derive(Debug, Default)]
 pub struct ExtensionUuids {
     // The file that keeps them, or none to keep them in memory only.
@@ -133,9 +133,10 @@ pub struct ExtensionUuids {
 
 impl ExtensionUuids {
     /// Reads the UUIDs from the file at the path. A missing file is taken for one with no UUIDs, and entries that are
-    /// not understood are ignored, but written back as they are. A file that cannot be read or is not a JSON object is an error, so that nothing is ever
-    /// written over the UUIDs and bindings it may still hold. An entry that is only a UUID, as the file had before IDs
-    /// were bound to directories, is bound to the directory the extension is loaded from next.
+    /// not understood are ignored, but written back as they are. A file that cannot be read or is not a JSON object is
+    /// an error, so that nothing is ever written over the UUIDs and bindings it may still hold. An entry that is only a
+    /// UUID, as the file had before IDs were bound to directories, is bound to the directory the extension is loaded
+    /// from next.
     pub fn load(path: Option<&Path>) -> Result<Self, String> {
         let mut uuids = Self {
             path: path.map(Path::to_path_buf),
@@ -450,9 +451,10 @@ impl ExtensionUuids {
     }
 
     /// Forgets the UUID of the extension with the ID, and the directory the ID is bound to, so that the extension is
-    /// new to the profile the next time that it loads, from whatever directory. Returns what was forgotten, if there was
-    /// anything to forget. Under the lock of the file, so that no other process of the profile binds the ID meanwhile,
-    /// what was kept for the UUID is deleted first, and a failure to delete it leaves the UUID for the next attempt.
+    /// new to the profile the next time that it loads, from whatever directory. Returns what was forgotten, if there
+    /// was anything to forget. Under the lock of the file, so that no other process of the profile binds the ID
+    /// meanwhile, what was kept for the UUID is deleted first, and a failure to delete it leaves the UUID for the next
+    /// attempt.
     pub fn forget(
         &mut self,
         id: &str,
@@ -461,8 +463,8 @@ impl ExtensionUuids {
         self.forget_if(id, |_| true, delete_what_was_kept)
     }
 
-    /// Unpins the UUID of the extension with the ID, once what was kept for it is deleted, and returns it. A pinned UUID
-    /// is never in the file, so this leaves what the file binds the ID to for forget().
+    /// Unpins the UUID of the extension with the ID, once what was kept for it is deleted, and returns it. A pinned
+    /// UUID is never in the file, so this leaves what the file binds the ID to for forget().
     pub fn unpin(
         &mut self,
         id: &str,
@@ -543,8 +545,8 @@ impl ExtensionUuids {
         let Some(entry) = entries.remove(id) else {
             return Ok(None);
         };
-        // NB: An entry that is not understood, as a hand edit that gives the UUID to a second ID, binds the UUID once it
-        //     is understood, so what was kept for the UUID stays while one holds it.
+        // NB: An entry that is not understood, as a hand edit that gives the UUID to a second ID, binds the UUID once
+        //     it is understood, so what was kept for the UUID stays while one holds it.
         let kept_for_another_entry = self
             .unknown_entries
             .values()
