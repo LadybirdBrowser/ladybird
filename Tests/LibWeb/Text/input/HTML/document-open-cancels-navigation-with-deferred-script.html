@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    async function replaceContents(action) {
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const script = await server.createEcho("GET", `/${token}.js`, {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: "parent.scriptRan = true;",
+            wait_for_unblock: token,
+        });
+        let next;
+        if (action === "navigate") {
+            next = await server.createEcho("GET", `/${token}.html`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: "navigation",
+                wait_for_unblock: token,
+            });
+        }
+        const frame = document.createElement("iframe");
+        frame.srcdoc = `<body><script defer src="${script}"><\/script>`;
+        document.body.append(frame);
+        await server.waitForRequest(script);
+        const doc = frame.contentDocument;
+        await waitForCondition(() => doc.readyState === "interactive");
+        doc.scripts[0].preserveWrapper = true;
+        const deferredScript = new WeakRef(doc.scripts[0]);
+        if (next) {
+            frame.contentWindow.location.href = next;
+            await server.waitForRequest(next);
+        } else {
+            frame.contentWindow.stop();
+        }
+
+        for (const text of ["first", "second"]) {
+            doc.open();
+            doc.write(`<body>${text}`);
+            doc.close();
+            println(`${action}: ${doc.body?.textContent}`);
+        }
+        await fetch(`${server.baseURL}/unblock/${token}`);
+        await collectGarbageUntilCleared([deferredScript]);
+        if (deferredScript.deref())
+            throw new Error(`${action}: the deferred script is still reachable`);
+        println(`deferred script ran: ${!!window.scriptRan}`);
+        frame.remove();
+    }
+
+    promiseTest(async () => {
+        await replaceContents("navigate");
+        await replaceContents("stop");
+    });
+</script>

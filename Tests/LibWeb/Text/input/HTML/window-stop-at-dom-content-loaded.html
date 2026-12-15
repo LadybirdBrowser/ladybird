@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    async function stopAtDOMContentLoaded(type) {
+        const source = `<html xmlns="http://www.w3.org/1999/xhtml"><body>
+            <script>
+                window.events = [];
+                document.addEventListener("DOMContentLoaded", () => {
+                    window.events.push(document.readyState);
+                    window.stop();
+                    window.events.push(document.readyState);
+                });
+                window.addEventListener("load", () => window.events.push("load"));
+                window.addEventListener("pageshow", () => window.events.push("pageshow"));
+            <\/script>
+        </body></html>`;
+        const url = URL.createObjectURL(new Blob([source], { type }));
+        const parentFrame = document.createElement("iframe");
+        const loaded = new Promise(resolve => parentFrame.onload = resolve);
+        parentFrame.srcdoc = `<iframe src="${url}"></iframe>`;
+        document.body.append(parentFrame);
+        await loaded;
+
+        const child = parentFrame.contentWindow.frames[0];
+        println(`${type}: ${child.events.join(", ")}, parent load, child state: ${child.document.readyState}`);
+        parentFrame.remove();
+        URL.revokeObjectURL(url);
+    }
+
+    promiseTest(async () => {
+        await stopAtDOMContentLoaded("text/html");
+        await stopAtDOMContentLoaded("application/xhtml+xml");
+
+        const url = new URL(
+            await httpTestServer().createEcho("GET", "/stop-at-dom-content-loaded", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>
+                    document.addEventListener("DOMContentLoaded", () => {
+                        window.stop();
+                        top.postMessage(document.readyState, "*");
+                    });
+                <\/script>`,
+            })
+        );
+        url.hostname = uniqueLocalhostHostname("stop-at-dom-content-loaded");
+        const parentFrame = document.createElement("iframe");
+        const stopped = new Promise(resolve => {
+            addEventListener("message", event => {
+                if (event.origin === url.origin) resolve(event.data);
+            });
+        });
+        const loaded = new Promise(resolve => parentFrame.onload = resolve);
+        parentFrame.srcdoc = `<iframe src="${url}"></iframe>`;
+        document.body.append(parentFrame);
+        const [state] = await Promise.all([stopped, loaded]);
+        println(`remote: ${remoteFrameCount() === 1}, parent load, child state: ${state}`);
+        parentFrame.remove();
+    });
+</script>

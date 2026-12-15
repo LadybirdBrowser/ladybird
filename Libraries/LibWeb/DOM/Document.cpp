@@ -257,6 +257,7 @@ struct PendingAnimationEventHost {
 
 extern "C" {
 
+void rust_html_stop_loading_after_parsing(Document&);
 void rust_xml_abort_parser(Document&);
 
 // Defined in Bindings/Rust/src/animations/animation.rs.
@@ -6129,8 +6130,13 @@ void Document::abort()
         && (unload_counter() > 0 || (navigable && !navigable->ongoing_navigation().has<Empty>())
             || RustFFI::rust_html_document_script_inserted_scripts_wait_for_parsing(this));
 
+    // AD-HOC: Step 4 would prevent document.open() from writing replacement contents when it stops a navigation.
+    //         Once parsing ends, cancel the pending scripts and load event without marking the parser aborted.
+    if (!preserve_deferred_scripts && this->parser() && has_html_parser_end_state()) {
+        rust_html_stop_loading_after_parsing(*this);
+    }
     // 4. If document has an active parser, then:
-    if ((parser && !preserve_deferred_scripts) || has_loading_flag(RustFFI::DocumentLoadingFlag::XmlParserActive)) {
+    else if ((parser && !preserve_deferred_scripts) || has_loading_flag(RustFFI::DocumentLoadingFlag::XmlParserActive)) {
         // 1. Set document's active parser was aborted to true.
         set_loading_flag(RustFFI::DocumentLoadingFlag::ActiveParserWasAborted, true);
 

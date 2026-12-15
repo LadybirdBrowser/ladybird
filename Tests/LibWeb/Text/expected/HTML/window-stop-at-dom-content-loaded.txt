@@ -1,0 +1,3 @@
+text/html: interactive, complete, parent load, child state: complete
+application/xhtml+xml: interactive, complete, parent load, child state: complete
+remote: true, parent load, child state: complete
