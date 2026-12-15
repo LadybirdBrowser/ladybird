@@ -1,0 +1,12 @@
+{
+    "manifest_version": 3,
+    "name": "CSP eval Manifest V3 test extension",
+    "version": "1.0",
+    "background": {
+        "scripts": ["background.js"]
+    },
+    "content_security_policy": {
+        "extension_pages": "script-src 'self' 'unsafe-eval'; object-src 'self'"
+    },
+    "web_accessible_resources": [{ "resources": ["page.html", "page.js"], "matches": ["<all_urls>"] }]
+}

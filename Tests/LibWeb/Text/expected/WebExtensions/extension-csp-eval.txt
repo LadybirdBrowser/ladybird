@@ -1,0 +1,5 @@
+Manifest V2 with 'unsafe-eval': page allowed, background allowed
+Manifest V2 without a policy: page EvalError, background EvalError
+Manifest V3 with 'unsafe-eval': page EvalError, background EvalError
+Manifest V2 with a script hash: page EvalError, background EvalError, hashed inline script ran, other inline script blocked
+Manifest V2 with 'unsafe-eval' and a host: page allowed, background allowed, remote script blocked

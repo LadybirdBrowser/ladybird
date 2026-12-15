@@ -1,0 +1,34 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A Manifest V2 extension whose content_security_policy allows 'unsafe-eval' may compile strings in its pages. One
+    // without it may not, and Manifest V3 does not take 'unsafe-eval' in extension_pages, so its pages run under the
+    // default policy. A Manifest V2 policy that names a host is used, but no script from that host runs, and one with a
+    // script hash runs only the inline script of that hash.
+    promiseTest(async () => {
+        const scriptURL = await httpTestServer().createEcho("GET", `/csp-eval-remote-${crypto.randomUUID()}.js`, {
+            status: 200,
+            headers: { "Content-Type": "text/javascript", "Cache-Control": "no-store" },
+            body: "window.remoteScriptRan = true;",
+        });
+        for (const [label, name, query] of [
+            ["Manifest V2 with 'unsafe-eval'", "csp-eval-mv2", ""],
+            ["Manifest V2 without a policy", "csp-eval-mv2-default", ""],
+            ["Manifest V3 with 'unsafe-eval'", "csp-eval-mv3", ""],
+            ["Manifest V2 with a script hash", "csp-eval-mv2-hash", ""],
+            ["Manifest V2 with 'unsafe-eval' and a host", "csp-eval-mv2-remote", `?script=${encodeURIComponent(scriptURL)}`],
+        ]) {
+            const { uuid } = JSON.parse(await internals.loadTestExtension(name));
+            const result = new Promise(resolve =>
+                addEventListener("message", function listener(event) {
+                    if (event.data?.result === undefined) return;
+                    removeEventListener("message", listener);
+                    resolve(event.data.result);
+                })
+            );
+            const page = window.open(`moz-extension://${uuid}/page.html${query}`);
+            println(`${label}: ${await result}`);
+            page.close();
+        }
+    });
+</script>
