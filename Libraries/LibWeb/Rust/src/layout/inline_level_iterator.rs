@@ -3072,12 +3072,12 @@ impl ItemQueue {
         }
     }
 
-    fn next(&mut self) -> Option<Item> {
+    fn take_next(&mut self) -> Item {
         match self {
-            Self::Owned(items) => items.next(),
+            Self::Owned(items) => items.next().expect("the queue still holds an item"),
             Self::Shared { items, next } => {
-                let item = items.get(*next).cloned();
-                *next += usize::from(item.is_some());
+                let item = items[*next].clone();
+                *next += 1;
                 item
             }
         }
@@ -3191,11 +3191,14 @@ impl InlineLevelIterator {
             .resolve_items_for_run(context, atomic_sizing)
     }
 
-    pub(crate) fn next(&mut self) -> Option<Item> {
-        if self.items.as_slice().len() <= self.items_kept_for_looking_ahead {
+    /// The next item and its index among the original `item_count` items, including
+    /// any that a previous line already consumed.
+    pub(crate) fn next_with_index(&mut self, item_count: usize) -> Option<(usize, Item)> {
+        let left = self.items.as_slice().len();
+        if left <= self.items_kept_for_looking_ahead {
             return None;
         }
-        self.items.next()
+        Some((item_count - left, self.items.take_next()))
     }
 
     pub(crate) fn entered_inline_boxes(&self) -> &[Node] {
