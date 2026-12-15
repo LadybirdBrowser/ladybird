@@ -1093,11 +1093,6 @@ impl TransportWindows {
             .store(value, Ordering::Release);
     }
 
-    pub fn post_message(&self, bytes: Vec<u8>, attachments: Vec<Attachment>) -> io::Result<()> {
-        crate::validate_message_size(bytes.len(), attachments.len())?;
-        self.post_message_with_any_number_of_attachments(OutgoingPayload::Owned(bytes), attachments)
-    }
-
     pub fn post_message_with_any_number_of_attachments(
         &self,
         payload: OutgoingPayload<'_>,

@@ -883,13 +883,6 @@ impl TransportMachPort {
         })
     }
 
-    /// Sends a message, or queues it behind earlier ones that wait for room in the peer's queue. Refuses it once a stop
-    /// is asked for or a send has failed, and refuses one with more attachments than a peer takes.
-    pub fn post_message(&self, bytes: Vec<u8>, attachments: Vec<Attachment>) -> std::io::Result<()> {
-        crate::validate_message_size(bytes.len(), attachments.len())?;
-        self.post_message_with_any_number_of_attachments(OutgoingPayload::Owned(bytes), attachments)
-    }
-
     /// As `post_message()`, but leaves it to the peer to refuse a message with too many attachments, as
     /// `IPC::Transport` does. Lent bytes are only handed over if the message has to wait behind others.
     pub fn post_message_with_any_number_of_attachments(
