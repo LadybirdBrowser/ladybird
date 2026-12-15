@@ -32,9 +32,9 @@ permissions.contains({"origins":["*://a.webrequest.localhost/*"]}): resolves tru
 permissions.contains({"origins":["*://a.contentscript.localhost/*"]}): resolves false
 permissions.contains({"origins":["https://example.com/*"]}): resolves false
 permissions.contains({"origins":["not a pattern"]}): rejects An origin is not a match pattern
-permissions.request({"permissions":["storage"]}): resolves true
-permissions.request({"permissions":["cookies"]}): rejects Only permissions that the manifest names may be requested
-permissions.remove({"permissions":["storage"]}): rejects The permissions that the extension was installed with cannot be removed
+permissions.request({"permissions":["storage"]}): rejects permissions.request may only be called from a user input handler
+permissions.request({"permissions":["cookies"]}): rejects permissions.request may only be called from a user input handler
+permissions.remove({"permissions":["storage"]}): rejects You cannot remove required permissions
 chrome.permissions.contains() with a callback: true
 permissions.getAll(): true, false
 permissions events: true

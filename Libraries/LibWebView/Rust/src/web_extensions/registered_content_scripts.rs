@@ -309,6 +309,8 @@ pub struct RegisteredContentScripts {
     version: String,
     /// The number of the next script of contentScripts.
     next_owned_id: u64,
+    /// Whether the extension may register scripts with the scripting API, which those of contentScripts do not need.
+    has_scripting: bool,
 }
 
 impl RegisteredContentScripts {
@@ -331,6 +333,7 @@ impl RegisteredContentScripts {
             file,
             version: version.to_owned(),
             next_owned_id: 1,
+            has_scripting: true,
         };
         let Some(file) = &scripts.file else {
             return scripts;
@@ -596,12 +599,36 @@ impl RegisteredContentScripts {
 
     /// Forgets the scripts of contentScripts whose pages are not among the documents.
     pub fn retain_owners(&mut self, documents: &[DocumentKey]) {
-        let is_live = |entry: &Entry| entry.owner.is_none_or(|owner| documents.contains(&owner));
-        if self.entries.iter().all(is_live) {
+        self.retain_owners_where(|entry| entry.owner.is_none_or(|owner| documents.contains(&owner)));
+    }
+
+    fn retain_owners_where(&mut self, is_kept: impl Fn(&Entry) -> bool) {
+        if self.entries.iter().all(&is_kept) {
             return;
         }
-        self.entries.retain(is_live);
+        self.entries.retain(is_kept);
         self.matchers = ContentScripts::new(self.entries.iter().map(|entry| &entry.content_script.entry));
+    }
+
+    pub fn has_scripting(&self) -> bool {
+        self.has_scripting
+    }
+
+    /// Makes the scripts follow the scripting permission, which the extension was granted or gave up, as if the store
+    /// were loaded now: with `loaded`, as load() makes it with the permission, those of the scripting API come back as
+    /// they were kept; without it, they go away. The scripts of contentScripts stay.
+    pub fn scripting_permission_did_change(&mut self, loaded: Option<Self>) {
+        self.has_scripting = loaded.is_some();
+        let Some(loaded) = loaded else {
+            self.file = None;
+            self.retain_owners_where(|entry| entry.owner.is_some());
+            return;
+        };
+        let mut entries = loaded.entries;
+        entries.extend(self.entries.iter().filter(|entry| entry.owner.is_some()).cloned());
+        self.file = loaded.file;
+        // NB: Those kept in the file are left out if they do not fit with those of the pages, as those are in use.
+        let _ = self.replace(entries);
     }
 
     /// Whether a page of the extension registered a script with contentScripts.register() that is still there.
@@ -1171,6 +1198,39 @@ mod tests {
             files_of(&load("2", ProfileOwnership::Owner), "https://a.example/"),
             kept()
         );
+
+        // NB: Without the scripting permission, only the scripts of contentScripts stay, and with it again, those that
+        //     were kept come back, and new ones are kept.
+        let mut scripts = load("2", ProfileOwnership::Owner);
+        scripts.scripting_permission_did_change(None);
+        assert!(!scripts.has_scripting());
+        assert!(files_of(&scripts, "https://a.example/").is_empty());
+        scripts
+            .handle_content_scripts(
+                (1, 1),
+                "register",
+                &[json!({"matches": ["https://a.example/*"], "js": [{"code": "1"}]})],
+                &Files,
+                |_| true,
+            )
+            .unwrap();
+        scripts.scripting_permission_did_change(Some(load("2", ProfileOwnership::Owner)));
+        assert_eq!(
+            files_of(&scripts, "https://a.example/"),
+            vec!["DocumentIdle Isolated a.js", "DocumentIdle Isolated "]
+        );
+        call(
+            &mut scripts,
+            "registerContentScripts",
+            json!([{"id": "new", "matches": ["https://a.example/*"], "js": ["b.js"]}]),
+        )
+        .unwrap();
+        assert_eq!(
+            files_of(&load("2", ProfileOwnership::Owner), "https://a.example/"),
+            vec!["DocumentIdle Isolated a.js", "DocumentIdle Isolated b.js"]
+        );
+        scripts.scripting_permission_did_change(None);
+        assert_eq!(files_of(&scripts, "https://a.example/"), vec!["DocumentIdle Isolated "]);
         std::fs::remove_dir_all(&directory).unwrap();
     }
 }

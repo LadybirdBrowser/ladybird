@@ -562,19 +562,32 @@ fn title_matches(pattern: &str, title: &str) -> bool {
 impl TabAccess {
     /// What the extension with the manifest, the flavor and the UUID may do with tabs.
     pub fn new(manifest: &Manifest, flavor: ExtensionFlavor, uuid: &str) -> Self {
-        // NB: The manifest parser left out each host permission that is not a valid match pattern.
-        let host_permissions =
-            MatchPatternSet::parse(manifest.permissions.hosts.iter().map(String::as_str)).unwrap_or_default();
-        Self {
-            has_tabs_permission: manifest.permissions.has("tabs"),
-            has_scripting_permission: manifest.permissions.has("scripting"),
-            has_search_permission: manifest.permissions.has("search"),
-            host_permissions,
-            has_active_tab_permission: manifest.permissions.has("activeTab"),
+        let mut access = Self {
+            has_tabs_permission: false,
+            has_scripting_permission: false,
+            has_search_permission: false,
+            host_permissions: MatchPatternSet::default(),
+            has_active_tab_permission: false,
             active_tabs: HashMap::new(),
             uuid: uuid.to_owned(),
             flavor,
             own_base_url: format!("{}://{uuid}/", flavor.scheme()),
+        };
+        access.permissions_did_change(manifest);
+        access
+    }
+
+    /// Takes the permissions of the manifest as they are now, as after the user granted or took away some.
+    pub fn permissions_did_change(&mut self, manifest: &Manifest) {
+        // NB: The manifest parser left out each host permission that is not a valid match pattern.
+        self.host_permissions =
+            MatchPatternSet::parse(manifest.permissions.hosts.iter().map(String::as_str)).unwrap_or_default();
+        self.has_tabs_permission = manifest.permissions.has("tabs");
+        self.has_scripting_permission = manifest.permissions.has("scripting");
+        self.has_search_permission = manifest.permissions.has("search");
+        self.has_active_tab_permission = manifest.permissions.has("activeTab");
+        if !self.has_active_tab_permission {
+            self.active_tabs.clear();
         }
     }
 

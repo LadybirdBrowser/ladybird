@@ -968,6 +968,7 @@ ErrorOr<void, String> Application::unload_extension(StringView id)
     //     if it had been answered.
     ExtensionPorts::extension_did_unload(uuid);
     WebContentPage::extension_did_unload(uuid);
+    deny_extension_permission_prompts_if([&](auto const& pending) { return pending.extension == extension; });
     // NB: A frame of the extension in a page of another origin stays, and the process that hosts it no longer acts with
     //     the permissions of the extension.
     WebContentClient::for_each_client([&](WebContentClient& client) {
@@ -1106,6 +1107,140 @@ void Application::show_extension_install_prompt(ExtensionInstallPrompt const& pr
 void Application::show_extension_notice(String const& title, String const& text)
 {
     warnln("{}: {}", title, text);
+}
+
+void Application::show_extension_permission_prompt(ExtensionPermissionPrompt const& prompt)
+{
+    answer_extension_permission_prompt(prompt.request_id, false);
+}
+
+void Application::request_extension_permissions(Extension& extension, WebContentPage& page, Web::HTML::CrossProcessId document_id, u64 request_id, String const& permissions_json)
+{
+    auto reject = [&](StringView error) {
+        page.async_deliver_extension_api_response(document_id, {}, request_id, MUST(String::from_utf8(error)), {});
+    };
+    Optional<ExtensionPermissionPrompt> prompt;
+    if (!m_extension_registry->permission_prompt(extension, permissions_json, prompt)) {
+        reject("The permissions are not valid"sv);
+        return;
+    }
+    if (!prompt.has_value()) {
+        if (!extension_permissions_did_change(extension, permissions_json, "permissions.onAdded"sv)) {
+            reject("The permissions could not be granted"sv);
+            return;
+        }
+        page.async_deliver_extension_api_response(document_id, {}, request_id, {}, "true"_string);
+        return;
+    }
+    // NB: A prompt whose page closed or whose extension stopped since is answered no first, so that it stops no other.
+    deny_extension_permission_prompts_if([](auto const& pending) {
+        return !pending.page->is_open() || !pending.extension->is_loaded();
+    });
+    auto answer_for_testing = m_next_extension_permission_answers_for_testing.take(extension.id());
+    auto is_shown = !answer_for_testing.has_value();
+    // NB: One prompt shows at a time, so that no extension stacks prompts over another, as one asks the user who
+    //     cannot tell which extension asks, and an extension waits for the answer to its prompt before it asks again.
+    auto is_open = any_of(m_pending_extension_permission_prompts, [&](auto const& pending) {
+        return pending.extension->id() == extension.id() || (is_shown && pending.is_shown);
+    });
+    if (is_open) {
+        reject("Another permission prompt is open"sv);
+        return;
+    }
+    prompt->request_id = m_next_extension_permission_prompt_id++;
+    m_pending_extension_permission_prompts.append({
+        .prompt_id = prompt->request_id,
+        .extension = extension,
+        .page = page,
+        .document_id = document_id,
+        .request_id = request_id,
+        .permissions_json = permissions_json,
+        .is_shown = is_shown,
+    });
+    if (answer_for_testing == ExtensionPermissionAnswerForTesting::Hold)
+        return;
+    if (answer_for_testing.has_value()) {
+        answer_extension_permission_prompt(prompt->request_id, answer_for_testing == ExtensionPermissionAnswerForTesting::Allow);
+        return;
+    }
+    show_extension_permission_prompt(*prompt);
+}
+
+void Application::answer_extension_permission_prompt(u64 request_id, bool accepted)
+{
+    auto index = m_pending_extension_permission_prompts.find_first_index_if([&](auto const& pending) { return pending.prompt_id == request_id; });
+    if (!index.has_value())
+        return;
+    auto pending = m_pending_extension_permission_prompts.take(*index);
+    if (!pending.page->is_open())
+        return;
+    // NB: An extension that stopped meanwhile gets nothing, as one that loads again is another one.
+    if (!accepted || !pending.extension->is_loaded()) {
+        pending.page->async_deliver_extension_api_response(pending.document_id, {}, pending.request_id, {}, "false"_string);
+        return;
+    }
+    if (!extension_permissions_did_change(*pending.extension, pending.permissions_json, "permissions.onAdded"sv)) {
+        pending.page->async_deliver_extension_api_response(pending.document_id, {}, pending.request_id, "The permissions could not be granted"_string, {});
+        return;
+    }
+    pending.page->async_deliver_extension_api_response(pending.document_id, {}, pending.request_id, {}, "true"_string);
+}
+
+void Application::deny_extension_permission_prompts_if(Function<bool(PendingExtensionPermissionPrompt const&)> const& condition)
+{
+    Vector<PendingExtensionPermissionPrompt> denied;
+    m_pending_extension_permission_prompts.remove_all_matching([&](auto& pending) {
+        if (!condition(pending))
+            return false;
+        denied.append(move(pending));
+        return true;
+    });
+    for (auto& pending : denied) {
+        if (pending.is_shown)
+            close_extension_permission_prompt(pending.prompt_id);
+        if (pending.page->is_open())
+            pending.page->async_deliver_extension_api_response(pending.document_id, {}, pending.request_id, {}, "false"_string);
+    }
+}
+
+bool Application::remove_extension_permissions(Extension& extension, String const& permissions_json)
+{
+    return extension_permissions_did_change(extension, permissions_json, "permissions.onRemoved"sv);
+}
+
+void Application::answer_next_extension_permission_prompt_for_testing(String extension_id, StringView answer)
+{
+    auto value = ExtensionPermissionAnswerForTesting::Deny;
+    if (answer == "allow"sv)
+        value = ExtensionPermissionAnswerForTesting::Allow;
+    else if (answer == "hold"sv)
+        value = ExtensionPermissionAnswerForTesting::Hold;
+    m_next_extension_permission_answers_for_testing.set(move(extension_id), value);
+}
+
+// NB: The Hub decides with the permissions as they are now from here on. The processes of the extension build the API
+//     of the pages they create from now on with them too, and the pages hear of the change.
+bool Application::extension_permissions_did_change(Extension& extension, String const& permissions_json, StringView event_name)
+{
+    auto changed = m_extension_registry->change_granted_permissions(extension, permissions_json, event_name == "permissions.onAdded"sv);
+    if (changed.is_error())
+        return false;
+    if (changed.value().is_empty())
+        return true;
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        if (client.is_open() && client.hosted_extension() == &extension)
+            client.async_set_hosted_extension(extension.uuid(), extension.api_bootstrap_json());
+        return IterationDecision::Continue;
+    });
+    ExtensionWebRequests::extension_permissions_did_change(extension);
+    extension.schedule_alarms();
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/onAdded
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/onRemoved
+    auto arguments = MUST(String::formatted("[{}]", changed.value()));
+    for (auto is_private : { IsPrivate::No, IsPrivate::Yes }) {
+        WebContentPage::for_each_extension_document(extension, is_private, [&](WebContentPage& page, Web::HTML::CrossProcessId id) { page.async_deliver_extension_event(id, {}, 0, MUST(String::from_utf8(event_name)), arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+    }
+    return true;
 }
 
 void Application::answer_extension_install(u64 request_id, bool accepted)
