@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/AnyOf.h>
-#include <AK/Array.h>
 #include <Hub/Application.h>
 #include <Hub/ConnectionFromUI.h>
 #include <Hub/HubReplies.h>
@@ -17,6 +15,7 @@
 #include <LibHTTP/HeaderList.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
+#include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/BrowsingSession.h>
@@ -267,46 +266,70 @@ bool hub_web_ui_consume_user_activation(u64 web_ui_id)
     return web_ui && web_ui->consume_user_activation();
 }
 
-void hub_fetch_search_suggestions(u64 request_id, Arguments::FetchSearchSuggestions& arguments)
+static Requests::Request* start_request(u64 id, RequestOptions options, URL::URL const& url, HTTP::HeaderList const& headers, ReadonlyBytes body, WebView::IsPrivate is_private)
+{
+    auto client = WebView::Application::request_server_client(is_private);
+    if (client.is_error())
+        return nullptr;
+    auto cache_mode = options.no_store ? HTTP::CacheMode::NoStore : HTTP::CacheMode::Default;
+    auto credentials = options.include_credentials ? HTTP::Cookie::IncludeCredentials::Yes : HTTP::Cookie::IncludeCredentials::No;
+    auto request = client.value()->start_request(ByteString(options.method), url, HTTP::Cookie::SameSiteContext::same_site(), headers, body, cache_mode, credentials);
+    if (!request)
+        return nullptr;
+    request->set_buffered_request_finished_callback(
+        [id, request = request.ptr(), header = StringView(options.response_header)](u64, Requests::RequestTimingInfo const&, Optional<Requests::NetworkError> const& network_error,
+            HTTP::HeaderList const& headers, Optional<u32> code, Optional<String> const&, Requests::CacheState, Core::ImmutableBytes payload) {
+            if (auto* ui = ConnectionFromUI::the()) {
+                auto value = headers.get(header);
+                hub_request_finished(&ui->service(), id, request, {
+                                                                      .had_network_error = network_error.has_value(),
+                                                                      .has_code = code.has_value(),
+                                                                      .code = code.value_or(0),
+                                                                      .has_header = value.has_value(),
+                                                                      .header = value.has_value() ? value->bytes() : ReadonlyBytes {},
+                                                                      .body = payload.bytes(),
+                                                                  });
+            }
+        });
+    return request.leak_ref();
+}
+
+Requests::Request* hub_fetch_search_suggestions(u64 request_id, Arguments::FetchSearchSuggestions& arguments, RequestOptions options)
 {
     auto& [engine_name, query, is_private] = arguments;
-    Optional<URL::URL> url;
-    if (auto engine = Application::settings().find_search_engine_by_name(engine_name); engine.has_value())
-        url = engine->suggestions_url_for_query(query);
-    if (!url.has_value()) {
-        if (auto* ui = ConnectionFromUI::the())
-            ui->send<Messages::HubClient::RequestFinished>(request_id, true, Optional<u32> {}, ReadonlySpan<HTTP::Header> {}, StringView {});
-        return;
-    }
+    auto engine = Application::settings().find_search_engine_by_name(engine_name);
+    if (!engine.has_value())
+        return nullptr;
+    auto url = engine->suggestions_url_for_query(query);
+    if (!url.has_value())
+        return nullptr;
 
-    auto request_headers = HTTP::HeaderList::create();
-    request_headers->set({ "User-Agent"sv, Web::default_user_agent });
-
-    static constexpr Array response_header_names { "Content-Type"sv };
-    ConnectionFromUI::the()->start_request(request_id, "GET"sv, *url, request_headers, {}, HTTP::CacheMode::Default, HTTP::Cookie::IncludeCredentials::Yes, is_private, response_header_names);
+    auto headers = HTTP::HeaderList::create();
+    headers->set({ "User-Agent"sv, Web::default_user_agent });
+    return start_request(request_id, options, *url, headers, {}, is_private);
 }
 
-void hub_post_report(u64 request_id, Arguments::PostReport& arguments)
+Requests::Request* hub_post_report(u64 request_id, Arguments::PostReport& arguments, RequestOptions options)
 {
     auto& [url, headers, body] = arguments;
-    if (!WebView::ReportSubmission::is_report_server_url(url)) {
-        if (auto* ui = ConnectionFromUI::the())
-            ui->send<Messages::HubClient::RequestFinished>(request_id, true, Optional<u32> {}, ReadonlySpan<HTTP::Header> {}, StringView {});
-        return;
-    }
-    static constexpr Array report_header_names { "Content-Type"sv, "X-Ladybird-Challenge"sv, "X-Ladybird-Nonce"sv };
+    if (!WebView::ReportSubmission::is_report_server_url(url))
+        return nullptr;
     auto request_headers = HTTP::HeaderList::create();
     for (auto& header : headers) {
-        if (any_of(report_header_names, [&](auto name) { return header.name.equals_ignoring_ascii_case(name); }))
+        if (hub_is_report_header(header.name.bytes()))
             request_headers->append(move(header));
     }
-    static constexpr Array response_header_names { "Retry-After"sv };
-    ConnectionFromUI::the()->start_request(request_id, "POST"sv, url, *request_headers, body, HTTP::CacheMode::NoStore, HTTP::Cookie::IncludeCredentials::No, WebView::IsPrivate::No, response_header_names);
+    return start_request(request_id, options, url, request_headers, body.bytes(), WebView::IsPrivate::No);
 }
 
-void hub_stop_request(u64 request_id)
+void hub_stop_request(Requests::Request* request)
 {
-    ConnectionFromUI::the()->stop_request(request_id);
+    request->stop();
+}
+
+void hub_release_request(Requests::Request* request)
+{
+    request->unref();
 }
 
 void hub_toggle_devtools_enabled()
@@ -894,7 +917,15 @@ void hub_closed_tabs_changed()
 void hub_update_settings(u64 change_id, Arguments::UpdateSettings& arguments)
 {
     auto& changes_json = arguments.changes_json;
-    ConnectionFromUI::the()->update_settings(change_id, move(changes_json));
+    auto changes = JsonValue::from_string(changes_json);
+    if (changes.is_error() || !changes.value().is_object())
+        return;
+
+    // NB: This process owns the settings, so what the UI did not change stays as it is here, however old its copy is.
+    auto settings = Application::settings().serialize_json();
+    WebView::Settings::apply_changes(settings.as_object(), changes.value().as_object());
+    hub_applying_settings(&ConnectionFromUI::the()->service(), change_id);
+    Application::settings().replace_with_json(settings, WebView::Settings::PersistChange::Yes);
 }
 
 void hub_set_private_force_dark_for_host(Arguments::SetPrivateForceDarkForHost& arguments)

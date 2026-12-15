@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include "../../LibWebView/PageServer.h"
 #include <AK/AnyOf.h>
 #include <AK/TemporaryChange.h>
 #include <LibGfx/Bitmap.h>
@@ -1456,4 +1457,62 @@ TEST_CASE(hub_ignores_late_commands_and_answers_queries_for_a_closed_view)
     EXPECT(!hub.view_session_history_snapshot(id).has_value());
     EXPECT(!hub.view_needs_beforeunload_check(id));
     EXPECT(!hub.view_history_step_at_delta(id, 0).has_value());
+}
+
+TEST_CASE(hub_rejects_unknown_suggestion_engines_and_unrelated_report_destinations)
+{
+    auto& hub = HubConnection::the();
+    size_t errors = 0;
+    auto expect_error = [&] {
+        return [&](HubConnection::RequestResponse response) {
+            EXPECT(response.had_network_error);
+            EXPECT(!response.response_code.has_value());
+            EXPECT(response.headers.is_empty());
+            EXPECT(response.body.is_empty());
+            ++errors;
+        };
+    };
+    auto suggestions_id = hub.fetch_search_suggestions("Unknown search engine"_string, "test"_string, WebView::IsPrivate::Yes, expect_error());
+    auto report_id = hub.post_report(URL::about_blank(), {}, {}, expect_error());
+    EXPECT(QTest::qWaitFor([&] { return errors == 2; }));
+    hub.stop_request(suggestions_id);
+    hub.stop_request(report_id);
+}
+
+TEST_CASE(hub_forwards_only_the_suggestions_content_type_and_cancels_stopped_requests)
+{
+    bool holding_request = false;
+    Test::PageServer server { [&](StringView path) {
+        if (path == "/suggest?q=hold"sv) {
+            holding_request = true;
+            return Test::PageResponse { .hold = true };
+        }
+        EXPECT_EQ(path, "/suggest?q=a%20b"sv);
+        return Test::PageResponse { .content_type = "application/json"sv, .headers = "Retry-After: 30\r\n"sv, .body = "[]"sv };
+    } };
+    auto url = MUST(String::formatted("{}?q=%s", server.url("127.0.0.1"sv, "/suggest"sv)));
+    WebView::SearchEngine engine { "Local suggestions"_string, url, url };
+    Application::settings().add_custom_search_engine(engine);
+
+    auto& hub = HubConnection::the();
+    auto held_id = hub.fetch_search_suggestions(engine.name, "hold"_string, WebView::IsPrivate::No, [](auto) { FAIL("Cancelled request received a response"); });
+    EXPECT(QTest::qWaitFor([&] { return holding_request; }));
+    hub.stop_request(held_id);
+    EXPECT(QTest::qWaitFor([&] { return server.held_requests_were_cancelled(); }));
+
+    bool received = false;
+    auto id = hub.fetch_search_suggestions(engine.name, "a b"_string, WebView::IsPrivate::No, [&](auto response) {
+        EXPECT(!response.had_network_error);
+        EXPECT_EQ(response.response_code, 200u);
+        EXPECT_EQ(response.headers.size(), 1u);
+        if (!response.headers.is_empty()) {
+            EXPECT_EQ(response.headers.first().name, "Content-Type"sv);
+            EXPECT_EQ(response.headers.first().value, "application/json"sv);
+        }
+        EXPECT_EQ(response.body, "[]"sv);
+        received = true;
+    });
+    EXPECT(QTest::qWaitFor([&] { return received; }));
+    hub.stop_request(id);
+    Application::settings().remove_custom_search_engine(engine);
 }

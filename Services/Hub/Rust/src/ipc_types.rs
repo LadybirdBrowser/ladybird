@@ -14,6 +14,13 @@ use libipc_rust::{Attachment, Decode, DecodeError, Decoder, Encode, EncodeError,
 use std::ffi::c_void;
 use std::mem::MaybeUninit;
 
+#[allow(non_camel_case_types)]
+#[derive(Encode, Decode)]
+pub struct HTTP_Header {
+    pub name: libipc_rust::wire::ByteString,
+    pub value: libipc_rust::wire::ByteString,
+}
+
 #[repr(C)]
 pub struct NativeArguments {
     object: *mut c_void,

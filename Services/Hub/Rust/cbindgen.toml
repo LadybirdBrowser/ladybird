@@ -13,6 +13,7 @@ no_includes = true
 sys_includes = ["stdint.h", "stddef.h"]
 includes = ["AK/Span.h", "LibIPC/RawAttachment.h", "LibIPC/TransportHandleFFI.h"]
 after_includes = """
+namespace Requests { class Request; }
 namespace WebView { class CanonicalTraversable; }
 namespace Hub { class View; }
 namespace Hub::FFI { struct Process; }
@@ -24,6 +25,7 @@ parse_deps = false
 
 [export.rename]
 "Span" = "AK::ReadonlySpan"
+"CppRequest" = "Requests::Request"
 "CppView" = "Hub::View"
 "CanonicalTraversable" = "WebView::CanonicalTraversable"
 "RawAttachment" = "IPC::RawAttachment"
@@ -33,4 +35,4 @@ parse_deps = false
 rename_types = "PascalCase"
 
 [export]
-include = ["NativeArguments"]
+include = ["NativeArguments", "RequestOptions"]
