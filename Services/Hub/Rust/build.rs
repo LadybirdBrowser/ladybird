@@ -20,9 +20,7 @@ fn main() {
     ] {
         println!("cargo:rerun-if-changed={input}");
     }
-    println!("cargo:rerun-if-env-changed=PYTHON");
-    let python = env::var_os("PYTHON").unwrap_or_else(|| if cfg!(windows) { "python" } else { "python3" }.into());
-    let status = Command::new(python)
+    let status = Command::new(ladybird_build_support::python_executable())
         .arg("generate_bindings.py")
         .arg(env::var_os("OUT_DIR").unwrap())
         .status()

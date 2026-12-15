@@ -210,6 +210,13 @@ fn place(source: &Path, destination: &Path) {
     placed.unwrap_or_else(|error| panic!("Placing {} in {}: {error}", source.display(), destination.display()));
 }
 
+/// The interpreter selected by CMake, or the host's Python when running a build script on its own.
+pub fn python_executable() -> PathBuf {
+    non_empty_environment_path("LADYBIRD_PYTHON")
+        .or_else(|| non_empty_environment_path("PYTHON"))
+        .unwrap_or_else(|| if cfg!(windows) { "python" } else { "python3" }.into())
+}
+
 /// Generates the Rust module of each IPC definition, from `(definition, module)` pairs.
 pub fn generate_ipc_rust_modules(
     definitions: impl IntoIterator<Item = (PathBuf, PathBuf)>,
@@ -224,8 +231,7 @@ pub fn generate_ipc_rust_modules(
         );
     }
 
-    println!("cargo:rerun-if-env-changed=PYTHON");
-    let python = env::var_os("PYTHON").unwrap_or_else(|| if cfg!(windows) { "python" } else { "python3" }.into());
+    let python = python_executable();
     for (definition, module) in definitions {
         println!("cargo:rerun-if-changed={}", definition.display());
         let status = Command::new(&python)

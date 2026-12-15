@@ -1,5 +1,4 @@
-import_rust_crate(MANIFEST_PATH Cargo.toml CRATE_NAME webrtcclient_service FEATURES allocator
-    ENVIRONMENT "PYTHON=${Python3_EXECUTABLE}")
+import_rust_crate(MANIFEST_PATH Cargo.toml CRATE_NAME webrtcclient_service FEATURES allocator)
 add_dependencies(webrtcclient_service-build LibWebRTCClient)
 
 add_executable(WebRTCClient main.cpp)

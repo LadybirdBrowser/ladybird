@@ -31,8 +31,7 @@ fn generate_static_fly_strings() {
     let generator = source_root.join("Meta/Generators/generate_utf16_static_strings.py");
     let manifest = source_root.join("Meta/static-fly-string-sources.txt");
 
-    println!("cargo:rerun-if-env-changed=LADYBIRD_PYTHON");
-    let python = env::var_os("LADYBIRD_PYTHON").unwrap_or_else(|| "python3".into());
+    let python = ladybird_build_support::python_executable();
     // NB: The generator prints a cargo:rerun-if-changed line for each file that it reads.
     let status = Command::new(&python)
         .arg(&generator)
