@@ -4427,10 +4427,13 @@ impl GroupValueFacts {
         reads: &'a GroupReads,
         read_groups: u32,
     ) -> impl Iterator<Item = (u16, &'a RetainedStyleValueData)> + 'a {
-        self.inheritance_dependent_values
+        let values = if self.read_in_place_bits & read_in_place_bits_of(read_groups) != 0 {
+            self.inheritance_dependent_values.as_deref().unwrap_or_default()
+        } else {
+            &[]
+        };
+        values
             .iter()
-            .filter(move |_| self.read_in_place_bits & read_in_place_bits_of(read_groups) != 0)
-            .flat_map(|values| values.iter())
             .filter(move |held| {
                 held.read_by_groups && GroupValueLayout::reads(reads, GROUP_VALUE_LAYOUT.place_of(held.property))
             })
