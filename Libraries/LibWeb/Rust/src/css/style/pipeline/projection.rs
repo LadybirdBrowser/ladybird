@@ -2260,42 +2260,48 @@ fn note_changes(
             if was.tag != is.tag {
                 note(ElementChange::Feature(LocalFeatureKey::TagName));
             }
-            if was.folded_tag() != is.folded_tag() {
-                note(ElementChange::Feature(LocalFeatureKey::FoldedTagName));
+            // Changes to the tree, text content or states often leave the interned lists alone.
+            let lists_changed = was.lists_identity() != is.lists_identity();
+            if lists_changed {
+                if was.folded_tag() != is.folded_tag() {
+                    note(ElementChange::Feature(LocalFeatureKey::FoldedTagName));
+                }
+                if was.id() != is.id() {
+                    note(ElementChange::Id(was.id(), is.id()));
+                }
+                for_each_difference(was.classes(), is.classes(), std::convert::identity, |class| {
+                    note(ElementChange::Feature(LocalFeatureKey::Class(class)));
+                });
+                for_each_unsorted_difference(was.parts(), is.parts(), |part| {
+                    note(ElementChange::Feature(LocalFeatureKey::Part(part)));
+                });
+                for_each_unsorted_difference(was.custom_states(), is.custom_states(), |state| {
+                    note(ElementChange::Feature(LocalFeatureKey::CustomState(state)));
+                });
             }
-            if was.id() != is.id() {
-                note(ElementChange::Id(was.id(), is.id()));
-            }
-            for_each_difference(was.classes(), is.classes(), std::convert::identity, |class| {
-                note(ElementChange::Feature(LocalFeatureKey::Class(class)));
-            });
-            for_each_unsorted_difference(was.parts(), is.parts(), |part| {
-                note(ElementChange::Feature(LocalFeatureKey::Part(part)));
-            });
-            for_each_unsorted_difference(was.custom_states(), is.custom_states(), |state| {
-                note(ElementChange::Feature(LocalFeatureKey::CustomState(state)));
-            });
             if was.has_text_content() != is.has_text_content() {
                 note(ElementChange::Feature(LocalFeatureKey::Emptiness));
             }
-            for_each_difference(
-                was.attributes(),
-                is.attributes(),
-                |attribute| attribute.name,
-                |name| {
-                    note(ElementChange::Feature(LocalFeatureKey::Attribute(name)));
-                },
-            );
-            if was.language() != is.language() {
-                note(ElementChange::Feature(LocalFeatureKey::Language));
-            }
-            if was.directionality() != is.directionality() {
-                note(ElementChange::Feature(LocalFeatureKey::Directionality));
+            if lists_changed {
+                for_each_difference(
+                    was.attributes(),
+                    is.attributes(),
+                    |attribute| attribute.name,
+                    |name| {
+                        note(ElementChange::Feature(LocalFeatureKey::Attribute(name)));
+                    },
+                );
+                if was.language() != is.language() {
+                    note(ElementChange::Feature(LocalFeatureKey::Language));
+                }
+                if was.directionality() != is.directionality() {
+                    note(ElementChange::Feature(LocalFeatureKey::Directionality));
+                }
             }
             if was.heading_level() != is.heading_level() {
                 note(ElementChange::Feature(LocalFeatureKey::HeadingLevel));
             }
-            if was.part_exposure() != is.part_exposure() {
+            if lists_changed && was.part_exposure() != is.part_exposure() {
                 note(ElementChange::Feature(LocalFeatureKey::PartExposure));
             }
         }
