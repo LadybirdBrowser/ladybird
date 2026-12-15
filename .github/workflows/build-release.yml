@@ -429,7 +429,7 @@ jobs:
   Flatpak:
     if: github.repository == 'LadybirdBrowser/ladybird'
     name: Flatpak, ${{ matrix.arch }}
-    needs: Source
+    needs: [Source, Profile]
     runs-on: ${{ fromJSON(matrix.runner_labels) }}
 
     strategy:
@@ -438,8 +438,10 @@ jobs:
         include:
           - arch: 'x86_64'
             runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
+            profile: 'pgo-profile-Linux-x86_64'
           - arch: 'aarch64'
             runner_labels: '["blacksmith-16vcpu-ubuntu-2404-arm"]'
+            profile: 'pgo-profile-Linux-arm64'
 
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.10
@@ -492,6 +494,39 @@ jobs:
               manifest = json.load(file)
           ladybird = next(module for module in manifest["modules"] if module["name"] == "Ladybird")
           ladybird["config-opts"].append(f"-DLADYBIRD_VERSION={os.environ['RELEASE_VERSION']}")
+          with open(path, "w") as file:
+              json.dump(manifest, file, indent=4)
+          SCRIPT
+
+      - name: Download the profile
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: ${{ matrix.profile }}
+          path: ../pgo
+
+      # The Flatpak builds with the rustc release that recorded the Linux profile, so it can use that profile.
+      - name: Optimize the build with the profile
+        run: |
+          python3 - <<'SCRIPT'
+          import json
+          import os
+          import sys
+
+          path = "Meta/CMake/flatpak/org.ladybird.Ladybird.json"
+          with open(path) as file:
+              manifest = json.load(file)
+          ladybird = next(module for module in manifest["modules"] if module["name"] == "Ladybird")
+          profile = os.path.join(os.path.dirname(os.environ["GITHUB_WORKSPACE"]), "pgo", "ladybird.profdata")
+          if not os.path.isfile(profile):
+              sys.exit(f"The profile is not at {profile}")
+          ladybird["sources"].append({"type": "file", "path": profile, "dest": "pgo"})
+          ladybird["sources"].append({
+              "type": "shell",
+              "commands": [
+                  "printf 'set(LADYBIRD_PGO_PROFILE \"%s/pgo/ladybird.profdata\" CACHE FILEPATH \"\")\\n' \"$PWD\""
+                  " >> Cache.cmake"
+              ],
+          })
           with open(path, "w") as file:
               json.dump(manifest, file, indent=4)
           SCRIPT
