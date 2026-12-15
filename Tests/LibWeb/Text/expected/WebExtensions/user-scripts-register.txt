@@ -1,0 +1,17 @@
+register start: registered
+register idle: registered
+start: undefined undefined
+page: undefined
+idle: undefined T undefined 2
+page: undefined
+idle: undefined E undefined 2
+start: undefined undefined
+idle: undefined S undefined 2
+register other host: error: Permission denied to register a user script for https://example.com/*
+register no js: error: js must be a list of at least one script
+register no matches: error: matches must be a list of at least one match pattern
+register too many entries: error: js has too many entries
+unregister start: unregistered: undefined
+unregister start: error: User script already unregistered
+page: undefined
+idle: undefined T undefined 2

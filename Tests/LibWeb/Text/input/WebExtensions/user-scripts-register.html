@@ -1,0 +1,98 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    // An extension page registers user scripts with userScripts.register() of Manifest V2. Each runs in a world of its
+    // own in the documents that it matches, without the API of the extension and apart from the page and from the
+    // other user scripts, until the page unregisters it.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("user-scripts"));
+        const { nextMessage } = messageQueue();
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        // NB: The user scripts of other copies go into the pages of their own host only.
+        const host = `${token}.userscripts.localhost`;
+        const page = async (name, body, headers = {}) => {
+            const url = new URL(
+                await server.createEcho("GET", `/user-scripts-${name}-${token}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/html", ...headers },
+                    body,
+                })
+            );
+            url.hostname = host;
+            return url.href;
+        };
+        const lines = async (url, count) => {
+            const frame = document.createElement("iframe");
+            frame.src = url;
+            document.body.appendChild(frame);
+            for (let i = 0; i < count; ++i) println((await nextMessage(message => message.line !== undefined)).line);
+            frame.remove();
+        };
+        const report = "parent.postMessage({ line: `page: ${typeof userGlobal}` }, '*')";
+        const pageURL = await page(
+            "page",
+            `<!DOCTYPE html><title>T</title><script>var pageGlobal = 1; ${report}<\/script>`
+        );
+        const excludedURL = await page("excluded", `<!DOCTYPE html><title>E</title><script>${report}<\/script>`);
+        const strictURL = await page("strict", "<!DOCTYPE html><title>S</title>", {
+            "Content-Security-Policy": "default-src 'none'",
+        });
+
+        const extensionPage = document.createElement("iframe");
+        extensionPage.src = `moz-extension://${uuid}/war/page.html`;
+        document.body.appendChild(extensionPage);
+        await nextMessage(message => message.ready);
+        const command = async message => {
+            extensionPage.contentWindow.postMessage(message, "*");
+            println(`${message.command} ${message.name}: ${(await nextMessage(message => message.answer)).answer}`);
+        };
+
+        try {
+            const matches = [`*://${host}/*`];
+            const start =
+                "var userGlobal = 1; parent.postMessage({ line: `start: ${typeof browser} ${typeof pageGlobal}` }, '*');";
+            await command({
+                command: "register",
+                name: "start",
+                options: {
+                    js: [{ code: start }],
+                    matches,
+                    excludeMatches: [`*://${host}/*excluded*`],
+                    runAt: "document_start",
+                    allFrames: true,
+                },
+            });
+            await command({
+                command: "register",
+                name: "idle",
+                options: { js: [{ file: "/user.js" }], matches, allFrames: true },
+            });
+            await lines(pageURL, 3);
+            await lines(excludedURL, 2);
+            await lines(strictURL, 2);
+
+            const code = [{ code: "" }];
+            await command({
+                command: "register",
+                name: "other host",
+                options: { js: code, matches: ["https://example.com/*"] },
+            });
+            await command({ command: "register", name: "no js", options: { js: [], matches } });
+            await command({ command: "register", name: "no matches", options: { js: code, matches: [] } });
+            await command({
+                command: "register",
+                name: "too many entries",
+                options: { js: Array(5000).fill({ code: "" }), matches },
+            });
+
+            await command({ command: "unregister", name: "start" });
+            await command({ command: "unregister", name: "start" });
+            await lines(pageURL, 2);
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

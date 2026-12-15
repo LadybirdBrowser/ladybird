@@ -1539,6 +1539,31 @@
         };
     }
 
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts_legacy
+    // NB: The Hub forgets a user script that a page registered when the page goes away.
+    function buildUserScripts(takesCallbacks) {
+        return {
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts_legacy/register
+            register: promiseFunction(takesCallbacks, args => {
+                const id = request("userScripts", "register", firstArgument(args));
+                return call(PromisePrototypeThen, id, id => {
+                    let isUnregistered = false;
+                    return {
+                        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts_legacy/RegisteredUserScript/unregister
+                        unregister: promiseFunction(takesCallbacks, () => {
+                            if (isUnregistered)
+                                return new PromiseConstructor((_, reject) =>
+                                    reject(new ErrorConstructor("User script already unregistered"))
+                                );
+                            isUnregistered = true;
+                            return call(PromisePrototypeThen, request("userScripts", "unregister", [id]), () => {});
+                        }),
+                    };
+                });
+            }),
+        };
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting
     function buildScripting(takesCallbacks) {
         const scriptingFunction = hubFunctions("scripting", takesCallbacks);
@@ -2486,6 +2511,10 @@
         // NB: Only an extension with the scripting permission has the scripting API.
         if (hasPermission("scripting")) api.scripting = buildScripting(takesCallbacks);
         if (bootstrap.manifest.manifest_version === 2) api.contentScripts = buildContentScripts(takesCallbacks);
+        // NB: Only an extension of Manifest V2 whose manifest has the user_scripts key has the API.
+        const userScriptsKey = bootstrap.manifest.user_scripts;
+        if (bootstrap.manifest.manifest_version === 2 && typeof userScriptsKey === "object" && userScriptsKey !== null)
+            api.userScripts = buildUserScripts(takesCallbacks);
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies
         if (hasPermission("cookies")) {
             const cookiesFunction = hubFunctions("cookies", takesCallbacks);
