@@ -21,5 +21,16 @@
         println(document.getElementById("item") === items[1]);
         for (const element of container.children)
             println(JSON.stringify([element.id, element.className, element.getAttribute("data-value")]));
+
+        const observer = new MutationObserver(() => {});
+        observer.observe(container, { childList: true, subtree: true, attributes: true, attributeOldValue: true });
+        container.innerHTML = repeated.repeat(6);
+        container.lastElementChild.dataset.value = "changed";
+        for (const record of observer.takeRecords()) {
+            if (record.type === "childList")
+                println(`Added ${record.addedNodes.length} children`);
+            else
+                println(`${record.attributeName} was ${record.oldValue} on last child: ${record.target === container.lastElementChild}`);
+        }
     });
 </script>
