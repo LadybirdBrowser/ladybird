@@ -11,6 +11,7 @@ use std::ffi::c_void;
 
 use liburl_rust::url::ExcludeFragment;
 use libwebcommon_rust::fetch::data_url::process_data_url;
+use libwebcommon_rust::fetch::request_body::RequestBody;
 use serde_json::{Value, json};
 
 use crate::ffi_bytes::FfiBytes;
@@ -1904,6 +1905,16 @@ pub struct FfiWebRequest {
     /// The frame that the request is for, and its parent, or -1.
     pub frame_id: i64,
     pub parent_frame_id: i64,
+    /// The body of the request, for onBeforeRequest: the names and values of a form in turn,
+    /// `request_body_form_data_count` of them; or the first bytes of the body, of `request_body_size` in all; or why
+    /// the form could not be read, or empty.
+    pub has_request_body_form_data: bool,
+    pub request_body_form_data: *const FfiBytes,
+    pub request_body_form_data_count: usize,
+    pub has_request_body_bytes: bool,
+    pub request_body_bytes: FfiBytes,
+    pub request_body_size: u64,
+    pub request_body_error: FfiBytes,
 }
 
 /// A header of a request or a response.
@@ -2092,6 +2103,51 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_url_patterns(
     });
 }
 
+/// # Safety
+/// `extension` must be live, and `on_pattern` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_web_request_body_url_patterns(
+    extension: &FfiExtension,
+    ctx: *mut c_void,
+    on_pattern: OnString,
+) {
+    abort_on_panic(|| {
+        let Some(web_requests) = extension.web_requests.as_ref() else {
+            return;
+        };
+        for pattern in web_requests.request_body_url_patterns() {
+            report(ctx, on_pattern, &pattern);
+        }
+    });
+}
+
+/// The body of the request, as RequestServer described it, if it did so within the bounds that it keeps to.
+///
+/// # Safety
+/// The request must lend its bytes for the call.
+unsafe fn request_body_of(request: &FfiWebRequest) -> Option<RequestBody> {
+    // SAFETY: The caller lends the bytes.
+    let (form_data, bytes, error) = unsafe {
+        (
+            ak::slice_from_raw_parts(request.request_body_form_data, request.request_body_form_data_count)
+                .iter()
+                .map(|bytes| bytes.as_slice())
+                .collect::<Vec<_>>(),
+            request.request_body_bytes.as_slice(),
+            request.request_body_error.as_slice(),
+        )
+    };
+    if !request.has_request_body_form_data && !request.has_request_body_bytes && error.is_empty() {
+        return None;
+    }
+    RequestBody::from_parts(
+        request.has_request_body_form_data.then_some(form_data.as_slice()),
+        request.has_request_body_bytes.then_some(bytes),
+        request.request_body_size,
+        (!error.is_empty()).then_some(error),
+    )
+}
+
 /// As web_extensions_extension_web_navigation_recipients().
 ///
 /// # Safety
@@ -2144,6 +2200,12 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
                 headers_of(request.response_headers, request.response_header_count),
             )
         };
+        // SAFETY: The caller lends the bytes.
+        let request_body = unsafe { request_body_of(request) }.map(|request_body| {
+            web_request::request_body_json(&request_body, &|bytes| {
+                String::from_utf16_lossy(&ak::encode_base64(bytes, ak::Base64Alphabet::Base64, false).to_utf16())
+            })
+        });
         let request = RequestInfo {
             web_request_id: request.web_request_id,
             url: &url,
@@ -2160,6 +2222,7 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
             parent_frame_id: request.parent_frame_id,
             redirect_url: (!redirect_url.is_empty()).then_some(redirect_url.as_str()),
             error: (!error.is_empty()).then_some(error.as_str()),
+            request_body: request_body.as_ref(),
         };
         for recipient in web_requests.recipients(&event, &request) {
             let (namespace_id, local_id) = recipient.document;

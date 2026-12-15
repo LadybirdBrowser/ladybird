@@ -122,9 +122,15 @@ static void retire_deliveries(Web::HTML::CrossProcessId document_id, AwaitedDocu
 // The longest answer of a blocking listener that the Hub reads.
 static constexpr size_t max_blocking_response_length = 4 * MiB;
 
+static constexpr size_t max_request_body_url_patterns = 1024;
+
 // NB: RequestServer asks about an event of a request only while a listener of the event exists, so that no request
 //     waits for the Hub for nothing.
-static ObservedEvents s_listened_events;
+static ObservedEvents& current_listened_events()
+{
+    static NeverDestroyed<ObservedEvents> events;
+    return *events;
+}
 
 // Whether any extension keeps something for its documents, which it forgets as they go away.
 static bool s_extensions_keep_state_of_documents = false;
@@ -134,7 +140,7 @@ ObservedEvents observed_events(IsPrivate is_private)
     // FIXME: Let extensions run in private sessions once the user can allow them to.
     if (is_private == IsPrivate::Yes)
         return {};
-    return s_listened_events;
+    return current_listened_events();
 }
 
 static Vector<String>& observed_urls()
@@ -189,12 +195,24 @@ void listeners_may_have_changed()
             listened_events.headers_received |= extension->has_web_request_listeners(event_name);
         for (auto event_name : { "onBeforeRedirect"sv, "onCompleted"sv, "onErrorOccurred"sv })
             listened_events.finished |= extension->has_web_request_listeners(event_name);
+        listened_events.request_body_url_patterns.extend(extension->web_request_body_url_patterns());
     }
+    // NB: Too many patterns are sent as one of all URLs, which copies more bodies to the Hub, never fewer.
+    quick_sort(listened_events.request_body_url_patterns);
+    Vector<String> patterns;
+    for (auto& pattern : listened_events.request_body_url_patterns) {
+        if (patterns.is_empty() || patterns.last() != pattern)
+            patterns.append(move(pattern));
+    }
+    if (patterns.size() > max_request_body_url_patterns)
+        patterns = { "<all_urls>"_string };
+    listened_events.request_body_url_patterns = move(patterns);
     // NB: The Hub names a request, and the requests that follow its redirects, as RequestServer asks about their start.
     //     So RequestServer asks about the start of each request for the listeners of any event.
     listened_events.before_request |= listened_events.before_send_headers || listened_events.headers_received || listened_events.finished;
-    if (exchange(s_listened_events, listened_events) == listened_events)
+    if (current_listened_events() == listened_events)
         return;
+    current_listened_events() = move(listened_events);
     RequestServerManager::the().web_request_interception_changed();
 }
 
