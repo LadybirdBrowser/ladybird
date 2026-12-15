@@ -227,8 +227,13 @@ void FileSystemStore::remove_orphans()
     // NB: What is left are the file entries that have no file, unless not all of the files were seen.
     if (iterator.has_error())
         return;
-    for (auto id : files_of_entries)
-        m_database->execute_statement(m_statements.remove_entry, {}, id);
+    // NB: A database that cannot be written keeps the entries until a later start.
+    for (auto id : files_of_entries) {
+        if (auto result = m_database->try_execute_statement(m_statements.remove_entry, {}, id); result.is_error()) {
+            warnln("Unable to remove the file system entries that have no file: {}", result.error());
+            return;
+        }
+    }
 }
 
 FileSystemStore::FileSystemStore(ByteString directory, NonnullRefPtr<Database::Database> database, Statements statements, bool is_temporary)
@@ -390,13 +395,13 @@ Response FileSystemStore::get_child(String const& storage_key, Request const& re
     //     without an entry is removed the next time the store is created.
     auto creation = m_database->transaction([&]() -> ErrorOr<void> {
         Optional<EntryID> id;
-        m_database->execute_statement(
+        TRY(m_database->try_execute_statement(
             m_statements.insert_child,
             [&](auto statement_id) -> ErrorOr<void> {
                 id = m_database->result_column<i64>(statement_id, 0);
                 return {};
             },
-            storage_key, *directory, request.name, static_cast<i64>(request.kind == EntryKind::File ? 0 : 1));
+            storage_key, *directory, request.name, static_cast<i64>(request.kind == EntryKind::File ? 0 : 1)));
         if (!id.has_value())
             return AK::Error::from_string_literal("The entry was not created");
         if (request.kind == EntryKind::File)
@@ -451,7 +456,7 @@ Error FileSystemStore::remove_subtrees(String const& storage_key, ReadonlySpan<E
     // NB: All of the entries are removed or none, so that none is left without the directory that it is in.
     auto removal = m_database->transaction([&]() -> ErrorOr<void> {
         for (auto const& entry : entries)
-            m_database->execute_statement(m_statements.remove_entry, {}, entry.id);
+            TRY(m_database->try_execute_statement(m_statements.remove_entry, {}, entry.id));
         return {};
     });
     if (removal.is_error())
@@ -545,8 +550,8 @@ Response FileSystemStore::move_entry(String const& storage_key, Request const& r
     // NB: The file that is replaced is gone and the entry has moved, or neither.
     auto move = m_database->transaction([&]() -> ErrorOr<void> {
         if (replaced.has_value())
-            m_database->execute_statement(m_statements.remove_entry, {}, *replaced);
-        m_database->execute_statement(m_statements.move_entry, {}, *destination, request.name, entry->id);
+            TRY(m_database->try_execute_statement(m_statements.remove_entry, {}, *replaced));
+        TRY(m_database->try_execute_statement(m_statements.move_entry, {}, *destination, request.name, entry->id));
         return {};
     });
     if (move.is_error())
@@ -874,16 +879,26 @@ void FileSystemStore::clear_storage_key(String const& storage_key)
     for (auto handle_id : handle_ids)
         release(handle_id, false);
 
-    m_database->execute_statement(
-        m_statements.files_of_storage_key,
-        [&](auto statement_id) -> ErrorOr<void> {
-            (void)FileSystem::remove(file_path(m_database->result_column<i64>(statement_id, 0)), FileSystem::RecursionMode::Disallowed);
-            return {};
-        },
-        storage_key);
-    // NB: A database that cannot be written, as a read-only file, keeps the entries until a later clear.
-    if (auto result = m_database->try_execute_statement(m_statements.remove_storage_key, {}, storage_key); result.is_error())
-        warnln("Unable to clear the file system of {}: {}", storage_key, result.error());
+    // NB: The files go only once their entries have, so that no entry is left without its file. A file whose entry is
+    //     gone but that could not be removed here is removed by remove_orphans() at the next start.
+    Vector<EntryID> files;
+    auto removal = m_database->transaction([&]() -> ErrorOr<void> {
+        TRY(m_database->try_execute_statement(
+            m_statements.files_of_storage_key,
+            [&](auto statement_id) -> ErrorOr<void> {
+                files.append(m_database->result_column<i64>(statement_id, 0));
+                return {};
+            },
+            storage_key));
+        return m_database->try_execute_statement(m_statements.remove_storage_key, {}, storage_key);
+    });
+    if (removal.is_error()) {
+        // NB: A database that cannot be written, as a read-only file, keeps the entries and files until a later clear.
+        warnln("Unable to clear the file system of {}: {}", storage_key, removal.error());
+        return;
+    }
+    for (auto id : files)
+        (void)FileSystem::remove(file_path(id), FileSystem::RecursionMode::Disallowed);
 }
 
 HashMap<String, FileSystemStore::StorageKeySizes> FileSystemStore::sizes_of_storage_keys()
