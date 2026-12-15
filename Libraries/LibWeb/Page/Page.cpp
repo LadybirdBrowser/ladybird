@@ -1688,7 +1688,7 @@ void Page::request_clipboard_entries(ClipboardRequest request, HTML::CrossProces
     client().page_did_request_clipboard_entries(request_id, reading_document_id);
 }
 
-void Page::retrieved_clipboard_entries(u64 request_id, Vector<Clipboard::SystemClipboardItem> items)
+void Page::retrieved_clipboard_entries(u64 request_id, Optional<Vector<Clipboard::SystemClipboardItem>> items)
 {
     if (auto request = m_pending_clipboard_requests.take(request_id); request.has_value())
         (*request)->function()(move(items));
