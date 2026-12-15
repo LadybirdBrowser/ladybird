@@ -39,6 +39,10 @@ WebIDL::ExceptionOr<Optional<TrustedType>> process_value_with_a_default_policy(T
 
 WebIDL::ExceptionOr<Utf16String> get_trusted_type_compliant_string(TrustedTypeName, HTML::EnvironmentSettingsObject&, Variant<GC::Ref<TrustedHTML>, GC::Ref<TrustedScript>, GC::Ref<TrustedScriptURL>, Utf16String> input, InjectionSink sink, Utf16View sink_group);
 
+// NB: Get Trusted Type compliant string for the text of a script element as it is prepared, which the policies govern
+//     whatever world runs, as the element remembers instead whether another world set its text.
+WebIDL::ExceptionOr<Utf16String> get_trusted_type_compliant_script_text(HTML::EnvironmentSettingsObject&, Utf16String script_text, InjectionSink sink);
+
 WebIDL::ExceptionOr<Utf16String> get_trusted_types_compliant_attribute_value(Utf16FlyString const& attribute_name, Optional<Utf16FlyString> attribute_ns, DOM::Element const& element, Variant<GC::Ref<TrustedHTML>, GC::Ref<TrustedScript>, GC::Ref<TrustedScriptURL>, Utf16String> const& new_value);
 
 }

@@ -5,5 +5,5 @@ extension eval(): returned 2
 extension new Function(): returned 2
 extension setTimeout() of a string: returned number
 extension string timer ran: true
-extension sets the text of a script: TypeError
+extension sets the text of a script: returned string
 main string timer ran: false

@@ -1,0 +1,6 @@
+before the page: first: text-node text textContent page
+extension sinks: text: ok, textContent: ok, innerHTML: ok, src: ok
+page sinks: text: TypeError, innerHTML: TypeError, src: TypeError
+after the page: first: text-node text textContent page borrowed-as-is own-clone
+blob script: ran
+violations: require-trusted-types-for require-trusted-types-for require-trusted-types-for require-trusted-types-for require-trusted-types-for require-trusted-types-for require-trusted-types-for require-trusted-types-for require-trusted-types-for require-trusted-types-for require-trusted-types-for require-trusted-types-for require-trusted-types-for require-trusted-types-for require-trusted-types-for require-trusted-types-for require-trusted-types-for require-trusted-types-for
