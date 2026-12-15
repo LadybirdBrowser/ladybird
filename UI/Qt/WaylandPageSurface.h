@@ -10,6 +10,7 @@
 #include <AK/HashTable.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/OwnPtr.h>
+#include <AK/Time.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
 #include <LibGfx/Forward.h>
@@ -32,6 +33,8 @@ struct wl_shm;
 struct wl_subcompositor;
 struct wl_subsurface;
 struct wl_surface;
+struct wp_presentation;
+struct wp_presentation_feedback;
 struct wp_viewport;
 struct wp_viewporter;
 struct zwp_linux_buffer_params_v1;
@@ -112,6 +115,8 @@ public:
 
     Function<void(u64 page_id, i32 bitmap_id)> on_backing_store_released;
     Function<void()> on_ready_to_present;
+    // The display started a refresh at this time, and starts one every interval from then on.
+    Function<void(MonotonicTime refresh_time, AK::Duration refresh_interval)> on_display_refreshed;
 
 private:
     struct Globals {
@@ -120,6 +125,8 @@ private:
         wp_viewporter* viewporter { nullptr };
         zwp_linux_dmabuf_v1* dmabuf { nullptr };
         wl_shm* shm { nullptr };
+        // Null if the compositor does not tell when it shows a frame, or tells it in the time of another clock.
+        wp_presentation* presentation { nullptr };
     };
 
     enum class BufferState {
@@ -165,6 +172,9 @@ private:
     static void buffer_released(void*, wl_buffer*);
     static void overlay_buffer_released(void*, wl_buffer*);
 
+    void ask_when_next_commit_is_shown();
+    void forget_presentation_feedback();
+
     Globals m_globals;
     wl_surface* m_surface { nullptr };
     wp_viewport* m_viewport { nullptr };
@@ -182,6 +192,7 @@ private:
     bool m_is_synchronized { false };
     bool m_is_attached { false };
     u64 m_commit_count { 0 };
+    wp_presentation_feedback* m_presentation_feedback { nullptr };
 
     Vector<NonnullOwnPtr<Buffer>> m_buffers;
 

@@ -35,6 +35,9 @@ endpoint CompositorControlServer
     [RustReceiver] set_ui_overlays(Web::CompositorContextId context_id, Compositing::UIOverlays overlays) =|
     [RustReceiver] set_display_metadata(Web::CompositorContextId context_id, Optional<u64> display_id, double refresh_rate, Optional<float> high_dynamic_range_headroom) =|
 
+    // The display started a refresh at this time, and starts one every interval from then on.
+    did_refresh_display(u64 display_id, MonotonicTime refresh_time, AK::Duration refresh_interval) =|
+
     set_context_visibility(Web::CompositorContextId context_id, Compositing::ContextVisibility visibility) =|
 
     // Waits for the WebContent process to name the context and area of the screenshot, which it is told of after this

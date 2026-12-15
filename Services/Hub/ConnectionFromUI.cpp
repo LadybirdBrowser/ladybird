@@ -170,6 +170,11 @@ void ConnectionFromUI::release_backing_store(u64 page_id, i32 bitmap_id)
         page->release_presented_bitmap(bitmap_id);
 }
 
+void ConnectionFromUI::did_refresh_display(u64 display_id, MonotonicTime refresh_time, AK::Duration refresh_interval)
+{
+    WebView::Application::the().notify_compositor_display_refreshed(display_id, refresh_time, refresh_interval);
+}
+
 void ConnectionFromUI::view_answer(u64 view_id, u64 answer_id, bool answer)
 {
     if (auto* view = find_view(view_id)) {

@@ -102,6 +102,11 @@ void ConnectionFromClient::create_context(Web::CompositorContextId context_id, O
     m_compositor_state->create_context(context_id, page_id, **connection);
 }
 
+void ConnectionFromClient::did_refresh_display(u64 display_id, MonotonicTime refresh_time, AK::Duration refresh_interval)
+{
+    m_compositor_state->did_refresh_display(display_id, refresh_time, refresh_interval);
+}
+
 void ConnectionFromClient::set_context_visibility(Web::CompositorContextId context_id, Compositing::ContextVisibility visibility)
 {
     m_compositor_state->set_context_visibility(context_id, visibility);

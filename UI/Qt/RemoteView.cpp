@@ -336,6 +336,12 @@ void RemoteView::did_take_frame_snapshot(u64 request_id, Optional<Gfx::Shareable
         (*callback)(move(snapshot));
 }
 
+void RemoteView::did_refresh_display(MonotonicTime refresh_time, AK::Duration refresh_interval)
+{
+    if (auto* hub = HubConnection::the_if_connected(); hub && m_display_id.has_value())
+        hub->async_did_refresh_display(*m_display_id, refresh_time, refresh_interval);
+}
+
 void RemoteView::release_backing_store_to_page(u64 page_id, i32 bitmap_id)
 {
     if (auto* hub = HubConnection::the_if_connected())

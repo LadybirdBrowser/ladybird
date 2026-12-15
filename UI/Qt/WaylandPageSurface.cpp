@@ -20,6 +20,7 @@
 #include <libdrm/drm_fourcc.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #include <wayland-client.h>
 
@@ -27,6 +28,7 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wcast-qual"
 #include <linux-dmabuf-v1-client-protocol.h>
+#include <presentation-time-client-protocol.h>
 #include <viewporter-client-protocol.h>
 #pragma GCC diagnostic pop
 
@@ -40,6 +42,26 @@ static u32 opaque_drm_format(u32 drm_format)
     if (drm_format == DRM_FORMAT_ABGR8888)
         return DRM_FORMAT_XBGR8888;
     return drm_format;
+}
+
+static wp_presentation* bind_presentation_with_monotonic_clock(WaylandRegistry& registry)
+{
+    // NB: Version 1 reports no refresh interval for a display whose refresh rate varies, and later versions report one.
+    auto* presentation = registry.bind<wp_presentation>(wp_presentation_interface, 1);
+    if (!presentation)
+        return nullptr;
+
+    static Optional<u32> clock_id;
+    static wp_presentation_listener const listener {
+        .clock_id = [](void*, wp_presentation*, u32 id) { clock_id = id; },
+    };
+    wp_presentation_add_listener(presentation, &listener, nullptr);
+    registry.roundtrip();
+    if (clock_id == static_cast<u32>(CLOCK_MONOTONIC))
+        return presentation;
+
+    wp_presentation_destroy(presentation);
+    return nullptr;
 }
 
 OwnPtr<WaylandPageSurface> WaylandPageSurface::create()
@@ -60,8 +82,9 @@ OwnPtr<WaylandPageSurface> WaylandPageSurface::create()
             .viewporter = registry->bind<wp_viewporter>(wp_viewporter_interface, 1),
             .dmabuf = registry->bind<zwp_linux_dmabuf_v1>(zwp_linux_dmabuf_v1_interface, 3),
             .shm = registry->bind<wl_shm>(wl_shm_interface, 1),
+            .presentation = bind_presentation_with_monotonic_clock(*registry),
         };
-        for (void* proxy : { static_cast<void*>(globals.subcompositor), static_cast<void*>(globals.viewporter), static_cast<void*>(globals.dmabuf), static_cast<void*>(globals.shm) }) {
+        for (void* proxy : { static_cast<void*>(globals.subcompositor), static_cast<void*>(globals.viewporter), static_cast<void*>(globals.dmabuf), static_cast<void*>(globals.shm), static_cast<void*>(globals.presentation) }) {
             if (proxy)
                 WaylandRegistry::move_to_qt_queue(proxy);
         }
@@ -94,6 +117,7 @@ WaylandPageSurface::~WaylandPageSurface()
 {
     on_backing_store_released = nullptr;
     on_ready_to_present = nullptr;
+    forget_presentation_feedback();
     destroy_subsurface();
 
     for (auto& buffer : m_buffers) {
@@ -444,6 +468,7 @@ WaylandPageSurface::PresentResult WaylandPageSurface::present(QWindow& parent, F
 
     wl_surface_attach(m_surface, buffer->buffer, 0, 0);
     wl_surface_damage_buffer(m_surface, 0, 0, INT32_MAX, INT32_MAX);
+    ask_when_next_commit_is_shown();
     wl_surface_commit(m_surface);
     ++m_commit_count;
     buffer->is_held_by_compositor = true;
@@ -452,6 +477,37 @@ WaylandPageSurface::PresentResult WaylandPageSurface::present(QWindow& parent, F
     m_presented_source = frame.source;
     m_presented_destination = frame.destination;
     return PresentResult::Presented;
+}
+
+void WaylandPageSurface::ask_when_next_commit_is_shown()
+{
+    // NB: The refreshes of a display are so regular that the answer for one frame at a time is enough.
+    if (!m_globals.presentation || m_presentation_feedback)
+        return;
+
+    static wp_presentation_feedback_listener const listener {
+        .sync_output = [](void*, struct wp_presentation_feedback*, wl_output*) { },
+        .presented = [](void* data, struct wp_presentation_feedback*, u32 seconds_high, u32 seconds_low, u32 nanoseconds, u32 refresh_interval, u32, u32, u32 flags) {
+            auto& surface = *static_cast<WaylandPageSurface*>(data);
+            surface.forget_presentation_feedback();
+            // NB: A frame that is shown as soon as it is there says nothing about when the display refreshes.
+            if (refresh_interval == 0 || !(flags & WP_PRESENTATION_FEEDBACK_KIND_VSYNC))
+                return;
+            auto seconds = static_cast<i64>((static_cast<u64>(seconds_high) << 32) | seconds_low);
+            if (auto& callback = surface.on_display_refreshed)
+                callback(MonotonicTime {} + AK::Duration::from_seconds(seconds) + AK::Duration::from_nanoseconds(nanoseconds), AK::Duration::from_nanoseconds(refresh_interval)); },
+        .discarded = [](void* data, struct wp_presentation_feedback*) { static_cast<WaylandPageSurface*>(data)->forget_presentation_feedback(); },
+    };
+    m_presentation_feedback = wp_presentation_feedback(m_globals.presentation, m_surface);
+    wp_presentation_feedback_add_listener(m_presentation_feedback, &listener, this);
+}
+
+void WaylandPageSurface::forget_presentation_feedback()
+{
+    if (!m_presentation_feedback)
+        return;
+    wp_presentation_feedback_destroy(m_presentation_feedback);
+    m_presentation_feedback = nullptr;
 }
 
 void WaylandPageSurface::hide()

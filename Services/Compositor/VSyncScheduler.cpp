@@ -61,33 +61,46 @@ public:
 
         auto refresh_rate_changed = m_refresh_rate != refresh_rate;
         m_refresh_rate = refresh_rate;
-        auto now = MonotonicTime::now();
-        if (!m_next_tick_time.has_value() || refresh_rate_changed)
-            m_next_tick_time = now + frame_interval();
-        else
-            advance_next_tick_time_past(now);
-
-        if (m_timer->is_active() && !refresh_rate_changed)
+        if (m_next_tick_time.has_value() && !refresh_rate_changed)
             return;
 
-        arm_timer(now);
+        auto now = MonotonicTime::now();
+        if (!m_refresh_time.has_value() || refresh_rate_changed)
+            m_refresh_time = now;
+
+        // NB: Ticks stay on the refreshes of the display, so that request and update latency does not shift later ticks.
+        m_next_tick_time = refresh_at_or_before(now) + frame_interval();
+        arm_timer();
     }
 
     virtual Optional<MonotonicTime> most_recent_tick_time(MonotonicTime now, double refresh_rate) override
     {
-        if (!m_next_tick_time.has_value() || m_refresh_rate != refresh_rate)
+        if (!m_refresh_time.has_value() || m_refresh_rate != refresh_rate)
             return {};
+        return refresh_at_or_before(now);
+    }
 
-        advance_next_tick_time_past(now);
-        return *m_next_tick_time - frame_interval();
+    virtual void did_refresh_display(MonotonicTime refresh_time, AK::Duration refresh_interval) override
+    {
+        // NB: The window can have moved to a display with another refresh rate since.
+        auto difference = (refresh_interval - frame_interval()).to_nanoseconds();
+        if (AK::abs(difference) > frame_interval().to_nanoseconds() / 100)
+            return;
+
+        m_refresh_time = refresh_time;
+        if (!m_next_tick_time.has_value())
+            return;
+
+        // The tick moves to the refresh nearest to it, so that no refresh goes without a tick or gets two.
+        m_next_tick_time = refresh_at_or_before(*m_next_tick_time + AK::Duration::from_nanoseconds(frame_interval().to_nanoseconds() / 2));
+        arm_timer();
     }
 
 private:
     void fire()
     {
-        auto now = MonotonicTime::now();
-        advance_next_tick_time_past(now);
-        auto frame_time = *m_next_tick_time - frame_interval();
+        auto frame_time = refresh_at_or_before(max(MonotonicTime::now(), *m_next_tick_time));
+        m_next_tick_time.clear();
         m_tick_callback(frame_time);
     }
 
@@ -96,31 +109,25 @@ private:
         return AK::Duration::from_nanoseconds(static_cast<i64>((1'000'000'000.0 / m_refresh_rate) + 0.5));
     }
 
-    void advance_next_tick_time_past(MonotonicTime now)
+    MonotonicTime refresh_at_or_before(MonotonicTime time) const
     {
-        VERIFY(m_next_tick_time.has_value());
-        if (*m_next_tick_time > now)
-            return;
-
-        auto interval = frame_interval();
-        auto intervals_to_advance = (now - *m_next_tick_time).to_nanoseconds() / interval.to_nanoseconds() + 1;
-        *m_next_tick_time += AK::Duration::from_nanoseconds(intervals_to_advance * interval.to_nanoseconds());
+        auto interval = frame_interval().to_nanoseconds();
+        auto nanoseconds_since_refresh = (time - *m_refresh_time).to_nanoseconds() % interval;
+        if (nanoseconds_since_refresh < 0)
+            nanoseconds_since_refresh += interval;
+        return time - AK::Duration::from_nanoseconds(nanoseconds_since_refresh);
     }
 
-    void arm_timer(MonotonicTime now)
+    void arm_timer()
     {
-        VERIFY(m_next_tick_time.has_value());
-        advance_next_tick_time_past(now);
-        VERIFY(*m_next_tick_time > now);
-
-        // NB: The timer is armed against a fixed display grid. Advancing by whole intervals keeps request and update
-        //     latency from shifting later ticks.
-        m_timer->restart(*m_next_tick_time - now);
+        m_timer->restart(max(*m_next_tick_time - MonotonicTime::now(), AK::Duration::zero()));
     }
 
     Function<void(MonotonicTime)> m_tick_callback;
     double m_refresh_rate { 60.0 };
     RefPtr<Core::Timer> m_timer;
+    // When the display started one of its refreshes, as far as is known. The others are whole intervals away from it.
+    Optional<MonotonicTime> m_refresh_time;
     Optional<MonotonicTime> m_next_tick_time;
 };
 
