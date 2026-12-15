@@ -7,8 +7,8 @@ multipart: POST xmlhttprequest: formData {"first":["Ada"],"upload":["big.bin"],"
 json: POST xmlhttprequest: raw ArrayBuffer 17 [123,34,104,101,108,108,111,34,58,34,119,111,114,108,100,34,125] {"hello":"world"}; without the option: none
 arraybuffer: POST xmlhttprequest: raw ArrayBuffer 4 [1,2,3,255] �; without the option: none
 blob: POST xmlhttprequest: raw ArrayBuffer 9 [98,108,111,98,32,116,101,120,116] blob text; without the option: none
-malformed: POST xmlhttprequest: error Invalid MIME stream; without the option: none
-percent: POST xmlhttprequest: error Malformed URI sequence; without the option: none
+malformed: POST xmlhttprequest: raw ArrayBuffer 7 [103,97,114,98,97,103,101] garbage; without the option: none
+percent: POST xmlhttprequest: raw ArrayBuffer 5 [97,61,37,122,122] a=%zz; without the option: none
 get: GET xmlhttprequest: none; without the option: none
 redirect: POST xmlhttprequest: formData {"r":["1"]}; without the option: none
 redirected: POST xmlhttprequest: formData {"r":["1"]}; without the option: none
