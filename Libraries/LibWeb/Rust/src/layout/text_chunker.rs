@@ -811,15 +811,21 @@ const ASCII_ALPHANUMERIC: u128 = {
 /// or soft wrap opportunity (see ascii_line_break_at()). An ASCII character after the word can't change
 /// its last character's font or join its grapheme. Otherwise leave that character to the chunker.
 fn ascii_word_prefix_to_skip(text: &[u16], word_characters: u128) -> usize {
-    let length = text
-        .iter()
-        .take_while(|&&unit| unit < 128 && word_characters & (1 << unit) != 0)
-        .count();
-    if text.get(length).is_some_and(|&unit| unit > 0x7f) {
-        length.saturating_sub(1)
-    } else {
-        length
+    for (index, &unit) in text.iter().enumerate() {
+        if unit >= 128 {
+            return index.saturating_sub(1);
+        }
+        // Select the word before testing the bit, so a letter needs only a single-word shift.
+        let word = if unit < 64 {
+            word_characters as u64
+        } else {
+            (word_characters >> 64) as u64
+        };
+        if word & (1 << (unit % 64)) == 0 {
+            return index;
+        }
     }
+    text.len()
 }
 
 fn is_interword_space(code_point: u32) -> bool {
