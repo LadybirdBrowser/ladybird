@@ -89,14 +89,15 @@ pub(crate) struct ViewLonghands<'a>(&'a super::pipeline::Record);
 
 /// The longhands whose computed values are known to agree from the records' groups and bit fields.
 #[derive(Clone, Copy)]
-pub(crate) struct SharedLonghands {
+pub(crate) struct SharedLonghands<'a> {
+    groups: [&'a crate::css::computed_values::StyleGroups; 2],
     /// The groups the records share, one bit per group.
     shared_groups: u32,
     /// The bits that differ in the two words of longhands stored outside the groups.
     differing_bits: u64,
 }
 
-impl SharedLonghands {
+impl SharedLonghands<'_> {
     /// Whether both records hold the very same computed value of `property`.
     pub(crate) fn holds(self, property: u16) -> bool {
         let layout = crate::css::computed_values::GroupValueLayout::get();
@@ -114,6 +115,15 @@ impl SharedLonghands {
             self.shared_groups,
             self.differing_bits,
             animated,
+            |group| {
+                // Both groups keep their computed values in the same slot order. Look up a
+                // longhand and its aliases only when the two slots hold different values.
+                let [old, new] = self.groups.map(|groups| groups.group(group).group_values());
+                old.iter()
+                    .zip(new)
+                    .enumerate()
+                    .filter_map(|(slot, (old, new))| (old.pointer() != new.pointer()).then_some(slot))
+            },
         )
     }
 }
@@ -148,9 +158,10 @@ impl<'a> ViewLonghands<'a> {
     }
 
     /// The longhands whose computed values these and `other` hold in common.
-    pub(crate) fn shared_with(self, other: Self) -> SharedLonghands {
+    pub(crate) fn shared_with(self, other: Self) -> SharedLonghands<'a> {
         let (first, second) = (self.0.value_groups(), other.0.value_groups());
         SharedLonghands {
+            groups: [first, second],
             shared_groups: first.shared_group_mask(second),
             differing_bits: first.differing_bits(second),
         }
@@ -1994,13 +2005,20 @@ mod tests {
         use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID};
         use crate::css::style_compute::{DIRECTION_COUNT, WRITING_MODE_COUNT, map_logical_alias_to_physical};
         use crate::css::table_group_builder::group_index;
+        let record = initial_record();
         for group in 0..=group_index::COUNT {
             // Leave one group unshared, or just the packed longhands on the last iteration.
             let shared = SharedLonghands {
+                groups: [record.value_groups(); 2],
                 shared_groups: !(1 << group),
                 differing_bits: if group == group_index::COUNT { u64::MAX } else { 0 },
             };
-            let compare = shared.longhands_to_compare(LonghandMask::default());
+            let compare = crate::css::computed_values::GroupValueLayout::longhands_to_compare(
+                shared.shared_groups,
+                shared.differing_bits,
+                LonghandMask::default(),
+                |group| 0..record.value_groups().group(group).group_values().len(),
+            );
             let mut overlay = LonghandMask::default();
             overlay[0] = 1;
             let animated = shared.longhands_to_compare(overlay);
