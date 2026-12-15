@@ -1795,7 +1795,6 @@ impl<'pass> FlexFormattingContext<'pass> {
                 };
             }
         }
-        // NOTE: We don't clamp the main size until we have them for all items.
         self.flex_items[index].flex_base_size = flex_base_size;
         self.flex_items[index].automatic_minimum_size_before_flexing = None;
     }
@@ -1849,6 +1848,9 @@ impl<'pass> FlexFormattingContext<'pass> {
         if let Some(size) = self.flex_items[index].automatic_minimum_size_before_flexing {
             return size;
         }
+        // A specified size suggestion and a definite maximum main size both cap the
+        // automatic minimum. If either is no larger than the size we are clamping,
+        // finding the actual minimum cannot change the result.
         if let Some(upper_bound) = self.automatic_minimum_size_upper_bound_without_content(index)
             && upper_bound <= size_capped_by_max_main_size
         {
@@ -1860,7 +1862,8 @@ impl<'pass> FlexFormattingContext<'pass> {
     }
 
     fn automatic_minimum_size_upper_bound_without_content(&self, index: usize) -> Option<CssPixels> {
-        if self.computed_main_min_size(index).calc_size().is_some() {
+        // A calc-size() minimum can resolve to more than the automatic minimum size.
+        if self.flex_items[index].main_min_size_is_calc_size {
             return None;
         }
         let max_main_size = self
@@ -4793,49 +4796,16 @@ impl<'pass> FlexFormattingContext<'pass> {
 
     fn determine_flex_base_sizes_and_hypothetical_main_sizes(&mut self) {
         // 3. Determine the flex base size and hypothetical main size of each item
-        // NB: An item's automatic minimum size is never more than its specified size suggestion, so it can't raise a
-        //     flex base size that's at least that suggestion. A flex-basis smaller than the item's width or height,
-        //     e.g., is raised to the smaller of that size and the item's content size.
-        let mut automatic_minimum_sizes_cannot_raise_base_sizes = true;
-        let mut sum_of_flex_base_sizes = CssPixels::default();
         for index in 0..self.flex_items.len() {
             self.determine_flex_base_size(index);
-            let flex_base_size = self.flex_items[index].flex_base_size;
-            automatic_minimum_sizes_cannot_raise_base_sizes &= self
-                .specified_size_suggestion(index)
-                .is_some_and(|suggestion| flex_base_size >= suggestion);
-            sum_of_flex_base_sizes += flex_base_size;
-        }
-
-        // OPTIMIZATION: We try to avoid calculating the "automatic minimum size" if possible,
-        //               since it may require expensive intrinsic sizing layout.
-        //               If this is a single-line flex container and the sum of flex bases sizes
-        //               won't exceed the available space in the main axis, we know the layout
-        //               algorithm won't have to shrink anything. And where no automatic minimum size can raise an
-        //               item's flex base size either, the minimum size isn't needed at all.
-        let should_skip_automatic_minimum_size_clamp = !self
-            .available_space
-            .unwrap()
-            .inline_size
-            .is_intrinsic_sizing_constraint()
-            && self.is_single_line()
-            && self.has_definite_main_size_used(&self.container_cells)
-            && automatic_minimum_sizes_cannot_raise_base_sizes
-            && sum_of_flex_base_sizes <= self.available_space_for_items.unwrap().main.to_px_or_zero();
-
-        for index in 0..self.flex_items.len() {
             let clamp_max = if self.has_main_max_size(index) {
                 self.specified_main_max_size(index)
             } else {
                 CssPixels::from_raw(i32::MAX)
             };
-            // NB: A calc-size() minimum can resolve to more than the automatic minimum size.
-            let min_is_calc_size = self.flex_items[index].main_min_size_is_calc_size;
             let flex_base_size = self.flex_items[index].flex_base_size;
             let clamp_min = if self.has_main_min_size(index) {
                 self.specified_main_min_size(index)
-            } else if !min_is_calc_size && should_skip_automatic_minimum_size_clamp {
-                CssPixels::default()
             } else {
                 self.automatic_minimum_size_for_clamping(index, flex_base_size.min(clamp_max))
             };
