@@ -14,6 +14,7 @@
 #include <LibURL/Parser.h>
 #include <LibWebView/FaviconStore.h>
 #include <LibWebView/HistoryStore.h>
+#include <LibWebView/URL.h>
 
 static URL::URL parse_url(StringView url)
 {
@@ -510,9 +511,36 @@ TEST_CASE(omnibox_engagements_keep_the_scheme_of_a_typed_url)
     record("ftp://example.com/file"sv);
     record("localhost:8080/ext"sv);
 
+    record("mailto:a@b.c"sv);
+    record("tel:5551234567"sv);
+    record("sms:12345"sv);
+
     auto engagements = store->omnibox_engagements("ext"sv);
     VERIFY(engagements.size() == 1);
-    EXPECT_EQ(engagements[0].destination, "https://localhost:8080/ext"sv);
+    EXPECT_EQ(engagements[0].destination, "http://localhost:8080/ext"sv);
+
+    // NB: A destination is learned under the URL that the location bar navigates to, and only if it navigates there.
+    auto destination = [](StringView text) { return WebView::normalize_omnibox_destination(text, WebView::OmniboxDestinationKind::URL); };
+    auto expect_navigates_to = [&](StringView text) {
+        auto classified = WebView::classify_user_input_ignoring_local_files(text);
+        auto expected = classified.classification == WebView::UserInputClassification::InternalURL ? classified.url->serialize() : String {};
+        EXPECT_EQ(destination(text), expected);
+    };
+    for (auto text : { "mailto:a@b.c"sv, "tel:5551234567"sv, "tel:+15551234567"sv, "sms:12345"sv, "geo:1,2"sv, "javascript:alert(1)"sv, "user@host"sv, "ladybird"sv }) {
+        EXPECT(destination(text).is_empty());
+        expect_navigates_to(text);
+    }
+    EXPECT_EQ(destination("localhost:8080"sv), "http://localhost:8080/"sv);
+    EXPECT_EQ(destination("example.com:443/path"sv), "https://example.com/path"sv);
+    EXPECT_EQ(destination("user:pw@host:8080"sv), "https://user:pw@host:8080/"sv);
+    // NB: Without a port, the bar takes "user" for the scheme of the text, as for any other scheme it does not know.
+    EXPECT(destination("user:pw@host"sv).is_empty());
+    EXPECT(destination("user:pass@example.com"sv).is_empty());
+    // NB: The bar opens an extension's page, but as with history, its URL is not learned.
+    EXPECT(destination("moz-extension://c0ffee00-0000-4000-8000-000000000001/page.html"sv).is_empty());
+    EXPECT_EQ(destination("[::1]:8080"sv), "http://[::1]:8080/"sv);
+    for (auto text : { "localhost:8080"sv, "example.com:443/path"sv, "user:pw@host"sv, "user:pw@host:8080"sv, "user:pass@example.com"sv, "[::1]:8080"sv })
+        expect_navigates_to(text);
 }
 
 TEST_CASE(disabled_history_store_ignores_updates)
