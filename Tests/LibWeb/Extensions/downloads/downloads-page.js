@@ -1,0 +1,21 @@
+// Runs the calls of the downloads API that the test which framed this page asks for, and tells it of the events.
+for (const name of ["onCreated", "onChanged", "onErased"])
+    browser.downloads?.[name].addListener(argument => parent.postMessage({ event: name, argument }, "*"));
+addEventListener("message", async event => {
+    const { id, call, args } = event.data;
+    try {
+        let result;
+        if (call === "namespace") {
+            result = typeof browser.downloads;
+        } else if (call === "downloadBlob") {
+            const { text, ...options } = args;
+            result = await browser.downloads.download({ ...options, url: URL.createObjectURL(new Blob([text])) });
+        } else {
+            result = await browser.downloads[call](args);
+        }
+        parent.postMessage({ id, result }, "*");
+    } catch (error) {
+        parent.postMessage({ id, error: error.message }, "*");
+    }
+});
+parent.postMessage({ ready: true }, "*");
