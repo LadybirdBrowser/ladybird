@@ -31,7 +31,9 @@ use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 use crate::runtime::realm::Realm;
 use crate::runtime::shape::Shape;
-use crate::utf16::{Utf16View, is_json_special_code_unit, json_special_code_unit_lanes};
+use crate::utf16::{
+    Utf16View, is_json_special_code_unit, json_special_byte_lanes, utf16_json_special_code_unit_position,
+};
 
 /// The code units of a JSON text: ASCII bytes or UTF-16 code units.
 trait CodeUnit: Copy + Eq + Into<u32> + 'static {
@@ -128,7 +130,7 @@ impl CodeUnit for u8 {
         let (chunks, remainder) = units[position..].as_chunks::<8>();
         for (index, chunk) in chunks.iter().enumerate() {
             let word = u64::from_le_bytes(*chunk);
-            let special_lanes = json_special_code_unit_lanes(word, 0x0101_0101_0101_0101);
+            let special_lanes = json_special_byte_lanes(word);
             if special_lanes != 0 {
                 return position + index * 8 + (special_lanes.trailing_zeros() / 8) as usize;
             }
@@ -181,26 +183,9 @@ impl CodeUnit for u16 {
         }
     }
 
-    fn skip_ordinary_string_units(units: &[u16], mut position: usize) -> usize {
-        let (chunks, remainder) = units[position..].as_chunks::<4>();
-        for (index, chunk) in chunks.iter().enumerate() {
-            let word = u64::from(chunk[0])
-                | (u64::from(chunk[1]) << 16)
-                | (u64::from(chunk[2]) << 32)
-                | (u64::from(chunk[3]) << 48);
-            let special_lanes = json_special_code_unit_lanes(word, 0x0001_0001_0001_0001);
-            if special_lanes != 0 {
-                return position + index * 4 + (special_lanes.trailing_zeros() / 16) as usize;
-            }
-        }
-        position += chunks.len() * 4;
-        for &unit in remainder {
-            if is_json_special_code_unit(u32::from(unit)) {
-                break;
-            }
-            position += 1;
-        }
-        position
+    fn skip_ordinary_string_units(units: &[u16], position: usize) -> usize {
+        utf16_json_special_code_unit_position::<false>(&units[position..])
+            .map_or(units.len(), |offset| position + offset)
     }
 }
 
