@@ -416,12 +416,12 @@ void HubConnection::extension_history_search(WebView::ExtensionHistorySearch sea
             pages.unchecked_append({ .url = move(entry.url), .title = move(entry.title), .visit_count = entry.visit_count, .last_visit_time = entry.last_visited_time });
         HubConnection::the().async_extension_history_search_done(search_id, pages);
     };
-    // NB: A history that is not persisted is in memory only, where the omnibox thread does not see it.
-    if (!Application::the().autocomplete_service_reads_history()) {
-        answer(Application::history_store().list_entries(search.text, 0, search.max_results, { .visited_since = search.visited_since, .visited_until = search.visited_until, .with_favicons = false, .match_each_word = true }));
-        return;
-    }
-    Application::the().autocomplete_service().search_history(move(search), move(answer));
+    // NB: Without a database connection of its own, the omnibox thread does not see the history of the UI's store.
+    Application::the().autocomplete_service().search_history(search, [search = search, answer = move(answer)](auto entries) mutable {
+        if (!entries.has_value())
+            entries = Application::history_store().list_entries(search.text, 0, search.max_results, { .visited_since = search.visited_since, .visited_until = search.visited_until, .with_favicons = false, .match_each_word = true });
+        answer(entries.release_value());
+    });
 }
 
 // NB: Extensions see no favicons of bookmarks, so the items go without them.
