@@ -634,6 +634,15 @@ impl Item {
         self.border_start + self.padding_start + self.inline_size + self.padding_end + self.border_end
     }
 
+    /// The extent of this item on its own, including its box edges.
+    fn inline_extent(&self) -> CssPixels {
+        if self.carries_inline_box_edges() {
+            inline_extent([self])
+        } else {
+            self.inline_size
+        }
+    }
+
     /// Whether the item carries the edges of any inline box it starts or ends.
     pub(super) fn carries_inline_box_edges(&self) -> bool {
         let none = CssPixels::default();
@@ -3316,7 +3325,7 @@ impl InlineLevelIterator {
             None,
         );
         let content = match items.get(start) {
-            Some(item) if matches!(item.type_, ItemType::Element | ItemType::Ruby) => inline_extent([item]),
+            Some(item) if matches!(item.type_, ItemType::Element | ItemType::Ruby) => item.inline_extent(),
             Some(item) if item.type_ == ItemType::Text => {
                 sequence_inline_size(context, &self.prepared, &items[start..], true).unwrap_or_default()
             }
@@ -3377,7 +3386,12 @@ impl InlineLevelIterator {
                     && next.is_whitespace(context, &self.prepared)
                     && next.text_style(context).text_wrap_mode() == text_wrap_mode::WRAP
                 {
-                    return sequence_inline_extent(context, &self.prepared, std::iter::once(item), Some(next));
+                    // The word has no trailing whitespace, so only the following space
+                    // can hang. There's no need to find the last non-space in the run.
+                    return match whitespace_at_end_of_sequence(context, next) {
+                        None => item.inline_extent(),
+                        Some(space) => inline_extent_without_removed_whitespace([(item, CssPixels::default()), space]),
+                    };
                 }
             } else {
                 let hyphen = hyphen_ending_sequence(
@@ -3388,7 +3402,7 @@ impl InlineLevelIterator {
                     Some(item),
                     starts_line_content(self.items().iter()),
                 );
-                return inline_extent([item]) + hyphen;
+                return item.inline_extent() + hyphen;
             }
         }
         let items = std::iter::once(item).chain(self.items());
@@ -3459,7 +3473,7 @@ impl InlineLevelIterator {
             CssPixels::default()
         };
         sequence_inline_extent(context, &self.prepared, items.take(length).chain(prefix.as_ref()), None) + hyphen
-            - inline_extent([item])
+            - item.inline_extent()
     }
 
     /// The advance still needed to finish the grapheme when shaping splits it across items.
@@ -3759,6 +3773,20 @@ fn first_breakable_segment(
     cluster
 }
 
+/// The white space to measure after the sequence, and how much of its advance hangs.
+fn whitespace_at_end_of_sequence<'item>(
+    context: &inline_formatting_context::InlineFormattingContext<'_>,
+    item: &'item Item,
+) -> Option<(&'item Item, CssPixels)> {
+    // NB: Under white-space-collapse: break-spaces, white space takes up its room even at a line's end. White space that
+    //     collapses is never under break-spaces, so only preserved white space needs its style. And white space that
+    //     hangs and carries no box edges adds nothing, so it's left out of the measurement altogether.
+    let hangs = item.is_collapsible_whitespace
+        || item.text_style(context).white_space_collapse() != white_space_collapse::BREAK_SPACES;
+    (!hangs || item.carries_inline_box_edges())
+        .then(|| (item, if hangs { item.inline_size } else { CssPixels::default() }))
+}
+
 /// The inline extent of `items`, without the white space that collapses or hangs at their end. `whitespace_after` is the
 /// white space that ends the sequence, if any: The line breaks after it, so the edges of the inline boxes it starts or
 /// ends are on the line too, while the white space itself collapses or hangs there.
@@ -3786,15 +3814,7 @@ fn sequence_inline_extent<'item>(
             last_content = Some((index, whitespace.inline_size));
         }
     }
-    // NB: Under white-space-collapse: break-spaces, white space takes up its room even at a line's end. White space that
-    //     collapses is never under break-spaces, so only preserved white space needs its style. And white space that
-    //     hangs and carries no box edges adds nothing, so it's left out of the measurement altogether.
-    let whitespace_after = whitespace_after.and_then(|item| {
-        let hangs = item.is_collapsible_whitespace
-            || item.text_style(context).white_space_collapse() != white_space_collapse::BREAK_SPACES;
-        (!hangs || item.carries_inline_box_edges())
-            .then(|| (item, if hangs { item.inline_size } else { CssPixels::default() }))
-    });
+    let whitespace_after = whitespace_after.and_then(|item| whitespace_at_end_of_sequence(context, item));
     inline_extent_without_removed_whitespace(
         items
             .enumerate()
