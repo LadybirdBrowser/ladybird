@@ -639,23 +639,29 @@ impl PrimitiveString {
 
     /// A view of the string's code units. A substring that is not resolved yet is viewed in the string it was taken
     /// from, so the view must not be held across anything that can collect garbage.
+    #[inline]
     pub fn utf16_string_view(&self) -> Utf16View<'_> {
-        if !self.has_utf16_string() {
-            if self.deferred_kind() == DeferredKind::Inline {
-                return Utf16View::Ascii(self.as_inline_string().characters());
-            }
-            if self.deferred_kind() == DeferredKind::Substring {
-                let substring = self.as_substring();
-                let source_string = substring.source_string();
-                // SAFETY: This substring keeps its source alive until it resolves, and resolving cannot collect
-                // garbage, so the source outlives every view a caller may hold without collecting.
-                let source_string = unsafe { source_string.as_non_null().as_ref() };
-                return source_string
-                    .utf16_string_view()
-                    .substring_view(substring.code_unit_offset(), self.length_in_utf16_code_units());
-            }
-            self.resolve_if_needed();
+        if let Some(string) = self.resolved_utf16_string() {
+            return Utf16View::of_string(string);
         }
+        self.unresolved_utf16_string_view()
+    }
+
+    fn unresolved_utf16_string_view(&self) -> Utf16View<'_> {
+        if self.deferred_kind() == DeferredKind::Inline {
+            return Utf16View::Ascii(self.as_inline_string().characters());
+        }
+        if self.deferred_kind() == DeferredKind::Substring {
+            let substring = self.as_substring();
+            let source_string = substring.source_string();
+            // SAFETY: This substring keeps its source alive until it resolves, and resolving cannot collect
+            // garbage, so the source outlives every view a caller may hold without collecting.
+            let source_string = unsafe { source_string.as_non_null().as_ref() };
+            return source_string
+                .utf16_string_view()
+                .substring_view(substring.code_unit_offset(), self.length_in_utf16_code_units());
+        }
+        self.resolve_if_needed();
         Utf16View::of_string(
             self.resolved_utf16_string()
                 .expect("a resolved string has its UTF-16 string"),
