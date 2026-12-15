@@ -3858,7 +3858,6 @@ pub(crate) fn longhand_mask(properties: impl Iterator<Item = u16>) -> LonghandMa
 struct GroupLonghands {
     groups: [LonghandMask; group_index::COUNT],
     bits: LonghandMask,
-    aliases: LonghandMask,
 }
 
 const GROUP_LONGHANDS: GroupLonghands = {
@@ -3867,15 +3866,11 @@ const GROUP_LONGHANDS: GroupLonghands = {
     let mut masks = GroupLonghands {
         groups: [[0; LONGHAND_WORD_COUNT]; group_index::COUNT],
         bits: [0; LONGHAND_WORD_COUNT],
-        aliases: [0; LONGHAND_WORD_COUNT],
     };
     let mut longhand = 0;
     while longhand < LONGHAND_COUNT {
         let property = FIRST_LONGHAND_PROPERTY_ID + longhand as u16;
         let bit = 1 << (longhand % 64);
-        if is_logical_alias(property) {
-            masks.aliases[longhand / 64] |= bit;
-        }
         let mut flow = 0;
         while flow < WRITING_MODE_COUNT * DIRECTION_COUNT {
             let physical = physical_longhand(property, flow / DIRECTION_COUNT, flow % DIRECTION_COUNT);
@@ -3897,8 +3892,9 @@ impl GroupValueLayout {
         &GROUP_VALUE_LAYOUT
     }
 
-    /// The longhands that may read a value the records don't share. An animation can
-    /// override a physical value even when its group is shared, so keep its aliases.
+    /// The longhands that may read a value the records don't share, together with the
+    /// animated longhands. A caller comparing logical properties adds the aliases of
+    /// animated values in its own writing mode and direction.
     pub(crate) fn longhands_to_compare(shared_groups: u32, shared_bits: bool, animated: LonghandMask) -> LonghandMask {
         let masks = &GROUP_LONGHANDS;
         let mut longhands = animated;
@@ -3909,9 +3905,6 @@ impl GroupValueLayout {
         };
         if !shared_bits {
             include(&masks.bits);
-        }
-        if animated.iter().any(|&word| word != 0) {
-            include(&masks.aliases);
         }
         let mut groups = ((1_u32 << group_index::COUNT) - 1) & !shared_groups;
         while groups != 0 {
