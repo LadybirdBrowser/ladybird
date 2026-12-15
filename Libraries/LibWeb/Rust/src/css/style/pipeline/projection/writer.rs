@@ -867,7 +867,6 @@ impl ProjectionWriter {
         self.edit_any_links(node, |row| row.links.first_element_child = child);
     }
 
-    #[cfg(test)]
     pub(in crate::css::style) fn set_previous_element_sibling(
         &mut self,
         node: StyleNodeID,
@@ -876,7 +875,6 @@ impl ProjectionWriter {
         self.edit_links(node, |row| row.links.previous_element_sibling = sibling);
     }
 
-    #[cfg(test)]
     pub(in crate::css::style) fn set_next_element_sibling(&mut self, node: StyleNodeID, sibling: Option<StyleNodeID>) {
         self.edit_links(node, |row| row.links.next_element_sibling = sibling);
     }
