@@ -14,7 +14,9 @@ use super::cascade::Winner;
 use super::drive::{self, drive_font_metric};
 use super::winner_store::{self, WinnerDeclaration, WinnerStore, WinnerValue, shorthand_longhand_data};
 use crate::css::computed_longhand_table::FONT_METRICS_DEPEND_ON_VIEWPORT_METRICS;
-use crate::css::computed_values::{GroupValueLayout, GroupValues, GroupValuesWriter, StyleGroupMasks};
+use crate::css::computed_values::{
+    GroupValueLayout, GroupValues, GroupValuesWriter, StyleGroupMasks, font_group_carries_longhand,
+};
 use crate::css::style::input_types::StyleEnvironment;
 use crate::css::style_compute::RootFontReads;
 use crate::css::style_value::ShorthandPayload;
@@ -660,7 +662,7 @@ impl RetainedState {
         let mut drives_everything = !can_take_plain_values;
         let mut groups = 0_u32;
         for winner in winners {
-            groups |= moved_longhand_groups(winner.property);
+            groups |= StyleGroupMasks::get().moved_longhand_groups(winner.property);
             drives_everything |= winner.property == prop::ZOOM;
         }
         // A drive of every longhand computes the color scheme and the widths of borders it does
@@ -758,7 +760,7 @@ impl RetainedState {
         let mut select = |property: u16, groups: &mut u32| {
             let index = usize::from(property - FIRST_LONGHAND_PROPERTY_ID);
             selected[index / 64] |= 1 << (index % 64);
-            *groups |= moved_longhand_groups(property);
+            *groups |= StyleGroupMasks::get().moved_longhand_groups(property);
         };
         for &property in &hard {
             select(property, &mut groups);
@@ -1037,7 +1039,9 @@ impl RetainedState {
         let required_moved = crate::css::style_compute::REQUIRED_DRIVER_INPUTS
             .iter()
             .filter(|&&property| writer.moved_from_seed(property, seeded_bits))
-            .fold(0, |groups, &property| groups | moved_longhand_groups(property));
+            .fold(0, |groups, &property| {
+                groups | StyleGroupMasks::get().moved_longhand_groups(property)
+            });
         let (values, mut flags, dependency_flags) = writer.finish(&seeds);
         // NB: The flags keep the cascaded font size, which the monospace recascade of a
         //     descendant reads, as a drive's table does.
@@ -2992,44 +2996,6 @@ fn property_feeds_box_type_transformation(property: u16) -> bool {
     )
 }
 
-/// Whether a longhand's new value would start an animation or a transition in the C++
-/// computation, register anchor names there, or feed the counter-style environment identity it
-/// resolves.
-/// The longhands the drive's font resolution selects a font by, which its request carries.
-fn font_resolution_selects_by(property: u16) -> bool {
-    use crate::css::property_metadata::property_id as prop;
-    matches!(
-        property,
-        prop::FONT_FAMILY
-            | prop::FONT_STYLE
-            | prop::FONT_WEIGHT
-            | prop::FONT_WIDTH
-            | prop::FONT_OPTICAL_SIZING
-            | prop::FONT_SIZE_ADJUST
-            | prop::FONT_SYNTHESIS_WEIGHT
-            | prop::FONT_SYNTHESIS_STYLE
-            | prop::FONT_SYNTHESIS_SMALL_CAPS
-    )
-}
-
-/// The computed style groups a moved longhand reaches. One the font group carries feeds no group of
-/// its own and reaches every value the font feeds, through the font group: a delta moving it is
-/// driven in full, as is one moving a longhand no registered group names.
-fn moved_longhand_groups(property: u16) -> u32 {
-    use crate::css::table_group_builder::group_index;
-    // NB: The computation writes a longhand the bits beside the groups hold into the bits
-    //     themselves: it reaches only the groups other than the one its readers see it in.
-    if crate::css::computed_values::StyleBitField::of(property).is_some() {
-        return StyleGroupMasks::get().dependencies(property)
-            & !crate::css::computed_values::computed_group_output_mask(property).unwrap_or(0);
-    }
-    match StyleGroupMasks::get().dependencies(property) {
-        0 if font_group_carries_longhand(property) => 1 << group_index::FONT,
-        0 => (1 << crate::css::table_group_builder::group_index::COUNT) - 1,
-        groups => groups,
-    }
-}
-
 /// Whether what `property_id` is declared with, where its value computes directly, computes without
 /// a drive and without a logical mapping.
 fn longhand_takes_plain_values(property: u16) -> bool {
@@ -3037,32 +3003,9 @@ fn longhand_takes_plain_values(property: u16) -> bool {
     computes_directly(property)
         && !computes_in_font_phases(property)
         && table_row_bits(property) & LOGICAL_ALIAS_BIT == 0
-        && moved_longhand_groups(property) & (1 << crate::css::table_group_builder::group_index::FONT) == 0
-}
-
-/// The font-phase longhands the font group carries without a group binding of their own.
-fn font_group_carries_longhand(property: u16) -> bool {
-    use crate::css::property_metadata::property_id as prop;
-    font_resolution_selects_by(property)
-        || matches!(
-            property,
-            prop::FONT_FEATURE_SETTINGS
-                | prop::FONT_KERNING
-                | prop::FONT_LANGUAGE_OVERRIDE
-                | prop::FONT_PALETTE
-                | prop::FONT_VARIANT_ALTERNATES
-                | prop::FONT_VARIANT_CAPS
-                | prop::FONT_VARIANT_EAST_ASIAN
-                | prop::FONT_VARIANT_EMOJI
-                | prop::FONT_VARIANT_LIGATURES
-                | prop::FONT_VARIANT_NUMERIC
-                | prop::FONT_VARIANT_POSITION
-                | prop::FONT_VARIATION_SETTINGS
-                | prop::MATH_DEPTH
-                | prop::MATH_SHIFT
-                | prop::MATH_STYLE
-                | prop::TEXT_RENDERING
-        )
+        && StyleGroupMasks::get().moved_longhand_groups(property)
+            & (1 << crate::css::table_group_builder::group_index::FONT)
+            == 0
 }
 
 /// Static checks attached to the original declaration spelling at input preparation, in one word:
