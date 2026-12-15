@@ -37,6 +37,8 @@ public:
     Function<void()> on_open;
     // Called before the page asks the user whether it may close.
     Function<void()> on_before_unload_prompt;
+    // Called once the user keeps the page that asked, before the page answers whoever wanted to close it.
+    Function<void()> on_before_unload_refused;
     // The icon of the page, which its dialogs show.
     Function<QIcon()> page_icon;
 
@@ -49,6 +51,8 @@ public:
     // Asks the page whether it may close, without closing it.
     void request_close_preflight(Function<void(bool approved)> on_complete);
     void cancel_close_preflight();
+    // Whether the page was asked and leaves it to the user, who has not answered yet.
+    bool is_asking_user_to_leave() const;
     // Returns what closes the page, which is not asked again.
     Function<void()> prepare_for_close();
 

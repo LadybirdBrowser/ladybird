@@ -1144,19 +1144,23 @@ void BrowserWindow::initialize_tab_view(Tab* tab)
     });
 
     tab->view().on_open_new_view = [this](auto activate_tab, Web::HTML::WebViewHints hints, u64 hub_view_id) {
-        if (hints.popup) {
-            auto cascaded_configuration = Application::the().configuration_for_new_window();
-            WindowConfiguration configuration {
-                .x = hints.screen_x.has_value() ? hints.screen_x : cascaded_configuration.x,
-                .y = hints.screen_y.has_value() ? hints.screen_y : cascaded_configuration.y,
-            };
-            Application::the().new_window({}, configuration, IsPopupWindow::Yes, m_is_private, hub_view_id, ShowWindow::Yes, {}, [&](BrowserWindow& window) {
-                window.place_popup_window(hints, *screen());
-            });
-            return;
-        }
-        create_new_tab(activate_tab, hub_view_id);
+        if (hints.popup)
+            open_popup_window(hints, m_is_private, hub_view_id, *screen());
+        else
+            create_new_tab(activate_tab, hub_view_id);
     };
+}
+
+void BrowserWindow::open_popup_window(Web::HTML::WebViewHints const& hints, WebView::IsPrivate is_private, u64 hub_view_id, QScreen const& opener_screen)
+{
+    auto cascaded_configuration = Application::the().configuration_for_new_window();
+    WindowConfiguration configuration {
+        .x = hints.screen_x.has_value() ? hints.screen_x : cascaded_configuration.x,
+        .y = hints.screen_y.has_value() ? hints.screen_y : cascaded_configuration.y,
+    };
+    Application::the().new_window({}, configuration, IsPopupWindow::Yes, is_private, hub_view_id, ShowWindow::Yes, {}, [&](BrowserWindow& window) {
+        window.place_popup_window(hints, opener_screen);
+    });
 }
 
 void BrowserWindow::uninitialize_tab(Tab* tab)

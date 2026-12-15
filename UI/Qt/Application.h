@@ -46,6 +46,7 @@ class WebUIPages;
 class BackgroundTabLoader;
 class Bookmarks;
 class CompositorLayersWindow;
+class ExtensionWindow;
 class ProcessManagerWindow;
 class SoftwareUpdater;
 class WebContentView;
@@ -135,6 +136,10 @@ public:
     // A page's initial navigation, when there is one, starts in place of the first initial URL.
     BrowserWindow& new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& = {}, BrowserWindow::IsPopupWindow is_popup_window = BrowserWindow::IsPopupWindow::No, WebView::IsPrivate = WebView::IsPrivate::No, Optional<u64> hub_view_id = {}, ShowWindow = ShowWindow::Yes, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation = {}, Function<void(BrowserWindow&)> const& arrange = {});
     WindowConfiguration configuration_for_new_window() const;
+    void open_view_in_new_tab(u64 view_id, Optional<u64> source_view_id, WebView::IsPrivate, Web::HTML::ActivateTab);
+    // Does a request of extensions for the tabs and windows, and answers it once it did, after the windows that changed
+    // reported to the Hub.
+    void do_window_request(WebView::WindowRequest const&, Function<void(Optional<String> error, Optional<u64> window_key)> on_done);
 
     // Opens the windows startup recovery kept open, and returns the frontmost one, if any.
     BrowserWindow* restore_previous_session(WindowConfiguration const& frontmost_window_configuration);
@@ -189,6 +194,8 @@ public:
     SoftwareUpdater* software_updater() { return m_software_updater.ptr(); }
 #endif
 
+    // The page that the user looks at, in the current tab of the active window, or in a window of an extension.
+    WebContentView* active_view() const;
     Tab* active_tab() const { return m_active_window ? m_active_window->current_tab() : nullptr; }
     void update_reopen_recently_closed_actions() const;
     void update_actions_for_active_view() const;
@@ -200,6 +207,7 @@ public:
     };
     QMenuBar* create_application_menu_bar(ForBrowserWindow);
     void add_global_application_actions(QWidget& parent);
+    void add_extension_window_actions(QWidget& parent);
 
     QMenu* bookmarks_menu() const { return m_bookmarks_menu; }
     QMenu* history_menu() const { return m_history_menu; }
@@ -248,6 +256,7 @@ private:
     explicit Application();
 
     void present_window(BrowserWindow&, WindowConfiguration const&, ShowWindow);
+    ExtensionWindow& open_extension_window(URL::URL const&, String const& extension_name, WindowConfiguration const&);
 
     // The page settings the Hub had in effect when this process started.
     struct PageOptions {
@@ -292,9 +301,6 @@ private:
     OwnPtr<WebView::MediaSessionPlatformBackend> create_media_session_platform_backend();
     WebView::MediaSessionPlatformBackend* media_session_platform_backend();
     void focus_view_from_notification(u64 view_id);
-    // Does a request of extensions for the tabs and windows, and answers it once it did, after the windows that changed
-    // reported to the Hub.
-    void do_window_request(WebView::WindowRequest const&, Function<void(Optional<String> error, Optional<u64> window_key)> on_done);
     void open_url_in_new_tab_from_notification(URL::URL const&, Optional<u64> view_id, WebView::IsPrivate);
 
     virtual bool supports_picture_in_picture() const override { return true; }
@@ -309,7 +315,6 @@ private:
 
     BrowserWindow* window_of_view(u64 view_id) const;
     BrowserWindow* window_for_new_tab(Optional<u64> source_view_id, WebView::IsPrivate) const;
-    void open_view_in_new_tab(u64 view_id, Optional<u64> source_view_id, WebView::IsPrivate, Web::HTML::ActivateTab);
     void open_url_in_new_tab(URL::URL const&, Web::HTML::ActivateTab, Optional<u64> source_view_id, WebView::IsPrivate) const;
     void open_urls_in_new_tabs(ReadonlySpan<URL::URL>) const;
     void open_url_in_new_window(URL::URL const&, WebView::IsPrivate);
@@ -515,7 +520,7 @@ private:
     bool m_private_session_restart_in_progress { false };
     bool m_quit_in_progress { false };
     bool m_quit_is_finishing { false };
-    Vector<QPointer<BrowserWindow>> m_windows_awaiting_quit_preflight;
+    Vector<QPointer<QWidget>> m_windows_awaiting_quit_preflight;
 
 #if defined(AK_OS_LINUX)
     void watch_for_replaced_installation();

@@ -16,6 +16,7 @@
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/ExtensionWindow.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/StringUtils.h>
@@ -32,9 +33,16 @@
 
 namespace Ladybird {
 
-static WebContentView* active_view()
+static ExtensionWindow* active_extension_window()
 {
-    if (auto* tab = Application::the().active_tab(); tab && tab->is_loaded())
+    return as_if<ExtensionWindow>(QApplication::activeWindow());
+}
+
+WebContentView* Application::active_view() const
+{
+    if (auto* window = active_extension_window())
+        return &window->view();
+    if (auto* tab = active_tab(); tab && tab->is_loaded())
         return &tab->view();
     return nullptr;
 }
@@ -43,7 +51,7 @@ template<typename Callback>
 static Function<void()> on_active_view(Callback callback)
 {
     return [callback = move(callback)]() {
-        if (auto* view = active_view())
+        if (auto* view = Application::the().active_view())
             callback(*view);
     };
 }
@@ -63,7 +71,7 @@ static Function<void()> on_focused_text_field_or_active_view(TextFieldCallback t
             text_field_callback(*text_edit);
             return;
         }
-        if (auto* view = active_view())
+        if (auto* view = Application::the().active_view())
             view_callback(*view);
     };
 }
@@ -207,6 +215,19 @@ void Application::add_global_application_actions(QWidget& parent)
     parent.addAction(m_quit_action);
 }
 
+// The window of an extension has only the page to act on.
+void Application::add_extension_window_actions(QWidget& parent)
+{
+    parent.addAction(m_close_current_tab_action);
+    parent.addAction(m_close_current_window_action);
+    parent.addAction(m_reload_action);
+    parent.addAction(m_reload_bypassing_cache_action);
+    parent.addAction(m_zoom_in_action);
+    parent.addAction(m_zoom_out_action);
+    parent.addAction(m_reset_zoom_action);
+    parent.addAction(m_quit_action);
+}
+
 void Application::create_application_actions(PageOptions const& options)
 {
     m_bookmarks_menu = &m_bookmarks->create_menu(*m_application_menu_owner);
@@ -233,6 +254,11 @@ void Application::create_application_actions(PageOptions const& options)
     update_reopen_recently_closed_actions();
 
     m_close_current_tab_action = make_action("&Close Current Tab"sv, [this]() {
+        if (auto* window = active_extension_window()) {
+            window->close();
+            return;
+        }
+
         auto* tab = active_tab();
         if (!tab)
             return;
@@ -256,7 +282,9 @@ void Application::create_application_actions(PageOptions const& options)
     m_close_current_tab_action->setShortcuts(close_tab_shortcuts);
 
     m_close_current_window_action = make_action("Close Current Win&dow"sv, [this]() {
-        if (auto* window = active_window_if_any())
+        if (auto* window = active_extension_window())
+            window->close();
+        else if (auto* window = active_window_if_any())
             window->close();
     });
     m_close_current_window_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_W));
