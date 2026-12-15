@@ -32,7 +32,6 @@ use libhttp_rust::status::reason_phrase_for_code;
 use libipc_rust::wire::{ByteString, Decoder, Encoder, Utf8String};
 use liburl_rust::Url;
 use liburl_rust::url::{ExcludeFragment, HostKind};
-use libwebcommon_rust::fetch::authentication::first_challenge;
 use libwebcommon_rust::fetch::request_body::RequestBody;
 use tokio::io::Interest;
 
@@ -3066,9 +3065,9 @@ impl Request {
     }
 
     /// Whether the response that waits for the decision of the UI process is one to send the request again for, with
-    /// credentials that it supplies: a 401 from the network that asks for Basic authentication first, to a request that
-    /// the client allows HTTP authentication for, has no Authorization header of its own, and was not sent with
-    /// supplied credentials yet. Each request that follows a redirect is one of its own.
+    /// credentials that it supplies: a 401 from the network with a Basic challenge, to a request that the client allows
+    /// HTTP authentication for, has no Authorization header of its own, and was not sent with supplied credentials yet.
+    /// Each request that follows a redirect is one of its own.
     // https://fetch.spec.whatwg.org/#http-network-or-cache-fetch
     // 15. If response’s status is 401, httpRequest’s response tainting is not "cors", includeCredentials is true,
     //     and request’s traversable for user prompts is a traversable navigable:
@@ -3095,10 +3094,7 @@ impl Request {
                 .as_ref()
                 .unwrap_or(&self.request_headers)
                 .contains(b"Authorization")
-            && self
-                .response_headers
-                .get(b"WWW-Authenticate")
-                .is_some_and(|challenge| first_challenge(&challenge).0 == "basic")
+            && find_a_challenge_for_credentials(self.response_headers.values_of(b"WWW-Authenticate")).is_some()
     }
 
     /// Drops the 401 response, of which the client learns nothing, and sends the request again as it was, with its

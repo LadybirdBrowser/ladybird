@@ -13,9 +13,9 @@
 
 use std::collections::BTreeMap;
 
+use libhttp_rust::authentication::{find_a_challenge_for_credentials, parse_challenges};
 use liburl_rust::Url;
 use liburl_rust::url::{ExcludeFragment, ExtensionFlavor, default_port_for_scheme, is_extension_scheme};
-use libwebcommon_rust::fetch::authentication::first_challenge;
 use libwebcommon_rust::fetch::request_body::RequestBody;
 use libwebcommon_rust::web_extensions::match_pattern::{MatchPattern, MatchPatternSet};
 use serde_json::{Map, Value, json};
@@ -920,17 +920,36 @@ impl WebRequestListeners {
     }
 }
 
-/// The scheme, in lowercase, and the realm of the first challenge of a response that asks for authentication.
+/// The scheme, in lowercase, and the realm of the challenge of a response that asks for authentication. For a 401, that
+/// is the challenge that credentials answer, if there is one, and otherwise the first.
 fn challenge_of(headers: &[Header], is_proxy: bool) -> (String, Option<String>) {
     let header_name: &[u8] = if is_proxy {
         b"proxy-authenticate"
     } else {
         b"www-authenticate"
     };
-    headers
-        .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case(header_name))
-        .map_or((String::new(), None), |(_, value)| first_challenge(value))
+    let values = || {
+        headers
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case(header_name))
+            .map(|(_, value)| value.as_slice())
+    };
+    // FIXME: Pick the challenge of a proxy that credentials answer, once they answer a 407.
+    let answered_challenge = if is_proxy {
+        None
+    } else {
+        find_a_challenge_for_credentials(values())
+    };
+    answered_challenge
+        .or_else(|| values().flat_map(parse_challenges).next())
+        .map_or((String::new(), None), |challenge| {
+            (
+                String::from_utf8_lossy(&challenge.scheme).to_ascii_lowercase(),
+                challenge
+                    .realm()
+                    .map(|realm| String::from_utf8_lossy(realm).into_owned()),
+            )
+        })
 }
 
 /// The requestBody of the details of onBeforeRequest, with the bytes of a body that is not a form in base64, which the
@@ -1873,6 +1892,48 @@ mod tests {
         assert!(arguments[1].get("realm").is_none());
         assert_eq!(arguments[1]["isProxy"], true);
         assert_eq!(arguments[1]["challenger"]["port"], 443);
+    }
+
+    #[test]
+    fn auth_requests_name_the_challenge_that_credentials_answer() {
+        let header = |name: &str, value: &str| (name.as_bytes().to_vec(), value.as_bytes().to_vec());
+        let named = |scheme: &str, realm: Option<&str>| (scheme.to_owned(), realm.map(str::to_owned));
+        let www_authenticate = |value: &str| [header("WWW-Authenticate", value)];
+
+        assert_eq!(
+            challenge_of(&www_authenticate(r#"Negotiate, Basic realm="x""#), false),
+            named("basic", Some("x"))
+        );
+        assert_eq!(
+            challenge_of(
+                &[
+                    header("WWW-Authenticate", "Negotiate"),
+                    header("www-authenticate", r#"Basic realm="x""#)
+                ],
+                false
+            ),
+            named("basic", Some("x"))
+        );
+        assert_eq!(
+            challenge_of(
+                &www_authenticate(r#"Digest realm="d", nonce="1", Basic realm="b""#),
+                false
+            ),
+            named("basic", Some("b"))
+        );
+        assert_eq!(
+            challenge_of(&www_authenticate(r#"Basic realm="one", Basic realm="two""#), false),
+            named("basic", Some("one"))
+        );
+        assert_eq!(
+            challenge_of(&www_authenticate(r#"Digest realm="d", nonce="1""#), false),
+            named("digest", Some("d"))
+        );
+        assert_eq!(
+            challenge_of(&[header("Proxy-Authenticate", r#"Negotiate, Basic realm="p""#)], true),
+            named("negotiate", None)
+        );
+        assert_eq!(challenge_of(&[], false), named("", None));
     }
 
     #[test]
