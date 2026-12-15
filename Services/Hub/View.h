@@ -56,7 +56,6 @@ public:
     void set_viewport(Web::DevicePixelSize, double device_pixel_ratio);
     void set_system_theme(Core::AnonymousBuffer);
     void set_screen_rects(ScreenRects);
-    void set_wants_frame_notifications(bool wants_frame_notifications) { m_wants_frame_notifications = wants_frame_notifications; }
     void did_install_backing_stores_in_ui();
 
     // Whether the view is that of a tab, rather than of a window that is part of one.
@@ -96,11 +95,6 @@ private:
     Web::DevicePixelSize m_viewport_size;
     bool m_websites_prefer_dark { false };
     bool m_is_tab { true };
-    ByteBuffer m_last_state_pushed_to_ui;
-    bool m_wants_frame_notifications { false };
-    bool m_ui_awaits_first_frame_in_remote_layer { false };
-
-    // What the view waits to hear from the user, through the UI.
     HashMap<u64, Function<void(bool)>> m_pending_answers;
     // The answer that the prompt for the touch of a security key gives when the user cancels it.
     Optional<u64> m_security_key_prompt_answer_id;

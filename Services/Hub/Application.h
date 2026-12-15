@@ -18,6 +18,12 @@
 
 namespace Hub {
 
+namespace FFI {
+
+struct Browser;
+
+}
+
 // The browser itself: its state, and the helper processes that do its work.
 class Application final : public WebView::Application {
     WEB_VIEW_APPLICATION(Application)
@@ -29,7 +35,7 @@ public:
     View* create_view_for_new_tab(View::InitialState);
     void destroy_view(u64 view_id);
 
-    void set_active_view(Optional<u64> view_id);
+    FFI::Browser const& browser() const { return *m_browser; }
 
     // The UI has made its first windows and asked for what they start out showing.
     void ui_did_start();
@@ -51,7 +57,8 @@ public:
     void set_extension_pinned(StringView extension_id, bool pinned);
 
 private:
-    Application() = default;
+    Application();
+    View* create_view(View::InitialState, WebView::CanonicalTraversable*);
 
     void send_extension_actions_to_ui();
     Optional<Gfx::ShareableBitmap> extension_action_icon(WebView::Extension const&, WebView::ExtensionActionState const&, HashMap<u64, Gfx::ShareableBitmap>& icons_in_use);
@@ -126,8 +133,7 @@ private:
     StringView m_ui_mach_server_name;
     StringView m_ui_pid;
     mutable Optional<Hub::UIInfo> m_ui_info;
-    HashMap<u64, NonnullOwnPtr<View>> m_views;
-    Optional<u64> m_active_view_id;
+    FFI::Browser const* m_browser;
     bool m_ui_did_start { false };
     // NB: The Hub lives as long as the process does, and so does what its icons call back.
     WebView::ExtensionToolbarIcons m_extension_toolbar_icons { [this] { send_extension_actions_to_ui(); } };

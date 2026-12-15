@@ -84,45 +84,37 @@ void hub_quit()
 
 static View* find_view(u64 view_id)
 {
-    auto view = WebView::ViewImplementation::find_view_by_id(view_id);
-    if (!view.has_value())
-        return nullptr;
-    return static_cast<View*>(&view.value());
+    return hub_find_view(&Application::the().browser(), view_id);
 }
 
-void* hub_find_view(u64 id)
+bool hub_view_accepts_input(View const* view)
 {
-    return find_view(id);
+    return view->accepts_input();
 }
 
-bool hub_view_accepts_input(void const* view)
+bool hub_view_has_traversable(View const* view)
 {
-    return static_cast<View const*>(view)->accepts_input();
+    return view->has_traversable();
 }
 
-bool hub_view_has_traversable(void const* view)
+void hub_push_view_state(View* view)
 {
-    return static_cast<View const*>(view)->has_traversable();
+    view->push_state_to_ui();
 }
 
-void hub_push_view_state(void* view)
-{
-    static_cast<View*>(view)->push_state_to_ui();
-}
-
-PreparedClose hub_prepare_close(void* view)
+PreparedClose hub_prepare_close(View* view)
 {
     using Close = Function<void()>;
     return {
-        .context = new Close(static_cast<View*>(view)->prepare_for_close_without_prompting()),
+        .context = new Close(view->prepare_for_close_without_prompting()),
         .finish = [](void* close) { (*static_cast<Close*>(close))(); },
         .destroy = [](void* close) { delete static_cast<Close*>(close); },
     };
 }
 
-void hub_close_immediately(void* view)
+void hub_close_immediately(View* view)
 {
-    static_cast<View*>(view)->prepare_for_immediate_close();
+    view->prepare_for_immediate_close();
 }
 
 static void append_fields(void* output, IPC::MessageBuffer& buffer)
@@ -909,12 +901,6 @@ void hub_pause_active_downloads()
 void hub_cancel_unresumable_downloads()
 {
     Application::the().file_downloader().cancel_unresumable_downloads();
-}
-
-void hub_active_view_changed(Arguments::ActiveViewChanged& arguments)
-{
-    auto& view_id = arguments.view_id;
-    Application::the().set_active_view(view_id);
 }
 
 void hub_window_did_report(Arguments::WindowDidReport& arguments)

@@ -4,46 +4,183 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::ffi::c_void;
-use std::ptr::NonNull;
+use crate::connection::Service;
+use crate::rust_panic::abort_on_panic;
+use ak::Span;
+use libipc_rust::cpp_connection::RawAttachment;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
-unsafe extern "C" {
-    pub fn hub_find_view(id: u64) -> *mut c_void;
-    pub fn hub_view_accepts_input(view: *const c_void) -> bool;
-    pub fn hub_view_has_traversable(view: *const c_void) -> bool;
-    pub fn hub_push_view_state(view: *mut c_void);
+/// cbindgen:ignore
+#[repr(C)]
+pub struct CppView {
+    _private: [u8; 0],
 }
 
-// A view found on the main thread for one operation. Resolve its ID again after any call into LibWebView
-// that may have closed it, including before sending its new state.
-pub(crate) struct View(NonNull<c_void>);
+/// cbindgen:ignore
+#[repr(C)]
+pub struct CanonicalTraversable {
+    _private: [u8; 0],
+}
+
+unsafe extern "C" {
+    pub fn hub_initialize_view(view: *mut CppView, traversable: *mut CanonicalTraversable) -> bool;
+    pub fn hub_view_accepts_input(view: *const CppView) -> bool;
+    pub fn hub_view_has_traversable(view: *const CppView) -> bool;
+    pub fn hub_push_view_state(view: *mut CppView);
+}
+
+#[repr(C)]
+pub struct NativeView {
+    object: *mut CppView,
+    destroy: unsafe extern "C" fn(*mut CppView),
+}
+
+impl Drop for NativeView {
+    fn drop(&mut self) {
+        // SAFETY: The C++ application gives the browser the view and its matching destructor.
+        unsafe { (self.destroy)(self.object) };
+    }
+}
+
+// A command keeps its view alive until it returns, even if a callback removes the view from the browser.
+#[derive(Clone)]
+pub(crate) struct View(Rc<ViewState>);
+
+struct ViewState {
+    native: NativeView,
+    last_state: RefCell<Vec<u8>>,
+    awaiting_first_frame: Cell<bool>,
+    wants_frame_notifications: Cell<bool>,
+}
 
 impl View {
-    pub(crate) fn find(id: u64) -> Option<Self> {
-        // SAFETY: All view operations run on the application thread.
-        NonNull::new(unsafe { hub_find_view(id) }).map(Self)
+    pub(crate) fn new(native: NativeView) -> Self {
+        Self(Rc::new(ViewState {
+            native,
+            last_state: RefCell::default(),
+            awaiting_first_frame: Cell::new(false),
+            wants_frame_notifications: Cell::new(false),
+        }))
     }
 
-    // An extension popup being prepared must not receive input meant for what is still on the screen. A reply
-    // to a dialog or picker opened by the page itself must still reach it.
-    pub(crate) fn accepting_input(id: u64) -> Option<Self> {
-        // SAFETY: The view was just looked up and this only reads its input flag.
-        Self::find(id).filter(|view| unsafe { hub_view_accepts_input(view.0.as_ptr()) })
+    pub(crate) fn as_ptr(&self) -> *mut CppView {
+        self.0.native.object
     }
 
-    pub(crate) fn with_traversable(id: u64) -> Option<Self> {
-        // SAFETY: The view was just looked up and this only checks for a traversable.
-        Self::find(id).filter(|view| unsafe { hub_view_has_traversable(view.0.as_ptr()) })
+    pub(crate) unsafe fn initialize(&self, traversable: *mut CanonicalTraversable) -> bool {
+        // SAFETY: The caller registers a fresh view and lends the traversable for this call.
+        unsafe { hub_initialize_view(self.as_ptr(), traversable) }
     }
 
-    pub(crate) fn as_ptr(&self) -> *mut c_void {
-        self.0.as_ptr()
+    pub(crate) fn accepts_input(&self) -> bool {
+        // SAFETY: This reference keeps the native view alive.
+        unsafe { hub_view_accepts_input(self.as_ptr()) }
     }
 
-    pub(crate) fn push_state(id: u64) {
-        if let Some(view) = Self::find(id) {
-            // SAFETY: This view still exists after the operation.
-            unsafe { hub_push_view_state(view.as_ptr()) };
+    pub(crate) fn has_traversable(&self) -> bool {
+        // SAFETY: This reference keeps the native view alive.
+        unsafe { hub_view_has_traversable(self.as_ptr()) }
+    }
+
+    pub(crate) fn push_state(&self) {
+        // SAFETY: The view is kept alive across callbacks from the native view.
+        unsafe { hub_push_view_state(self.as_ptr()) };
+    }
+
+    pub(crate) fn set_wants_frame_notifications(&self, wants_notifications: bool) {
+        self.0.wants_frame_notifications.set(wants_notifications);
+    }
+
+    fn did_present_frame(&self) -> bool {
+        self.0.awaiting_first_frame.replace(false) || self.0.wants_frame_notifications.get()
+    }
+
+    fn state_changed(&self, bytes: &[u8]) -> bool {
+        let mut last_state = self.0.last_state.borrow_mut();
+        if last_state.as_slice() == bytes {
+            return false;
         }
+        last_state.clear();
+        last_state.extend_from_slice(bytes);
+        true
+    }
+}
+
+// Keep the last backing store visible until the first frame in the new remote layer.
+#[unsafe(no_mangle)]
+pub extern "C" fn hub_await_first_frame(service: &Service, id: u64, in_remote_layer: bool) {
+    abort_on_panic(|| {
+        if let Some(view) = service.browser.find(id) {
+            view.0.awaiting_first_frame.set(in_remote_layer);
+        }
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hub_did_present_frame(service: &Service, id: u64) -> bool {
+    abort_on_panic(|| service.browser.find(id).is_some_and(|view| view.did_present_frame()))
+}
+
+/// # Safety
+///
+/// The event includes its header and belongs to the given view. The C++ encoder transfers the attachments.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hub_send_view_state(
+    service: &Service,
+    id: u64,
+    bytes: Span<'_, u8>,
+    attachments: Span<'_, RawAttachment>,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller released the attachments to this call, including on the unchanged path.
+        let attachments = unsafe { RawAttachment::take_all(attachments.as_slice()) };
+        let bytes = bytes.as_slice();
+        if service.browser.find(id).is_some_and(|view| view.state_changed(bytes)) {
+            service.post_encoded(bytes, attachments);
+        }
+    });
+}
+
+#[cfg(test)]
+impl View {
+    pub(crate) fn for_testing<F: FnOnce() + 'static>(on_destroy: F) -> Self {
+        unsafe extern "C" fn destroy<F: FnOnce()>(object: *mut CppView) {
+            // SAFETY: for_testing stores a box of this exact type for this destructor.
+            (unsafe { Box::from_raw(object.cast::<F>()) })();
+        }
+        Self::new(NativeView {
+            object: Box::into_raw(Box::new(on_destroy)).cast(),
+            destroy: destroy::<F>,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_change_since_the_last_state_is_sent() {
+        let view = View::for_testing(|| {});
+        assert!(view.state_changed(b"about:blank"));
+        assert!(!view.state_changed(b"about:blank"));
+        assert!(view.state_changed(b"elsewhere"));
+        assert!(view.state_changed(b"about:blank"));
+    }
+
+    #[test]
+    fn switching_to_a_remote_layer_reports_its_first_frame_even_without_a_subscription() {
+        let view = View::for_testing(|| {});
+        assert!(!view.did_present_frame());
+        view.0.awaiting_first_frame.set(true);
+        assert!(view.did_present_frame());
+        assert!(!view.did_present_frame());
+        view.set_wants_frame_notifications(true);
+        view.0.awaiting_first_frame.set(true);
+        assert!(view.did_present_frame());
+        assert!(view.did_present_frame());
+        view.set_wants_frame_notifications(false);
+        assert!(!view.did_present_frame());
     }
 }

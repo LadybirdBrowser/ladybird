@@ -336,11 +336,11 @@ void Application::close_extension_sidebars_in_window(u64 window_id)
     }
 }
 
-void Application::close_extension_sidebar_view(u64 view_id)
+bool Application::close_extension_sidebar_view(u64 view_id)
 {
     auto removed = m_extension_sidebars.take(view_id);
     if (!removed.has_value())
-        return;
+        return false;
     auto& sidebar = **removed;
     if (sidebar.view().has_traversable()) {
         sidebar.view().traversable().for_each_hosting_page([](WebContentPage& page) {
@@ -351,6 +351,7 @@ void Application::close_extension_sidebar_view(u64 view_id)
         if (auto extension = extension_registry().find_by_id(sidebar.extension_id()))
             send_panel_event(*extension, "sidePanel.onClosed"_string, sidebar.window_id(), sidebar);
     }
+    return true;
 }
 
 void Application::close_all_extension_sidebars()

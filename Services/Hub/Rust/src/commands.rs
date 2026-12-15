@@ -7,15 +7,14 @@
 use crate::connection::{PreparedClose, Service};
 use crate::ipc_types::hub_client::messages as events;
 use crate::ipc_types::hub_server::{Handler, messages};
-use crate::view::View;
+use crate::view::CppView;
 use libipc_rust::Misbehavior;
-use std::ffi::c_void;
 use std::rc::Rc;
 
 unsafe extern "C" {
     pub fn hub_quit();
-    pub fn hub_prepare_close(view: *mut c_void) -> PreparedClose;
-    pub fn hub_close_immediately(view: *mut c_void);
+    pub fn hub_prepare_close(view: *mut CppView) -> PreparedClose;
+    pub fn hub_close_immediately(view: *mut CppView);
 }
 
 macro_rules! application_commands {
@@ -36,16 +35,16 @@ macro_rules! view_commands {
     (@each $policy:tt $($method:ident => $message:ident),*) => {
         $(
             fn $method(&mut self, message: messages::$message) -> Result<(), Misbehavior> {
-                view_commands!(@apply $policy message);
+                view_commands!(@apply $policy self, message);
                 Ok(())
             }
         )*
     };
-    (@apply [$lookup:ident $(, $after:ident)?] $message:ident) => {
+    (@apply [$lookup:ident $(, $after:ident)?] $handler:ident, $message:ident) => {
         let id = $message.view_id;
-        if let Some(view) = View::$lookup(id) {
+        if let Some(view) = $handler.browser.$lookup(id) {
             $message.apply(view);
-            $(View::$after(id);)?
+            $($handler.browser.$after(id);)?
         }
     };
 }
@@ -56,6 +55,21 @@ impl Handler for Rc<Service> {
         unsafe { hub_quit() }
     }
 
+    fn active_view_changed(&mut self, message: messages::ActiveViewChanged) -> Result<(), Misbehavior> {
+        self.browser.active_view.set(message.view_id);
+        Ok(())
+    }
+
+    fn view_set_wants_frame_notifications(
+        &mut self,
+        message: messages::ViewSetWantsFrameNotifications,
+    ) -> Result<(), Misbehavior> {
+        if let Some(view) = self.browser.find(message.view_id) {
+            view.set_wants_frame_notifications(message.wants_frame_notifications);
+        }
+        Ok(())
+    }
+
     fn view_prepare_for_immediate_close(
         &mut self,
         message: messages::ViewPrepareForImmediateClose,
@@ -64,9 +78,9 @@ impl Handler for Rc<Service> {
         // The page can start to need a beforeunload check after the UI checked. The user already closed the
         // tab, so in that case we still have to close it without prompting.
         let needs_check = messages::ViewNeedsBeforeunloadCheck { view_id: id }
-            .apply(View::find(id))
+            .apply(self.browser.find(id))
             .needs_check;
-        if let Some(view) = View::find(id) {
+        if let Some(view) = self.browser.find(id) {
             // SAFETY: The view is live, and the operation takes place before any other command.
             if needs_check {
                 unsafe { hub_prepare_close(view.as_ptr()) }.finish();
@@ -81,7 +95,7 @@ impl Handler for Rc<Service> {
         &mut self,
         message: messages::ViewPrepareForCloseWithoutPrompting,
     ) -> Result<(), Misbehavior> {
-        if let Some(view) = View::find(message.view_id) {
+        if let Some(view) = self.browser.find(message.view_id) {
             // SAFETY: The view is live and hands over its deferred close operation.
             let close = unsafe { hub_prepare_close(view.as_ptr()) };
             self.prepared_closes.borrow_mut().insert(message.close_id, close);
@@ -102,9 +116,9 @@ impl Handler for Rc<Service> {
         message: messages::ViewRestoreStateOfDiscardedTab,
     ) -> Result<(), Misbehavior> {
         let id = message.view_id;
-        if let Some(view) = View::find(id) {
+        if let Some(view) = self.browser.find(id) {
             message.apply(view);
-            View::push_state(id);
+            self.browser.push_state(id);
         } else {
             messages::ForgetStateOfDiscardedTab {
                 discarded_tab_state_id: message.discarded_tab_state_id,
@@ -116,13 +130,13 @@ impl Handler for Rc<Service> {
 
     fn view_load_navigation(&mut self, message: messages::ViewLoadNavigation) -> Result<(), Misbehavior> {
         // LibWebView releases the held source of the navigation if the view has gone away.
-        let view = View::find(message.view_id);
+        let view = self.browser.find(message.view_id);
         message.apply(view);
         Ok(())
     }
 
     fn view_take_frame_snapshot(&mut self, message: messages::ViewTakeFrameSnapshot) -> Result<(), Misbehavior> {
-        if let Some(view) = View::find(message.view_id) {
+        if let Some(view) = self.browser.find(message.view_id) {
             message.apply(view);
         } else {
             self.post(events::ViewDidTakeFrameSnapshot {
@@ -135,7 +149,7 @@ impl Handler for Rc<Service> {
     }
 
     fn view_request_selected_text(&mut self, message: messages::ViewRequestSelectedText) -> Result<(), Misbehavior> {
-        if let Some(view) = View::find(message.view_id) {
+        if let Some(view) = self.browser.find(message.view_id) {
             message.apply(view);
         } else {
             self.post(events::ViewSelectedText {
@@ -151,7 +165,7 @@ impl Handler for Rc<Service> {
         &mut self,
         message: messages::ViewRequestClosePreflight,
     ) -> Result<(), Misbehavior> {
-        if let Some(view) = View::find(message.view_id) {
+        if let Some(view) = self.browser.find(message.view_id) {
             message.apply(view);
         } else {
             self.post(events::ViewClosePreflightFinished {
@@ -164,7 +178,7 @@ impl Handler for Rc<Service> {
     }
 
     fn view_request_page_dumps(&mut self, message: messages::ViewRequestPageDumps) -> Result<(), Misbehavior> {
-        if let Some(view) = View::find(message.view_id) {
+        if let Some(view) = self.browser.find(message.view_id) {
             message.apply(view);
         } else {
             self.post(events::ViewPageDumps {
@@ -188,7 +202,7 @@ impl Handler for Rc<Service> {
         &mut self,
         message: messages::ViewDescription,
     ) -> Result<messages::ViewDescriptionResponse, Misbehavior> {
-        let view = View::find(message.view_id);
+        let view = self.browser.find(message.view_id);
         Ok(message.apply(view))
     }
 
@@ -217,7 +231,7 @@ impl Handler for Rc<Service> {
         &mut self,
         message: messages::ViewNeedsBeforeunloadCheck,
     ) -> Result<messages::ViewNeedsBeforeunloadCheckResponse, Misbehavior> {
-        let view = View::find(message.view_id);
+        let view = self.browser.find(message.view_id);
         Ok(message.apply(view))
     }
 
@@ -225,7 +239,7 @@ impl Handler for Rc<Service> {
         &mut self,
         message: messages::ViewSessionHistoryTraversalItems,
     ) -> Result<messages::ViewSessionHistoryTraversalItemsResponse, Misbehavior> {
-        let view = View::find(message.view_id);
+        let view = self.browser.find(message.view_id);
         Ok(message.apply(view))
     }
 
@@ -233,7 +247,7 @@ impl Handler for Rc<Service> {
         &mut self,
         message: messages::ViewSessionHistorySnapshot,
     ) -> Result<messages::ViewSessionHistorySnapshotResponse, Misbehavior> {
-        let view = View::find(message.view_id);
+        let view = self.browser.find(message.view_id);
         Ok(message.apply(view))
     }
 
@@ -241,7 +255,7 @@ impl Handler for Rc<Service> {
         &mut self,
         message: messages::ViewRestoreSessionHistoryFromSnapshot,
     ) -> Result<messages::ViewRestoreSessionHistoryFromSnapshotResponse, Misbehavior> {
-        let view = View::find(message.view_id);
+        let view = self.browser.find(message.view_id);
         Ok(message.apply(view))
     }
 
@@ -249,7 +263,7 @@ impl Handler for Rc<Service> {
         &mut self,
         message: messages::ViewKeepStateForDiscarding,
     ) -> Result<messages::ViewKeepStateForDiscardingResponse, Misbehavior> {
-        let view = View::find(message.view_id);
+        let view = self.browser.find(message.view_id);
         Ok(message.apply(view))
     }
 
@@ -257,7 +271,7 @@ impl Handler for Rc<Service> {
         &mut self,
         message: messages::ViewUnloadByUserCheck,
     ) -> Result<messages::ViewUnloadByUserCheckResponse, Misbehavior> {
-        let view = View::find(message.view_id);
+        let view = self.browser.find(message.view_id);
         Ok(message.apply(view))
     }
 
@@ -265,7 +279,7 @@ impl Handler for Rc<Service> {
         &mut self,
         message: messages::ViewHistoryStepAtDelta,
     ) -> Result<messages::ViewHistoryStepAtDeltaResponse, Misbehavior> {
-        let view = View::find(message.view_id);
+        let view = self.browser.find(message.view_id);
         Ok(message.apply(view))
     }
 
@@ -273,7 +287,7 @@ impl Handler for Rc<Service> {
         &mut self,
         message: messages::ViewLookUpSelectedTextAt,
     ) -> Result<messages::ViewLookUpSelectedTextAtResponse, Misbehavior> {
-        let view = View::accepting_input(message.view_id);
+        let view = self.browser.accepting_input(message.view_id);
         Ok(message.apply(view))
     }
 
@@ -281,7 +295,7 @@ impl Handler for Rc<Service> {
         &mut self,
         message: messages::ViewPageDescription,
     ) -> Result<messages::ViewPageDescriptionResponse, Misbehavior> {
-        let view = View::find(message.view_id);
+        let view = self.browser.find(message.view_id);
         Ok(message.apply(view))
     }
 
@@ -364,7 +378,6 @@ impl Handler for Rc<Service> {
         prune_inactive_downloads => PruneInactiveDownloads,
         pause_active_downloads => PauseActiveDownloads,
         cancel_unresumable_downloads => CancelUnresumableDownloads,
-        active_view_changed => ActiveViewChanged,
         window_did_report => WindowDidReport,
         window_request_done => WindowRequestDone,
         extension_history_search_done => ExtensionHistorySearchDone,
@@ -420,7 +433,6 @@ impl Handler for Rc<Service> {
         view_set_pinned => ViewSetPinned,
         view_set_current_tab_of_window => ViewSetCurrentTabOfWindow,
         view_set_page_host => ViewSetPageHost,
-        view_set_wants_frame_notifications => ViewSetWantsFrameNotifications,
         view_get_source => ViewGetSource,
         view_debug_request => ViewDebugRequest,
         view_dump_gc_graph => ViewDumpGcGraph,

@@ -58,6 +58,8 @@ def bind_outgoing(parameters):
 # These requests have no corresponding call into LibWebView.
 RUST_ONLY = {
     "finish_prepared_close",
+    "active_view_changed",
+    "view_set_wants_frame_notifications",
     "view_prepare_for_close_without_prompting",
     "view_prepare_for_immediate_close",
 }
@@ -95,8 +97,6 @@ CUSTOM_VIEW_CALLS = {
 
 
 def write_operation(rust, cpp, message, prefix, fields):
-    if message.name in RUST_ONLY:
-        return
     name = ipc.pascal_case(message.name)
     view = message.name.startswith("view_")
     function = f"hub_{message.name}"
@@ -108,7 +108,7 @@ def write_operation(rust, cpp, message, prefix, fields):
         assert prefix[0].name == "view_id"
         prefix = prefix[1:]
         cpp_parameters.append("View* view")
-        rust_parameters.append("view: *mut c_void")
+        rust_parameters.append("view: *mut crate::view::CppView")
         if message.is_synchronous or message.name == "view_load_navigation":
             receiver += ", view: Option<crate::view::View>"
             arguments.append("view.as_ref().map_or(std::ptr::null_mut(), crate::view::View::as_ptr)")
@@ -164,7 +164,7 @@ def generate(directory, output):
             document = ipc.parse((directory / f"{name}.ipc").read_text())
             for endpoint in document.endpoints:
                 for message in endpoint.messages:
-                    if name == "HubServer":
+                    if name == "HubServer" and message.name not in RUST_ONLY:
                         prefix, fields = split_fields(message.inputs)
                         if fields:
                             write_native_arguments(rust, cpp, message, fields)

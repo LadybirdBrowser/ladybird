@@ -25,7 +25,7 @@ static ConnectionFromUI* s_the;
 ErrorOr<NonnullOwnPtr<ConnectionFromUI>> ConnectionFromUI::create(IPC::TransportHandle handle)
 {
     FFI::Service const* service = nullptr;
-    TRY(handle.hand_over_to_rust([&](auto transport) { service = FFI::hub_connect(transport); }));
+    TRY(handle.hand_over_to_rust([&](auto transport) { service = FFI::hub_connect(&Application::the().browser(), transport); }));
     if (!service)
         return Error::from_string_literal("Could not connect to the UI");
     return adopt_own(*new ConnectionFromUI(*service));
