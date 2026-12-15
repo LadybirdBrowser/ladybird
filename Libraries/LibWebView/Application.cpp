@@ -3127,6 +3127,13 @@ void Application::configure_request_server_control_client(Requests::RequestContr
     static u64 s_next_request_server_id = 0;
     auto request_server_id = ++s_next_request_server_id;
 
+    ExtensionWebRequests::request_server_did_start(request_server_id, control_client);
+    control_client.on_request_server_died = [request_server_id, on_died = move(control_client.on_request_server_died)] {
+        ExtensionWebRequests::request_server_went_away(request_server_id);
+        if (on_died)
+            on_died();
+    };
+
     control_client.on_store_response_cookies_and_hsts_policy = [](int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, HTTP::Cookie::SameSiteContext same_site_context, Vector<HTTP::Cookie::ParsedCookie> const& cookies, Optional<HTTP::HSTS::ParsedHSTSPolicy> const& hsts_policy) {
         auto session = the().session_for_request_server_client(client_id);
         if (!session)

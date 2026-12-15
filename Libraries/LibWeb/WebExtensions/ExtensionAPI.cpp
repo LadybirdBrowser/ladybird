@@ -38,6 +38,7 @@ extern String const& extension_api_surface_script_source;
 extern "C" {
 // Defined in Bindings/Rust/src/web_extensions/extension_api.rs.
 void web_extensions_call_handler(WebIDL::CallbackType&, FlatPtr kind, double id, FlatPtr text, FlatPtr json);
+void web_extensions_call_handler_with_bytes(WebIDL::CallbackType&, FlatPtr kind, double id, ReadonlyBytes bytes);
 }
 
 // What happens to the requests of a context that wait for their response as it is torn down.
@@ -146,6 +147,27 @@ public:
     }
     void did_retire_event(u64 token) { m_unanswered_events.remove(token); }
 
+    void control_response_filter(u8 command, u64 filter_id, u64 argument, ReadonlyBytes data)
+    {
+        if (m_is_torn_down)
+            return;
+        m_document->page().client().page_did_control_extension_response_filter(m_document->id(), filter_id, command, argument, data);
+    }
+
+    // NB: What a filter gets goes to the handler at once: the filter exists only once a blocking listener ran, after
+    //     any hold of deliveries.
+    void deliver_response_filter_data(u64 filter_id, ReadonlyBytes data)
+    {
+        if (m_handler)
+            web_extensions_call_handler_with_bytes(*m_handler, "filterData"_utf16.into_raw(), static_cast<double>(filter_id), data);
+    }
+
+    void end_response_filter(u64 filter_id, Optional<String> const& error)
+    {
+        if (m_handler)
+            web_extensions_call_handler(*m_handler, "filterEnd"_utf16.into_raw(), static_cast<double>(filter_id), error.has_value() ? Utf16String::from_utf8(*error).into_raw() : 0, 0);
+    }
+
     void reply(u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error)
     {
         if (!m_unanswered_events.remove(token))
@@ -252,6 +274,7 @@ void web_extensions_run_surface_script(HTML::ClassicScript&, ExtensionContext&, 
 double web_extensions_send_request(ExtensionContext&, FlatPtr namespace_name, FlatPtr function_name, FlatPtr arguments_json);
 void web_extensions_reply(ExtensionContext&, double token, bool has_listeners, bool has_response, FlatPtr response_json, FlatPtr error);
 void web_extensions_set_handler(ExtensionContext&, WebIDL::CallbackType&);
+void web_extensions_control_response_filter(ExtensionContext&, u8 command, double filter_id, double argument, ReadonlyBytes data);
 u8 web_extensions_public_suffix(u8 query, FlatPtr hostname, u8 options, FlatPtr* result);
 void web_extensions_views(ExtensionContext&, u8 type, i64 tab_id, i64 window_id, void* ctx, void (*on_view)(void*, HTML::WindowProxy*, u8 type, i64 tab_id, i64 window_id, u64 document_namespace_id, u64 document_local_id));
 }
@@ -279,6 +302,12 @@ void web_extensions_reply(ExtensionContext& context, double token, bool has_list
 void web_extensions_set_handler(ExtensionContext& context, WebIDL::CallbackType& handler)
 {
     context.set_handler(handler);
+}
+
+// NB: The caller checked that the command, the filter ID and the argument are integers in range.
+void web_extensions_control_response_filter(ExtensionContext& context, u8 command, double filter_id, double argument, ReadonlyBytes data)
+{
+    context.control_response_filter(command, static_cast<u64>(filter_id), static_cast<u64>(argument), data);
 }
 
 // The publicSuffix API, which tells of the Public Suffix List without the Hub: isKnownSuffix(), getKnownSuffix() and
@@ -632,6 +661,18 @@ void retire_event(HTML::CrossProcessId document_id, Optional<String> const& cont
 {
     if (auto context = find_context(document_id, content_script_extension_uuid))
         context->did_retire_event(token);
+}
+
+void deliver_response_filter_data(HTML::CrossProcessId document_id, u64 filter_id, ReadonlyBytes data)
+{
+    if (auto context = find_context(document_id, {}))
+        context->deliver_response_filter_data(filter_id, data);
+}
+
+void end_response_filter(HTML::CrossProcessId document_id, u64 filter_id, Optional<String> const& error)
+{
+    if (auto context = find_context(document_id, {}))
+        context->end_response_filter(filter_id, error);
 }
 
 }

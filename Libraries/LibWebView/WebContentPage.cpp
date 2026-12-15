@@ -2503,6 +2503,11 @@ void WebContentPage::did_check_responsiveness(u64 token)
     ResponsivenessWatch::page_did_answer_check(*this, token);
 }
 
+void WebContentPage::did_control_extension_response_filter(Web::HTML::CrossProcessId document_id, u64 filter_id, u8 command, u64 argument, ByteBuffer data)
+{
+    ExtensionWebRequests::did_control_response_filter(*this, document_id, filter_id, command, argument, data);
+}
+
 void WebContentPage::did_reply_to_extension_event(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error)
 {
     if (!content_script_extension_uuid.has_value() && ExtensionWebRequests::did_reply_to_event(*this, document_id, token, has_response, response_json))

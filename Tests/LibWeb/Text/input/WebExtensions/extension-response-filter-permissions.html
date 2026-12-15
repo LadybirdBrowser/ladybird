@@ -1,0 +1,21 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="response-filter-helpers.js"></script>
+<script>
+    // A filter of webRequest.filterResponseData() needs webRequestBlocking, and from manifest version 3 on
+    // webRequestFilterResponse.
+    promiseTest(async () => {
+        const { extensions, echo, report, run, done } = await setUpResponseFilterTest([
+            "response-filter-unblocking",
+            "response-filter-v3",
+        ]);
+        const refused = await echo("refused", "ORIGINAL", {
+            query: `?f=${extensions["response-filter-unblocking"].id}`,
+        });
+        println(`without webRequestBlocking: ${await run("fetch", refused)}`);
+        await report("response-filter-unblocking", "refused");
+        println("manifest version 3 without webRequestFilterResponse:");
+        await report("response-filter-v3", "v3");
+        done();
+    });
+</script>

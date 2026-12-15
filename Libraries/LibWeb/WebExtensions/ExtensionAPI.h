@@ -70,5 +70,9 @@ enum class RequestOfThisProcess : u8 {
 WEB_API bool deliver_event(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid, u64 token, String event_name, String arguments_json, RequestOfThisProcess = RequestOfThisProcess::No);
 // The Hub needs no answer to the event with the token any more, as another document answered it.
 WEB_API void retire_event(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid, u64 token);
+// More of the input of the filter of webRequest.filterResponseData() of the document, with the ID that the document gave
+// it, or its end, with an error if it failed.
+WEB_API void deliver_response_filter_data(HTML::CrossProcessId document_id, u64 filter_id, ReadonlyBytes data);
+WEB_API void end_response_filter(HTML::CrossProcessId document_id, u64 filter_id, Optional<String> const& error);
 
 }

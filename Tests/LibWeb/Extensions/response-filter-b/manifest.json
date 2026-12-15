@@ -1,0 +1,10 @@
+{
+    "manifest_version": 2,
+    "name": "Second response filter test extension",
+    "version": "1.0",
+    "permissions": ["webRequest", "webRequestBlocking", "*://*.responsefilter.localhost/*"],
+    "background": {
+        "scripts": ["background.js"]
+    },
+    "web_accessible_resources": ["war/*"]
+}
