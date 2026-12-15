@@ -376,11 +376,6 @@ static HashMap<u64, ResponseFilterPeer>& response_filter_peers()
     return *peers;
 }
 
-static bool has_response_filters()
-{
-    return !response_filter_peers().is_empty();
-}
-
 static HashMap<u64, WeakPtr<Requests::RequestControlClient>>& request_server_control_clients()
 {
     static NeverDestroyed<HashMap<u64, WeakPtr<Requests::RequestControlClient>>> clients;
@@ -994,7 +989,7 @@ static void stop_awaiting(Function<bool(Web::HTML::CrossProcessId, AwaitedDocume
 void documents_may_have_gone_away()
 {
     // NB: A document whose listener got an event may have removed its listeners since, so the event still waits for it.
-    if (!s_extensions_keep_state_of_documents && pending_events().is_empty() && !has_response_filters())
+    if (!s_extensions_keep_state_of_documents && pending_events().is_empty() && response_filter_peers().is_empty())
         return;
     static bool s_is_scheduled = false;
     if (exchange(s_is_scheduled, true))
