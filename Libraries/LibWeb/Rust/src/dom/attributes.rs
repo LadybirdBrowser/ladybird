@@ -1270,6 +1270,7 @@ pub unsafe extern "C" fn rust_dom_append_an_attribute(
 /// building the fragment, even if a different list takes this one's place in the document's cache.
 pub(crate) struct RepeatedAttributes {
     start: u32,
+    class: NodeClassId,
     list: SharedElementData,
     filter_bits: u64,
 }
@@ -1278,7 +1279,7 @@ impl RepeatedAttributes {
     /// Gives a new element the list for the nonempty run at `start` on the same tape, if it is the one we kept.
     /// We already know that the names need no change steps, but the new element must need none either.
     pub(crate) fn try_adopt(&self, element: NodeRef, start: u32) -> bool {
-        if self.start != start || !adoption_needs_no_attribute_changes(element) {
+        if self.start != start || self.class != element.class_id() || !adoption_is_unobserved(element) {
             return false;
         }
         element
@@ -1328,7 +1329,19 @@ pub(crate) unsafe fn append_attributes_to_new_element(
     //               splits a class value.
     // NB: The lists are borrowed for each look at them alone, and never across the attribute change steps.
     let shared_lists = shared_lists.cast::<SharedElementDataCache>();
-    let key = match shared_lists.is_null() || !attribute_steps_can_see_adopted_list(element, count) {
+    // A new, disconnected element has no style node or children. The steps common to
+    // all elements and HTML elements read only the attribute being appended, so it
+    // doesn't matter if the rest of the list is visible to them.
+    let class_steps = element.class_id().steps();
+    let class_has_steps = class_steps & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS != 0;
+    // SAFETY: The caller holds each name.
+    let skip =
+        if class_has_steps && class_steps & NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS == 0 && !shared_lists.is_null() {
+            unsafe { leading_attributes_without_steps(element, names) }
+        } else {
+            0
+        };
+    let key = match shared_lists.is_null() || (class_has_steps && count - skip > 1) {
         true => 0,
         // SAFETY: The caller passes references to the values.
         false => unsafe { shared_element_data_key(names, values) },
@@ -1344,13 +1357,14 @@ pub(crate) unsafe fn append_attributes_to_new_element(
     if let Some((filter_bits, names_need_no_changes)) = adopted {
         add_to_subtree_name_filter(element, filter_bits);
         // OPTIMIZATION: Where neither the names of the attributes nor the element give handle_attribute_changes_of()
-        //               anything to do, see adoption_needs_no_attribute_changes(), only the references to the values
+        //               anything to do, see adoption_is_unobserved(), only the references to the values
         //               that the caller passes are dropped.
-        if names_need_no_changes && adoption_needs_no_attribute_changes(element) {
+        if skip == count || (!class_has_steps && names_need_no_changes && adoption_is_unobserved(element)) {
             // OPTIMIZATION: The same run on the tape can skip building and looking up the list altogether.
             if repeated.is_none() {
                 *repeated = core.data().share().map(|list| RepeatedAttributes {
                     start,
+                    class: element.class_id(),
                     list,
                     filter_bits,
                 });
@@ -1361,10 +1375,13 @@ pub(crate) unsafe fn append_attributes_to_new_element(
             }
             return;
         }
-        for (&name, &value) in names.iter().zip(values) {
+        for (index, (&name, &value)) in names.iter().zip(values).enumerate() {
             let name = NonNull::new(name).expect("a qualified name is never null");
             // SAFETY: The caller passes its reference to the value, which the list holds one of its own to.
             let value = unsafe { ak::Utf16String::from_raw_owned(value) };
+            if index < skip {
+                continue;
+            }
             // 2. Set attribute's element to element.
             // 3. Set attribute's node document to element's node document.
             // 4. Handle attribute changes for attribute with element, null, and attribute's value.
@@ -1420,23 +1437,30 @@ pub(crate) unsafe fn append_attributes_to_new_element(
     }
 }
 
-/// Whether the attribute change steps of `element`, a new element from the fragment parser with `count` attributes, do
-/// the same where it adopts a list that holds all of its attributes as where each attribute is appended and its steps
-/// run before the next one is appended.
+/// The attribute change steps of a class can read the other attributes, as an input's type
+/// change steps read its value. Such an element can still adopt a complete list if only
+/// the last attribute has steps to run. The list already supplies the ID and classes.
 ///
-/// NB: Only the steps for an attribute of an element that adopts a list see the attributes after it in the list. The
-///     attribute change steps of every element and every HTML element read the value of the attribute that changed,
-///     and on a new element that is not connected, has no children and no style node, read no other attribute. Those
-///     of a class with steps of its own can read other attributes, as the type change steps of an input read its value
-///     attribute, so an element of such a class adopts a list only where it has one attribute, whose steps see the
-///     same list either way.
-#[inline(always)]
-fn attribute_steps_can_see_adopted_list(element: NodeRef, count: usize) -> bool {
-    count == 1 || element.class_id().steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS == 0
+/// # Safety
+///
+/// The parts of each qualified name must be live. The caller has checked that the
+/// class has no steps for id or class in no namespace.
+unsafe fn leading_attributes_without_steps(element: NodeRef, names: &[*mut QualifiedNameImpl]) -> usize {
+    if !adoption_is_unobserved(element) {
+        return 0;
+    }
+    names
+        .iter()
+        .take_while(|&&name| {
+            // SAFETY: Guaranteed by the caller.
+            let name = unsafe { &*name };
+            name.namespace().is_none() && name.local_name_facts() & (LOCAL_NAME_IS_ID | LOCAL_NAME_IS_CLASS) != 0
+        })
+        .count()
 }
 
 /// Whether handle_attribute_changes_of() does nothing for an attribute named `name` that an element gets as it adopts a
-/// shared list, where adoption_needs_no_attribute_changes() holds for the element. See there for why.
+/// shared list, where adoption_is_unobserved() holds for the element. See there for why.
 #[inline(always)]
 fn name_needs_no_attribute_changes_on_adoption(name: &QualifiedNameImpl) -> bool {
     let facts = name.local_name_facts();
@@ -1450,10 +1474,8 @@ fn name_needs_no_attribute_changes_on_adoption(name: &QualifiedNameImpl) -> bool
                 == 0)
 }
 
-/// Whether handle_attribute_changes_of() with ChangedElement::NewFromParserWithSharedList does nothing for any
-/// attribute of `element`, a new element from the fragment parser that just adopted a shared list, whose names
-/// name_needs_no_attribute_changes_on_adoption() holds for.
-///
+/// Whether adopting an attribute list is unobserved, for an attribute for which neither
+/// the element class nor the attribute name requires change steps.
 /// NB: These are all the things that handle_attribute_changes_of() does, and why each does nothing here:
 ///     - The editing history hears of the change through the attribute_changed hook, only in a document that has one,
 ///       which this checks for.
@@ -1463,14 +1485,12 @@ fn name_needs_no_attribute_changes_on_adoption(name: &QualifiedNameImpl) -> bool
 ///     - The style engine hears of the change only for ChangedElement::Any.
 ///     - The element's ID and classes are kept only for elements other than those with a shared list, which come with
 ///       them.
-///     - The C++ attribute change steps of the element's class run only for a class with attribute change steps,
-///       which this checks for. For other classes, the id and class attributes run the core steps alone, which do
+///     - The caller rules out the C++ steps of the class. The id and class attributes run the core steps alone, which do
 ///       nothing more where no DOMTokenList reflects the classes, which this checks for. Every other name has no
 ///       namespace, so the steps of every element and every HTML element act on it only where its facts say so,
 ///       which name_needs_no_attribute_changes_on_adoption() rules out.
 ///     - The hook that runs those C++ steps is called only where one of the above has it run something.
-///     - The Rust attribute change steps run only for a class with attribute change steps, or a form-associated custom
-///       element, which this checks for.
+///     - The caller rules out the Rust steps of the class. This checks for form-associated custom elements.
 ///     - The DOMTokenLists of reflected IDL attributes follow the change only for an element that has some, which this
 ///       checks for.
 ///     - So do the objects of the reflecting IDL attributes of SVG.
@@ -1478,13 +1498,12 @@ fn name_needs_no_attribute_changes_on_adoption(name: &QualifiedNameImpl) -> bool
 ///       name_needs_no_attribute_changes_on_adoption() rules out.
 ///     - Collections and the DOM tree version hear of the change only for ChangedElement::Any.
 #[inline(always)]
-fn adoption_needs_no_attribute_changes(element: NodeRef) -> bool {
+fn adoption_is_unobserved(element: NodeRef) -> bool {
     let core = element.element_core().expect("only an element has attributes");
     debug_assert!(element.parent().is_none());
     element.document_core().flags() & (DOCUMENT_HAS_EDITING_HISTORY | DOCUMENT_HAS_MUTATION_LISTENER) == 0
         && !element.core().has_registered_observers()
         && core.flags() & (ELEMENT_IS_CUSTOM | ELEMENT_IS_FORM_ASSOCIATED_CUSTOM) == 0
-        && element.class_id().steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS == 0
         && core.extra_flags()
             & (ELEMENT_EXTRA_HAS_CLASS_LIST
                 | ELEMENT_EXTRA_HAS_REFLECTED_TOKEN_LISTS

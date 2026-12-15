@@ -13,3 +13,11 @@ true
 ["item","a b","x>y"]
 Added 6 children
 data-value was x>y on last child: true
+5
+5
+["checkbox","on","","a"]
+button
+false
+true
+["checkbox","x","x",false]
+["checkbox","x","x",false]
