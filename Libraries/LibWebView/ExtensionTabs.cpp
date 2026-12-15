@@ -1601,6 +1601,10 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             });
             return;
         }
+        if (action.opens_window && has_ui()) {
+            reject("The browser cannot open such a window"_string);
+            return;
+        }
         auto view = action.tab_id != 0 ? Optional<ViewImplementation&> { *view_of_tab(action.tab_id) }
             : sender_view.has_value()  ? sender_view->open_blank_new_tab_for_extension(Web::HTML::ActivateTab::Yes)
                                        : Optional<ViewImplementation&> {};

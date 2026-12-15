@@ -302,7 +302,7 @@ struct ExtensionTabsAction {
     bool is_user_style_sheet { false };
     bool is_of_scripting_api { false };
     // Whether Create resolves with the window of the tab and its tabs, as windows.create() does from a window that no UI
-    // reported.
+    // reported, or Search opens a new window from such a window.
     bool opens_window { false };
     // Whether Update has the UI pin the tab or unpin it.
     Optional<bool> pinned;
