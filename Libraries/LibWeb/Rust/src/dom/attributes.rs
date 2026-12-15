@@ -1747,10 +1747,16 @@ fn units_key_hash(units: Utf16StringUnits<'_>) -> u64 {
             let hash = words.iter().fold(units.len() as u64, |hash, word| {
                 mix_into_key(hash, u64::from_le_bytes(*word))
             });
-            let rest = rest
-                .iter()
-                .enumerate()
-                .fold(0u64, |word, (index, &unit)| word | u64::from(unit) << (8 * index));
+            // The tail of a long string fits in its last word. Leave out the bytes
+            // we already hashed, including all eight when the length is a multiple of eight.
+            let rest = if let Some(word) = units.last_chunk() {
+                let shift = (8 - rest.len()) * 8;
+                u64::from_le_bytes(*word).checked_shr(shift as u32).unwrap_or(0)
+            } else {
+                rest.iter()
+                    .enumerate()
+                    .fold(0u64, |word, (index, &unit)| word | u64::from(unit) << (8 * index))
+            };
             mix_into_key(hash, rest)
         }
         Utf16StringUnits::Utf16(units) => {
