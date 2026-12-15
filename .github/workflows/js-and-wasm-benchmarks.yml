@@ -136,6 +136,7 @@ jobs:
           }' > request.json
           curl \
               --fail \
+              --retry 5 \
               --silent \
               --show-error \
               --header 'Content-Type: application/json' \
