@@ -1,0 +1,49 @@
+Ladybird opens a select on an uncanceled primary mouse press. Blink
+does that in MenuListSelectType::DefaultEventHandler(), WebKit in
+HTMLSelectElement::menuListDefaultEventHandler(), and Gecko in
+HTMLSelectElement::HandleMouseDown() after PostHandleEvent() checks
+if the press was canceled.
+
+Chrome 159.0.8154.58, Firefox 151.0, and WebKit 26.5 all kept the
+picker closed when the page canceled pointerdown or mousedown.
+Canceling click came too late. In Chrome the picker was open in
+the mouseup listener, and in Firefox and WebKit it was open while
+the mouse button was down.
+
+Ladybird checks if the focused select contains the mousedown target,
+including a node in its shadow tree. When a div captures the pointer
+on a right press, a left press over a select goes to the div and
+leaves the picker closed. Chrome 159.0.8154.58 and WebKit 26.5 did
+the same with both buttons down.
+
+Blink sets the mouse target after capture in PointerEventManager::
+ProcessCaptureAndPositionOfPointerEvent(). WebKit uses the capturing
+element in EventHandler::updateMouseEventTargetNode(). So the press
+never reaches MenuListSelectType::DefaultEventHandler() in Blink or
+HTMLSelectElement::menuListDefaultEventHandler() in WebKit.
+
+Firefox 151.0 sent mousedown to the select and opened its picker.
+Gecko skips pointer capture for eMouseDown in PointerEventHandler::
+GetPointerCapturingElementInternal(), so the press reaches the
+select and HTMLSelectElement::HandleMouseDown() opens the picker.
+Ladybird dispatches mousedown to the div, so opening the picker
+would give the select the default action of a press it never got.
+
+Ladybird focuses the select when the user presses its border in
+an editing host. Chrome 159.0.8154.58 reported the picker open at
+mouseup. Firefox 151.0 and WebKit 26.5 did so on the press itself.
+Canceling pointerdown or mousedown kept it closed in all three.
+Blink handles the press in MenuListSelectType::DefaultEventHandler(),
+Gecko in HTMLSelectElement::HandleMouseDown(), and WebKit in its
+HTMLSelectElement::menuListDefaultEventHandler().
+
+Ladybird opens the select that got the primary mousedown even when
+the input under the pointer gets focus. With the select capturing
+the pointer over an input, Chrome 159.0.8154.58 and WebKit 26.5 sent
+mousedown to the select and opened it. Both focused the select.
+Blink handles the press in MenuListSelectType::DefaultEventHandler()
+and WebKit in HTMLSelectElement::menuListDefaultEventHandler().
+Firefox 151.0 sent mousedown to the input and left the picker closed.
+Gecko ignores pointer capture for eMouseDown in PointerEventHandler::
+GetPointerCapturingElementInternal(). Ladybird still uses the hit test
+to focus the input under the pointer.
