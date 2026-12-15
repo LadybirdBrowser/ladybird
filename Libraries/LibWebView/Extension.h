@@ -273,6 +273,7 @@ struct ExtensionTabsAction {
         ChangeWindow,
         RemoveWindow,
         Search,
+        ListSearchEngines,
     };
     Kind kind { Kind::Error };
     // The JSON of a Result, the message of an Error, the JSON of the message of DeliverMessage, or the text that Search

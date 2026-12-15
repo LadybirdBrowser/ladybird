@@ -2124,7 +2124,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     }
 
     // NB: The functions of the search API load the search into a tab, as tabs.update() and tabs.create() do.
-    if (namespace_name == "search"sv && function_name.is_one_of("query"sv, "search"sv)) {
+    if (namespace_name == "search"sv && function_name.is_one_of("get"sv, "query"sv, "search"sv)) {
         auto qualified_name = MUST(String::formatted("search.{}", function_name));
         ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, request_id, qualified_name, arguments_json);
         return;
