@@ -345,74 +345,10 @@ void hub_skip_update_version(Arguments::SkipUpdateVersion& arguments)
 #endif
 }
 
-void hub_set_preferred_contrast(Arguments::SetPreferredContrast& arguments)
-{
-    auto& contrast = arguments.contrast;
-    Application::the().set_preferred_contrast(contrast);
-}
-
-void hub_set_preferred_motion(Arguments::SetPreferredMotion& arguments)
-{
-    auto& motion = arguments.motion;
-    Application::the().set_preferred_motion(motion);
-}
-
-void hub_set_user_agent_string(Arguments::SetUserAgentString& arguments)
-{
-    auto& user_agent = arguments.user_agent;
-    Application::the().set_user_agent_string(move(user_agent));
-}
-
-void hub_set_navigator_compatibility_mode(Arguments::SetNavigatorCompatibilityMode& arguments)
-{
-    auto& mode = arguments.mode;
-    Application::the().set_navigator_compatibility_mode(mode);
-}
-
-void hub_set_scripting_enabled(bool enabled)
-{
-    Application::the().set_scripting_enabled(enabled);
-}
-
-void hub_set_blocks_pop_ups(bool blocks)
-{
-    Application::the().set_blocks_pop_ups(blocks);
-}
-
-void hub_set_shows_line_box_borders(bool shows)
-{
-    Application::the().set_shows_line_box_borders(shows);
-}
-
-void hub_set_shows_caret_hit_test_debug_overlay(bool shows)
-{
-    Application::the().set_shows_caret_hit_test_debug_overlay(shows);
-}
-
-void hub_set_shows_compositor_layers(bool shows)
-{
-    Application::the().set_shows_compositor_layers(shows);
-}
-
-void hub_dump_cookies()
-{
-    Application::the().dump_cookies();
-}
-
-void hub_crash_compositor_process()
-{
-    Application::the().crash_compositor_process();
-}
-
 void hub_launch_devtools_client()
 {
     if (auto result = Application::the().launch_devtools_client(); result.is_error())
         WebView::Application::the().display_error_dialog(MUST(String::formatted("Unable to launch the DevTools client: {}", result.error())));
-}
-
-void hub_reset_private_browsing_session()
-{
-    Application::the().reset_private_browsing_session();
 }
 
 void hub_ui_info_changed(Arguments::UiInfoChanged& arguments)
@@ -621,11 +557,6 @@ void hub_request_platform_features_description(u64 request_id)
         ui->send<Messages::HubClient::PlatformFeaturesDescription>(request_id, Application::the().describe_platform_features_for_report({}));
 }
 
-void hub_extension_sidebar_opened(u64 view_id)
-{
-    Application::the().extension_sidebar_opened(view_id);
-}
-
 void hub_extension_command_activated(View* view, Arguments::ExtensionCommandActivated& arguments)
 {
     WebView::ExtensionActions::dispatch_command(*view, arguments.shortcut);
@@ -652,12 +583,6 @@ void hub_open_extension_options_page(View* view, Arguments::OpenExtensionOptions
         dbgln("Hub: Unable to open the options page of the extension {}: {}", extension_id, result.error());
 }
 
-void hub_set_extension_pinned(Arguments::SetExtensionPinned& arguments)
-{
-    auto& [extension_id, pinned] = arguments;
-    Application::the().set_extension_pinned(extension_id, pinned);
-}
-
 void hub_extension_popup_did_show(u64 view_id)
 {
     if (auto* popup = Application::the().extension_popup_with_view(view_id))
@@ -674,16 +599,6 @@ void hub_install_extension_from_file(Arguments::InstallExtensionFromFile& argume
 {
     auto& path = arguments.path;
     Application::the().begin_extension_install(path);
-}
-
-void hub_answer_extension_install(u64 request_id, bool accepted)
-{
-    Application::the().answer_extension_install(request_id, accepted);
-}
-
-void hub_answer_extension_permission_prompt(u64 request_id, bool accepted)
-{
-    Application::the().answer_extension_permission_prompt(request_id, accepted);
 }
 
 void hub_notification_shown(u64 id)
@@ -773,47 +688,6 @@ void hub_translator_languages_changed()
         translator->on_languages_changed();
 }
 
-void hub_cancel_download(u64 id)
-{
-    Application::the().file_downloader().cancel_download(id);
-}
-
-void hub_pause_download(u64 id)
-{
-    Application::the().file_downloader().pause_download(id);
-}
-
-void hub_resume_download(u64 id)
-{
-    Application::the().file_downloader().resume_download(id);
-}
-
-void hub_retry_download(u64 id)
-{
-    Application::the().file_downloader().retry_download(id);
-}
-
-void hub_remove_inactive_download(u64 id)
-{
-    Application::the().file_downloader().remove_inactive_download(id);
-}
-
-void hub_prune_inactive_downloads(Arguments::PruneInactiveDownloads& arguments)
-{
-    auto& is_private = arguments.is_private;
-    Application::the().file_downloader().prune_inactive_downloads(is_private);
-}
-
-void hub_pause_active_downloads()
-{
-    Application::the().file_downloader().pause_active_downloads();
-}
-
-void hub_cancel_unresumable_downloads()
-{
-    Application::the().file_downloader().cancel_unresumable_downloads();
-}
-
 void hub_window_did_report(Arguments::WindowDidReport& arguments)
 {
     auto& report = arguments.report;
@@ -824,41 +698,6 @@ void hub_window_request_done(u64 request_id, Arguments::WindowRequestDone& argum
 {
     auto& [error, window_key] = arguments;
     WebView::ExtensionTabs::window_request_done(request_id, move(error), window_key);
-}
-
-void hub_extension_history_search_done(u64 search_id, Arguments::ExtensionHistorySearchDone& arguments)
-{
-    WebView::ExtensionPlaces::history_search_done(search_id, arguments.pages);
-}
-
-void hub_history_page_visited(Arguments::HistoryPageVisited& arguments)
-{
-    WebView::ExtensionPlaces::history_page_visited(arguments.page);
-}
-
-void hub_history_pages_removed(bool all_history, Arguments::HistoryPagesRemoved& arguments)
-{
-    WebView::ExtensionPlaces::history_pages_removed(all_history, arguments.urls);
-}
-
-void hub_extension_bookmarks_read(u64 request_id, Arguments::ExtensionBookmarksRead& arguments)
-{
-    WebView::ExtensionPlaces::bookmarks_read(request_id, arguments.items_json);
-}
-
-void hub_extension_closed_tabs_read(u64 request_id, Arguments::ExtensionClosedTabsRead& arguments)
-{
-    WebView::ExtensionPlaces::closed_tabs_read(request_id, arguments.closed_tabs_json);
-}
-
-void hub_extension_closed_tab_restored(u64 request_id, Arguments::ExtensionClosedTabRestored& arguments)
-{
-    WebView::ExtensionPlaces::closed_tab_restored(request_id, arguments.error, arguments.tab_id);
-}
-
-void hub_closed_tabs_changed()
-{
-    WebView::ExtensionPlaces::closed_tabs_changed();
 }
 
 void hub_update_settings(u64 change_id, Arguments::UpdateSettings& arguments)
@@ -882,11 +721,6 @@ void hub_set_private_force_dark_for_host(Arguments::SetPrivateForceDarkForHost& 
         Application::settings().set_force_dark_for_host(host, *enabled, WebView::IsPrivate::Yes);
     else
         Application::settings().reset_private_force_dark_for_host(host);
-}
-
-void hub_destroy_view(u64 view_id)
-{
-    Application::the().destroy_view(view_id);
 }
 
 void hub_release_backing_store(u64 page_id, i32 bitmap_id)
