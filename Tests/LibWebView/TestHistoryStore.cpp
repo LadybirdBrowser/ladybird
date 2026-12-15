@@ -284,6 +284,13 @@ static void expect_history_entries_for_same_site_can_be_removed(WebView::History
         .destination = subdomain_url.serialize(),
         .was_explicit = true,
     });
+    // NB: An engagement whose History row is already gone, as after a removal that failed halfway, goes with the site.
+    store.record_omnibox_engagement({
+        .input = "news"_string,
+        .destination_kind = WebView::OmniboxDestinationKind::URL,
+        .destination = "https://news.example.com/"_string,
+        .was_explicit = true,
+    });
 
     store.remove_entries_for_same_site(example_url);
 
@@ -291,6 +298,7 @@ static void expect_history_entries_for_same_site_can_be_removed(WebView::History
     EXPECT(!store.entry_for_url(subdomain_url).has_value());
     EXPECT(store.entry_for_url(other_url).has_value());
     EXPECT(store.omnibox_engagements("docs"sv).is_empty());
+    EXPECT(store.omnibox_engagements("news"sv).is_empty());
 }
 
 TEST_CASE(record_and_lookup_history_entries)

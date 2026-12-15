@@ -502,6 +502,8 @@ ErrorOr<NonnullOwnPtr<HistoryStore>> HistoryStore::create(Database::Database& da
             destination_key ASC
         LIMIT ?3;
     )#"sv));
+    statements.omnibox_url_destination_keys = TRY(database.prepare_statement(
+        "SELECT DISTINCT destination_key FROM OmniboxEngagements WHERE destination_kind = 0;"sv));
     statements.delete_omnibox_engagements_for_url = TRY(database.prepare_statement(R"#(
         DELETE FROM OmniboxEngagements
         WHERE destination_kind = 0
@@ -1370,8 +1372,22 @@ void HistoryStore::PersistedStorage::remove_entries_for_same_site(StringView sit
             return {};
         });
 
+    // NB: The engagements are found on their own rather than through the History rows, so that removing the site again
+    //     also removes the engagements that a failed removal left after their History rows were gone.
+    Vector<String> destinations_to_remove;
+    m_database->execute_statement(
+        m_statements.omnibox_url_destination_keys,
+        [&](auto statement_id) -> ErrorOr<void> {
+            auto destination = m_database->result_column<String>(statement_id, 0);
+            if (history_entry_matches_site_key(destination.bytes_as_string_view(), site_key))
+                destinations_to_remove.append(move(destination));
+            return {};
+        });
+
     for (auto const& url : urls_to_remove)
-        remove_entry_for_url(url, RemoveHistoryEntryEngagements::Yes);
+        remove_entry_for_url(url, RemoveHistoryEntryEngagements::No);
+    for (auto const& destination : destinations_to_remove)
+        warn_of_delete_failure(m_database->try_execute_statement(m_statements.delete_omnibox_engagements_for_url, {}, destination));
 }
 
 void HistoryStore::PersistedStorage::remove_entries_accessed_since(UnixDateTime since)
