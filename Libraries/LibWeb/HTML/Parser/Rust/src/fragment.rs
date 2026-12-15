@@ -14,12 +14,9 @@
 
 use crate::known_names::known_attribute_name;
 use crate::known_names::tag_id;
-use crate::known_names::tag_id_for_name;
 use crate::scan;
 use crate::scan::CodeUnit;
 use crate::token::TagId;
-use crate::token::TagSet;
-use crate::token::tag_set;
 use ak::Utf16View;
 use std::cell::Cell;
 
@@ -175,7 +172,21 @@ impl Drop for ScannedFragment {
 /// since the host links children below a new element without running them.
 macro_rules! supported_tags {
     ($($name:tt),+ $(,)?) => {
-        const SUPPORTED_TAGS: &TagSet = tag_set![$($name),+];
+        /// Recognize a supported name and its delimiter in one pass. Each tag name
+        /// in this list has to be followed by whitespace, '/' or '>'.
+        fn supported_tag<T: CodeUnit>(input: &[T]) -> Option<(TagId, usize)> {
+            let first = (*input.first()?).into();
+            $(
+                if first == u16::from($name.as_bytes()[0])
+                    && let Some(&next) = input.get($name.len())
+                    && (matches!(next.into(), 0x2F | 0x3E) || is_tag_whitespace(next.into()))
+                    && equals_ascii(&input[..$name.len()], $name.as_bytes())
+                {
+                    return Some((tag_id!($name), $name.len()));
+                }
+            )+
+            None
+        }
 
         /// The identity of the `Utf16FlyString` of every supported tag, by tag id.
         #[cfg(not(test))]
@@ -482,7 +493,7 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
     fn scan_attribute(&mut self, tag: TagId, first_attribute: usize) -> bool {
         let input = self.input;
         let name_start = self.offset;
-        let name = self.scan_name();
+        let name = self.scan_attribute_name();
         // NB: Customized built-in elements, and elements that keep a null custom element registry, are made by the
         //     general parser.
         if name.is_empty()
@@ -553,14 +564,13 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
     }
 
     fn scan_supported_tag(&mut self) -> Option<TagId> {
-        let name = self.scan_name();
-        let tag = tag_id_for_name(scan::ascii_name_bytes(name, &mut [0; 32])?);
-        (tag != TagId::UNKNOWN && SUPPORTED_TAGS.contains(tag)).then_some(tag)
+        let (tag, length) = supported_tag(&self.input[self.offset..])?;
+        self.offset += length;
+        Some(tag)
     }
 
-    /// Scans a tag name or an attribute name of lowercase ASCII letters, digits and hyphens. Other names are for the
-    /// general parser, which is what finding no name where one has to be leads to.
-    fn scan_name(&mut self) -> &'a [T] {
+    /// Scans an attribute name of lowercase ASCII letters, digits and hyphens. Leave other names to the general parser.
+    fn scan_attribute_name(&mut self) -> &'a [T] {
         let input = self.input;
         let start = self.offset;
         while matches!(self.peek(), 0x61..=0x7A | 0x30..=0x39 | 0x2D) {
@@ -869,6 +879,21 @@ mod tests {
         let too_deep = "<div>".repeat(MAX_OPEN_ELEMENTS + 1) + &"</div>".repeat(MAX_OPEN_ELEMENTS + 1);
         assert!(!accepts(&too_deep));
         assert!(accepts(&too_deep["<div>".len()..too_deep.len() - "</div>".len()]));
+    }
+
+    #[test]
+    fn supported_tag_names_end_at_a_delimiter() {
+        for name in ["s", "span", "strong", "strike", "i", "a", "article", "aside"] {
+            for space in ["", " ", "\t", "\n", "\u{c}"] {
+                assert!(accepts(&format!("<{name}{space}></{name}>")));
+            }
+            for suffix in ["0", "x", "-a", "É", "字"] {
+                assert!(!accepts(&format!("<{name}{suffix}></{name}{suffix}>")));
+            }
+            assert!(!accepts(&format!("<{name}")));
+        }
+        assert!(accepts("<br/>"));
+        assert!(!accepts("<bravo/>"));
     }
 
     #[test]
