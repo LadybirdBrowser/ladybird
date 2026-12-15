@@ -501,7 +501,6 @@ pub struct Request {
     network_error: Option<Requests_NetworkError>,
     timing_info: Option<Requests_RequestTimingInfo>,
 
-    content_decoding_disabled: bool,
     address_selection_hint: Option<u32>,
     /// The credentials that the UI process supplied for a 401 response, which the request is sent with once more. A
     /// request is sent with supplied credentials at most once.
@@ -767,34 +766,6 @@ pub fn curl_code_to_network_error(code: c_int) -> Requests_NetworkError {
         CURLE_BAD_CONTENT_ENCODING => Requests_NetworkError::InvalidContentEncoding,
         _ => Requests_NetworkError::Unknown,
     }
-}
-
-/// <https://everything.curl.dev/internals/content-encoding.html#supported-content-encodings>
-fn curl_supports_content_encoding(encoding: &[u8]) -> bool {
-    let is_one_of = |names: &[&[u8]]| names.iter().any(|name| encoding.eq_ignore_ascii_case(name));
-
-    if is_one_of(&[b"identity", b"none"]) {
-        return true;
-    }
-
-    let features = curl::version_info().features;
-    if features & CURL_VERSION_LIBZ != 0 && is_one_of(&[b"deflate", b"gzip", b"x-gzip"]) {
-        return true;
-    }
-    if features & CURL_VERSION_BROTLI != 0 && is_one_of(&[b"br"]) {
-        return true;
-    }
-    features & CURL_VERSION_ZSTD != 0 && is_one_of(&[b"zstd"])
-}
-
-fn response_has_unsupported_content_encoding(headers: &HeaderList) -> bool {
-    let Some(content_encoding) = headers.get(b"Content-Encoding") else {
-        return false;
-    };
-    content_encoding
-        .split(|&byte| byte == b',')
-        .map(normalize_header_value)
-        .any(|encoding| !encoding.is_empty() && !curl_supports_content_encoding(encoding))
 }
 
 fn to_wire_headers(headers: &HeaderList) -> Vec<HTTP_Header> {
@@ -1140,7 +1111,6 @@ impl Request {
                 bytes_transferred_to_client: 0,
                 network_error: None,
                 timing_info: None,
-                content_decoding_disabled: false,
                 address_selection_hint: parameters.address_selection_hint,
                 supplied_credentials: None,
                 was_answered_with_supplied_credentials: false,
@@ -2032,40 +2002,6 @@ impl Request {
             self.free_curl_structs();
             self.reset_for_retry();
             self.transition_to_state(State::DnsLookup);
-            return;
-        }
-
-        // Fetch requires unsupported content codings to be treated as identity:
-        // https://fetch.spec.whatwg.org/#handle-content-codings
-        //
-        // libcurl instead reports CURLE_BAD_CONTENT_ENCODING whenever automatic content decoding encounters an unknown
-        // coding. Retry safe requests with decoding disabled so that libcurl passes the response body through
-        // unchanged. Restricting this to responses that actually contain an unsupported coding ensures malformed data
-        // using a supported coding still produces a network error. Unsafe methods cannot be retried without
-        // potentially repeating their side effects, so they continue to fail until content decoding moves out of
-        // libcurl.
-        // https://github.com/curl/curl/discussions/21293
-        if result_code == CURLE_BAD_CONTENT_ENCODING
-            && is_safe_method(&self.method)
-            && !self.content_decoding_disabled
-            && !self.sent_response_headers_to_client
-            && self.bytes_transferred_to_client == 0
-            && response_has_unsupported_content_encoding(&self.response_headers)
-        {
-            // The response itself arrived intact, so its cookies and HSTS policy take effect before it is fetched
-            // again.
-            if self.defer_until_response_cookies_and_hsts_policy_are_stored(continuation) {
-                return;
-            }
-
-            // NB: A 401 to the supplied credentials is fetched again without them, so that they are sent once only.
-            if self.status_code.unwrap_or_else(|| self.acquire_status_code()) == 401 {
-                self.supplied_credentials = None;
-            }
-            self.free_curl_structs();
-            self.content_decoding_disabled = true;
-            self.reset_for_retry();
-            self.transition_to_state(State::RetrieveCookie);
             return;
         }
 
@@ -3617,13 +3553,8 @@ impl Request {
             return;
         }
 
-        if self.content_decoding_disabled {
-            self.set_string_option(CURLOPT_ACCEPT_ENCODING, b"identity");
-            self.set_long_option(CURLOPT_HTTP_CONTENT_DECODING, 0);
-        } else {
-            // Empty string lets curl define the accepted encodings.
-            self.set_string_option(CURLOPT_ACCEPT_ENCODING, b"");
-        }
+        // Empty string lets curl define the accepted encodings.
+        self.set_string_option(CURLOPT_ACCEPT_ENCODING, b"");
 
         self.set_url_options();
 
