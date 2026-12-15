@@ -1372,6 +1372,12 @@ impl FloatBand {
             ..Self::default()
         }
     }
+
+    /// The first band covers even the smallest offset. Each boundary after that at or
+    /// before `block_offset` advances the index of the band containing it by one.
+    fn index_at(bands: &[Self], block_offset: CssPixels) -> usize {
+        bands[1..].partition_point(|band| band.block_start <= block_offset)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -3081,21 +3087,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         automatic_block_size.get()
     }
 
-    fn band_index_at(&self, block_offset: CssPixels) -> usize {
-        let bands = self.bands.borrow();
-        assert!(!bands.is_empty());
-        let mut index = 0;
-        for (candidate, band) in bands.iter().enumerate().skip(1) {
-            if band.block_start > block_offset {
-                break;
-            }
-            index = candidate;
-        }
-        index
-    }
-
     fn band_at(&self, block_offset: CssPixels) -> FloatBand {
-        self.bands.borrow()[self.band_index_at(block_offset)]
+        let bands = self.bands.borrow();
+        bands[FloatBand::index_at(&bands, block_offset)]
     }
 
     fn note_float_read_from(&self, block_position_in_root: CssPixels) {
@@ -3118,10 +3112,9 @@ impl<'pass> BlockFormattingContext<'pass> {
 
     pub(crate) fn next_float_band_block_start_after(&self, block_offset_in_root: CssPixels) -> Option<CssPixels> {
         self.note_float_read_from(block_offset_in_root);
-        self.bands
-            .borrow()
-            .iter()
-            .find(|band| band.block_start > block_offset_in_root)
+        let bands = self.bands.borrow();
+        bands
+            .get(FloatBand::index_at(&bands, block_offset_in_root) + 1)
             .map(|band| band.block_start)
     }
 
@@ -3149,16 +3142,13 @@ impl<'pass> BlockFormattingContext<'pass> {
     fn merged_band(&self, block_start_in_root: CssPixels, block_end_in_root: CssPixels) -> FloatBand {
         self.note_float_read_from(block_start_in_root);
         let bands = self.bands.borrow();
-        assert!(!bands.is_empty());
-        let first_index = self.band_index_at(block_start_in_root);
+        let first = FloatBand::index_at(&bands, block_start_in_root);
+        let mut merged = bands[first];
         if block_end_in_root <= block_start_in_root {
-            return bands[first_index];
+            return merged;
         }
-        let mut merged = FloatBand {
-            block_start: block_start_in_root,
-            ..FloatBand::default()
-        };
-        for band in bands.iter().skip(first_index) {
+        merged.block_start = block_start_in_root;
+        for band in &bands[first + 1..] {
             if band.block_start >= block_end_in_root {
                 break;
             }
