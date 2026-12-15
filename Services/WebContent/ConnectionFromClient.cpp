@@ -1715,6 +1715,11 @@ void ConnectionFromClient::storage_area_write_refused(Web::StorageAPI::StorageAr
     Web::StorageAPI::storage_area_did_refuse_write(area_id, move(keys), move(values));
 }
 
+void ConnectionFromClient::storage_area_write_failed(Web::StorageAPI::StorageAreaId area_id)
+{
+    Web::StorageAPI::storage_area_did_fail_write(area_id);
+}
+
 void ConnectionFromClient::storage_area_reset(Web::StorageAPI::StorageAreaId area_id, Vector<Utf16String> keys, Vector<Utf16String> values)
 {
     Web::StorageAPI::storage_area_did_reset(area_id, move(keys), move(values));

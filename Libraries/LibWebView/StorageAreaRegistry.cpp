@@ -42,6 +42,13 @@ Optional<StorageAreaRegistry::Connection> StorageAreaRegistry::connect(StorageAr
     if (storage_endpoint != StorageEndpointType::LocalStorage && storage_endpoint != StorageEndpointType::SessionStorage)
         return {};
 
+    // NB: A bottle that cannot be read is unavailable, as one that the jar cannot resolve is, rather than empty.
+    jar.mark_accessed(storage_endpoint, storage_key);
+    auto items = jar.get_all_items(storage_endpoint, storage_key);
+    auto usage = jar.bottle_usage(storage_endpoint, storage_key);
+    if (items.is_error() || usage.is_error())
+        return {};
+
     StorageBottleLocation location { storage_endpoint, storage_key };
     auto& area = m_areas.ensure(&jar).ensure(location, [&] { return Area { &jar, storage_endpoint, storage_key, {} }; });
 
@@ -55,8 +62,7 @@ Optional<StorageAreaRegistry::Connection> StorageAreaRegistry::connect(StorageAr
     m_live_connections.set(id, LiveConnection { &jar, location, &listener });
     m_issued_ids.ensure(&listener).set(id);
 
-    jar.mark_accessed(storage_endpoint, storage_key);
-    return Connection { id, jar.get_all_items(storage_endpoint, storage_key), jar.bottle_usage(storage_endpoint, storage_key) };
+    return Connection { id, items.release_value(), usage.value() };
 }
 
 void StorageAreaRegistry::disconnect(StorageAreaListener& listener, Web::StorageAPI::StorageAreaId id)
@@ -105,6 +111,16 @@ StorageAreaRegistry::Area* StorageAreaRegistry::connected_area(StorageAreaListen
     return area_for(*live->jar, live->location);
 }
 
+// NB: When the bottle cannot be read either, the writer takes back the one write rather than be told the bottle is empty.
+void StorageAreaRegistry::refuse_write(StorageAreaListener& listener, Web::StorageAPI::StorageAreaId id, Area const& area)
+{
+    auto items = area.jar->get_all_items(area.storage_endpoint, area.storage_key);
+    if (items.is_error())
+        listener.storage_area_write_failed(id);
+    else
+        listener.storage_area_write_refused(id, items.release_value());
+}
+
 void StorageAreaRegistry::set_item(StorageAreaListener& listener, Web::StorageAPI::StorageAreaId id, Utf16String const& key, Utf16String const& value, String const& url)
 {
     auto* area = connected_area(listener, id);
@@ -118,7 +134,7 @@ void StorageAreaRegistry::set_item(StorageAreaListener& listener, Web::StorageAP
     // The writer applied the write to its mirror before sending it, on the strength of the same quota rule — so a
     // refusal means another process filled the bottle in between, and the writer has to reload it to agree again.
     if (result.has<StorageOperationError>())
-        listener.storage_area_write_refused(id, area->jar->get_all_items(area->storage_endpoint, area->storage_key));
+        refuse_write(listener, id, *area);
     else
         listener.storage_area_write_acknowledged(id);
 }
@@ -130,9 +146,14 @@ void StorageAreaRegistry::remove_item(StorageAreaListener& listener, Web::Storag
         return;
 
     m_current_write = CurrentWrite { &listener, url };
-    area->jar->remove_item(area->storage_endpoint, area->storage_key, key);
+    auto succeeded = area->jar->remove_item(area->storage_endpoint, area->storage_key, key);
     m_current_write.clear();
-    listener.storage_area_write_acknowledged(id);
+
+    // NB: A write that the database could not take is undone in the writer's mirror, as a refused set is.
+    if (!succeeded)
+        refuse_write(listener, id, *area);
+    else
+        listener.storage_area_write_acknowledged(id);
 }
 
 void StorageAreaRegistry::clear(StorageAreaListener& listener, Web::StorageAPI::StorageAreaId id, String const& url)
@@ -142,9 +163,14 @@ void StorageAreaRegistry::clear(StorageAreaListener& listener, Web::StorageAPI::
         return;
 
     m_current_write = CurrentWrite { &listener, url };
-    area->jar->clear_storage_key(area->storage_endpoint, area->storage_key);
+    auto succeeded = area->jar->clear_storage_key(area->storage_endpoint, area->storage_key);
     m_current_write.clear();
-    listener.storage_area_write_acknowledged(id);
+
+    // NB: A write that the database could not take is undone in the writer's mirror, as a refused set is.
+    if (!succeeded)
+        refuse_write(listener, id, *area);
+    else
+        listener.storage_area_write_acknowledged(id);
 }
 
 void StorageAreaRegistry::did_change(Badge<StorageJar>, StorageJar& jar, StorageChange const& change)
@@ -162,10 +188,13 @@ void StorageAreaRegistry::did_change(Badge<StorageJar>, StorageJar& jar, Storage
             auto* listener = listener_id.key;
             if (listener == writer)
                 continue;
-            if (change.type == StorageChange::Type::Reset)
-                listener->storage_area_reset(listener_id.value, jar.get_all_items(change.storage_endpoint, change.storage_key));
-            else
+            if (change.type == StorageChange::Type::Reset) {
+                // NB: A mirror whose bottle cannot be read keeps what it shows rather than be told the bottle is empty.
+                if (auto items = jar.get_all_items(change.storage_endpoint, change.storage_key); !items.is_error())
+                    listener->storage_area_reset(listener_id.value, items.release_value());
+            } else {
                 listener->storage_area_changed(listener_id.value, change.key, change.old_value, change.new_value, writer_url.value_or(change.storage_key));
+            }
         }
     }
 

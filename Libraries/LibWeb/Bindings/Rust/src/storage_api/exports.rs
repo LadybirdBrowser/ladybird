@@ -248,6 +248,13 @@ pub unsafe extern "C" fn web_rust_storage_api_storage_area_did_refuse_write(
     dispatch(vm, StorageAreaMirror::did_refuse_write(id, keys, values));
 }
 
+/// The owner could neither apply the oldest write it hasn't answered nor read its map.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_storage_api_storage_area_did_fail_write(id: u64) {
+    let vm = Vm::of_this_thread();
+    dispatch(vm, StorageAreaMirror::did_fail_write(id));
+}
+
 /// The owner's map is now the keys and the values, raw AK::Utf16Strings that C++ hands over.
 ///
 /// # Safety

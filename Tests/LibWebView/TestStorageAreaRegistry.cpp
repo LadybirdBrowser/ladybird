@@ -6,6 +6,7 @@
 
 #include <AK/Vector.h>
 #include <LibCore/System.h>
+#include <LibDatabase/Database.h>
 #include <LibTest/TestCase.h>
 #include <LibWebView/StorageAreaRegistry.h>
 #include <LibWebView/StorageJar.h>
@@ -20,6 +21,7 @@ struct Event {
         Changed,
         Acknowledged,
         Refused,
+        Failed,
         Reset,
     };
 
@@ -47,6 +49,10 @@ public:
     virtual void storage_area_write_refused(StorageAreaId area_id, Vector<WebView::StorageItem> items) override
     {
         events.append({ Event::Kind::Refused, area_id, {}, {}, {}, {}, move(items) });
+    }
+    virtual void storage_area_write_failed(StorageAreaId area_id) override
+    {
+        events.append({ Event::Kind::Failed, area_id, {}, {}, {}, {}, {} });
     }
     virtual void storage_area_reset(StorageAreaId area_id, Vector<WebView::StorageItem> items) override
     {
@@ -322,7 +328,7 @@ TEST_CASE(connect_refuses_endpoints_that_are_not_web_storage)
     EXPECT(!registry.connect(a, *jar, StorageEndpointType::ServiceWorkerRegistrations, KEY).has_value());
     EXPECT(registry.connect(a, *jar, StorageEndpointType::LocalStorage, KEY).has_value());
     EXPECT(registry.connect(a, *jar, StorageEndpointType::SessionStorage, KEY).has_value());
-    EXPECT_EQ(jar->bottle_usage(StorageEndpointType::Caches, KEY), 0u);
+    EXPECT_EQ(jar->bottle_usage(StorageEndpointType::Caches, KEY).value(), 0u);
 }
 
 TEST_CASE(connect_marks_the_bottle_accessed)
@@ -359,4 +365,28 @@ TEST_CASE(devtools_hears_every_change_whoever_made_it)
     EXPECT_EQ(seen[0], WebView::StorageChange::Type::Set);
     EXPECT_EQ(seen[1], WebView::StorageChange::Type::Removed);
     registry.on_change_for_devtools = nullptr;
+}
+
+TEST_CASE(writes_that_the_database_does_not_take_are_refused)
+{
+    auto& registry = WebView::StorageAreaRegistry::the();
+    auto database = TRY_OR_FAIL(Database::Database::create_memory_backed());
+    EXPECT_EQ(TRY_OR_FAIL(WebView::StorageJar::migrate_schema(*database)), Database::MigrationOutcome::Success);
+    auto jar = TRY_OR_FAIL(WebView::StorageJar::create(*database));
+    jar->set_item(StorageEndpointType::LocalStorage, KEY, "k"_utf16, "v"_utf16);
+    TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = ON;"));
+
+    FakeListener a;
+    auto connection = registry.connect(a, *jar, StorageEndpointType::LocalStorage, KEY).value();
+    EXPECT_EQ(connection.items.size(), 1u);
+
+    registry.set_item(a, connection.id, "k"_utf16, "w"_utf16, URL);
+    registry.remove_item(a, connection.id, "k"_utf16, URL);
+    registry.clear(a, connection.id, URL);
+    EXPECT_EQ(a.events.size(), 3u);
+    for (auto const& event : a.events) {
+        EXPECT_EQ(event.kind, Event::Kind::Refused);
+        EXPECT_EQ(event.items.size(), 1u);
+    }
+    EXPECT_EQ(jar->get_item(StorageEndpointType::LocalStorage, KEY, "k"_utf16), Optional<Utf16String> { "v"_utf16 });
 }

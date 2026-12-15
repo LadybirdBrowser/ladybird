@@ -33,6 +33,8 @@ public:
     virtual void storage_area_write_acknowledged(Web::StorageAPI::StorageAreaId) = 0;
     // A write the jar refused, with everything the bottle holds, so the writer can fall back in line with it.
     virtual void storage_area_write_refused(Web::StorageAPI::StorageAreaId, Vector<StorageItem>) = 0;
+    // A write the jar could not apply, when what the bottle holds could not be read either.
+    virtual void storage_area_write_failed(Web::StorageAPI::StorageAreaId) = 0;
     // The bottle changed in a way not worth describing key by key; this is everything it holds now.
     virtual void storage_area_reset(Web::StorageAPI::StorageAreaId, Vector<StorageItem>) = 0;
 };
@@ -85,6 +87,8 @@ private:
         String storage_key;
         HashMap<StorageAreaListener*, Web::StorageAPI::StorageAreaId> listener_ids;
     };
+
+    void refuse_write(StorageAreaListener&, Web::StorageAPI::StorageAreaId, Area const&);
 
     // What a live id names.
     struct LiveConnection {
