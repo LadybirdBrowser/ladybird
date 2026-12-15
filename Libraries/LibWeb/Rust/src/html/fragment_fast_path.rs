@@ -250,35 +250,30 @@ fn build(
     let mut attribute_names: Vec<*mut QualifiedNameImpl> = Vec::new();
     let mut attribute_values: Vec<usize> = Vec::new();
 
-    let tag_names = fragment.tag_names();
-    // OPTIMIZATION: Markup repeats a few tag names, so the element interface for each one is found once. The scanner
-    //               numbers the tag names of the fragment, and an element is made from the interface with the number of
-    //               its tag name.
-    let mut tag_interfaces: Vec<Option<TagInterface>> = Vec::new();
-    tag_interfaces.resize_with(tag_names.len(), || None);
+    // Every tag name on the tape belongs to an element we will make, and the scanner
+    // numbers them in order of appearance. Resolve them in that order once.
+    let mut tag_interfaces = Vec::with_capacity(fragment.tag_names().len());
+    for &tag_name in fragment.tag_names() {
+        // NB: The name is held until the nodes are built.
+        // SAFETY: The scanner gives the raw word of a live interned string.
+        let qualified_name =
+            unsafe { qualified_name::ensure(main_thread, tag_name, 0, namespace::HTML.raw_identity()) };
+        // SAFETY: The name is held.
+        let local_name = unsafe { qualified_name.as_ref() }.local_name();
+        // NB: The scanner takes no custom element names, which all hold a hyphen. One that it took
+        //     regardless would get its definition looked up.
+        let interface = (!units_contain_ascii(local_name.units(), b'-')).then(|| html_element_interface(local_name));
+        tag_interfaces.push(TagInterface {
+            qualified_name,
+            interface,
+            repeated_attributes: None,
+        });
+    }
     let attributes = fragment.attributes();
     for operation in fragment.operations() {
         match operation.kind {
             RustFfiHtmlFragmentOperationKind::OpenElement | RustFfiHtmlFragmentOperationKind::AppendVoidElement => {
-                let tag_slot = usize::from(operation.tag_slot);
-                let tag_interface = tag_interfaces[tag_slot].get_or_insert_with(|| {
-                    // NB: The name is held until the nodes are built.
-                    // SAFETY: The scanner gives the raw word of a live interned string.
-                    let qualified_name = unsafe {
-                        qualified_name::ensure(main_thread, tag_names[tag_slot], 0, namespace::HTML.raw_identity())
-                    };
-                    // SAFETY: The name is held.
-                    let local_name = unsafe { qualified_name.as_ref() }.local_name();
-                    // NB: The scanner takes no custom element names, which all hold a hyphen. One that it took
-                    //     regardless would get its definition looked up.
-                    let interface =
-                        (!units_contain_ascii(local_name.units(), b'-')).then(|| html_element_interface(local_name));
-                    TagInterface {
-                        qualified_name,
-                        interface,
-                        repeated_attributes: None,
-                    }
-                });
+                let tag_interface = &mut tag_interfaces[usize::from(operation.tag_slot)];
                 // SAFETY: The name is held.
                 let name = unsafe { tag_interface.qualified_name.as_ref() };
                 let element = match tag_interface.interface {
@@ -410,7 +405,7 @@ fn build(
             }
         }
     }
-    for tag_interface in tag_interfaces.into_iter().flatten() {
+    for tag_interface in tag_interfaces {
         release_qualified_name(main_thread, tag_interface.qualified_name);
         if let Some(run) = tag_interface.repeated_attributes {
             run.release(main_thread);
