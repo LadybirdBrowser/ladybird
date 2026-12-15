@@ -32,9 +32,14 @@ ExtensionRegistry::ExtensionRegistry(Optional<ByteString> uuids_path, StringView
 
 ExtensionRegistry::~ExtensionRegistry()
 {
-    for (auto& extension : m_extensions)
-        extension->did_unload({});
+    unload_all_for_exit();
     FFI::web_extensions_registry_destroy(m_registry);
+}
+
+void ExtensionRegistry::unload_all_for_exit()
+{
+    for (auto& extension : exchange(m_extensions, {}))
+        extension->did_unload({});
 }
 
 ErrorOr<void, String> ExtensionRegistry::forget(StringView id)
