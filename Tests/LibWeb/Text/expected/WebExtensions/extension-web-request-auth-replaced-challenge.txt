@@ -1,0 +1,3 @@
+replaced: 200 ok replaced
+replaced: 2 requests
+replaced: onAuthRequired basic test, responseHeaders WWW-Authenticate: Basic realm="replaced", X-Edited: yes

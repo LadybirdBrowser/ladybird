@@ -942,8 +942,13 @@ void headers_received(RefPtr<BrowsingSession> const& session, DecisionID web_req
     dispatch_for_request_server("onHeadersReceived"sv, web_request_id, move(request), move(decide_request), [web_request_id, takes_supplied_credentials](ExtensionWebRequest request, Decision decision, auto decide_request) {
         if (decision.redirect_url.has_value())
             return decide_request(move(decision));
-        if (decision.headers.has_value())
+        // onAuthRequired names the challenge of the server, which RequestServer answers, whatever headers the listeners
+        // of onHeadersReceived gave the response.
+        if (decision.headers.has_value()) {
+            if (request.status_code == 401u || request.status_code == 407u)
+                request.challenge_headers = move(request.response_headers);
             request.response_headers = *decision.headers;
+        }
         auto response_started = [](ExtensionWebRequest const& request) {
             if (!redirect_url_of(request).has_value())
                 notify("onResponseStarted"sv, request);

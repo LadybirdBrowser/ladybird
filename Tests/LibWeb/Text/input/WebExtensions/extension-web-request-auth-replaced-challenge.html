@@ -1,0 +1,12 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="auth-required-helpers.js"></script>
+<script>
+    // onAuthRequired names the challenge of the server, which the credentials answer, also when a listener of
+    // onHeadersReceived replaced it, and shows the headers that the listener gave the response.
+    promiseTest(async () => {
+        await runAuthRequiredTest(["auth-required-replaced-challenge"], {
+            replaced: {},
+        });
+    });
+</script>

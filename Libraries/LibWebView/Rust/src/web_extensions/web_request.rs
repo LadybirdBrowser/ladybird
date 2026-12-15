@@ -169,6 +169,9 @@ pub struct RequestInfo<'a> {
     pub status_line: &'a str,
     pub ip: &'a str,
     pub response_headers: &'a [Header],
+    /// The headers that the server sent with a response that asks for authentication, if listeners of onHeadersReceived
+    /// changed them, for onAuthRequired to name the challenge of the server.
+    pub challenge_headers: Option<&'a [Header]>,
     /// Whether the response is one that the HTTP cache stored.
     pub from_cache: bool,
     /// The ID of the tab that the request is for, or -1.
@@ -833,7 +836,8 @@ impl WebRequestListeners {
             }
             "onAuthRequired" => {
                 let is_proxy = request.status_code == Some(407);
-                let (scheme, realm) = challenge_of(request.response_headers, is_proxy);
+                let (scheme, realm) =
+                    challenge_of(request.challenge_headers.unwrap_or(request.response_headers), is_proxy);
                 details.insert("scheme".to_owned(), json!(scheme));
                 if let Some(realm) = realm {
                     details.insert("realm".to_owned(), json!(realm));
@@ -1222,6 +1226,7 @@ mod tests {
             ip: "",
             from_cache: false,
             response_headers: &[],
+            challenge_headers: None,
             tab_id: 3,
             window_id: 7,
             frame_id: 0,
