@@ -146,8 +146,8 @@ public:
         InNewWindow,
         InTargetWindow,
     };
-    // Reopens the given closed tab or window, or else the one closed most recently.
-    void reopen_recently_closed_tab(BrowserWindow* target_window, Optional<SessionWindowId> = {}, ReopenClosedWindow = ReopenClosedWindow::InNewWindow);
+    // Reopens the given closed tab or window, or else the one closed most recently, and gives the tab that it activated.
+    Tab* reopen_recently_closed_tab(BrowserWindow* target_window, Optional<SessionWindowId> = {}, ReopenClosedWindow = ReopenClosedWindow::InNewWindow);
     void open_file();
 
     void restart_private_browsing_session();

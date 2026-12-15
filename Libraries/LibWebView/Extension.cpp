@@ -764,6 +764,42 @@ ExtensionAPIAnswer Extension::bookmarks_result(StringView function_name, StringV
     return answer;
 }
 
+ErrorOr<Extension::SessionsRequest, String> Extension::sessions_request(StringView function_name, StringView arguments_json) const
+{
+    if (!m_extension)
+        return "The extension is not loaded"_string;
+    struct Context {
+        Optional<SessionsRequest> request;
+        String error;
+    } context;
+    FFI::web_extensions_extension_sessions_request(
+        m_extension, bytes_of(function_name), bytes_of(arguments_json), &context,
+        [](void* context, bool restore, u64 value, bool has_closed_tab_id) {
+            static_cast<Context*>(context)->request = SessionsRequest {
+                .restore = restore,
+                .max_results = restore ? 0 : value,
+                .closed_tab_id = has_closed_tab_id ? Optional<u64> { value } : OptionalNone {},
+            };
+        },
+        [](void* context, FFI::FfiBytes error) { static_cast<Context*>(context)->error = string_of(error); });
+    if (!context.request.has_value())
+        return context.error;
+    return context.request.release_value();
+}
+
+ExtensionAPIAnswer Extension::sessions_recently_closed_result(StringView closed_tabs_json, u64 max_results)
+{
+    ExtensionAPIAnswer answer { ExtensionAPIAnswer::Kind::Error, "The extension is not loaded"_string };
+    if (!m_extension)
+        return answer;
+    FFI::web_extensions_extension_sessions_recently_closed_result(m_extension, bytes_of(closed_tabs_json), max_results, &answer, [](void* context, bool is_error, FFI::FfiBytes string) {
+        auto& answer = *static_cast<ExtensionAPIAnswer*>(context);
+        answer.kind = is_error ? ExtensionAPIAnswer::Kind::Error : ExtensionAPIAnswer::Kind::Result;
+        answer.value = string_of(string);
+    });
+    return answer;
+}
+
 Optional<String> Extension::setting_change_event(StringView setting) const
 {
     Optional<String> arguments;

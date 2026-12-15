@@ -154,6 +154,7 @@ private:
     virtual void window_request(WebView::WindowRequest request) override;
     virtual void extension_history_search(WebView::ExtensionHistorySearch search) override;
     virtual void extension_bookmarks_read(u64 request_id) override;
+    virtual void extension_sessions_request(u64 request_id, bool restore, Optional<u64> closed_tab_id) override;
     virtual void app_display_error_dialog(String message) override;
     virtual void app_display_openssl_mismatch(String curl_openssl_version, String linked_openssl_version) override;
     virtual void app_display_update_check_result(WebView::UpdateCheckResult::Kind, Optional<String> version, Optional<URL::URL> release_notes, WebView::InstallMethod, WebView::UpdateCheckTrigger) override;
