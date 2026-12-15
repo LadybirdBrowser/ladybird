@@ -549,6 +549,16 @@ void HubConnection::extension_install_prompt(Hub::ExtensionInstallPrompt prompt)
     show_extension_install_prompt(prompt);
 }
 
+void HubConnection::extension_permission_prompt(Hub::ExtensionPermissionPrompt prompt)
+{
+    show_extension_permission_prompt(prompt);
+}
+
+void HubConnection::extension_permission_prompt_close(u64 request_id)
+{
+    close_extension_permission_prompt(request_id);
+}
+
 void HubConnection::extension_notice(String title, String text)
 {
     show_extension_notice(title, text);
