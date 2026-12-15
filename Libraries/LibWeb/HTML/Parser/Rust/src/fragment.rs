@@ -615,7 +615,11 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
     }
 
     fn consume(&mut self, byte: u8) -> bool {
-        if self.offset == self.input.len() || self.peek() != u16::from(byte) {
+        if self
+            .input
+            .get(self.offset)
+            .is_none_or(|&unit| unit.into() != u16::from(byte))
+        {
             return false;
         }
         self.offset += 1;
