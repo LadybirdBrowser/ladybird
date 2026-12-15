@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<div id="container"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const repeated = '<span id="item" class="a b" data-value="x>y"></span>';
+        const other = '<span id="next" class="a c" data-value="x>z"></span>';
+        container.innerHTML = repeated.repeat(3) + "<span></span>" + repeated + other + repeated.repeat(2);
+
+        const items = container.querySelectorAll("#item.b[data-value]");
+        println(items.length);
+        println(document.getElementById("item") === items[0]);
+        println(container.querySelector(".c").dataset.value);
+
+        items[0].id = "changed";
+        items[3].classList.remove("a");
+        const attribute = items[4].getAttributeNode("data-value");
+        println(attribute.ownerElement === items[4]);
+        attribute.value = "edited";
+
+        println(document.getElementById("item") === items[1]);
+        for (const element of container.children)
+            println(JSON.stringify([element.id, element.className, element.getAttribute("data-value")]));
+    });
+</script>
