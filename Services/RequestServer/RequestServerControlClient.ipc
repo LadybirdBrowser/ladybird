@@ -35,6 +35,15 @@ endpoint RequestServerControlClient
     // A request that the webRequest listeners of extensions may see finished, with the error that it failed with, if it
     // did. status_code: that of the response, or 0 if there was none. extension_request_id: as for the other events.
     web_request_finished(int client_id, Optional<u64> page_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, Vector<HTTP::Header> response_headers, Optional<Requests::NetworkError> network_error, bool was_stopped, u64 awaited_web_request_id, bool from_cache) =|
+    // More of the body of a filtered response, see filter_response_body(). At most 64 KiB at a time, and at most 1 MiB
+    // that the UI process has yet to acknowledge.
+    response_body_filter_data(u64 filter_id, ByteBuffer data) =|
+    // All of the body of a filtered response arrived, and was sent.
+    response_body_filter_finished(u64 filter_id) =|
+    // The filter ends without the whole body: the response failed, the request stopped, or the filter could not start.
+    // reason: 0 if it failed, 1 if the response is a redirect, whose body goes to the client unfiltered, and 2 if the body
+    // is too large to filter, whose rest goes to the client unfiltered.
+    response_body_filter_failed(u64 filter_id, u8 reason) =|
     store_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, Vector<HTTP::Cookie::ParsedCookie> cookies, Optional<HTTP::HSTS::ParsedHSTSPolicy> hsts_policy) =|
 
     // Details describe unnamed errors.
