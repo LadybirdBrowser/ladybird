@@ -1326,6 +1326,12 @@ impl<'text> TextChunker<'text> {
             && !(self.should_respect_linebreaks && code_point == '\n' as u32)
     }
 
+    fn collapses_with_previous(&self, code_point: u32) -> bool {
+        self.is_collapsible(code_point)
+            && self.current_index > 0
+            && self.is_collapsible(code_point_at(self.text, self.current_index - 1))
+    }
+
     fn is_at_line_break_opportunity(&self) -> bool {
         self.should_wrap_lines
             && self.current_index >= self.grapheme_end
@@ -1506,7 +1512,8 @@ impl<'text> TextChunker<'text> {
                 return None;
             }
 
-            let expected_font = self.expected_font_for(self.current_code_point());
+            let first_code_point = self.current_code_point();
+            let expected_font = self.expected_font_for(first_code_point);
             let mut pending = PendingChunk {
                 start: self.current_index,
                 font_index: self.index_of_font(expected_font),
@@ -1515,6 +1522,16 @@ impl<'text> TextChunker<'text> {
                 broken_on_tab: false,
                 grapheme_end_at_start: self.grapheme_end,
             };
+
+            // A space between words forms a chunk of its own when wrapping or collapsing whitespace.
+            // We already have its font, bidi level and orientation. Advance over the whole grapheme.
+            if first_code_point == u32::from(b' ')
+                && (self.should_wrap_lines || self.should_collapse_whitespace)
+                && !self.collapses_with_previous(first_code_point)
+            {
+                self.advance_to_next_chunk_boundary();
+                return self.try_commit_chunk_at_cursor(&pending, false);
+            }
 
             self.current_index += ascii_word_prefix_to_skip(&self.text[self.current_index..], self.word_characters);
             while self.current_index < self.text.len() {
@@ -1563,10 +1580,7 @@ impl<'text> TextChunker<'text> {
 
                 // If both this code point and the previous code point are collapsible, skip code points until we're at
                 // a non-collapsible code point.
-                if self.is_collapsible(code_point)
-                    && self.current_index > 0
-                    && self.is_collapsible(code_point_at(self.text, self.current_index - 1))
-                {
+                if self.collapses_with_previous(code_point) {
                     let chunk = self.try_commit_chunk_at_cursor(&pending, false);
 
                     while self.current_index < self.next_forced_break && self.is_collapsible(self.current_code_point())
