@@ -227,11 +227,7 @@ impl OverflowStyle {
         }
     }
 
-    fn transform_matches(&self, style: crate::css::computed_value_views::ComputedValuesView<'_>) -> bool {
-        let new = style.transform();
-        if std::ptr::eq(self.transform.as_ptr().cast(), new) {
-            return true;
-        }
+    fn transform_matches(&self, new: &crate::css::computed_value_types::TransformValues) -> bool {
         // SAFETY: This snapshot retains the immutable group until it is replaced or dropped.
         let old = unsafe { self.transform.deref() };
         old.transformations == new.transformations
@@ -292,13 +288,20 @@ impl LayoutNodeArena {
         let Some(style) = self.node_style_if_live(slot) else {
             return;
         };
-        let (transform_changed, overflow_changed) = self
-            .paintable_side_data(slot)
-            .overflow_style
-            .as_ref()
-            .map_or((false, false), |previous| {
-                (!previous.transform_matches(style), !previous.overflow_matches(style))
-            });
+        let (transform_changed, overflow_changed) =
+            if let Some(previous) = &self.paintable_side_data(slot).overflow_style {
+                let transform = style.transform();
+                let same_group = std::ptr::eq(previous.transform.as_ptr().cast(), transform);
+                let overflow_changed = !previous.overflow_matches(style);
+                // Keeping the same snapshot avoids a write to the paintable row and a
+                // retain/release pair on the transform group.
+                if same_group && !overflow_changed {
+                    return;
+                }
+                (!same_group && !previous.transform_matches(transform), overflow_changed)
+            } else {
+                (false, false)
+            };
         let overflow_style = OverflowStyle::new(style);
         self.paintable_side_data_mut(slot).overflow_style = Some(overflow_style);
         if transform_changed {
