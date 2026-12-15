@@ -1,0 +1,3 @@
+Japanese requests a different font on macOS: true
+Traditional Chinese requests another font on macOS: true
+Hong Kong reuses the Traditional Chinese font: true

@@ -187,6 +187,7 @@ impl RetainedState {
     ) -> Result<ComputedInitialStyle, Box<font_resolution::FontRequest>> {
         let subject = DriveSubject {
             target: computed::ComputedStyleTarget::new(root, u8::MAX),
+            font_language: bridge::GenericFontLanguage::Default,
             parent: None,
             facts: 0,
         };
@@ -264,6 +265,7 @@ impl RetainedState {
         use crate::css::table_group_builder::group_index;
         let subject = DriveSubject {
             target: computed::ComputedStyleTarget::new(root, u8::MAX),
+            font_language: bridge::GenericFontLanguage::Default,
             parent: None,
             facts: 0,
         };
@@ -677,6 +679,21 @@ impl RetainedState {
         if !native_font.is_empty() {
             groups |= 1 << group_index::FONT;
         }
+        let parent_family = parent_view.as_ref().and_then(|view| {
+            crate::css::computed_value_views::ComputedValuesView::of(view.payloads)
+                .font()
+                .font_family
+                .data()
+        });
+        if cfg!(target_os = "macos")
+            && let Some((parent, _)) = parent
+            && self.projection.facts(node).map(|facts| facts.language())
+                != self.projection.facts(parent).map(|facts| facts.language())
+            && self.generic_font_language(node).for_family(parent_family)
+                != self.generic_font_language(parent).for_family(parent_family)
+        {
+            groups |= 1 << group_index::FONT;
+        }
         // The document element builds every group, its font group against the document's initial
         // font.
         let builds_font = groups & (1 << group_index::FONT) != 0 || parent_view.is_none();
@@ -696,13 +713,8 @@ impl RetainedState {
                 == 0;
         // NB: A font size inherited across a change from `font-family: monospace` to another family,
         //     and a keyword font size in that family, are recascaded, which only a drive does.
-        let parent_font_family_is_monospace = parent_view.as_ref().is_some_and(|view| {
-            crate::css::computed_value_views::ComputedValuesView::of(view.payloads)
-                .font()
-                .font_family
-                .data()
-                .is_some_and(crate::css::style_compute::font_family_is_monospace)
-        });
+        let parent_font_family_is_monospace =
+            parent_family.is_some_and(crate::css::style_compute::font_family_is_monospace);
         let declared_font_value = |property: u16| {
             native_font
                 .iter()
@@ -907,6 +919,7 @@ impl RetainedState {
             }
             let subject = DriveSubject {
                 target: computed::ComputedStyleTarget::of_pseudo_element(node, target_pseudo_element),
+                font_language: self.generic_font_language(node),
                 parent: parent.map(|(parent, _)| parent),
                 facts,
             };
@@ -1937,6 +1950,7 @@ impl RetainedState {
         let request = engine_sample::font_resolution_request(
             |property| values.get(property),
             inputs,
+            self.generic_font_language(node),
             || self.font_feature_values_scope(node),
         );
         let Some(resolved) = self.resolved_font(request) else {
@@ -2929,6 +2943,7 @@ fn logical_counterpart(property: u16, writing_mode: u8, direction: u8) -> Option
 pub(in crate::css::style) struct DriveSubject {
     /// What is being driven, element or pseudo-element.
     pub(in crate::css::style) target: computed::ComputedStyleTarget,
+    pub(in crate::css::style) font_language: bridge::GenericFontLanguage,
     /// The flat-tree parent the element inherits from; the document element has none and
     /// inherits from the initial values.
     pub(in crate::css::style) parent: Option<StyleNodeID>,

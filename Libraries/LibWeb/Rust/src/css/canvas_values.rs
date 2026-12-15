@@ -804,6 +804,7 @@ pub unsafe fn resolve_font(
                 font_width: font_width_percentage,
                 // NB: This is FontOpticalSizing::Auto.
                 font_optical_sizing: 0,
+                generic_font_language: Default::default(),
                 font_oblique_angle: 14.0,
                 font_synthesis: 0,
                 font_size_adjust: FontSizeAdjustKind::None,

@@ -392,6 +392,17 @@ pub enum FontSizeAdjustKind {
     FromFont,
 }
 
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
+pub enum GenericFontLanguage {
+    #[default]
+    Default,
+    SimplifiedChinese,
+    TraditionalChinese,
+    Japanese,
+    Korean,
+}
+
 /// How many values a resolution request names, one per `FontResolutionFeatureInput`.
 pub const FONT_RESOLUTION_FEATURE_INPUT_COUNT: usize = 12;
 const _: () = assert!(FontResolutionFeatureInput::FontPalette as usize + 1 == FONT_RESOLUTION_FEATURE_INPUT_COUNT);
@@ -416,6 +427,7 @@ pub struct FfiFontResolutionRequest {
     pub font_weight: f64,
     pub font_width: f64,
     pub font_optical_sizing: u8,
+    pub generic_font_language: GenericFontLanguage,
     /// The angle of the oblique style `font-style` asks for, in degrees: 14 for italic and for a bare `oblique`.
     pub font_oblique_angle: f64,
     /// Which synthesis the `font-synthesis` longhands forbid: `FONT_SYNTHESIS_NO_WEIGHT`, the

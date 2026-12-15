@@ -1147,7 +1147,12 @@ impl super::StyleEngine {
         scope: TreeScopeID,
     ) -> Option<(bridge::FfiFontResolutionRequest, bridge::FfiResolvedFont)> {
         let values = |property| Some(longhands.effective_value(overlay, property));
-        let request = font_resolution_request(values, &self.document_style_computation_inputs, || scope);
+        let request = font_resolution_request(
+            values,
+            &self.document_style_computation_inputs,
+            self.generic_font_language(node),
+            || scope,
+        );
         let lookup = |engine: &Self| engine.font_resolution.as_ref()?.lookup(request);
         if let Some(resolved) = lookup(self) {
             return Some((request, resolved));
@@ -1373,6 +1378,7 @@ fn length_resolution_context(
 pub(super) fn font_resolution_request<'a>(
     values: impl Fn(u16) -> Option<&'a RetainedStyleValueData>,
     inputs: &bridge::FfiDocumentStyleComputationInputs,
+    language: bridge::GenericFontLanguage,
     feature_values_scope: impl FnOnce() -> TreeScopeID,
 ) -> bridge::FfiFontResolutionRequest {
     let value_of = |property| values(property).and_then(RetainedStyleValueData::optional_data);
@@ -1460,6 +1466,7 @@ pub(super) fn font_resolution_request<'a>(
         .unwrap_or(TreeScopeID::DOCUMENT);
     bridge::FfiFontResolutionRequest {
         font_family: handle_of(prop::FONT_FAMILY),
+        generic_font_language: language.for_family(value_of(prop::FONT_FAMILY)),
         font_feature_values,
         font_size_raw,
         font_slope,
