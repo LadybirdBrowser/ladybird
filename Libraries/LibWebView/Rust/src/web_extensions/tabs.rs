@@ -258,12 +258,16 @@ pub enum Action {
         injection: Injection,
     },
     /// search.query() and search.search(): searches for the text with the search engine with the name, or the default
-    /// one, in the tab with the ID, or in a new tab, and resolves with nothing.
+    /// one, in the tab with the ID, or in a new window opened from the window with the key, or in a new tab, and
+    /// resolves with nothing.
     Search {
         text: String,
         engine: Option<String>,
         tab_id: Option<u64>,
+        window_key: Option<u64>,
     },
+    /// search.get(): resolves with the search engines of the browser.
+    ListSearchEngines,
 }
 
 /// What an injection does.
@@ -1024,6 +1028,13 @@ impl TabAccess {
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/search/query
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/search/search
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/search/get
+            ("search.get", _) => {
+                if !self.has_search_permission {
+                    return Err("The extension does not have the search permission".to_owned());
+                }
+                Ok(Action::ListSearchEngines)
+            }
             ("search.query" | "search.search", [search_properties]) => {
                 if !self.has_search_permission {
                     return Err("The extension does not have the search permission".to_owned());
@@ -1055,14 +1066,20 @@ impl TabAccess {
                     (Some(tab_id), _) => Some(tab_id),
                     (None, None) if is_query => Some(tab_or_current(&Value::Null)?),
                     (None, Some("CURRENT_TAB")) => Some(tab_or_current(&Value::Null)?),
-                    (None, None | Some("NEW_TAB")) => None,
-                    (None, Some("NEW_WINDOW")) => return Err("A search cannot open a new window".to_owned()),
+                    (None, None | Some("NEW_TAB" | "NEW_WINDOW")) => None,
                     (None, Some(_)) => return Err("disposition is not CURRENT_TAB, NEW_TAB or NEW_WINDOW".to_owned()),
+                };
+                // NB: As windows.create() does, a new window opens from the window that the caller acts from. Where no UI
+                //     places tabs in windows, a new tab is a window of its own.
+                let window_key = match disposition {
+                    Some("NEW_WINDOW") => current_window.and_then(|id| windows::key_of(id, windows)),
+                    _ => None,
                 };
                 Ok(Action::Search {
                     text: text.to_owned(),
                     engine,
                     tab_id,
+                    window_key,
                 })
             }
             ("remove", [ids]) => Ok(Action::Remove(tab_ids_of(ids)?)),

@@ -14,6 +14,19 @@ browser.webRequest.onBeforeRequest.addListener(
 
 addEventListener("message", async event => {
     const { name, properties } = event.data;
+    if (name === "get") {
+        let engines;
+        try {
+            engines = await browser.search.get();
+        } catch (error) {
+            parent.postMessage(`rejected ${error.message}`, "*");
+            return;
+        }
+        const mojeek = JSON.stringify(engines.find(engine => engine.name === "Mojeek"));
+        const defaults = engines.filter(engine => engine.isDefault).length;
+        parent.postMessage(`resolved ${engines.length} engines, ${mojeek}, ${defaults} default`, "*");
+        return;
+    }
     token = event.data.token;
     const searched = new Promise(resolve => (onSearchRequest = resolve));
     let result;

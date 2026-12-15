@@ -2490,6 +2490,7 @@
         if (hasPermission("search")) {
             const searchFunction = hubFunctions("search", takesCallbacks);
             api.search = {
+                get: searchFunction("get"),
                 query: searchFunction("query"),
                 search: searchFunction("search"),
             };
