@@ -1612,6 +1612,10 @@ impl ElementCore {
         self.data.attribute_name_facts() & qualified_name::LOCAL_NAME_IS_DIR != 0
     }
 
+    pub(crate) fn may_have_lang_attribute(&self) -> bool {
+        self.data.attribute_name_facts() & qualified_name::LOCAL_NAME_IS_LANG != 0
+    }
+
     /// https://dom.spec.whatwg.org/#concept-id
     #[inline(always)]
     pub fn id(&self) -> Option<&FlyStringField> {
