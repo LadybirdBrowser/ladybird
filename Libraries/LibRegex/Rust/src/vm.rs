@@ -793,6 +793,8 @@ fn find_all_greedy_code_units<I: Input, F: Fn(u16) -> bool>(
         {
             return;
         }
+        // A run that stopped short of its limit ended at a code unit we already know can't match.
+        pos += usize::from(pos < limit);
     }
 }
 
@@ -1104,10 +1106,10 @@ fn find_simple_greedy_scan<I: Input>(
     while pos < input.len() {
         let (cp, length) = code_point_and_len(program.unicode, input, pos);
         if match_simple_match(matcher, cp) {
-            // Found a match start. Greedily consume as many as possible.
             let match_start = pos;
-            let mut count = 0u32;
-            let mut end = pos;
+            // The first code point already matched. Simple scans only handle loops with min >= 1.
+            let mut count = 1u32;
+            let mut end = pos + length;
             while end < input.len() {
                 if let Some(m) = max
                     && count >= m
