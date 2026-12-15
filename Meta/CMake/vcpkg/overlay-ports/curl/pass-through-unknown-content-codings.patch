@@ -1,0 +1,69 @@
+From: Ladybird
+Subject: content_encoding: pass bodies with unknown codings through
+
+Servers send Content-Encoding values that are not codings, like UTF-8,
+with a body that is not encoded. curl fails such transfers. Fetch asks
+for the body to be returned unchanged when a coding is not supported:
+https://fetch.spec.whatwg.org/#handle-content-codings
+
+Upstream would need an option for this, which was proposed here:
+https://github.com/curl/curl/discussions/21293
+
+diff --git a/lib/content_encoding.c b/lib/content_encoding.c
+index cd85a8c..6e075fa 100644
+--- a/lib/content_encoding.c
++++ b/lib/content_encoding.c
+@@ -786,6 +786,32 @@ static const struct Curl_cwtype error_writer = {
+   sizeof(struct Curl_cwriter)
+ };
+ 
++static const struct Curl_cwtype passthrough_writer = {
++  "ce-passthrough",
++  NULL,
++  0,
++  Curl_cwriter_def_init,
++  Curl_cwriter_def_write,
++  Curl_cwriter_def_flush,
++  Curl_cwriter_def_close,
++  sizeof(struct Curl_cwriter)
++};
++
++static void remove_content_decoders(struct Curl_easy *data)
++{
++  struct Curl_cwriter **anchor = &data->req.writer.stack;
++
++  while(*anchor) {
++    struct Curl_cwriter *writer = *anchor;
++    if(writer->phase == CURL_CW_CONTENT_DECODE) {
++      *anchor = writer->next;
++      Curl_cwriter_free(data, writer);
++    }
++    else
++      anchor = &writer->next;
++  }
++}
++
+ /* Find the content encoding by name. */
+ static const struct Curl_cwtype *find_unencode_writer(const char *name,
+                                                       size_t len,
+@@ -827,6 +853,9 @@ CURLcode Curl_build_unencoding_stack(struct Curl_easy *data,
+     size_t namelen;
+     bool is_chunked = FALSE;
+ 
++    if(!is_transfer && Curl_cwriter_get_by_type(data, &passthrough_writer))
++      return CURLE_OK;
++
+     /* Parse a single encoding name. */
+     while(ISBLANK(*enclist) || *enclist == ',')
+       enclist++;
+@@ -900,6 +929,10 @@ CURLcode Curl_build_unencoding_stack(struct Curl_easy *data,
+         CURL_TRC_WRITE(data, "ignoring duplicate 'chunked' decoder");
+       }
+       else {
++        if(!cwt && !is_transfer) {
++          remove_content_decoders(data);
++          cwt = &passthrough_writer;
++        }
+         if(!cwt)
+           cwt = &error_writer; /* Defer error at use. */
+ 
