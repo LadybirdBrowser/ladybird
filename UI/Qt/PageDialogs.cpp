@@ -1,0 +1,581 @@
+/*
+ * Copyright (c) 2022, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2022, Matthew Costa <ucosty@gmail.com>
+ * Copyright (c) 2024, Jamie Mansfield <jmansfield@cadixdev.org>
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <LibCore/BrowserVersion.h>
+#include <LibURL/URL.h>
+#include <LibWebCommon/HTML/SelectedFile.h>
+#include <LibWebView/Utilities.h>
+#include <LibWebView/WebUI.h>
+#include <UI/Qt/JavaScriptDialog.h>
+#include <UI/Qt/PageDialogs.h>
+#include <UI/Qt/Popover.h>
+#include <UI/Qt/StringUtils.h>
+#include <UI/Qt/WebContentView.h>
+
+#include <QCalendarWidget>
+#include <QColorDialog>
+#include <QCursor>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFileDialog>
+#include <QLocale>
+#include <QMessageBox>
+#include <QMimeDatabase>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPixmap>
+#include <QPushButton>
+#include <QTextCharFormat>
+#include <QTimeEdit>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+namespace Ladybird {
+
+// The calendar's month buttons get chevrons in the palette's text color, since the style's own arrows stay dark in dark
+// mode.
+enum class ChevronDirection {
+    Left,
+    Right,
+};
+
+static QIcon calendar_month_chevron_icon(QWidget const& widget, ChevronDirection direction)
+{
+    bool const points_left = direction == ChevronDirection::Left;
+    static constexpr int size = 16;
+    auto device_pixel_ratio = widget.devicePixelRatioF();
+    QPixmap pixmap(QSize(size, size) * device_pixel_ratio);
+    pixmap.setDevicePixelRatio(device_pixel_ratio);
+    pixmap.fill(Qt::transparent);
+
+    QPainterPath chevron;
+    chevron.moveTo(points_left ? 10 : 6, 4);
+    chevron.lineTo(points_left ? 6 : 10, 8);
+    chevron.lineTo(points_left ? 10 : 6, 12);
+
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(widget.palette().color(QPalette::WindowText), 1.75, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.drawPath(chevron);
+    return QIcon(pixmap);
+}
+
+PageDialogs::PageDialogs(WebContentView& view)
+    : QObject(&view)
+    , m_view(view)
+{
+    m_javascript_dialog = new JavaScriptDialog(&m_view);
+    m_javascript_dialog->on_page_dim_change = [this](qreal dim) { m_view.set_page_dim(dim); };
+#ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
+    // The dialog dims the page by painting over it, which only shows over a page that Qt paints.
+    m_view.add_floating_surface(*m_javascript_dialog, WebContentView::FloatingSurfaceStay::UntilDismissed);
+#endif
+
+    connect_javascript_dialogs();
+    connect_questions();
+    connect_pickers();
+}
+
+void PageDialogs::will_open_javascript_dialog()
+{
+    if (on_open)
+        on_open();
+    m_javascript_dialog->set_title_icon(page_icon ? page_icon() : QIcon {});
+}
+
+void PageDialogs::connect_javascript_dialogs()
+{
+    m_view.on_load_finish = [this](auto const&) {
+        m_suppress_javascript_dialogs_until_navigation = false;
+    };
+
+    m_view.on_browser_history_traversal_complete = [this] {
+        did_commit_navigation();
+    };
+
+    // A dialog from a page says which site it comes from.
+    auto javascript_dialog_title = [this] {
+        auto origin = m_view.url().origin();
+        if (!origin.is_opaque())
+            return qformatted("{} says", qstring_from_ak_string(origin.host().serialize()));
+        return qformatted("{}:// says", qstring_from_ak_string(m_view.url().scheme()));
+    };
+
+    // The browser's own about: pages ask with dialogs before what they do, so their dialogs are never blocked. A page
+    // of a site may be about:blank or about:srcdoc, which are no such page.
+    auto offer_to_block_further_dialogs = [this] {
+        auto const& url = m_view.url();
+        if (url.scheme() == "about"sv && WebView::WebUI::page_for_host(url.serialize_path()).has_value())
+            return JavaScriptDialog::OfferToBlockFurtherDialogs::No;
+        return m_javascript_dialogs_shown_by_document++ > 0 ? JavaScriptDialog::OfferToBlockFurtherDialogs::Yes : JavaScriptDialog::OfferToBlockFurtherDialogs::No;
+    };
+
+    m_view.on_request_alert = [this, javascript_dialog_title, offer_to_block_further_dialogs](auto const& message) {
+        if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document) {
+            m_view.alert_closed();
+            return;
+        }
+        will_open_javascript_dialog();
+        m_javascript_dialog->show_alert(javascript_dialog_title(), qstring_from_utf16_string(message), offer_to_block_further_dialogs());
+    };
+
+    m_view.on_request_before_unload = [this](auto const& source, auto on_complete) {
+        will_open_javascript_dialog();
+        m_before_unload_completion = AK::move(on_complete);
+        if (on_before_unload_prompt)
+            on_before_unload_prompt();
+        m_javascript_dialog->show_before_unload(qstring_from_ak_string(source));
+    };
+
+    m_view.on_request_confirm = [this, javascript_dialog_title, offer_to_block_further_dialogs](auto const& message) {
+        if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document) {
+            m_view.confirm_closed(false);
+            return;
+        }
+        will_open_javascript_dialog();
+        m_javascript_dialog->show_confirm(javascript_dialog_title(), qstring_from_utf16_string(message), offer_to_block_further_dialogs());
+    };
+
+    m_view.on_request_prompt = [this, javascript_dialog_title, offer_to_block_further_dialogs](auto const& message, auto const& default_) {
+        if (m_suppress_javascript_dialogs_until_navigation || m_javascript_dialogs_blocked_for_document) {
+            m_view.prompt_closed({});
+            return;
+        }
+        will_open_javascript_dialog();
+        m_javascript_dialog->show_prompt(javascript_dialog_title(), qstring_from_utf16_string(message), qstring_from_utf16_string(default_), offer_to_block_further_dialogs());
+    };
+
+    m_view.on_request_set_prompt_text = [this](auto const& message) {
+        m_javascript_dialog->set_prompt_text(qstring_from_utf16_string(message));
+    };
+
+    m_javascript_dialog->on_complete = [this](auto type, bool accepted, auto const& prompt_text) {
+        if (m_javascript_dialog->blocks_further_dialogs())
+            m_javascript_dialogs_blocked_for_document = true;
+        switch (type) {
+        case JavaScriptDialog::Type::Alert:
+            m_view.alert_closed();
+            break;
+        case JavaScriptDialog::Type::BeforeUnload: {
+            auto on_complete = AK::move(m_before_unload_completion);
+            VERIFY(on_complete);
+            on_complete(accepted);
+            if (!accepted) {
+                if (!m_preserve_close_retry_state_on_dialog_dismissal)
+                    m_already_requested_close = false;
+                m_suppress_javascript_dialogs_until_navigation = false;
+            }
+            break;
+        }
+        case JavaScriptDialog::Type::Confirm:
+            m_view.confirm_closed(accepted);
+            break;
+        case JavaScriptDialog::Type::Prompt:
+            if (accepted)
+                m_view.prompt_closed(utf16_string_from_qstring(prompt_text));
+            else
+                m_view.prompt_closed({});
+            break;
+        }
+    };
+
+    m_view.on_before_browser_initiated_navigation = [this] {
+        m_suppress_javascript_dialogs_until_navigation = true;
+        m_javascript_dialog->dismiss();
+    };
+
+    m_view.on_request_accept_dialog = [this]() {
+        m_javascript_dialog->accept();
+    };
+
+    m_view.on_request_dismiss_dialog = [this]() {
+        m_javascript_dialog->dismiss();
+    };
+}
+
+void PageDialogs::connect_questions()
+{
+    m_view.on_request_paste_confirmation = [this](Function<void(bool)> on_answer) {
+        if (!m_paste_popover)
+            m_paste_popover = new PastePopover(&m_view);
+        m_paste_popover->close();
+        m_paste_popover->update_chrome_style(m_view.window()->palette());
+        m_paste_popover->ask(AK::move(on_answer));
+        m_paste_popover->adjustSize();
+
+        auto anchor = m_view.mapFromGlobal(QCursor::pos());
+        if (!m_view.rect().contains(anchor))
+            anchor = QPoint(m_view.width() / 2, 0);
+        move_popover_below(*m_paste_popover, m_view, PopoverAlignment::Leading, QRect(anchor, QSize(1, 1)));
+        m_paste_popover->show();
+        m_paste_popover->raise();
+    };
+
+    m_view.on_cancel_paste_confirmation = [this] {
+        if (m_paste_popover)
+            m_paste_popover->close();
+    };
+
+    m_view.on_request_external_url_confirmation = [this](auto const& url, auto const& initiator_origin, String const& handler_name, auto on_complete) {
+        if (m_javascript_dialog->is_open() || m_color_picker_dialog || m_external_url_confirmation_dialog) {
+            on_complete(false);
+            return;
+        }
+
+        if (on_open)
+            on_open();
+
+        auto initiator = initiator_origin.is_opaque() ? "This page"_string : initiator_origin.serialize();
+        auto application_name = handler_name.is_empty() ? "another application"sv : handler_name.bytes_as_string_view();
+        auto title = handler_name.is_empty() ? "Open external application?"_string : MUST(String::formatted("Open {}?", application_name));
+        auto message = MUST(String::formatted("{} wants to open a {} link with {}.", initiator, url.scheme(), application_name));
+        auto details = MUST(String::formatted("URL: '{}'", url));
+        auto open_button_text = handler_name.is_empty() ? "Open"_string : MUST(String::formatted("Open {}", application_name));
+
+        auto* dialog = new QMessageBox(&m_view);
+        m_external_url_confirmation_dialog = dialog;
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setIcon(QMessageBox::Icon::Question);
+        dialog->setWindowTitle(qstring_from_ak_string(title));
+        dialog->setTextFormat(Qt::PlainText);
+        dialog->setText(qstring_from_ak_string(message));
+        dialog->setDetailedText(qstring_from_ak_string(details));
+        auto* open_button = dialog->addButton(qstring_from_ak_string(open_button_text), QMessageBox::ButtonRole::AcceptRole);
+        dialog->addButton(QMessageBox::StandardButton::Cancel);
+        dialog->setDefaultButton(QMessageBox::StandardButton::Cancel);
+
+        QObject::connect(dialog, &QDialog::finished, this, [this, dialog = QPointer<QMessageBox> { dialog }, open_button, on_complete = AK::move(on_complete)](auto) mutable {
+            auto accepted = dialog && dialog->clickedButton() == open_button;
+            if (m_external_url_confirmation_dialog == dialog)
+                m_external_url_confirmation_dialog = nullptr;
+            on_complete(accepted);
+        });
+
+        dialog->open();
+    };
+}
+
+void PageDialogs::connect_pickers()
+{
+    m_view.on_request_color_picker = [this](Color current_color) {
+        m_color_picker_dialog = new QColorDialog(QColor(current_color.red(), current_color.green(), current_color.blue()), &m_view);
+
+        auto& dialog = *m_color_picker_dialog;
+        dialog.setAttribute(Qt::WA_DeleteOnClose);
+        dialog.setWindowTitle(BROWSER_NAME);
+        dialog.setOption(QColorDialog::ShowAlphaChannel, false);
+        QObject::connect(&dialog, &QColorDialog::currentColorChanged, this, [this](QColor const& color) {
+            m_view.color_picker_update(Color(color.red(), color.green(), color.blue()), Web::HTML::ColorPickerUpdateState::Update);
+        });
+
+        QObject::connect(m_color_picker_dialog, &QDialog::finished, this, [this](auto result) {
+            if (result == QDialog::Accepted) {
+                auto& dialog = *m_color_picker_dialog;
+                m_view.color_picker_update(Color(dialog.selectedColor().red(), dialog.selectedColor().green(), dialog.selectedColor().blue()), Web::HTML::ColorPickerUpdateState::Closed);
+            } else {
+                m_view.color_picker_update({}, Web::HTML::ColorPickerUpdateState::Closed);
+            }
+
+            m_color_picker_dialog = nullptr;
+        });
+
+        m_color_picker_dialog->open();
+    };
+
+    m_view.on_request_date_picker = [this](Utf16String const& input_type, Utf16String const& value, Utf16String const& minimum, Utf16String const& maximum) {
+        if (m_date_picker_dialog) {
+            m_view.date_picker_closed({});
+            return;
+        }
+
+        // The values come from the page, so anything that does not parse leaves the picker at its defaults. The page
+        // sanitizes the value the picker sends back.
+        auto type = qstring_from_utf16_string(input_type);
+        bool const picks_date = type != "time";
+        bool const picks_time = type == "time" || type == "datetime-local";
+
+        auto parse_date = [&](QString const& string) -> QDate {
+            if (type == "month")
+                return QDate::fromString(string + "-01", "yyyy-MM-dd");
+            if (type == "week") {
+                auto parts = string.split("-W");
+                if (parts.size() != 2)
+                    return {};
+                bool year_ok = false;
+                bool week_ok = false;
+                auto year = parts[0].toInt(&year_ok);
+                auto week = parts[1].toInt(&week_ok);
+                if (!year_ok || !week_ok)
+                    return {};
+                // The first ISO week of a year holds January 4th.
+                auto january_fourth = QDate(year, 1, 4);
+                return january_fourth.addDays(1 - january_fourth.dayOfWeek() + (week - 1) * 7);
+            }
+            return QDate::fromString(string.left(10), "yyyy-MM-dd");
+        };
+        auto current_value = qstring_from_utf16_string(value);
+        auto current_time = type == "datetime-local" ? current_value.mid(11) : current_value;
+        // A value with seconds or a fraction of a second keeps them, so that confirming the picker does not drop them.
+        // The "z" format reads and writes one to three digits of the fraction.
+        bool const picks_seconds = current_time.length() > 5;
+        bool const picks_milliseconds = current_time.contains('.');
+        auto const time_format = picks_milliseconds ? QStringLiteral("HH:mm:ss.z")
+            : picks_seconds                         ? QStringLiteral("HH:mm:ss")
+                                                    : QStringLiteral("HH:mm");
+        auto* dialog = new QDialog(&m_view);
+        m_date_picker_dialog = dialog;
+        dialog->setWindowTitle(BROWSER_NAME);
+        auto* layout = new QVBoxLayout(dialog);
+
+        QCalendarWidget* calendar = nullptr;
+        if (picks_date) {
+            calendar = new QCalendarWidget(dialog);
+            calendar->setGridVisible(false);
+            calendar->setVerticalHeaderFormat(type == "week" ? QCalendarWidget::ISOWeekNumbers : QCalendarWidget::NoVerticalHeader);
+            calendar->setFirstDayOfWeek(type == "week" ? Qt::Monday : QLocale().firstDayOfWeek());
+            // Draw weekends like other days, rather than in Qt's default red.
+            calendar->setWeekdayTextFormat(Qt::Saturday, {});
+            calendar->setWeekdayTextFormat(Qt::Sunday, {});
+            calendar->setStyleSheet(
+                "#qt_calendar_navigationbar { background: transparent; }"
+                "#qt_calendar_navigationbar QToolButton { background: transparent; border: none; padding: 2px 6px; font-weight: 600; }"
+                "#qt_calendar_navigationbar QToolButton::menu-indicator { image: none; width: 0; }"
+                "#qt_calendar_navigationbar QToolButton:hover { background: palette(midlight); border-radius: 4px; }"
+                "QCalendarWidget QAbstractItemView { selection-background-color: palette(accent); selection-color: palette(highlighted-text); }");
+            if (auto* previous_month = calendar->findChild<QToolButton*>("qt_calendar_prevmonth"))
+                previous_month->setIcon(calendar_month_chevron_icon(*calendar, ChevronDirection::Left));
+            if (auto* next_month = calendar->findChild<QToolButton*>("qt_calendar_nextmonth"))
+                next_month->setIcon(calendar_month_chevron_icon(*calendar, ChevronDirection::Right));
+            if (auto date = parse_date(current_value); date.isValid())
+                calendar->setSelectedDate(date);
+            if (auto date = parse_date(qstring_from_utf16_string(minimum)); date.isValid())
+                calendar->setMinimumDate(date);
+            if (auto date = parse_date(qstring_from_utf16_string(maximum)); date.isValid())
+                calendar->setMaximumDate(date);
+            layout->addWidget(calendar);
+        }
+
+        QTimeEdit* time_edit = nullptr;
+        if (picks_time) {
+            time_edit = new QTimeEdit(dialog);
+            time_edit->setDisplayFormat(picks_milliseconds ? QStringLiteral("HH:mm:ss.zzz") : time_format);
+            if (auto time = QTime::fromString(current_time, time_format); time.isValid())
+                time_edit->setTime(time);
+            layout->addWidget(time_edit);
+        }
+
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);
+        QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+        QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+        layout->addWidget(buttons);
+
+        QObject::connect(dialog, &QDialog::finished, this, [this, dialog, calendar, time_edit, type, time_format](int result) {
+            Optional<Utf16String> picked_value;
+            if (result == QDialog::Accepted) {
+                QString picked;
+                if (calendar) {
+                    auto date = calendar->selectedDate();
+                    if (type == "month") {
+                        picked = date.toString("yyyy-MM");
+                    } else if (type == "week") {
+                        int week_year = 0;
+                        auto week = date.weekNumber(&week_year);
+                        picked = QString("%1-W%2").arg(week_year, 4, 10, QChar('0')).arg(week, 2, 10, QChar('0'));
+                    } else {
+                        picked = date.toString("yyyy-MM-dd");
+                    }
+                }
+                if (time_edit) {
+                    if (!picked.isEmpty())
+                        picked += "T";
+                    picked += time_edit->time().toString(time_format);
+                }
+                picked_value = utf16_string_from_qstring(picked);
+            }
+            m_date_picker_dialog = nullptr;
+            dialog->deleteLater();
+            m_view.date_picker_closed(AK::move(picked_value));
+        });
+
+        dialog->open();
+    };
+
+    m_view.on_request_file_picker = [this](auto const& accepted_file_types, auto allow_multiple_files) {
+        QStringList accepted_file_filters;
+        QMimeDatabase mime_database;
+
+        for (auto const& filter : accepted_file_types.filters) {
+            filter.visit(
+                [&](Web::HTML::FileFilter::FileType type) {
+                    QString title;
+                    QString filter;
+
+                    switch (type) {
+                    case Web::HTML::FileFilter::FileType::Audio:
+                        title = "Audio files";
+                        filter = "audio/";
+                        break;
+                    case Web::HTML::FileFilter::FileType::Image:
+                        title = "Image files";
+                        filter = "image/";
+                        break;
+                    case Web::HTML::FileFilter::FileType::Video:
+                        title = "Video files";
+                        filter = "video/";
+                        break;
+                    }
+
+                    QStringList extensions;
+
+                    for (auto const& mime_type : mime_database.allMimeTypes()) {
+                        if (mime_type.name().startsWith(filter))
+                            extensions.append(mime_type.globPatterns());
+                    }
+
+                    accepted_file_filters.append(qformatted("{} ({})", title, extensions.join(" ")));
+                },
+                [&](Web::HTML::FileFilter::MimeType const& filter) {
+                    if (auto mime_type = mime_database.mimeTypeForName(qstring_from_utf16_string(filter.value)); mime_type.isValid())
+                        accepted_file_filters.append(mime_type.filterString());
+                },
+                [&](Web::HTML::FileFilter::Extension const& filter) {
+                    accepted_file_filters.append(qformatted("*.{}", qstring_from_utf16_string(filter.value)));
+                });
+        }
+
+        accepted_file_filters.size() > 1 ? accepted_file_filters.prepend("All files (*)") : accepted_file_filters.append("All files (*)");
+        auto filters = accepted_file_filters.join(";;");
+
+        auto allow_multiple = allow_multiple_files == Web::HTML::AllowMultipleFiles::Yes;
+        auto* dialog = new QFileDialog(&m_view, allow_multiple ? "Select files" : "Select file", QDir::homePath(), filters);
+        m_file_picker_dialog = dialog;
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setFileMode(allow_multiple ? QFileDialog::ExistingFiles : QFileDialog::ExistingFile);
+
+        QObject::connect(dialog, &QDialog::finished, this, [this, dialog = QPointer<QFileDialog> { dialog }](int result) {
+            Vector<Web::HTML::SelectedFile> selected_files;
+
+            if (dialog && result == QDialog::Accepted) {
+                for (auto const& path : dialog->selectedFiles()) {
+                    auto file_path = ak_byte_string_from_qstring(path);
+
+                    if (auto file = WebView::create_selected_file(file_path); file.is_error())
+                        warnln("Unable to open file {}: {}", file_path, file.error());
+                    else
+                        selected_files.append(file.release_value());
+                }
+            }
+
+            if (m_file_picker_dialog == dialog)
+                m_file_picker_dialog = nullptr;
+            m_view.file_picker_closed(std::move(selected_files));
+        });
+
+        dialog->open();
+    };
+}
+
+void PageDialogs::did_commit_navigation()
+{
+    m_suppress_javascript_dialogs_until_navigation = false;
+    m_javascript_dialogs_shown_by_document = 0;
+    m_javascript_dialogs_blocked_for_document = false;
+}
+
+void PageDialogs::did_crash()
+{
+    m_suppress_javascript_dialogs_until_navigation = false;
+    m_javascript_dialog->reset();
+
+    // Close pickers owned by the crashed renderer with their completion signals disconnected; they
+    // must not reply to its replacement.
+    if (m_color_picker_dialog) {
+        auto* dialog = m_color_picker_dialog.data();
+        m_color_picker_dialog = nullptr;
+        QObject::disconnect(dialog, nullptr, this, nullptr);
+        dialog->close();
+        dialog->deleteLater();
+    }
+    if (m_date_picker_dialog) {
+        auto* dialog = m_date_picker_dialog.data();
+        m_date_picker_dialog = nullptr;
+        QObject::disconnect(dialog, nullptr, this, nullptr);
+        dialog->close();
+        dialog->deleteLater();
+    }
+    if (m_file_picker_dialog) {
+        auto* dialog = m_file_picker_dialog.data();
+        m_file_picker_dialog = nullptr;
+        QObject::disconnect(dialog, nullptr, this, nullptr);
+        dialog->close();
+    }
+    if (m_external_url_confirmation_dialog)
+        m_external_url_confirmation_dialog->close();
+    if (m_paste_popover)
+        m_paste_popover->close();
+}
+
+bool PageDialogs::request_close()
+{
+    m_suppress_javascript_dialogs_until_navigation = true;
+    m_preserve_close_retry_state_on_dialog_dismissal = m_already_requested_close;
+    m_javascript_dialog->dismiss();
+    m_preserve_close_retry_state_on_dialog_dismissal = false;
+
+    if (!m_view.needs_beforeunload_check()) {
+        m_view.prepare_for_immediate_close();
+        return true;
+    }
+
+    // Prevent closing on first request so WebContent can cleanly shutdown (e.g. asking if the user is sure they want
+    // to leave, closing WebSocket connections, etc.)
+    if (!m_already_requested_close) {
+        m_already_requested_close = true;
+        m_view.request_close();
+        return false;
+    }
+
+    // If the user has already requested a close, then respect the user's request and just close the page.
+    // For example, the WebContent process may not be responding.
+    return true;
+}
+
+void PageDialogs::request_close_preflight(Function<void(bool)> on_complete)
+{
+    m_suppress_javascript_dialogs_until_navigation = true;
+
+    if (m_javascript_dialog->type() != JavaScriptDialog::Type::BeforeUnload)
+        m_javascript_dialog->dismiss();
+
+    if (!m_view.needs_beforeunload_check()) {
+        on_complete(true);
+        return;
+    }
+
+    m_view.request_close_preflight([weak_this = QPointer { this }, on_complete = AK::move(on_complete)](bool approved) {
+        on_complete(!weak_this || approved);
+    });
+}
+
+void PageDialogs::cancel_close_preflight()
+{
+    if (m_javascript_dialog->type() == JavaScriptDialog::Type::BeforeUnload)
+        m_javascript_dialog->dismiss();
+    m_already_requested_close = false;
+    m_suppress_javascript_dialogs_until_navigation = false;
+}
+
+Function<void()> PageDialogs::prepare_for_close()
+{
+    m_suppress_javascript_dialogs_until_navigation = true;
+    m_javascript_dialog->dismiss();
+    return m_view.prepare_for_close_without_prompting();
+}
+
+}
