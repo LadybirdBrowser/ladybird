@@ -779,18 +779,21 @@ pub(crate) fn item(main_thread: &mut MainThread<'_>, collection: &CollectionCell
         if cursor_index.wrapping_add(1) == index {
             match core.filter {
                 CollectionFilter::All => {
-                    if let Some(next) = next_of_type(core, cursor) {
-                        // Counting also sets the cursor to the first child. Wait for an indexed
-                        // read of the second before rebuilding a list discarded by a mutation.
-                        if index == 1
-                            && core.scope == CollectionScope::Children
-                            && core.child_walk.replace(ChildWalk::Sequential) == ChildWalk::Repeat
-                        {
-                            remember_nodes(main_thread, collection);
-                        }
-                        core.set_cursor(next, index);
-                        return Some(next);
+                    let Some(next) = next_of_type(core, cursor) else {
+                        // The cursor is at the last node. As with a named filter, we now know the length.
+                        core.length.set(index);
+                        return None;
+                    };
+                    // Counting also sets the cursor to the first child. Wait for an indexed
+                    // read of the second before rebuilding a list discarded by a mutation.
+                    if index == 1
+                        && core.scope == CollectionScope::Children
+                        && core.child_walk.replace(ChildWalk::Sequential) == ChildWalk::Repeat
+                    {
+                        remember_nodes(main_thread, collection);
                     }
+                    core.set_cursor(next, index);
+                    return Some(next);
                 }
                 CollectionFilter::Host | CollectionFilter::TableRows => {}
                 _ => return next_matching_a_named_filter(main_thread, collection, cursor, index),
