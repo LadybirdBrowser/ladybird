@@ -10,5 +10,8 @@
     "browser_action": {
         "default_title": "Slow popup",
         "default_popup": "popup.html"
+    },
+    "sidebar_action": {
+        "default_panel": "popup.html"
     }
 }

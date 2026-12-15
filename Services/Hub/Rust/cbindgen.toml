@@ -11,7 +11,7 @@ line_length = 120
 tab_width = 4
 no_includes = true
 sys_includes = ["stdint.h", "stddef.h"]
-includes = ["AK/Span.h"]
+includes = ["AK/Span.h", "LibIPC/RawAttachment.h", "LibIPC/TransportHandleFFI.h"]
 after_includes = "namespace Hub::FFI { struct Process; }"
 usize_is_size_t = true
 
@@ -20,6 +20,11 @@ parse_deps = false
 
 [export.rename]
 "Span" = "AK::ReadonlySpan"
+"RawAttachment" = "IPC::RawAttachment"
+"FfiTransportHandle" = "LadybirdIPCTransportHandle"
 
 [export.mangle]
 rename_types = "PascalCase"
+
+[export]
+include = ["NativeArguments"]

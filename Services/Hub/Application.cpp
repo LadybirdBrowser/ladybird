@@ -162,7 +162,7 @@ void Application::send_extension_shortcuts_to_ui()
     if (!ui || !m_ui_did_start)
         return;
     auto shortcuts = extension_registry().shortcuts();
-    ui->async_extension_shortcuts_changed(move(shortcuts.normal), move(shortcuts.private_windows));
+    ui->send<Messages::HubClient::ExtensionShortcutsChanged>(move(shortcuts.normal), move(shortcuts.private_windows));
 }
 
 void Application::extensions_did_change()
@@ -184,7 +184,7 @@ void Application::show_extension_install_prompt(WebView::ExtensionInstallPrompt 
             result.append({ .heading = group.heading, .lines = group.lines });
         return result;
     };
-    ui->async_extension_install_prompt({
+    ui->send<Messages::HubClient::ExtensionInstallPrompt>(Hub::ExtensionInstallPrompt {
         .request_id = prompt.request_id,
         .is_update = prompt.is_update,
         .title = prompt.title,
@@ -210,7 +210,7 @@ void Application::show_extension_permission_prompt(WebView::ExtensionPermissionP
     Vector<Hub::ExtensionPermissionGroup> groups;
     for (auto const& group : prompt.groups)
         groups.append({ .heading = group.heading, .lines = group.lines });
-    ui->async_extension_permission_prompt({
+    ui->send<Messages::HubClient::ExtensionPermissionPrompt>(Hub::ExtensionPermissionPrompt {
         .request_id = prompt.request_id,
         .title = prompt.title,
         .intro = prompt.intro,
@@ -221,13 +221,13 @@ void Application::show_extension_permission_prompt(WebView::ExtensionPermissionP
 void Application::close_extension_permission_prompt(u64 request_id)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_extension_permission_prompt_close(request_id);
+        ui->send<Messages::HubClient::ExtensionPermissionPromptClose>(request_id);
 }
 
 void Application::show_extension_notice(String const& title, String const& text)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_extension_notice(title, text);
+        ui->send<Messages::HubClient::ExtensionNotice>(title, text);
     else
         WebView::Application::show_extension_notice(title, text);
 }
@@ -235,7 +235,7 @@ void Application::show_extension_notice(String const& title, String const& text)
 void Application::choose_extension_to_install()
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_choose_extension_to_install();
+        ui->send<Messages::HubClient::ChooseExtensionToInstall>();
 }
 
 // The icon that the toolbar button shows: the one that the extension set, as pixels that the Hub only copies, or that
@@ -326,7 +326,7 @@ void Application::send_extension_actions_to_ui()
     m_extension_sidebar_icons.keep_only(load_serials);
     m_extension_toolbar_icons.keep_only(load_serials);
     m_extension_action_icons = move(action_icons);
-    ui->async_extension_actions_changed(move(actions), has_loaded_extensions);
+    ui->send<Messages::HubClient::ExtensionActionsChanged>(move(actions), has_loaded_extensions);
 }
 
 void Application::set_extension_pinned(StringView extension_id, bool pinned)
@@ -374,7 +374,7 @@ Optional<WebView::ViewImplementation&> Application::open_blank_new_tab(Web::HTML
     Optional<u64> source_view_id;
     if (related_view)
         source_view_id = related_view->view_id();
-    ui->async_app_open_view_in_new_tab(view->view_id(), source_view_id, view->is_private(), activate_tab);
+    ui->send<Messages::HubClient::AppOpenViewInNewTab>(view->view_id(), source_view_id, view->is_private(), activate_tab);
     return *view;
 }
 
@@ -395,7 +395,7 @@ void Application::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTa
 {
     if (auto* ui = ConnectionFromUI::the()) {
         auto source = new_tab_source(source_view);
-        ui->async_app_open_url_in_new_tab(url, activate_tab, source.view_id, source.is_private);
+        ui->send<Messages::HubClient::AppOpenUrlInNewTab>(url, activate_tab, source.view_id, source.is_private);
     } else {
         WebView::Application::open_url_in_new_tab(url, activate_tab, source_view);
     }
@@ -410,13 +410,13 @@ void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
     }
     Vector<URL::URL> urls_to_open;
     urls_to_open.append(urls.data(), urls.size());
-    ui->async_app_open_urls_in_new_tabs(move(urls_to_open));
+    ui->send<Messages::HubClient::AppOpenUrlsInNewTabs>(move(urls_to_open));
 }
 
 void Application::open_url_in_new_window(URL::URL const& url, WebView::IsPrivate is_private)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_app_open_url_in_new_window(url, is_private);
+        ui->send<Messages::HubClient::AppOpenUrlInNewWindow>(url, is_private);
 }
 
 void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab activate_tab, WebView::ViewImplementation const* source_view) const
@@ -426,7 +426,7 @@ void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescri
         if (activate_tab == Web::HTML::ActivateTab::No)
             WebView::WebContentPage::hold_source_of_navigation(navigation);
         auto source = new_tab_source(source_view);
-        ui->async_app_open_navigation_in_new_tab(move(navigation), activate_tab, source.view_id, source.is_private);
+        ui->send<Messages::HubClient::AppOpenNavigationInNewTab>(move(navigation), activate_tab, source.view_id, source.is_private);
     } else {
         WebView::Application::open_navigation_in_new_tab(move(navigation), activate_tab, source_view);
     }
@@ -435,7 +435,7 @@ void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescri
 void Application::open_navigation_in_new_window(Web::HTML::PreparedNavigationDescriptor navigation, WebView::IsPrivate is_private)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_app_open_navigation_in_new_window(move(navigation), is_private);
+        ui->send<Messages::HubClient::AppOpenNavigationInNewWindow>(move(navigation), is_private);
 }
 
 NonnullRefPtr<Core::Promise<ByteString>> Application::ask_user_for_download_path(ByteString const& file) const
@@ -447,7 +447,7 @@ NonnullRefPtr<Core::Promise<ByteString>> Application::ask_user_for_download_path
     auto promise = Core::Promise<ByteString>::construct();
     auto request_id = m_next_ui_request_id++;
     m_pending_download_paths.set(request_id, promise);
-    ui->async_app_ask_user_for_download_path(request_id, file);
+    ui->send<Messages::HubClient::AppAskUserForDownloadPath>(request_id, file);
     return promise;
 }
 
@@ -465,7 +465,7 @@ void Application::did_get_download_path(u64 request_id, Optional<ByteString> pat
 void Application::display_download_confirmation_dialog(StringView download_name, LexicalPath const& path) const
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_app_display_download_confirmation_dialog(MUST(String::from_utf8(download_name)), path.string());
+        ui->send<Messages::HubClient::AppDisplayDownloadConfirmationDialog>(MUST(String::from_utf8(download_name)), path.string());
     else
         WebView::Application::display_download_confirmation_dialog(download_name, path);
 }
@@ -473,7 +473,7 @@ void Application::display_download_confirmation_dialog(StringView download_name,
 void Application::display_error_dialog(StringView error_message) const
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_app_display_error_dialog(MUST(String::from_utf8(error_message)));
+        ui->send<Messages::HubClient::AppDisplayErrorDialog>(MUST(String::from_utf8(error_message)));
     else
         WebView::Application::display_error_dialog(error_message);
 }
@@ -487,7 +487,7 @@ void Application::display_openssl_mismatch(PlatformFeatures::OpenSSLFacts const&
         m_openssl_mismatch_awaiting_ui = facts;
         return;
     }
-    ui->async_app_display_openssl_mismatch(facts.curl_version.value_or({}), facts.linked_version);
+    ui->send<Messages::HubClient::AppDisplayOpensslMismatch>(facts.curl_version.value_or({}), facts.linked_version);
 }
 
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
@@ -505,14 +505,14 @@ void Application::display_update_check_result(WebView::UpdateCheckResult const& 
         release_notes = result.update->release_notes;
         install_method = result.update->install_method;
     }
-    ui->async_app_display_update_check_result(result.kind, move(version), move(release_notes), install_method, trigger);
+    ui->send<Messages::HubClient::AppDisplayUpdateCheckResult>(result.kind, move(version), move(release_notes), install_method, trigger);
 }
 #endif
 
 void Application::set_clipboard_text(String text, ClipboardType type)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_app_set_clipboard_text(move(text), type);
+        ui->send<Messages::HubClient::AppSetClipboardText>(move(text), type);
     else
         WebView::Application::set_clipboard_text(move(text), type);
 }
@@ -520,7 +520,7 @@ void Application::set_clipboard_text(String text, ClipboardType type)
 void Application::insert_clipboard_item(Web::Clipboard::SystemClipboardItem item)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_app_insert_clipboard_item(move(item));
+        ui->send<Messages::HubClient::AppInsertClipboardItem>(move(item));
     else
         WebView::Application::insert_clipboard_item(move(item));
 }
@@ -534,7 +534,7 @@ void Application::read_clipboard_text(ClipboardType type, Function<void(Utf16Str
     }
     auto request_id = m_next_ui_request_id++;
     m_pending_clipboard_text_reads.set(request_id, move(on_read));
-    ui->async_app_read_clipboard_text(request_id, type);
+    ui->send<Messages::HubClient::AppReadClipboardText>(request_id, type);
 }
 
 void Application::did_read_clipboard_text(u64 request_id, Utf16String text)
@@ -552,7 +552,7 @@ void Application::read_clipboard_item(Function<void(Web::Clipboard::SystemClipbo
     }
     auto request_id = m_next_ui_request_id++;
     m_pending_clipboard_item_reads.set(request_id, move(on_read));
-    ui->async_app_read_clipboard_item(request_id);
+    ui->send<Messages::HubClient::AppReadClipboardItem>(request_id);
 }
 
 void Application::did_read_clipboard_item(u64 request_id, Web::Clipboard::SystemClipboardItem item)
@@ -564,20 +564,20 @@ void Application::did_read_clipboard_item(u64 request_id, Web::Clipboard::System
 void Application::update_tabs_display() const
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_app_update_tabs_display();
+        ui->send<Messages::HubClient::AppUpdateTabsDisplay>();
 }
 
 void Application::did_clear_history_since(UnixDateTime since) const
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_app_did_clear_history_since(since);
+        ui->send<Messages::HubClient::AppDidClearHistorySince>(since);
 }
 
 void Application::quit_for_signal()
 {
     // NB: The UI keeps the session, so it is the UI that quits. We end along with it.
     if (auto* ui = ConnectionFromUI::the()) {
-        ui->async_app_quit_for_signal();
+        ui->send<Messages::HubClient::AppQuitForSignal>();
         return;
     }
     WebView::Application::quit_for_signal();
@@ -632,20 +632,20 @@ void Application::on_devtools_enabled() const
 {
     WebView::Application::on_devtools_enabled();
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_app_did_enable_devtools(*browser_options().devtools_port);
+        ui->send<Messages::HubClient::AppDidEnableDevtools>(*browser_options().devtools_port);
 }
 
 void Application::on_devtools_disabled() const
 {
     WebView::Application::on_devtools_disabled();
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_app_did_disable_devtools();
+        ui->send<Messages::HubClient::AppDidDisableDevtools>();
 }
 
 void Application::on_compositor_gpu_painting_changed() const
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_app_gpu_painting_changed(compositor_gpu_painting_enabled());
+        ui->send<Messages::HubClient::AppGpuPaintingChanged>(compositor_gpu_painting_enabled());
 }
 
 Optional<String> Application::ui_font_family() const
@@ -707,7 +707,7 @@ public:
     virtual ~SidebarInUI() override
     {
         if (auto* ui = ConnectionFromUI::the())
-            ui->async_extension_sidebar_close(m_view.view_id());
+            ui->send<Messages::HubClient::ExtensionSidebarClose>(m_view.view_id());
         m_destroy();
     }
 
@@ -716,7 +716,7 @@ public:
     virtual void set_view_visible(bool visible) override
     {
         if (auto* ui = ConnectionFromUI::the())
-            ui->async_extension_sidebar_visibility(m_view.view_id(), visible);
+            ui->send<Messages::HubClient::ExtensionSidebarVisibility>(m_view.view_id(), visible);
     }
 
 private:
@@ -740,7 +740,7 @@ OwnPtr<WebView::ExtensionSidebar> Application::create_extension_sidebar(WebView:
     auto* view = create_view_for_new_tab(move(initial_state));
     if (!view)
         return {};
-    ui->async_extension_sidebar_open(view->view_id(), *key, extension_id);
+    ui->send<Messages::HubClient::ExtensionSidebarOpen>(view->view_id(), *key, extension_id);
     return make<SidebarInUI>(*view, move(extension_id), [this, id = view->view_id()] { m_views.remove(id); });
 }
 
@@ -768,7 +768,7 @@ OwnPtr<WebView::ExtensionPopup> Application::create_extension_popup(WebView::Vie
 void Application::focus_page_from_notification(WebView::WebContentPage& page)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_app_focus_view_from_notification(page.view().view_id());
+        ui->send<Messages::HubClient::AppFocusViewFromNotification>(page.view().view_id());
 }
 
 void Application::open_url_in_new_tab_from_notification(URL::URL const& url, Web::PageId, WebView::CanonicalTraversable* canonical_traversable, WebView::IsPrivate is_private)
@@ -779,7 +779,7 @@ void Application::open_url_in_new_tab_from_notification(URL::URL const& url, Web
             view_id = view->view_id();
     }
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_app_open_url_in_new_tab_from_notification(url, view_id, is_private);
+        ui->send<Messages::HubClient::AppOpenUrlInNewTabFromNotification>(url, view_id, is_private);
 }
 
 void Application::resolve_external_url_handler(URL::URL const& url, WebView::ExternalURLHandlerCallback callback) const
@@ -791,7 +791,7 @@ void Application::resolve_external_url_handler(URL::URL const& url, WebView::Ext
     }
     auto request_id = m_next_ui_request_id++;
     m_pending_external_url_handlers.set(request_id, move(callback));
-    ui->async_external_url_resolve_handler(request_id, url);
+    ui->send<Messages::HubClient::ExternalUrlResolveHandler>(request_id, url);
 }
 
 void Application::did_resolve_external_url_handler(u64 request_id, Optional<u64> handler_id, String application_name, bool is_ladybird)
@@ -814,7 +814,7 @@ void Application::launch_external_url(u64 handler_id, URL::URL const& url, Funct
     }
     auto request_id = m_next_ui_request_id++;
     m_pending_external_url_launches.set(request_id, move(callback));
-    ui->async_external_url_launch(handler_id, request_id, url);
+    ui->send<Messages::HubClient::ExternalUrlLaunch>(handler_id, request_id, url);
 }
 
 void Application::did_launch_external_url(u64 request_id, bool launched)

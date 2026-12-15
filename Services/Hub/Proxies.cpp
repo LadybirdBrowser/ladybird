@@ -22,14 +22,14 @@ PictureInPictureWindowInUI::PictureInPictureWindowInUI(View& view, u64 owner_vie
     s_picture_in_picture_windows.set(m_view_id, this);
     report_page_close_of(view);
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_pip_open(m_view_id, owner_view_id, video_size);
+        ui->send<Messages::HubClient::PipOpen>(m_view_id, owner_view_id, video_size);
 }
 
 PictureInPictureWindowInUI::~PictureInPictureWindowInUI()
 {
     s_picture_in_picture_windows.remove(m_view_id);
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_pip_close(m_view_id);
+        ui->send<Messages::HubClient::PipClose>(m_view_id);
 }
 
 PictureInPictureWindowInUI* PictureInPictureWindowInUI::find(u64 view_id)
@@ -53,13 +53,13 @@ void PictureInPictureWindowInUI::did_close(bool video_keeps_playing)
 void PictureInPictureWindowInUI::hide()
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_pip_hide(m_view_id);
+        ui->send<Messages::HubClient::PipHide>(m_view_id);
 }
 
 void PictureInPictureWindowInUI::set_video_size(Gfx::IntSize video_size)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_pip_set_video_size(m_view_id, video_size);
+        ui->send<Messages::HubClient::PipSetVideoSize>(m_view_id, video_size);
 }
 
 // The UI shows the popup under the toolbar button of the extension, in the window of the tab that it is part of. It makes
@@ -73,32 +73,32 @@ ExtensionPopupInUI::ExtensionPopupInUI(View& view, u64 owner_view_id, String ext
     attach_to_view();
     m_view.set_accepts_input(false);
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_extension_popup_open(m_view_id, owner_view_id, this->extension_id(), size());
+        ui->send<Messages::HubClient::ExtensionPopupOpen>(m_view_id, owner_view_id, this->extension_id(), size());
 }
 
 ExtensionPopupInUI::~ExtensionPopupInUI()
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_extension_popup_close(m_view_id);
+        ui->send<Messages::HubClient::ExtensionPopupClose>(m_view_id);
     Application::the().destroy_view(m_view_id);
 }
 
 void ExtensionPopupInUI::did_resize(Gfx::IntSize size)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_extension_popup_resize(m_view_id, size);
+        ui->send<Messages::HubClient::ExtensionPopupResize>(m_view_id, size);
 }
 
 void ExtensionPopupInUI::did_become_ready_to_show()
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_extension_popup_show(m_view_id);
+        ui->send<Messages::HubClient::ExtensionPopupShow>(m_view_id);
 }
 
 void MediaSessionPlatformBackendInUI::update(Optional<WebView::NowPlayingState> const& state)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_media_session_update(state);
+        ui->send<Messages::HubClient::MediaSessionUpdate>(state);
 }
 
 static NotificationBackendInUI* s_notification_backend;
@@ -124,13 +124,13 @@ void NotificationBackendInUI::show(WebView::PlatformNotification const& notifica
     if (notification.icon)
         icon = notification.icon->to_shareable_bitmap();
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_notification_show(notification.id, notification.page_id.value(), notification.replaces, notification.data, notification.attribution, move(icon));
+        ui->send<Messages::HubClient::NotificationShow>(notification.id, notification.page_id.value(), notification.replaces, notification.data, notification.attribution, move(icon));
 }
 
 void NotificationBackendInUI::close(u64 id)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_notification_close(id);
+        ui->send<Messages::HubClient::NotificationClose>(id);
 }
 
 static GeolocationProviderInUI* s_geolocation_provider = nullptr;
@@ -142,7 +142,7 @@ GeolocationProviderInUI::GeolocationProviderInUI()
         m_authorization = *info->location_authorization;
     // NB: The UI's provider tells the Hub whenever the authorization changes, but only once it exists.
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_geolocation_start();
+        ui->send<Messages::HubClient::GeolocationStart>();
 }
 
 GeolocationProviderInUI::~GeolocationProviderInUI()
@@ -160,7 +160,7 @@ ErrorOr<Core::GeolocationProvider::RequestId, Core::GeolocationError> Geolocatio
     auto id = m_next_id++;
     m_clients.set(id, make_ref_counted<Client>(Kind::CurrentPosition, move(on_success), move(on_error)));
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_geolocation_request_position(id);
+        ui->send<Messages::HubClient::GeolocationRequestPosition>(id);
     return id;
 }
 
@@ -169,7 +169,7 @@ void GeolocationProviderInUI::cancel_current_position_request(RequestId id)
     if (!m_clients.remove(id))
         return;
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_geolocation_cancel_position_request(id);
+        ui->send<Messages::HubClient::GeolocationCancelPositionRequest>(id);
 }
 
 ErrorOr<Core::GeolocationProvider::WatchId, Core::GeolocationError> GeolocationProviderInUI::start_watching_position(SuccessCallback on_success, ErrorCallback on_error)
@@ -177,7 +177,7 @@ ErrorOr<Core::GeolocationProvider::WatchId, Core::GeolocationError> GeolocationP
     auto id = m_next_id++;
     m_clients.set(id, make_ref_counted<Client>(Kind::Watch, move(on_success), move(on_error)));
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_geolocation_start_watching(id);
+        ui->send<Messages::HubClient::GeolocationStartWatching>(id);
     return id;
 }
 
@@ -186,7 +186,7 @@ void GeolocationProviderInUI::stop_watching_position(WatchId id)
     if (!m_clients.remove(id))
         return;
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_geolocation_stop_watching(id);
+        ui->send<Messages::HubClient::GeolocationStopWatching>(id);
 }
 
 void GeolocationProviderInUI::did_receive_position(u64 id, Core::GeolocationCoordinates coordinates)
@@ -265,7 +265,7 @@ void CaptureAuthorizerInUI::request_authorization(WebView::CaptureDevice device,
     pending_requests.append(move(on_complete));
     if (pending_requests.size() > 1)
         return;
-    ui->async_capture_request_authorization(device);
+    ui->send<Messages::HubClient::CaptureRequestAuthorization>(device);
 }
 
 void CaptureAuthorizerInUI::did_change_authorization(WebView::CaptureDevice device, WebView::CaptureAuthorization authorization)
@@ -309,7 +309,7 @@ void DefaultBrowserInUI::make_default(Function<void(WebView::MakeDefaultBrowserR
     m_pending_requests.append(move(on_complete));
     if (m_pending_requests.size() > 1)
         return;
-    ui->async_default_browser_make_default();
+    ui->send<Messages::HubClient::DefaultBrowserMakeDefault>();
 }
 
 void DefaultBrowserInUI::did_make_default(WebView::MakeDefaultBrowserResult const& result)
@@ -339,26 +339,26 @@ GamepadSourceInUI* GamepadSourceInUI::the()
 bool GamepadSourceInUI::start()
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_gamepad_start(WebView::Application::web_content_options().is_test_mode == WebView::IsTestMode::Yes);
+        ui->send<Messages::HubClient::GamepadStart>(WebView::Application::web_content_options().is_test_mode == WebView::IsTestMode::Yes);
     return true;
 }
 
 void GamepadSourceInUI::set_polling(bool polling)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_gamepad_set_polling(polling);
+        ui->send<Messages::HubClient::GamepadSetPolling>(polling);
 }
 
 void GamepadSourceInUI::rumble(Web::Gamepad::GamepadHandle handle, u16 low_frequency_magnitude, u16 high_frequency_magnitude, u32 duration_ms)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_gamepad_rumble(handle, low_frequency_magnitude, high_frequency_magnitude, duration_ms);
+        ui->send<Messages::HubClient::GamepadRumble>(handle, low_frequency_magnitude, high_frequency_magnitude, duration_ms);
 }
 
 void GamepadSourceInUI::rumble_triggers(Web::Gamepad::GamepadHandle handle, u16 left_magnitude, u16 right_magnitude, u32 duration_ms)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_gamepad_rumble_triggers(handle, left_magnitude, right_magnitude, duration_ms);
+        ui->send<Messages::HubClient::GamepadRumbleTriggers>(handle, left_magnitude, right_magnitude, duration_ms);
 }
 
 static TranslatorInUI* s_translator = nullptr;
@@ -383,7 +383,7 @@ void TranslatorInUI::detect_language(Web::TranslationLanguageSample const& sampl
     auto request_id = m_next_request_id++;
     m_pending_detections.set(request_id, move(on_complete));
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_translator_detect_language(request_id, sample);
+        ui->send<Messages::HubClient::TranslatorDetectLanguage>(request_id, sample);
 }
 
 void TranslatorInUI::did_detect_language(u64 request_id, Optional<String> language)
@@ -397,7 +397,7 @@ void TranslatorInUI::target_languages(String const& source_language, Vector<Stri
     auto request_id = m_next_request_id++;
     m_pending_target_languages.set(request_id, move(on_complete));
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_translator_target_languages(request_id, source_language, candidates);
+        ui->send<Messages::HubClient::TranslatorTargetLanguages>(request_id, source_language, candidates);
 }
 
 void TranslatorInUI::did_get_target_languages(u64 request_id, Vector<TargetLanguage> target_languages)
@@ -411,14 +411,14 @@ WebView::Translator::SessionId TranslatorInUI::create_session(String const& sour
 {
     auto session_id = m_next_session_id++;
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_translator_create_session(session_id, source_language, target_language, prefer_higher_quality);
+        ui->send<Messages::HubClient::TranslatorCreateSession>(session_id, source_language, target_language, prefer_higher_quality);
     return session_id;
 }
 
 void TranslatorInUI::choose_session_model_again(SessionId session_id, bool prefer_higher_quality)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_translator_choose_session_model_again(session_id, prefer_higher_quality);
+        ui->send<Messages::HubClient::TranslatorChooseSessionModelAgain>(session_id, prefer_higher_quality);
 }
 
 void TranslatorInUI::close_session(SessionId session_id)
@@ -427,7 +427,7 @@ void TranslatorInUI::close_session(SessionId session_id)
         return translation.session_id == session_id;
     });
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_translator_close_session(session_id);
+        ui->send<Messages::HubClient::TranslatorCloseSession>(session_id);
 }
 
 void TranslatorInUI::translate(SessionId session_id, Web::TranslationUnit unit, Function<void(Optional<Vector<Web::TranslationRun>>)> on_complete)
@@ -435,7 +435,7 @@ void TranslatorInUI::translate(SessionId session_id, Web::TranslationUnit unit, 
     auto request_id = m_next_request_id++;
     m_pending_translations.set(request_id, { session_id, move(on_complete) });
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_translator_translate(request_id, session_id, unit);
+        ui->send<Messages::HubClient::TranslatorTranslate>(request_id, session_id, unit);
 }
 
 void TranslatorInUI::did_translate(u64 request_id, Optional<Vector<Web::TranslationRun>> runs)
@@ -447,7 +447,7 @@ void TranslatorInUI::did_translate(u64 request_id, Optional<Vector<Web::Translat
 void TranslatorInUI::open_language_download_settings()
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_translator_open_language_download_settings();
+        ui->send<Messages::HubClient::TranslatorOpenLanguageDownloadSettings>();
 }
 
 static SpellCheckerInUI* s_spell_checker = nullptr;
@@ -478,7 +478,7 @@ WebView::SpellChecker::DocumentTag SpellCheckerInUI::create_document_tag()
 void SpellCheckerInUI::close_document_tag(DocumentTag tag)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_spell_checker_close_document(tag);
+        ui->send<Messages::HubClient::SpellCheckerCloseDocument>(tag);
 }
 
 void SpellCheckerInUI::check(DocumentTag tag, Utf16String const& text, Function<void(Vector<Web::SpellingError>)> on_complete)
@@ -486,7 +486,7 @@ void SpellCheckerInUI::check(DocumentTag tag, Utf16String const& text, Function<
     auto request_id = m_next_request_id++;
     m_pending_checks.set(request_id, move(on_complete));
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_spell_checker_check(request_id, tag, text);
+        ui->send<Messages::HubClient::SpellCheckerCheck>(request_id, tag, text);
 }
 
 void SpellCheckerInUI::did_check(u64 request_id, Vector<Web::SpellingError> errors)
@@ -500,7 +500,7 @@ void SpellCheckerInUI::guesses(DocumentTag tag, Utf16String const& word, Functio
     auto request_id = m_next_request_id++;
     m_pending_guesses.set(request_id, move(on_complete));
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_spell_checker_guesses(request_id, tag, word);
+        ui->send<Messages::HubClient::SpellCheckerGuesses>(request_id, tag, word);
 }
 
 void SpellCheckerInUI::did_guess(u64 request_id, Vector<Utf16String> guesses)
@@ -512,13 +512,13 @@ void SpellCheckerInUI::did_guess(u64 request_id, Vector<Utf16String> guesses)
 void SpellCheckerInUI::ignore(DocumentTag tag, Utf16String const& word)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_spell_checker_ignore(tag, word);
+        ui->send<Messages::HubClient::SpellCheckerIgnore>(tag, word);
 }
 
 void SpellCheckerInUI::learn(DocumentTag tag, Utf16String const& word)
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_spell_checker_learn(tag, word);
+        ui->send<Messages::HubClient::SpellCheckerLearn>(tag, word);
 }
 
 void SpellCheckerInUI::suggest(DocumentTag tag, Utf16String const& text, u32 caret_offset, Function<void(Optional<Web::WritingSuggestion>)> on_complete)
@@ -526,7 +526,7 @@ void SpellCheckerInUI::suggest(DocumentTag tag, Utf16String const& text, u32 car
     auto request_id = m_next_request_id++;
     m_pending_suggestions.set(request_id, move(on_complete));
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_spell_checker_suggest(request_id, tag, text, caret_offset);
+        ui->send<Messages::HubClient::SpellCheckerSuggest>(request_id, tag, text, caret_offset);
 }
 
 void SpellCheckerInUI::did_suggest(u64 request_id, Optional<Web::WritingSuggestion> suggestion)
@@ -540,7 +540,7 @@ void SpellCheckerInUI::find_text_replacement(DocumentTag tag, Utf16String const&
     auto request_id = m_next_request_id++;
     m_pending_text_replacements.set(request_id, move(on_complete));
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_spell_checker_find_text_replacement(request_id, tag, text);
+        ui->send<Messages::HubClient::SpellCheckerFindTextReplacement>(request_id, tag, text);
 }
 
 void SpellCheckerInUI::did_find_text_replacement(u64 request_id, Optional<Web::TextReplacement> replacement)
@@ -558,7 +558,7 @@ ExternalURLHandlerInUI::ExternalURLHandlerInUI(u64 handler_id, String applicatio
 ExternalURLHandlerInUI::~ExternalURLHandlerInUI()
 {
     if (auto* ui = ConnectionFromUI::the())
-        ui->async_external_url_release_handler(m_handler_id);
+        ui->send<Messages::HubClient::ExternalUrlReleaseHandler>(m_handler_id);
 }
 
 void ExternalURLHandlerInUI::launch(URL::URL const& url, LaunchCallback callback) const

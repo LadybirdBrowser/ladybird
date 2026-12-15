@@ -1463,6 +1463,7 @@ dependencies = [
  "ladybird_build_support",
  "libc",
  "libcore_rust",
+ "libipc_rust",
  "rustc-demangle",
  "windows-sys 0.61.2",
 ]

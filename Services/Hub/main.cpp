@@ -10,20 +10,23 @@
 #include <Hub/Proxies.h>
 #include <LibCore/GeolocationProvider.h>
 #include <LibCore/System.h>
-#include <LibIPC/StartupTransport.h>
 #include <LibMain/Main.h>
 #include <LibWebView/BrowserProcess.h>
-#if defined(AK_OS_WINDOWS)
+#if defined(AK_OS_MACOS)
+#    include <LibIPC/TransportBootstrapMach.h>
+#elif defined(AK_OS_WINDOWS)
 #    include <AK/Windows.h>
 #    include <LibCore/InheritedHandles.h>
 #    include <LibIPC/HandleBrokerServer.h>
-#    include <LibIPC/Transport.h>
 #else
+#    include <LibCore/InheritedHandles.h>
+#endif
+#if !defined(AK_OS_WINDOWS)
 #    include <signal.h>
 #endif
 
 #if defined(AK_OS_WINDOWS)
-static ErrorOr<NonnullOwnPtr<IPC::Transport>> take_over_connection_to_ui(Optional<pid_t> ui_pid)
+static ErrorOr<Core::Handle> take_ui_pipe(Optional<pid_t> ui_pid)
 {
     if (!ui_pid.has_value())
         return Error::from_string_literal("The UI did not tell the Hub its process");
@@ -33,7 +36,7 @@ static ErrorOr<NonnullOwnPtr<IPC::Transport>> take_over_connection_to_ui(Optiona
     auto ui_process_handle = Core::Handle::adopt(ui_process);
 
     WebView::Application::handle_broker_server().add_child(ui_process_handle, TRY(Core::take_inherited_handle("ui-handle-broker"sv)));
-    return IPC::Transport::adopt_pipe(TRY(Core::take_inherited_handle("ipc"sv)));
+    return Core::take_inherited_handle("ipc"sv);
 }
 #endif
 
@@ -42,7 +45,7 @@ namespace Hub::FFI {
 struct Process {
     Main::Arguments arguments;
     OwnPtr<Application> application {};
-    RefPtr<ConnectionFromUI> connection {};
+    OwnPtr<ConnectionFromUI> connection {};
     Optional<Error> error {};
 };
 
@@ -63,19 +66,32 @@ bool hub_create_application(Process* process, Startup* startup)
     return true;
 }
 
+static ErrorOr<IPC::TransportHandle> take_ui_transport([[maybe_unused]] Application& application)
+{
+#if defined(AK_OS_MACOS)
+    auto ports = TRY(IPC::bootstrap_transport_from_mach_server(application.ui_mach_server_name()));
+    return IPC::TransportHandle { move(ports.receive_right), move(ports.send_right) };
+#elif defined(AK_OS_WINDOWS)
+    return IPC::TransportHandle { IPC::File::adopt_handle(TRY(take_ui_pipe(application.ui_process_id()))) };
+#else
+    return IPC::TransportHandle { IPC::File::adopt_fd(TRY(Core::take_inherited_socket("ipc"sv)).release()) };
+#endif
+}
+
 bool hub_connect_to_ui(Process* process)
 {
     auto& application = *process->application;
-#if defined(AK_OS_WINDOWS)
-    auto transport = take_over_connection_to_ui(application.ui_process_id());
-#else
-    auto transport = IPC::take_over_startup_transport(application.ui_mach_server_name());
-#endif
+    auto transport = take_ui_transport(application);
     if (transport.is_error()) {
         process->error = transport.release_error();
         return false;
     }
-    process->connection = ConnectionFromUI::construct(transport.release_value());
+    auto connection = ConnectionFromUI::create(transport.release_value());
+    if (connection.is_error()) {
+        process->error = connection.release_error();
+        return false;
+    }
+    process->connection = connection.release_value();
 
     // NB: Translating and finding the location need a run loop on macOS, and the UI is the process that has one.
     if (application.ui_has_translator())
