@@ -1,16 +1,25 @@
 omitted: 401 denied
-crossinclude: 401 denied
+crossinclude: 200 ok crossinclude
 frame: load ok frame
 crossframe: load cross-origin
 crossimage: error
+crossnocors: 0 
+right-keepalive: 401 denied
+right-stream: TypeError
 omitted: 1 requests
-crossinclude: 1 requests
+crossinclude: 2 requests
 frame: 2 requests
 crossframe: 2 requests
 crossimage: 1 requests
+crossnocors: 2 requests
+right-keepalive: 1 requests
+right-stream: 1 requests
 page: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 200; onResponseStarted 200; onCompleted 200
 omitted: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onResponseStarted 401; onCompleted 401
-crossinclude: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=other.authrequired.localhost; onResponseStarted 401; onCompleted 401
+crossinclude: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=other.authrequired.localhost; onBeforeSendHeaders; onSendHeaders; onHeadersReceived 200; onResponseStarted 200; onCompleted 200
 frame: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onBeforeSendHeaders; onSendHeaders; onHeadersReceived 200; onResponseStarted 200; onCompleted 200
 crossframe: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=other.authrequired.localhost; onBeforeSendHeaders; onSendHeaders; onHeadersReceived 200; onResponseStarted 200; onCompleted 200
 crossimage: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=other.authrequired.localhost; onResponseStarted 401; onCompleted 401
+crossnocors: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=other.authrequired.localhost; onBeforeSendHeaders; onSendHeaders; onHeadersReceived 200; onResponseStarted 200; onCompleted 200
+right-keepalive: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onResponseStarted 401; onCompleted 401
+right-stream: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onResponseStarted 401; ended

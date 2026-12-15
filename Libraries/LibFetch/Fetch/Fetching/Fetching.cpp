@@ -2685,13 +2685,11 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
     // https://fetch.spec.whatwg.org/#http-network-or-cache-fetch
     // 15. If response’s status is 401, httpRequest’s response tainting is not "cors", includeCredentials is true,
     //     and request’s traversable for user prompts is a traversable navigable:
-    // INTEROP: A cross-origin "no-cors" request, whose response tainting is "opaque", is not answered either, as other
-    //          browsers refuse to prompt for at least cross-origin images. So only navigations and same-origin
-    //          requests, whose response tainting is "basic", may be answered.
+    // AD-HOC: An extension may answer the challenge to a request that the end user could be asked to sign in for, also
+    //         one whose response tainting is "cors", unless the body of the request has no source to send again.
     // NB: The value only narrows what RequestServer does, so it is fine that it comes from this process.
-    load_request.set_allows_http_authentication(request->response_tainting() == Infrastructure::Request::ResponseTainting::Basic
-        && include_credentials == HTTP::Cookie::IncludeCredentials::Yes
-        && request->traversable_for_user_prompts().has<HTML::CrossProcessId>());
+    auto body_can_be_sent_again = request->body().has<Empty>() || request->body().get<Infrastructure::FetchBody>().source().has_value();
+    load_request.set_allows_http_authentication(include_credentials == HTTP::Cookie::IncludeCredentials::Yes && may_ask_for_credentials(*request) && body_can_be_sent_again);
     auto same_site_context = request->same_site_context();
     // AD-HOC: A request of script (no destination) to a URL that the embedder treats as same-origin for request's
     //         origin is same-site. main_fetch() keeps its response tainting "basic" only while every URL of its redirect

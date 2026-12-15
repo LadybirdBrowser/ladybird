@@ -1,7 +1,7 @@
 // Loads the extensions, makes the requests of the cases from a page on api.authrequired.localhost, one after another,
 // and prints what the page got, how often the server was asked, and what each extension reports. Each case is
 // { method, host, options for the echo, init for fetch(), kind }, where kind "frame" loads the URL in an iframe and
-// "image" in an image in place of fetch(). Its URL ends with its name and an ID of this copy of the test, as other
+// "image" in an image in place of fetch(), and "stream" posts a body that a stream gives. Its URL ends with its name and an ID of this copy of the test, as other
 // copies may run at the same time.
 async function runAuthRequiredTest(extensionNames, cases) {
     const ids = [];
@@ -70,7 +70,16 @@ async function runAuthRequiredTest(extensionNames, cases) {
                         continue;
                     }
                     try {
-                        const response = await fetch(url, inits[name]);
+                        const init =
+                            kinds[name] === "stream"
+                                ? {
+                                      ...inits[name],
+                                      method: "POST",
+                                      body: new ReadableStream({ start: controller => controller.close() }),
+                                      duplex: "half",
+                                  }
+                                : inits[name];
+                        const response = await fetch(url, init);
                         lines.push(name + ": " + response.status + " " + (await response.text()));
                     } catch (error) {
                         lines.push(name + ": " + error.name);
@@ -96,7 +105,11 @@ async function runAuthRequiredTest(extensionNames, cases) {
         const report = document.createElement("iframe");
         report.src = `moz-extension://${id}/war/report.html#${token}`;
         document.body.appendChild(report);
-        for (const line of await reported) println(line);
+        // A fetch that fails at its response stops its request, which may have ended by then.
+        for (const line of await reported) {
+            const isStream = kinds[line.split(":")[0]] === "stream";
+            println(isStream ? line.replace(/; (onCompleted \d+|onErrorOccurred)$/, "; ended") : line);
+        }
         report.remove();
     }
 }
