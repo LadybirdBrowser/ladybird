@@ -6,7 +6,7 @@
 
 //! https://registry.khronos.org/webgl/specs/latest/1.0/#5.8
 
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
@@ -22,6 +22,9 @@ pub(crate) struct WebGLShader {
     r#type: u32,
     #[gc(untraced)]
     source: RefCell<Utf16String>,
+    /// The flush that publishes the last compile of the shader.
+    #[gc(untraced)]
+    flush_with_last_compile: Cell<u64>,
 }
 
 impl Wrappable for WebGLShader {
@@ -42,6 +45,7 @@ impl WebGLShader {
             object: WebGLObject::new(context, handle),
             r#type,
             source: RefCell::new(Utf16String::from_ascii(b"")),
+            flush_with_last_compile: Cell::new(0),
         })
     }
 
@@ -55,5 +59,13 @@ impl WebGLShader {
 
     pub(crate) fn set_source(&self, source: Utf16String) {
         self.source.replace(source);
+    }
+
+    pub(crate) fn flush_with_last_compile(&self) -> u64 {
+        self.flush_with_last_compile.get()
+    }
+
+    pub(crate) fn note_compile(&self, flush_publishing_it: u64) {
+        self.flush_with_last_compile.set(flush_publishing_it);
     }
 }
