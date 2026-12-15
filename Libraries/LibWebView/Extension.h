@@ -491,6 +491,8 @@ public:
     Vector<String> web_request_body_url_patterns() const;
     // Whether webRequest.filterResponseData() of the extension may filter the response to a request to the URL.
     bool may_filter_response(URL::URL const&) const;
+    // Whether a host permission of the extension grants the host of the URL.
+    bool has_host_permission(URL::URL const&) const;
     // Whether a blocking webRequest listener that the background page had in its last session matches the event of the
     // request to the URL, which then waits until that page added its listeners again. See
     // ExtensionRegistry::prime_web_request_listeners().
