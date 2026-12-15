@@ -12,6 +12,7 @@ interface AudioWorkletGlobalScope : WorkletGlobalScope {
 callback AudioWorkletProcessorConstructor = undefined (object options);
 
 // https://webaudio.github.io/web-audio-api/#AudioParamDescriptor
+[ImplementedIn=Rust]
 dictionary AudioParamDescriptor {
     required DOMString name;
     float defaultValue = 0;

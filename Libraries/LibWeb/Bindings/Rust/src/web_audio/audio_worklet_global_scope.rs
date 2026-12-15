@@ -11,8 +11,8 @@ use std::collections::{HashMap, HashSet};
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcRefCell, IteratorHint, PropertyKey, Realm,
-    ThrowCompletionOr, Trace, Value, Vm, get_iterator, iterator_to_list, utf16_formatted,
+    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcRefCell, PropertyKey, Realm,
+    ThrowCompletionOr, Trace, Value, Vm, utf16_formatted,
 };
 
 use super::audio_param::AutomationRate;
@@ -20,7 +20,9 @@ use super::audio_worklet::AudioWorklet;
 use super::audio_worklet_node::AudioWorkletNode;
 use super::base_audio_context::BaseAudioContext;
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::conversions::CppInterface;
+#[cfg(web_idl_bindings)]
+use crate::bindings::conversions::FromJs;
+use crate::bindings::conversions::{CppInterface, sequence_from_js};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
@@ -63,12 +65,12 @@ pub(super) struct PendingProcessorConstructionData {
 
 // https://webaudio.github.io/web-audio-api/#AudioParamDescriptor
 #[derive(Clone)]
-pub(super) struct AudioParamDescriptor {
-    pub(super) name: Utf16String,
-    pub(super) default_value: f32,
-    pub(super) min_value: f32,
-    pub(super) max_value: f32,
-    pub(super) automation_rate: AutomationRate,
+pub(crate) struct AudioParamDescriptor {
+    pub(crate) name: Utf16String,
+    pub(crate) default_value: f32,
+    pub(crate) min_value: f32,
+    pub(crate) max_value: f32,
+    pub(crate) automation_rate: AutomationRate,
 }
 
 static AUDIO_WORKLET_GLOBAL_SCOPE_CLASS: EmbedderClass<AudioWorkletGlobalScope> =
@@ -215,14 +217,9 @@ pub(crate) fn register_processor(
     if !parameter_descriptors_value.is_undefined() {
         // 1. Let parameterDescriptorSequence be the result of the conversion from parameterDescriptorsValue to an IDL
         //    value of type sequence<AudioParamDescriptor>.
-        let iterator = get_iterator(vm, parameter_descriptors_value, IteratorHint::Sync)?;
-        let values = iterator_to_list(vm, &iterator)?;
-        for index in 0..values.len() {
-            let Some(value) = values.get(index) else {
-                continue;
-            };
-            parameter_descriptor_sequence.push(convert_parameter_descriptor(vm, value)?);
-        }
+        parameter_descriptor_sequence = sequence_from_js(vm, parameter_descriptors_value, Vec::new(), |value| {
+            convert_to_audio_param_descriptor(vm, value)
+        })?;
 
         // 2. Let paramNames be an empty Array.
         let mut param_names = HashSet::new();
@@ -297,64 +294,12 @@ pub(crate) fn port(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlRes
     Ok(AudioWorkletGlobalScope::of(this).port)
 }
 
-// https://webidl.spec.whatwg.org/#js-dictionary
-fn convert_parameter_descriptor(vm: &Vm, value: Value) -> ThrowCompletionOr<AudioParamDescriptor> {
-    if !value.is_object() {
-        return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObject, &[&value]);
+fn convert_to_audio_param_descriptor(vm: &Vm, value: Value) -> ThrowCompletionOr<AudioParamDescriptor> {
+    #[cfg(web_idl_bindings)]
+    return AudioParamDescriptor::from_js(vm, value);
+    #[cfg(not(web_idl_bindings))]
+    {
+        let _ = (vm, value);
+        unreachable!("converting to AudioParamDescriptor requires the generated bindings")
     }
-    let object = value.as_object();
-
-    let name_value = object.get(vm, &PropertyKey::from_utf8("name"))?;
-    if name_value.is_undefined() {
-        return vm.throw_completion(ErrorKind::TypeError, ErrorType::MissingRequiredProperty, &[&"name"]);
-    }
-    let name = name_value.to_utf16_string(vm)?;
-
-    let read_float_member = |member_name: &str, fallback: f32| -> ThrowCompletionOr<f32> {
-        let member_value = object.get(vm, &PropertyKey::from_utf8(member_name))?;
-        if member_value.is_undefined() {
-            return Ok(fallback);
-        }
-        #[allow(
-            clippy::cast_possible_truncation,
-            reason = "a float is the double rounded to the nearest float"
-        )]
-        let value = member_value.to_double(vm)? as f32;
-        if value.is_infinite() || value.is_nan() {
-            return vm.throw_completion(
-                ErrorKind::TypeError,
-                ErrorType::InvalidRestrictedFloatingPointParameter,
-                &[&member_name],
-            );
-        }
-        Ok(value)
-    };
-    let default_value = read_float_member("defaultValue", 0.0)?;
-    let min_value = read_float_member("minValue", f32::MIN)?;
-    let max_value = read_float_member("maxValue", f32::MAX)?;
-
-    let mut automation_rate = AutomationRate::ARate;
-    let rate_value = object.get(vm, &PropertyKey::from_utf8("automationRate"))?;
-    if !rate_value.is_undefined() {
-        let rate_string = rate_value.to_utf16_string(vm)?;
-        if rate_string == "a-rate" {
-            automation_rate = AutomationRate::ARate;
-        } else if rate_string == "k-rate" {
-            automation_rate = AutomationRate::KRate;
-        } else {
-            return vm.throw_completion(
-                ErrorKind::TypeError,
-                ErrorType::InvalidEnumerationValue,
-                &[&rate_string, &"AutomationRate"],
-            );
-        }
-    }
-
-    Ok(AudioParamDescriptor {
-        name,
-        default_value,
-        min_value,
-        max_value,
-        automation_rate,
-    })
 }

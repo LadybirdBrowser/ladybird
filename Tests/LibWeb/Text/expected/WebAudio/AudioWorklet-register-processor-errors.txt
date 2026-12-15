@@ -1,7 +1,7 @@
 not-a-constructor: TypeError: processorCtor is not a constructor
 prototype-not-object: TypeError: processorCtor.prototype is not an object
-descriptors-not-iterable: TypeError: 5 is not iterable
-descriptor-not-object: TypeError: 7 is not an object
+descriptors-not-iterable: TypeError: 5 is not an object
+descriptor-not-object: TypeError: Not an object of type AudioParamDescriptor
 descriptor-without-name: TypeError: Required property name is missing or undefined
 descriptor-bad-rate: TypeError: Invalid value 'x-rate' for enumeration type 'AutomationRate'
 descriptor-infinite: TypeError: Expected maxValue to be a finite floating-point number
