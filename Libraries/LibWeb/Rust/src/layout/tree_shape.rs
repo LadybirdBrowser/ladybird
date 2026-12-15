@@ -139,7 +139,13 @@ impl Deref for ShapeWriter<'_> {
     }
 }
 
-impl ShapeWriter<'_> {
+impl<'a> ShapeWriter<'a> {
+    /// The facts no publication carries. Writing them leaves the row unmarked.
+    #[inline]
+    pub(crate) fn into_unpublished_facts(self) -> super::node_data::UnpublishedNodeFactsMut<'a> {
+        self.data.unpublished_facts_mut()
+    }
+
     /// Writes the field `field` selects, marking the node only for a value the field does not already hold.
     #[inline]
     fn write<T: Copy + PartialEq>(&mut self, field: fn(&mut NodeData) -> &mut ShapeCell<T>, value: T) {
@@ -268,12 +274,6 @@ impl Chunk {
     #[inline]
     pub(crate) fn unpublished_slot_mut(&mut self, offset: usize) -> &mut NodeData {
         &mut self.slots[offset]
-    }
-
-    /// The facts of the node at `offset` that no publication carries, to write without marking the node.
-    #[inline]
-    pub(crate) fn unpublished_facts_mut(&mut self, offset: usize) -> super::node_data::UnpublishedNodeFactsMut<'_> {
-        self.slots[offset].unpublished_facts_mut()
     }
 
     /// The node at `offset` of this chunk, the arena's chunk at `chunk_index`, marked for the next publication.
@@ -415,6 +415,8 @@ mod tests {
         shape.set_kind(NodeKind::Unset);
         shape.set_parent(NodeSlotId::INVALID);
         shape.set_flags(0);
+        *shape.into_unpublished_facts().fragment_cache_epoch = 1;
+        assert_eq!(chunk.slot(3).fragment_cache_epoch, 1);
         assert!(!chunk.is_marked(3));
         assert_eq!(writes.all(), 0);
 

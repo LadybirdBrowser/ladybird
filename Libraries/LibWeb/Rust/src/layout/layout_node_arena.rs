@@ -2130,9 +2130,7 @@ impl LayoutNodeArena {
 
     /// The facts of `id` that no publication carries, to write: writing them marks nothing for the paint side.
     pub(crate) fn unpublished_facts_mut(&mut self, id: NodeSlotId) -> super::node_data::UnpublishedNodeFactsMut<'_> {
-        self.data(id);
-        let index = id.slot_index() as usize;
-        self.chunks[index / SLOTS_PER_CHUNK].unpublished_facts_mut(index % SLOTS_PER_CHUNK)
+        self.write_shape(id).into_unpublished_facts()
     }
 
     pub(crate) fn set_node_generated_for(&mut self, id: NodeSlotId, generated_for: u8, generator: Option<StyleNodeID>) {
