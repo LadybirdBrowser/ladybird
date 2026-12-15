@@ -572,6 +572,64 @@ bool Extension::has_cookie_access() const
     return m_extension && FFI::web_extensions_extension_has_cookie_access(m_extension);
 }
 
+bool Extension::has_api_permission(StringView name) const
+{
+    return m_extension && FFI::web_extensions_extension_has_api_permission(m_extension, bytes_of(name));
+}
+
+ErrorOr<ExtensionHistorySearch, String> Extension::history_search(StringView arguments_json) const
+{
+    if (!m_extension)
+        return "The extension is not loaded"_string;
+    struct Context {
+        Optional<ExtensionHistorySearch> search;
+        String error;
+    } context;
+    auto now = UnixDateTime::now().milliseconds_since_epoch();
+    FFI::web_extensions_extension_history_search(
+        m_extension, bytes_of(arguments_json), now, &context,
+        [](void* context, FFI::FfiBytes text, i64 start_time, i64 end_time, u32 max_results) {
+            static_cast<Context*>(context)->search = ExtensionHistorySearch {
+                .id = 0,
+                .text = string_of(text),
+                .visited_since = UnixDateTime::from_milliseconds_since_epoch(start_time),
+                .visited_until = UnixDateTime::from_milliseconds_since_epoch(end_time),
+                .max_results = max_results,
+            };
+        },
+        [](void* context, FFI::FfiBytes error) { static_cast<Context*>(context)->error = string_of(error); });
+    if (!context.search.has_value())
+        return context.error;
+    return context.search.release_value();
+}
+
+String Extension::history_search_result(StringView pages_json, u32 max_results)
+{
+    String result;
+    FFI::web_extensions_history_search_result(bytes_of(pages_json), max_results, &result, [](void* context, FFI::FfiBytes json) {
+        *static_cast<String*>(context) = string_of(json);
+    });
+    return result;
+}
+
+Optional<String> Extension::history_visited_event(StringView page_json)
+{
+    Optional<String> arguments;
+    FFI::web_extensions_history_visited_event(bytes_of(page_json), &arguments, [](void* context, FFI::FfiBytes json) {
+        *static_cast<Optional<String>*>(context) = string_of(json);
+    });
+    return arguments;
+}
+
+String Extension::history_visit_removed_event(bool all_history, StringView urls_json)
+{
+    String arguments;
+    FFI::web_extensions_history_visit_removed_event(all_history, bytes_of(urls_json), &arguments, [](void* context, FFI::FfiBytes json) {
+        *static_cast<String*>(context) = string_of(json);
+    });
+    return arguments;
+}
+
 Optional<String> Extension::setting_change_event(StringView setting) const
 {
     Optional<String> arguments;

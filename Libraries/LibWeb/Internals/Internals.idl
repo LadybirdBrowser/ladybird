@@ -444,6 +444,10 @@ interface Internals {
     // Resolves with the empty string once a request waits for the background page of an extension that starts.
     Promise<DOMString> extensionRequestHeldAtStart();
     Promise<DOMString> noExtensionEventWaitsForRequest(USVString url);
+    // Plays the part of the UI for the history that extensions read: "history-visit" with the JSON {url, title, time}
+    // records a visit of the page, "history-remove" with the JSON {url} removes the page. Resolves with the empty
+    // string, or with why it could not.
+    Promise<DOMString> changeHistoryForTesting(DOMString action, DOMString json);
     // How many speculative connections, lookups and prefetches this process made so far.
     unsigned long long speculativeRequestCount();
     // Clicks the toolbar button of the extension with the ID, in the tab of this page. Resolves with the empty string

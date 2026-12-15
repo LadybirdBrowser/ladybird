@@ -338,6 +338,7 @@ public:
     GC::Ref<WebIDL::Promise> start_extension_background_page(Utf16String const& id);
     GC::Ref<WebIDL::Promise> extension_request_held_at_start();
     GC::Ref<WebIDL::Promise> no_extension_event_waits_for_request(Utf16String const& url);
+    GC::Ref<WebIDL::Promise> change_history_for_testing(Utf16String const& action, Utf16String const& json);
     GC::Ref<WebIDL::Promise> click_extension_action(Utf16String const& id);
     GC::Ref<WebIDL::Promise> extension_action_state(Utf16String const& id);
     GC::Ref<WebIDL::Promise> extension_background_page_loaded(Utf16String const& id);

@@ -1,0 +1,68 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <AK/Function.h>
+#include <AK/Optional.h>
+#include <AK/String.h>
+#include <AK/StringView.h>
+#include <AK/Time.h>
+#include <AK/Vector.h>
+#include <LibWebCommon/HTML/CrossProcessId.h>
+#include <LibWebView/Export.h>
+#include <LibWebView/Forward.h>
+
+namespace WebView {
+
+// A page of the history, as the UI tells the Hub of it for extensions.
+struct ExtensionHistoryPage {
+    String url;
+    Optional<String> title;
+    i64 visit_count { 0 };
+    UnixDateTime last_visit_time;
+};
+
+// What the Hub asks the UI to find in the history for history.search(): at most max_results pages whose URL or title
+// contain each word of the text, last visited in the range, both ends included, the most recently visited first. The UI answers with history_search_done().
+struct ExtensionHistorySearch {
+    u64 id { 0 };
+    String text;
+    UnixDateTime visited_since;
+    UnixDateTime visited_until;
+    u32 max_results { 0 };
+};
+
+}
+
+// The Hub's side of the history API of extensions. The UI keeps the history of the session that is not private, and
+// records no visit of a private session, so extensions see nothing of private sessions here.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history
+namespace WebView::ExtensionPlaces {
+
+void handle_request(WebContentPage&, Extension const&, Web::HTML::CrossProcessId document_id, u64 request_id, StringView namespace_name, StringView function_name, StringView arguments_json);
+
+// Sends the searches of extensions to the UI, which connected, or with no function, disconnected, which rejects the
+// searches that it did not answer. With no UI, extensions find nothing, and their calls reject.
+WEBVIEW_API void set_ui_history_search_handler(Function<void(ExtensionHistorySearch const&)>);
+// The UI found the pages for the search with the ID.
+WEBVIEW_API void history_search_done(u64 search_id, Vector<ExtensionHistoryPage> const&);
+
+// The UI recorded a visit of the page, which fires history.onVisited.
+WEBVIEW_API void history_page_visited(ExtensionHistoryPage const&);
+// The most URLs of removed pages that the UI tells of at once. For more, it tells that all history was removed, which
+// tells extensions to forget more than was removed, never less.
+static constexpr size_t max_removed_history_urls = 100'000;
+// The UI removed the pages with the URLs from the history, or all of it, which fires history.onVisitRemoved.
+WEBVIEW_API void history_pages_removed(bool all_history, Vector<String> const& urls);
+
+// Plays the part of the UI for tests, which have none, with a history of its own that only tests reach. With
+// "history-visit", it records a visit of the page of the JSON {url, title, time}, as the UI records the visits of
+// pages; with "history-remove", it removes the page with the URL of the JSON {url}. It answers with an empty string,
+// or an error.
+String play_ui_for_testing(StringView action, StringView json);
+
+}

@@ -29,6 +29,7 @@
 #include <LibWebView/CrashReport.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/CrashReportStore.h>
+#include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/FaviconStore.h>
 #include <LibWebView/HistoryStore.h>
 #include <LibWebView/NotificationBackend.h>
@@ -37,6 +38,7 @@
 #include <LibWebView/ReportSubmission.h>
 #include <UI/Qt/BackgroundTabLoader.h>
 #include <UI/Qt/BookmarksPage.h>
+#include <UI/Qt/HubConnection.h>
 #include <UI/Qt/SystemAppearance.h>
 #if defined(AK_OS_MACOS)
 #    include <AK/AtomicRefCounted.h>
@@ -1532,6 +1534,7 @@ void Application::create_history_store(ByteString const& data_directory, bool us
         m_should_remove_unreferenced_favicons = true;
         // NB: The omnibox reads the history on a thread of its own, with a connection of its own.
         create_autocomplete_service(data_directory);
+        m_autocomplete_service_reads_history = true;
         return;
     }
 
@@ -1597,7 +1600,18 @@ SessionStore& Application::session_store(WebView::IsPrivate is_private)
 
 void Application::did_clear_history_since(UnixDateTime since)
 {
+    // NB: Extensions hear which pages went, or for too many, that all did.
+    auto removed = m_history_store->list_entries({}, 0, WebView::ExtensionPlaces::max_removed_history_urls + 1, { .visited_since = since, .with_favicons = false });
     m_history_store->remove_entries_accessed_since(since);
+    if (removed.size() > WebView::ExtensionPlaces::max_removed_history_urls) {
+        HubConnection::the().async_history_pages_removed(true, {});
+    } else if (!removed.is_empty()) {
+        Vector<String> removed_urls;
+        removed_urls.ensure_capacity(removed.size());
+        for (auto& entry : removed)
+            removed_urls.unchecked_append(move(entry.url));
+        HubConnection::the().async_history_pages_removed(false, removed_urls);
+    }
     for (auto* store : { m_session_store.ptr(), m_private_session_store.ptr() }) {
         if (!store)
             continue;

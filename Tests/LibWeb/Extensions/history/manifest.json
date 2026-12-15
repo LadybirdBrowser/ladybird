@@ -1,0 +1,7 @@
+{
+    "manifest_version": 2,
+    "name": "History test extension",
+    "version": "1.0",
+    "permissions": ["history"],
+    "web_accessible_resources": ["history-page.html", "history-page.js"]
+}
