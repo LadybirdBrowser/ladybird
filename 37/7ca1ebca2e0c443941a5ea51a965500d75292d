@@ -1,0 +1,24 @@
+Ladybird puts a nonempty title on a separate line after the pattern
+mismatch message. The bubble shows the same text as validationMessage.
+
+Chrome 159.0.8154.58 showed the title on a second line in the bubble
+but left it out of validationMessage. Blink returns a pair of strings
+in InputType::ValidationMessage(). HTMLInputElement::validationMessage()
+returns the first. ListedElement::UpdateVisibleValidationMessage()
+shows both strings in the bubble.
+
+Firefox 151.0 and WebKit 26.5 included the title inline after a colon
+in validationMessage. Gecko adds it in InputType::GetValidationMessage()
+and WebKit in InputType::validationMessage(). Ladybird exposes the
+title to script like those two engines and puts it on a separate
+line like the one in Chrome’s bubble.
+
+For a number with a fractional step or a nearby upper limit, Ladybird
+suggests the same values as Chrome and Firefox. WebKit suggested none.
+Blink and WebKit check for bad input before a missing value. Ladybird
+uses the order of the validity states, with custom errors first.
+
+With a minimum of January 1 and a step of 1.5 days, Ladybird reports a
+step mismatch for January 3. All three engines accepted that date.
+The message follows Ladybird’s validity check and suggests January 1
+and January 4. Both are a whole number of steps from the minimum.
