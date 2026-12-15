@@ -11,9 +11,11 @@
 // https://httpwg.org/specs/rfc9110.html#field.www-authenticate
 pub fn first_challenge(value: &[u8]) -> (String, Option<String>) {
     let challenge = String::from_utf8_lossy(value);
-    let challenge = challenge.trim_start();
+    // NB: Recipients ignore empty elements of a list, so commas may come before the first challenge.
+    // https://httpwg.org/specs/rfc9110.html#abnf.extension.recipient
+    let challenge = challenge.trim_start_matches(|character: char| character == ',' || character.is_ascii_whitespace());
     let (scheme, parameters) = challenge
-        .split_once(|character: char| character.is_ascii_whitespace())
+        .split_once(|character: char| character == ',' || character.is_ascii_whitespace())
         .unwrap_or((challenge, ""));
     (scheme.to_ascii_lowercase(), realm_of(parameters))
 }
@@ -68,6 +70,14 @@ mod tests {
             ("basic".to_owned(), Some("a \"b\"".to_owned()))
         );
         assert_eq!(first_challenge(b"Digest"), ("digest".to_owned(), None));
+        assert_eq!(
+            first_challenge(b", ,\tBasic realm=\"x\""),
+            ("basic".to_owned(), Some("x".to_owned()))
+        );
+        assert_eq!(
+            first_challenge(b"Basic, Digest realm=\"x\""),
+            ("basic".to_owned(), None)
+        );
         assert_eq!(realm_of("charset=UTF-8, realm=token").as_deref(), Some("token"));
         assert_eq!(realm_of("charset=UTF-8, Bearer realm=other"), None);
     }
