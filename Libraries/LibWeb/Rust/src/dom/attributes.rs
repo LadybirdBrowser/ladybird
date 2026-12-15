@@ -45,6 +45,7 @@ use super::mutation_observers::MutationRecordType;
 use super::mutation_observers::queue_a_mutation_record;
 use super::node::NodeCell;
 use super::node_class::NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
+use super::node_class::NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS;
 use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
 use super::node_core::DOCUMENT_HAS_MUTATION_LISTENER;
@@ -613,7 +614,12 @@ fn handle_attribute_changes_of(
             set_classes(main_thread, element, new_value);
         }
     }
-    let class_has_steps = element.class_id().steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS != 0;
+    let class_step = if !has_namespace && name_facts & (LOCAL_NAME_IS_ID | LOCAL_NAME_IS_CLASS) != 0 {
+        NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS
+    } else {
+        NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS
+    };
+    let class_has_steps = element.class_id().steps() & class_step != 0;
     let has_own_steps = class_has_steps && has_own_cxx_attribute_change_steps(element, parts);
     if !style_engine_hears && !has_own_steps && run_core_attribute_change_steps(element, name_facts) {
         // NB: These were all the attribute change steps for the change.
