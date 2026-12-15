@@ -356,6 +356,12 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         RefMut::map(self.context().line_data_mut(), |data| &mut data.line_boxes[index])
     }
 
+    pub(super) fn line_is_empty_or_ends_in_whitespace_that_wraps(&self, line: &line_box::LineBoxData) -> bool {
+        line.fragments.last().is_none_or(|fragment| {
+            fragment.ends_in_whitespace() && self.style(fragment.style_source).text_wrap_mode() == text_wrap_mode::WRAP
+        })
+    }
+
     fn containing_style(&self) -> StyleValues<'_> {
         self.containing_style
     }

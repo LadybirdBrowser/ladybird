@@ -2828,12 +2828,6 @@ impl<'context> InlineFormattingContext<'context> {
         }
     }
 
-    fn line_is_empty_or_ends_in_whitespace_that_wraps(&self, line: &line_box::LineBoxData) -> bool {
-        line.fragments.last().is_none_or(|fragment| {
-            fragment.ends_in_whitespace() && self.style(fragment.style_source).text_wrap_mode() == text_wrap_mode::WRAP
-        })
-    }
-
     pub(crate) fn overflow_break_applies(&self, text_node: Node) -> bool {
         self.overflow_break_applies_to_style(self.style(self.parent_node(text_node)))
     }
@@ -3691,7 +3685,7 @@ impl<'context> InlineFormattingContext<'context> {
                             .line_data()
                             .line_boxes
                             .last()
-                            .is_none_or(|line| self.line_is_empty_or_ends_in_whitespace_that_wraps(line))
+                            .is_none_or(|line| line_builder.line_is_empty_or_ends_in_whitespace_that_wraps(line))
                     {
                         line_builder.break_if_needed(iterator.unbreakable_run_inline_size(self, &item, false));
                         line_builder.note_soft_wrap_opportunity();
@@ -3853,7 +3847,7 @@ impl<'context> InlineFormattingContext<'context> {
                             self.line_data()
                                 .line_boxes
                                 .last()
-                                .is_some_and(|line| self.line_is_empty_or_ends_in_whitespace_that_wraps(line))
+                                .is_some_and(|line| line_builder.line_is_empty_or_ends_in_whitespace_that_wraps(line))
                         };
                         let opportunity = self.text_item_wrap_opportunity(
                             iterator.prepared_content(),
