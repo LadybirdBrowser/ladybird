@@ -332,6 +332,15 @@ pub fn on_budget_exhausted(vm: &Vm, pc: u32, is_loop: bool) {
 /// interpreting the running execution context at its program counter after JIT code ran,
 /// and -1 to leave the interpreter.
 pub fn tier_up_check(vm: &Vm, encoded_pc: u64) -> i64 {
+    if vm.did_reach_jit_native_stack_limit() {
+        let executable = vm.current_executable();
+        if executable.jit_compile_state() == CompileState::None {
+            super::hints::replace_profiling_budget(&executable, tier_up_costs::FUNCTION_ENTRY);
+        } else {
+            executable.head.tier_up_budget.set(tier_up_costs::FUNCTION_ENTRY);
+        }
+        return 0;
+    }
     let pc = (encoded_pc >> 1) as u32;
     let is_loop = encoded_pc & 1 != 0;
     on_budget_exhausted(vm, pc, is_loop);
@@ -542,6 +551,11 @@ fn compile(vm: &Vm, executable: Gc<Executable>, target: CompileTarget, osr_pc: O
 pub fn compile_now(vm: &Vm, function: Gc<EcmascriptFunctionObject>) -> bool {
     if !vm.jit.options.enabled || vm.debugging_enabled() {
         return false;
+    }
+    if vm.did_reach_jit_native_stack_limit() {
+        return function
+            .bytecode_executable()
+            .is_some_and(|executable| executable.jit_compile_state() == CompileState::Installed);
     }
     let Ok(executable) = function.compiled_executable(vm) else {
         return false;

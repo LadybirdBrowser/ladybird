@@ -1107,6 +1107,12 @@ impl Vm {
         self.head.native_stack_limit.get()
     }
 
+    pub fn did_reach_jit_native_stack_limit(&self) -> bool {
+        let marker = 0u8;
+        let current = core::ptr::from_ref(&marker) as usize;
+        current < self.jit_native_stack_limit.load(Ordering::Relaxed)
+    }
+
     /// Stops script on this VM for good. This and interrupt_requested() are the only methods of a VM that any thread
     /// may call, as they stay away from everything else in it. The VM must stay alive until it returns, which an owner
     /// that joins the VM's thread before destroying the VM ensures.
