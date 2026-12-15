@@ -8,7 +8,6 @@
 
 #include <AK/Atomic.h>
 #include <AK/Error.h>
-#include <AK/Platform.h>
 #include <AK/SeqLock.h>
 #include <AK/Span.h>
 #include <AK/Time.h>
@@ -133,16 +132,16 @@ private:
     struct Header {
         AudioFrameRingHeader ring;
         u32 sample_rate { 0 };
-        AK_CACHE_ALIGNED SeqLock<PlaybackStreamConsumptionAnchor> consumption;
-        AK_CACHE_ALIGNED SeqLock<CaptureTimeAnchors> capture_time;
+        alignas(AUDIO_FRAME_RING_ALIGNMENT) SeqLock<PlaybackStreamConsumptionAnchor> consumption;
+        alignas(AUDIO_FRAME_RING_ALIGNMENT) SeqLock<CaptureTimeAnchors> capture_time;
     };
-    static constexpr size_t SAMPLES_OFFSET = (sizeof(Header) + AK_SYSTEM_CACHE_ALIGNMENT_SIZE - 1) & ~(AK_SYSTEM_CACHE_ALIGNMENT_SIZE - 1);
+    static constexpr size_t SAMPLES_OFFSET = align_up_to(sizeof(Header), AUDIO_FRAME_RING_ALIGNMENT);
 
     static_assert(offsetof(Header, ring) == 0);
-    static_assert(offsetof(Header, sample_rate) == 3 * AK_SYSTEM_CACHE_ALIGNMENT_SIZE);
-    static_assert(offsetof(Header, consumption) == 4 * AK_SYSTEM_CACHE_ALIGNMENT_SIZE);
-    static_assert(offsetof(Header, capture_time) == 5 * AK_SYSTEM_CACHE_ALIGNMENT_SIZE);
-    static_assert(SAMPLES_OFFSET == 5 * AK_SYSTEM_CACHE_ALIGNMENT_SIZE + align_up_to(sizeof(SeqLock<CaptureTimeAnchors>), AK_SYSTEM_CACHE_ALIGNMENT_SIZE));
+    static_assert(offsetof(Header, sample_rate) == 3 * AUDIO_FRAME_RING_ALIGNMENT);
+    static_assert(offsetof(Header, consumption) == 4 * AUDIO_FRAME_RING_ALIGNMENT);
+    static_assert(offsetof(Header, capture_time) == 5 * AUDIO_FRAME_RING_ALIGNMENT);
+    static_assert(SAMPLES_OFFSET == 5 * AUDIO_FRAME_RING_ALIGNMENT + align_up_to(sizeof(SeqLock<CaptureTimeAnchors>), AUDIO_FRAME_RING_ALIGNMENT));
 
     static size_t buffer_size_for(u64 frame_capacity, u32 channel_count);
 
