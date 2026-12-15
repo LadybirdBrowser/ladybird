@@ -26,6 +26,7 @@
 #include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/Omnibox.h>
 #include <LibWebView/ProcessResponsiveness.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/Settings.h>
@@ -1572,6 +1573,30 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             else
                 call.answer_with_tab(view);
         });
+        return;
+    }
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/search/query
+    case ExtensionTabsAction::Kind::Search: {
+        auto const& settings = Application::settings();
+        auto engine = action.search_engine.has_value() ? settings.find_search_engine_by_name(*action.search_engine) : settings.search_engine_settings().engine;
+        if (!engine.has_value()) {
+            reject(action.search_engine.has_value() ? MUST(String::formatted("{} was not found", *action.search_engine)) : "There is no search engine"_string);
+            return;
+        }
+        auto url = url_for_omnibox_destination(action.string, OmniboxDestinationKind::Search, engine, AppendTLD::No);
+        if (!url.has_value()) {
+            reject("The search could not be made"_string);
+            return;
+        }
+        auto view = action.tab_id != 0 ? Optional<ViewImplementation&> { *view_of_tab(action.tab_id) }
+            : sender_view.has_value()  ? sender_view->open_blank_new_tab_for_extension(Web::HTML::ActivateTab::Yes)
+                                       : Optional<ViewImplementation&> {};
+        if (!view.has_value()) {
+            reject("The tab could not be opened"_string);
+            return;
+        }
+        view->load_from_browser_ui(*url);
+        resolve({});
         return;
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/update

@@ -271,10 +271,14 @@ struct ExtensionTabsAction {
         OpenWindow,
         ChangeWindow,
         RemoveWindow,
+        Search,
     };
     Kind kind { Kind::Error };
-    // The JSON of a Result, the message of an Error, or the JSON of the message of DeliverMessage.
+    // The JSON of a Result, the message of an Error, the JSON of the message of DeliverMessage, or the text that Search
+    // searches for.
     String string;
+    // The search engine that Search uses, if not the default one.
+    Optional<String> search_engine;
     u64 tab_id { 0 };
     Optional<URL::URL> url;
     Optional<bool> active;

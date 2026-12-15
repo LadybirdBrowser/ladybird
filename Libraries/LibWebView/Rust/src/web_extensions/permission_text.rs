@@ -180,6 +180,7 @@ const FEATURES: &[(&str, Rank, &str)] = &[
     ("contextMenus", Rank::Other, "Add menu items"),
     ("menus", Rank::Other, "Add menu items"),
     ("alarms", Rank::Other, "Schedule tasks"),
+    ("search", Rank::Other, "Run web searches"),
     ("idle", Rank::Other, "Know when you’re away"),
     ("identity", Rank::Other, "Ask you to sign in to accounts"),
     ("storage", Rank::Other, "Save its own data"),

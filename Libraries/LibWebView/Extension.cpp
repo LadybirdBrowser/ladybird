@@ -941,8 +941,13 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         case FFI::FfiTabsActionKind::RemoveWindow:
             action.kind = ExtensionTabsAction::Kind::RemoveWindow;
             break;
+        case FFI::FfiTabsActionKind::Search:
+            action.kind = ExtensionTabsAction::Kind::Search;
+            break;
         }
         action.string = string_of(ffi_action->string);
+        if (ffi_action->search_engine.length > 0)
+            action.search_engine = string_of(ffi_action->search_engine);
         action.tab_id = ffi_action->tab_id;
         // NB: The FFI gives a URL that it parsed, or nothing.
         if (ffi_action->url.length > 0)

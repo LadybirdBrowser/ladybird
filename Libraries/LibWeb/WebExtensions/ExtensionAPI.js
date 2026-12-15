@@ -2425,6 +2425,14 @@
                 resolve: hubFunctions("dns", takesCallbacks)("resolve", args => [args[0], args[1] ?? []]),
             };
         }
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/search
+        if (hasPermission("search")) {
+            const searchFunction = hubFunctions("search", takesCallbacks);
+            api.search = {
+                query: searchFunction("query"),
+                search: searchFunction("search"),
+            };
+        }
         addStubs(api, takesCallbacks);
         // NB: Only an extension with the webNavigation permission has the webNavigation API.
         if (bootstrap.webNavigation === true) {
