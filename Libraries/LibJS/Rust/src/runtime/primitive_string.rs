@@ -966,22 +966,27 @@ impl RopeString {
         // needs only one pending subtree. Keep short chains entirely on the stack.
         let mut pending = SmallVec::<[Gc<PrimitiveString>; 8]>::new();
         let mut pieces = SmallVec::<[Utf16StringUnits<'_>; 16]>::new();
-        pending.push(self.lhs());
-        let mut current = self.rhs();
+        let mut current = Gc::from_ref(&self.base);
         loop {
+            let mut next = None;
             while current.deferred_kind() == DeferredKind::Rope {
+                // In a chain of appends the right side is already flat. Keep the left
+                // side at hand and only stack it if we descend into another rope.
+                if let Some(left) = next {
+                    pending.push(left);
+                }
                 let rope = current.as_rope_string();
-                pending.push(rope.lhs());
+                next = Some(rope.lhs());
                 current = rope.rhs();
             }
-            // SAFETY: This rope keeps its pieces alive until we finish concatenating.
-            // Taking their views and copying the characters cannot trigger a collection.
+            // SAFETY: The rope keeps its pieces alive until it resolves, and getting
+            // a view of one of them cannot collect garbage.
             let piece = unsafe { current.as_non_null().as_ref() };
             pieces.push(piece.utf16_string_view().as_units());
-            let Some(next) = pending.pop() else {
+            let Some(left) = next.or_else(|| pending.pop()) else {
                 break;
             };
-            current = next;
+            current = left;
         }
         Utf16String::from_units_concatenation(pieces.iter().rev().copied())
     }
