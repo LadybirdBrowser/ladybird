@@ -139,6 +139,20 @@ fn posted_messages_are_dispatched_in_order() {
 }
 
 #[test]
+fn pre_encoded_messages_go_in_the_same_queue() {
+    let (server, client) = ends();
+    let server = serve_on_a_thread(server);
+    let encoded = Note { number: 2 }.encode_message().unwrap();
+    client.connection.post(Note { number: 1 }).unwrap();
+    client.connection.post_encoded(encoded).unwrap();
+    client.connection.post(Stop).unwrap();
+    assert_eq!(
+        server.join().unwrap(),
+        [Event::Note(1), Event::Note(2), Event::PeerDisconnected]
+    );
+}
+
+#[test]
 fn a_thread_requests_while_the_dispatcher_keeps_dispatching() {
     let (server, mut client) = ends();
     let server = serve_on_a_thread(server);

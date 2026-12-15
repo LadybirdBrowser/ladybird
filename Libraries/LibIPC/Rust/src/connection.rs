@@ -14,8 +14,8 @@ use ak::time::MonotonicTime;
 use crate::response_router::{ResponseKey, ResponseRouter, ResponseSlot, WaitError};
 use crate::transport::{ReceivedMessage, Transport, lock};
 use crate::wire::{
-    Decode, DecodeError, Decoder, DispatchError, EncodeError, Endpoint, EndpointMessage, Misbehavior, SyncMessage,
-    decode_message_header,
+    Decode, DecodeError, Decoder, DispatchError, EncodeError, EncodedMessage, Endpoint, EndpointMessage, Misbehavior,
+    SyncMessage, decode_message_header,
 };
 
 /// Messages that arrived for a `Dispatcher` to take.
@@ -117,7 +117,11 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
     }
 
     pub fn post<Message: EndpointMessage<Endpoint = Peer>>(&self, message: Message) -> Result<(), PostError> {
-        let (bytes, attachments) = message.encode_message().map_err(PostError::Encode)?;
+        self.post_encoded(message.encode_message().map_err(PostError::Encode)?)
+    }
+
+    /// Posts a message of the peer endpoint already encoded by another part of the service, e.g. a C++ proxy.
+    pub fn post_encoded(&self, (bytes, attachments): EncodedMessage) -> Result<(), PostError> {
         self.transport
             .post_message(bytes, attachments)
             .map_err(PostError::Transport)
