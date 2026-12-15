@@ -2123,10 +2123,12 @@ static BrowserWindow* window_for_view(RemoteView const& view)
 }
 
 // The window that reported to the Hub with the key, which is never a private one.
-static BrowserWindow* window_with_hub_key(u64 key)
+static HubWindow* window_with_hub_key(u64 key)
 {
     for (auto* widget : QApplication::topLevelWidgets()) {
-        if (auto* window = as_if<BrowserWindow>(widget); window && window->hub_window_key() == key && window->is_private() == WebView::IsPrivate::No)
+        if (auto* browser_window = as_if<BrowserWindow>(widget); browser_window && browser_window->is_private() == WebView::IsPrivate::Yes)
+            continue;
+        if (auto* window = as_if<HubWindow>(widget); window && window->hub_window_key() == key)
             return window;
     }
     return nullptr;
@@ -2154,7 +2156,7 @@ static Optional<String> move_tabs_for_extension(Vector<WebView::TabMove> const& 
     for (auto const& tab_move : moves) {
         BrowserWindow* window = nullptr;
         auto* tab = tab_with_view(tab_move.view_id, window);
-        auto* target = window_with_hub_key(tab_move.window_key);
+        auto* target = as_if<BrowserWindow>(window_with_hub_key(tab_move.window_key));
         if (!tab || !target)
             continue;
         auto index = static_cast<int>(min(tab_move.index, static_cast<u32>(NumericLimits<int>::max())));
@@ -2170,7 +2172,7 @@ static Optional<String> move_tabs_for_extension(Vector<WebView::TabMove> const& 
 
 // NB: The bounds are those of the frame, as the window reports them, and the geometry is that of the inside. A bound that
 //     the request does not give stays as it is.
-static void set_window_frame(BrowserWindow& window, WebView::WindowRequest const& request)
+static void set_window_frame(QWidget& window, WebView::WindowRequest const& request)
 {
     auto frame = window.frameGeometry();
     auto inside = window.geometry();
@@ -2181,11 +2183,11 @@ static void set_window_frame(BrowserWindow& window, WebView::WindowRequest const
     window.setGeometry(left, top, max(width, 1), max(height, 1));
 }
 
-static void set_window_state(BrowserWindow& window, WebView::WindowState state)
+static void set_window_state(QWidget& window, WebView::WindowState state)
 {
     // NB: A page in full screen leaves it first, as that gives the window back the state it had before the page.
-    if (window.fullscreen_mode().is_api_fullscreen())
-        window.fullscreen_mode().exit(FullscreenMode::ExitInitiatedBy::UI);
+    if (auto* browser_window = as_if<BrowserWindow>(window); browser_window && browser_window->fullscreen_mode().is_api_fullscreen())
+        browser_window->fullscreen_mode().exit(FullscreenMode::ExitInitiatedBy::UI);
     switch (state) {
     case WebView::WindowState::Normal:
         window.showNormal();
@@ -2261,19 +2263,20 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
         on_done("The window is gone"_string, {});
         return;
     }
+    auto& widget = target->widget();
     if (request.kind == Kind::ChangeWindow) {
         if (request.state.has_value())
-            set_window_state(*target, *request.state);
+            set_window_state(widget, *request.state);
         // NB: A bound that the request does not give stays as it is. The Hub takes bounds only with the normal state.
         if (request.left.has_value() || request.top.has_value() || request.width.has_value() || request.height.has_value()) {
-            if (!request.state.has_value() && (target->isMaximized() || target->isFullScreen() || target->isMinimized()))
-                target->showNormal();
-            set_window_frame(*target, request);
+            if (!request.state.has_value() && (widget.isMaximized() || widget.isFullScreen() || widget.isMinimized()))
+                widget.showNormal();
+            set_window_frame(widget, request);
         }
         if (request.focused == true)
             target->bring_to_front();
         if (request.draw_attention)
-            QApplication::alert(target);
+            QApplication::alert(&widget);
         on_done({}, {});
         return;
     }
@@ -2282,9 +2285,9 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
         on_done("The window was not closed"_string, {});
         return;
     }
-    target->request_close_preflight([target = QPointer { target }, on_done = move(on_done)](bool approved) mutable {
-        if (approved && target)
-            target->close();
+    target->request_close_preflight([widget = QPointer { &widget }, on_done = move(on_done)](bool approved) mutable {
+        if (approved && widget)
+            widget->close();
         on_done(approved ? Optional<String> {} : "The window was not closed"_string, {});
     });
 }

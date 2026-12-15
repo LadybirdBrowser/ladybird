@@ -42,6 +42,7 @@ add_library(ladybird_impl STATIC
     HiddenPageSizing.cpp
     HistoryPage.cpp
     HubConnection.cpp
+    HubWindow.cpp
     Icon.cpp
     InputMethodUtils.cpp
     JavaScriptDialog.cpp

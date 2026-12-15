@@ -1,0 +1,51 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <AK/Function.h>
+#include <AK/Optional.h>
+#include <LibWebCommon/PixelUnits.h>
+#include <LibWebView/ExtensionTabs.h>
+
+class QWidget;
+
+namespace Ladybird {
+
+// A window that reports its tabs to the Hub, from which extensions see it.
+class HubWindow {
+public:
+    virtual ~HubWindow() = default;
+
+    QWidget& widget() { return m_widget; }
+
+    // The window's name in its reports to the Hub.
+    u64 hub_window_key() const { return m_hub_window_key; }
+
+    void set_window_rect(Optional<Web::DevicePixels> x, Optional<Web::DevicePixels> y, Optional<Web::DevicePixels> width, Optional<Web::DevicePixels> height);
+    // Unminimizes, raises and activates the window, so the user sees it in front.
+    void bring_to_front();
+
+    // Whether the user lets the active downloads stop, if closing this window ends them.
+    bool may_stop_active_downloads_on_close();
+    // Asks every page of the window if the window may close, without closing it, and reports the answer. Once the pages
+    // agree, a close() goes straight through.
+    virtual void request_close_preflight(Function<void(bool approved)> on_complete) = 0;
+    virtual void cancel_window_close_preflight() = 0;
+    virtual bool is_window_close_approved() const = 0;
+
+protected:
+    explicit HubWindow(QWidget&);
+
+    // What the Hub is told of the window itself, to which the window adds its tabs.
+    WebView::WindowReport report_without_tabs() const;
+
+private:
+    QWidget& m_widget;
+    u64 m_hub_window_key { 0 };
+};
+
+}
