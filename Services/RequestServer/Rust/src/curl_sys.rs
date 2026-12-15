@@ -91,10 +91,7 @@ typed_numbers! {
 }
 
 pub const CURLVERSION_NOW: c_int = 11;
-pub const CURL_VERSION_LIBZ: c_int = 1 << 3;
 pub const CURL_VERSION_HTTPS_PROXY: c_int = 1 << 21;
-pub const CURL_VERSION_BROTLI: c_int = 1 << 23;
-pub const CURL_VERSION_ZSTD: c_int = 1 << 26;
 
 pub const CURL_GLOBAL_DEFAULT: c_long = 3;
 
@@ -146,7 +143,6 @@ pub const CURLOPT_ACCEPT_ENCODING: StringOption = StringOption(10102);
 pub const CURLOPT_SSL_CTX_DATA: c_int = 10109;
 pub const CURLOPT_CLOSESOCKETDATA: c_int = 10209;
 pub const CURLOPT_CONNECT_ONLY: LongOption = LongOption(141);
-pub const CURLOPT_HTTP_CONTENT_DECODING: LongOption = LongOption(158);
 pub const CURLOPT_RESOLVE: ListOption = ListOption(10203);
 pub const CURLOPT_PROXY_SSL_CIPHER_LIST: StringOption = StringOption(10259);
 pub const CURLOPT_SUPPRESS_CONNECT_HEADERS: LongOption = LongOption(265);
