@@ -4664,14 +4664,30 @@ impl<'pass> FlexFormattingContext<'pass> {
             )
         };
         self.generate_items(constraints);
-        let mut context_under_max_content = self.clone();
-        let min = self.content_inline_size_of_generated_items(layout_input_under(AvailableSize::MinContent));
-        let max = context_under_max_content
-            .content_inline_size_of_generated_items(layout_input_under(AvailableSize::MaxContent));
+        let min_input = layout_input_under(AvailableSize::MinContent);
+        let max_input = layout_input_under(AvailableSize::MaxContent);
+        // Whether an item needs its flexed main size depends on the item and the container's
+        // main axis. The two measurements of the cross axis can share that decision.
+        let needs_main_sizes = self.main_axis_is_horizontal()
+            || (0..self.flex_items.len()).any(|index| self.cross_content_contribution_observes_used_main_size(index));
+        // Flexing changes the items. When we only read their cross-size contributions, keep
+        // the same items for max-content and just give them the new available space.
+        let min = if needs_main_sizes {
+            self.clone().content_inline_size_after_flexing(min_input)
+        } else {
+            self.take_layout_input(min_input);
+            self.calculate_intrinsic_cross_size_of_flex_container()
+        };
+        let max = if needs_main_sizes || !self.is_single_line() {
+            self.content_inline_size_after_flexing(max_input)
+        } else {
+            self.take_layout_input(max_input);
+            self.calculate_intrinsic_cross_size_of_flex_container()
+        };
         sizing_context::ContentSizes { min, max }
     }
 
-    fn content_inline_size_of_generated_items(&mut self, layout_input: LayoutInput) -> CssPixels {
+    fn content_inline_size_after_flexing(&mut self, layout_input: LayoutInput) -> CssPixels {
         self.take_layout_input(layout_input.clone());
         if self.main_axis_is_horizontal() {
             self.flex_items_for_intrinsic_inline_size();
@@ -4701,9 +4717,7 @@ impl<'pass> FlexFormattingContext<'pass> {
             self.handle_align_content_stretch();
             return self.calculate_intrinsic_cross_size_of_flex_container();
         }
-        if (0..self.flex_items.len()).any(|index| self.cross_content_contribution_observes_used_main_size(index)) {
-            self.flex_items_for_intrinsic_inline_size();
-        }
+        self.flex_items_for_intrinsic_inline_size();
         self.calculate_intrinsic_cross_size_of_flex_container()
     }
 
