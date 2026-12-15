@@ -419,7 +419,7 @@ fn update_option_list_box_label(main_thread: &mut MainThread<'_>, option: NodeRe
     }
 
     let root = hooks::create_user_agent_shadow_root(main_thread, option, false);
-    let label_text = create_text(main_thread, option.document(), text);
+    let label_text = create_text(main_thread, option, text);
     append(main_thread, root, label_text);
 }
 
@@ -465,7 +465,7 @@ fn update_option_label_sizer_text(main_thread: &mut MainThread<'_>, option: Node
         return;
     }
     let row = element_factory::create_html_element(main_thread, option.document(), CreatedElementName::Div);
-    let new_text = create_text(main_thread, option.document(), text);
+    let new_text = create_text(main_thread, option, text);
     label_sizer_text_member.set(Some(new_text.pointer()));
     append(main_thread, row, new_text);
     append(main_thread, label_sizer, row);

@@ -58,7 +58,7 @@ pub(crate) fn string_replace_all(
     //    parent’s node document.
     let node = match string.units().is_empty() {
         true => None,
-        false => Some(create_text(main_thread, parent.document(), string.to_utf16_string())),
+        false => Some(create_text(main_thread, parent, string.to_utf16_string())),
     };
 
     // 3. Replace all with node within parent.

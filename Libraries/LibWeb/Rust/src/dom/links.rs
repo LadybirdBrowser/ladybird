@@ -247,7 +247,7 @@ pub(crate) fn append_new_child_for_parser(parent: NodeRef, node: NodeRef) {
 /// Makes a Text node whose data is `data`, with the node document of `parent`, and appends it to the children of
 /// `parent`, for the fragment parser, see append_new_child_for_parser().
 pub(crate) fn append_new_text_for_parser(main_thread: &mut MainThread<'_>, parent: NodeRef, data: ak::Utf16String) {
-    let text = create_text(main_thread, parent.document(), data);
+    let text = create_text(main_thread, parent, data);
     append_new_child_for_parser(parent, text);
 }
 

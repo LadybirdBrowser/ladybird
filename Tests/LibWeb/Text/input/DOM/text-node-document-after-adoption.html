@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const other = document.implementation.createHTMLDocument();
+        const element = other.createElement("div");
+        element.textContent = "abc";
+        println(element.firstChild.ownerDocument === other);
+
+        document.adoptNode(element);
+        const tail = element.firstChild.splitText(1);
+        println(tail.ownerDocument === document);
+        element.replaceChildren("new", tail, "text");
+        println(Array.from(element.childNodes).every(node => node.ownerDocument === document));
+
+        const template = other.createElement("template");
+        template.innerHTML = "<span>nested</span>";
+        const parent = template.content.firstChild;
+        parent.append(" text");
+        println(Array.from(parent.childNodes).every(node => node.ownerDocument === template.content.ownerDocument));
+        other.adoptNode(parent);
+        parent.prepend("before ");
+        println(Array.from(parent.childNodes).every(node => node.ownerDocument === other));
+        println(parent.textContent);
+    });
+</script>

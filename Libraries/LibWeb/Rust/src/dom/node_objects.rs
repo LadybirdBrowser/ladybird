@@ -456,20 +456,21 @@ unsafe fn destroy_slots<T: NodeObject>(object: &T) {
     }
 }
 
-/// Allocates a node of `T` in the heap of `document`, whose value `make` makes from its node pointer, with `allocator`,
+/// Allocates a node of `T` in the heap of `context`, whose value `make` makes from its node pointer, with `allocator`,
 /// which must be one of objects of `T`. Can collect garbage, which `make` cannot.
 #[inline(always)]
 pub(super) fn allocate<T: RustCell>(
     _main_thread: &mut MainThread<'_>,
-    document: NodeRef,
+    context: NodeRef,
     allocator: &Allocator,
     make: impl FnOnce(NodePointer) -> T,
 ) -> NodeRef {
     // OPTIMIZATION: The document keeps the address of its heap, so that making a node asks LibGC for it no more.
     // NB: The heap of the document is that of the main thread, whose token the caller holds.
-    let heap = document.document_core().heap();
-    // SAFETY: The allocator is one of objects of T. The document, which the caller holds on the stack, outlives a
-    //         collection the allocation runs, and `make` neither allocates nor reads the cell.
+    let heap = context.document_core().heap();
+    // SAFETY: The allocator is one of objects of T. The caller holds the context node on the stack, keeping
+    //         its document alive across any collection the allocation runs. `make` neither allocates nor reads
+    //         the cell.
     let object = unsafe {
         cell::allocate_with(heap, allocator, |cell: NonNull<T>| {
             // SAFETY: A NodeCell has no size, so the uninitialized storage is one.
@@ -768,13 +769,13 @@ fn text_prefix(
     })
 }
 
-/// A new Text node with the node document `document` and the data `data`.
-pub(crate) fn create_text(main_thread: &mut MainThread<'_>, document: NodeRef, data: ak::Utf16String) -> NodeRef {
+/// A new Text node with the data `data` in the node document of `context`.
+pub(crate) fn create_text(main_thread: &mut MainThread<'_>, context: NodeRef, data: ak::Utf16String) -> NodeRef {
     let objects = node_objects();
     // OPTIMIZATION: The node document is already a compressed pointer, even for
     //               the document itself. Use it as is when initializing a new node.
-    let document_pointer = document.core().document();
-    allocate(main_thread, document, &objects.text, |node| TextObject {
+    let document_pointer = context.core().document();
+    allocate(main_thread, context, &objects.text, |node| TextObject {
         text: text_prefix(
             objects.words(objects.hooks.text_vtable),
             NodeClassId::Text,

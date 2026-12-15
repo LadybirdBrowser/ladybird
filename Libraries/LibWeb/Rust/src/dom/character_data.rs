@@ -310,7 +310,7 @@ pub(crate) fn split_text_after_checking_offset(
     let new_data = substring_of_data(data, offset, count);
 
     // 5. Let new node be a new Text node, with the same node document as node. Set new node's data to new data.
-    let new_node = create_text(main_thread, node.document(), new_data);
+    let new_node = create_text(main_thread, node, new_data);
 
     // 6. Let parent be node's parent.
     // 7. If parent is not null, then:
