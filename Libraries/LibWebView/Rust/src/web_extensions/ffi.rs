@@ -2888,6 +2888,7 @@ pub enum FfiTabsActionKind {
     ChangeWindow,
     RemoveWindow,
     Search,
+    ListSearchEngines,
 }
 
 /// A move of a tab that the UI does, see tabs::TabMove.
@@ -3239,12 +3240,19 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                     action.window_key = *key;
                 }
             }
-            Ok(tabs::Action::Search { text, engine, tab_id }) => {
+            Ok(tabs::Action::Search {
+                text,
+                engine,
+                tab_id,
+                window_key,
+            }) => {
                 action.kind = FfiTabsActionKind::Search;
                 action.string = FfiBytes::from_slice(text.as_bytes());
                 action.search_engine = FfiBytes::from_slice(engine.as_deref().unwrap_or_default().as_bytes());
                 action.tab_id = tab_id.unwrap_or(0);
+                action.window_key = window_key.unwrap_or(0);
             }
+            Ok(tabs::Action::ListSearchEngines) => action.kind = FfiTabsActionKind::ListSearchEngines,
             Ok(tabs::Action::Ui(request)) => match request {
                 tabs::UiRequest::MoveTabs(_) => {
                     action.kind = FfiTabsActionKind::MoveTabs;

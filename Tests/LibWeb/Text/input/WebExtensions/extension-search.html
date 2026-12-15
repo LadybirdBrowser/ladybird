@@ -1,7 +1,8 @@
 <!doctype html>
 <script src="../include.js"></script>
 <script>
-    // search.query() and search.search() load a search with the search engine into a tab, as the extension asks.
+    // search.query() and search.search() load a search with the search engine into a tab, as the extension asks, and
+    // search.get() lists the search engines.
     promiseTest(async () => {
         // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
         const { id, uuid } = JSON.parse(await internals.loadTestExtension("search"));
@@ -25,8 +26,9 @@
         await search("search", { query: "a", engine: "No such engine" });
         await search("search", { engine: "Mojeek" });
         await search("query", { text: "a", tabId: 1, disposition: "NEW_TAB" });
-        await search("query", { text: "a", disposition: "NEW_WINDOW" });
+        await search("search", { query: `${token} w`, engine: "Mojeek", disposition: "NEW_WINDOW" });
         await search("query", { text: "a", disposition: "SOMEWHERE" });
+        await search("get", {});
         await internals.unloadExtension(id);
     });
 </script>
