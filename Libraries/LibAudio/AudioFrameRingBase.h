@@ -14,6 +14,9 @@
 
 namespace Audio {
 
+// The shared ring layout must match libaudio_rust even when compilers disagree on the cache alignment.
+static constexpr size_t AUDIO_FRAME_RING_ALIGNMENT = ARCH(AARCH64) ? 256 : 64;
+
 // Invariants:
 // - head and tail are monotonically increasing frame counters, with tail >= head.
 // - tail is only written by the producer; head is only written by the consumer.
@@ -21,21 +24,15 @@ namespace Audio {
 struct AudioFrameRingHeader {
     u32 channel_count { 0 };
     u64 frame_capacity { 0 };
-    AK_CACHE_ALIGNED Atomic<u64> tail { 0 };
-    AK_CACHE_ALIGNED Atomic<u64> head { 0 };
+    alignas(AUDIO_FRAME_RING_ALIGNMENT) Atomic<u64> tail { 0 };
+    alignas(AUDIO_FRAME_RING_ALIGNMENT) Atomic<u64> head { 0 };
 };
-
-// libaudio_rust lays the header out with the cache alignment it expects of each architecture.
-#if ARCH(AARCH64)
-static_assert(AK_SYSTEM_CACHE_ALIGNMENT_SIZE == 256);
-#else
-static_assert(AK_SYSTEM_CACHE_ALIGNMENT_SIZE == 64);
-#endif
+static_assert(alignof(AudioFrameRingHeader) == AUDIO_FRAME_RING_ALIGNMENT);
 static_assert(offsetof(AudioFrameRingHeader, channel_count) == 0);
 static_assert(offsetof(AudioFrameRingHeader, frame_capacity) == 8);
-static_assert(offsetof(AudioFrameRingHeader, tail) == AK_SYSTEM_CACHE_ALIGNMENT_SIZE);
-static_assert(offsetof(AudioFrameRingHeader, head) == 2 * AK_SYSTEM_CACHE_ALIGNMENT_SIZE);
-static_assert(sizeof(AudioFrameRingHeader) == 3 * AK_SYSTEM_CACHE_ALIGNMENT_SIZE);
+static_assert(offsetof(AudioFrameRingHeader, tail) == AUDIO_FRAME_RING_ALIGNMENT);
+static_assert(offsetof(AudioFrameRingHeader, head) == 2 * AUDIO_FRAME_RING_ALIGNMENT);
+static_assert(sizeof(AudioFrameRingHeader) == 3 * AUDIO_FRAME_RING_ALIGNMENT);
 
 // The lock-free single-producer/single-consumer discipline of a ring of interleaved float32 frames, over a header
 // and sample storage owned by the derived class.
