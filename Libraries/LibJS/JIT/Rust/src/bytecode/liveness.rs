@@ -166,8 +166,13 @@ impl<'w> Liveness<'w> {
     /// Makes `live` the slots live before the instruction with the given index executes. `live` keeps its memory where
     /// they fit.
     pub fn live_in(&self, instruction_index: usize, live: &mut ZoneBitSet<'w>) {
-        self.live_out(instruction_index, live);
         let block = self.block_of_instruction[instruction_index];
+        // The fixed point already gave us the live set at the start of the block.
+        if block != NO_BLOCK && (instruction_index == 0 || self.block_of_instruction[instruction_index - 1] != block) {
+            live.clone_from(&self.transfers.block_live_in[block as usize]);
+            return;
+        }
+        self.live_out(instruction_index, live);
         if block != NO_BLOCK {
             self.transfers.transfer(instruction_index, block as usize, live);
         }
