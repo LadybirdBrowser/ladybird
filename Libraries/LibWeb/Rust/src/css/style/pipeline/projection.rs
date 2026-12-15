@@ -902,6 +902,7 @@ pub(in crate::css::style) struct Projection {
 
 /// Everything an element arrives with that its selectors test, which its row takes in one write.
 pub(in crate::css::style) struct ArrivalFacts<'a> {
+    pub host_facts: HostFactSet,
     /// How the element stands in the tree, where it arrives there with its facts.
     pub relations: Option<TreeRelations>,
     pub tag: StyleAtomID,
