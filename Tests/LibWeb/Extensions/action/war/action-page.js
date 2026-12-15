@@ -68,6 +68,9 @@ const commands = {
             `outside: ${await describe(browser.action.setIcon({ path: "https://example.com/icon.png", tabId }))}`,
         ];
     },
+    async "svg icon"(tabId) {
+        return [`set: ${await describe(browser.action.setIcon({ path: "icon.svg", tabId }))}`];
+    },
     // The options page opens in a tab once, however many times it is asked for.
     // A second call shows the tab of the options page that the first one opened.
     // Once that tab shows about:blank, a call loads the options page in it again.

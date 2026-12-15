@@ -16,6 +16,8 @@ set: undefined
 outside: error: The icon's path is not a file of the extension
 with an icon file: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":true,"hasOptionsPage":true,"popup":null,"icon":"3x3","iconFirstPixel":[0,0,255,255]}
 set: undefined
+with an SVG icon: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":true,"hasOptionsPage":true,"popup":null,"icon":"64x32","iconFirstPixel":[0,255,0,255]}
+set: undefined
 with a large icon: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":true,"hasOptionsPage":true,"popup":null,"icon":"64x32","iconFirstPixel":[255,255,255,255]}
 null: undefined
 empty: undefined
