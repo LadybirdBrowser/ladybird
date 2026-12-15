@@ -474,13 +474,14 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
         node: S::Node,
         context: MatchContext<'_>,
     ) -> Result<Walk, S::Incomplete> {
-        let (compound, left) = at.split_first_compound();
+        let compound = at.first_compound();
+        debug_assert!(compound.left() == at.left());
         if !self.matches_compound_components(&compound, node, context)?
             || self.is_outside_the_default_namespace(&compound, is_subject, node, context)?
         {
             return Ok(Walk::RestartFromLaterSibling);
         }
-        self.walk_left_of(left, leading, node, context)
+        self.walk_left_of(compound.left(), leading, node, context)
     }
 
     /// Whether `node` is outside the default namespace that constrains `compound`, the subject compound where
