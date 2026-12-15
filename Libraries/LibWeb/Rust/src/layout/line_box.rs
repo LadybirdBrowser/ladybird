@@ -215,34 +215,30 @@ impl LineBoxData {
         if let Some((_, paragraph)) = bidi {
             self.record.direction = paragraph.alignment_direction;
         }
-        let can_merge = glyphs.as_ref().is_some_and(|glyphs| {
-            !text_align_is_justify
-                && self.fragments.last().is_some_and(|last| {
-                    !last.has_soft_wrap_opportunity_after
-                        && last.layout_node == layout_node
-                        && last.glyphs.as_ref().is_some_and(|last_glyphs| {
-                            last_glyphs.font == *glyphs.font
-                                && last_glyphs.language == glyphs.language
-                                && last_glyphs.is_upright == glyphs.is_upright
-                        })
-                        && last.start + last.length_in_code_units == start
-                        && match (last.bidi_position, bidi) {
-                            (None, None) => true,
-                            (Some(previous), Some((position, paragraph))) => {
-                                previous.paragraph == position.paragraph
-                                    && previous.offset + last.length_in_code_units == position.offset
-                                    && paragraph.shaping_level_at(previous.offset)
-                                        == paragraph.shaping_level_at(position.offset)
-                            }
-                            _ => false,
-                        }
-                })
-        });
-        if can_merge {
-            let last = self.fragments.last_mut().unwrap();
+        if let Some(glyphs) = glyphs.as_ref()
+            && !text_align_is_justify
+            && let Some(last) = self.fragments.last_mut()
+            && !last.has_soft_wrap_opportunity_after
+            && last.layout_node == layout_node
+            && last.glyphs.as_ref().is_some_and(|last_glyphs| {
+                last_glyphs.font == *glyphs.font
+                    && last_glyphs.language == glyphs.language
+                    && last_glyphs.is_upright == glyphs.is_upright
+            })
+            && last.start + last.length_in_code_units == start
+            && match (last.bidi_position, bidi) {
+                (None, None) => true,
+                (Some(previous), Some((position, paragraph))) => {
+                    previous.paragraph == position.paragraph
+                        && previous.offset + last.length_in_code_units == position.offset
+                        && paragraph.shaping_level_at(previous.offset) == paragraph.shaping_level_at(position.offset)
+                }
+                _ => false,
+            }
+        {
             debug_assert_eq!(last.block_length, content_block_size());
             last.length_in_code_units += length;
-            last.append_glyph_run(&glyphs.unwrap(), content_inline_size, start - last.start);
+            last.append_glyph_run(glyphs, content_inline_size, start - last.start);
             last.bidi_edges.1 += trailing_size + trailing_margin;
             last.bidi_edges_on_left += bidi_edges_on_left;
             if let Some(mut edges) = bidi_inline_box_edges {
