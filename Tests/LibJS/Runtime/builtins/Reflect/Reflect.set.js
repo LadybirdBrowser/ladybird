@@ -62,6 +62,37 @@ describe("normal behavior", () => {
         expect(a[4] === "bar");
     });
 
+    test("setting an existing data property on a different receiver", () => {
+        const target = { x: 1 };
+        const receiver = { y: 2 };
+        Object.defineProperty(receiver, "x", { value: 3, writable: true });
+        Object.preventExtensions(receiver);
+
+        expect(Reflect.set(target, "x", 4, receiver)).toBeTrue();
+        expect(target.x).toBe(1);
+        expect(receiver.y).toBe(2);
+        expect(Object.getOwnPropertyDescriptor(receiver, "x")).toEqual({
+            value: 4,
+            writable: true,
+            enumerable: false,
+            configurable: false,
+        });
+    });
+
+    test("updating a writable data property calls the receiver's defineProperty trap", () => {
+        const target = { x: 1 };
+        const receiver = new Proxy(target, {
+            defineProperty(object, key, descriptor) {
+                expect(key).toBe("x");
+                expect(descriptor).toEqual({ value: 2 });
+                return false;
+            },
+        });
+
+        expect(Reflect.set(target, "x", 2, receiver)).toBeFalse();
+        expect(target.x).toBe(1);
+    });
+
     test("setting setter property of regular object", () => {
         const foo = {
             set prop(value) {

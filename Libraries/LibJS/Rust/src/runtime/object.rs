@@ -3019,17 +3019,30 @@ impl Object {
                     return Ok(false);
                 }
 
-                // iii. Let valueDesc be the PropertyDescriptor { [[Value]]: V }.
-                let mut value_descriptor = PropertyDescriptor {
-                    value: Some(value),
-                    ..Default::default()
-                };
-
                 // NOTE: We don't cache non-setter properties in the prototype chain, as that's a weird
                 //       use-case, and doesn't seem like something in need of optimization.
                 if phase == PropertyLookupPhase::OwnProperty {
                     update_inline_cache_for_property_change(cacheable_metadata, true);
                 }
+
+                // OPTIMIZATION: We just found a writable data property on the receiver. With the ordinary
+                //               internal methods, defining only its value writes the same slot and leaves the
+                //               attributes alone. Use the offset we already have instead of looking it up again.
+                if let Some(offset) = existing.property_offset
+                    && !receiver_object.has_intrinsic_accessors()
+                    && !receiver_object.has_unimplemented_properties()
+                    && receiver_object.has_ordinary_property_methods()
+                    && !value.is_accessor()
+                {
+                    receiver_object.replace_direct(vm, offset, value);
+                    return Ok(true);
+                }
+
+                // iii. Let valueDesc be the PropertyDescriptor { [[Value]]: V }.
+                let mut value_descriptor = PropertyDescriptor {
+                    value: Some(value),
+                    ..Default::default()
+                };
 
                 // iv. Return ? Receiver.[[DefineOwnProperty]](P, valueDesc).
                 return receiver_object.internal_define_own_property(
