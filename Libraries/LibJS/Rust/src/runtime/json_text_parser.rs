@@ -270,12 +270,20 @@ fn are_code_units_of<C: CodeUnit>(units: &[C], key: &PropertyKey) -> bool {
     C::equals_utf16_view(units, Utf16View::of_fly_string(key.as_string()))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum CachedStringLength {
+    #[default]
+    Empty,
+    Ascii(u8),
+    Utf16(u8),
+}
+
 /// For ASCII text the two words hold the entire value, padded with zeros. For UTF-16 text they
-/// hold a sample of the value, so a hit must also compare the string itself.
+/// hold the first and last four code units, which may overlap.
 #[derive(Clone, Copy, Default)]
 struct StringValueEntry {
     units: [u64; 2],
-    length: u8,
+    length: CachedStringLength,
     string: Option<Gc<PrimitiveString>>,
 }
 
@@ -297,7 +305,7 @@ impl Default for StringValueCache {
                 [const {
                     Cell::new(StringValueEntry {
                         units: [0; 2],
-                        length: 0,
+                        length: CachedStringLength::Empty,
                         string: None,
                     })
                 }; Self::ENTRY_COUNT],
@@ -331,18 +339,20 @@ impl StringValueCache {
             let packed = [word(units), word(&units[units.len() - 4..])];
             let entry = self.entry(packed, units.len());
             let cached = entry.get();
+            // The first and last four code units together hold the whole string up to length eight.
+            let length = CachedStringLength::Utf16(units.len() as u8);
             if cached.units == packed
+                && cached.length == length
                 && let Some(string) = cached.string
-                && C::equals_utf16_view(units, string.utf16_string_view())
+                && (units.len() <= 8 || C::equals_utf16_view(units, string.utf16_string_view()))
             {
                 return string;
             }
 
             let string = C::make_primitive_string(vm, units);
-            // Zero is never the length of a cached ASCII value.
             entry.set(StringValueEntry {
                 units: packed,
-                length: 0,
+                length,
                 string: Some(string),
             });
             return string;
@@ -363,7 +373,7 @@ impl StringValueCache {
         }
         let packed = u128::from_le_bytes(bytes);
         let packed = [packed as u64, (packed >> 64) as u64];
-        let length = units.len() as u8;
+        let length = CachedStringLength::Ascii(units.len() as u8);
 
         let entry = self.entry(packed, units.len());
         let cached = entry.get();

@@ -71,6 +71,27 @@ test("string values of every short length", () => {
     ]);
 });
 
+test("UTF-16 string values with the same first and last four code units", () => {
+    const values = [];
+    for (let length = 4; length <= 32; ++length) {
+        const word = "質".repeat(length);
+        values.push(word, word);
+        for (let index = 4; index < length - 4; ++index)
+            values.push(word.slice(0, index) + "a" + word.slice(index + 1), word);
+    }
+    expect(JSON.parse(JSON.stringify(values))).toEqual(values);
+});
+
+test("ASCII bytes can match the sampled UTF-16 code units of a different string", () => {
+    // The UTF-16 code unit U+4141 packs the same way as two ASCII A's.
+    const ascii = "A".repeat(16);
+    const end = "\u4141".repeat(4);
+    const other = end + "A".repeat(8) + end;
+    for (const string of [ascii, other, ascii, other]) {
+        expect(JSON.parse(JSON.stringify(string))).toBe(string);
+    }
+});
+
 test("repeated object shapes keep each object's property values in order", () => {
     const objects = JSON.parse(
         '[{"a":1,"b":2},{"a":3,"b":4},' +
