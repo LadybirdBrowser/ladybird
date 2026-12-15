@@ -443,49 +443,61 @@ static StringView without_trailing_slashes(StringView path)
     return path;
 }
 
-static ErrorOr<void> for_each_entry_at(int directory_fd, EntryCallback const& callback)
+static ErrorOr<void> list_entry_names(int directory_fd, Vector<ByteString>& names)
 {
-    Vector<ByteString> names;
-    {
-        auto listing_fd = TRY(Core::System::dup(directory_fd));
-        auto* directory = ::fdopendir(listing_fd);
-        if (!directory) {
-            auto error = errno;
-            (void)Core::System::close(listing_fd);
-            return Error::from_syscall("fdopendir"sv, error);
-        }
-        ScopeGuard close_directory = [&] { ::closedir(directory); };
-
-        while (true) {
-            errno = 0;
-            auto* entry = ::readdir(directory);
-            if (!entry) {
-                if (errno != 0)
-                    return Error::from_syscall("readdir"sv, errno);
-                break;
-            }
-            StringView name { entry->d_name, strlen(entry->d_name) };
-            if (name == "."sv || name == ".."sv)
-                continue;
-            names.append(name);
-        }
+    auto listing_fd = TRY(Core::System::dup(directory_fd));
+    auto* directory = ::fdopendir(listing_fd);
+    if (!directory) {
+        auto error = errno;
+        (void)Core::System::close(listing_fd);
+        return Error::from_syscall("fdopendir"sv, error);
     }
+    ScopeGuard close_directory = [&] { ::closedir(directory); };
+
+    while (true) {
+        errno = 0;
+        auto* entry = ::readdir(directory);
+        if (!entry) {
+            if (errno != 0)
+                return Error::from_syscall("readdir"sv, errno);
+            return {};
+        }
+        StringView name { entry->d_name, strlen(entry->d_name) };
+        if (name == "."sv || name == ".."sv)
+            continue;
+        names.append(name);
+    }
+}
+
+static ErrorOr<void> for_each_entry_at(int directory_fd, EntryCallback const& callback, UnreadableEntries unreadable_entries)
+{
+    auto skips = unreadable_entries == UnreadableEntries::Skip;
+    Vector<ByteString> names;
+    if (auto result = list_entry_names(directory_fd, names); result.is_error() && !skips)
+        return result.release_error();
 
     for (auto const& name : names) {
-        auto st = TRY(Core::System::fstatat(directory_fd, name, AT_SYMLINK_NOFOLLOW));
-        if (S_ISDIR(st.st_mode)) {
-            auto child_fd = ::openat(directory_fd, name.characters(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-            if (child_fd < 0)
-                return Error::from_syscall("openat"sv, errno);
-            ScopeGuard close_child = [&] { (void)Core::System::close(child_fd); };
-            TRY(for_each_entry_at(child_fd, callback));
+        auto st = Core::System::fstatat(directory_fd, name, AT_SYMLINK_NOFOLLOW);
+        if (st.is_error()) {
+            if (skips)
+                continue;
+            return st.release_error();
         }
-        TRY(callback(directory_fd, name, st));
+        if (S_ISDIR(st.value().st_mode)) {
+            auto child_fd = ::openat(directory_fd, name.characters(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            if (child_fd < 0 && !skips)
+                return Error::from_syscall("openat"sv, errno);
+            if (child_fd >= 0) {
+                ScopeGuard close_child = [&] { (void)Core::System::close(child_fd); };
+                TRY(for_each_entry_at(child_fd, callback, unreadable_entries));
+            }
+        }
+        TRY(callback(directory_fd, name, st.value()));
     }
     return {};
 }
 
-ErrorOr<void> for_each_entry_without_following_links(StringView path, EntryCallback const& callback)
+ErrorOr<void> for_each_entry_without_following_links(StringView path, EntryCallback const& callback, UnreadableEntries unreadable_entries)
 {
     path = without_trailing_slashes(path);
     auto st = TRY(Core::System::lstat(path));
@@ -498,7 +510,7 @@ ErrorOr<void> for_each_entry_without_following_links(StringView path, EntryCallb
     if (opened_st.st_dev != st.st_dev || opened_st.st_ino != st.st_ino)
         return Error::from_errno(ENOTDIR);
 
-    return for_each_entry_at(directory_fd, callback);
+    return for_each_entry_at(directory_fd, callback, unreadable_entries);
 }
 
 // Symbolic links are removed as links and never followed, neither at the top-level path nor anywhere below it.
