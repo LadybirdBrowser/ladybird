@@ -33,6 +33,9 @@ public:
     // run pending animation frame callbacks and commit OffscreenCanvas frames.
     void schedule_rendering_update();
 
+    void display_ticked();
+    void display_tick_was_refused();
+
     virtual void finalize() override;
 
 private:
@@ -43,10 +46,13 @@ private:
 
     AnimationFrameCallbackDriver& animation_frame_callback_driver();
     bool has_animation_frame_callbacks() const;
+    void start_rendering_update_timer();
+    void run_scheduled_rendering_update();
     void run_rendering_update();
 
     GC::Ptr<AnimationFrameCallbackDriver> m_animation_frame_callback_driver;
     GC::Ptr<Platform::Timer> m_rendering_update_timer;
+    bool m_rendering_update_is_scheduled { false };
 };
 
 }

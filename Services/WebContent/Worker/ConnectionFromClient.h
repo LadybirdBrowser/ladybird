@@ -67,6 +67,9 @@ public:
     void rtc_transform_teardown(u64 transform_id);
     void rtc_transform_encoded_frame(u64 transform_id, Web::WebRTC::EncodedFrame);
 
+    void display_ticked();
+    void display_tick_was_refused();
+
 private:
     ConnectionFromClient(NonnullOwnPtr<IPC::Transport>, RefPtr<DedicatedWorkerThreadLink>);
 
@@ -138,6 +141,7 @@ private:
     HashMap<u64, Web::HTML::SerializedTransferRecord> m_pending_transform_inits;
 
     void run_transform_init(u64 transform_id, Web::HTML::SerializedTransferRecord options_record);
+    Web::HTML::DedicatedWorkerGlobalScope* dedicated_worker_global_scope();
     void begin_closing();
     void release_agent_state();
     void finish_shutdown();

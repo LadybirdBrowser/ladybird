@@ -2779,9 +2779,9 @@ Web::PageClient::StartedWorkerAgent PageClient::start_worker_agent(Web::HTML::Wo
     return { response->agent_id(), response->is_hosted_in_caller_process() };
 }
 
-RefPtr<Web::HTML::DedicatedWorkerThreadLink> PageClient::start_dedicated_worker(Web::HTML::WorkerAgentStartRequest&& request)
+RefPtr<Web::HTML::DedicatedWorkerThreadLink> PageClient::start_dedicated_worker(Web::HTML::WorkerAgentStartRequest&& request, Optional<Web::CompositorContextId> display_tick_context_id)
 {
-    auto started_thread = WebWorker::start_dedicated_worker_thread(request.owner_token);
+    auto started_thread = WebWorker::start_dedicated_worker_thread(request.owner_token, display_tick_context_id);
     if (started_thread.is_error()) {
         dbgln("Unable to start a dedicated worker: {}", started_thread.error());
         return {};

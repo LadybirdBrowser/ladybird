@@ -33,9 +33,6 @@ struct WEBCOMMON_API WorkerAgentStartRequest {
     TransferDataEncoder outside_port;
     SerializedEnvironmentSettingsObject outside_settings;
     bool caller_is_secure_context { false };
-    // The rendering rate of the spawning page, used to pace rendering updates in worker event
-    // loops, which have no display connection of their own.
-    double maximum_frames_per_second { 60.0 };
     WorkerAgentOwnerToken owner_token { 0 };
 };
 

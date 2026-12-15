@@ -10,19 +10,20 @@
 #include <LibGC/Heap.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
+#include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
+#include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/ExceptionReporter.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/Worker.h>
 #include <LibWeb/HTML/WorkerAgentParent.h>
-#include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
@@ -42,6 +43,20 @@ static HashMap<WorkerAgentOwnerToken, GC::Ref<WorkerAgentParent>>& worker_agent_
     static thread_local Parents map;
 #endif
     return map;
+}
+
+static Optional<CompositorContextId> display_tick_context_id_of_owner(Bindings::Wrappable& owner_global_object)
+{
+    auto* window = as_if<Window>(owner_global_object);
+    if (!window)
+        return {};
+    // Headless tests have no display clock to follow.
+    if (window->page().client().is_headless() && Window::in_test_mode())
+        return {};
+    auto navigable = window->navigable();
+    if (!navigable || !navigable->has_compositor_context())
+        return {};
+    return navigable->compositor_context().id();
 }
 
 GC::Ref<WorkerAgentParent> WorkerAgentParent::create(URL::URL url, WorkerOptions const& options, bool extended_lifetime,
@@ -86,17 +101,6 @@ void WorkerAgentParent::start()
 
     auto serialized_outside_settings = m_outside_settings->serialize();
 
-    // A worker has no display connection of its own, so capture the spawning page's
-    // rendering rate to let the worker pace its rendering updates to match.
-    auto maximum_frames_per_second = [&]() -> double {
-        auto& global = m_outside_settings->global_object_impl();
-        if (auto* window = as_if<Window>(global))
-            return window->page().client().maximum_frames_per_second();
-        if (auto* worker_global_scope = as_if<WorkerGlobalScope>(global))
-            return worker_global_scope->page()->client().maximum_frames_per_second();
-        return 60.0;
-    }();
-
     // 8. Let callerIsSecureContext be true if outside settings is a secure context; otherwise, false.
     // 9. Let outsideStorageKey be the result of running obtain a storage key for non-storage purposes
     //    given outsideSettings.
@@ -111,7 +115,6 @@ void WorkerAgentParent::start()
         .outside_port = move(data_holder),
         .outside_settings = serialized_outside_settings,
         .caller_is_secure_context = is_secure_context(*m_outside_settings),
-        .maximum_frames_per_second = maximum_frames_per_second,
         .owner_token = m_owner_token,
     };
 
@@ -119,7 +122,7 @@ void WorkerAgentParent::start()
     auto& page_client = m_outside_settings->page().client();
 
     if (m_agent_type == AgentType::DedicatedWorker) {
-        m_dedicated_worker_thread_link = page_client.start_dedicated_worker(move(request));
+        m_dedicated_worker_thread_link = page_client.start_dedicated_worker(move(request), display_tick_context_id_of_owner(m_outside_settings->global_object_impl()));
         if (!m_dedicated_worker_thread_link) {
             dispatch_error_event();
             forget_agent();

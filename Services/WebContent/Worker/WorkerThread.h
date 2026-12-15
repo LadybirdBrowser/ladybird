@@ -8,10 +8,12 @@
 
 #include <AK/Error.h>
 #include <AK/NonnullRefPtr.h>
+#include <AK/Optional.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/HTML/WorkerAgentForward.h>
 #include <LibWebCommon/HTML/WorkerTypes.h>
+#include <LibWebCommon/Page/CompositorContextId.h>
 
 namespace WebWorker {
 
@@ -24,7 +26,7 @@ struct StartedDedicatedWorkerThread {
     NonnullRefPtr<Web::HTML::DedicatedWorkerThreadLink> link;
     IPC::TransportHandle browser_end_of_worker_connection;
 };
-ErrorOr<StartedDedicatedWorkerThread> start_dedicated_worker_thread(Web::HTML::WorkerAgentOwnerToken);
+ErrorOr<StartedDedicatedWorkerThread> start_dedicated_worker_thread(Web::HTML::WorkerAgentOwnerToken, Optional<Web::CompositorContextId> display_tick_context_id);
 
 // Whether the calling thread is one start_worker_thread() started. This can be asked from a signal handler.
 bool is_worker_thread();

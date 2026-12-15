@@ -9,6 +9,7 @@
 #include <AK/Function.h>
 #include <AK/Mutex.h>
 #include <AK/NonnullRefPtr.h>
+#include <AK/Optional.h>
 #include <AK/String.h>
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
@@ -18,16 +19,20 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/DedicatedWorkerThreadLink.h>
 #include <LibWebCommon/HTML/WorkerAgentForward.h>
+#include <LibWebCommon/Page/CompositorContextId.h>
 #include <WebContent/Worker/Forward.h>
 
 namespace WebWorker {
 
 class DedicatedWorkerThreadLink final : public Web::HTML::DedicatedWorkerThreadLink {
 public:
-    static NonnullRefPtr<DedicatedWorkerThreadLink> create(Web::HTML::WorkerAgentOwnerToken);
+    static NonnullRefPtr<DedicatedWorkerThreadLink> create(Web::HTML::WorkerAgentOwnerToken, Optional<Web::CompositorContextId> display_tick_context_id);
     virtual ~DedicatedWorkerThreadLink() override;
 
     Web::HTML::WorkerAgentOwnerToken owner_token() const { return m_owner_token; }
+    Optional<Web::CompositorContextId> display_tick_context_id() const { return m_display_tick_context_id; }
+
+    bool wait_for_display_tick();
 
     void attach_worker_connection(ConnectionFromClient&);
     void detach_worker_connection();
@@ -46,14 +51,18 @@ public:
     virtual void rtc_transform_teardown(u64 transform_id) override;
     virtual void rtc_transform_encoded_frame(u64 transform_id, Web::WebRTC::EncodedFrame) override;
 
+    virtual void display_ticked() override;
+    virtual void display_tick_was_refused() override;
+
 private:
-    explicit DedicatedWorkerThreadLink(Web::HTML::WorkerAgentOwnerToken);
+    DedicatedWorkerThreadLink(Web::HTML::WorkerAgentOwnerToken, Optional<Web::CompositorContextId> display_tick_context_id);
 
     using WorkerConnectionTask = Function<void(ConnectionFromClient&)>;
     void post_to_worker(WorkerConnectionTask);
     Function<void()> run_on_attached_worker_connection(WorkerConnectionTask);
 
     Web::HTML::WorkerAgentOwnerToken m_owner_token { 0 };
+    Optional<Web::CompositorContextId> m_display_tick_context_id;
     NonnullRefPtr<Core::WeakEventLoopReference> m_owner_event_loop;
 
     Mutex m_mutex;

@@ -73,7 +73,7 @@ public:
     virtual URL::BlobURLEntry::Token page_did_add_blob_url_entry(Web::HTML::EnvironmentSettingsObject const&, Utf16String const& url, Web::FileAPI::SerializedBlobURLEntry const&) override;
     virtual void page_did_remove_blob_url_entries(Web::HTML::EnvironmentSettingsObject const&, Vector<Utf16String> const& urls) override;
     virtual Optional<Web::FileAPI::SerializedBlobURLEntry> page_did_request_blob_url_entry(Utf16String const& url, Optional<URL::BlobURLEntry::Token> token) override;
-    virtual RefPtr<Web::HTML::DedicatedWorkerThreadLink> start_dedicated_worker(Web::HTML::WorkerAgentStartRequest&&) override;
+    virtual RefPtr<Web::HTML::DedicatedWorkerThreadLink> start_dedicated_worker(Web::HTML::WorkerAgentStartRequest&&, Optional<Web::CompositorContextId>) override;
     virtual bool supports_compositor() const override { return true; }
     virtual void ensure_compositor_host() override;
     virtual Web::Compositor::CompositorHost* compositor_host() override { return m_compositor_host.ptr(); }
@@ -86,8 +86,7 @@ public:
     virtual void report_finished_handling_input_event([[maybe_unused]] Web::PageId page_id, [[maybe_unused]] u64 event_id, [[maybe_unused]] Web::EventResult event_was_handled) override { }
     // NB: A worker's event loop schedules its own rendering, and nothing else here asks for a frame.
     virtual void request_frame() override { }
-    virtual double maximum_frames_per_second() const override { return m_maximum_frames_per_second; }
-    void set_maximum_frames_per_second(double maximum_frames_per_second) { m_maximum_frames_per_second = maximum_frames_per_second; }
+    virtual bool wait_for_display_tick() override;
     void did_finish_loading_worker_script(bool worker_is_secure_context, Optional<URL::URL> creation_url);
     void did_fail_loading_worker_script();
     void did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult, Vector<String> event_types_to_handle);
@@ -105,7 +104,6 @@ private:
     GC::Ref<Web::Page> m_page;
     RefPtr<Gfx::PaletteImpl> m_palette_impl;
     Queue<Web::QueuedInputEvent> m_input_event_queue;
-    double m_maximum_frames_per_second { 60.0 };
 };
 
 }
