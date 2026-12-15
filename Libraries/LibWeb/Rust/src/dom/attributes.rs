@@ -425,12 +425,15 @@ fn append_an_attribute_to_new_element(
     element: NodeRef,
     name: NonNull<QualifiedNameImpl>,
     value: ak::Utf16String,
+    only_id_and_classes: bool,
 ) {
     debug_assert!(element.parent().is_none() && !element.is_connected());
     debug_assert!(element.core().style_node_id().is_none());
 
-    // NB: The value is held for the steps, which can take the attribute out of the list.
-    let new_value = value.clone();
+    // The full change steps can take the attribute out of the list. Keeping just the ID or
+    // classes leaves the list holding the value.
+    let raw = value.raw_identity();
+    let held = (!only_id_and_classes).then(|| value.clone());
 
     // 1. Append attribute to element's attribute list.
     // NB: The list takes a reference to the name of its own.
@@ -440,14 +443,24 @@ fn append_an_attribute_to_new_element(
     // 2. Set attribute's element to element.
     // 3. Set attribute's node document to element's node document.
     // 4. Handle attribute changes for attribute with element, null, and attribute's value.
-    handle_attribute_changes_of(
-        main_thread,
-        element,
-        name,
-        None,
-        Some(new_value.raw_identity()),
-        ChangedElement::NewFromParser,
-    );
+    if let Some(value) = held {
+        handle_attribute_changes_of(
+            main_thread,
+            element,
+            name,
+            None,
+            Some(value.raw_identity()),
+            ChangedElement::NewFromParser,
+        );
+        return;
+    }
+    // SAFETY: The caller holds the name and the list holds the value.
+    let facts = unsafe { name.as_ref() }.local_name_facts();
+    if facts & LOCAL_NAME_IS_ID != 0 {
+        set_id(element, Some(raw));
+    } else if facts & LOCAL_NAME_IS_CLASS != 0 {
+        set_classes(main_thread, element, Some(raw));
+    }
 }
 
 /// Appends an attribute named `name` whose value is `value`, whose references pass to the list, to `element`'s attribute
@@ -1414,16 +1427,29 @@ pub(crate) unsafe fn append_attributes_to_new_element(
         return;
     }
 
+    // OPTIMIZATION: For an unobserved element, the steps that an adopted list would
+    //               save us can only set the ID or classes on a new list. If the class
+    //               has steps of its own, this still holds for the leading run above.
+    let names_need_no_changes = names.iter().all(|&name| {
+        // SAFETY: The caller holds a reference to the name's parts.
+        name_needs_no_attribute_changes_on_adoption(unsafe { &*name })
+    });
+    let only_id_and_classes = if !class_has_steps && names_need_no_changes && adoption_is_unobserved(element) {
+        count
+    } else {
+        skip
+    };
+
     // OPTIMIZATION: The parser hands over all of the attributes of the element in one call, so its list is made with
     //               room for them at once.
     core.data().reserve(count);
-    for (&name, &value) in names.iter().zip(values) {
+    for (index, (&name, &value)) in names.iter().zip(values).enumerate() {
         let name = NonNull::new(name).expect("a qualified name is never null");
         // SAFETY: The caller passes its reference to the value.
         let value = unsafe { ak::Utf16String::from_raw_owned(value) };
         // NB: Unlike rust_dom_append_an_attribute(), this takes no reference to the name for the steps, as no script
         //     runs that could drop the caller's.
-        append_an_attribute_to_new_element(main_thread, element, name, value);
+        append_an_attribute_to_new_element(main_thread, element, name, value, index < only_id_and_classes);
     }
 
     // NB: The element has no children yet, so its subtree name filter holds the bits of its attributes and classes
@@ -1444,10 +1470,6 @@ pub(crate) unsafe fn append_attributes_to_new_element(
         shared.release(main_thread);
         return;
     }
-    let names_need_no_changes = names.iter().all(|&name| {
-        // SAFETY: The caller holds a reference to the name's parts.
-        name_needs_no_attribute_changes_on_adoption(unsafe { &*name })
-    });
     // SAFETY: Guaranteed by the caller.
     if let Some(replaced) = unsafe { &mut *shared_lists }.keep(key, shared, filter_bits, names_need_no_changes) {
         replaced.release(main_thread);
