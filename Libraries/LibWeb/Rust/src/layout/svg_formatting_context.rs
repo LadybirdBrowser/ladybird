@@ -363,7 +363,7 @@ pub struct FfiSvgAttributeFacts {
     /// path in.
     pub has_path_length: bool,
     pub path_length: f32,
-    /// The `textLength` of a `<text>`, where it gives a valid one, and whether its `lengthAdjust` is
+    /// The `textLength` of a text content element, where it gives a valid one, and whether its `lengthAdjust` is
     /// `spacingAndGlyphs`.
     pub text_length: FfiSvgLengthValue,
     pub text_length_adjusts_glyphs: bool,
@@ -2991,15 +2991,17 @@ impl<'pass> SvgFormattingContext<'pass> {
     }
 
     /// Measures a subtree with the given spacing, taking each resolved descendant's extent and advance as a unit.
-    /// AD-HOC: Text on a path isn't adjusted, since it's laid out independently.
+    /// AD-HOC: Text on a path inside the subtree isn't part of it, since it's laid out independently.
     fn measure_svg_text_length(&self, text_box: Node, spacing: f32) -> SvgTextLengthMeasurement {
         let mut measurement = SvgTextLengthMeasurement::default();
         let mut found_first = false;
         let mut last_resolved = None;
+        // NB: Only the 'textLength' of a <textPath> adjusts its text; see svg_text_path_box_path().
+        let has_resolved_descendants = self.node_kind(text_box) != NodeKind::SVGTextPathBox;
         self.for_each_svg_text_node_in(text_box, false, |node| {
             let mut resolved = None;
             let mut ancestor = self.parent(node);
-            while ancestor != text_box {
+            while has_resolved_descendants && ancestor != text_box {
                 if self.svg_text_length(ancestor).is_some() {
                     resolved = Some(ancestor);
                 }
@@ -3120,6 +3122,19 @@ impl<'pass> SvgFormattingContext<'pass> {
         };
 
         let style = self.style(text_path_box);
+        // https://svgwg.org/svg2-draft/text.html#TextElementTextLengthAttribute
+        // FIXME: Apply the 'textLength' of a text content element inside the <textPath> too.
+        let adjustment = if self.svg_text_length(text_path_box).is_some() {
+            self.resolve_svg_text_length_adjustment(text_path_box).adjustment
+        } else {
+            SvgTextLengthAdjustment::None
+        };
+        // NB: Text with space between its characters is shaped without optional ligatures, as it's measured.
+        let shaping_spacing = if matches!(adjustment, SvgTextLengthAdjustment::Spacing(_)) {
+            f32::MIN_POSITIVE
+        } else {
+            0.0
+        };
         // The runs of the <textPath>'s own text, each with the child element it follows, or the invalid node for the
         // text that comes before every child element: Text that follows a child paints after it.
         let mut runs: Vec<(Node, Vec<libgfx_rust::path::GlyphRun>)> = Vec::new();
@@ -3156,13 +3171,18 @@ impl<'pass> SvgFormattingContext<'pass> {
                     x: advance,
                     y: self.svg_dominant_baseline_offset(run_style) + shift_off_path,
                 },
-                0.0,
+                shaping_spacing,
             );
             let (positions, trailing_shift) = self.svg_text_character_positions(node, &shaped.character_cells);
             let mut shift = FfiFloatPoint::default();
             let mut shifts = Vec::with_capacity(shaped.character_cells.len());
             for (position, cell) in positions.iter().zip(&mut shaped.character_cells) {
                 if cell.starts_typographic_character {
+                    // NB: The space 'textLength' adds after a typographic character moves the characters that follow
+                    //     it. It isn't part of the advance, so the middle of each glyph's own advance is on the path.
+                    if leading_dx.is_some() {
+                        shift.x += adjustment.spacing();
+                    }
                     if let Some(x) = position.x {
                         shift.x = x - cell.x;
                     }
@@ -3210,6 +3230,23 @@ impl<'pass> SvgFormattingContext<'pass> {
             }
         });
 
+        // NB: 'spacingAndGlyphs' scales the text along the path from where its first character starts, as a 'dx' on
+        //     that character moves the text and isn't part of its length.
+        let glyph_scale = adjustment.glyph_scale();
+        let scale_origin = leading_dx.unwrap_or(0.0);
+        if glyph_scale != 1.0 {
+            let scaled = |x: f32| scale_origin + (x - scale_origin) * glyph_scale;
+            extent_start = scaled(extent_start);
+            extent_end = scaled(extent_end);
+            for cell in character_cells
+                .iter_mut()
+                .chain(cells_of_elements.values_mut().flatten())
+            {
+                cell.x = scaled(cell.x);
+                cell.width *= glyph_scale;
+            }
+        }
+
         // https://svgwg.org/svg2-draft/text.html#TextPathElementStartOffsetAttribute
         let mut start_offset = self
             .svg_attributes(text_path_box)
@@ -3226,13 +3263,18 @@ impl<'pass> SvgFormattingContext<'pass> {
             }
         }
 
+        let start_offset = start_offset + scale_origin * (1.0 - glyph_scale);
+
         let mut text_on_path_glyphs = self.text_on_path_glyphs.borrow_mut();
         text_on_path_glyphs.clear();
         for (element, element_runs) in runs_of_elements {
             let cells = cells_of_elements.remove(&element).unwrap_or_default();
             text_on_path_glyphs.insert(
                 element,
-                (shape_path.place_glyph_runs_along(&element_runs, start_offset), cells),
+                (
+                    shape_path.place_glyph_runs_along(&element_runs, start_offset, glyph_scale),
+                    cells,
+                ),
             );
         }
         for (element, cells) in cells_of_elements {
@@ -3242,7 +3284,7 @@ impl<'pass> SvgFormattingContext<'pass> {
         let mut segments = Vec::new();
         let paints_as_one_path = runs.iter().all(|(after_child, _)| after_child.is_invalid());
         for (after_child, own_runs) in runs {
-            let part = shape_path.place_glyph_runs_along(&own_runs, start_offset);
+            let part = shape_path.place_glyph_runs_along(&own_runs, start_offset, glyph_scale);
             path.append_path(&part);
             if !paints_as_one_path {
                 segments.push(fragment_tree::SvgTextSegment {
