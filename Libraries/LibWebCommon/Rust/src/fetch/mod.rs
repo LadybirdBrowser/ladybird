@@ -6,5 +6,6 @@
 
 //! The Fetch Standard, https://fetch.spec.whatwg.org/
 
+pub mod authentication;
 pub mod data_url;
 pub mod request_body;
