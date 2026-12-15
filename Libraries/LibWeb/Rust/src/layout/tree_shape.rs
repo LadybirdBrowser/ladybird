@@ -226,6 +226,14 @@ impl ShapeWriter<'_> {
     pub(crate) fn set_style(&mut self, style: Option<LayoutStyleRef>) {
         self.write(|data| &mut data.style, style);
     }
+
+    /// Installing a style record also writes the record ID alongside the row.
+    /// Mark it even if the new record points to the same style.
+    pub(crate) fn install_style_record(&mut self, style: Option<LayoutStyleRef>) {
+        self.mark_row();
+        self.writes.note_style();
+        self.data.style.set(style);
+    }
 }
 
 /// A run of the arena's nodes. It is the only way to reach a node's data, so it knows which of its
@@ -422,6 +430,19 @@ mod tests {
         *chunk.slot_mut(0, 100, &mut writes).slot_generation.get_mut() = 1;
         assert!(chunk.is_marked(100));
         assert_eq!(chunk.slot(3).kind.get(), NodeKind::BlockContainer);
+    }
+
+    #[test]
+    fn installing_a_style_record_marks_the_row_even_if_the_payloads_did_not_change() {
+        let mut chunk = Box::<Chunk>::default();
+        let mut writes = ShapeWrites::default();
+        writes.add_chunk(0);
+        chunk.clear_marks();
+
+        chunk.write_shape(0, 3, &mut writes).install_style_record(None);
+        assert!(chunk.is_marked(3));
+        assert_eq!(writes.style(), 1);
+        assert_eq!(writes.identity(), 0);
     }
 
     #[test]
