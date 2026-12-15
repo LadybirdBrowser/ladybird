@@ -1261,9 +1261,41 @@ pub unsafe extern "C" fn rust_dom_append_an_attribute(
     release_qualified_name(&mut main_thread, name);
 }
 
+/// A shared attribute list for one tag in one scanned fragment. The parser holds a reference until it finishes
+/// building the fragment, even if a different list takes this one's place in the document's cache.
+pub(crate) struct RepeatedAttributes {
+    start: u32,
+    list: SharedElementData,
+    filter_bits: u64,
+}
+
+impl RepeatedAttributes {
+    /// Gives a new element the list for the nonempty run at `start` on the same tape, if it is the one we kept.
+    /// We already know that the names need no change steps, but the new element must need none either.
+    pub(crate) fn try_adopt(&self, element: NodeRef, start: u32) -> bool {
+        if self.start != start || !adoption_needs_no_attribute_changes(element) {
+            return false;
+        }
+        element
+            .element_core()
+            .expect("only an element has attributes")
+            .data()
+            .adopt(&self.list);
+        add_to_subtree_name_filter(element, self.filter_bits);
+        true
+    }
+
+    pub(crate) fn release(self, main_thread: &mut MainThread<'_>) {
+        self.list.release(main_thread);
+    }
+}
+
 /// "Append an attribute" for each of the attributes whose names are in `names` and whose values are the strings that
 /// the raw words in `values` give references to, which pass to the call, in order, and `element`, which the
 /// fragment parser just made and has not inserted yet, for the parser.
+///
+/// `start` is the index of the first attribute on the scanner's tape. The parser keeps `repeated` for this
+/// tag alone and releases the reference it holds when it finishes building the fragment.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-append
 ///
 /// # Safety
@@ -1279,6 +1311,8 @@ pub(crate) unsafe fn append_attributes_to_new_element(
     names: &[*mut QualifiedNameImpl],
     values: &[usize],
     shared_lists: *mut core::ffi::c_void,
+    start: u32,
+    repeated: &mut Option<RepeatedAttributes>,
 ) {
     let count = values.len();
     assert_eq!(names.len(), count, "each attribute has a name and a value");
@@ -1308,6 +1342,14 @@ pub(crate) unsafe fn append_attributes_to_new_element(
         //               anything to do, see adoption_needs_no_attribute_changes(), only the references to the values
         //               that the caller passes are dropped.
         if names_need_no_changes && adoption_needs_no_attribute_changes(element) {
+            // OPTIMIZATION: The same run on the tape can skip building and looking up the list altogether.
+            if repeated.is_none() {
+                *repeated = core.data().share().map(|list| RepeatedAttributes {
+                    start,
+                    list,
+                    filter_bits,
+                });
+            }
             for &value in values {
                 // SAFETY: The caller passes its reference to the value, which the list holds one of its own to.
                 drop(unsafe { ak::Utf16String::from_raw_owned(value) });

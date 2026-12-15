@@ -17,6 +17,7 @@ use libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View;
 use libweb_html_tokenizer::fragment::RustFfiHtmlFragmentOperationKind;
 use libweb_html_tokenizer::fragment::ScannedFragment;
 
+use crate::dom::attributes::RepeatedAttributes;
 use crate::dom::attributes::append_attributes_to_new_element;
 use crate::dom::attributes::release_qualified_name;
 use crate::dom::element_factory::ElementRegistry;
@@ -191,11 +192,11 @@ fn make_string(input: Utf16View<'_>, start: u32, length: u32, is_ascii: bool) ->
 }
 
 /// What making the elements of a tag name of the fragment takes.
-#[derive(Clone, Copy)]
 struct TagInterface {
     qualified_name: NonNull<QualifiedNameImpl>,
     /// The element interface for the name, or none for a name that can have a custom element definition.
     interface: Option<NodeClassId>,
+    repeated_attributes: Option<RepeatedAttributes>,
 }
 
 /// An attribute name that is found once for the markup.
@@ -254,32 +255,31 @@ fn build(
     // OPTIMIZATION: Markup repeats a few tag names, so the element interface for each one is found once. The scanner
     //               numbers the tag names of the fragment, and an element is made from the interface with the number of
     //               its tag name.
-    let mut tag_interfaces: Vec<Option<TagInterface>> = vec![None; tag_names.len()];
+    let mut tag_interfaces: Vec<Option<TagInterface>> = Vec::new();
+    tag_interfaces.resize_with(tag_names.len(), || None);
     let attributes = fragment.attributes();
     for operation in fragment.operations() {
         match operation.kind {
             RustFfiHtmlFragmentOperationKind::OpenElement | RustFfiHtmlFragmentOperationKind::AppendVoidElement => {
                 let tag_slot = usize::from(operation.tag_slot);
-                let tag_interface = match tag_interfaces[tag_slot] {
-                    Some(tag_interface) => tag_interface,
-                    None => {
-                        // NB: The name is held until the nodes are built.
-                        // SAFETY: The scanner gives the raw word of a live interned string.
-                        let qualified_name = unsafe {
-                            qualified_name::ensure(main_thread, tag_names[tag_slot], 0, namespace::HTML.raw_identity())
-                        };
-                        // SAFETY: The name is held.
-                        let local_name = unsafe { qualified_name.as_ref() }.local_name();
-                        // NB: The scanner takes no custom element names, which all hold a hyphen. One that it took
-                        //     regardless would get its definition looked up.
-                        let interface = (!units_contain_ascii(local_name.units(), b'-'))
-                            .then(|| html_element_interface(local_name));
-                        *tag_interfaces[tag_slot].insert(TagInterface {
-                            qualified_name,
-                            interface,
-                        })
+                let tag_interface = tag_interfaces[tag_slot].get_or_insert_with(|| {
+                    // NB: The name is held until the nodes are built.
+                    // SAFETY: The scanner gives the raw word of a live interned string.
+                    let qualified_name = unsafe {
+                        qualified_name::ensure(main_thread, tag_names[tag_slot], 0, namespace::HTML.raw_identity())
+                    };
+                    // SAFETY: The name is held.
+                    let local_name = unsafe { qualified_name.as_ref() }.local_name();
+                    // NB: The scanner takes no custom element names, which all hold a hyphen. One that it took
+                    //     regardless would get its definition looked up.
+                    let interface =
+                        (!units_contain_ascii(local_name.units(), b'-')).then(|| html_element_interface(local_name));
+                    TagInterface {
+                        qualified_name,
+                        interface,
+                        repeated_attributes: None,
                     }
-                };
+                });
                 // SAFETY: The name is held.
                 let name = unsafe { tag_interface.qualified_name.as_ref() };
                 let element = match tag_interface.interface {
@@ -288,7 +288,14 @@ fn build(
                     }
                     None => create_an_element(main_thread, document, name, None, false, registry),
                 };
-                if operation.length > 0 {
+                // OPTIMIZATION: The scanner only reuses a nonempty run on the tape for identical attributes.
+                //               If we kept the shared list for that run, skip making the names and values again.
+                if operation.length > 0
+                    && !tag_interface
+                        .repeated_attributes
+                        .as_ref()
+                        .is_some_and(|run| run.try_adopt(element, operation.start))
+                {
                     // OPTIMIZATION: An input element leaves the steps for its checked and value attributes to the reset
                     //               algorithm, which runs below. The scanner only takes the Text and Checkbox states.
                     let is_input = element.class_id() == NodeClassId::HTMLInputElement;
@@ -354,6 +361,8 @@ fn build(
                             &attribute_names,
                             &attribute_values,
                             shared_lists,
+                            operation.start,
+                            &mut tag_interface.repeated_attributes,
                         );
                     }
                     // NB: The element holds references of its own to the names.
@@ -403,6 +412,9 @@ fn build(
     }
     for tag_interface in tag_interfaces.into_iter().flatten() {
         release_qualified_name(main_thread, tag_interface.qualified_name);
+        if let Some(run) = tag_interface.repeated_attributes {
+            run.release(main_thread);
+        }
     }
     for known in known_attribute_names {
         release_qualified_name(main_thread, known.qualified_name);
