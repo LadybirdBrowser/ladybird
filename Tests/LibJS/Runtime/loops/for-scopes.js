@@ -109,3 +109,24 @@ test("loop bindings captured in the body are fresh when the RHS is a local", () 
     }
     expect(capture([1, 2])).toEqual([1, 2, "a", "b"]);
 });
+
+test("property reads in loop heads preserve shadowing and getter effects", () => {
+    let calls = 0;
+    const source = {
+        get items() {
+            ++calls;
+            return [1, 2];
+        },
+        read() {
+            const readers = [];
+            for (const item of this.items) readers.push(() => item);
+            return readers.map(read => read());
+        },
+    };
+    expect(source.read()).toEqual([1, 2]);
+    expect(calls).toBe(1);
+    expect(() => {
+        for (const source of source.items) void (() => source);
+    }).toThrow(ReferenceError);
+    expect(calls).toBe(1);
+});
