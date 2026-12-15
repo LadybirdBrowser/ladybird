@@ -2053,6 +2053,7 @@ impl<'pass> InlineContentPreparer<'pass> {
             shaped_start += tab_count;
             shaped_length -= tab_count;
             tab_stop = Some(PreparedTabStop {
+                item_index: u32::try_from(self.buffers.items.len()).expect("prepared item indices fit in 32 bits"),
                 tab_count: u32::try_from(tab_count).expect("tab counts fit in 32 bits"),
                 tab_inline_size,
                 zero_advance: text_font.glyph_width(b'0' as u32),
@@ -2236,9 +2237,6 @@ impl<'pass> InlineContentPreparer<'pass> {
         if let Some(tab_stop) = tab_stop {
             flags |= PreparedItem::TAB_STOP;
             self.buffers.tab_stops.push(tab_stop);
-            self.buffers
-                .tab_stop_items
-                .push(u32::try_from(self.buffers.items.len()).expect("prepared item indices fit in 32 bits"));
         }
         let font_index = self.buffers.index_of_font(font);
         self.buffers.note_language(text_node, text_context.language);
