@@ -28,8 +28,6 @@ public:
     PictureInPictureWindowInUI(View&, u64 owner_view_id, Gfx::IntSize video_size, Gfx::IntSize initial_size);
     virtual ~PictureInPictureWindowInUI() override;
 
-    static PictureInPictureWindowInUI* find(u64 view_id);
-
     void did_resize(Gfx::IntSize);
     void did_close(bool video_keeps_playing);
 

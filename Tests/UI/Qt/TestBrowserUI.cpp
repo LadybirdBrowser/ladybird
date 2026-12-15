@@ -1447,6 +1447,9 @@ TEST_CASE(hub_ignores_late_commands_and_answers_queries_for_a_closed_view)
     hub.async_view_set_viewport(id, { 800, 600 }, 1.0);
     hub.async_view_zoom_in(id);
     hub.async_destroy_view(id);
+    hub.async_pip_did_resize(id, { 320, 240 });
+    hub.async_pip_did_close(id, false);
+    hub.async_view_set_page_host(id, {});
     auto state = hub.view_description(id);
     EXPECT_EQ(state.url, URL::about_blank());
     EXPECT_EQ(state.displayed_url, URL::about_blank());
@@ -1454,6 +1457,7 @@ TEST_CASE(hub_ignores_late_commands_and_answers_queries_for_a_closed_view)
     auto page = hub.view_page_description(id);
     EXPECT_EQ(page.url(), URL::about_blank());
     EXPECT(page.viewport_size().is_empty());
+    EXPECT(hub.extension_button_menu_items(id, "missing"_string).is_empty());
     EXPECT(!hub.view_session_history_snapshot(id).has_value());
     EXPECT(!hub.view_needs_beforeunload_check(id));
     EXPECT(!hub.view_history_step_at_delta(id, 0).has_value());

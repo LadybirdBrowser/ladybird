@@ -17,6 +17,23 @@ use std::mem::MaybeUninit;
 pub use crate::prompts::{
     CaptureAuthorization as WebView_CaptureAuthorization, CaptureDevice as WebView_CaptureDevice,
 };
+pub use libgfx_rust::IntSize as Gfx_IntSize;
+
+#[allow(non_camel_case_types)]
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq, Encode, Decode)]
+pub enum WebView_IsPrivate {
+    No,
+    Yes,
+}
+
+#[allow(non_camel_case_types)]
+#[repr(i32)]
+#[derive(Clone, Copy, PartialEq, Eq, Encode, Decode)]
+pub enum Web_HTML_ActivateTab {
+    Yes,
+    No,
+}
 
 #[allow(non_camel_case_types)]
 #[derive(Encode, Decode)]

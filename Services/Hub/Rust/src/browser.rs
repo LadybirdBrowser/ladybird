@@ -4,12 +4,25 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::connection::Service;
+use crate::ipc_types::{
+    Web_HTML_ActivateTab as ActivateTab, WebView_IsPrivate as IsPrivate, hub_client::messages as events,
+};
 use crate::prompts::CaptureAuthorizer;
 use crate::rust_panic::abort_on_panic;
 use crate::view::{CanonicalTraversable, CppView, View};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+
+unsafe extern "C" {
+    pub fn hub_create_blank_view(source: *const CppView, is_private: bool) -> u64;
+}
+
+struct NewTab {
+    source: Option<View>,
+    is_private: bool,
+}
 
 // The Hub allocates IDs locally so it never waits for the UI to answer before returning to a caller.
 #[derive(Default)]
@@ -36,6 +49,21 @@ pub struct Browser {
 impl Browser {
     pub(crate) fn find(&self, id: u64) -> Option<View> {
         self.views.borrow().get(&id).cloned()
+    }
+
+    fn new_tab(&self, related: Option<u64>, may_be_private: bool) -> Option<NewTab> {
+        // The opening page determines the browsing session even if another tab is now active.
+        // Never substitute the active tab for a page that has gone away.
+        let source = match related {
+            Some(id) => Some(self.find(id)?),
+            None => self.active_view.get().and_then(|id| self.find(id)),
+        };
+        let is_private = may_be_private && source.as_ref().is_some_and(View::is_private);
+        Some(NewTab { source, is_private })
+    }
+
+    pub(crate) fn tab(&self, id: u64) -> Option<View> {
+        self.find(id).filter(View::is_tab)
     }
 
     pub(crate) fn accepting_input(&self, id: u64) -> Option<View> {
@@ -134,8 +162,39 @@ pub extern "C" fn hub_active_view(browser: &Browser) -> *mut CppView {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn hub_find_view(browser: &Browser, id: u64) -> *mut CppView {
-    abort_on_panic(|| browser.find(id).map_or(std::ptr::null_mut(), |view| view.as_ptr()))
+pub extern "C" fn hub_open_blank_new_tab(
+    service: &Service,
+    related_view_id: u64,
+    activate: bool,
+    may_be_private: bool,
+) -> *mut CppView {
+    abort_on_panic(|| {
+        // Zero is reserved for a missing view. The UI needs the opener only when the page provided one.
+        let source_view_id = (related_view_id != 0).then_some(related_view_id);
+        let Some(tab) = service.browser.new_tab(source_view_id, may_be_private) else {
+            return std::ptr::null_mut();
+        };
+        let source = tab
+            .source
+            .as_ref()
+            .map_or(std::ptr::null(), |view| view.as_ptr().cast_const());
+        // SAFETY: The browser thread retains the source until the new view has been registered.
+        let view_id = unsafe { hub_create_blank_view(source, tab.is_private) };
+        let Some(view) = service.browser.find(view_id) else {
+            return std::ptr::null_mut();
+        };
+        service.post(events::AppOpenViewInNewTab {
+            view_id,
+            source_view_id,
+            is_private: if view.is_private() {
+                IsPrivate::Yes
+            } else {
+                IsPrivate::No
+            },
+            activate_tab: if activate { ActivateTab::Yes } else { ActivateTab::No },
+        });
+        view.as_ptr()
+    })
 }
 
 #[unsafe(no_mangle)]
@@ -151,6 +210,22 @@ pub extern "C" fn hub_create_document_tag(browser: &Browser) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_tabs_keep_their_openers_privacy_even_if_the_active_tab_changes() {
+        let browser = Browser::default();
+        assert!(browser.register(1, View::private_tab_for_testing(), |_| true));
+        assert!(browser.register(2, View::for_testing(|| {}), |_| true));
+        browser.active_view.set(Some(2));
+        assert!(browser.new_tab(Some(1), true).unwrap().is_private);
+        assert!(!browser.new_tab(Some(1), false).unwrap().is_private);
+        assert!(!browser.new_tab(None, true).unwrap().is_private);
+        browser.active_view.set(Some(1));
+        assert!(browser.new_tab(None, true).unwrap().is_private);
+        assert!(!browser.new_tab(Some(2), true).unwrap().is_private);
+        browser.remove(2);
+        assert!(browser.new_tab(Some(2), true).is_none());
+    }
 
     #[test]
     fn a_view_is_registered_during_initialization_and_removed_on_failure() {

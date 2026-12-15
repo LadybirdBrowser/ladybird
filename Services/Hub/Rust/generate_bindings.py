@@ -51,6 +51,9 @@ def bind_outgoing(parameters):
         if inner not in ipc.RUST_BUILTIN_TYPES and parameter.type not in {
             "Vector<HTTP::Header>",
             "WebView::CaptureDevice",
+            "WebView::IsPrivate",
+            "Web::HTML::ActivateTab",
+            "Gfx::IntSize",
         }:
             if parameter.type.startswith("Optional<") and index == len(parameters) - 1:
                 return parameters[:index] + [ipc.Parameter(type="Optional<Native::Fields>", name=parameter.name)]
@@ -58,11 +61,17 @@ def bind_outgoing(parameters):
     return parameters
 
 
-# These requests have no corresponding call into LibWebView.
+# Rust decodes these requests in full. They do not need a generated adapter.
 RUST_ONLY = {
     "capture_authorization_changed",
     "default_browser_make_default_finished",
     "ui_did_start",
+    "pip_did_close",
+    "pip_did_resize",
+    "view_set_page_host",
+    "page_host_show_view",
+    "page_host_await_synchronized_resize_frame",
+    "page_host_commit_synchronized_resize",
     "stop_request",
     "finish_prepared_close",
     "active_view_changed",
@@ -94,7 +103,6 @@ CUSTOM_VIEW_CALLS = {
     "download_url",
     "click_extension_menu_item",
     "dump_gc_graph",
-    "set_page_host",
     "paste",
 }
 
@@ -184,8 +192,13 @@ def write_operation(rust, cpp, message, prefix, fields):
     rust_parameters = []
     arguments = []
     receiver = "mut self" if fields else "self"
-    if view:
-        assert prefix[0].name == "view_id"
+    if view or message.name in {
+        "extension_command_activated",
+        "extension_action_clicked",
+        "extension_button_menu_items",
+        "open_extension_options_page",
+    }:
+        assert prefix[0].name in {"view_id", "owner_view_id"}
         prefix = prefix[1:]
         cpp_parameters.append("View* view")
         rust_parameters.append("view: *mut crate::view::CppView")

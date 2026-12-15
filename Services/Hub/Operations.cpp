@@ -81,11 +81,6 @@ void hub_quit()
     Core::EventLoop::current().quit(0);
 }
 
-static View* find_view(u64 view_id)
-{
-    return hub_find_view(&Application::the().browser(), view_id);
-}
-
 bool hub_view_accepts_input(View const* view)
 {
     return view->accepts_input();
@@ -622,59 +617,33 @@ void hub_request_platform_features_description(u64 request_id)
         ui->send<Messages::HubClient::PlatformFeaturesDescription>(request_id, Application::the().describe_platform_features_for_report({}));
 }
 
-void hub_pip_did_resize(u64 view_id, Arguments::PipDidResize& arguments)
-{
-    auto& size = arguments.size;
-    if (auto* window = PictureInPictureWindowInUI::find(view_id))
-        window->did_resize(size);
-}
-
-void hub_pip_did_close(u64 view_id, bool video_keeps_playing)
-{
-    if (auto* window = PictureInPictureWindowInUI::find(view_id))
-        window->did_close(video_keeps_playing);
-}
-
 void hub_extension_sidebar_opened(u64 view_id)
 {
     Application::the().extension_sidebar_opened(view_id);
 }
 
-void hub_extension_command_activated(u64 view_id, Arguments::ExtensionCommandActivated& arguments)
+void hub_extension_command_activated(View* view, Arguments::ExtensionCommandActivated& arguments)
 {
-    auto* view = find_view(view_id);
-    if (view && view->is_tab())
-        WebView::ExtensionActions::dispatch_command(*view, arguments.shortcut);
+    WebView::ExtensionActions::dispatch_command(*view, arguments.shortcut);
 }
 
-void hub_extension_action_clicked(u64 owner_view_id, Arguments::ExtensionActionClicked& arguments)
+void hub_extension_action_clicked(View* view, Arguments::ExtensionActionClicked& arguments)
 {
     auto& [extension_id, sidebar] = arguments;
-    // NB: The UI shows the toolbar buttons of extensions in the windows of tabs.
-    auto* view = find_view(owner_view_id);
-    if (!view || !view->is_tab()) {
-        dbgln("Hub: The popup of an extension can only open for a tab, which the view {} is not", owner_view_id);
-        return;
-    }
     if (auto result = sidebar ? WebView::ExtensionActions::toggle_sidebar(*view, extension_id) : WebView::ExtensionActions::click(*view, extension_id); result.is_error())
         dbgln("Hub: Unable to run the toolbar button of the extension {}: {}", extension_id, result.error());
 }
 
-void hub_extension_button_menu_items(u64 owner_view_id, Arguments::ExtensionButtonMenuItems& arguments, void* reply)
+void hub_extension_button_menu_items(View* view, Arguments::ExtensionButtonMenuItems& arguments, void* reply)
 {
-    auto& extension_id = arguments.extension_id;
-    auto* view = find_view(owner_view_id);
-    if (!view || !view->is_tab())
+    if (!view)
         return respond(reply, Vector<WebView::ExtensionMenu> {});
-    return respond(reply, WebView::ExtensionMenus::button_menu_for(*view, extension_id));
+    return respond(reply, WebView::ExtensionMenus::button_menu_for(*view, arguments.extension_id));
 }
 
-void hub_open_extension_options_page(u64 owner_view_id, Arguments::OpenExtensionOptionsPage& arguments)
+void hub_open_extension_options_page(View* view, Arguments::OpenExtensionOptionsPage& arguments)
 {
     auto& extension_id = arguments.extension_id;
-    auto* view = find_view(owner_view_id);
-    if (!view || !view->is_tab())
-        return;
     if (auto result = WebView::ExtensionActions::open_options_page(*view, extension_id); result.is_error())
         dbgln("Hub: Unable to open the options page of the extension {}: {}", extension_id, result.error());
 }
@@ -973,10 +942,10 @@ void hub_page_host_create(u64 page_host_id)
                     ui->send<Messages::HubClient::PageHostSetRemoteLayer>(page_host_id, host_handle); },
             .on_synchronized_resize_frame_held = [page_host_id](u64 token) {
                 if (auto* ui = ConnectionFromUI::the())
-                    ui->send<Messages::HubClient::PageHostDidHoldSynchronizedResizeFrame>(page_host_id, token); },
+                    hub_resize_frame_held(&ui->service(), page_host_id, token); },
             .on_synchronized_resize_committed = [page_host_id](u64 token) {
                 if (auto* ui = ConnectionFromUI::the())
-                    ui->send<Messages::HubClient::PageHostDidCommitSynchronizedResize>(page_host_id, token); },
+                    hub_resize_committed(&ui->service(), page_host_id, token); },
         });
 }
 
@@ -985,13 +954,10 @@ void hub_page_host_destroy(u64 page_host_id)
     WebView::PageHost::destroy(page_host_id);
 }
 
-void hub_page_host_show_view(u64 page_host_id, Arguments::PageHostShowView& arguments)
+void hub_page_host_show_view(u64 page_host_id, View* view)
 {
-    auto& view_id = arguments.view_id;
-    auto* page_host = WebView::PageHost::find(page_host_id);
-    if (!page_host)
-        return;
-    page_host->show_view(view_id.has_value() ? find_view(*view_id) : nullptr);
+    if (auto* page_host = WebView::PageHost::find(page_host_id))
+        page_host->show_view(view);
 }
 
 void hub_page_host_begin_synchronized_resize(u64 page_host_id, u64 token)
@@ -1000,27 +966,27 @@ void hub_page_host_begin_synchronized_resize(u64 page_host_id, u64 token)
         page_host->begin_synchronized_resize(token);
 }
 
-void hub_page_host_await_synchronized_resize_frame(u64 page_host_id, u64 token, Arguments::PageHostAwaitSynchronizedResizeFrame& arguments)
+bool hub_page_host_await_synchronized_resize_frame(u64 page_host_id, u64 token, i32 width, i32 height)
 {
-    auto& size = arguments.size;
-    if (auto* page_host = WebView::PageHost::find(page_host_id))
-        page_host->await_synchronized_resize_frame(token, size);
-    else if (auto* ui = ConnectionFromUI::the())
-        ui->send<Messages::HubClient::PageHostDidHoldSynchronizedResizeFrame>(page_host_id, token);
+    auto* page_host = WebView::PageHost::find(page_host_id);
+    if (!page_host)
+        return false;
+    page_host->await_synchronized_resize_frame(token, { width, height });
+    return true;
 }
 
-void hub_page_host_commit_synchronized_resize(u64 page_host_id, u64 token)
+bool hub_page_host_commit_synchronized_resize(u64 page_host_id, u64 token)
 {
-    if (auto* page_host = WebView::PageHost::find(page_host_id))
-        page_host->commit_synchronized_resize(token);
-    else if (auto* ui = ConnectionFromUI::the())
-        ui->send<Messages::HubClient::PageHostDidCommitSynchronizedResize>(page_host_id, token);
+    auto* page_host = WebView::PageHost::find(page_host_id);
+    if (!page_host)
+        return false;
+    page_host->commit_synchronized_resize(token);
+    return true;
 }
 
-void hub_view_set_page_host(View* view, Arguments::ViewSetPageHost& arguments)
+void hub_view_set_page_host(View* view, u64 const* page_host_id)
 {
-    auto& page_host_id = arguments.page_host_id;
-    auto* page_host = page_host_id.has_value() ? WebView::PageHost::find(*page_host_id) : nullptr;
+    auto* page_host = page_host_id ? WebView::PageHost::find(*page_host_id) : nullptr;
     if (page_host)
         page_host->add_view(*view);
     else if (auto* current_page_host = view->page_host())

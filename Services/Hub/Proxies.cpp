@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/HashMap.h>
 #include <Hub/Application.h>
 #include <Hub/ConnectionFromUI.h>
 #include <Hub/HubReplies.h>
@@ -13,29 +12,30 @@
 
 namespace Hub {
 
-static HashMap<u64, PictureInPictureWindowInUI*> s_picture_in_picture_windows;
-
 PictureInPictureWindowInUI::PictureInPictureWindowInUI(View& view, u64 owner_view_id, Gfx::IntSize video_size, Gfx::IntSize initial_size)
     : m_view(view)
     , m_view_id(view.view_id())
     , m_size(initial_size)
 {
-    s_picture_in_picture_windows.set(m_view_id, this);
     report_page_close_of(view);
     if (auto* ui = ConnectionFromUI::the())
-        ui->send<Messages::HubClient::PipOpen>(m_view_id, owner_view_id, video_size);
+        FFI::hub_open_picture_in_picture(&ui->service(), m_view_id, owner_view_id, this, video_size.width(), video_size.height());
 }
 
 PictureInPictureWindowInUI::~PictureInPictureWindowInUI()
 {
-    s_picture_in_picture_windows.remove(m_view_id);
     if (auto* ui = ConnectionFromUI::the())
-        ui->send<Messages::HubClient::PipClose>(m_view_id);
+        FFI::hub_close_picture_in_picture(&ui->service(), m_view_id);
 }
 
-PictureInPictureWindowInUI* PictureInPictureWindowInUI::find(u64 view_id)
+void FFI::hub_pip_did_resize(PictureInPictureWindowInUI* window, i32 width, i32 height)
 {
-    return s_picture_in_picture_windows.get(view_id).value_or(nullptr);
+    window->did_resize({ width, height });
+}
+
+void FFI::hub_pip_did_close(PictureInPictureWindowInUI* window, bool video_keeps_playing)
+{
+    window->did_close(video_keeps_playing);
 }
 
 void PictureInPictureWindowInUI::did_resize(Gfx::IntSize size)
