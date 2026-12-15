@@ -15,23 +15,34 @@
 #include <LibTest/TestCase.h>
 
 #ifndef AK_OS_WINDOWS
+#    include <stdlib.h>
 #    include <sys/stat.h>
 #endif
 
-static ErrorOr<Core::Directory> create_temp_directory()
+// NB: Each test root is a new directory that only this user can enter, so that nobody can plant links in it beforehand.
+static ByteString create_test_root()
 {
-    auto path = LexicalPath::join(Core::StandardPaths::tempfile_directory(), ByteString::formatted("test-libcore-directory-{}", Core::System::getpid()));
-    return Core::Directory::create(path, Core::Directory::CreateDirectories::Yes);
+#ifdef AK_OS_WINDOWS
+    // NB: The temp directory of Windows belongs to the user already.
+    auto root = LexicalPath::join(Core::StandardPaths::tempfile_directory(), ByteString::formatted("test-libcore-directory-{}", Core::System::getpid())).string();
+    MUST(Core::Directory::create(LexicalPath { root }, Core::Directory::CreateDirectories::Yes));
+    return root;
+#else
+    auto root_template = LexicalPath::join(Core::StandardPaths::tempfile_directory(), "test-libcore-directory-XXXXXX"sv).string();
+    Vector<char> root;
+    root.append(root_template.characters(), root_template.length() + 1);
+    VERIFY(mkdtemp(root.data()));
+    return root.data();
+#endif
 }
 
 TEST_CASE(directory_open_and_stat)
 {
     constexpr auto text = "Hello from Core::Directory!"sv;
-    ByteString directory_path;
+    auto directory_path = create_test_root();
 
     {
-        auto directory = TRY_OR_FAIL(create_temp_directory());
-        directory_path = directory.path().string();
+        auto directory = TRY_OR_FAIL(Core::Directory::create(LexicalPath { directory_path }, Core::Directory::CreateDirectories::No));
 
         {
             auto file = TRY_OR_FAIL(directory.open("test-file.txt"sv, Core::File::OpenMode::Write));
@@ -73,13 +84,6 @@ TEST_CASE(directory_open_and_stat)
 }
 
 #ifndef AK_OS_WINDOWS
-static ByteString create_remove_test_root(StringView name)
-{
-    auto root = LexicalPath::join(Core::StandardPaths::tempfile_directory(), ByteString::formatted("test-libcore-remove-{}-{}", Core::System::getpid(), name)).string();
-    MUST(Core::Directory::create(LexicalPath { root }, Core::Directory::CreateDirectories::Yes));
-    return root;
-}
-
 static void create_file(ByteString const& path)
 {
     auto file = MUST(Core::File::open(path, Core::File::OpenMode::Write));
@@ -93,7 +97,7 @@ static bool path_exists_without_following_links(ByteString const& path)
 
 TEST_CASE(remove_does_not_follow_links_inside_the_tree)
 {
-    auto root = create_remove_test_root("inside"sv);
+    auto root = create_test_root();
     auto outside = ByteString::formatted("{}/outside", root);
     auto tree = ByteString::formatted("{}/tree", root);
     MUST(Core::Directory::create(LexicalPath { ByteString::formatted("{}/directory", outside) }, Core::Directory::CreateDirectories::Yes));
@@ -117,7 +121,7 @@ TEST_CASE(remove_does_not_follow_links_inside_the_tree)
 
 TEST_CASE(remove_of_a_link_to_a_directory_removes_only_the_link)
 {
-    auto root = create_remove_test_root("top"sv);
+    auto root = create_test_root();
     auto outside = ByteString::formatted("{}/outside", root);
     auto link = ByteString::formatted("{}/link", root);
     MUST(Core::Directory::create(LexicalPath { outside }, Core::Directory::CreateDirectories::Yes));
@@ -134,7 +138,7 @@ TEST_CASE(remove_of_a_link_to_a_directory_removes_only_the_link)
 
 TEST_CASE(remove_of_a_deep_tree)
 {
-    auto root = create_remove_test_root("deep"sv);
+    auto root = create_test_root();
     auto path = root;
     for (size_t depth = 0; depth < 32; ++depth) {
         path = ByteString::formatted("{}/level{}", path, depth);
@@ -148,7 +152,7 @@ TEST_CASE(remove_of_a_deep_tree)
 }
 TEST_CASE(remove_of_a_link_to_a_directory_with_a_trailing_slash_removes_only_the_link)
 {
-    auto root = create_remove_test_root("slash"sv);
+    auto root = create_test_root();
     auto outside = ByteString::formatted("{}/outside", root);
     auto link = ByteString::formatted("{}/link", root);
     MUST(Core::Directory::create(LexicalPath { outside }, Core::Directory::CreateDirectories::Yes));
@@ -165,7 +169,7 @@ TEST_CASE(remove_of_a_link_to_a_directory_with_a_trailing_slash_removes_only_the
 
 TEST_CASE(walk_does_not_enter_links_or_open_special_files)
 {
-    auto root = create_remove_test_root("walk"sv);
+    auto root = create_test_root();
     auto outside = ByteString::formatted("{}/outside", root);
     auto tree = ByteString::formatted("{}/tree", root);
     MUST(Core::Directory::create(LexicalPath { outside }, Core::Directory::CreateDirectories::Yes));
@@ -192,7 +196,7 @@ TEST_CASE(walk_does_not_enter_links_or_open_special_files)
 
 TEST_CASE(walk_that_skips_unreadable_entries_goes_on_past_them)
 {
-    auto root = create_remove_test_root("skip"sv);
+    auto root = create_test_root();
     auto tree = ByteString::formatted("{}/tree", root);
     Array names { "a"sv, "b"sv, "c"sv };
 
