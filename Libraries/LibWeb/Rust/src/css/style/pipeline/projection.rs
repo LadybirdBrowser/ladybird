@@ -452,6 +452,11 @@ impl ElementFacts {
         .chain(self.classes().iter().copied().map(CarriedKey::Class))
     }
 
+    #[must_use]
+    pub(super) fn tree_scope(&self) -> TreeScopeID {
+        self.lists.tree_scope()
+    }
+
     /// The Bloom summary of the dispatch keys the element carries.
     #[must_use]
     pub(in crate::css::style) fn dispatch_bloom(&self, is_document_root: bool) -> u64 {
@@ -1713,10 +1718,12 @@ impl Projection {
     /// Whether the rules of trees other than the element's own can reach it: it hosts a shadow
     /// tree, is slotted, or is a part exposed outside its tree.
     #[must_use]
-    pub(in crate::css::style) fn is_reached_from_other_trees(&self, node: StyleNodeID) -> bool {
-        self.shadow_root_of(node).is_some()
-            || self.assigned_slot_of(node).is_some()
-            || !self.part_hosts_of(node).is_empty()
+    pub(in crate::css::style) fn is_reached_from_other_trees(&self, node: StyleNodeID, facts: &ElementFacts) -> bool {
+        debug_assert!(node.text_index().is_none());
+        facts.lists.assigned_slot().is_some()
+            || self
+                .shadow(node)
+                .is_some_and(|links| links.shadow_root.is_some() || !links.part_hosts.as_slice().is_empty())
     }
 
     #[must_use]
@@ -1851,7 +1858,7 @@ impl Projection {
     pub(in crate::css::style) fn tree_scope(&self, node: StyleNodeID) -> TreeScopeID {
         self.committed
             .get(node.element_slot())
-            .map_or(TreeScopeID::DOCUMENT, |row| row.facts.lists.tree_scope())
+            .map_or(TreeScopeID::DOCUMENT, |row| row.facts.tree_scope())
     }
 
     #[must_use]
@@ -2087,7 +2094,7 @@ fn relations_of(row: &Row) -> Option<TreeRelations> {
         parent: row.links.parent,
         previous_element_sibling: row.links.previous_element_sibling,
         next_element_sibling: row.links.next_element_sibling,
-        tree_scope: row.facts.lists.tree_scope(),
+        tree_scope: row.facts.tree_scope(),
         assigned_slot: row.facts.lists.assigned_slot(),
     })
 }

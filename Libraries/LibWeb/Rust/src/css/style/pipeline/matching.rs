@@ -345,8 +345,8 @@ impl<'a> Matcher<'a> {
 
     /// Whether the rules of trees other than the element's own can match it: it hosts a shadow
     /// tree, is slotted, or is a part exposed outside its tree.
-    pub(super) fn is_reached_from_other_trees(&self, node: StyleNodeID) -> bool {
-        self.projection.is_reached_from_other_trees(node)
+    pub(super) fn is_reached_from_other_trees(&self, node: StyleNodeID, facts: &ElementFacts) -> bool {
+        self.projection.is_reached_from_other_trees(node, facts)
     }
 
     /// Append the element's matches among the entries of the trees other than its own that reach
@@ -358,15 +358,12 @@ impl<'a> Matcher<'a> {
     fn match_other_trees(
         &mut self,
         node: StyleNodeID,
+        scope: TreeScopeID,
         facts: &ElementFacts,
         revalidation: bool,
         out: &mut Vec<ElementMatch>,
     ) -> Result<(), Incomplete> {
-        if !self.is_reached_from_other_trees(node) {
-            return Ok(());
-        }
         let state = self.state;
-        let scope = self.projection.tree_scope(node);
         let inner_scope = self
             .projection
             .shadow_root_of(node)
@@ -427,7 +424,8 @@ impl<'a> Matcher<'a> {
         out: &mut Vec<ElementMatch>,
     ) -> Result<(), Incomplete> {
         let start = out.len();
-        let scope = self.projection.tree_scope(node);
+        let scope = facts.tree_scope();
+        debug_assert_eq!(scope, self.projection.tree_scope(node));
         let reach = Reach {
             scope,
             family,
@@ -435,16 +433,18 @@ impl<'a> Matcher<'a> {
             filter: Some(filter),
             part_exposure: None,
         };
-        let result = self
-            .match_family(reach, node, facts, out)
-            .and_then(|()| self.match_other_trees(node, facts, family == Family::OwnRevalidation, out));
+        let other_trees = self.is_reached_from_other_trees(node, facts);
+        let mut result = self.match_family(reach, node, facts, out);
+        if result.is_ok() && other_trees {
+            result = self.match_other_trees(node, scope, facts, family == Family::OwnRevalidation, out);
+        }
         if result.is_err() {
             out.truncate(start);
         }
         result?;
         let slice = &mut out[start..];
         if slice.len() > 1 {
-            if !self.is_reached_from_other_trees(node) {
+            if !other_trees {
                 if !slice.is_sorted_by_key(|matched| matched.entry) {
                     slice.sort_unstable_by_key(|matched| matched.entry);
                 }

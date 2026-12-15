@@ -752,14 +752,20 @@ impl<'a> Scratch<'a> {
     /// Test `node` against the entries of `reasons` alone, into `reason_answers`, and note in
     /// `reason_flipped` whether one answers other than before, or answer that it has to be matched
     /// against the whole index.
-    fn test_reasons(&mut self, context: &PassContext<'_>, node: StyleNodeID, reasons: &[u32]) -> bool {
+    fn test_reasons(
+        &mut self,
+        context: &PassContext<'_>,
+        node: StyleNodeID,
+        facts: &super::projection::ElementFacts,
+        reasons: &[u32],
+    ) -> bool {
         let Some(before) = context.records.matches_of(node) else {
             return false;
         };
         let scoped = |entry: &u32| context.index.entries.view(*entry as usize).scoped();
         // The entries of other trees that reach an element are matched from those trees.
         if (context.index.has_scoped_entries() && (before.iter().any(scoped) || reasons.iter().any(scoped)))
-            || self.matcher.is_reached_from_other_trees(node)
+            || self.matcher.is_reached_from_other_trees(node, facts)
         {
             return false;
         }
@@ -867,7 +873,7 @@ impl<'a> Scratch<'a> {
         let rematched = context.keeps_matches
             && backed.is_none()
             && match (facts, reasons) {
-                (Some(_), Some(reasons)) => self.test_reasons(context, node, reasons),
+                (Some(facts), Some(reasons)) => self.test_reasons(context, node, facts, reasons),
                 _ => false,
             };
         // What an element matches, its parent and its containers decide its style. Its matches
