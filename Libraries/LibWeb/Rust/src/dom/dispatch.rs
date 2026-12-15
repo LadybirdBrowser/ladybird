@@ -870,22 +870,40 @@ struct PathFacts {
     type_is_load: bool,
 }
 
+/// Dispatch also needs to know when a parent is reached through slot assignment.
+#[derive(Clone, Copy, PartialEq)]
+enum EventParent {
+    AssignedSlot(NodeRef),
+    Other(EventTargetRef),
+}
+
+impl EventParent {
+    fn target(self) -> EventTargetRef {
+        match self {
+            Self::AssignedSlot(slot) => slot.into(),
+            Self::Other(target) => target,
+        }
+    }
+}
+
 /// https://dom.spec.whatwg.org/#get-the-parent
 ///
 /// `first_invocation_target` is the invocation target of the first item of the event's path.
+// Let the listener check walk the path without materializing the kind of parent at each step.
+#[inline(always)]
 fn get_the_parent(
     main_thread: &mut MainThread<'_>,
     event: EventRef,
     facts: PathFacts,
     target: EventTargetRef,
     first_invocation_target: EventTargetRef,
-) -> Option<EventTargetRef> {
+) -> Option<EventParent> {
     let Some(node) = target.as_node() else {
         // NB: Only an object whose class has a "get the parent" of its own can answer anything but null.
         if target.core().flags() & EVENT_TARGET_HAS_GET_THE_PARENT == 0 {
             return None;
         }
-        return get_the_parent_of_object(main_thread, target, event);
+        return get_the_parent_of_object(main_thread, target, event).map(EventParent::Other);
     };
 
     if node.node_type() == NodeType::DOCUMENT_NODE {
@@ -895,7 +913,7 @@ fn get_the_parent(
         if facts.type_is_load {
             return None;
         }
-        return node.window();
+        return node.window().map(EventParent::Other);
     }
 
     if node.is_shadow_root() {
@@ -909,12 +927,15 @@ fn get_the_parent(
         {
             return None;
         }
-        return node.host().map(EventTargetRef::from);
+        return node.host().map(|host| EventParent::Other(host.into()));
     }
 
     // A node's get the parent algorithm, given an event, returns the node's assigned slot, if node is assigned;
     // otherwise node's parent.
-    node.assigned_slot().or_else(|| node.parent()).map(EventTargetRef::from)
+    if let Some(slot) = node.assigned_slot() {
+        return Some(EventParent::AssignedSlot(slot));
+    }
+    node.parent().map(|parent| EventParent::Other(parent.into()))
 }
 
 /// Whether `root`, the root of a tree, is a shadow-including inclusive ancestor of `node`.
@@ -1125,44 +1146,27 @@ pub(crate) fn dispatch(
         }
 
         // 6. Let slottable be target, if target is a slottable and is assigned, and null otherwise.
-        let mut slottable = target.as_node().is_some_and(|node| node.assigned_slot().is_some());
-
         // 7. Let slotInClosedTree be false.
-        let mut slot_in_closed_tree = false;
-
         // 8. Let parent be the result of invoking target's get the parent with event.
+        // NB: Get the parent already checks for an assigned slot. Keep that information for steps 9.1 and 9.2.
         let mut parent = get_the_parent(main_thread, event, facts, target, first_invocation_target);
 
         // 9. While parent is non-null:
-        while let Some(current_parent) = parent {
+        while let Some(event_parent) = parent {
+            let current_parent = event_parent.target();
             if path_ends_below_disabled_form_control && target_is_disabled_form_control(main_thread, current_parent) {
                 break;
             }
 
             // 1. If slottable is non-null:
-            if slottable {
-                // 1. Assert: parent is a slot.
-                // NB: An assigned slottable's get the parent is its assigned slot.
-
-                // 2. Set slottable to null.
-                slottable = false;
-
-                // 3. If parent's root is a shadow root whose mode is "closed", then set slotInClosedTree to true.
-                if current_parent
-                    .as_node()
-                    .is_some_and(|slot| slot.root().is_closed_shadow_root())
-                {
-                    slot_in_closed_tree = true;
-                }
-            }
+            //    1. Assert: parent is a slot.
+            //    2. Set slottable to null.
+            //    3. If parent's root is a shadow root whose mode is "closed", then set slotInClosedTree to true.
+            let slot_in_closed_tree =
+                matches!(event_parent, EventParent::AssignedSlot(slot) if slot.root().is_closed_shadow_root());
 
             // 2. If parent is a slottable and is assigned, then set slottable to parent.
-            if current_parent
-                .as_node()
-                .is_some_and(|node| node.assigned_slot().is_some())
-            {
-                slottable = true;
-            }
+            // NB: Done by get_the_parent in step 9.
 
             // 3. Let relatedTarget be the result of retargeting event's relatedTarget against parent.
             related_target = retarget(event_related_target, Some(current_parent));
@@ -1208,7 +1212,7 @@ pub(crate) fn dispatch(
             }
             // 7. Otherwise, if parent is relatedTarget, then set parent to null.
             else if related_target == Some(current_parent) {
-                parent = None;
+                break;
             }
             // 8. Otherwise:
             else {
@@ -1238,12 +1242,10 @@ pub(crate) fn dispatch(
             }
 
             // 9. If parent is non-null, then set parent to the result of invoking parent's get the parent with event.
-            if let Some(current_parent) = parent {
-                parent = get_the_parent(main_thread, event, facts, current_parent, first_invocation_target);
-            }
+            parent = get_the_parent(main_thread, event, facts, current_parent, first_invocation_target);
 
             // 10. Set slotInClosedTree to false.
-            slot_in_closed_tree = false;
+            // NB: Computed afresh on each iteration.
         }
 
         // 10. Let clearTargetsItem be the last event path item in event's path whose shadow-adjusted target is
@@ -1460,7 +1462,7 @@ fn has_listener_on_event_path(
         if current.core().may_have_any_listeners(type_bits) {
             return true;
         }
-        ancestor = get_the_parent(main_thread, event, facts, current, target);
+        ancestor = get_the_parent(main_thread, event, facts, current, target).map(EventParent::target);
     }
     false
 }
@@ -2164,7 +2166,8 @@ pub unsafe extern "C" fn rust_dom_get_the_parent(
         composed: event.core().composed(),
         type_is_load,
     };
-    get_the_parent(&mut main_thread, event, facts, target, origin).map_or(core::ptr::null(), EventTargetRef::as_ptr)
+    get_the_parent(&mut main_thread, event, facts, target, origin)
+        .map_or(core::ptr::null(), |parent| parent.target().as_ptr())
 }
 
 /// The result of retargeting `a` against `b`, either of which may be null, for C++.
@@ -2275,6 +2278,7 @@ mod tests {
         test_tree::set_assigned_slot(child, slot);
 
         let event = test_event(false);
+        let assigned = EventParent::AssignedSlot(slot.into());
         let (host, text, child, shadow_root, slot) = (
             target(host),
             target(text),
@@ -2284,17 +2288,17 @@ mod tests {
         );
         let mut main_thread = main_thread;
         let event = event_ref(&event, &main_thread);
-        assert!(get_the_parent(&mut main_thread, event, FACTS, text, text) == Some(slot));
-        assert!(get_the_parent(&mut main_thread, event, FACTS, child, child) == Some(slot));
-        assert!(get_the_parent(&mut main_thread, event, FACTS, slot, text) == Some(shadow_root));
+        assert!(get_the_parent(&mut main_thread, event, FACTS, text, text) == Some(assigned));
+        assert!(get_the_parent(&mut main_thread, event, FACTS, child, child) == Some(assigned));
+        assert!(get_the_parent(&mut main_thread, event, FACTS, slot, text) == Some(EventParent::Other(shadow_root)));
         // A shadow root is the end of the path of an event that is not composed and was dispatched inside it.
         assert!(get_the_parent(&mut main_thread, event, FACTS, shadow_root, slot).is_none());
-        assert!(get_the_parent(&mut main_thread, event, FACTS, shadow_root, text) == Some(host));
+        assert!(get_the_parent(&mut main_thread, event, FACTS, shadow_root, text) == Some(EventParent::Other(host)));
         let composed = PathFacts {
             composed: true,
             ..FACTS
         };
-        assert!(get_the_parent(&mut main_thread, event, composed, shadow_root, slot) == Some(host));
+        assert!(get_the_parent(&mut main_thread, event, composed, shadow_root, slot) == Some(EventParent::Other(host)));
     }
 
     #[test]
