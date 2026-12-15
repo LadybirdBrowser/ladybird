@@ -170,6 +170,8 @@ void PageDialogs::connect_javascript_dialogs()
                 if (!m_preserve_close_retry_state_on_dialog_dismissal)
                     m_already_requested_close = false;
                 m_suppress_javascript_dialogs_until_navigation = false;
+                if (on_before_unload_refused)
+                    on_before_unload_refused();
             }
             break;
         }
@@ -561,6 +563,11 @@ void PageDialogs::request_close_preflight(Function<void(bool)> on_complete)
     m_view.request_close_preflight([weak_this = QPointer { this }, on_complete = AK::move(on_complete)](bool approved) {
         on_complete(!weak_this || approved);
     });
+}
+
+bool PageDialogs::is_asking_user_to_leave() const
+{
+    return m_javascript_dialog->type() == JavaScriptDialog::Type::BeforeUnload;
 }
 
 void PageDialogs::cancel_close_preflight()
