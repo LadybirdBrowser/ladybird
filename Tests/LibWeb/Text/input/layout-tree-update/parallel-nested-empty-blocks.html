@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<style>
+    #root { position: relative; display: flow-root; width: 100px; }
+    #tail { height: 7px; }
+</style>
+<div id="root"><div id="tail"></div></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        internals.forceParallelLayout();
+        const root = document.getElementById("root");
+        const tail = document.getElementById("tail");
+
+        function addChain() {
+            const head = document.createElement("div");
+            root.insertBefore(head, tail);
+            let leaf = head;
+            for (let i = 0; i < 12; ++i)
+                leaf = leaf.appendChild(document.createElement("div"));
+            return leaf;
+        }
+
+        // A zero-height child laid out ahead of its siblings has to be retried in order.
+        // Its descendants should not each start another round of speculative layouts.
+        const first = addChain();
+        const second = addChain();
+        function check() {
+            println([first.offsetHeight, second.offsetHeight, tail.offsetTop, root.offsetHeight].join(", "));
+            println(internals.compareLayoutTreeWithFullRebuild().matches);
+        }
+
+        check();
+        second.style.height = "11px";
+        check();
+        first.style.height = "5px";
+        second.style.height = "0";
+        check();
+        first.style.height = "0";
+        check();
+    });
+</script>
