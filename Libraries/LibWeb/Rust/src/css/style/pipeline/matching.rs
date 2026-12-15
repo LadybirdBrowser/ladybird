@@ -535,7 +535,7 @@ impl<'a> Matcher<'a> {
             return Ok(());
         }
         let scope_group = self.index.group_of(scope);
-        for source in sources {
+        for &source in &sources {
             let buckets = source.buckets.family(family);
             let bucket_bits = buckets.key_bits();
             if bucket_bits & probe_bits == 0 {
