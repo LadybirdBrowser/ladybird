@@ -676,13 +676,15 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
     }
 
     pub(crate) fn note_soft_wrap_opportunity(&mut self) {
+        if !self.context().parent.has_line_clamp() {
+            return;
+        }
         let line_index = self.ensure_last_line_index();
-        if self.context().parent.has_line_clamp()
-            && let Some(fragment) = self
-                .line_mut(line_index)
-                .fragments
-                .iter_mut()
-                .rfind(|fragment| !fragment.is_justifiable_whitespace())
+        if let Some(fragment) = self
+            .line_mut(line_index)
+            .fragments
+            .iter_mut()
+            .rfind(|fragment| !fragment.is_justifiable_whitespace())
         {
             fragment.has_soft_wrap_opportunity_after = true;
         }
