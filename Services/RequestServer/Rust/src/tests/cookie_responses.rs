@@ -1279,6 +1279,8 @@ fn cookies_stored_after_listener(
                         replaces_headers: true,
                         headers: listen(&received.response_headers),
                         extension_request_id: 0,
+                        supplied_username: None,
+                        supplied_password: Default::default(),
                     });
                 }
                 request_server_control_client::Message::StoreResponseCookiesAndHstsPolicy(storage_request) => {

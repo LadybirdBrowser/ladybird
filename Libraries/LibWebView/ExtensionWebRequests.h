@@ -95,8 +95,9 @@ void will_start_request(RefPtr<BrowsingSession> const&, int client_id, DecisionI
 void will_send_headers(RefPtr<BrowsingSession> const&, DecisionID, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
 
 // The headers of the response to the request, with the ID that the Hub gave it if it saw it before, arrived, and the
-// response waits for the decision.
-void headers_received(RefPtr<BrowsingSession> const&, DecisionID, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
+// response waits for the decision. takes_supplied_credentials: whether RequestServer sends the request again with
+// credentials that listeners of onAuthRequired supply, which it decides by the rules of Fetch.
+void headers_received(RefPtr<BrowsingSession> const&, DecisionID, ExtensionWebRequest, bool takes_supplied_credentials, Requests::RequestControlClient::DecideWebRequest);
 
 // The request, with the ID that the Hub gave it if it saw it before, finished, failed with the error, or was stopped by
 // its client, while RequestServer waited for the decision with the ID, if any.

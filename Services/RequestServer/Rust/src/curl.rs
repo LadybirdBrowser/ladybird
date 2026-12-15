@@ -180,6 +180,23 @@ impl Easy {
         unsafe { curl_easy_setopt(self.as_ptr(), option.number(), string.as_ptr()) }
     }
 
+    /// Sets an option to a string that is a secret, and zeroes the copy that it makes for libcurl.
+    pub fn set_secret_string(&self, option: StringOption, string: &[u8]) -> c_int {
+        if string.contains(&0) {
+            return CURLE_BAD_FUNCTION_ARGUMENT;
+        }
+        let mut terminated = Vec::with_capacity(string.len() + 1);
+        terminated.extend_from_slice(string);
+        terminated.push(0);
+        // SAFETY: The handle is alive, and the option takes a string, which libcurl copies.
+        let result = unsafe { curl_easy_setopt(self.as_ptr(), option.number(), terminated.as_ptr()) };
+        for byte in &mut terminated {
+            // SAFETY: The byte is valid to write.
+            unsafe { std::ptr::write_volatile(byte, 0) };
+        }
+        result
+    }
+
     /// Sets an option to a list, which the handle keeps for as long as it lives. An empty list sets nothing.
     pub fn set_list(&self, option: ListOption, list: StringList) -> c_int {
         if list.is_empty() {

@@ -106,6 +106,8 @@ fn act_as_filter(
                 replaces_headers: false,
                 headers: Vec::new(),
                 extension_request_id: 0,
+                supplied_username: None,
+                supplied_password: Default::default(),
             });
         }
         Message::ResponseBodyFilterData(data) => {

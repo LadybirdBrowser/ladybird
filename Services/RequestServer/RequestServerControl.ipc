@@ -65,8 +65,9 @@ endpoint RequestServerControl
     // whether to replace the headers of the request, before it starts, or of its response. response_body: the body, of
     // the MIME type response_content_type, that answers a request redirected to a data: URL in place of the network.
     // extension_request_id: what the UI process names the request with, which it gets back with the headers of the
-    // response.
-    decided_web_request(u64 web_request_id, bool cancel, Optional<URL::URL> redirect_url, Optional<ByteBuffer> response_body, ByteString response_content_type, bool replaces_headers, Vector<HTTP::Header> headers, u64 extension_request_id) =|
+    // response. supplied_username and supplied_password: for a 401 response, the credentials to send the request with
+    // once more, for this request only, see Request::notify_web_request_decided().
+    decided_web_request(u64 web_request_id, bool cancel, Optional<URL::URL> redirect_url, Optional<ByteBuffer> response_body, ByteString response_content_type, bool replaces_headers, Vector<HTTP::Header> headers, u64 extension_request_id, Optional<ByteString> supplied_username, ByteString supplied_password) =|
 
     // Has the response to the request that waits for the decision of web_request_id go through a filter in the UI
     // process: its body goes to the UI process, and the client gets what the UI process writes in its place. Sent
