@@ -10,6 +10,7 @@ use super::{RetainedState, StyleNodeID};
 use crate::css::animated_overlay::{AnimatedOverlay, overlay_wins};
 use crate::css::computed_value_types::{ComputedFilter, SVG_PAINT_NONE};
 use crate::css::computed_value_views::ComputedValuesView;
+use crate::css::computed_values::{LonghandMask, longhand_mask};
 use crate::css::property_metadata::{
     self, FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID, NUMBER_OF_LONGHAND_PROPERTIES, property_id,
 };
@@ -807,8 +808,25 @@ fn effective_value<'a>(
     longhands.value(property)
 }
 
+/// The records agree on writing mode and direction, so a change to an animated physical
+/// property can affect only its logical alias in that flow.
+fn include_animated_aliases(
+    mask: &mut LonghandMask,
+    properties: impl Iterator<Item = u16>,
+    writing_mode: u8,
+    direction: u8,
+) {
+    for property in properties {
+        let alias = crate::css::style_compute::map_physical_to_logical_alias(property, writing_mode, direction);
+        if alias != property {
+            let index = usize::from(alias - FIRST_LONGHAND_PROPERTY_ID);
+            mask[index / 64] |= 1 << (index % 64);
+        }
+    }
+}
+
 /// The indices of the longhands whose bits are set in `words`, one bit per longhand from the first.
-fn longhand_indices(words: [u64; crate::css::property_metadata::LONGHAND_WORD_COUNT]) -> impl Iterator<Item = usize> {
+fn longhand_indices(words: LonghandMask) -> impl Iterator<Item = usize> {
     words
         .into_iter()
         .enumerate()
@@ -1320,16 +1338,19 @@ fn record_move_damage(
         let new_overlay = new_record.animated_overlay;
         // OPTIMIZATION: An animated value only changes the longhand its overlay entry names, so the shared groups
         //               still compute the same in both records apart from the longhands either overlay holds.
-        let mut animated = crate::css::computed_values::longhand_mask(
-            old_overlay
-                .into_iter()
-                .chain(new_overlay)
-                .flat_map(|overlay| overlay.entries())
-                .map(|entry| entry.property),
-        );
+        let animated_properties = old_overlay
+            .into_iter()
+            .chain(new_overlay)
+            .flat_map(|overlay| overlay.entries())
+            .map(|entry| entry.property);
+        let mut animated = longhand_mask(animated_properties.clone());
         let to_compare = shared.map_or(
             [u64::MAX; crate::css::property_metadata::LONGHAND_WORD_COUNT],
-            |shared| shared.longhands_to_compare(animated),
+            |shared| {
+                let mut compare = shared.longhands_to_compare(animated);
+                include_animated_aliases(&mut compare, animated_properties, old_writing_mode, old_direction);
+                compare
+            },
         );
         for index in longhand_indices(to_compare) {
             let property = FIRST_LONGHAND_PROPERTY_ID + index as u16;
@@ -1604,6 +1625,34 @@ mod tests {
     use super::super::{StyleEngine, computed};
     use super::*;
     use crate::css::table_group_builder::group_index;
+
+    #[test]
+    fn animated_properties_include_just_their_aliases_in_the_current_flow() {
+        use crate::css::style_compute::{DIRECTION_COUNT, WRITING_MODE_COUNT, map_logical_alias_to_physical};
+
+        for mode in 0..WRITING_MODE_COUNT as u8 {
+            for direction in 0..DIRECTION_COUNT as u8 {
+                for property in FIRST_LONGHAND_PROPERTY_ID..=LAST_LONGHAND_PROPERTY_ID {
+                    let physical = map_logical_alias_to_physical(property, mode, direction);
+                    if physical == property {
+                        continue;
+                    }
+                    let mut mask = LonghandMask::default();
+                    include_animated_aliases(&mut mask, std::iter::once(physical), mode, direction);
+                    assert_eq!(mask, longhand_mask(std::iter::once(property)));
+                }
+
+                let mut mask = LonghandMask::default();
+                include_animated_aliases(
+                    &mut mask,
+                    [property_id::OPACITY, property_id::TRANSFORM].into_iter(),
+                    mode,
+                    direction,
+                );
+                assert_eq!(mask, LonghandMask::default());
+            }
+        }
+    }
 
     #[test]
     fn a_color_change_repaints_a_decoration_of_current_color() {

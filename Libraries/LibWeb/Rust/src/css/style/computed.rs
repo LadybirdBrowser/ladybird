@@ -1989,9 +1989,7 @@ mod tests {
 
     #[test]
     fn skipping_a_longhand_requires_sharing_its_value_in_every_flow() {
-        use crate::css::property_metadata::{
-            FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID, longhand_is_logical_alias,
-        };
+        use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID};
         use crate::css::style_compute::{DIRECTION_COUNT, WRITING_MODE_COUNT, map_logical_alias_to_physical};
         use crate::css::table_group_builder::group_index;
         for group in 0..=group_index::COUNT {
@@ -2017,9 +2015,6 @@ mod tests {
                     held,
                     "property {property}, group {group}"
                 );
-                if longhand_is_logical_alias(property) {
-                    assert_ne!(animated[index / 64] & bit, 0);
-                }
             }
         }
     }
