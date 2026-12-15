@@ -11,12 +11,26 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+// The Hub allocates IDs locally so it never waits for the UI to answer before returning to a caller.
+#[derive(Default)]
+pub(crate) struct IdAllocator(Cell<u64>);
+
+impl IdAllocator {
+    pub(crate) fn next(&self) -> u64 {
+        let id = self.0.get().checked_add(1).expect("Exhausted Hub IDs");
+        self.0.set(id);
+        id
+    }
+}
+
 // The browser outlives the UI connection. In headless mode it never has one.
 #[derive(Default)]
 pub struct Browser {
     views: RefCell<HashMap<u64, View>>,
     pub(crate) active_view: Cell<Option<u64>>,
     pub(crate) capture: OnceCell<CaptureAuthorizer>,
+    translation_sessions: IdAllocator,
+    spelling_documents: IdAllocator,
 }
 
 impl Browser {
@@ -122,6 +136,16 @@ pub extern "C" fn hub_active_view(browser: &Browser) -> *mut CppView {
 #[unsafe(no_mangle)]
 pub extern "C" fn hub_find_view(browser: &Browser, id: u64) -> *mut CppView {
     abort_on_panic(|| browser.find(id).map_or(std::ptr::null_mut(), |view| view.as_ptr()))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hub_create_translation_session_id(browser: &Browser) -> u64 {
+    abort_on_panic(|| browser.translation_sessions.next())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hub_create_document_tag(browser: &Browser) -> i64 {
+    abort_on_panic(|| i64::try_from(browser.spelling_documents.next()).expect("Exhausted spell checker document tags"))
 }
 
 #[cfg(test)]

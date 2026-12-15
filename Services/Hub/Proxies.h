@@ -6,9 +6,6 @@
 
 #pragma once
 
-#include <AK/HashMap.h>
-#include <AK/NonnullRefPtr.h>
-#include <AK/RefCounted.h>
 #include <Hub/View.h>
 #include <LibCore/GeolocationProvider.h>
 #include <LibWebView/CaptureAuthorizer.h>
@@ -90,37 +87,22 @@ public:
 
     static GeolocationProviderInUI* the();
 
-    void did_receive_position(u64 id, Core::GeolocationCoordinates);
-    void did_receive_error(u64 id, Core::GeolocationError);
     void did_change_authorization(Core::GeolocationAuthorization);
 
-private:
-    enum class Kind : u8 {
-        CurrentPosition,
-        Watch,
-    };
-    // NB: A callback may stop or start a watch, so a client must stay alive while its callbacks run.
-    struct Client : public RefCounted<Client> {
-        Client(Kind kind, SuccessCallback on_success, ErrorCallback on_error)
-            : kind(kind)
-            , on_success(move(on_success))
-            , on_error(move(on_error))
-        {
-        }
+    struct Callbacks {
+        AK_ALLOC_WITH_KMALLOC;
 
-        Kind kind;
         SuccessCallback on_success;
         ErrorCallback on_error;
     };
 
+private:
     virtual ErrorOr<RequestId, Core::GeolocationError> request_current_position(SuccessCallback, ErrorCallback) override;
     virtual void cancel_current_position_request(RequestId) override;
     virtual ErrorOr<WatchId, Core::GeolocationError> start_watching_position(SuccessCallback, ErrorCallback) override;
     virtual void stop_watching_position(WatchId) override;
     virtual Core::GeolocationAuthorization authorization() const override { return m_authorization; }
 
-    HashMap<u64, NonnullRefPtr<Client>> m_clients;
-    u64 m_next_id { 1 };
     Core::GeolocationAuthorization m_authorization { Core::GeolocationAuthorization::Unknown };
 };
 
@@ -170,8 +152,6 @@ private:
     virtual void close_session(SessionId) override;
     virtual void translate(SessionId, Web::TranslationUnit, Function<void(Optional<Vector<Web::TranslationRun>>)> on_complete) override;
     virtual void open_language_download_settings() override;
-
-    SessionId m_next_session_id { 1 };
 };
 
 class SpellCheckerInUI final : public WebView::SpellChecker {
@@ -190,7 +170,6 @@ private:
     virtual void suggest(DocumentTag, Utf16String const& text, u32 caret_offset, Function<void(Optional<Web::WritingSuggestion>)> on_complete) override;
     virtual void find_text_replacement(DocumentTag, Utf16String const& text, Function<void(Optional<Web::TextReplacement>)> on_complete) override;
 
-    DocumentTag m_next_document_tag { 1 };
     bool m_learns_for_every_tag { true };
     bool m_can_suggest { false };
 };

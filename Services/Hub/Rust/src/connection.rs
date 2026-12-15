@@ -5,6 +5,7 @@
  */
 
 use crate::browser::Browser;
+use crate::geolocation::Geolocation;
 use crate::ipc_types::{hub_client, hub_server};
 use crate::prompts::Prompt;
 use crate::replies::Replies;
@@ -49,6 +50,7 @@ pub struct Service {
     pub(crate) browser: Rc<Browser>,
     pub(crate) replies: Replies,
     pub(crate) requests: Requests,
+    pub(crate) geolocation: Geolocation,
     pub(crate) default_browser: Prompt,
     pub(crate) ui_startup: UiStartup,
     last_applied_settings_change_id: Cell<u64>,
@@ -71,6 +73,7 @@ impl Service {
                 browser,
                 replies: Replies::default(),
                 requests: Requests::default(),
+                geolocation: Geolocation::default(),
                 default_browser: Prompt::default(),
                 ui_startup: UiStartup::default(),
                 last_applied_settings_change_id: Cell::new(0),

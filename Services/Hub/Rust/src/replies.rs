@@ -7,6 +7,7 @@
 //! One-shot answers from the UI. A reply is identified by its recipient, the request ID, and the IPC
 //! message that can answer it. Late, duplicate and mismatched answers must leave other requests alone.
 
+use crate::browser::IdAllocator;
 use crate::connection::Service;
 use crate::ipc_types::{hub_client::messages as events, hub_server};
 use crate::rust_panic::abort_on_panic;
@@ -42,15 +43,14 @@ struct Pending {
 
 #[derive(Default)]
 pub(crate) struct Replies {
-    last_id: Cell<u64>,
+    ids: IdAllocator,
     pending: RefCell<HashMap<u64, Pending>>,
     security_key_prompt: Cell<Option<u64>>,
 }
 
 impl Replies {
     fn register(&self, message_id: i32, callback: Callback, translation_session: Option<u64>) -> u64 {
-        let id = self.last_id.get().checked_add(1).expect("Exhausted UI request IDs");
-        self.last_id.set(id);
+        let id = self.ids.next();
         self.pending.borrow_mut().insert(
             id,
             Pending {

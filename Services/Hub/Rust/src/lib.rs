@@ -16,6 +16,7 @@ mod rust_panic;
 mod browser;
 mod commands;
 mod connection;
+mod geolocation;
 mod ipc_types;
 mod process;
 mod prompts;
