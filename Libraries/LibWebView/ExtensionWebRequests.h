@@ -82,6 +82,8 @@ RequestFrame frame_of_document(WebContentPage const&, Web::HTML::CrossProcessId 
 // Whether the request of the RequestServer client is of a document in the background page of an extension.
 bool is_request_of_background_page(int client_id, Optional<u64> page_id);
 Optional<u64> child_id_of_client(int client_id);
+// The extension whose pages or workers the process of the RequestServer client runs, if any.
+RefPtr<Extension> extension_of_client(int client_id);
 
 // A process of a session that is not private asks for the file of an extension that the request is for, which the
 // extension's own blocking listeners may cancel first. The requester is the page, worker or navigation that asks.
