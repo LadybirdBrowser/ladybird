@@ -15,6 +15,7 @@
 #include <UI/Qt/Theme.h>
 
 #include <QAbstractScrollArea>
+#include <QApplication>
 #include <QCloseEvent>
 #include <QFocusEvent>
 #include <QFrame>
@@ -65,6 +66,8 @@ static constexpr int POPOVER_ARROW_HALF_WIDTH = 9;
 static constexpr int POPOVER_ARROW_HEIGHT = 8;
 // The arrow's tip stays this far from the anchor.
 static constexpr int POPOVER_ARROW_ANCHOR_GAP = 2;
+// A window that takes longer than this to be activated is taken not to be.
+static constexpr int OTHER_WINDOW_ACTIVATION_TIMEOUT_MS = 1000;
 
 // The arrow sticks out of the card's edge in the card's colors. Its base overlaps the card's outline by a pixel, which
 // leaves the outline open where the arrow meets it.
@@ -427,6 +430,52 @@ void Popover::close_immediately()
     TemporaryChange finishing_close { m_is_finishing_close, true };
 #endif
     close();
+}
+
+void Popover::close_for_other_window()
+{
+#if !defined(AK_OS_MACOS)
+    // A popover that is fading out has closed for another reason.
+    if (m_is_fading_out) {
+        close_immediately();
+        return;
+    }
+#endif
+    will_close_for_other_window();
+    close_immediately();
+
+    // NB: A window manager can refuse to activate a window, and nothing tells when it does.
+    QTimer::singleShot(OTHER_WINDOW_ACTIVATION_TIMEOUT_MS, this, [this] {
+        if (auto* parent = parentWidget(); parent && parent->isVisible() && parent->isActiveWindow())
+            other_window_was_not_activated();
+    });
+}
+
+static bool is_popup_of_window(QWidget const& popup, QWidget const& window)
+{
+    for (auto const* widget = &popup; widget; widget = widget->parentWidget()) {
+        if (widget == &window)
+            return true;
+    }
+    return false;
+}
+
+// As the last popup closes, Qt gives the focus back to the widget that had it before, and activates the window of that
+// widget. A Wayland compositor closes a popup once another window is activated, so a popup that was still open by then
+// would bring its own window back in front of that one.
+void close_popups_of_other_windows(QWidget const& window)
+{
+    while (auto* popup = QApplication::activePopupWidget()) {
+        if (is_popup_of_window(*popup, window))
+            return;
+        if (auto* popover = as_if<Popover>(popup))
+            popover->close_for_other_window();
+        else
+            popup->close();
+        // A popup can refuse to close.
+        if (QApplication::activePopupWidget() == popup)
+            return;
+    }
 }
 
 #if !defined(AK_OS_MACOS)
