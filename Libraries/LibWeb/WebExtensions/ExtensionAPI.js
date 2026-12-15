@@ -26,7 +26,6 @@
 ) {
     "use strict";
 
-    const ArrayBufferPrototypeGetByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength").get;
     const ArrayIsArray = Array.isArray;
     const ArrayPrototypeShift = Array.prototype.shift;
     const ArrayPrototypePush = Array.prototype.push;
@@ -78,6 +77,7 @@
     const NumberParseInt = Number.parseInt;
     const reportError = globalObject.reportError;
     const navigatorObject = globalObject.navigator;
+    const ArrayBufferPrototypeGetByteLength = ObjectGetOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength").get;
     const Uint8ArrayConstructor = Uint8Array;
     const Uint8ArrayFromBase64 = Uint8Array.fromBase64;
     const TypedArrayPrototypeGetBuffer = ObjectGetOwnPropertyDescriptor(
@@ -2439,7 +2439,8 @@
             };
             for (let i = 0; i < webRequestEventNames.length; ++i)
                 webRequest[webRequestEventNames[i]] = webRequestEvents[webRequestEventNames[i]];
-            // NB: As in other browsers, from manifest version 3 on, filters need the webRequestFilterResponse permission.
+            // NB: As in other browsers, from manifest version 3 on, filters need the webRequestFilterResponse
+            //     permission.
             if (bootstrap.manifest.manifest_version < 3 || hasPermission("webRequestFilterResponse")) {
                 webRequest.filterResponseData = filterResponseData;
             } else {
