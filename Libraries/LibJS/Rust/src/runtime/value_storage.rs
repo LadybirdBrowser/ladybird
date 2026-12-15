@@ -84,6 +84,23 @@ const SIZE_CLASS_CELL_SIZES: [u32; SIZE_CLASS_CAPACITIES.len()] = {
     cell_sizes
 };
 
+/// The first size class with room for each capacity up to MAX_CELL_CAPACITY.
+const SIZE_CLASS_INDICES: [u8; MAX_CELL_CAPACITY as usize + 1] = {
+    assert!(SIZE_CLASS_CAPACITIES.len() <= u8::MAX as usize + 1);
+    let mut indices = [0; MAX_CELL_CAPACITY as usize + 1];
+    let mut capacity = 0;
+    let mut index = 0;
+    while index < SIZE_CLASS_CAPACITIES.len() {
+        while capacity <= SIZE_CLASS_CAPACITIES[index] as usize {
+            indices[capacity] = index as u8;
+            capacity += 1;
+        }
+        index += 1;
+    }
+    assert!(capacity == indices.len());
+    indices
+};
+
 /// Where a ValueStorage cell keeps its capacity.
 pub const CAPACITY_OFFSET: usize = core::mem::offset_of!(ValueStorage, capacity);
 
@@ -117,12 +134,10 @@ pub fn size_classes(heap: &Heap) -> &[SizeClassAllocator] {
 /// Allocates storage for at least `capacity` values (rounded up to its size class), all set to `fill`, and returns the
 /// first value. Never collects garbage.
 pub fn allocate(heap: &Heap, capacity: u32, fill: Value) -> *mut Value {
-    let Some(index) = SIZE_CLASS_CAPACITIES
-        .iter()
-        .position(|&size_class_capacity| capacity <= size_class_capacity)
-    else {
+    let Some(&index) = SIZE_CLASS_INDICES.get(capacity as usize) else {
         return allocate_large(heap, capacity, fill);
     };
+    let index = usize::from(index);
     let storage = heap.allocate_storage_with_size_class(
         size_classes(heap)[index],
         |_| ValueStorage {
@@ -190,4 +205,18 @@ pub unsafe fn capacity(values: *const Value) -> u32 {
 pub unsafe fn cell(values: *mut Value) -> Gc<ValueStorage> {
     // SAFETY: The storage starts VALUES_OFFSET bytes in front of the values.
     unsafe { Gc::from_non_null(core::ptr::NonNull::new_unchecked(values.cast::<u8>().sub(VALUES_OFFSET)).cast()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_capacity_uses_the_smallest_size_class_that_fits() {
+        for capacity in 0..=MAX_CELL_CAPACITY {
+            let index = usize::from(SIZE_CLASS_INDICES[capacity as usize]);
+            assert!(SIZE_CLASS_CAPACITIES[index] >= capacity);
+            assert!(index == 0 || SIZE_CLASS_CAPACITIES[index - 1] < capacity);
+        }
+    }
 }
