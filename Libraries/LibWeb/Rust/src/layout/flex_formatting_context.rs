@@ -70,7 +70,6 @@ struct FlexItemInputs<'pass> {
     preferred_aspect_ratio: Option<formatting_context::PixelFraction>,
     auto_content_size: formatting_context::ReplacedIntrinsicSize,
     inline_axis_is_horizontal: bool,
-    establishes_orthogonal_flow: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -1219,7 +1218,6 @@ impl<'pass> FlexFormattingContext<'pass> {
             preferred_aspect_ratio: facts.preferred_aspect_ratio(),
             auto_content_size: facts.auto_content_size(),
             inline_axis_is_horizontal: !geometry::Frame::of(style.writing_mode()).is_orthogonal_to(self.run.pass.frame),
-            establishes_orthogonal_flow: self.sizing().establishes_orthogonal_flow(node),
         };
         (inputs, alignment_facts)
     }
@@ -1892,7 +1890,6 @@ impl<'pass> FlexFormattingContext<'pass> {
         // NB: A cyclic percentage in a replaced box's width or max-width is resolved against zero only for its
         //     min-content contribution, which is how its min-content inline size is answered. But the content size
         //     suggestion is its min-content size, which for a replaced box is its max-content size.
-        let style = &self.flex_item_details[index].inputs.style;
         // NB: The specified block size of a table only gives its rows a minimum, so its content size along its block
         //     axis is that of its rows and captions.
         if self.flex_item_details[index].inputs.is_table_wrapper
@@ -1902,7 +1899,7 @@ impl<'pass> FlexFormattingContext<'pass> {
             let sizes = self.measure_table_wrapper_block_sizes_with(index, true);
             // NB: The block axis of an orthogonal table is the inline axis of this container, along which the
             //     measurement answers its wrapper's content inline size.
-            if self.flex_item_details[index].inputs.establishes_orthogonal_flow
+            if self.item_establishes_orthogonal_flow(index)
                 && let Some(size) = sizes.wrapper_content_inline_size
             {
                 return size;
@@ -1911,7 +1908,8 @@ impl<'pass> FlexFormattingContext<'pass> {
         }
         let mut suggestion = if self.main_axis_is_horizontal()
             && self.flex_item_details[index].inputs.is_replaced_box
-            && (style.width().contains_percentage() || style.max_width().contains_percentage())
+            && (self.computed_main_size(index).contains_percentage()
+                || self.computed_main_max_size(index).contains_percentage())
         {
             self.calculate_max_content_inline_size(index)
         } else {
@@ -3435,7 +3433,8 @@ impl<'pass> FlexFormattingContext<'pass> {
     }
 
     fn item_establishes_orthogonal_flow(&self, index: usize) -> bool {
-        self.flex_item_details[index].inputs.establishes_orthogonal_flow
+        // We read item sizes in the container's frame, where its inline axis is horizontal.
+        !self.flex_item_details[index].inputs.inline_axis_is_horizontal
     }
 
     // https://drafts.csswg.org/css-flexbox-1/#algo-cross-line
@@ -3759,7 +3758,7 @@ impl<'pass> FlexFormattingContext<'pass> {
         }
         if self.flex_item_details[index].inputs.is_table_wrapper
             && !self.main_axis_is_parallel_to_inline_axis_of_item(index)
-            && self.flex_item_details[index].inputs.establishes_orthogonal_flow
+            && self.item_establishes_orthogonal_flow(index)
             && self.flex_item_is_stretched(index)
             && let Some(cross_size) = cross_size
         {
@@ -3783,11 +3782,7 @@ impl<'pass> FlexFormattingContext<'pass> {
                 sizes.wrapper_content_inline_size,
                 sizes.orthogonal_table_box_border_box_inline_size,
             ) {
-                (Some(wrapper), Some(table_box))
-                    if self.flex_item_details[index].inputs.establishes_orthogonal_flow =>
-                {
-                    wrapper - table_box
-                }
+                (Some(wrapper), Some(table_box)) if self.item_establishes_orthogonal_flow(index) => wrapper - table_box,
                 _ => sizes.wrapper_content_block_size - sizes.table_box_border_box_block_size,
             };
             let flexed_table_box_block_size = main_size - captions_block_size;
@@ -3934,7 +3929,7 @@ impl<'pass> FlexFormattingContext<'pass> {
         // https://drafts.csswg.org/css-flexbox-1/#algo-main-item
         // NB: A wrapper that is not stretched has no definite inline size yet, so it is measured at its fit-content
         //     inline size, as the main size of any item whose cross size is needed for it.
-        if !cells.has_definite_inline_size() && !self.flex_item_details[index].inputs.establishes_orthogonal_flow {
+        if !cells.has_definite_inline_size() && !self.item_establishes_orthogonal_flow(index) {
             cells.set_content_inline_size(self.intrinsic_block_inline_size(index));
         }
         let mut intrinsic_space =
