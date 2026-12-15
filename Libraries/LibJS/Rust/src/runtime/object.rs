@@ -2594,11 +2594,18 @@ impl Object {
         let mut object = self.as_gc();
         loop {
             // 1. Let hasOwn be ? O.[[GetOwnProperty]](P).
-            let has_own =
-                object.internal_get_own_property_with_parts(vm, property_key, WantedAccessorParts::Neither)?;
+            // OPTIMIZATION: Only the presence of the property matters. Ordinary [[GetOwnProperty]]
+            //               needs neither the value nor a descriptor to answer that.
+            let has_own = if object.has_ordinary_get_own_property_for(vm, property_key) {
+                object.storage_has(property_key)
+            } else {
+                object
+                    .internal_get_own_property_with_parts(vm, property_key, WantedAccessorParts::Neither)?
+                    .is_some()
+            };
 
             // 2. If hasOwn is not undefined, return true.
-            if has_own.is_some() {
+            if has_own {
                 return Ok(true);
             }
 
