@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    @layer defaults, theme;
+    html { font-size: 16px; }
+    @layer defaults {
+        #target { padding: 5px; background-color: red; }
+    }
+    @layer theme {
+        #target {
+            padding: 1em;
+            border: 2px solid currentColor;
+            margin-left: var(--gap);
+            color: var(--tone);
+            font-size: 12px;
+            background-color: var(--paint, revert-layer);
+            width: 3rem;
+        }
+    }
+</style>
+<div id="container" style="--gap: 4px; --tone: green"><div id="target"></div></div>
+<script>
+    test(() => {
+        function report() {
+            const style = getComputedStyle(target);
+            println([style.width, style.paddingTop, style.borderLeftColor, style.marginLeft, style.backgroundColor].join(" "));
+        }
+
+        report();
+        document.documentElement.style.fontSize = "20px";
+        container.style.setProperty("--gap", "9px");
+        container.style.setProperty("--tone", "blue");
+        container.style.setProperty("--paint", "yellow");
+        report();
+        document.documentElement.style.fontSize = "24px";
+        report();
+        target.style.zoom = "2";
+        container.style.removeProperty("--paint");
+        report();
+    });
+</script>
