@@ -1433,6 +1433,35 @@ TEST_CASE(hub_applies_commands_before_answering_queries_for_the_same_view)
     EXPECT_EQ(hub.view_description(id).zoom_level, initial_zoom);
 }
 
+TEST_CASE(hub_answers_history_queries_relative_to_the_current_step)
+{
+    Test::PageServer server { [](StringView path) {
+        if (path == "/history"sv)
+            return Test::PageResponse { .body = "<script>history.pushState(null, '', '#second')</script>"sv };
+        return Test::PageResponse {};
+    } };
+    BrowserWindow window({ URL::about_blank() });
+    window.view().load(server.url("127.0.0.1"sv, "/history"sv));
+    auto& hub = HubConnection::the();
+    auto id = window.view().view_id();
+    EXPECT(QTest::qWaitFor([&] { return window.view().url().fragment() == "second"sv && window.view().can_navigate_back(); }));
+
+    auto current = hub.view_history_step_at_delta(id, 0);
+    auto previous = hub.view_history_step_at_delta(id, -1);
+    EXPECT(current.has_value());
+    EXPECT(previous.has_value());
+    EXPECT_NE(current, previous);
+    EXPECT(!hub.view_history_step_at_delta(id, 1).has_value());
+    EXPECT(!hub.view_history_step_at_delta(id, NumericLimits<i32>::min()).has_value());
+    EXPECT(!hub.view_history_step_at_delta(id, NumericLimits<i32>::max()).has_value());
+    EXPECT(!hub.view_keep_state_for_discarding(id).has_value());
+
+    hub.async_view_traverse_the_history_by_delta(id, -1);
+    EXPECT(QTest::qWaitFor([&] { return window.view().can_navigate_forward(); }));
+    EXPECT_EQ(hub.view_history_step_at_delta(id, 0), previous);
+    EXPECT_EQ(hub.view_history_step_at_delta(id, 1), current);
+}
+
 TEST_CASE(hub_ignores_late_commands_and_answers_queries_for_a_closed_view)
 {
     auto& hub = HubConnection::the();
@@ -1461,6 +1490,7 @@ TEST_CASE(hub_ignores_late_commands_and_answers_queries_for_a_closed_view)
     EXPECT(!hub.view_session_history_snapshot(id).has_value());
     EXPECT(!hub.view_needs_beforeunload_check(id));
     EXPECT(!hub.view_history_step_at_delta(id, 0).has_value());
+    EXPECT(!hub.view_keep_state_for_discarding(id).has_value());
 }
 
 TEST_CASE(hub_rejects_unknown_suggestion_engines_and_unrelated_report_destinations)
