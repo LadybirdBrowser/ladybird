@@ -706,16 +706,30 @@ static bool descendant_needs_removal_report(Node const& node)
     return node.style_node_id().value() || node.child_style_arrivals_wait() || node.is_shadow_root();
 }
 
+// Neither gathering the nodes to report to style nor collecting the layout identities changes the tree.
+// Follow the links in tree order and recurse only to enter a shadow tree. As in a shadow-including walk,
+// visit that tree between its host and the host's children.
+template<typename Visit>
+static void for_each_node_before_removal(Node& root, Visit const& visit)
+{
+    for (auto* node = &root; node; node = node->next_in_pre_order(&root)) {
+        visit(*node);
+        if (auto* element = as_if<Element>(*node)) {
+            if (auto shadow_root = element->shadow_root())
+                for_each_node_before_removal(*shadow_root, visit);
+        }
+    }
+}
+
 void Node::report_removal_to_style_engine()
 {
     // OPTIMIZATION: Layout goes first, while the removed nodes still have the StyleNodeIDs the style engine retires,
     //               and one walk of the subtree gathers its nodes for both. Nothing that runs before the style engine
     //               hears of the last of them changes the subtree.
     GC::RootVector<GC::Ref<Node>, 64> nodes;
-    for_each_shadow_including_inclusive_descendant([&](Node& node) {
+    for_each_node_before_removal(*this, [&](Node& node) {
         if (&node == this || descendant_needs_removal_report(node))
             nodes.append(node);
-        return TraversalDecision::Continue;
     });
     detach_remaining_layout_nodes(document(), [&](auto const& visit) {
         for (auto node : nodes)
@@ -775,12 +789,11 @@ static size_t report_removal_of_children(Node& parent)
         if (!a_child_contributes_to_layout_tree)
             a_child_contributes_to_layout_tree = node_contributes_to_layout_tree(*child);
         bool holds_a_navigable_container = false;
-        child->for_each_shadow_including_inclusive_descendant([&](Node& node) {
+        for_each_node_before_removal(*child, [&](Node& node) {
             if (&node == child || descendant_needs_removal_report(node))
                 nodes.append(node);
             if (node.is_navigable_container())
                 holds_a_navigable_container = true;
-            return TraversalDecision::Continue;
         });
         if (holds_a_navigable_container)
             break;
@@ -803,10 +816,7 @@ static size_t report_removal_of_children(Node& parent)
 void Node::detach_remaining_layout_nodes_for_removal()
 {
     detach_remaining_layout_nodes(document(), [&](auto const& visit) {
-        for_each_shadow_including_inclusive_descendant([&](Node& node) {
-            visit(node);
-            return TraversalDecision::Continue;
-        });
+        for_each_node_before_removal(*this, visit);
     });
 }
 
