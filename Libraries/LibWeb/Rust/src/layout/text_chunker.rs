@@ -595,8 +595,8 @@ pub(crate) enum GraphemeSegmenter {
     SingleCodeUnits {
         length_in_code_units: usize,
     },
-    /// Text of code points below U+0300 only, where every code unit is a grapheme cluster except for CR LF.
-    Latin {
+    /// Every code unit is its own grapheme cluster except in a CR LF pair.
+    SimpleWithCarriageReturns {
         length_in_code_units: usize,
         /// Where each LF that follows a CR is, in increasing order.
         line_feeds_after_carriage_returns: Box<[usize]>,
@@ -616,20 +616,35 @@ fn is_latin_code_unit_outside_clusters(code_unit: u16) -> bool {
 
 impl GraphemeSegmenter {
     pub(crate) fn new(text: &[u16]) -> Self {
-        let Some(first_cluster_candidate) = text.iter().position(|&unit| !is_latin_code_unit_outside_clusters(unit))
-        else {
+        let first_cluster_candidate = text
+            .iter()
+            .take_while(|&&unit| is_latin_code_unit_outside_clusters(unit))
+            .count();
+        if first_cluster_candidate == text.len() {
             return Self::SingleCodeUnits {
                 length_in_code_units: text.len(),
             };
         };
-        if text[first_cluster_candidate..].iter().all(|unit| *unit < 0x300) {
+        // These punctuation and symbol ranges also have Grapheme_Cluster_Break Other, Control or LF.
+        // Leave out the join controls in General Punctuation and the combining marks for symbols.
+        // https://unicode.org/reports/tr29/#Grapheme_Cluster_Boundary_Rules
+        let remaining = &text[first_cluster_candidate..];
+        if remaining
+            .iter()
+            .all(|&unit| unit < 0x300 || matches!(unit, 0x2000..=0x200b | 0x200e..=0x20cf | 0x2100..=0x2bff))
+        {
+            if !remaining.contains(&0x0d) {
+                return Self::SingleCodeUnits {
+                    length_in_code_units: text.len(),
+                };
+            }
             let line_feeds_after_carriage_returns = text
                 .windows(2)
                 .enumerate()
                 .filter(|(_, pair)| *pair == [0x0d, 0x0a])
                 .map(|(index, _)| index + 1)
                 .collect();
-            return Self::Latin {
+            return Self::SimpleWithCarriageReturns {
                 length_in_code_units: text.len(),
                 line_feeds_after_carriage_returns,
             };
@@ -662,7 +677,7 @@ impl GraphemeSegmenter {
                 }
                 Some(index + 1)
             }
-            Self::Latin {
+            Self::SimpleWithCarriageReturns {
                 length_in_code_units,
                 line_feeds_after_carriage_returns,
             } => {
@@ -1786,6 +1801,18 @@ mod tests {
 
     fn classes(classes: &[u8]) -> Vec<(u8, i32)> {
         classes.iter().map(|class| (*class, 0)).collect()
+    }
+
+    #[test]
+    fn punctuation_and_symbols_preserve_grapheme_boundaries_around_line_breaks() {
+        let text = "“a”\r\n—€→☀\rb\n".encode_utf16().collect::<Vec<_>>();
+        let segmenter = super::GraphemeSegmenter::new(&text);
+        for index in 0..text.len() {
+            let expected = if index == 3 { 5 } else { index + 1 };
+            assert_eq!(segmenter.next_boundary(index, false), Some(expected));
+            let expected = if index == 4 { 5 } else { index };
+            assert_eq!(segmenter.next_boundary(index, true), Some(expected));
+        }
     }
 
     #[test]
