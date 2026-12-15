@@ -1024,6 +1024,9 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         case FFI::FfiTabsActionKind::Search:
             action.kind = ExtensionTabsAction::Kind::Search;
             break;
+        case FFI::FfiTabsActionKind::ListSearchEngines:
+            action.kind = ExtensionTabsAction::Kind::ListSearchEngines;
+            break;
         }
         action.string = string_of(ffi_action->string);
         if (ffi_action->search_engine.length > 0)
