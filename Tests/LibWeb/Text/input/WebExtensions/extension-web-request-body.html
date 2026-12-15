@@ -3,7 +3,7 @@
 <script>
     // A listener of onBeforeRequest that asks for the body of a request gets the fields of a form, or the bytes of any
     // other body, or why a form could not be read. A listener that does not ask, or an extension that has no access to
-    // the page that sends the body, gets none.
+    // the page that sends the body, gets none. An extension without webRequestBlocking may not add a blocking listener.
     promiseTest(async () => {
         const { uuid } = JSON.parse(await internals.loadTestExtension("request-body"));
         const { uuid: otherUuid } = JSON.parse(await internals.loadTestExtension("request-body-no-hosts"));
