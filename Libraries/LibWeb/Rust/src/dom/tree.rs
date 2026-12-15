@@ -189,6 +189,36 @@ impl<'a> Node<'a> {
     }
 }
 
+/// Walks an unchanging subtree in shadow-including tree order, including `root`.
+/// The parent and host links take us back up without a stack frame per node.
+/// Use for_each_shadow_including_inclusive_descendant() if the steps can change the tree.
+/// https://dom.spec.whatwg.org/#concept-shadow-including-inclusive-descendant
+pub(crate) fn shadow_including_inclusive_descendants(root: NodeRef) -> impl Iterator<Item = NodeRef> {
+    core::iter::successors(Some(root), move |node| {
+        if let Some(first) = node.shadow_root().or_else(|| node.first_child()) {
+            return Some(first);
+        }
+        let mut current = *node;
+        while current != root {
+            if let Some(sibling) = current.next_sibling() {
+                return Some(sibling);
+            }
+            if let Some(parent) = current.parent() {
+                current = parent;
+            } else {
+                // A shadow root comes before its host's children. Resume with those children
+                // without visiting the shadow root again.
+                debug_assert!(current.is_shadow_root());
+                current = current.host()?;
+                if let Some(child) = current.first_child() {
+                    return Some(child);
+                }
+            }
+        }
+        None
+    })
+}
+
 /// Calls `callback` with each shadow-including inclusive descendant of `node`, in shadow-including tree order, as
 /// DOM::Node::for_each_shadow_including_inclusive_descendant() does. The callback may change the tree: the walk reads
 /// each link as it reaches it, so it goes on from where the nodes it holds are when the callback returns.
@@ -343,6 +373,29 @@ mod tests {
         visited.clear();
         for_each_shadow_including_descendant(NodeRef::from(host), &mut |node| visited.push(node));
         assert_eq!(visited, expected[2..]);
+    }
+
+    #[test]
+    fn walking_a_subtree_resumes_after_nested_shadow_roots_and_stops_at_its_root() {
+        let main_thread = MainThread::for_test();
+        let parent = node(&main_thread, NodeType::ELEMENT_NODE);
+        let host = node(&main_thread, NodeType::ELEMENT_NODE);
+        let sibling = node(&main_thread, NodeType::TEXT_NODE);
+        append_child(parent, host);
+        append_child(parent, sibling);
+        let root = super::super::test_tree::shadow_root(&main_thread, host);
+        let inner = node(&main_thread, NodeType::ELEMENT_NODE);
+        append_child(root, inner);
+        let nested = super::super::test_tree::shadow_root(&main_thread, inner);
+        let text = node(&main_thread, NodeType::TEXT_NODE);
+        append_child(nested, text);
+        let child = node(&main_thread, NodeType::TEXT_NODE);
+        append_child(host, child);
+
+        let expected = [parent, host, root, inner, nested, text, child, sibling].map(NodeRef::from);
+        for (start, end) in [(0, 8), (1, 7), (2, 6), (3, 6), (4, 6), (5, 6)] {
+            assert!(shadow_including_inclusive_descendants(expected[start]).eq(expected[start..end].iter().copied()));
+        }
     }
 
     #[test]

@@ -38,6 +38,7 @@ use super::steps::connecting_text_insertion_steps_do_nothing;
 use super::steps::insertion_steps_do_nothing;
 use super::steps::note_connected_auto_directionality;
 use super::tree::for_each_shadow_including_inclusive_descendant;
+use super::tree::shadow_including_inclusive_descendants;
 use super::tree_version::bump_dom_tree_version;
 use crate::editing::algorithms::is_li;
 use crate::html::custom_element_algorithms::try_to_upgrade;
@@ -253,11 +254,11 @@ fn insert_nodes<I: Inserter>(
             // 1. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree
             //    order: append inclusiveDescendant to staticNodeList.
             // NB: By now, only nodes whose class has post-connection steps await their connection steps.
-            for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
+            for inclusive_descendant in shadow_including_inclusive_descendants(node) {
                 if inclusive_descendant.core().take_awaits_connection_steps() {
                     static_node_list.push(inclusive_descendant);
                 }
-            });
+            }
         }
 
         // 12. For each node of staticNodeList: if node is connected, then run the post-connection steps with node.
@@ -449,7 +450,7 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
         .then(|| ConnectingSubtreeFacts::of(node, content_blocker_has_cosmetic_rules, subtree_root_waits_to_arrive));
     if connects {
         let (old_root, root) = (node.pointer(), node.core().root());
-        for_each_shadow_including_inclusive_descendant(node, &mut |descendant| {
+        for descendant in shadow_including_inclusive_descendants(node) {
             // NB: The nodes below node take its root here where linking left them their old one, see
             //     subtree_roots_for_insertion().
             links::settle_root(descendant, old_root, root);
@@ -460,7 +461,7 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
             if let Some(prefix) = &facts {
                 if connecting_steps_do_nothing(descendant, prefix, descendant == node) {
                     descendant.core().set_is_connected(true);
-                    return;
+                    continue;
                 }
                 // The first node still awaiting its steps failed the test above. The
                 // walk below will refresh the facts after it runs those steps.
@@ -469,7 +470,7 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
             descendant.core().set_connected_by_insertion();
             id_map::element_connected(main_thread, descendant);
             note_connected_auto_directionality(main_thread, descendant);
-        });
+        }
         if facts.is_some() {
             return;
         }
