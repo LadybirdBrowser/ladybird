@@ -1,0 +1,7 @@
+{
+    "manifest_version": 2,
+    "name": "Sessions test extension",
+    "version": "1.0",
+    "permissions": ["sessions", "*://*.seen.sessions.test/*"],
+    "web_accessible_resources": ["sessions-page.html", "sessions-page.js"]
+}
