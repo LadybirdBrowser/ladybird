@@ -257,6 +257,13 @@ pub enum Action {
         tab_id: u64,
         injection: Injection,
     },
+    /// search.query() and search.search(): searches for the text with the search engine with the name, or the default
+    /// one, in the tab with the ID, or in a new tab, and resolves with nothing.
+    Search {
+        text: String,
+        engine: Option<String>,
+        tab_id: Option<u64>,
+    },
 }
 
 /// What an injection does.
@@ -318,6 +325,7 @@ pub struct Changes {
 pub struct TabAccess {
     has_tabs_permission: bool,
     pub(super) has_scripting_permission: bool,
+    has_search_permission: bool,
     host_permissions: MatchPatternSet,
     has_active_tab_permission: bool,
     /// The tabs that the user invoked the extension in, with the activeTab permission, by the origin that each showed
@@ -556,6 +564,7 @@ impl TabAccess {
         Self {
             has_tabs_permission: manifest.permissions.has("tabs"),
             has_scripting_permission: manifest.permissions.has("scripting"),
+            has_search_permission: manifest.permissions.has("search"),
             host_permissions,
             has_active_tab_permission: manifest.permissions.has("activeTab"),
             active_tabs: HashMap::new(),
@@ -1012,6 +1021,49 @@ impl TabAccess {
                     })),
                     _ => Ok(Action::Result(self.window_json(window, tabs, populate).to_string())),
                 }
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/search/query
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/search/search
+            ("search.query" | "search.search", [search_properties]) => {
+                if !self.has_search_permission {
+                    return Err("The extension does not have the search permission".to_owned());
+                }
+                let is_query = function == "search.query";
+                let object = properties(search_properties, "search properties")?
+                    .ok_or("The search properties are not an object")?;
+                let text_key = if is_query { "text" } else { "query" };
+                let text = optional_string(object, text_key)?.ok_or_else(|| format!("{text_key} is not a string"))?;
+                // NB: Each byte of the text may take three in the URL.
+                if text.len() > MAX_URL_LENGTH / 3 {
+                    return Err("The search text is too long".to_owned());
+                }
+                let engine = if is_query {
+                    None
+                } else {
+                    optional_string(object, "engine")?.map(str::to_owned)
+                };
+                let disposition = optional_string(object, "disposition")?;
+                let tab_id = match object.get("tabId") {
+                    None | Some(Value::Null) => None,
+                    Some(_) if disposition.is_some() => {
+                        return Err("Cannot set both 'disposition' and 'tabId'".to_owned());
+                    }
+                    Some(id) => Some(find(tab_id_of(id)?)?.id),
+                };
+                // NB: As in other browsers, a query goes into the current tab and a search into a new one by default.
+                let tab_id = match (tab_id, disposition) {
+                    (Some(tab_id), _) => Some(tab_id),
+                    (None, None) if is_query => Some(tab_or_current(&Value::Null)?),
+                    (None, Some("CURRENT_TAB")) => Some(tab_or_current(&Value::Null)?),
+                    (None, None | Some("NEW_TAB")) => None,
+                    (None, Some("NEW_WINDOW")) => return Err("A search cannot open a new window".to_owned()),
+                    (None, Some(_)) => return Err("disposition is not CURRENT_TAB, NEW_TAB or NEW_WINDOW".to_owned()),
+                };
+                Ok(Action::Search {
+                    text: text.to_owned(),
+                    engine,
+                    tab_id,
+                })
             }
             ("remove", [ids]) => Ok(Action::Remove(tab_ids_of(ids)?)),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/discard
