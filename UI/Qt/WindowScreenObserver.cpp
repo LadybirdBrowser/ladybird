@@ -15,7 +15,7 @@
 
 #if defined(AK_OS_MACOS)
 #    include <UI/Qt/MacWindow.h>
-#else
+#elif !defined(AK_OS_WINDOWS)
 #    include <AK/HashMap.h>
 #endif
 
@@ -26,14 +26,25 @@ static bool should_use_screen_signal_for_dpi_changes()
     return QGuiApplication::platformName() != "wayland";
 }
 
-#if !defined(AK_OS_MACOS)
+#if defined(AK_OS_WINDOWS)
 static Optional<u64> display_id_for_screen(QScreen* screen)
 {
     if (!screen)
         return {};
 
-    // Qt does not expose a portable physical display identifier. Away from macOS the compositor only needs a
-    // stable per-process grouping key for Qt-backed windows.
+    auto* windows_screen = screen->nativeInterface<QNativeInterface::QWindowsScreen>();
+    if (!windows_screen || !windows_screen->handle())
+        return {};
+    return reinterpret_cast<FlatPtr>(windows_screen->handle());
+}
+#elif !defined(AK_OS_MACOS)
+static Optional<u64> display_id_for_screen(QScreen* screen)
+{
+    if (!screen)
+        return {};
+
+    // Qt does not expose a portable physical display identifier. Away from macOS and Windows the compositor only
+    // needs a stable per-process grouping key for Qt-backed windows.
     static u64 next_display_id = 1;
     static HashMap<QScreen*, u64> display_ids;
     return display_ids.ensure(screen, [] {
@@ -167,6 +178,11 @@ void WindowScreenObserver::connect_screen_signals(QScreen* screen)
     QObject::connect(screen, &QScreen::refreshRateChanged, this, [this](qreal refresh_rate) {
         update_display_metadata(m_display_id, refresh_rate, m_high_dynamic_range_headroom);
     });
+#if defined(AK_OS_WINDOWS)
+    QObject::connect(screen, &QScreen::virtualGeometryChanged, this, [this] {
+        screen_changed(m_current_screen);
+    });
+#endif
 }
 
 void WindowScreenObserver::disconnect_screen_signals(QScreen* screen)
