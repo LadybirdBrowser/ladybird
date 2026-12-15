@@ -4511,18 +4511,6 @@ pub(crate) fn value_depends_on_color_scheme(value: &StyleValueData) -> bool {
     }
 }
 
-/// Whether a retained specified value may read font metrics while computing.
-pub(crate) fn value_may_depend_on_font_metrics(value: &StyleValueData) -> bool {
-    !crate::css::style_compute::value_is_computationally_independent(value)
-        .expect("font dependency requested for an unsupported value")
-}
-
-pub(crate) fn style_value_dependency_flags(value: &StyleValueData) -> u8 {
-    u8::from(value_depends_on_current_color(value))
-        | (u8::from(value_depends_on_color_scheme(value)) << 1)
-        | (u8::from(value_may_depend_on_font_metrics(value)) << 2)
-}
-
 pub(crate) fn retained_value_depends_on_current_color(value: &RetainedStyleValueData) -> bool {
-    style_value_dependency_flags(value.data()) & 1 != 0
+    value_depends_on_current_color(value.data())
 }

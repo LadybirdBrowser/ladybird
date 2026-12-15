@@ -2834,9 +2834,7 @@ impl<'a> ParentSnapshot<'a> {
         //     it computes.
         if property_id != crate::css::property_metadata::property_id::COLOR {
             for (property, value) in self.longhands.inheritance_dependent_values() {
-                if property == property_id
-                    && crate::css::style_value::style_value_dependency_flags(value.data()) & 1 != 0
-                {
+                if property == property_id && crate::css::style_value::retained_value_depends_on_current_color(value) {
                     return Some(value);
                 }
             }
