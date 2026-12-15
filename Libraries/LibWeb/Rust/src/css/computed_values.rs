@@ -5504,6 +5504,10 @@ impl<'a> GroupValuesWriter<'a> {
             if !group_writes.iter().any(|write| write.place.handle_offset().is_some()) {
                 let shared = seeds.iter().find(|seed| {
                     let seed_group = seed.group(group);
+                    // We already dropped the writes that left the seed's values in place.
+                    if seed_group.as_ptr() == self.seeded.pointers[group] {
+                        return false;
+                    }
                     group_writes
                         .iter()
                         .all(|write| value_at(seed_group, write.place).pointer() == write.value.pointer())
