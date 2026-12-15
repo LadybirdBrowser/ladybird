@@ -1079,7 +1079,7 @@ impl<'q> SelectorSubject for DomSubject<'q> {
     }
 
     #[inline]
-    fn remembers_of_indices(&self) -> bool {
+    fn remembers_of_indices(&self, _bindings: &SelectorBindings<Self::Node>) -> bool {
         self.remembers_answers
     }
 

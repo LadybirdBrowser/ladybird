@@ -1349,12 +1349,11 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
             return Ok(false);
         }
         // An index among the siblings `of S` matches is remembered by the list, as each sibling is counted once.
-        let of_key = match self.bindings.matching_host_argument {
-            false => position.of.and_then(SelectorListView::identity),
-            true => None,
-        };
+        let of_key = position
+            .of
+            .filter(|_| !self.bindings.matching_host_argument && self.subject.remembers_of_indices(&self.bindings))
+            .and_then(SelectorListView::identity);
         if let Some(key) = of_key
-            && self.subject.remembers_of_indices()
             && let Some(index) = self.of_index(key, position, node, context)?
         {
             return Ok(super::selector::matches_an_plus_b(
