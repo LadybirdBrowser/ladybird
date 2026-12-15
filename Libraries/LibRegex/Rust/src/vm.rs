@@ -16,6 +16,7 @@ use core::cell::Cell;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use crate::bytecode::*;
+use crate::literal_alternatives::ascii_characters_equal_to;
 use ak::unicode_utils::{
     decode_utf16_surrogate_pair, encode_utf16_surrogate_pair, is_utf16_high_surrogate, is_utf16_low_surrogate,
 };
@@ -604,6 +605,10 @@ fn first_filter_matches<I: Input>(program: &Program, input: I, pos: usize, filte
 #[inline(always)]
 fn next_candidate_start<I: Input>(program: &Program, input: I, hints: &PatternHints, mut pos: usize) -> Option<usize> {
     while pos <= input.len() {
+        if let Some(start_characters) = &hints.start_characters {
+            pos = start_characters.find(input, pos)?;
+        }
+
         if program.unicode
             && pos > 0
             && pos < input.len()
@@ -1058,6 +1063,31 @@ fn match_simple_match(matcher: &SimpleMatch, cp: u32) -> bool {
     }
 }
 
+#[inline(always)]
+fn match_simple_in_program(program: &Program, modifiers: &ActiveModifiers, cp: u32, matcher: &SimpleMatch) -> bool {
+    let unicode_ignore_case = modifiers.ignore_case && program.unicode;
+    match matcher {
+        SimpleMatch::AnyChar { dot_all } => *dot_all || modifiers.dot_all || !is_line_terminator(cp),
+        SimpleMatch::Char(c) => {
+            if modifiers.ignore_case {
+                case_fold_eq(cp, *c, program.unicode)
+            } else {
+                cp == *c
+            }
+        }
+        SimpleMatch::CharNoCase(lo, _hi) => case_fold_eq(cp, *lo, program.unicode),
+        SimpleMatch::CharClass { ranges, negated } => {
+            match_char_class(cp, ranges, modifiers.ignore_case, program.unicode, program.unicode_sets) != *negated
+        }
+        SimpleMatch::BuiltinClass(class) => match_builtin_class(cp, *class, unicode_ignore_case),
+        SimpleMatch::UnicodeProperty(data) => data.matches(cp, unicode_ignore_case),
+        SimpleMatch::Union(lhs, rhs) => {
+            match_simple_in_program(program, modifiers, cp, lhs) || match_simple_in_program(program, modifiers, cp, rhs)
+        }
+        SimpleMatch::Not(matcher) => !match_simple_in_program(program, modifiers, cp, matcher),
+    }
+}
+
 /// The code point at a position and its length in code units, where only unicode mode decodes surrogate pairs.
 #[inline(always)]
 pub(crate) fn code_point_and_len<I: Input>(unicode: bool, input: I, pos: usize) -> (u32, usize) {
@@ -1160,6 +1190,8 @@ pub struct PatternHints {
     start_position_hint: Option<StartPositionHint>,
     /// Four required ASCII characters or classes at the start of each alternative.
     alternative_prefixes: Option<Box<AlternativePrefixes>>,
+    /// The characters that a match can start with, if none of the hints above tells where a match can start.
+    start_characters: Option<StartCharacters>,
     /// Pattern starts with ^ (AssertStart) — only try at line starts (or input start).
     starts_with_anchor: bool,
     /// Whether the anchor is multiline (^ matches at line starts, not just input start).
@@ -1247,6 +1279,101 @@ impl AlternativePrefixes {
             }
         }
         Ok(None)
+    }
+}
+
+impl PatternHints {
+    /// Not a part of `analyze_pattern()`, whose unit tests are not linked with the C++ LibUnicode that this calls.
+    pub(crate) fn find_start_characters_if_no_other_start_hint(&mut self, program: &Program) {
+        let has_start_hint = self.first_char.is_some()
+            || self.first_filter.is_some()
+            || self.start_position_hint.is_some()
+            || self.alternative_prefixes.is_some()
+            || self.starts_with_anchor;
+        if !has_start_hint {
+            self.start_characters = StartCharacters::of(program);
+        }
+    }
+}
+
+/// The ASCII characters that a match can start with, other than at the start of the input, as a bitmap. A match can
+/// start with any other character too.
+struct StartCharacters {
+    ascii: u128,
+}
+
+impl StartCharacters {
+    /// Returns None if a match might not start with a character, like an empty match or a lookaround.
+    fn of(program: &Program) -> Option<Self> {
+        let modifiers = ActiveModifiers::of_flags(program);
+        let ascii_characters_where =
+            |matches: &dyn Fn(u32) -> bool| (0..0x80).fold(0, |ascii, cp| ascii | u128::from(matches(cp)) << cp);
+        let ascii_characters_of = |matcher: &SimpleMatch| {
+            ascii_characters_where(&|cp| match_simple_in_program(program, &modifiers, cp, matcher))
+        };
+
+        let mut ascii = 0;
+        let mut pending = vec![0];
+        let mut is_visited = vec![false; program.instructions.len()];
+        while let Some(pc) = pending.pop() {
+            if core::mem::replace(is_visited.get_mut(pc)?, true) {
+                continue;
+            }
+            ascii |= match &program.instructions[pc] {
+                Instruction::Save(_) | Instruction::ClearRegister(_) | Instruction::Nop => {
+                    pending.push(pc + 1);
+                    0
+                }
+                Instruction::Jump(target) => {
+                    pending.push(*target as usize);
+                    0
+                }
+                Instruction::Split { prefer, other } => {
+                    pending.extend([*prefer as usize, *other as usize]);
+                    0
+                }
+                Instruction::AssertStart { multiline: false } if !modifiers.multiline => 0,
+                Instruction::Char(_) | Instruction::CharNoCase(..) | Instruction::Literal { .. } => {
+                    let (character, ignore_case) = first_char_at(program, pc)?;
+                    ascii_characters_equal_to(character, ignore_case)
+                }
+                Instruction::CharClass { class, negated } => {
+                    let Program {
+                        unicode, unicode_sets, ..
+                    } = *program;
+                    let ranges = program.class(*class);
+                    ascii_characters_where(&|cp| {
+                        match_char_class(cp, ranges, modifiers.ignore_case, unicode, unicode_sets) != *negated
+                    })
+                }
+                Instruction::BuiltinClass(class) => ascii_characters_of(&SimpleMatch::BuiltinClass(*class)),
+                Instruction::UnicodeProperty(index) => {
+                    let property = program.unicode_property(*index);
+                    ascii_characters_where(&|cp| property.matches(cp, modifiers.ignore_case))
+                }
+                Instruction::SimpleMatch(index) => ascii_characters_of(program.matcher(*index)),
+                Instruction::GreedyLoop { index, .. } | Instruction::LazyLoop(index) => {
+                    let simple_loop = program.simple_loop(*index);
+                    if simple_loop.min == 0 {
+                        pending.push(pc + 1);
+                    }
+                    ascii_characters_of(&simple_loop.matcher)
+                }
+                _ => return None,
+            };
+        }
+        (ascii != u128::MAX).then_some(Self { ascii })
+    }
+
+    #[inline(always)]
+    fn find<I: Input>(&self, input: I, start: usize) -> Option<usize> {
+        if start == 0 {
+            return Some(0);
+        }
+        (start..input.len()).find(|&pos| {
+            let code_unit = input.code_unit(pos);
+            code_unit >= 0x80 || self.ascii & (1 << code_unit) != 0
+        })
     }
 }
 
@@ -1533,6 +1660,7 @@ pub(crate) fn analyze_pattern(
         first_filter,
         start_position_hint,
         alternative_prefixes: vm_pattern.and_then(AlternativePrefixes::from_pattern),
+        start_characters: None,
         starts_with_anchor,
         anchor_multiline,
         trailing_literal,
@@ -1633,6 +1761,17 @@ struct ActiveModifiers {
     dot_all: bool,
 }
 
+impl ActiveModifiers {
+    #[inline(always)]
+    fn of_flags(program: &Program) -> Self {
+        Self {
+            ignore_case: program.ignore_case,
+            multiline: program.multiline,
+            dot_all: program.dot_all,
+        }
+    }
+}
+
 /// Reusable scratch space for the VM. Cached in the Regex struct to avoid
 /// per-call allocation of registers, backtrack stack, and register pool.
 #[derive(Default)]
@@ -1703,11 +1842,7 @@ impl<'a, I: Input> Vm<'a, I> {
             step_limit: MATCH_LIMIT,
             next_interrupt_poll: INTERRUPT_POLL_INTERVAL,
             next_checkpoint: INTERRUPT_POLL_INTERVAL.min(MATCH_LIMIT),
-            modifiers: ActiveModifiers {
-                ignore_case: program.ignore_case,
-                multiline: program.multiline,
-                dot_all: program.dot_all,
-            },
+            modifiers: ActiveModifiers::of_flags(program),
             modifier_stack: &mut scratch.modifier_stack,
             modifier_trail: &mut scratch.modifier_trail,
             backward: false,
@@ -1737,11 +1872,7 @@ impl<'a, I: Input> Vm<'a, I> {
         self.register_trail.clear();
         self.step_limit = self.steps + MATCH_LIMIT;
         self.next_checkpoint = self.next_interrupt_poll.min(self.step_limit);
-        self.modifiers = ActiveModifiers {
-            ignore_case: self.program.ignore_case,
-            multiline: self.program.multiline,
-            dot_all: self.program.dot_all,
-        };
+        self.modifiers = ActiveModifiers::of_flags(self.program);
         self.modifier_stack.clear();
         self.modifier_trail.clear();
         self.backward = false;
@@ -3075,36 +3206,7 @@ impl<'a, I: Input> Vm<'a, I> {
     /// Check if a code point matches a SimpleMatch.
     #[inline(always)]
     fn match_simple(&self, cp: u32, matcher: &SimpleMatch) -> bool {
-        match matcher {
-            SimpleMatch::AnyChar { dot_all } => {
-                let dot_all = *dot_all || self.modifiers.dot_all;
-                dot_all || !is_line_terminator(cp)
-            }
-            SimpleMatch::Char(c) => {
-                if self.modifiers.ignore_case {
-                    case_fold_eq(cp, *c, self.program.unicode)
-                } else {
-                    cp == *c
-                }
-            }
-            SimpleMatch::CharNoCase(lo, _hi) => case_fold_eq(cp, *lo, self.program.unicode),
-            SimpleMatch::CharClass { ranges, negated } => {
-                let in_class = match_char_class(
-                    cp,
-                    ranges,
-                    self.modifiers.ignore_case,
-                    self.program.unicode,
-                    self.program.unicode_sets,
-                );
-                in_class != *negated
-            }
-            SimpleMatch::BuiltinClass(class) => {
-                match_builtin_class(cp, *class, self.modifiers.ignore_case && self.program.unicode)
-            }
-            SimpleMatch::UnicodeProperty(data) => data.matches(cp, self.modifiers.ignore_case && self.program.unicode),
-            SimpleMatch::Union(lhs, rhs) => self.match_simple(cp, lhs) || self.match_simple(cp, rhs),
-            SimpleMatch::Not(matcher) => !self.match_simple(cp, matcher),
-        }
+        match_simple_in_program(self.program, &self.modifiers, cp, matcher)
     }
 
     /// Move position back by one character (handling surrogate pairs in unicode mode).

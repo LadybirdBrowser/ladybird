@@ -34,7 +34,7 @@ struct Alternative {
 }
 
 /// The ASCII characters that match the literal `character`, as a bitmap.
-fn ascii_characters_equal_to(character: u32, ignore_case: bool) -> u128 {
+pub(crate) fn ascii_characters_equal_to(character: u32, ignore_case: bool) -> u128 {
     let mut case_closure = [character; 16];
     let count = if ignore_case {
         get_case_closure(character, &mut case_closure)

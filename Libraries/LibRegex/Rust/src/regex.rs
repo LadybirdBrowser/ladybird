@@ -122,11 +122,14 @@ impl Regex {
             });
 
         let mut program = copy_out::program(&zone_program);
-        let hints = vm::analyze_pattern(
+        let mut hints = vm::analyze_pattern(
             &program,
             required_literal_hint.as_ref().map(copy_out::required_literal_hint),
             literal_fast_path.is_none().then_some(&parsed),
         );
+        if literal_fast_path.is_none() {
+            hints.find_start_characters_if_no_other_start_hint(&program);
+        }
         // NB: The analysis above looks at the splits that this replaces.
         if literal_fast_path.is_none() || flags.sticky {
             index_literal_alternatives(&mut program);
