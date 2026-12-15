@@ -620,6 +620,16 @@ Vector<String> Extension::web_request_url_patterns() const
     return patterns;
 }
 
+Vector<String> Extension::web_request_body_url_patterns() const
+{
+    Vector<String> patterns;
+    if (!m_extension)
+        return patterns;
+    auto on_pattern = [](void* patterns, FFI::FfiBytes pattern) { static_cast<Vector<String>*>(patterns)->append(string_of(pattern)); };
+    FFI::web_extensions_extension_web_request_body_url_patterns(m_extension, &patterns, on_pattern);
+    return patterns;
+}
+
 bool Extension::keeps_state_of_documents() const
 {
     return m_extension && FFI::web_extensions_extension_keeps_state_of_documents(m_extension);
@@ -661,6 +671,14 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
     };
     auto request_headers = headers_of(request.request_headers);
     auto response_headers = headers_of(request.response_headers);
+    Vector<FFI::FfiBytes> request_body_form_data;
+    if (request.request_body.has_value() && request.request_body->form_data.has_value()) {
+        request_body_form_data.ensure_capacity(request.request_body->form_data->size());
+        for (auto const& part : *request.request_body->form_data)
+            request_body_form_data.unchecked_append(bytes_of(part));
+    }
+    auto const* request_body_bytes = request.request_body.has_value() && request.request_body->bytes.has_value() ? &*request.request_body->bytes : nullptr;
+    auto request_body_error = request.request_body.has_value() ? request.request_body->error.value_or({}) : ByteString {};
     auto tab = request.tab_id.has_value() ? ViewImplementation::find_view_by_id(*request.tab_id) : Optional<ViewImplementation&> {};
     auto window_id = tab.has_value() ? ExtensionTabs::window_id_of(*tab) : Optional<u64> {};
     FFI::FfiWebRequest ffi_request {
@@ -681,6 +699,13 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
         .error = bytes_of(request.error),
         .frame_id = static_cast<i64>(request.frame_id),
         .parent_frame_id = request.parent_frame_id,
+        .has_request_body_form_data = request.request_body.has_value() && request.request_body->form_data.has_value(),
+        .request_body_form_data = request_body_form_data.data(),
+        .request_body_form_data_count = request_body_form_data.size(),
+        .has_request_body_bytes = request_body_bytes != nullptr,
+        .request_body_bytes = request_body_bytes ? bytes_of(StringView { request_body_bytes->bytes() }) : FFI::FfiBytes {},
+        .request_body_size = request.request_body.has_value() ? request.request_body->size : 0,
+        .request_body_error = bytes_of(request_body_error),
     };
     FFI::web_extensions_extension_web_request_recipients(m_extension, bytes_of(event_name), &ffi_request, document_ids.data(), documents.size(), const_cast<void*>(static_cast<void const*>(&callback)), [](void* context, u64 namespace_id, u64 local_id, bool blocking, FFI::FfiBytes arguments_json) {
         auto const& callback = *static_cast<Function<void(Web::HTML::CrossProcessId, bool, String)> const*>(context);

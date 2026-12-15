@@ -42,6 +42,8 @@ struct ObservedEvents {
     bool before_send_headers { false };
     bool headers_received { false };
     bool finished { false };
+    // The match patterns of the URLs of the requests whose body an onBeforeRequest listener reads, or of more URLs.
+    Vector<String> request_body_url_patterns;
 
     bool operator==(ObservedEvents const&) const = default;
 };
