@@ -1855,6 +1855,12 @@ impl StyleGroups {
         self.root == other.root && self.rare.ptr_eq(&other.rare) && self.visual.ptr_eq(&other.visual)
     }
 
+    /// The bits in which two styles differ, inherited in the low word and reset in the high word.
+    pub(crate) fn differing_bits(&self, other: &Self) -> u64 {
+        u64::from(self.inherited_bits().0 ^ other.inherited_bits().0)
+            | (u64::from(self.reset_bits().0 ^ other.reset_bits().0) << u32::BITS)
+    }
+
     /// The groups `other` holds the very same payload of, one bit per group: a set both hold
     /// itself holds the same payloads, so only the groups of sets they hold apart are compared.
     pub(crate) fn shared_group_mask(&self, other: &StyleGroups) -> u32 {
@@ -3373,6 +3379,15 @@ style_bit_fields! {
 }
 
 impl StyleBitField {
+    /// The bits of this field in StyleGroups::differing_bits().
+    pub(crate) const fn mask(self) -> u64 {
+        let shift = match self.word() {
+            BitWord::Inherited => self.shift(),
+            BitWord::Reset => u32::BITS + self.shift(),
+        };
+        ((1_u64 << self.width()) - 1) << shift
+    }
+
     const fn from_index(index: u8) -> Self {
         Self::ALL[index as usize]
     }
@@ -3924,11 +3939,11 @@ pub(crate) fn longhand_mask(properties: impl Iterator<Item = u16>) -> LonghandMa
     mask
 }
 
-/// The longhands whose values may change with each group. A logical alias depends on
-/// every group it can read from, whatever the writing mode and direction.
+/// The longhands whose values may change with each group or bit field. A logical alias depends
+/// on every place it can read from, whatever the writing mode and direction.
 struct GroupLonghands {
     groups: [LonghandMask; group_index::COUNT],
-    bits: LonghandMask,
+    fields: [LonghandMask; StyleBitField::ALL.len()],
 }
 
 const GROUP_LONGHANDS: GroupLonghands = {
@@ -3936,7 +3951,7 @@ const GROUP_LONGHANDS: GroupLonghands = {
     use crate::css::style_compute::{DIRECTION_COUNT, WRITING_MODE_COUNT};
     let mut masks = GroupLonghands {
         groups: [[0; LONGHAND_WORD_COUNT]; group_index::COUNT],
-        bits: [0; LONGHAND_WORD_COUNT],
+        fields: [[0; LONGHAND_WORD_COUNT]; StyleBitField::ALL.len()],
     };
     let mut longhand = 0;
     while longhand < LONGHAND_COUNT {
@@ -3945,11 +3960,11 @@ const GROUP_LONGHANDS: GroupLonghands = {
         let mut flow = 0;
         while flow < WRITING_MODE_COUNT * DIRECTION_COUNT {
             let physical = physical_longhand(property, flow / DIRECTION_COUNT, flow % DIRECTION_COUNT);
-            let group = GROUP_VALUE_LAYOUT.places[longhand_index_of(physical)].group;
-            if group == LonghandPlace::BITS_GROUP {
-                masks.bits[longhand / 64] |= bit;
+            let place = GROUP_VALUE_LAYOUT.places[longhand_index_of(physical)];
+            if place.group == LonghandPlace::BITS_GROUP {
+                masks.fields[place.index as usize][longhand / 64] |= bit;
             } else {
-                masks.groups[group as usize][longhand / 64] |= bit;
+                masks.groups[place.group as usize][longhand / 64] |= bit;
             }
             flow += 1;
         }
@@ -3966,7 +3981,11 @@ impl GroupValueLayout {
     /// The longhands that may read a value the records don't share, together with the
     /// animated longhands. A caller comparing logical properties adds the aliases of
     /// animated values in its own writing mode and direction.
-    pub(crate) fn longhands_to_compare(shared_groups: u32, shared_bits: bool, animated: LonghandMask) -> LonghandMask {
+    pub(crate) fn longhands_to_compare(
+        shared_groups: u32,
+        differing_bits: u64,
+        animated: LonghandMask,
+    ) -> LonghandMask {
         let masks = &GROUP_LONGHANDS;
         let mut longhands = animated;
         let mut include = |mask: &LonghandMask| {
@@ -3974,8 +3993,12 @@ impl GroupValueLayout {
                 *word |= bits;
             }
         };
-        if !shared_bits {
-            include(&masks.bits);
+        if differing_bits != 0 {
+            for &field in StyleBitField::ALL {
+                if differing_bits & field.mask() != 0 {
+                    include(&masks.fields[field as usize]);
+                }
+            }
         }
         let mut groups = ((1_u32 << group_index::COUNT) - 1) & !shared_groups;
         while groups != 0 {
