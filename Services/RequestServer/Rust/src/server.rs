@@ -46,7 +46,7 @@ use crate::ipc_types::{
 };
 use crate::network_usage::NetworkUsageMonitor;
 use crate::request::{
-    FetchParameters, Request, RequestRef, TransferLeaseKey, WebRequestDecision, WebRequestHints,
+    FetchParameters, Request, RequestRef, SuppliedCredentials, TransferLeaseKey, WebRequestDecision, WebRequestHints,
     WebRequestInterception, build_curl_resolve_list,
 };
 use crate::resource_substitution::ResourceSubstitutionMap;
@@ -933,6 +933,9 @@ impl Server {
                     headers: decided.replaces_headers.then_some(decided.headers),
                     extension_request_id: decided.extension_request_id,
                     response_body_filter_id,
+                    supplied_credentials: decided
+                        .supplied_username
+                        .and_then(|username| SuppliedCredentials::new(username.0, decided.supplied_password.0)),
                 };
                 // NB: The request or WebSocket may have stopped while it waited.
                 match awaiting {
@@ -1340,6 +1343,7 @@ impl Server {
                         .web_request_document_namespace_id
                         .zip(connect.web_request_document_local_id),
                     chain_id: 0,
+                    allows_http_authentication: false,
                 },
                 connect.url,
                 connect.originating_page_id,
@@ -1484,6 +1488,7 @@ impl Server {
                         .web_request_document_namespace_id
                         .zip(request.web_request_document_local_id),
                     chain_id: request.web_request_chain_id,
+                    allows_http_authentication: request.allows_http_authentication,
                 }),
             },
         );
