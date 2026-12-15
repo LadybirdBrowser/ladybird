@@ -9,6 +9,7 @@ use crate::ipc_types::{hub_client, hub_server};
 use crate::replies::Replies;
 use crate::requests::Requests;
 use crate::rust_panic::abort_on_panic;
+use crate::ui::UiStartup;
 use ak::Span;
 use libcore_rust::core_event_loop::CoreEventLoop;
 use libcore_rust::event_loop_handle::LoopBoundWeak;
@@ -47,6 +48,7 @@ pub struct Service {
     pub(crate) browser: Rc<Browser>,
     pub(crate) replies: Replies,
     pub(crate) requests: Requests,
+    pub(crate) ui_startup: UiStartup,
     last_applied_settings_change_id: Cell<u64>,
     connection: Arc<Connection<hub_server::Endpoint, hub_client::Endpoint>>,
     dispatcher: DispatcherSlot<hub_server::Endpoint, hub_client::Endpoint>,
@@ -67,6 +69,7 @@ impl Service {
                 browser,
                 replies: Replies::default(),
                 requests: Requests::default(),
+                ui_startup: UiStartup::default(),
                 last_applied_settings_change_id: Cell::new(0),
                 connection,
                 dispatcher,

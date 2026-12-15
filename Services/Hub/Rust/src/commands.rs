@@ -66,6 +66,11 @@ impl Handler for Rc<Service> {
         unsafe { hub_quit() }
     }
 
+    fn ui_did_start(&mut self, _: messages::UiDidStart) -> Result<(), Misbehavior> {
+        Service::ui_did_start(self);
+        Ok(())
+    }
+
     fn fetch_search_suggestions(&mut self, message: messages::FetchSearchSuggestions) -> Result<(), Misbehavior> {
         self.start_request(
             message.request_id,
@@ -356,7 +361,6 @@ impl Handler for Rc<Service> {
     }
 
     application_commands! {
-        ui_did_start => UiDidStart,
         add_web_ui_page => AddWebUiPage,
         send_web_ui_message => SendWebUiMessage,
         toggle_devtools_enabled => ToggleDevtoolsEnabled,

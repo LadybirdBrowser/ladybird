@@ -147,25 +147,19 @@ bool FFI::hub_initialize_view(View* view, WebView::CanonicalTraversable* travers
 
 void Application::notify_webdriver_window_created(String const& handle)
 {
-    // NB: WebDriver drives a window from the moment it hears of it. So, it must not hear of one before the UI has asked for
-    //     what its windows start out showing, or that would replace the page WebDriver went to.
-    if (ConnectionFromUI::the() && !m_ui_did_start) {
-        m_webdriver_windows_awaiting_ui.append(handle);
+    if (auto* ui = ConnectionFromUI::the(); ui && FFI::hub_defer_webdriver_window(&ui->service(), handle.bytes()))
         return;
-    }
     WebView::Application::notify_webdriver_window_created(handle);
 }
 
-void Application::ui_did_start()
+void FFI::hub_notify_webdriver_window_created(ReadonlyBytes handle)
 {
-    m_ui_did_start = true;
-    for (auto const& handle : m_webdriver_windows_awaiting_ui)
-        WebView::Application::notify_webdriver_window_created(handle);
-    m_webdriver_windows_awaiting_ui.clear();
-    if (m_openssl_mismatch_awaiting_ui.has_value())
-        display_openssl_mismatch(m_openssl_mismatch_awaiting_ui.release_value());
-    send_extension_actions_to_ui();
-    send_extension_shortcuts_to_ui();
+    Application::the().WebView::Application::notify_webdriver_window_created(String::from_utf8_without_validation(handle));
+}
+
+void FFI::hub_send_extension_actions_and_shortcuts()
+{
+    Application::the().extensions_did_change();
 }
 
 Vector<String> Application::browser_shortcuts() const
@@ -178,7 +172,7 @@ Vector<String> Application::browser_shortcuts() const
 void Application::send_extension_shortcuts_to_ui()
 {
     auto* ui = ConnectionFromUI::the();
-    if (!ui || !m_ui_did_start)
+    if (!ui || !FFI::hub_ui_ready(&ui->service()))
         return;
     auto shortcuts = extension_registry().shortcuts();
     ui->send<Messages::HubClient::ExtensionShortcutsChanged>(move(shortcuts.normal), move(shortcuts.private_windows));
@@ -285,7 +279,7 @@ Optional<Gfx::ShareableBitmap> Application::extension_action_icon(WebView::Exten
 void Application::send_extension_actions_to_ui()
 {
     auto* ui = ConnectionFromUI::the();
-    if (!ui || !m_ui_did_start)
+    if (!ui || !FFI::hub_ui_ready(&ui->service()))
         return;
     Vector<ExtensionAction> actions;
     Vector<u64> load_serials;
@@ -487,14 +481,8 @@ void Application::display_error_dialog(StringView error_message) const
 
 void Application::display_openssl_mismatch(PlatformFeatures::OpenSSLFacts const& facts)
 {
-    auto* ui = ConnectionFromUI::the();
-    if (!ui)
-        return;
-    if (!m_ui_did_start) {
-        m_openssl_mismatch_awaiting_ui = facts;
-        return;
-    }
-    ui->send<Messages::HubClient::AppDisplayOpensslMismatch>(facts.curl_version.value_or({}), facts.linked_version);
+    if (auto* ui = ConnectionFromUI::the())
+        FFI::hub_display_openssl_mismatch(&ui->service(), facts.curl_version.has_value() ? facts.curl_version->bytes() : ReadonlyBytes {}, facts.linked_version.bytes());
 }
 
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)

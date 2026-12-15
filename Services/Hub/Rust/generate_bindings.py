@@ -57,6 +57,7 @@ def bind_outgoing(parameters):
 
 # These requests have no corresponding call into LibWebView.
 RUST_ONLY = {
+    "ui_did_start",
     "stop_request",
     "finish_prepared_close",
     "active_view_changed",
