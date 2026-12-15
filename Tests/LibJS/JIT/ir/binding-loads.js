@@ -16,6 +16,7 @@ jit.compile(twice);
 // CHECK-FUNCTION: twice
 // CHECK-PASS: graph building
 // CHECK-COUNT-2: LoadEnvironmentBinding
+// CHECK-COUNT-0: CheckInitialized
 // CHECK-PASS: check elimination
 // CHECK: LoadEnvironmentBinding
 // CHECK-NOT: LoadEnvironmentBinding

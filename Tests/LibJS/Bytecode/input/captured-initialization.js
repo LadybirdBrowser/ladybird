@@ -17,3 +17,15 @@ function directEntry(n) {
 
 captured()[3]();
 directEntry(0)[1]();
+
+function captures(a = 1, fromParameter = () => a) {
+    const early = () => count;
+    let count = a;
+    function hoisted() {
+        return count;
+    }
+    const increment = () => ++count;
+    return [early(), hoisted(), increment(), fromParameter()];
+}
+
+captures();

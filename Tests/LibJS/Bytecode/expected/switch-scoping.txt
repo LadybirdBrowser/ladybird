@@ -66,7 +66,7 @@ result$5d2f3c46 switch-scoping.js:6:22
 
 block0:
   [   0] Enter
-  [   1] GetBinding value_feedback:0, dst:reg5, `a`
+  [   1] GetInitializedBinding value_feedback:0, dst:reg5, `a`
   [   8] Return value:reg5
 
 
@@ -76,7 +76,7 @@ result$26b6738a switch-scoping.js:10:22
 
 block0:
   [   0] Enter
-  [   1] GetBinding value_feedback:0, dst:reg5, `b`
+  [   1] GetInitializedBinding value_feedback:0, dst:reg5, `b`
   [   8] Return value:reg5
 
 

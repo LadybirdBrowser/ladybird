@@ -56,7 +56,7 @@ inner$b22da3e3 enclosing-function-bindings.js:10:15
 
 block0:
   [   0] Enter
-  [   1] GetBinding value_feedback:0, dst:reg5, `b`
+  [   1] GetInitializedBinding value_feedback:0, dst:reg5, `b`
   [   8] SetInitializedBinding `a`, src:reg5
   [   d] GetInitializedBinding value_feedback:1, dst:reg5, `a`
   [  14] Typeof dst:reg5, src:reg5
@@ -107,7 +107,7 @@ first$2914dd03 enclosing-function-bindings.js:19:13
 
 block0:
   [   0] Enter
-  [   1] GetBinding value_feedback:0, dst:reg5, `c`
+  [   1] GetInitializedBinding value_feedback:0, dst:reg5, `c`
   [   8] GetBinding value_feedback:1, dst:reg6, `second`
   [   f] Typeof dst:reg6, src:reg6
   [  12] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6

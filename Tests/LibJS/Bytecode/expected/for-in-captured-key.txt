@@ -64,5 +64,5 @@ $c449c6b1 for-in-captured-key.js:4:42
 
 block0:
   [   0] Enter
-  [   1] GetBinding value_feedback:0, dst:reg5, `key`
+  [   1] GetInitializedBinding value_feedback:0, dst:reg5, `key`
   [   8] Return value:reg5

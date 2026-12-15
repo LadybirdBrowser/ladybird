@@ -66,6 +66,18 @@ impl Resolution {
     const IS_GLOBAL: u32 = 1 << 2;
     const IS_INSIDE_SCOPE_WITH_EVAL: u32 = 1 << 3;
     const IS_INSIDE_TREE_SCOPE_WITH_EVAL: u32 = 1 << 4;
+    const IS_INITIALIZED: u32 = 1 << 5;
+
+    /// The binding already had a value when the nested function was created.
+    #[inline]
+    pub fn set_is_initialized(&mut self) {
+        self.0 |= Self::IS_INITIALIZED;
+    }
+
+    #[inline]
+    pub fn is_initialized(self) -> bool {
+        self.0 & Self::IS_INITIALIZED != 0
+    }
 
     #[inline]
     pub fn set_declaration_kind(&mut self, kind: DeclarationKind) {
