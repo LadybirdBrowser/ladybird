@@ -189,4 +189,37 @@ TEST_CASE(walk_does_not_enter_links_or_open_special_files)
 
     TRY_OR_FAIL(FileSystem::remove(root, FileSystem::RecursionMode::Allowed));
 }
+
+TEST_CASE(walk_that_skips_unreadable_entries_goes_on_past_them)
+{
+    auto root = create_remove_test_root("skip"sv);
+    auto tree = ByteString::formatted("{}/tree", root);
+    Array names { "a"sv, "b"sv, "c"sv };
+
+    auto walk = [&](FileSystem::UnreadableEntries unreadable_entries, bool fails) {
+        MUST(Core::Directory::create(LexicalPath { tree }, Core::Directory::CreateDirectories::Yes));
+        for (auto name : names)
+            create_file(ByteString::formatted("{}/{}", tree, name));
+        // NB: The first entry seen removes the others, so the walk finds them gone once it comes to them.
+        size_t visited = 0;
+        FileSystem::EntryCallback visit = [&](int, StringView name, struct stat const&) -> ErrorOr<void> {
+            if (visited++ == 0) {
+                for (auto other : names) {
+                    if (other != name)
+                        MUST(Core::System::unlink(ByteString::formatted("{}/{}", tree, other)));
+                }
+            }
+            return {};
+        };
+        auto result = FileSystem::for_each_entry_without_following_links(tree, visit, unreadable_entries);
+        MUST(FileSystem::remove(tree, FileSystem::RecursionMode::Allowed));
+        EXPECT_EQ(result.is_error(), fails);
+        EXPECT_EQ(visited, 1uz);
+    };
+
+    walk(FileSystem::UnreadableEntries::Fail, true);
+    walk(FileSystem::UnreadableEntries::Skip, false);
+
+    TRY_OR_FAIL(FileSystem::remove(root, FileSystem::RecursionMode::Allowed));
+}
 #endif
