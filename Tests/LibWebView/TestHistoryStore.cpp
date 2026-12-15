@@ -495,6 +495,26 @@ TEST_CASE(non_browsable_urls_are_not_recorded)
     EXPECT(!store->entry_for_url(parse_url("data:text/plain,hello"sv)).has_value());
 }
 
+TEST_CASE(omnibox_engagements_keep_the_scheme_of_a_typed_url)
+{
+    auto store = WebView::HistoryStore::create();
+    auto record = [&](StringView destination) {
+        store->record_omnibox_engagement({
+            .input = "ext"_string,
+            .destination_kind = WebView::OmniboxDestinationKind::URL,
+            .destination = MUST(String::from_utf8(destination)),
+            .was_explicit = true,
+        });
+    };
+    record("moz-extension://c0ffee00-0000-4000-8000-000000000001/page.html"sv);
+    record("ftp://example.com/file"sv);
+    record("localhost:8080/ext"sv);
+
+    auto engagements = store->omnibox_engagements("ext"sv);
+    VERIFY(engagements.size() == 1);
+    EXPECT_EQ(engagements[0].destination, "https://localhost:8080/ext"sv);
+}
+
 TEST_CASE(disabled_history_store_ignores_updates)
 {
     auto store = WebView::HistoryStore::create_disabled();
