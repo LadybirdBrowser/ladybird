@@ -525,16 +525,22 @@ fn fails_required_literal_hint<I: Input>(input: I, start: usize, hints: &Pattern
     missing_required_literal(input, start, hints)
 }
 
+#[inline(always)]
 fn missing_required_literal<I: Input>(input: I, start: usize, hints: &PatternHints) -> bool {
-    let Some(literal) = hints.required_literal.as_ref() else {
-        return false;
-    };
-    let matched = if literal.ascii_case_insensitive {
-        contains_ascii_case_insensitive_u16_from(input, start, &literal.literal)
-    } else {
-        contains_u16_from(input, start, &literal.literal)
-    };
-    !matched
+    hints
+        .required_literal
+        .as_ref()
+        .is_some_and(|literal| !literal.occurs_in(input, start))
+}
+
+impl RequiredLiteralHint {
+    fn occurs_in<I: Input>(&self, input: I, start: usize) -> bool {
+        if self.ascii_case_insensitive {
+            contains_ascii_case_insensitive_u16_from(input, start, &self.literal)
+        } else {
+            contains_u16_from(input, start, &self.literal)
+        }
+    }
 }
 
 // Detect a leading input-start assertion even when it is wrapped in the
@@ -651,6 +657,19 @@ pub fn execute_into_with_scratch<I: Input>(
     out: &mut [i32],
     scratch: &mut VmScratch,
 ) -> VmResult {
+    if fails_trailing_literal_hint(input, hints) {
+        return VmResult::NoMatch;
+    }
+    if fails_required_literal_hint(input, start_pos, hints) {
+        return VmResult::NoMatch;
+    }
+
+    // Fast path for simple single-matcher patterns.
+    // NB: Simple scans never hit the step limit (no backtracking).
+    if let Some(ref scan) = hints.simple_scan {
+        return write_whole_match(find_simple_scan(program, input, start_pos, scan), out);
+    }
+
     execute_into_impl(program, input, start_pos, hints, out, scratch)
 }
 
@@ -850,6 +869,7 @@ pub(crate) fn find_all_from(
     }
 }
 
+/// Keep the VM and its stack space out of the simple scans. Reuse a single VM for all starting positions.
 fn execute_into_impl<I: Input>(
     program: &Program,
     input: I,
@@ -858,20 +878,6 @@ fn execute_into_impl<I: Input>(
     out: &mut [i32],
     scratch: &mut VmScratch,
 ) -> VmResult {
-    if fails_trailing_literal_hint(input, hints) {
-        return VmResult::NoMatch;
-    }
-    if fails_required_literal_hint(input, start_pos, hints) {
-        return VmResult::NoMatch;
-    }
-
-    // Fast path for simple single-matcher patterns.
-    // NB: Simple scans never hit the step limit (no backtracking).
-    if let Some(ref scan) = hints.simple_scan {
-        return write_whole_match(find_simple_scan(program, input, start_pos, scan), out);
-    }
-
-    // Reuse a single VM across all starting positions to avoid repeated allocation.
     let mut vm = Vm::new(program, input, start_pos, scratch);
 
     // Anchored non-multiline: only try the requested start position.
