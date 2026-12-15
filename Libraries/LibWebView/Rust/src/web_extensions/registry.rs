@@ -261,6 +261,8 @@ pub struct Extension {
     pub manifest_json: Map<String, Value>,
     pub messages: LocalizedMessages,
     pub content_scripts: Vec<ContentScript>,
+    /// The file of user_scripts.api_script, read with the files of the content scripts.
+    pub user_script_api_script: Option<ContentScriptFile>,
     web_accessible_resources: WebAccessibleResources,
     display_name: String,
     /// Whether the profile had no UUID for the extension before it loaded, as for an extension that was just installed,
@@ -556,9 +558,26 @@ impl Extension {
                             path: path.clone(),
                         });
                     }
-                    content_script_files.push((index, kind, key, path, resource));
+                    content_script_files.push((Some(index), kind, key, path, resource));
                 }
             }
+        }
+        // NB: The API script of the user scripts goes into documents as content scripts do, so it counts with them.
+        let api_script_key = "user_scripts.api_script";
+        if let Some(path) = manifest
+            .user_scripts
+            .as_ref()
+            .and_then(|user_scripts| user_scripts.api_script.as_ref())
+        {
+            let resource = resolve_file(&files, path, api_script_key)?;
+            total_length = total_length.saturating_add(resource.reader.length());
+            if total_length > MAX_CONTENT_SCRIPT_BYTES {
+                return Err(LoadError::ContentScriptsTooLarge {
+                    key: api_script_key.to_owned(),
+                    path: path.clone(),
+                });
+            }
+            content_script_files.push((None, "js", api_script_key.to_owned(), path, resource));
         }
         let mut content_scripts: Vec<ContentScript> = manifest
             .content_scripts
@@ -569,6 +588,7 @@ impl Extension {
                 css: Vec::new(),
             })
             .collect();
+        let mut user_script_api_script = None;
         let mut total_length = 0u64;
         for (index, kind, key, path, resource) in content_script_files {
             let contents = read_text(&resource, path, &key)?;
@@ -583,6 +603,10 @@ impl Extension {
             let file = ContentScriptFile {
                 path: url_path_of(path).unwrap_or_default().trim_start_matches('/').to_owned(),
                 contents,
+            };
+            let Some(index) = index else {
+                user_script_api_script = Some(file);
+                continue;
             };
             let script = &mut content_scripts[index];
             if kind == "js" {
@@ -644,6 +668,7 @@ impl Extension {
             manifest_json,
             messages,
             content_scripts,
+            user_script_api_script,
             web_accessible_resources,
             display_name,
             is_new_to_profile,
@@ -2207,6 +2232,28 @@ mod tests {
                 path: "big.js".to_owned()
             }
         );
+    }
+
+    #[test]
+    fn the_api_script_of_user_scripts_is_read_with_the_content_scripts() {
+        let directory = extension_directory(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1", "user_scripts": { "api_script": "/api.js" } }"#,
+        );
+        directory.write("api.js", "api");
+        let extension = registry().load(&directory.path).unwrap();
+        let api_script = extension.user_script_api_script.unwrap();
+        assert_eq!(
+            (api_script.path.as_str(), api_script.contents.as_str()),
+            ("api.js", "api")
+        );
+
+        let directory = extension_directory(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1", "user_scripts": { "api_script": "gone.js" } }"#,
+        );
+        assert!(matches!(
+            registry().load(&directory.path).unwrap_err(),
+            LoadError::MissingFile { .. }
+        ));
     }
 
     #[test]
