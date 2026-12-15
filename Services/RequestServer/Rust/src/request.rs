@@ -31,6 +31,7 @@ use libhttp_rust::status::reason_phrase_for_code;
 use libipc_rust::wire::{ByteString, Decoder, Encoder, Utf8String};
 use liburl_rust::Url;
 use liburl_rust::url::{ExcludeFragment, HostKind};
+use libwebcommon_rust::fetch::request_body::RequestBody;
 use tokio::io::Interest;
 
 use crate::aia::{AiaCollector, explain_system_verifier_refusal};
@@ -2671,6 +2672,26 @@ impl Request {
         let Some(hints) = &self.web_request else {
             return false;
         };
+        // NB: The body is read only for the URLs that a listener asked to read the body of, and only from what is
+        //     sent: a request has its whole body at its start. Each request that follows a redirect reads it again,
+        //     which the bounded number of redirects bounds.
+        let mut request_body_form_data = None;
+        let mut request_body_bytes = None;
+        let mut request_body_error = None;
+        if !self.request_body.is_empty() && self.server.wants_request_body_of(&self.url) {
+            match RequestBody::of(self.request_headers.get(b"Content-Type").as_deref(), &self.request_body) {
+                RequestBody::FormData(pairs) => {
+                    request_body_form_data = Some(
+                        pairs
+                            .into_iter()
+                            .flat_map(|(name, value)| [ByteString(name.into_bytes()), ByteString(value.into_bytes())])
+                            .collect(),
+                    );
+                }
+                RequestBody::Raw { bytes, .. } => request_body_bytes = Some(bytes),
+                RequestBody::Error(error) => request_body_error = Some(ByteString(error.as_bytes().to_vec())),
+            }
+        }
         let web_request_id = self.server.allocate_web_request_id();
         let is_sent = self
             .server
@@ -2685,6 +2706,10 @@ impl Request {
                 document_url: hints.document_url.clone(),
                 document_namespace_id: hints.document_id.map(|(namespace_id, _)| namespace_id),
                 document_local_id: hints.document_id.map(|(_, local_id)| local_id),
+                request_body_form_data,
+                request_body_bytes,
+                request_body_size: self.request_body.len() as u64,
+                request_body_error,
             });
         if !is_sent {
             self.web_request_state = WebRequestState::Decided;
