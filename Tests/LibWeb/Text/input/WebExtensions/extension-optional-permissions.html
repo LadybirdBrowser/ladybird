@@ -1,0 +1,141 @@
+<!doctype html>
+<title>Optional permissions</title>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    // An extension asks for its optional permissions from a click on one of its pages. The user's answer, which the
+    // test gives, decides whether it gets them, and what it gets applies at once. It may give them up again.
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("optional-permissions"));
+        const { messages, nextMessage } = messageQueue();
+        try {
+            let pages = 0;
+            const openPage = async () => {
+                const iframe = document.createElement("iframe");
+                const from = `?${++pages}`;
+                iframe.src = `moz-extension://${uuid}/page.html${from}`;
+                document.body.appendChild(iframe);
+                const ready = await nextMessage(message => message.ready && message.from === from);
+                return { iframe, from, hasCookies: ready.hasCookies };
+            };
+            let page = await openPage();
+            const answerOf = async page => (await nextMessage(message => message.answer && message.from === page.from)).answer;
+            const call = async command => {
+                page.iframe.contentWindow.postMessage({ command }, "*");
+                return await answerOf(page);
+            };
+            // NB: The page is in another process, which the input reaches only through the UI process.
+            const clickWithoutAnswer = async command => {
+                page.iframe.contentWindow.postMessage({ onClick: true, command }, "*");
+                await nextMessage(message => message.armed && message.from === page.from);
+                // NB: The lines that the test printed may have moved the frame out of view.
+                page.iframe.scrollIntoView();
+                const rect = page.iframe.getBoundingClientRect();
+                const [x, y] = [rect.left + page.iframe.clientLeft + 5, rect.top + page.iframe.clientTop + 5];
+                await internals.mouseEventThroughUIProcess("mousedown", x, y);
+                await internals.mouseEventThroughUIProcess("mouseup", x, y);
+            };
+            const click = async command => {
+                await clickWithoutAnswer(command);
+                return await answerOf(page);
+            };
+            const show = (label, value) => println(`${label}: ${JSON.stringify(value)}`);
+
+            const server = httpTestServer();
+            let echoes = 0;
+            const echo = async (type, body) => {
+                const url = new URL(
+                    await server.createEcho("GET", `/optional-permissions-${uuid}-${++echoes}`, {
+                        status: 200,
+                        headers: { "Content-Type": type },
+                        body,
+                    })
+                );
+                url.hostname = "other.localhost";
+                return url;
+            };
+            const wanted = { permissions: ["cookies"], origins: ["*://other.localhost/*"] };
+            // NB: The content scripts that this copy of the test registers run only in its own frames.
+            const access = async () => {
+                const url = await echo("text/plain", "data");
+                show("fetch", await call({ call: "fetch", url: url.href }).then(answer => answer.result ?? answer.error));
+                const register = await call({ call: "register", match: `*://other.localhost/*${uuid}*` });
+                show("register", register.result ?? "refused");
+            };
+            // NB: The frame tells it loaded after the content script, which runs at its start, would have told.
+            const injectedInFrame = async () => {
+                const url = await echo(
+                    "text/html",
+                    `<script>parent.postMessage({ visited: location.pathname }, "*");<\/script>`
+                );
+                const frame = document.createElement("iframe");
+                frame.src = url.href;
+                document.body.appendChild(frame);
+                await nextMessage(message => message.visited === url.pathname);
+                frame.remove();
+                return messages.some(message => message.injected === url.pathname);
+            };
+
+            show("cookies API", page.hasCookies);
+            show("request without a click", await call({ call: "request", permissions: wanted }));
+            show("request of what is not optional", await click({ call: "request", permissions: { permissions: ["history"] } }));
+            show(
+                "request of what is required",
+                await click({ call: "request", permissions: { permissions: ["storage"], origins: ["*://required.localhost/*"] } })
+            );
+            await access();
+
+            await internals.answerNextExtensionPermissionPrompt(id, "deny");
+            show("denied", await click({ call: "request", permissions: wanted }));
+            show("contains", await call({ call: "contains", permissions: wanted }));
+
+            await internals.answerNextExtensionPermissionPrompt(id, "allow");
+            show("allowed", await click({ call: "request", permissions: wanted }));
+            show("onAdded", (await nextMessage(message => message.event === "onAdded" && message.from === page.from)).permissions);
+            show("contains", await call({ call: "contains", permissions: wanted }));
+            show("getAll", await call({ call: "getAll" }));
+            await access();
+            show("cookies API of a new page", (await openPage()).hasCookies);
+            // NB: What the extension has is granted again without asking.
+            show("request again", await click({ call: "request", permissions: wanted }));
+            show(
+                "register for good",
+                await call({ call: "register", match: `*://other.localhost/*${uuid}*`, keep: true })
+            );
+            show("injected", await injectedInFrame());
+
+            // NB: A blocking listener stops blocking as soon as the permission to block goes.
+            const blocking = { permissions: ["webRequestBlocking"] };
+            const loads = async () => {
+                const url = await echo("text/plain", "data");
+                const answer = await call({ call: "fetch", url: url.href });
+                return answer.result ?? "blocked";
+            };
+            await internals.answerNextExtensionPermissionPrompt(id, "allow");
+            show("allowed to block", await click({ call: "request", permissions: blocking }));
+            show("onAdded", (await nextMessage(message => message.event === "onAdded" && message.from === page.from)).permissions);
+            show("listen", await call({ call: "block", match: `*://other.localhost/*${uuid}*` }));
+            show("fetch while blocking", await loads());
+            show("remove blocking", await call({ call: "remove", permissions: blocking }));
+            show("onRemoved", (await nextMessage(message => message.event === "onRemoved" && message.from === page.from)).permissions);
+            show("fetch after remove", await loads());
+
+            show("remove", await call({ call: "remove", permissions: wanted }));
+            show("onRemoved", (await nextMessage(message => message.event === "onRemoved" && message.from === page.from)).permissions);
+            show("contains", await call({ call: "contains", permissions: wanted }));
+            await access();
+            show("injected", await injectedInFrame());
+
+            // NB: A prompt that waits for its answer as the extension stops is answered no, and stops no later one.
+            await internals.answerNextExtensionPermissionPrompt(id, "hold");
+            await clickWithoutAnswer({ call: "request", permissions: wanted });
+            show("request while one waits", await click({ call: "request", permissions: wanted }));
+            await internals.restartExtensionAsAtBrowserStart(id);
+            page = await openPage();
+            await internals.answerNextExtensionPermissionPrompt(id, "allow");
+            show("request once the extension loaded again", await click({ call: "request", permissions: wanted }));
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

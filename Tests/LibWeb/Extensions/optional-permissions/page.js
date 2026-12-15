@@ -1,0 +1,50 @@
+// Runs the calls that the test that framed this page sends: at once, or from the next click on the page, which gives
+// the page user activation. Each message names the page by the query of its URL.
+const from = location.search;
+const post = message => parent.postMessage({ ...message, from }, "*");
+const run = async command => {
+    try {
+        switch (command.call) {
+            case "fetch":
+                await (await fetch(command.url)).text();
+                return { result: "read" };
+            case "register": {
+                // NB: A content script that runs before the scripts of the page tells the test where it ran.
+                const registered = await browser.contentScripts.register({
+                    matches: [command.match],
+                    js: [{ code: 'parent.postMessage({ injected: location.pathname }, "*");' }],
+                    runAt: "document_start",
+                    allFrames: true,
+                });
+                if (!command.keep) await registered.unregister();
+                return { result: "registered" };
+            }
+            case "block":
+                browser.webRequest.onBeforeRequest.addListener(() => ({ cancel: true }), { urls: [command.match] }, [
+                    "blocking",
+                ]);
+                return { result: "listening" };
+            default:
+                return { result: await browser.permissions[command.call](command.permissions) };
+        }
+    } catch (error) {
+        return { error: error.message };
+    }
+};
+let commandOnClick = null;
+document.addEventListener("click", async () => {
+    const command = commandOnClick;
+    commandOnClick = null;
+    post({ answer: await run(command) });
+});
+addEventListener("message", async event => {
+    if (event.data.onClick) {
+        commandOnClick = event.data.command;
+        post({ armed: true });
+        return;
+    }
+    post({ answer: await run(event.data.command) });
+});
+browser.permissions.onAdded.addListener(permissions => post({ event: "onAdded", permissions }));
+browser.permissions.onRemoved.addListener(permissions => post({ event: "onRemoved", permissions }));
+post({ ready: true, hasCookies: browser.cookies !== undefined });

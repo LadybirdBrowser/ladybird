@@ -1,0 +1,8 @@
+{
+    "manifest_version": 2,
+    "name": "Optional permissions test extension",
+    "version": "1.0",
+    "permissions": ["storage", "webRequest", "*://required.localhost/*"],
+    "optional_permissions": ["cookies", "webRequestBlocking", "*://other.localhost/*"],
+    "web_accessible_resources": ["page.html", "page.js"]
+}

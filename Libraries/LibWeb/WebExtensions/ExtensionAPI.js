@@ -103,6 +103,12 @@
     }
 
     const bootstrap = JSONParse(bootstrapJSON);
+    // NB: Only a window has the user activation that permissions.request() needs.
+    const userActivation = isContentScript ? undefined : globalObject.navigator?.userActivation;
+    const userActivationIsActive =
+        userActivation === undefined
+            ? undefined
+            : ObjectGetOwnPropertyDescriptor(ObjectGetPrototypeOf(userActivation), "isActive").get;
     const manifestJSON = JSONStringify(bootstrap.manifest);
     const messages = new MapConstructor(ObjectEntries(bootstrap.messages));
 
@@ -184,6 +190,8 @@
     const onCookieChanged = makeEvent();
     const onHistoryVisited = makeEvent();
     const onHistoryVisitRemoved = makeEvent();
+    const onPermissionsAdded = makeEvent();
+    const onPermissionsRemoved = makeEvent();
     // NB: The onChange events of the settings, by "namespace.name", one in each of the chrome and browser namespaces.
     const settingChangeEvents = new MapConstructor();
     const onActionClicked = makeEvent();
@@ -1261,6 +1269,27 @@
             dispatchEvent(onAlarm, JSONParse(json));
             return;
         }
+        if (text === "permissions.onAdded" || text === "permissions.onRemoved") {
+            const permissions = JSONParse(json)[0];
+            // NB: What the page asks of its permissions follows the change. The namespaces of the API that the page
+            //     has stay as they were built.
+            const own = bootstrap.permissions;
+            if (text === "permissions.onAdded") {
+                // NB: A page that was made as the change came may have its permissions already.
+                own.api = without(own.api, permissions.permissions);
+                own.hosts = without(own.hosts, permissions.origins);
+                for (let i = 0; i < permissions.permissions.length; ++i)
+                    call(ArrayPrototypePush, own.api, permissions.permissions[i]);
+                for (let i = 0; i < permissions.origins.length; ++i)
+                    call(ArrayPrototypePush, own.hosts, permissions.origins[i]);
+                dispatchEvent(onPermissionsAdded, [permissions]);
+            } else {
+                own.api = without(own.api, permissions.permissions);
+                own.hosts = without(own.hosts, permissions.origins);
+                dispatchEvent(onPermissionsRemoved, [permissions]);
+            }
+            return;
+        }
         if (text === "storage.onChanged") {
             const changesAndAreaName = JSONParse(json);
             dispatchStorageChange(changesAndAreaName[0], changesAndAreaName[1]);
@@ -1638,6 +1667,15 @@
     }
 
     // Whether the manifest asks for the API permission, as the Hub read it.
+    // The names of the list that are not among the removed ones.
+    function without(names, removed) {
+        const result = [];
+        for (let i = 0; i < names.length; ++i) {
+            if (!call(ArrayPrototypeIncludes, removed, names[i])) call(ArrayPrototypePush, result, names[i]);
+        }
+        return result;
+    }
+
     function hasPermission(name) {
         const permissions = bootstrap.permissions.api;
         for (let i = 0; i < permissions.length; ++i) {
@@ -2434,14 +2472,21 @@
             onBoundsChanged: makeEvent().event,
         };
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions
-        // NB: The permissions of the extension never change, so onAdded and onRemoved never fire.
         api.permissions = {
             contains: permissionsFunction("contains"),
             getAll: permissionsFunction("getAll", () => []),
-            request: permissionsFunction("request"),
+            // NB: The Hub checks the activation too, as it knows of the input that it delivered.
+            request: promiseFunction(takesCallbacks, args => {
+                if (userActivation === undefined || !call(userActivationIsActive, userActivation)) {
+                    return new PromiseConstructor(() => {
+                        throw new ErrorConstructor("permissions.request may only be called from a user input handler");
+                    });
+                }
+                return request("permissions", "request", firstArgument(args));
+            }),
             remove: permissionsFunction("remove"),
-            onAdded: makeEvent().event,
-            onRemoved: makeEvent().event,
+            onAdded: onPermissionsAdded.event,
+            onRemoved: onPermissionsRemoved.event,
         };
         // NB: Only an extension with the alarms permission has the alarms API.
         if (bootstrap.alarms === true) api.alarms = buildAlarms(takesCallbacks);
