@@ -392,6 +392,11 @@ void ConnectionFromUI::answer_extension_install(u64 request_id, bool accepted)
     Application::the().answer_extension_install(request_id, accepted);
 }
 
+void ConnectionFromUI::answer_extension_permission_prompt(u64 request_id, bool accepted)
+{
+    Application::the().answer_extension_permission_prompt(request_id, accepted);
+}
+
 void ConnectionFromUI::pip_did_resize(u64 view_id, Gfx::IntSize size)
 {
     if (auto* window = PictureInPictureWindowInUI::find(view_id))

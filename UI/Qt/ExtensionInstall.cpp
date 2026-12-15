@@ -8,6 +8,7 @@
 #include <UI/Qt/ExtensionInstall.h>
 #include <UI/Qt/StringUtils.h>
 
+#include <QApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -165,6 +166,76 @@ void show_extension_install_prompt(Hub::ExtensionInstallPrompt const& prompt)
     QObject::connect(dialog, &QObject::destroyed, [request_id] {
         if (auto* hub = HubConnection::the_if_connected())
             hub->async_answer_extension_install(request_id, false);
+    });
+    dialog->open();
+}
+
+static QString permission_prompt_name(u64 request_id)
+{
+    return QString("extension-permission-prompt-%1").arg(request_id);
+}
+
+void close_extension_permission_prompt(u64 request_id)
+{
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        if (widget->objectName() == permission_prompt_name(request_id))
+            widget->close();
+    }
+}
+
+// NB: As with the install prompt, all of it is plain text from the Hub.
+void show_extension_permission_prompt(Hub::ExtensionPermissionPrompt const& prompt)
+{
+    auto request_id = prompt.request_id;
+
+    auto* dialog = new QDialog(dialog_parent());
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setObjectName(permission_prompt_name(request_id));
+    // FIXME: Words for the user.
+    dialog->setWindowTitle("Extension Permissions");
+    dialog->setMinimumWidth(440);
+    dialog->setMaximumSize(640, 720);
+
+    auto* layout = new QVBoxLayout(dialog);
+    auto* title = plain_label(qstring_from_ak_string(prompt.title), dialog);
+    auto title_font = title->font();
+    title_font.setBold(true);
+    title_font.setPointSizeF(title_font.pointSizeF() * 1.2);
+    title->setFont(title_font);
+    layout->addWidget(title);
+
+    auto* scroll_area = new QScrollArea(dialog);
+    scroll_area->setWidgetResizable(true);
+    scroll_area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* content = new QWidget(scroll_area);
+    auto* content_layout = new QVBoxLayout(content);
+    content_layout->addWidget(plain_label(qstring_from_ak_string(prompt.intro), content));
+    add_permission_groups(*content_layout, content, prompt.groups);
+    content_layout->addStretch();
+    scroll_area->setWidget(content);
+    layout->addWidget(scroll_area, 1);
+
+    auto* buttons = new QDialogButtonBox(dialog);
+    // FIXME: Words for the user.
+    auto* deny_button = buttons->addButton("Deny", QDialogButtonBox::RejectRole);
+    auto* allow_button = buttons->addButton("Allow", QDialogButtonBox::AcceptRole);
+    // NB: The default answer grants nothing, so that a key pressed by mistake as the prompt appears grants nothing.
+    allow_button->setAutoDefault(false);
+    deny_button->setAutoDefault(true);
+    deny_button->setDefault(true);
+    deny_button->setFocus();
+    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+
+    QObject::connect(dialog, &QDialog::accepted, dialog, [request_id] {
+        if (auto* hub = HubConnection::the_if_connected())
+            hub->async_answer_extension_permission_prompt(request_id, true);
+    });
+    // NB: A prompt that goes away unanswered denies. The Hub ignores the answer to a prompt that was answered already.
+    QObject::connect(dialog, &QObject::destroyed, [request_id] {
+        if (auto* hub = HubConnection::the_if_connected())
+            hub->async_answer_extension_permission_prompt(request_id, false);
     });
     dialog->open();
 }

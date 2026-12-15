@@ -182,6 +182,30 @@ void Application::show_extension_install_prompt(WebView::ExtensionInstallPrompt 
     });
 }
 
+void Application::show_extension_permission_prompt(WebView::ExtensionPermissionPrompt const& prompt)
+{
+    auto* ui = ConnectionFromUI::the();
+    if (!ui) {
+        WebView::Application::show_extension_permission_prompt(prompt);
+        return;
+    }
+    Vector<Hub::ExtensionPermissionGroup> groups;
+    for (auto const& group : prompt.groups)
+        groups.append({ .heading = group.heading, .lines = group.lines });
+    ui->async_extension_permission_prompt({
+        .request_id = prompt.request_id,
+        .title = prompt.title,
+        .intro = prompt.intro,
+        .groups = move(groups),
+    });
+}
+
+void Application::close_extension_permission_prompt(u64 request_id)
+{
+    if (auto* ui = ConnectionFromUI::the())
+        ui->async_extension_permission_prompt_close(request_id);
+}
+
 void Application::show_extension_notice(String const& title, String const& text)
 {
     if (auto* ui = ConnectionFromUI::the())
