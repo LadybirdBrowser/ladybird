@@ -56,8 +56,6 @@
                 if (event === "onCompleted" || event === "onErrorOccurred" || event === "onBeforeRedirect")
                     lastEventOf[name]();
                 if (event === "onSendHeaders" && name === "aborted") headersOfAbortedSent();
-                // NB: The answer of a listener of onAuthRequired is not used yet, so this leaves the response alone.
-                if (event === "onAuthRequired") return { cancel: true };
             },
             filter,
             extraInfoSpec

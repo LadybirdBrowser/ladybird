@@ -39,11 +39,12 @@ pub const EVENTS: [&str; 9] = [
 
 /// The events whose listeners may block the request, and the events whose listeners may see the headers of the
 /// request, or of the response.
-// FIXME: Let a blocking listener of onAuthRequired answer the authentication. That gives credentials from an extension to
-//        the network stack, a privileged path that needs its own design: which requests, which permission, and the
-//        credentials never visible to the process of the page. Until then a listener that asks to block it only sees
-//        the event, as password managers add one as they start and must not fail there.
-const BLOCKING_EVENTS: [&str; 3] = ["onBeforeRequest", "onBeforeSendHeaders", "onHeadersReceived"];
+const BLOCKING_EVENTS: [&str; 4] = [
+    "onBeforeRequest",
+    "onBeforeSendHeaders",
+    "onHeadersReceived",
+    "onAuthRequired",
+];
 const REQUEST_HEADERS_EVENTS: [&str; 2] = ["onBeforeSendHeaders", "onSendHeaders"];
 const RESPONSE_HEADERS_EVENTS: [&str; 5] = [
     "onHeadersReceived",
@@ -91,6 +92,9 @@ const MAX_LISTENERS_PER_DOCUMENT: usize = 1024;
 const MAX_FILTER_URLS: usize = 16 * 1024;
 /// The most blocking listeners whose filters are kept for the next start.
 const MAX_RECORDED_LISTENERS: usize = 64;
+
+/// The longest user name and password that a blocking listener of onAuthRequired may give.
+const MAX_CREDENTIAL_LENGTH: usize = 4 * 1024;
 
 /// The longest URL that a blocking listener may redirect a request to.
 const MAX_REDIRECT_URL_LENGTH: usize = 2 * 1024 * 1024;
@@ -195,6 +199,33 @@ pub type DataResponse = (String, Vec<u8>);
 /// Decodes a data: URL that a listener redirects a request to, see parse_blocking_response().
 pub type DecodeDataUrl<'a> = &'a dyn Fn(&Url) -> Option<DataResponse>;
 
+/// The user name and the password that a blocking listener of onAuthRequired gives. They are secrets, so they are never
+/// printed, and this copy is zeroed as it goes. NB: Zeroing is best effort: the JSON of the answer and the copies on
+/// the way to RequestServer are not.
+#[derive(Default, PartialEq)]
+pub struct Credentials {
+    pub username: String,
+    pub password: String,
+}
+
+impl std::fmt::Debug for Credentials {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Credentials")
+    }
+}
+
+impl Drop for Credentials {
+    fn drop(&mut self) {
+        for string in [&mut self.username, &mut self.password] {
+            // SAFETY: Zero bytes are valid UTF-8.
+            for byte in unsafe { string.as_bytes_mut() } {
+                // SAFETY: The byte is valid to write.
+                unsafe { std::ptr::write_volatile(byte, 0) };
+            }
+        }
+    }
+}
+
 /// What a blocking listener asked for.
 #[derive(Debug, Default, PartialEq)]
 pub struct BlockingResponse {
@@ -208,6 +239,8 @@ pub struct BlockingResponse {
     /// The headers that replace those of the request, for onBeforeSendHeaders, or of the response, for
     /// onHeadersReceived.
     pub headers: Option<Vec<Header>>,
+    /// The credentials that answer a request for authentication, for onAuthRequired.
+    pub credentials: Option<Credentials>,
 }
 
 /// The webRequest listeners of the pages of an extension.
@@ -217,6 +250,8 @@ pub struct WebRequestListeners {
     /// The patterns of `host_permissions`, as the manifest gave them.
     host_permission_patterns: Vec<String>,
     may_block: bool,
+    /// Whether the listeners of onAuthRequired may block, which webRequestAuthProvider also allows, as in other browsers.
+    may_provide_auth: bool,
     /// Whether webRequest.filterResponseData() may filter the responses that the host permissions grant: with
     /// webRequestBlocking, and from manifest version 3 on also with webRequestFilterResponse, as in other browsers.
     may_filter_responses: bool,
@@ -247,6 +282,8 @@ impl WebRequestListeners {
             host_permissions,
             host_permission_patterns: manifest.permissions.hosts.clone(),
             may_block: manifest.permissions.has("webRequestBlocking"),
+            may_provide_auth: manifest.permissions.has("webRequestBlocking")
+                || manifest.permissions.has("webRequestAuthProvider"),
             may_filter_responses: manifest.permissions.has("webRequestBlocking")
                 && (manifest.manifest_version < 3 || manifest.permissions.has("webRequestFilterResponse")),
             uuid: uuid.to_owned(),
@@ -352,6 +389,7 @@ impl WebRequestListeners {
         let mut blocking = false;
         let mut with_headers = false;
         let mut with_request_body = false;
+        let mut async_blocking = false;
         match extra_info_spec {
             Value::Null => {}
             Value::Array(options) => {
@@ -363,14 +401,21 @@ impl WebRequestListeners {
                         Some("requestHeaders") => with_headers |= REQUEST_HEADERS_EVENTS.contains(&event),
                         Some("responseHeaders") => with_headers |= RESPONSE_HEADERS_EVENTS.contains(&event),
                         Some("requestBody") => with_request_body |= event == "onBeforeRequest",
-                        Some("extraHeaders" | "asyncBlocking") => {}
+                        // NB: An asyncBlocking listener of onAuthRequired answers through a callback, as in other
+                        //     browsers, which its page passes on as any other answer.
+                        Some("asyncBlocking") => async_blocking |= event == "onAuthRequired",
+                        Some("extraHeaders") => {}
                         _ => return Err(format!("{option} is not an option of the listener")),
                     }
                 }
             }
             _ => return Err("The options of the listener are not a list".to_owned()),
         }
-        if blocking && !self.may_block {
+        if blocking && async_blocking {
+            return Err("The blocking and asyncBlocking options exclude each other".to_owned());
+        }
+        blocking |= async_blocking;
+        if blocking && !(self.may_block || (event == "onAuthRequired" && self.may_provide_auth)) {
             return Err("Blocking listeners need the webRequestBlocking permission".to_owned());
         }
         Ok(Listener {
@@ -893,6 +938,17 @@ fn parse_headers(value: &Value) -> Option<Vec<Header>> {
         .collect()
 }
 
+/// The credentials of an answer to onAuthRequired, if both are strings that RequestServer can give the network.
+fn parse_credentials(value: &Value) -> Option<Credentials> {
+    let is_valid = |string: &str| string.len() <= MAX_CREDENTIAL_LENGTH && !string.contains('\0');
+    let username = value.get("username")?.as_str().filter(|username| is_valid(username))?;
+    let password = value.get("password")?.as_str().filter(|password| is_valid(password))?;
+    Some(Credentials {
+        username: username.to_owned(),
+        password: password.to_owned(),
+    })
+}
+
 /// What the JSON of the answer of a document's blocking listeners to the event of the request asks for. A cancel
 /// overrides the rest. Each other part lists what each listener gave for it, in the order of the listeners, and the
 /// first that is valid counts. A redirect, for onBeforeRequest and onHeadersReceived, is to an http or https URL other
@@ -900,7 +956,7 @@ fn parse_headers(value: &Value) -> Option<Vec<Header>> {
 /// to a data: URL of at most `MAX_DATA_REDIRECT_URL_LENGTH` that it decodes to the MIME type and the body that answer the
 /// request. The headers replace those of the
 /// request, for onBeforeSendHeaders, or of the response, for onHeadersReceived, and a list with one header that is not
-/// valid is not.
+/// valid is not. The credentials answer onAuthRequired.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/BlockingResponse
 pub fn parse_blocking_response(
     json: &str,
@@ -974,12 +1030,17 @@ pub fn parse_blocking_response(
         "onHeadersReceived" => candidates("responseHeaders").iter().find_map(parse_headers),
         _ => None,
     };
+    let credentials = candidates("authCredentials")
+        .iter()
+        .filter(|_| event == "onAuthRequired")
+        .find_map(parse_credentials);
     BlockingResponse {
         cancel: false,
         redirect_url,
         data_response,
         refused_data_redirects,
         headers,
+        credentials,
     }
 }
 
@@ -1557,6 +1618,74 @@ mod tests {
     }
 
     #[test]
+    fn blocking_listeners_of_auth_requests_need_a_permission_and_answer_with_credentials() {
+        let blocking = r#"["onAuthRequired",1,{"urls":["<all_urls>"]},["blocking"]]"#;
+        assert!(add(&mut listeners(&["webRequest", "<all_urls>"]), blocking).is_err());
+        let async_blocking = r#"["onAuthRequired",1,{"urls":["<all_urls>"]},["asyncBlocking"]]"#;
+        assert!(add(&mut listeners(&["webRequest", "<all_urls>"]), async_blocking).is_err());
+        let both = r#"["onAuthRequired",1,{"urls":["<all_urls>"]},["blocking","asyncBlocking"]]"#;
+        assert!(
+            add(
+                &mut listeners(&["webRequest", "webRequestBlocking", "<all_urls>"]),
+                both
+            )
+            .is_err()
+        );
+        let mut auth_provider = listeners(&["webRequest", "webRequestAuthProvider", "<all_urls>"]);
+        assert!(add(&mut auth_provider, blocking).is_ok());
+        assert!(
+            add(
+                &mut auth_provider,
+                r#"["onHeadersReceived",2,{"urls":["<all_urls>"]},["blocking"]]"#
+            )
+            .is_err()
+        );
+        let mut info = request("https://a.org/", "xmlhttprequest", None);
+        info.status_code = Some(401);
+        let recipients = auth_provider.recipients("onAuthRequired", &info);
+        assert_eq!(recipients.len(), 1);
+        assert!(recipients[0].blocking);
+        // NB: An extension without the host permission for the URL of the request never sees it.
+        let mut other_host = listeners(&["webRequest", "webRequestBlocking", "*://b.org/*"]);
+        assert!(
+            add(
+                &mut other_host,
+                r#"["onAuthRequired",1,{"urls":["<all_urls>"]},["blocking"]]"#
+            )
+            .is_ok()
+        );
+        assert!(other_host.recipients("onAuthRequired", &info).is_empty());
+
+        let credentials = |username: &str, password: &str| {
+            Some(Credentials {
+                username: username.to_owned(),
+                password: password.to_owned(),
+            })
+        };
+        let auth = |json: &str| parse(json, "onAuthRequired");
+        assert_eq!(
+            auth(r#"{"authCredentials":[{"username":"a","password":"b"},{"username":"c","password":"d"}]}"#)
+                .credentials,
+            credentials("a", "b")
+        );
+        // The first valid credentials count, and a cancel overrides them.
+        assert_eq!(
+            auth(r#"{"authCredentials":[{"username":"a"},{"username":"a\u0000","password":""},{"username":"","password":"p"}]}"#)
+                .credentials,
+            credentials("", "p")
+        );
+        let cancel = auth(r#"{"cancel":true,"authCredentials":[{"username":"a","password":"b"}]}"#);
+        assert!(cancel.cancel && cancel.credentials.is_none());
+        let long = "x".repeat(MAX_CREDENTIAL_LENGTH + 1);
+        let too_long = format!(r#"{{"authCredentials":[{{"username":"{long}","password":"b"}}]}}"#);
+        assert_eq!(auth(&too_long).credentials, None);
+        // Only onAuthRequired takes credentials, and they are never printed.
+        let other = r#"{"authCredentials":[{"username":"a","password":"b"}]}"#;
+        assert_eq!(parse(other, "onHeadersReceived").credentials, None);
+        assert_eq!(format!("{:?}", auth(other).credentials), "Some(Credentials)");
+    }
+
+    #[test]
     fn listeners_of_auth_requests_only_see_them() {
         let mut listeners = listeners(&["webRequest", "webRequestBlocking", "<all_urls>"]);
         assert!(
@@ -1582,7 +1711,7 @@ mod tests {
         info.response_headers = &headers;
         let recipients = listeners.recipients("onAuthRequired", &info);
         assert_eq!(recipients.len(), 1);
-        assert!(!recipients[0].blocking);
+        assert!(recipients[0].blocking);
         let arguments: Value = serde_json::from_str(&recipients[0].arguments_json).unwrap();
         assert_eq!(arguments[1]["scheme"], "basic");
         assert_eq!(arguments[1]["realm"], r#"Some "realm""#);

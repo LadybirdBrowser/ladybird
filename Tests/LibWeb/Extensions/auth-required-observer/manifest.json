@@ -1,0 +1,10 @@
+{
+    "manifest_version": 2,
+    "name": "onAuthRequired observer test extension",
+    "version": "1.0",
+    "permissions": ["webRequest", "*://*.authrequired.localhost/*"],
+    "background": {
+        "scripts": ["background.js"]
+    },
+    "web_accessible_resources": ["war/*"]
+}
