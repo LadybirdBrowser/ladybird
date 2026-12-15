@@ -423,10 +423,24 @@ ByteBuffer RequestServerManager::load_or_create_site_cache_key() const
 {
     auto path = LexicalPath::join(Application::request_server_options().cache_path, "RequestServer"sv, "SiteCacheKey"sv);
 
-    if (auto file = Core::File::open(path.string(), Core::File::OpenMode::Read); !file.is_error()) {
-        if (auto key = file.value()->read_until_eof(); !key.is_error() && key.value().size() == site_cache_key_size)
-            return key.release_value();
-    }
+    // NB: Only a regular file of the key's size is read, so a link or a special file such as a FIFO is never followed or
+    //     waited on.
+    auto read_key = [&]() -> ErrorOr<ByteBuffer> {
+        auto mode = Core::File::OpenMode::Read | Core::File::OpenMode::NoFollow;
+#if !defined(AK_OS_WINDOWS)
+        // NB: Opening a FIFO for reading waits for a writer unless the open is non-blocking.
+        mode |= Core::File::OpenMode::Nonblocking;
+#endif
+        auto file = TRY(Core::File::open(path.string(), mode));
+        auto stat = TRY(file->stat());
+        if (!S_ISREG(stat.st_mode) || static_cast<u64>(stat.st_size) != site_cache_key_size)
+            return Error::from_errno(EINVAL);
+        auto key = TRY(ByteBuffer::create_uninitialized(site_cache_key_size));
+        TRY(file->read_until_filled(key.bytes()));
+        return key;
+    };
+    if (auto key = read_key(); !key.is_error())
+        return key.release_value();
 
     // Nothing can find the caches of sites that were named with another key.
     (void)FileSystem::remove(sites_directory(), FileSystem::RecursionMode::Allowed);
@@ -436,7 +450,9 @@ ByteBuffer RequestServerManager::load_or_create_site_cache_key() const
 
     auto store_key = [&]() -> ErrorOr<void> {
         TRY(Core::Directory::create(path.parent(), Core::Directory::CreateDirectories::Yes));
-        auto file = TRY(Core::File::open(path.string(), Core::File::OpenMode::Write, 0600));
+        // NB: The old key file is unlinked and a new one created, so that a link left in its place is never written through.
+        (void)FileSystem::remove(path.string(), FileSystem::RecursionMode::Disallowed);
+        auto file = TRY(Core::File::open(path.string(), Core::File::OpenMode::Write | Core::File::OpenMode::MustBeNew, 0600));
         return file->write_until_depleted(key.bytes());
     };
     if (auto result = store_key(); result.is_error())
@@ -465,25 +481,39 @@ Vector<ByteString> RequestServerManager::dormant_site_cache_paths()
     return paths;
 }
 
-static void for_each_file_under(ByteString const& directory, Function<void(ByteString const&, struct stat const&)> const& callback)
+// NB: A RequestServer can plant links in its cache directory, so they are neither followed nor counted.
+static void for_each_file_under(ByteString const& directory, Function<void(struct stat const&)> const& callback)
 {
+#ifdef AK_OS_WINDOWS
+    // FIXME: Walk with directory handles, so that an entry swapped for a reparse point mid-walk is not followed.
+    if (FileSystem::is_link(directory))
+        return;
     Core::DirIterator iterator(directory, Core::DirIterator::SkipParentAndBaseDir);
     while (iterator.has_next()) {
         auto path = iterator.next_full_path();
+        if (FileSystem::is_link(path))
+            continue;
         auto stat = Core::File::stat(path);
         if (stat.is_error())
             continue;
         if (S_ISDIR(stat.value().st_mode))
             for_each_file_under(path, callback);
-        else
-            callback(path, stat.value());
+        else if (S_ISREG(stat.value().st_mode))
+            callback(stat.value());
     }
+#else
+    (void)FileSystem::for_each_entry_without_following_links(directory, [&](int, StringView, struct stat const& stat) -> ErrorOr<void> {
+        if (S_ISREG(stat.st_mode))
+            callback(stat);
+        return {};
+    });
+#endif
 }
 
 static UnixDateTime last_use_of_site_cache(ByteString const& path)
 {
     UnixDateTime last_use;
-    for_each_file_under(path, [&](auto const&, struct stat const& stat) {
+    for_each_file_under(path, [&](struct stat const& stat) {
         last_use = max(last_use, UnixDateTime::from_seconds_since_epoch(stat.st_mtime));
     });
     return last_use;
@@ -499,7 +529,7 @@ NonnullRefPtr<Core::Promise<Requests::CacheSizes>> RequestServerManager::estimat
     auto estimation = adopt_ref(*new Estimation);
 
     for (auto const& path : dormant_site_cache_paths()) {
-        for_each_file_under(path, [&](auto const&, struct stat const& stat) {
+        for_each_file_under(path, [&](struct stat const& stat) {
             estimation->sizes.total += stat.st_size;
             if (UnixDateTime::from_seconds_since_epoch(stat.st_mtime) >= since)
                 estimation->sizes.since_requested_time += stat.st_size;
@@ -560,7 +590,7 @@ HashMap<ByteString, RequestServerManager::DormantSiteCache>& RequestServerManage
         HashMap<ByteString, DormantSiteCache> caches;
         for (auto const& path : dormant_site_cache_paths()) {
             DormantSiteCache cache;
-            for_each_file_under(path, [&](auto const&, struct stat const& stat) {
+            for_each_file_under(path, [&](struct stat const& stat) {
                 cache.last_use = max(cache.last_use, UnixDateTime::from_seconds_since_epoch(stat.st_mtime));
                 cache.size += stat.st_size;
             });
