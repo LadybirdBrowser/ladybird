@@ -238,6 +238,34 @@ TEST_CASE(helper_reports_carry_the_platform_features_they_were_launched_with)
     EXPECT(saved_report_text(*report, SIGSEGV).release_value().contains(description));
 }
 
+TEST_CASE(compositor_crashes_identify_the_devices_that_did_the_work)
+{
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::Compositor));
+    report->set_platform_features_description("GPU device: Probed GPU (1234:5678)\n"sv);
+    auto status = crash_child_running(*report, [] {
+        Core::CrashHandler::record_vulkan_device("Painting GPU (8086:1234)"sv);
+        Core::CrashHandler::record_webgl_device("226:128"sv, "ANGLE\nRenderer"sv);
+        raise(SIGABRT);
+    });
+    auto text = saved_report_text(*report, status).release_value();
+    EXPECT(text.contains("GPU device: Probed GPU (1234:5678)\n"sv));
+    EXPECT(text.contains("Compositor Vulkan device: Painting GPU (8086:1234)\n"sv));
+    EXPECT(text.contains("WebGL EGL render node: 226:128\n"sv));
+    EXPECT(text.contains("WebGL GL_RENDERER: ANGLE?Renderer\n"sv));
+}
+
+TEST_CASE(a_compositor_without_webgl_does_not_report_a_renderer)
+{
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::Compositor));
+    auto status = crash_child_running(*report, [] {
+        Core::CrashHandler::record_vulkan_device("Painting GPU"sv);
+        raise(SIGABRT);
+    });
+    auto text = saved_report_text(*report, status).release_value();
+    EXPECT(text.contains("Compositor Vulkan device: Painting GPU\n"sv));
+    EXPECT(!text.contains("WebGL"sv));
+}
+
 TEST_CASE(reports_of_processes_without_platform_features_say_so)
 {
     auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));

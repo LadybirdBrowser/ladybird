@@ -5,6 +5,7 @@
  */
 
 #include <AK/StackUnwinder.h>
+#include <AK/StringView.h>
 #include <LibCore/CrashHandler.h>
 #include <LibCore/CrashHandlerPlatform.h>
 #include <LibCore/System.h>
@@ -89,6 +90,25 @@ bool CrashHandler::write_record(void const* data, size_t size, u64 offset)
         offset += written;
     }
     return true;
+}
+
+void CrashHandler::record_vulkan_device(StringView device)
+{
+    if (s_report_fd < 0)
+        return;
+    VulkanDescription description;
+    (void)device.copy_characters_to_buffer(description.device.data(), description.device.size());
+    write_record(&description, sizeof(description), process_description_offset);
+}
+
+void CrashHandler::record_webgl_device(StringView render_node, StringView renderer)
+{
+    if (s_report_fd < 0)
+        return;
+    WebGLDescription description;
+    (void)render_node.copy_characters_to_buffer(description.render_node.data(), description.render_node.size());
+    (void)renderer.copy_characters_to_buffer(description.renderer.data(), description.renderer.size());
+    write_record(&description, sizeof(description), process_description_offset + sizeof(VulkanDescription));
 }
 
 static bool read_stack_frame(void*, FlatPtr address, FlatPtr* frame)

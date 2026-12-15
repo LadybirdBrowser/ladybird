@@ -26,6 +26,7 @@ extern "C" {
 #include <AK/ScopeGuard.h>
 #include <AK/String.h>
 #include <Compositor/PaintingSurface.h>
+#include <LibCore/CrashHandler.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/SharedImageBuffer.h>
 #ifdef USE_VULKAN_DMABUF_IMAGES
@@ -548,6 +549,18 @@ OwnPtr<OpenGLContext> OpenGLContext::create_on_display(RefPtr<Gfx::SkiaBackendCo
             dbgln("Compositor: ANGLE cannot import EGL images; falling back to a CPU painting surface");
             use_cpu_painting_surface = true;
         }
+    }
+#    endif
+
+#    if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
+    if (s_context_counts.is_empty() && eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context)) {
+        ByteString node = "unavailable"sv;
+#        ifdef USE_VULKAN_DMABUF_IMAGES
+        if (display_node.has_value())
+            node = display_node->to_byte_string();
+#        endif
+        auto const* renderer = reinterpret_cast<char const*>(glGetString(GL_RENDERER));
+        Core::CrashHandler::record_webgl_device(node, renderer ? StringView { renderer, strlen(renderer) } : "unavailable"sv);
     }
 #    endif
 
