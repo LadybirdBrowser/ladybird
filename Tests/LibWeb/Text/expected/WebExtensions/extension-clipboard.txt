@@ -1,6 +1,6 @@
 clipboard: writeText() resolved with undefined, readText() resolved with "text of clipboard"
 clipboard background page: writeText() resolved, readText() resolved
-clipboard after unload: writeText() resolved with undefined
+clipboard after unload: writeText() rejected with NotAllowedError
 clipboard-without-permissions: writeText() rejected with NotAllowedError, readText() rejected with NotAllowedError
 clipboard-without-permissions background page: writeText() rejected with NotAllowedError, readText() rejected with NotAllowedError
 clipboard-without-permissions after unload: writeText() rejected with NotAllowedError

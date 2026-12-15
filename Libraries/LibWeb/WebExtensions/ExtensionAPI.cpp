@@ -512,6 +512,17 @@ void hosted_extension_did_unload()
 {
     // NB: The origin does not matter, as no URL is readable.
     Fetch::Fetching::set_urls_readable_by_origin(URL::Origin::create_opaque(), nullptr);
+
+    // NB: Pages that outlive the extension lose its clipboard permissions, so that their calls fail as on other pages
+    //     rather than pass here for the Hub to drop.
+    if (auto& extension = hosted_extension(); extension.has_value())
+        extension->clipboard_access = {};
+    for (auto const& [document_id, document_contexts] : contexts()) {
+        for (auto const& context : document_contexts) {
+            if (context && !context->content_script_extension_uuid().has_value())
+                context->document().set_clipboard_access_granted_by_embedder({});
+        }
+    }
 }
 
 bool process_hosts_extension_pages()
