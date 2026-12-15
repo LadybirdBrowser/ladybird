@@ -44,6 +44,7 @@ mod property_iterator;
 mod slow_paths;
 mod speculation;
 
+use environments::BindingRead;
 use environments::InitializationCheck;
 pub use handling::GenericInfo;
 pub use handling::Handling;
@@ -1696,9 +1697,10 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     .map(Some);
             }
             Instruction::GetInitializedBinding { dst, cache, .. } => {
-                return self
-                    .build_get_binding(dst, cache, InitializationCheck::Elided)
-                    .map(Some);
+                return self.build_get_binding(dst, cache, BindingRead::Initialized).map(Some);
+            }
+            Instruction::GetImmutableBinding { dst, cache, .. } => {
+                return self.build_get_binding(dst, cache, BindingRead::Immutable).map(Some);
             }
             Instruction::InitializeLexicalBinding { src, cache }
             | Instruction::SetInitializedBinding { src, cache } => {

@@ -1603,11 +1603,13 @@ fn captured_binding_loads(executable: &Executable) -> Box<[(EnvironmentCoordinat
             | OpCode::CallDirectEval
             | OpCode::CallDirectEvalWithArgumentArray
             | OpCode::Debugger => return Box::default(),
-            OpCode::GetBinding | OpCode::GetInitializedBinding => {
-                let coordinate = if opcode_kind == OpCode::GetBinding {
-                    instruction_at::<op::GetBinding>(executable, pc).cache.get()
-                } else {
-                    instruction_at::<op::GetInitializedBinding>(executable, pc).cache.get()
+            OpCode::GetBinding | OpCode::GetInitializedBinding | OpCode::GetImmutableBinding => {
+                let coordinate = match opcode_kind {
+                    OpCode::GetBinding => instruction_at::<op::GetBinding>(executable, pc).cache.get(),
+                    OpCode::GetInitializedBinding => {
+                        instruction_at::<op::GetInitializedBinding>(executable, pc).cache.get()
+                    }
+                    _ => instruction_at::<op::GetImmutableBinding>(executable, pc).cache.get(),
                 };
                 loads.push((
                     EnvironmentCoordinate {

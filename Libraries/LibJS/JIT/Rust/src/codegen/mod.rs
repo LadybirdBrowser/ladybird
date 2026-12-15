@@ -1646,7 +1646,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 let outer = Address::new(input, self.runtime.layout.environment_outer as i32);
                 self.emit_load_compressed_cell(output, &outer);
             }
-            Op::LoadEnvironmentBinding { index } => {
+            Op::LoadEnvironmentBinding { index } | Op::LoadImmutableEnvironmentBinding { index } => {
                 let (output, input) = (self.output(node_id), self.input(node_id, 0));
                 let values = Address::new(input, self.runtime.layout.declarative_environment_binding_values as i32);
                 self.masm.load64(output, &values);

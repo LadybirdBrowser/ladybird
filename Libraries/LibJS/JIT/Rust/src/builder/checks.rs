@@ -42,7 +42,7 @@ impl<'a> GraphBuilder<'a, '_> {
     ) -> Result<Flow, CompileFailure> {
         match *instruction {
             Instruction::GetBinding { dst, cache, .. } => {
-                self.build_get_binding(dst, cache, InitializationCheck::Required)
+                self.build_get_binding(dst, cache, super::environments::BindingRead::Checked)
             }
             Instruction::SetLexicalBinding { src, cache } => self.build_store_binding(
                 FrameField::LexicalEnvironment,

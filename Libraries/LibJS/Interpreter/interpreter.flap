@@ -2345,7 +2345,7 @@ handler DynamicGetBinding(
     dispatch_next;
 }
 
-handler GetInitializedBinding(
+inline fn get_initialized_binding(
     value_feedback: ValueFeedbackIndex,
     dst: out Operand,
     cache: EnvironmentCoordinate
@@ -2357,6 +2357,12 @@ handler GetInitializedBinding(
     store(dst, value);
     dispatch_next;
 }
+
+handler GetInitializedBinding(
+    value_feedback: ValueFeedbackIndex,
+    dst: out Operand,
+    cache: EnvironmentCoordinate
+) = get_initialized_binding(value_feedback, dst, cache);
 
 handler DynamicGetInitializedBinding(
     value_feedback: ValueFeedbackIndex,
@@ -4853,3 +4859,10 @@ handler PutPrivateById(
     object.named_properties[property_cache.property_offset] = load(src);
     dispatch_next;
 }
+
+# An initialized immutable binding keeps its value for the lifetime of this environment.
+handler GetImmutableBinding(
+    value_feedback: ValueFeedbackIndex,
+    dst: out Operand,
+    cache: EnvironmentCoordinate
+) = get_initialized_binding(value_feedback, dst, cache);

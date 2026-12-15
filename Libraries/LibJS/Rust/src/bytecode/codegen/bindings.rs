@@ -41,23 +41,28 @@ pub(super) fn emit_get_binding_at(
             identifier,
             import_index,
         }),
-        (Some(BindingLocation::Mutable(cache) | BindingLocation::Immutable(cache)), true) => {
+        (Some(binding @ (BindingLocation::Mutable(cache) | BindingLocation::Immutable(cache))), initialized) => {
             let value_feedback = generator.next_value_feedback();
             generator.note_binding_name(identifier);
-            generator.put(op::GetInitializedBinding {
-                value_feedback,
-                dst,
-                cache,
-            });
-        }
-        (Some(BindingLocation::Mutable(cache) | BindingLocation::Immutable(cache)), false) => {
-            let value_feedback = generator.next_value_feedback();
-            generator.note_binding_name(identifier);
-            generator.put(op::GetBinding {
-                value_feedback,
-                dst,
-                cache,
-            });
+            if !initialized {
+                generator.put(op::GetBinding {
+                    value_feedback,
+                    dst,
+                    cache,
+                });
+            } else if matches!(binding, BindingLocation::Immutable(_)) {
+                generator.put(op::GetImmutableBinding {
+                    value_feedback,
+                    dst,
+                    cache,
+                });
+            } else {
+                generator.put(op::GetInitializedBinding {
+                    value_feedback,
+                    dst,
+                    cache,
+                });
+            }
         }
         (None, true) => {
             let cache = generator.next_environment_coordinate_cache();
