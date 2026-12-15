@@ -205,6 +205,10 @@ struct ExtensionBlockingResponse {
     // The headers that replace those of the request, for onBeforeSendHeaders, or of the response, for
     // onHeadersReceived.
     Optional<Vector<HTTP::Header>> headers;
+    // The user name and the password that answer onAuthRequired. They are secrets: never logged, nor sent to a process
+    // of pages.
+    Optional<ByteString> username;
+    Optional<ByteString> password;
 };
 
 // A tab, as the Hub describes it to the tabs API of extensions.

@@ -99,6 +99,10 @@ struct PendingEvent {
             }
             if (!decision.headers.has_value())
                 decision.headers = answer.decision.headers;
+            if (!decision.supplied_username.has_value()) {
+                decision.supplied_username = answer.decision.supplied_username;
+                decision.supplied_password = answer.decision.supplied_password;
+            }
         }
     }
 };
@@ -733,12 +737,15 @@ static HashMap<DecisionID, RequestAwaitingDecision>& requests_awaiting_decision(
     return *requests;
 }
 
-static void dispatch_for_request_server(StringView event_name, DecisionID web_request_id, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request, Function<void(ExtensionWebRequest&, Decision const&)> notify_after_decision = {})
+// continue_after_decision: what follows a decision that lets the request go on, which then gives RequestServer the
+// decision itself.
+using ContinueAfterDecision = Function<void(ExtensionWebRequest, Decision, Requests::RequestControlClient::DecideWebRequest)>;
+static void dispatch_for_request_server(StringView event_name, DecisionID web_request_id, ExtensionWebRequest request, Requests::RequestControlClient::DecideWebRequest decide_request, ContinueAfterDecision continue_after_decision = {})
 {
     if (request.id == 0)
         request.id = Extension::allocate_event_token();
     requests_awaiting_decision().set(web_request_id, { request.id, false });
-    dispatch(event_name, request, web_request_id, {}, [web_request_id, request, decide_request = move(decide_request), notify_after_decision = move(notify_after_decision)](Decision decision) mutable {
+    dispatch(event_name, request, web_request_id, {}, [web_request_id, request, decide_request = move(decide_request), continue_after_decision = move(continue_after_decision)](Decision decision) mutable {
         decision.extension_request_id = request.id;
         // NB: A request that failed or was stopped while the listeners decided had its last event already, so what they
         //     decided leads to no other event.
@@ -753,8 +760,9 @@ static void dispatch_for_request_server(StringView event_name, DecisionID web_re
                 request.response_headers = { { "Location"sv, decision.redirect_url->serialize().to_byte_string() } };
                 request.redirect_url = decision.redirect_url;
                 notify("onBeforeRedirect"sv, request);
-            } else if (notify_after_decision) {
-                notify_after_decision(request, decision);
+            } else if (continue_after_decision) {
+                continue_after_decision(move(request), move(decision), move(decide_request));
+                return;
             }
         }
         decide_request(move(decision));
@@ -884,34 +892,65 @@ void will_send_headers(RefPtr<BrowsingSession> const& session, DecisionID web_re
         decide_request({});
         return;
     }
-    dispatch_for_request_server("onBeforeSendHeaders"sv, web_request_id, move(request), move(decide_request), [](ExtensionWebRequest& request, Decision const& decision) {
+    dispatch_for_request_server("onBeforeSendHeaders"sv, web_request_id, move(request), move(decide_request), [](ExtensionWebRequest request, Decision decision, auto decide_request) {
         if (decision.headers.has_value())
             request.request_headers = *decision.headers;
         notify("onSendHeaders"sv, request);
+        decide_request(move(decision));
     });
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onHeadersReceived
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onAuthRequired
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onResponseStarted
-void headers_received(RefPtr<BrowsingSession> const& session, DecisionID web_request_id, ExtensionWebRequest request, bool, Requests::RequestControlClient::DecideWebRequest decide_request)
+void headers_received(RefPtr<BrowsingSession> const& session, DecisionID web_request_id, ExtensionWebRequest request, bool takes_supplied_credentials, Requests::RequestControlClient::DecideWebRequest decide_request)
 {
     if (!session || !observed_events(session->is_private()).headers_received) {
         decide_request({});
         return;
     }
-    dispatch_for_request_server("onHeadersReceived"sv, web_request_id, move(request), move(decide_request), [](ExtensionWebRequest& request, Decision const& decision) {
+    dispatch_for_request_server("onHeadersReceived"sv, web_request_id, move(request), move(decide_request), [web_request_id, takes_supplied_credentials](ExtensionWebRequest request, Decision decision, auto decide_request) {
         if (decision.redirect_url.has_value())
-            return;
+            return decide_request(move(decision));
         if (decision.headers.has_value())
             request.response_headers = *decision.headers;
-        // FIXME: Let a blocking listener of onAuthRequired answer the authentication, with its own design: which requests,
-        //        which permission, and the credentials never visible to the process of the page. Until then the response
-        //        goes on to the page as it is.
-        if (request.status_code == 401u || request.status_code == 407u)
+        auto response_started = [](ExtensionWebRequest const& request) {
+            if (!redirect_url_of(request).has_value())
+                notify("onResponseStarted"sv, request);
+        };
+        // NB: Only a 401 that RequestServer may send the request again for waits for the answers of the listeners. As
+        //     other browsers do, no credentials answer a request that does not include credentials, such as a
+        //     cross-origin fetch whose credentials mode is not "include", and the event is only told of.
+        // FIXME: Let a blocking listener answer the authentication of a proxy too.
+        if ((request.status_code == 401u && !takes_supplied_credentials) || request.status_code == 407u)
             notify("onAuthRequired"sv, request);
-        if (!redirect_url_of(request).has_value())
-            notify("onResponseStarted"sv, request);
+        if (request.status_code != 401u || !takes_supplied_credentials) {
+            response_started(request);
+            return decide_request(move(decision));
+        }
+        // NB: The blocking listeners of onAuthRequired answer while the response waits. RequestServer sends the request
+        //     once more with the credentials that they supply, as other browsers do, and the process of the page never
+        //     sees them, nor the 401.
+        requests_awaiting_decision().set(web_request_id, { request.id, false });
+        dispatch("onAuthRequired"sv, request, web_request_id, {}, [web_request_id, request, decision = move(decision), decide_request = move(decide_request), response_started](Decision auth_decision) mutable {
+            if (!decision.response_body_filter_id.has_value())
+                decision.response_body_filter_id = auth_decision.response_body_filter_id;
+            auto awaiting = requests_awaiting_decision().take(web_request_id);
+            if (awaiting.has_value() && awaiting->has_finished)
+                return decide_request(move(decision));
+            if (auth_decision.cancel) {
+                did_cancel(request);
+                decision.cancel = true;
+                return decide_request(move(decision));
+            }
+            if (auth_decision.supplied_username.has_value()) {
+                decision.supplied_username = move(auth_decision.supplied_username);
+                decision.supplied_password = move(auth_decision.supplied_password);
+            } else {
+                response_started(request);
+            }
+            decide_request(move(decision));
+        });
     });
 }
 
@@ -1123,7 +1162,7 @@ bool did_reply_to_event(WebContentPage& page, Web::HTML::CrossProcessId document
         // NB: The document whose listener gave a data: URL that the Hub passes over is told why, and the request goes on.
         for (auto& refusal : response.refused_data_redirects)
             page.async_deliver_extension_event(document_id, {}, 0, "webRequest.dataRedirectRefused"_string, move(refusal));
-        pending.answers.append({ extension, Decision { .cancel = response.cancel, .redirect_url = move(response.redirect_url), .response_body = move(response.response_body), .response_content_type = move(response.response_content_type), .headers = move(response.headers), .extension_request_id = 0, .response_body_filter_id = {}, .supplied_username = {}, .supplied_password = {} } });
+        pending.answers.append({ extension, Decision { .cancel = response.cancel, .redirect_url = move(response.redirect_url), .response_body = move(response.response_body), .response_content_type = move(response.response_content_type), .headers = move(response.headers), .extension_request_id = 0, .response_body_filter_id = {}, .supplied_username = move(response.username), .supplied_password = move(response.password).value_or({}) } });
         pending.decide_from_answers();
     }
     if (pending.decision.cancel || pending.awaited_documents.is_empty())

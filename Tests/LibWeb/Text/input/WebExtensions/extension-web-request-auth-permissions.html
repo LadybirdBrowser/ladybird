@@ -1,0 +1,13 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="auth-required-helpers.js"></script>
+<script>
+    // Only an extension with the host permission for the URL of the request learns of the challenge, and only one that
+    // may block answers it.
+    promiseTest(async () => {
+        await runAuthRequiredTest(["auth-required-page-only", "auth-required-no-blocking"], {
+            same: {},
+            other: { host: "other" },
+        });
+    });
+</script>

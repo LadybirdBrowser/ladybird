@@ -65,7 +65,6 @@
     const TypeErrorConstructor = TypeError;
     const URLConstructor = URL;
     const consoleError = console.error;
-    const consoleWarn = console.warn;
     const fetchFunction = globalObject.fetch;
     const createImageBitmapFunction = globalObject.createImageBitmap;
     const OffscreenCanvasConstructor = globalObject.OffscreenCanvas;
@@ -320,51 +319,55 @@
     // The Hub keeps the filter of each listener, and sends the event of a request with the IDs of the listeners that
     // see it.
     const webRequestListeners = new MapConstructor();
-    let hasWarnedOfAuthAnswers = false;
+    // The IDs of the asyncBlocking listeners of onAuthRequired, which answer through a callback, as in other browsers.
+    const asyncBlockingListenerIds = new MapConstructor();
     const eventsWithBlockingOption = ["onBeforeRequest", "onBeforeSendHeaders", "onHeadersReceived", "onAuthRequired"];
 
     function makeWebRequestEvent(eventName) {
-        return makeHubEvent("webRequest", eventName, webRequestListeners, (filter, extraInfoSpec) => {
-            if (filter === null || typeof filter !== "object")
-                throw new TypeErrorConstructor("The filter must be an object");
-            // NB: The Hub checks the filter and the options. What it can check here, it does at once, as other
-            //     browsers check them all at once.
-            if (!ArrayIsArray(filter.urls)) throw new TypeErrorConstructor("The filter must have a list of URLs");
-            if (extraInfoSpec !== undefined && extraInfoSpec !== null && !ArrayIsArray(extraInfoSpec))
-                throw new TypeErrorConstructor("The options of the listener must be a list");
-            const options = extraInfoSpec === undefined ? null : extraInfoSpec;
-            // NB: The Hub decides by the permission itself. This throws the error of other browsers at once.
-            if (
-                options !== null &&
-                call(ArrayPrototypeIncludes, eventsWithBlockingOption, eventName) &&
-                call(ArrayPrototypeIncludes, options, "blocking") &&
-                !hasPermission("webRequestBlocking")
-            ) {
-                if (eventName !== "onAuthRequired")
-                    throw new ErrorConstructor(
-                        "Using webRequest.addListener with the blocking option requires the 'webRequestBlocking' permission."
-                    );
-                if (!hasPermission("webRequestAuthProvider"))
-                    throw new ErrorConstructor(
-                        "Using webRequest.onAuthRequired.addListener with the blocking option requires either the " +
-                            "'webRequestBlocking' or 'webRequestAuthProvider' permission."
-                    );
-            }
-            if (
-                eventName === "onAuthRequired" &&
-                options !== null &&
-                (call(ArrayPrototypeIncludes, options, "blocking") ||
-                    call(ArrayPrototypeIncludes, options, "asyncBlocking")) &&
-                !hasWarnedOfAuthAnswers
-            ) {
-                // FIXME: Let the answer of such a listener give credentials to the request, once the Hub can pass them
-                //        to the network without the process of the page seeing them. Until then the listener only
-                //        sees the event, as password managers add it as they start and must not fail there.
-                hasWarnedOfAuthAnswers = true;
-                call(consoleWarn, console, "webRequest.onAuthRequired: answers of listeners are not supported yet");
-            }
-            return id => [eventName, id, filter, options];
-        });
+        const forgetId = id => call(MapPrototypeDelete, asyncBlockingListenerIds, id);
+        return makeHubEvent(
+            "webRequest",
+            eventName,
+            webRequestListeners,
+            (filter, extraInfoSpec) => {
+                if (filter === null || typeof filter !== "object")
+                    throw new TypeErrorConstructor("The filter must be an object");
+                // NB: The Hub checks the filter and the options. What it can check here, it does at once, as other
+                //     browsers check them all at once.
+                if (!ArrayIsArray(filter.urls)) throw new TypeErrorConstructor("The filter must have a list of URLs");
+                if (extraInfoSpec !== undefined && extraInfoSpec !== null && !ArrayIsArray(extraInfoSpec))
+                    throw new TypeErrorConstructor("The options of the listener must be a list");
+                const options = extraInfoSpec === undefined ? null : extraInfoSpec;
+                // NB: The Hub decides by the permission itself. This throws the error of other browsers at once.
+                const isAsyncBlocking =
+                    eventName === "onAuthRequired" &&
+                    options !== null &&
+                    call(ArrayPrototypeIncludes, options, "asyncBlocking");
+                if (isAsyncBlocking && call(ArrayPrototypeIncludes, options, "blocking"))
+                    throw new ErrorConstructor("The blocking and asyncBlocking options exclude each other");
+                if (
+                    options !== null &&
+                    call(ArrayPrototypeIncludes, eventsWithBlockingOption, eventName) &&
+                    (call(ArrayPrototypeIncludes, options, "blocking") || isAsyncBlocking) &&
+                    !hasPermission("webRequestBlocking")
+                ) {
+                    if (eventName !== "onAuthRequired")
+                        throw new ErrorConstructor(
+                            "Using webRequest.addListener with the blocking option requires the 'webRequestBlocking' permission."
+                        );
+                    if (!hasPermission("webRequestAuthProvider"))
+                        throw new ErrorConstructor(
+                            "Using webRequest.onAuthRequired.addListener with the blocking option requires either the " +
+                                "'webRequestBlocking' or 'webRequestAuthProvider' permission."
+                        );
+                }
+                return id => {
+                    if (isAsyncBlocking) call(MapPrototypeSet, asyncBlockingListenerIds, id, true);
+                    return [eventName, id, filter, options];
+                };
+            },
+            forgetId
+        );
     }
 
     const webRequestEventNames = [
@@ -532,7 +535,7 @@
     // A blocking listener answers with what to do with the request, or with a promise of it. The first answer that
     // cancels the request decides. Each other part of the answer lists what the listeners gave for it, in their order,
     // and the Hub takes the first that is valid. An event without a token wants no answer.
-    const blockingResponseParts = ["redirectUrl", "requestHeaders", "responseHeaders"];
+    const blockingResponseParts = ["redirectUrl", "requestHeaders", "responseHeaders", "authCredentials"];
     // NB: The Hub reads an answer of up to 4 MiB, which this many UTF-16 code units of JSON never exceed. What a listener
     //     gives for a part that does not fit is left out, and the rest of the answer still counts.
     const maxBlockingResponseLength = 1024 * 1024;
@@ -619,6 +622,7 @@
                 read("redirectUrl", value => typeof value === "string");
                 read("requestHeaders", () => true);
                 read("responseHeaders", () => true);
+                read("authCredentials", () => true);
                 call(MapPrototypeSet, results, i, parts);
             }
             decide();
@@ -628,7 +632,14 @@
             if (listener === undefined) continue;
             let response;
             try {
-                response = call(listener, undefined, details);
+                if (call(MapPrototypeHas, asyncBlockingListenerIds, ids[i])) {
+                    // NB: What the listener returns is not its answer, as in other browsers.
+                    let answerWith;
+                    response = new PromiseConstructor(resolve => (answerWith = resolve));
+                    call(listener, undefined, details, value => answerWith(value));
+                } else {
+                    response = call(listener, undefined, details);
+                }
             } catch (exception) {
                 report(exception);
                 continue;

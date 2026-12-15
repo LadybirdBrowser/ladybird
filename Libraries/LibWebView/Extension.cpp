@@ -821,6 +821,11 @@ ExtensionBlockingResponse Extension::parse_blocking_response(StringView json, St
             refusal.must_append(string_view_of(resource_type));
             context.response.refused_data_redirects.append(refusal.serialized());
         },
+        [](void* context_pointer, FFI::FfiBytes username, FFI::FfiBytes password) {
+            auto& context = *static_cast<Context*>(context_pointer);
+            context.response.username = ByteString { string_view_of(username) };
+            context.response.password = ByteString { string_view_of(password) };
+        },
         [](void* context_pointer, bool cancel, FFI::FfiBytes redirect_url, bool has_headers) {
             auto& context = *static_cast<Context*>(context_pointer);
             context.response.cancel = cancel;

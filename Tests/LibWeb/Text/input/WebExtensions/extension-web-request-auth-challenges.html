@@ -1,0 +1,20 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="auth-required-helpers.js"></script>
+<script>
+    // Another extension does not see the credentials in the headers of the request. A challenge that is not Basic, and
+    // a 407, are not answered.
+    promiseTest(async () => {
+        await runAuthRequiredTest(["auth-required", "auth-required-observer"], {
+            right: {},
+            digest: { options: { challenge: 'Digest realm="test", nonce="1"' } },
+            proxy: {
+                options: {
+                    authorization: undefined,
+                    status: 407,
+                    headers: { "Proxy-Authenticate": 'Basic realm="proxy"' },
+                },
+            },
+        });
+    });
+</script>

@@ -1,0 +1,7 @@
+same: 401 denied
+other: 401 denied
+same: 1 requests
+other: 1 requests
+page only: 0 onAuthRequired events of the other host
+no blocking: blocking listener Error: Using webRequest.onAuthRequired.addListener with the blocking option requires either the 'webRequestBlocking' or 'webRequestAuthProvider' permission.
+no blocking: 2 onAuthRequired events
