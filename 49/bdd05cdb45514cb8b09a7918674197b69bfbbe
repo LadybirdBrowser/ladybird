@@ -1,0 +1,9 @@
+Ladybird gives the file input’s button border-box sizing. Only a file
+input creates that button, so qualifying the selector with html|input
+keeps the same matches and lets the rule index use the input bucket.
+
+In source, Blink’s FileInputType::CreateShadowSubtree() and WebKit’s
+FileInputType::createShadowSubtree() create the button. Both engines
+give it border-box sizing in html.css with a file input selector.
+Gecko’s MakeAnonButton() assigns PseudoStyleType::FileSelectorButton
+to the button, and forms.css gives it the same border-box sizing.
