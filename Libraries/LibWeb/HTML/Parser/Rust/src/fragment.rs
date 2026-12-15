@@ -23,27 +23,22 @@ use std::cell::Cell;
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RustFfiHtmlFragmentOperationKind {
-    /// Make an element and the attributes at `start..start + length` of the attribute list, and append it to the
-    /// innermost open element. It is then the innermost open element.
-    OpenElement,
-    /// The same for an element that takes no children, which is not left open.
-    AppendVoidElement,
-    /// Close the innermost open element.
-    CloseElement,
-    /// Append a text node with the code units at `start..start + length` of the input.
-    AppendText,
+    /// Append the element at this tag slot with the attributes at `start..start + length`
+    /// of the attribute list. A void element cannot become a parent.
+    AppendElement { tag_slot: u8, is_void: bool },
+    /// Append the text at `start..start + length` of the input.
+    AppendText {
+        is_ascii: bool,
+        is_newline_then_spaces: bool,
+    },
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RustFfiHtmlFragmentOperation {
     pub kind: RustFfiHtmlFragmentOperationKind,
-    /// Whether the text of `AppendText` is all ASCII.
-    pub is_ascii: bool,
-    /// Whether the text of `AppendText` is a newline followed by nothing but spaces.
-    pub is_newline_then_spaces: bool,
-    /// The number of the local name of the element to make in the tag names of the scan.
-    pub tag_slot: u8,
+    /// The number of elements that end immediately after appending this node.
+    pub close_count: u8,
     pub start: u32,
     pub length: u32,
 }
@@ -209,6 +204,8 @@ supported_tags![
 ];
 
 const MAX_OPEN_ELEMENTS: usize = 128;
+const _: () = assert!(MAX_OPEN_ELEMENTS <= u8::MAX as usize);
+const _: () = assert!(size_of::<RustFfiHtmlFragmentOperation>() == 12);
 const MAX_ATTRIBUTES: usize = 64;
 
 /// The whitespace between the parts of a tag.
@@ -326,10 +323,11 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
     /// Appends the text at `start..end` of the input, and moves the offset past it.
     fn push_text(&mut self, start: usize, end: usize, is_ascii: bool, is_newline_then_spaces: bool) {
         self.tape.operations.push(RustFfiHtmlFragmentOperation {
-            kind: RustFfiHtmlFragmentOperationKind::AppendText,
-            is_ascii,
-            is_newline_then_spaces,
-            tag_slot: 0,
+            kind: RustFfiHtmlFragmentOperationKind::AppendText {
+                is_ascii,
+                is_newline_then_spaces,
+            },
+            close_count: 0,
             start: start as u32,
             length: (end - start) as u32,
         });
@@ -355,14 +353,12 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
         if !self.consume(b'>') {
             return false;
         }
-        self.tape.operations.push(RustFfiHtmlFragmentOperation {
-            kind: RustFfiHtmlFragmentOperationKind::CloseElement,
-            is_ascii: false,
-            is_newline_then_spaces: false,
-            tag_slot: 0,
-            start: 0,
-            length: 0,
-        });
+        // There is always at least the operation that appended the element we just closed.
+        self.tape
+            .operations
+            .last_mut()
+            .expect("an open element is on the tape")
+            .close_count += 1;
         true
     }
 
@@ -401,14 +397,8 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
             return false;
         };
         self.tape.operations.push(RustFfiHtmlFragmentOperation {
-            kind: if is_void {
-                RustFfiHtmlFragmentOperationKind::AppendVoidElement
-            } else {
-                RustFfiHtmlFragmentOperationKind::OpenElement
-            },
-            is_ascii: false,
-            is_newline_then_spaces: false,
-            tag_slot,
+            kind: RustFfiHtmlFragmentOperationKind::AppendElement { tag_slot, is_void },
+            close_count: 0,
             start,
             length,
         });
@@ -668,7 +658,7 @@ mod tests {
     use super::RustFfiHtmlFragmentOperationKind::*;
     use super::*;
 
-    /// What the scanner makes of `input`, as one line per operation, or `None` if it turns the input down.
+    /// What the scanner makes of `input`, in tree order with the matching end tags, or `None` if it turns the input down.
     fn scan_to_text<T: CodeUnit>(input: &[T]) -> Option<String> {
         let mut tape = RustHtmlFragmentTape::default();
         if !scan(input, &mut tape) {
@@ -684,9 +674,9 @@ mod tests {
         let mut text = String::new();
         for operation in &tape.operations {
             match operation.kind {
-                OpenElement | AppendVoidElement => {
-                    text.push_str(if operation.kind == OpenElement { "open" } else { "void" });
-                    text.push_str(&format!(" #{}", tape.tag_names[operation.tag_slot as usize]));
+                AppendElement { tag_slot, is_void } => {
+                    text.push_str(if is_void { "void" } else { "open" });
+                    text.push_str(&format!(" #{}", tape.tag_names[tag_slot as usize]));
                     let attributes = &tape.attributes[operation.start as usize..][..operation.length as usize];
                     for attribute in attributes {
                         text.push_str(&format!(
@@ -698,14 +688,16 @@ mod tests {
                         ));
                     }
                 }
-                CloseElement => text.push_str("close"),
-                AppendText => text.push_str(&format!(
+                AppendText { is_ascii, .. } => text.push_str(&format!(
                     "text {:?}{}",
                     text_of(operation.start, operation.length),
-                    if operation.is_ascii { "" } else { "~" }
+                    if is_ascii { "" } else { "~" }
                 )),
             }
             text.push('\n');
+            for _ in 0..operation.close_count {
+                text.push_str("close\n");
+            }
         }
         Some(text)
     }
@@ -743,13 +735,31 @@ mod tests {
     }
 
     #[test]
+    fn nested_end_tags_need_no_operations() {
+        let mut tape = RustHtmlFragmentTape::default();
+        let markup = b"<div><span>one</span><i></i><br></div>two";
+        assert!(scan(markup.as_slice(), &mut tape));
+        assert_eq!(tape.operations.len(), 6);
+        assert_eq!(
+            tape.operations.iter().map(|op| op.close_count).collect::<Vec<_>>(),
+            [0, 0, 1, 1, 1, 0]
+        );
+        let deepest = "<div>".repeat(MAX_OPEN_ELEMENTS) + "x" + &"</div>".repeat(MAX_OPEN_ELEMENTS);
+        assert!(scan(deepest.as_bytes(), &mut tape));
+        assert_eq!(tape.operations.len(), MAX_OPEN_ELEMENTS + 1);
+        assert_eq!(tape.operations.last().unwrap().close_count as usize, MAX_OPEN_ELEMENTS);
+    }
+
+    #[test]
     fn each_tag_gets_one_slot_per_fragment() {
         let mut tape = RustHtmlFragmentTape::default();
         let slots = |tape: &RustHtmlFragmentTape| {
             tape.operations
                 .iter()
-                .filter(|operation| operation.kind == OpenElement || operation.kind == AppendVoidElement)
-                .map(|operation| operation.tag_slot)
+                .filter_map(|operation| match operation.kind {
+                    AppendElement { tag_slot, .. } => Some(tag_slot),
+                    AppendText { .. } => None,
+                })
                 .collect::<Vec<_>>()
         };
         assert!(scan(b"<div><b></b><br></div><div><b></b></div>".as_slice(), &mut tape));
@@ -769,9 +779,13 @@ mod tests {
         let mut tape = RustHtmlFragmentTape::default();
         let markup = b"<div class='row'><input checked></div><div class='row'><input type='text'><input checked></div>";
         assert!(scan(markup.as_slice(), &mut tape));
-        assert_eq!(tape.operations[0], tape.operations[3]);
-        assert_ne!(tape.operations[1], tape.operations[4]);
-        assert_eq!(tape.operations[1], tape.operations[5]);
+        let attributes = |i: usize| {
+            let operation = tape.operations[i];
+            (operation.kind, operation.start, operation.length)
+        };
+        assert_eq!(attributes(0), attributes(2));
+        assert_ne!(attributes(1), attributes(3));
+        assert_eq!(attributes(1), attributes(4));
         assert_eq!(tape.attributes.len(), 3);
         assert!(scan(b"<div class='row'></div>".as_slice(), &mut tape));
         assert_eq!(tape.attributes.len(), 1);
@@ -820,8 +834,12 @@ mod tests {
             assert!(scan(input.as_bytes(), &mut tape), "{input:?}");
             tape.operations
                 .iter()
-                .filter(|operation| operation.kind == AppendText)
-                .map(|operation| (operation.length, operation.is_newline_then_spaces))
+                .filter_map(|operation| match operation.kind {
+                    AppendText {
+                        is_newline_then_spaces, ..
+                    } => Some((operation.length, is_newline_then_spaces)),
+                    AppendElement { .. } => None,
+                })
                 .collect::<Vec<_>>()
         };
         assert_eq!(marks("\n  <br>\n"), [(3, true), (1, true)]);
