@@ -633,10 +633,16 @@
             let response;
             try {
                 if (call(MapPrototypeHas, asyncBlockingListenerIds, ids[i])) {
-                    // NB: What the listener returns is not its answer, as in other browsers.
-                    let answerWith;
-                    response = new PromiseConstructor(resolve => (answerWith = resolve));
-                    call(listener, undefined, details, value => answerWith(value));
+                    // NB: What the listener returns is not its answer, as in other browsers. An exception after the
+                    //     listener answered keeps the answer.
+                    response = new PromiseConstructor(resolve => {
+                        try {
+                            call(listener, undefined, details, value => resolve(value));
+                        } catch (exception) {
+                            report(exception);
+                            resolve(undefined);
+                        }
+                    });
                 } else {
                     response = call(listener, undefined, details);
                 }
