@@ -246,10 +246,14 @@ impl<T: Clone + Default, const CHUNK: usize> CowColumn<T, CHUNK> {
     }
 
     /// Whether the row at `index` is in a chunk no snapshot shares, marking the chunk so if it is.
-    fn owns_chunk_of(&mut self, index: usize) -> bool {
+    /// Returns `None` if the column does not hold the row.
+    fn owns_chunk_of(&mut self, index: usize) -> Option<bool> {
         let chunk_index = index / CHUNK;
+        if chunk_index >= self.chunk_count {
+            return None;
+        }
         if self.names_chunk(chunk_index) {
-            return true;
+            return Some(true);
         }
         let edit_token = *self.edit_token.get_mut();
         let owned = Arc::get_mut(&mut self.spine)
@@ -266,7 +270,7 @@ impl<T: Clone + Default, const CHUNK: usize> CowColumn<T, CHUNK> {
         if owned {
             self.version += 1;
         }
-        owned
+        Some(owned)
     }
 
     /// Grows the column to hold at least `len` rows, the new ones default. A column never
@@ -380,8 +384,7 @@ impl<T: Clone + Default + PartialEq, const CHUNK: usize> CowColumn<T, CHUNK> {
     /// shares only if the row changes, copying the chunk then. `None` if the column does not hold
     /// the row.
     pub(crate) fn set(&mut self, index: usize, value: T) -> Option<()> {
-        self.get(index)?;
-        if self.owns_chunk_of(index) || *self.get(index)? != value {
+        if self.owns_chunk_of(index)? || *self.get(index)? != value {
             *self.owned_row(index)? = value;
         }
         Some(())
@@ -390,8 +393,7 @@ impl<T: Clone + Default + PartialEq, const CHUNK: usize> CowColumn<T, CHUNK> {
     /// Sets the row at `index` as [`Self::set`] does, answering what the row held. `None` if the column does not hold
     /// the row.
     pub(crate) fn replace(&mut self, index: usize, value: T) -> Option<T> {
-        self.get(index)?;
-        if self.owns_chunk_of(index) || *self.get(index)? != value {
+        if self.owns_chunk_of(index)? || *self.get(index)? != value {
             return Some(std::mem::replace(self.owned_row(index)?, value));
         }
         Some(value)
@@ -473,8 +475,7 @@ where
 {
     /// The row at `index` of the column `column` holds. `None` if the column does not hold it.
     pub(crate) fn new(mut column: C, index: usize) -> Option<Self> {
-        column.get(index)?;
-        let staged = if column.owns_chunk_of(index) {
+        let staged = if column.owns_chunk_of(index)? {
             None
         } else {
             column.get(index).cloned()
@@ -780,6 +781,7 @@ mod tests {
         assert_eq!(column.get(3), Some(&0));
         assert_eq!(column.get(4), None);
         assert_eq!(column.set(4, 1), None);
+        assert_eq!(column.replace(4, 1), None);
         assert!(column.row_mut(4).is_none());
         assert_eq!(column.publish().get(4), None);
     }
