@@ -524,8 +524,7 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
             .canvas_2d_contexts()
             .create(self.client_id, self.core.raster(), creation)
             .map_err(Misbehavior)?;
-        self.core
-            .canvases_changed(self.client_id, &[message.canvas_id], self.now);
+        self.core.canvas_2d_was_created(self.client_id, message.canvas_id);
         Ok(())
     }
 

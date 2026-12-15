@@ -127,21 +127,20 @@ bool CanvasHost::create_2d_context(Compositing::CanvasId canvas_id, Gfx::IntSize
     if (!command_player)
         return false;
 
-    // NB: A canvas that draws in memory still presents onto the GPU, if there is one. A present then uploads it once,
-    //     instead of every composited frame uploading a fresh snapshot of it.
-    PresentableSurfacePool presented_surfaces;
-    auto presented_surface_or_error = present_into_surface_of_pool(presented_surfaces, command_player->surface(), m_skia_backend_context);
-    if (presented_surface_or_error.is_error()) {
-        dbgln("Unable to create the presented surface of a {}x{} 2D canvas context: {}", size.width(), size.height(), presented_surface_or_error.error());
-        return false;
-    }
-    auto presented_surface = presented_surface_or_error.release_value();
-    m_canvas_surface_registry.set_canvas_surface(m_canvas_surface_owner_id, canvas_id, *presented_surface);
+    auto draw_surface = command_player->surface();
     Canvas2DContext context {
         .command_player = command_player.release_nonnull(),
-        .presented_surfaces = move(presented_surfaces),
-        .presented_surface = presented_surface->painting_surface(),
+        .presented_surfaces = {},
+        .presented_surface = draw_surface,
     };
+    if (will_read_frequently) {
+        // NB: A canvas that draws in memory still presents onto the GPU, if there is one. A present then uploads it
+        //     once, instead of every composited frame uploading a fresh snapshot of it.
+        if (!present_copy_of_2d_context(canvas_id, context, true))
+            return false;
+    } else {
+        m_canvas_surface_registry.set_canvas_surface(m_canvas_surface_owner_id, canvas_id, move(draw_surface));
+    }
     m_contexts.set(canvas_id, move(context));
     return true;
 }

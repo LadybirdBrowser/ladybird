@@ -4,8 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Which canvases are still: those that came to rest by showing the same content for a while. A canvas stops being
-//! still once it changes twice in short succession, so one that is drawn anew now and then stays still.
+//! Which canvases are still: new 2D canvases, and those that came to rest by showing the same content for a while. A
+//! canvas stops being still once it changes twice in short succession, so one that is drawn once, or anew now and then,
+//! stays still.
 
 use crate::host::WebContentClientId;
 use ak::time::{Duration, MonotonicTime};
@@ -24,7 +25,8 @@ pub const LONGEST_WAIT_FOR_MORE_CANVASES_TO_COME_TO_REST: Duration = Duration::f
 
 struct Canvas {
     client: WebContentClientId,
-    changed_at: MonotonicTime,
+    /// None until a new canvas first presents.
+    changed_at: Option<MonotonicTime>,
     is_still: bool,
     is_at_rest: bool,
 }
@@ -43,23 +45,34 @@ pub struct CanvasActivity {
 }
 
 impl CanvasActivity {
+    pub fn still_canvas_was_created(&mut self, client: WebContentClientId, canvas: CanvasId) {
+        self.canvases.entry(canvas).or_insert(Canvas {
+            client,
+            changed_at: None,
+            is_still: true,
+            is_at_rest: true,
+        });
+    }
+
     /// Answers whether the canvas stopped being still.
     pub fn canvas_changed(&mut self, client: WebContentClientId, canvas: CanvasId, now: MonotonicTime) -> bool {
         let entry = self.canvases.entry(canvas).or_insert(Canvas {
             client,
-            changed_at: now,
+            changed_at: None,
             is_still: false,
             is_at_rest: false,
         });
         if entry.client != client {
             return false;
         }
-        let stops_being_still =
-            entry.is_still && now - entry.changed_at <= LONGEST_TIME_BETWEEN_CHANGES_OF_ANIMATED_CANVAS;
+        let stops_being_still = entry.is_still
+            && entry
+                .changed_at
+                .is_some_and(|changed_at| now - changed_at <= LONGEST_TIME_BETWEEN_CHANGES_OF_ANIMATED_CANVAS);
         if stops_being_still {
             entry.is_still = false;
         }
-        entry.changed_at = now;
+        entry.changed_at = Some(now);
         entry.is_at_rest = false;
         stops_being_still
     }
@@ -84,7 +97,7 @@ impl CanvasActivity {
         self.canvases
             .values()
             .filter(|canvas| !canvas.is_at_rest)
-            .map(|canvas| canvas.changed_at + TIME_UNTIL_CANVAS_COMES_TO_REST)
+            .filter_map(|canvas| Some(canvas.changed_at? + TIME_UNTIL_CANVAS_COMES_TO_REST))
             .min()
     }
 
@@ -93,7 +106,12 @@ impl CanvasActivity {
         let mut canvases_that_came_to_rest: Vec<CanvasThatCameToRest> = self
             .canvases
             .iter_mut()
-            .filter(|(_, canvas)| !canvas.is_at_rest && now - canvas.changed_at >= TIME_UNTIL_CANVAS_COMES_TO_REST)
+            .filter(|(_, canvas)| {
+                !canvas.is_at_rest
+                    && canvas
+                        .changed_at
+                        .is_some_and(|changed_at| now - changed_at >= TIME_UNTIL_CANVAS_COMES_TO_REST)
+            })
             .map(|(&id, canvas)| {
                 canvas.is_at_rest = true;
                 CanvasThatCameToRest {
@@ -150,6 +168,20 @@ mod tests {
         // A canvas at rest is told once.
         assert_eq!(activity.time_next_canvas_comes_to_rest(), None);
         assert_eq!(activity.take_canvases_that_came_to_rest(at(5000)), []);
+    }
+
+    #[test]
+    fn a_canvas_created_still_stays_still_until_it_changes_twice_in_short_succession() {
+        let mut activity = CanvasActivity::default();
+        activity.still_canvas_was_created(CLIENT, CANVAS);
+        assert!(activity.is_still(CLIENT, CANVAS));
+        // It has nothing to let go of before it first changes.
+        assert_eq!(activity.time_next_canvas_comes_to_rest(), None);
+
+        assert!(!activity.canvas_changed(CLIENT, CANVAS, at(0)));
+        assert!(activity.is_still(CLIENT, CANVAS));
+        assert!(activity.canvas_changed(CLIENT, CANVAS, at(16)));
+        assert!(!activity.is_still(CLIENT, CANVAS));
     }
 
     #[test]
