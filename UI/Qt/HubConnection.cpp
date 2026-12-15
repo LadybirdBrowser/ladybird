@@ -424,6 +424,12 @@ void HubConnection::extension_history_search(WebView::ExtensionHistorySearch sea
     Application::the().autocomplete_service().search_history(move(search), move(answer));
 }
 
+// NB: Extensions see no favicons of bookmarks, so the items go without them.
+void HubConnection::extension_bookmarks_read(u64 request_id)
+{
+    async_extension_bookmarks_read(request_id, Application::bookmark_store().serialize_items().serialized());
+}
+
 void HubConnection::app_display_error_dialog(String message)
 {
     Application::the().display_error_dialog(message);

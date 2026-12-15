@@ -9,6 +9,7 @@
 pub mod action;
 pub mod alarms;
 pub mod api;
+pub mod bookmarks;
 pub mod browser_settings;
 pub mod content_scripts;
 pub mod cookies;

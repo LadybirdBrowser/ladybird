@@ -1,0 +1,7 @@
+{
+    "manifest_version": 2,
+    "name": "Bookmarks test extension",
+    "version": "1.0",
+    "permissions": ["bookmarks"],
+    "web_accessible_resources": ["bookmarks-page.html", "bookmarks-page.js"]
+}
