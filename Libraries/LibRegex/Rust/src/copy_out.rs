@@ -97,7 +97,8 @@ fn instruction(instruction: &ZoneInstruction<'_>, program: &mut Program) -> Inst
         },
         ZoneInstruction::BuiltinClass(class) => Instruction::BuiltinClass(class),
         ZoneInstruction::UnicodeProperty(property) => {
-            Instruction::UnicodeProperty(push(&mut program.unicode_properties, unicode_property(property)))
+            let property = unicode_property(property, program.unicode_sets);
+            Instruction::UnicodeProperty(push(&mut program.unicode_properties, property))
         }
         ZoneInstruction::Jump(target) => Instruction::Jump(target),
         ZoneInstruction::Split { prefer, other } => Instruction::Split { prefer, other },
@@ -148,7 +149,7 @@ fn instruction(instruction: &ZoneInstruction<'_>, program: &mut Program) -> Inst
             &mut program.string_properties,
             StringProperty {
                 strings: strings.into(),
-                property: unicode_property(property),
+                property: unicode_property(property, program.unicode_sets),
             },
         )),
         ZoneInstruction::ProgressCheck { reg, clear_captures } => {
@@ -164,7 +165,7 @@ fn instruction(instruction: &ZoneInstruction<'_>, program: &mut Program) -> Inst
             index: push(
                 &mut program.loops,
                 SimpleLoop {
-                    matcher: simple_match(&matcher),
+                    matcher: simple_match(&matcher, program.unicode_sets),
                     min,
                     max,
                     same_matcher_suffix_min: None,
@@ -175,7 +176,7 @@ fn instruction(instruction: &ZoneInstruction<'_>, program: &mut Program) -> Inst
         ZoneInstruction::LazyLoop { matcher, min, max } => Instruction::LazyLoop(push(
             &mut program.loops,
             SimpleLoop {
-                matcher: simple_match(&matcher),
+                matcher: simple_match(&matcher, program.unicode_sets),
                 min,
                 max,
                 same_matcher_suffix_min: None,
@@ -184,7 +185,7 @@ fn instruction(instruction: &ZoneInstruction<'_>, program: &mut Program) -> Inst
     }
 }
 
-fn simple_match(matcher: &ZoneSimpleMatch<'_>) -> SimpleMatch {
+fn simple_match(matcher: &ZoneSimpleMatch<'_>, unicode_sets: bool) -> SimpleMatch {
     match *matcher {
         ZoneSimpleMatch::AnyChar { dot_all } => SimpleMatch::AnyChar { dot_all },
         ZoneSimpleMatch::Char(cp) => SimpleMatch::Char(cp),
@@ -195,10 +196,12 @@ fn simple_match(matcher: &ZoneSimpleMatch<'_>) -> SimpleMatch {
         },
         ZoneSimpleMatch::BuiltinClass(class) => SimpleMatch::BuiltinClass(class),
         ZoneSimpleMatch::UnicodeProperty(property) => {
-            SimpleMatch::UnicodeProperty(Box::new(unicode_property(property)))
+            SimpleMatch::UnicodeProperty(Box::new(unicode_property(property, unicode_sets)))
         }
         ZoneSimpleMatch::Union(lhs, rhs) => {
-            SimpleMatch::Union(Box::new(simple_match(lhs)), Box::new(simple_match(rhs)))
+            let lhs = simple_match(lhs, unicode_sets);
+            let rhs = simple_match(rhs, unicode_sets);
+            SimpleMatch::Union(Box::new(lhs), Box::new(rhs))
         }
     }
 }
@@ -214,13 +217,10 @@ fn char_ranges(ranges: &[CodePointRange]) -> CharRanges {
 
 /// The data of a Unicode property match, with the property resolved to an ICU enum ID. This allows O(1) trie lookups
 /// at match time instead of string-based resolution.
-fn unicode_property(property: &UnicodeProperty<'_>) -> UnicodePropertyData {
-    UnicodePropertyData {
-        negated: property.negated,
-        name: property.name.to_string(),
-        value: property.value.map(str::to_string),
-        resolved: compiler::resolve_property(property.name, property.value),
-    }
+fn unicode_property(property: &UnicodeProperty<'_>, unicode_sets: bool) -> UnicodePropertyData {
+    let resolved = compiler::resolve_property(property.name, property.value)
+        .expect("the parser only accepts properties that resolve");
+    UnicodePropertyData::new(resolved, property.negated, unicode_sets)
 }
 
 pub(crate) fn required_literal_hint(hint: &RequiredLiteral<'_>) -> vm::RequiredLiteralHint {

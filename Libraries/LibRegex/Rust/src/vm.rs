@@ -593,11 +593,7 @@ fn first_filter_matches<I: Input>(program: &Program, input: I, pos: usize, filte
         SimpleMatch::AnyChar { dot_all } => *dot_all || !is_line_terminator(cp),
         SimpleMatch::Char(c) => cp == *c,
         SimpleMatch::CharNoCase(lo, _hi) => case_fold_eq(cp, *lo, program.unicode),
-        SimpleMatch::UnicodeProperty(data) => {
-            let matched =
-                match_unicode_property_resolved(cp, &data.name, data.value.as_deref(), data.resolved.as_ref());
-            matched != data.negated
-        }
+        SimpleMatch::UnicodeProperty(data) => data.matches(cp, false),
         SimpleMatch::Union(lhs, rhs) => {
             first_filter_matches(program, input, pos, lhs) || first_filter_matches(program, input, pos, rhs)
         }
@@ -1038,11 +1034,7 @@ fn match_simple_with_modifiers(matcher: &SimpleMatch, cp: u32, modifiers: &Activ
             in_class != *negated
         }
         SimpleMatch::BuiltinClass(class) => match_builtin_class(cp, *class, false),
-        SimpleMatch::UnicodeProperty(data) => {
-            let matched =
-                match_unicode_property_resolved(cp, &data.name, data.value.as_deref(), data.resolved.as_ref());
-            matched != data.negated
-        }
+        SimpleMatch::UnicodeProperty(data) => data.matches(cp, false),
         SimpleMatch::Union(lhs, rhs) => {
             match_simple_with_modifiers(lhs, cp, modifiers) || match_simple_with_modifiers(rhs, cp, modifiers)
         }
@@ -1058,11 +1050,7 @@ fn match_simple_match(matcher: &SimpleMatch, cp: u32) -> bool {
         SimpleMatch::CharNoCase(c1, c2) => cp == *c1 || cp == *c2,
         SimpleMatch::CharClass { ranges, negated } => ranges.contains(cp) != *negated,
         SimpleMatch::BuiltinClass(class) => match_builtin_class(cp, *class, false),
-        SimpleMatch::UnicodeProperty(data) => {
-            let matched =
-                match_unicode_property_resolved(cp, &data.name, data.value.as_deref(), data.resolved.as_ref());
-            matched != data.negated
-        }
+        SimpleMatch::UnicodeProperty(data) => data.matches(cp, false),
         SimpleMatch::Union(lhs, rhs) => match_simple_match(lhs, cp) || match_simple_match(rhs, cp),
     }
 }
@@ -1959,7 +1947,7 @@ impl<'a, I: Input> Vm<'a, I> {
 
                 Instruction::UnicodeProperty(index) => {
                     let data = program.unicode_property(*index);
-                    self.consume_char_if::<FAST>(|vm, cp| vm.match_unicode_property(cp, data))
+                    self.consume_char_if::<FAST>(|vm, cp| data.matches(cp, vm.modifiers.ignore_case && unicode))
                 }
 
                 Instruction::Jump(target) => {
@@ -2447,14 +2435,7 @@ impl<'a, I: Input> Vm<'a, I> {
         }
 
         // Fall back to single-codepoint property match.
-        self.consume_char_if::<false>(|_, cp| {
-            match_unicode_property_resolved(
-                cp,
-                &property.name,
-                property.value.as_deref(),
-                property.resolved.as_ref(),
-            )
-        })
+        self.consume_char_if::<false>(|_, cp| property.matches(cp, false))
     }
 
     /// Get the current code point.
@@ -3100,24 +3081,8 @@ impl<'a, I: Input> Vm<'a, I> {
             SimpleMatch::BuiltinClass(class) => {
                 match_builtin_class(cp, *class, self.modifiers.ignore_case && self.program.unicode)
             }
-            SimpleMatch::UnicodeProperty(data) => self.match_unicode_property(cp, data),
+            SimpleMatch::UnicodeProperty(data) => data.matches(cp, self.modifiers.ignore_case && self.program.unicode),
             SimpleMatch::Union(lhs, rhs) => self.match_simple(cp, lhs) || self.match_simple(cp, rhs),
-        }
-    }
-
-    #[inline(always)]
-    fn match_unicode_property(&self, cp: u32, data: &UnicodePropertyData) -> bool {
-        if self.modifiers.ignore_case && self.program.unicode {
-            if data.negated && !self.program.unicode_sets {
-                !match_unicode_property_all_case_equivalents(cp, &data.name, data.value.as_deref())
-            } else {
-                let matched = match_unicode_property_case_insensitive(cp, &data.name, data.value.as_deref());
-                matched != data.negated
-            }
-        } else {
-            let matched =
-                match_unicode_property_resolved(cp, &data.name, data.value.as_deref(), data.resolved.as_ref());
-            matched != data.negated
         }
     }
 
@@ -3251,9 +3216,7 @@ impl<'a, I: Input> Vm<'a, I> {
             SimpleMatch::UnicodeProperty(data) => {
                 while *pos < len && count < limit {
                     let cp = input.code_unit(*pos) as u32;
-                    let matched =
-                        match_unicode_property_resolved(cp, &data.name, data.value.as_deref(), data.resolved.as_ref());
-                    if matched == data.negated {
+                    if !data.matches(cp, false) {
                         break;
                     }
                     *pos += 1;
@@ -3644,42 +3607,6 @@ pub(crate) fn match_builtin_class(cp: u32, class: BuiltinCharacterClass, unicode
         BuiltinCharacterClass::Whitespace => is_whitespace(cp),
         BuiltinCharacterClass::NonWhitespace => !is_whitespace(cp),
     }
-}
-
-/// Match a Unicode property considering case closure for ignore-case matching.
-/// <https://tc39.es/ecma262/#sec-maybesimplecasefolding>
-pub(crate) fn match_unicode_property_case_insensitive(cp: u32, name: &str, value: Option<&str>) -> bool {
-    libunicode_rust::character_types::property_matches_case_insensitive(cp, name, value)
-}
-
-/// Check if all case-equivalents of `cp` have the property.
-/// <https://tc39.es/ecma262/#sec-maybesimplecasefolding>
-pub(crate) fn match_unicode_property_all_case_equivalents(cp: u32, name: &str, value: Option<&str>) -> bool {
-    libunicode_rust::character_types::property_all_case_equivalents_match(cp, name, value)
-}
-
-/// Match a Unicode property via FFI to C++ LibUnicode.
-/// - <https://tc39.es/ecma262/#sec-runtime-semantics-unicodematchproperty-p>
-/// - <https://tc39.es/ecma262/#sec-runtime-semantics-unicodematchpropertyvalue-p-v>
-fn match_unicode_property(cp: u32, name: &str, value: Option<&str>) -> bool {
-    libunicode_rust::character_types::property_matches(cp, name, value)
-}
-
-/// Match a Unicode property using a resolved ICU property ID if available,
-/// falling back to string-based lookup.
-/// - <https://tc39.es/ecma262/#sec-runtime-semantics-unicodematchproperty-p>
-/// - <https://tc39.es/ecma262/#sec-runtime-semantics-unicodematchpropertyvalue-p-v>
-#[inline(always)]
-pub(crate) fn match_unicode_property_resolved(
-    cp: u32,
-    name: &str,
-    value: Option<&str>,
-    resolved: Option<&ResolvedProperty>,
-) -> bool {
-    if let Some(r) = resolved {
-        return libunicode_rust::character_types::resolved_property_matches(cp, *r);
-    }
-    match_unicode_property(cp, name, value)
 }
 
 #[cfg(test)]

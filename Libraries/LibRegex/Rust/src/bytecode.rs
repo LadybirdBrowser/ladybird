@@ -22,6 +22,7 @@ pub use libunicode_rust::character_types::PropertyKind;
 pub use libunicode_rust::character_types::ResolvedProperty;
 
 use ak::unicode_utils::code_point_to_utf16;
+use libunicode_rust::character_types;
 
 /// A named capture group mapping derived from the pattern's named captures.
 /// <https://tc39.es/ecma262/#sec-parsepattern>
@@ -240,11 +241,76 @@ pub struct SimpleLoop {
 /// Data for a Unicode property match instruction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnicodePropertyData {
-    pub negated: bool,
-    pub name: String,
-    pub value: Option<String>,
-    /// Resolved property for fast O(1) ICU trie lookups at match time.
-    pub resolved: Option<ResolvedProperty>,
+    property: ResolvedProperty,
+    negated: bool,
+    unicode_sets: bool,
+    /// Bitmaps that spare the property lookups for most characters of most inputs.
+    ascii_matches: u128,
+    ascii_matches_ignoring_case: u128,
+}
+
+impl UnicodePropertyData {
+    pub fn new(property: ResolvedProperty, negated: bool, unicode_sets: bool) -> Self {
+        let mut data = Self {
+            property,
+            negated,
+            unicode_sets,
+            ascii_matches: 0,
+            ascii_matches_ignoring_case: 0,
+        };
+        for code_point in 0..0x80 {
+            data.ascii_matches |= u128::from(data.look_up(code_point)) << code_point;
+        }
+        for code_point in 0..0x80 {
+            data.ascii_matches_ignoring_case |= u128::from(data.matches_ignoring_case(code_point)) << code_point;
+        }
+        data
+    }
+
+    /// Whether `code_point` matches, where `ignore_case` is only for patterns in Unicode mode.
+    #[inline(always)]
+    pub fn matches(&self, code_point: u32, ignore_case: bool) -> bool {
+        if !ignore_case {
+            return self.matches_respecting_case(code_point);
+        }
+        if code_point < 0x80 {
+            return self.ascii_matches_ignoring_case & (1 << code_point) != 0;
+        }
+        self.matches_ignoring_case(code_point)
+    }
+
+    #[inline(always)]
+    fn matches_respecting_case(&self, code_point: u32) -> bool {
+        if code_point < 0x80 {
+            return self.ascii_matches & (1 << code_point) != 0;
+        }
+        self.look_up(code_point)
+    }
+
+    /// <https://tc39.es/ecma262/#sec-maybesimplecasefolding>
+    fn matches_ignoring_case(&self, code_point: u32) -> bool {
+        // With the v flag, a negated property is complemented after case folding, so no case-equivalent of a match has
+        // the property. Otherwise, one case-equivalent in the set of the escape is enough.
+        let all_case_equivalents_must_match = self.negated && self.unicode_sets;
+        let matches = self.matches_respecting_case(code_point);
+        if matches != all_case_equivalents_must_match {
+            return matches;
+        }
+
+        let mut closure = [0; 16];
+        let count = character_types::get_case_closure(code_point, &mut closure);
+        let mut case_equivalents = closure[..count].iter();
+        if all_case_equivalents_must_match {
+            case_equivalents.all(|&equivalent| self.matches_respecting_case(equivalent))
+        } else {
+            case_equivalents.any(|&equivalent| self.matches_respecting_case(equivalent))
+        }
+    }
+
+    #[inline(always)]
+    fn look_up(&self, code_point: u32) -> bool {
+        character_types::resolved_property_matches(code_point, self.property) != self.negated
+    }
 }
 
 /// A simple character matcher for optimized greedy/lazy loops.

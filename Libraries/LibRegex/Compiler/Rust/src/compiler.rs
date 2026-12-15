@@ -24,8 +24,7 @@ use crate::parser::Error;
 use crate::zone_program::*;
 
 /// Resolve a Unicode property name/value pair to an ICU enum ID.
-/// Returns None if the property could not be resolved (falls back to
-/// string-based matching).
+/// Returns None for a property that the parser rejects.
 ///
 /// Spec source for the accepted names and values:
 /// - <https://tc39.es/ecma262/#sec-runtime-semantics-unicodematchproperty-p>
