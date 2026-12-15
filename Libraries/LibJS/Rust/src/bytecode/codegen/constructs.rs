@@ -646,8 +646,8 @@ impl Generator<'_> {
         let (test, update, body) = (tree.extra_at(extra), tree.extra_at(extra + 1), tree.extra_at(extra + 2));
 
         self.reset_completion();
-        let bindings = self.scope_bindings_at(position);
-        let environment = self.begin_scope(position, false);
+        let bindings = self.begin_scope_bindings(position);
+        let environment = bindings.map(|bindings| self.enter_scope_environment(bindings, false));
         self.push_control(Control::Block { environment });
 
         let mut row = first_row;
@@ -1008,8 +1008,17 @@ impl Generator<'_> {
     ) -> Result<Option<ScopeBindings>, OutOfStack> {
         let tree = self.tree;
         let right = NodeId(tree.extra_at(tree.node_b(statement)));
-        let bindings = self.scope_bindings_at(position);
-        let environment = self.begin_scope(position, false);
+        let bindings = self.begin_scope_bindings(position);
+        // OPTIMIZATION: ForIn/OfHeadEvaluation puts the loop bindings in their dead zone while evaluating
+        // the RHS. Once the names are in scope, a read from a frame slot cannot observe that environment.
+        // The body still needs its own environment for each iteration.
+        let environment = bindings.and_then(|bindings| {
+            let rhs = tree.skip_parens(right);
+            if tree.node_tag(rhs) == tag::IDENT && self.context.scope.is_local(Name(tree.node_a(rhs))) {
+                return None;
+            }
+            Some(self.enter_scope_environment(bindings, false))
+        });
         self.push_control(Control::Block { environment });
         if let LoopTarget::Declared { target, kind, .. } = target {
             self.declare_target_names(target, kind);
@@ -1022,7 +1031,7 @@ impl Generator<'_> {
             self.leave_scope_environment(environment);
         }
         self.end_of_statement();
-        Ok(bindings.filter(|_| environment.is_some()))
+        Ok(bindings)
     }
 
     /// The code that runs for each value of a loop.
