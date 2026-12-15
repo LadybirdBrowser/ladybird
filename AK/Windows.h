@@ -58,6 +58,8 @@ NTAPI NTSTATUS NtQueryInformationFile(
 
 // https://learn.microsoft.com/en-us/windows/win32/seccng/processprng
 BOOL WINAPI ProcessPrng(PBYTE pbData, SIZE_T cbData);
+
+NTAPI BOOLEAN RtlDllShutdownInProgress();
 }
 
 using PFN_NtCreateWaitCompletionPacket = decltype(&NtCreateWaitCompletionPacket);
