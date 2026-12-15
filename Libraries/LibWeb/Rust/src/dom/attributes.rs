@@ -1710,19 +1710,20 @@ unsafe fn shared_element_data_key(names: &[*mut QualifiedNameImpl], values: &[us
     if names.is_empty() || names.len() > MAX_SHARED_ATTRIBUTE_COUNT {
         return 0;
     }
-    if values.iter().any(|&value| {
-        // SAFETY: Guaranteed by the caller.
-        !is_short_raw(value) && unsafe { BorrowedString::from_raw(value) }.units().len() > MAX_SHARED_VALUE_LENGTH
-    }) {
-        return 0;
-    }
     let mut hash = names.len() as u64;
     for (&name, &value) in names.iter().zip(values) {
         hash = mix_into_key(hash, name as u64);
         let value_hash = match is_short_raw(value) {
             true => value as u64,
-            // SAFETY: Guaranteed by the caller.
-            false => units_key_hash(unsafe { BorrowedString::from_raw(value) }.units()),
+            false => {
+                // SAFETY: Guaranteed by the caller.
+                let value = unsafe { BorrowedString::from_raw(value) };
+                let units = value.units();
+                if units.len() > MAX_SHARED_VALUE_LENGTH {
+                    return 0;
+                }
+                units_key_hash(units)
+            }
         };
         hash = mix_into_key(hash, value_hash);
     }
