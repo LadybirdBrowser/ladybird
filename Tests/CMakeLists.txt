@@ -47,6 +47,7 @@ if (NOT WIN32)
     set(rust_test_env
         "CARGO_TARGET_${rust_target_upper}_RUSTFLAGS=${RUSTC_TARGET_FLAGS}"
         "LLVM_LIBC_INCLUDE_DIR=${LLVM_LIBC_INCLUDE_DIR}/llvm-libc"
+        "LADYBIRD_PYTHON=${Python3_EXECUTABLE}"
     )
     # Test binaries link OpenSSL themselves where libcrypto_rust is asked to; see its build script.
     if (OPENSSL_CRYPTO_LIBRARY)
