@@ -203,7 +203,7 @@ public:
     void refresh_extension_sidebars(StringView extension_id);
     void extension_sidebar_opened(u64 view_id);
     bool close_extension_sidebar(u64 window_id, StringView extension_id);
-    void close_extension_sidebar_view(u64 view_id);
+    bool close_extension_sidebar_view(u64 view_id);
     void close_extension_sidebar_for_tab(u64 window_id, u64 tab_id);
     void close_extension_sidebars_in_window(u64 window_id);
     void close_all_extension_sidebars();

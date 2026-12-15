@@ -13,6 +13,7 @@ mod rust_demangle;
 #[path = "../../../../Libraries/RustPanic.rs"]
 mod rust_panic;
 
+mod browser;
 mod commands;
 mod connection;
 mod ipc_types;

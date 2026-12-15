@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::browser::Browser;
 use crate::ipc_types::{hub_client, hub_server};
 use crate::rust_panic::abort_on_panic;
 use ak::Span;
@@ -12,7 +13,7 @@ use libcore_rust::event_loop_handle::LoopBoundWeak;
 use libipc_rust::cpp_connection::RawAttachment;
 use libipc_rust::transport::Transport;
 use libipc_rust::transport_handle_ffi::{FfiTransportHandle, transport_from_ffi};
-use libipc_rust::{Connection, DispatcherSlot, EndpointMessage};
+use libipc_rust::{Attachment, Connection, DispatcherSlot, EndpointMessage};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -41,13 +42,14 @@ impl Drop for PreparedClose {
 }
 
 pub struct Service {
+    pub(crate) browser: Rc<Browser>,
     connection: Arc<Connection<hub_server::Endpoint, hub_client::Endpoint>>,
     dispatcher: DispatcherSlot<hub_server::Endpoint, hub_client::Endpoint>,
     pub(crate) prepared_closes: RefCell<HashMap<u64, PreparedClose>>,
 }
 
 impl Service {
-    fn connect(transport: Transport) -> Rc<Self> {
+    fn connect(browser: Rc<Browser>, transport: Transport) -> Rc<Self> {
         Rc::new_cyclic(|weak_self: &Weak<Service>| {
             let service = LoopBoundWeak::new(CoreEventLoop::current(), weak_self.clone());
             let (connection, dispatcher) = DispatcherSlot::connect(transport, move || {
@@ -57,11 +59,16 @@ impl Service {
                 });
             });
             Self {
+                browser,
                 connection,
                 dispatcher,
                 prepared_closes: RefCell::default(),
             }
         })
+    }
+
+    pub(crate) fn post_encoded(&self, bytes: &[u8], attachments: Vec<Attachment>) {
+        let _ = self.connection.post_encoded((bytes.to_vec(), attachments));
     }
 
     pub(crate) fn post(&self, message: impl EndpointMessage<Endpoint = hub_client::Endpoint>) {
@@ -71,13 +78,21 @@ impl Service {
 
 /// # Safety
 ///
-/// The main thread hands over the transport, with any buffered bytes valid for the duration of this call.
+/// The main thread lends its reference from hub_create_browser and hands over the transport, with any
+/// buffered bytes valid for the duration of this call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn hub_connect(handle: FfiTransportHandle) -> *const Service {
+pub unsafe extern "C" fn hub_connect(browser: *const Browser, handle: FfiTransportHandle) -> *const Service {
     abort_on_panic(|| {
         // SAFETY: The owner transfers the handle exactly once.
         match unsafe { transport_from_ffi(handle) } {
-            Ok(transport) => Rc::into_raw(Service::connect(transport)),
+            Ok(transport) => {
+                // SAFETY: The application still owns a reference. Give the connection one of its own.
+                let browser = unsafe {
+                    Rc::increment_strong_count(browser);
+                    Rc::from_raw(browser)
+                };
+                Rc::into_raw(Service::connect(browser, transport))
+            }
             Err(error) => {
                 ak::warnln!("Could not connect to the UI: {}", error);
                 std::ptr::null()
@@ -106,8 +121,6 @@ pub unsafe extern "C" fn hub_post_event(service: &Service, bytes: Span<'_, u8>, 
     abort_on_panic(|| {
         // SAFETY: The C++ encoder released each attachment to this call.
         let attachments = unsafe { RawAttachment::take_all(attachments.as_slice()) };
-        let _ = service
-            .connection
-            .post_encoded((bytes.as_slice().to_vec(), attachments));
+        service.post_encoded(bytes.as_slice(), attachments);
     });
 }

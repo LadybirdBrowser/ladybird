@@ -6,6 +6,7 @@
 
 #include <Hub/Application.h>
 #include <Hub/ConnectionFromUI.h>
+#include <Hub/HubRustFFI.h>
 #include <Hub/View.h>
 #include <LibWebView/PageHost.h>
 #include <LibWebView/PageTranslation.h>
@@ -582,18 +583,9 @@ void View::push_state_to_ui()
     if (!ui || !has_traversable())
         return;
 
-    auto state = current_state();
-
-    // Most of what a view reports changes nothing about the state, so only say something if it changed.
-    IPC::MessageBuffer buffer;
-    IPC::Encoder encoder { buffer };
-    MUST(encoder.encode(state));
-    auto encoded_state = MUST(ByteBuffer::copy(buffer.data().span()));
-    if (encoded_state == m_last_state_pushed_to_ui)
-        return;
-    m_last_state_pushed_to_ui = move(encoded_state);
-
-    ui->send<Messages::HubClient::ViewStateChanged>(view_id(), move(state));
+    auto event = MUST(Messages::HubClient::ViewStateChanged::static_encode(view_id(), current_state()));
+    auto attachments = IPC::release_raw_attachments(event.take_attachments());
+    FFI::hub_send_view_state(&ui->service(), view_id(), event.data().span(), attachments);
 }
 
 void View::did_accept_presented_backing_store(i32 bitmap_id, Gfx::IntRect damage_rect)
@@ -606,21 +598,21 @@ void View::did_accept_presented_backing_store(i32 bitmap_id, Gfx::IntRect damage
 // hears of a frame of the view shown in the remote layer.
 void View::did_change_how_page_host_shows_view()
 {
-    m_ui_awaits_first_frame_in_remote_layer = page_host() && page_host()->shows_in_remote_layer(*this);
+    if (auto* ui = ConnectionFromUI::the())
+        FFI::hub_await_first_frame(&ui->service(), view_id(), page_host() && page_host()->shows_in_remote_layer(*this));
 }
 
 // The UI shows the backing stores it was given, as when a page from another process comes to display the tab, until it
 // hears of a frame shown in the remote layer again.
 void View::did_install_backing_stores_in_ui()
 {
-    m_ui_awaits_first_frame_in_remote_layer = page_host() && page_host()->shows_in_remote_layer(*this);
+    if (auto* ui = ConnectionFromUI::the())
+        FFI::hub_await_first_frame(&ui->service(), view_id(), page_host() && page_host()->shows_in_remote_layer(*this));
 }
 
 void View::did_present_frame_in_remote_layer(Gfx::IntSize size, double device_pixel_ratio)
 {
-    if (!exchange(m_ui_awaits_first_frame_in_remote_layer, false) && !m_wants_frame_notifications)
-        return;
-    if (auto* ui = ConnectionFromUI::the())
+    if (auto* ui = ConnectionFromUI::the(); ui && FFI::hub_did_present_frame(&ui->service(), view_id()))
         ui->send<Messages::HubClient::ViewDidPresentFrameInRemoteLayer>(view_id(), size, device_pixel_ratio);
 }
 

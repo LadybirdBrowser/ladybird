@@ -9,6 +9,7 @@
 #include <AK/Queue.h>
 #include <Hub/Application.h>
 #include <Hub/ConnectionFromUI.h>
+#include <Hub/HubRustFFI.h>
 #include <Hub/Proxies.h>
 #include <LibCore/ArgsParser.h>
 #include <LibCore/EventLoop.h>
@@ -24,6 +25,11 @@
 #include <LibWebView/WebContentPage.h>
 
 namespace Hub {
+
+Application::Application()
+    : m_browser(FFI::hub_create_browser())
+{
+}
 
 void Application::create_platform_arguments(Core::ArgsParser& args_parser)
 {
@@ -98,32 +104,44 @@ void Application::set_ui_info(Hub::UIInfo info)
 
 Application::~Application()
 {
-    // NB: The popup of an extension destroys its view here, which must happen while the views are.
+    // NB: Extension sidebars and popups destroy their views, so close them while the registry is still alive.
     close_all_extension_sidebars();
     close_all_extension_popups();
+    FFI::hub_destroy_browser(m_browser);
 }
 
 View& Application::create_view(View::InitialState initial_state, WebView::CanonicalTraversable& traversable)
 {
-    auto view = make<View>(move(initial_state));
-    auto& view_reference = *view;
-    m_views.set(view->view_id(), move(view));
     // Only opening a page can fail, and a view of an existing traversable opens none.
-    MUST(view_reference.initialize(traversable));
-    return view_reference;
+    auto* view = create_view(move(initial_state), &traversable);
+    VERIFY(view);
+    return *view;
 }
 
 View* Application::create_view_for_new_tab(View::InitialState initial_state)
 {
-    auto view = make<View>(move(initial_state));
-    auto& view_reference = *view;
-    m_views.set(view->view_id(), move(view));
-    if (auto result = view_reference.initialize({}); result.is_error()) {
-        warnln("Failed to open a page for a new tab: {}", result.error());
-        m_views.remove(view_reference.view_id());
+    return create_view(move(initial_state), nullptr);
+}
+
+View* Application::create_view(View::InitialState initial_state, WebView::CanonicalTraversable* traversable)
+{
+    auto* view = new View(move(initial_state));
+    if (!FFI::hub_register_view(m_browser, view->view_id(), { view, [](View* view) { delete view; } }, traversable))
         return nullptr;
+    return view;
+}
+
+bool FFI::hub_initialize_view(View* view, WebView::CanonicalTraversable* traversable)
+{
+    if (traversable) {
+        MUST(view->initialize(*traversable));
+        return true;
     }
-    return &view_reference;
+    if (auto result = view->initialize({}); result.is_error()) {
+        warnln("Failed to open a page for a new tab: {}", result.error());
+        return false;
+    }
+    return true;
 }
 
 void Application::notify_webdriver_window_created(String const& handle)
@@ -336,11 +354,6 @@ void Application::set_extension_pinned(StringView extension_id, bool pinned)
     send_extension_actions_to_ui();
 }
 
-void Application::set_active_view(Optional<u64> view_id)
-{
-    m_active_view_id = view_id;
-}
-
 bool Application::ui_places_tabs_in_windows() const
 {
     return ConnectionFromUI::the() != nullptr;
@@ -348,9 +361,9 @@ bool Application::ui_places_tabs_in_windows() const
 
 Optional<WebView::ViewImplementation&> Application::active_web_view() const
 {
-    if (!m_active_view_id.has_value())
-        return {};
-    return WebView::ViewImplementation::find_view_by_id(*m_active_view_id);
+    if (auto* view = FFI::hub_active_view(m_browser))
+        return *view;
+    return {};
 }
 
 Optional<WebView::ViewImplementation&> Application::open_blank_new_tab(Web::HTML::ActivateTab activate_tab, WebView::ViewImplementation const* related_view, MayBePrivate may_be_private) const
@@ -585,18 +598,14 @@ void Application::quit_for_signal()
 
 void Application::destroy_view(u64 view_id)
 {
-    // NB: The popup of an extension destroys its view as it closes, and has no view before then.
+    // NB: An extension popup or sidebar destroys its own view as it closes.
     if (auto* popup = extension_popup_with_view(view_id)) {
         close_extension_popup(popup->owner_view_id());
         return;
     }
-    if (auto view = m_views.get(view_id); view.has_value()) {
-        if ((*view)->extension_sidebar_window().has_value()) {
-            close_extension_sidebar_view(view_id);
-            return;
-        }
-    }
-    m_views.remove(view_id);
+    if (close_extension_sidebar_view(view_id))
+        return;
+    FFI::hub_remove_view(m_browser, view_id);
 }
 
 NonnullOwnPtr<WebView::DefaultBrowser> Application::create_default_browser()
@@ -697,10 +706,9 @@ class SidebarInUI final : public WebView::ExtensionSidebar {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    SidebarInUI(View& view, String id, Function<void()> destroy)
+    SidebarInUI(View& view, String id)
         : ExtensionSidebar(move(id))
         , m_view(view)
-        , m_destroy(move(destroy))
     {
     }
 
@@ -708,7 +716,7 @@ public:
     {
         if (auto* ui = ConnectionFromUI::the())
             ui->send<Messages::HubClient::ExtensionSidebarClose>(m_view.view_id());
-        m_destroy();
+        Application::the().destroy_view(m_view.view_id());
     }
 
     virtual WebView::ViewImplementation& view() override { return m_view; }
@@ -721,7 +729,6 @@ public:
 
 private:
     View& m_view;
-    Function<void()> m_destroy;
 };
 
 OwnPtr<WebView::ExtensionSidebar> Application::create_extension_sidebar(WebView::ViewImplementation& tab, u64 window_id, String extension_id)
@@ -741,7 +748,7 @@ OwnPtr<WebView::ExtensionSidebar> Application::create_extension_sidebar(WebView:
     if (!view)
         return {};
     ui->send<Messages::HubClient::ExtensionSidebarOpen>(view->view_id(), *key, extension_id);
-    return make<SidebarInUI>(*view, move(extension_id), [this, id = view->view_id()] { m_views.remove(id); });
+    return make<SidebarInUI>(*view, move(extension_id));
 }
 
 OwnPtr<WebView::ExtensionPopup> Application::create_extension_popup(WebView::ViewImplementation& owner_view, String extension_id)

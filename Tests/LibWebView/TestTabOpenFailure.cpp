@@ -91,7 +91,9 @@ TEST_CASE(sidebar_waits_for_its_window_to_accept_the_view)
     MUST(app->open_extension_sidebar(window_id, *extension));
     VERIFY(app->panel_id);
     EXPECT(!app->extension_sidebar_is_open(window_id, extension->id()));
-    app->close_extension_sidebar_view(app->panel_id);
+    EXPECT(!app->close_extension_sidebar_view(tab->view_id()));
+    EXPECT(app->close_extension_sidebar_view(app->panel_id));
+    EXPECT(!app->close_extension_sidebar_view(app->panel_id));
     EXPECT(!app->extension_sidebar_is_open(window_id, extension->id()));
 
     MUST(app->open_extension_sidebar(window_id, *extension));
