@@ -4956,13 +4956,23 @@ impl Object {
         Some(elements)
     }
 
-    /// Initialize consecutive indexed properties. An empty value in an array literal represents a hole.
-    pub fn set_indexed_property_elements(&self, values: &[Value]) {
+    fn copy_indexed_property_elements(&self, values: &[Value]) {
         let Some(elements) = self.initialize_indexed_storage(values.len()) else {
             return;
         };
         // SAFETY: The new storage has room for all elements and is separate from the input.
         unsafe { core::ptr::copy_nonoverlapping(values.as_ptr(), elements, values.len()) };
+    }
+
+    /// Initialize consecutive indexed properties from a list known to have no holes.
+    pub(crate) fn set_packed_indexed_property_elements(&self, values: &[Value]) {
+        debug_assert!(!values.contains(&Value::EMPTY));
+        self.copy_indexed_property_elements(values);
+    }
+
+    /// Initialize consecutive indexed properties. An empty value in an array literal represents a hole.
+    pub fn set_indexed_property_elements(&self, values: &[Value]) {
+        self.copy_indexed_property_elements(values);
         if values.contains(&Value::EMPTY) {
             self.indexed_storage_kind.set(IndexedStorageKind::Holey);
         }

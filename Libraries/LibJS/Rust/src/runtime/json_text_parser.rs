@@ -859,7 +859,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
 
         // NB: The elements become the packed indexed storage of the array in one step.
         let array = Array::create(self.vm, self.realm, 0, None).must();
-        array.set_indexed_property_elements(&self.values.borrow()[first_value..]);
+        array.set_packed_indexed_property_elements(&self.values.borrow()[first_value..]);
         self.values.borrow_mut().truncate(first_value);
         Ok(Value::from_object(array))
     }

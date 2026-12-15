@@ -446,7 +446,7 @@ impl ObjectConstructor {
             let array = Array::create(vm, realm, 0, None).must();
             object
                 .shape()
-                .with_own_string_keys(vm, |keys, _| array.set_indexed_property_elements(keys));
+                .with_own_string_keys(vm, |keys, _| array.set_packed_indexed_property_elements(keys));
             return Ok(Value::from_object(array));
         }
         let keys = get_own_property_keys(vm, vm.argument(0), GetOwnPropertyKeysType::String)?;
@@ -720,7 +720,7 @@ pub(crate) fn try_keys_from_shape(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>)
     }
     let array = Array::create(vm, realm, 0, None).must();
     object.shape().with_own_string_keys(vm, |_, enumerable_keys| {
-        array.set_indexed_property_elements(enumerable_keys);
+        array.set_packed_indexed_property_elements(enumerable_keys);
     });
     Some(Value::from_object(array))
 }
