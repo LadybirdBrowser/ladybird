@@ -260,6 +260,9 @@ pub struct ObjectMethods {
     pub internal_is_extensible: fn(&Object, &Vm) -> ThrowCompletionOr<bool>,
     pub internal_prevent_extensions: fn(&Object, &Vm) -> ThrowCompletionOr<bool>,
     pub internal_get_own_property: InternalGetOwnPropertyMethod,
+    /// For an exotic [[GetOwnProperty]] that can answer whether a numeric key is present without
+    /// fetching its value. Other objects use [[GetOwnProperty]] itself.
+    pub has_own_index: Option<fn(&Object, &PropertyKey) -> bool>,
     pub internal_define_own_property: InternalDefineOwnProperty,
     pub internal_has_property: fn(&Object, &Vm, &PropertyKey) -> ThrowCompletionOr<bool>,
     pub internal_get: InternalGet,
@@ -315,6 +318,7 @@ pub static ORDINARY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     internal_is_extensible: Object::ordinary_is_extensible,
     internal_prevent_extensions: Object::ordinary_prevent_extensions,
     internal_get_own_property: Object::ordinary_get_own_property,
+    has_own_index: None,
     internal_define_own_property: Object::ordinary_define_own_property,
     internal_has_property: Object::ordinary_has_property,
     internal_get: Object::ordinary_get,
@@ -1303,6 +1307,12 @@ impl Object {
         ) && !self.has_unimplemented_properties()
         {
             return Ok(self.storage_has(property_key));
+        }
+
+        if property_key.is_number()
+            && let Some(has_own_index) = self.methods().has_own_index
+        {
+            return Ok(has_own_index(self, property_key));
         }
 
         // 1. Let desc be ? O.[[GetOwnProperty]](P).
@@ -2658,6 +2668,10 @@ impl Object {
             //               needs neither the value nor a descriptor to answer that.
             let has_own = if object.has_ordinary_get_own_property_for(vm, property_key) {
                 object.storage_has(property_key)
+            } else if property_key.is_number()
+                && let Some(has_own_index) = object.methods().has_own_index
+            {
+                has_own_index(&object, property_key)
             } else {
                 object
                     .internal_get_own_property_with_parts(vm, property_key, WantedAccessorParts::Neither)?
