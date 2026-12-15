@@ -1082,7 +1082,12 @@ impl ExtensionRegistry {
         let mut extension = extension;
         if !is_installed {
             let granted = self.session_grants.get(&extension.id).cloned().unwrap_or_default();
-            grant_stored_permissions(&mut extension, &granted);
+            // NB: Grants that this version does not name as optional are forgotten, so that a later one that names
+            //     them again does not get them back unasked.
+            if grant_stored_permissions(&mut extension, &granted) {
+                self.session_grants
+                    .insert(extension.id.clone(), extension.granted_optional_permissions.clone());
+            }
         }
         Ok(extension)
     }
@@ -2624,6 +2629,38 @@ mod tests {
         // NB: Nothing was kept for the other ID, so the directory is new as that extension.
         assert!(!registry.load_sources.contains_key("other@example.com"));
         assert!(registry.load(&directory.path).unwrap().is_new_to_profile);
+    }
+
+    #[test]
+    fn a_session_grant_that_a_new_manifest_leaves_out_is_forgotten() {
+        const WITH_COOKIES: &str = r#"{ "manifest_version": 2, "name": "Test", "version": "1",
+            "browser_specific_settings": { "gecko": { "id": "test@example.com" } }, "optional_permissions": ["cookies"] }"#;
+        let directory = extension_directory(WITH_COOKIES);
+        let mut registry = registry();
+        let mut extension = registry.load(&directory.path).unwrap();
+        let cookies = Permissions {
+            api: vec!["cookies".to_owned()],
+            hosts: Vec::new(),
+        };
+        registry
+            .change_granted_permissions(&mut extension, &cookies, true)
+            .unwrap();
+        directory.write(
+            "manifest.json",
+            r#"{ "manifest_version": 2, "name": "Test", "version": "1",
+                "browser_specific_settings": { "gecko": { "id": "test@example.com" } } }"#,
+        );
+        registry.did_unload(&extension.id);
+        assert_eq!(
+            registry.load_again(&extension.id).unwrap().granted_optional_permissions,
+            Permissions::default()
+        );
+        directory.write("manifest.json", WITH_COOKIES);
+        registry.did_unload(&extension.id);
+        assert_eq!(
+            registry.load_again(&extension.id).unwrap().granted_optional_permissions,
+            Permissions::default()
+        );
     }
 
     #[test]
