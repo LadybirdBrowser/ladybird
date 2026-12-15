@@ -192,6 +192,7 @@
     const onDownloadChanged = makeEvent();
     const onDownloadErased = makeEvent();
     const onHistoryVisited = makeEvent();
+    const onSessionsChanged = makeEvent();
     const onHistoryVisitRemoved = makeEvent();
     const onPermissionsAdded = makeEvent();
     const onPermissionsRemoved = makeEvent();
@@ -1283,6 +1284,10 @@
         }
         if (text === "downloads.onErased") {
             dispatchEvent(onDownloadErased, JSONParse(json));
+            return;
+        }
+        if (text === "sessions.onChanged") {
+            dispatchEvent(onSessionsChanged, []);
             return;
         }
         if (text === "cookies.onChanged") {
@@ -2592,6 +2597,17 @@
                 getSubTree: bookmarksFunction("getSubTree"),
                 getTree: bookmarksFunction("getTree", () => []),
                 search: bookmarksFunction("search"),
+            };
+        }
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/sessions
+        // NB: Only closed tabs are kept, so no closed window is listed or restored.
+        if (hasPermission("sessions")) {
+            const sessionsFunction = hubFunctions("sessions", takesCallbacks);
+            api.sessions = {
+                MAX_SESSION_RESULTS: 25,
+                getRecentlyClosed: sessionsFunction("getRecentlyClosed"),
+                restore: sessionsFunction("restore"),
+                onChanged: onSessionsChanged.event,
             };
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/dns/resolve
