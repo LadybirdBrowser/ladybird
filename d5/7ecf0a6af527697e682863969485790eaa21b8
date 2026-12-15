@@ -1,0 +1,11 @@
+Ladybird keeps the container queries a CSS function reads when a
+pseudo-element resumes after waiting for a random base value or a
+font. Widening the container from 100px to 200px generated a 10px
+box in Ladybird and Chrome 159.0.8154.58. Firefox 151.0 and WebKit
+26.5 generated no box for this combination of CSS features.
+
+Blink records dependencies on container sizes in StyleResolver::
+ApplyBaseStyleNoCache(). Gecko evaluates container conditions in
+ContainerCondition::matches(). WebKit calls queryContainerDidChange()
+in TreeResolver::createAnimatedElementUpdate(). The point at which
+the style pass saves those reads is specific to Ladybird.
