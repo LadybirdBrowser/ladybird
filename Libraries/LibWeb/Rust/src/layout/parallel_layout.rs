@@ -51,6 +51,13 @@ const BOXES_COUNTED_PER_JOB: usize = 16;
 const MINIMUM_BOXES_FORKED_FROM_A_STYLE_LAYOUT_THREAD: usize = 64;
 const MINIMUM_BOXES_FORKED_ONTO_STYLE_LAYOUT_THREADS: usize = 128;
 
+/// Whether the siblings starting at `first` could supply enough jobs for a fork.
+pub(super) fn may_fork_siblings(pass: &LayoutPass<'_>, first: Node) -> bool {
+    pass.forks_runs()
+        && !matches!(FORK_SETTINGS.mode, ForkMode::Sequential)
+        && (!pass.next_sibling(first).is_invalid() || forces_forks(pass))
+}
+
 pub(crate) fn fork_candidates<T: Copy>(
     pass: &LayoutPass<'_>,
     items: impl IntoIterator<Item = T>,
