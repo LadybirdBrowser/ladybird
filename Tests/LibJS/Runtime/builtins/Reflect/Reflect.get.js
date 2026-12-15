@@ -142,3 +142,43 @@ test("walking ordinary prototypes preserves the receiver at a proxy", () => {
     expect(read()).toBe(receiver);
     expect(calls).toHaveLength(11);
 });
+
+test("reading indexed data respects holes, accessors and the receiver", () => {
+    const receiver = {};
+    for (const object of [[], {}]) {
+        const prototype = Object.create(Object.getPrototypeOf(object));
+        Object.defineProperty(prototype, 3, {
+            get() {
+                return this;
+            },
+        });
+        Object.setPrototypeOf(object, prototype);
+        expect(Reflect.get(object, 3, receiver)).toBe(receiver);
+        Object.defineProperty(object, 3, { value: undefined, configurable: true });
+        expect(Reflect.get(object, 3, receiver)).toBeUndefined();
+        Object.defineProperty(object, 1234567, { value: receiver });
+        expect(Reflect.get(object, 1234567)).toBe(receiver);
+        delete object[3];
+        expect(Reflect.get(object, 3, receiver)).toBe(receiver);
+        Object.defineProperty(object, 3, {
+            get() {
+                return this;
+            },
+        });
+        expect(Reflect.get(object, 3, receiver)).toBe(receiver);
+    }
+});
+
+test("mapped arguments and exotic indexed reads", () => {
+    const readArgument = Function("a", "a = 42; return Reflect.get(arguments, 0);");
+    expect(readArgument(1)).toBe(42);
+    expect(Reflect.get(Object("hello"), 2)).toBe("l");
+    expect(Reflect.get(new Uint8Array([9]), 0)).toBe(9);
+    const proxy = new Proxy([42], {
+        get(target, key, receiver) {
+            return receiver;
+        },
+    });
+    const receiver = {};
+    expect(Reflect.get(proxy, 0, receiver)).toBe(receiver);
+});
