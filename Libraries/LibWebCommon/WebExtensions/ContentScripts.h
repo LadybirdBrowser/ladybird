@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Optional.h>
 #include <AK/String.h>
 #include <AK/Vector.h>
 
@@ -18,6 +19,9 @@ enum class ContentScriptWorld : u8 {
     Isolated,
     // The page's own world, with nothing of the extension, where the page can see and change what the script does.
     Main,
+    // A wrapper world of a user script of its own, with nothing of the extension but what the API script of the user
+    // scripts gives it.
+    UserScript,
 };
 
 // A file of a content script.
@@ -26,6 +30,10 @@ struct ContentScriptFile {
     String url;
     String source;
     ContentScriptWorld world;
+    // The number of the registration of a user script, which names its world, and its metadata as JSON, which only the
+    // first file of the user script has.
+    u64 user_script_number { 0 };
+    String user_script_metadata_json {};
 };
 
 // The files of the content scripts of an extension that go into a document, which the Hub chose for it, each list in
@@ -47,6 +55,8 @@ struct ContentScriptsOfExtension {
     Vector<ContentScriptFile> document_start_scripts;
     Vector<ContentScriptFile> document_end_scripts;
     Vector<ContentScriptFile> document_idle_scripts;
+    // The API script of the user scripts, which runs in the extension's wrapper world once before the first of them.
+    Optional<ContentScriptFile> user_script_api_script;
 };
 
 // What tabs.executeScript(), scripting.executeScript() and the like do in a document.

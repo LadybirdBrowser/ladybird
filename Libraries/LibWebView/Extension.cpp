@@ -1079,6 +1079,7 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         case FFI::ContentScriptInjection::StyleSheet:
         case FFI::ContentScriptInjection::UserStyleSheet:
         case FFI::ContentScriptInjection::DocumentIdle:
+        case FFI::ContentScriptInjection::UserScriptApiScript:
             action.run_at = Web::WebExtensions::ContentInjectionTime::DocumentIdle;
             break;
         }
@@ -1268,16 +1269,22 @@ Optional<Web::WebExtensions::ContentScriptsOfExtension> Extension::content_scrip
             .document_start_scripts = {},
             .document_end_scripts = {},
             .document_idle_scripts = {},
+            .user_script_api_script = {},
         },
     };
     auto serialized_url = url.serialize();
     auto serialized_principal_url = principal_url.has_value() ? principal_url->serialize() : String {};
-    FFI::web_extensions_extension_content_scripts_of_document(m_extension, bytes_of(serialized_url.bytes_as_string_view()), bytes_of(serialized_principal_url.bytes_as_string_view()), is_top_level, &context, [](void* context_pointer, FFI::ContentScriptInjection injection, bool is_in_main_world, FFI::FfiBytes path, FFI::FfiBytes contents) {
+    FFI::web_extensions_extension_content_scripts_of_document(m_extension, bytes_of(serialized_url.bytes_as_string_view()), bytes_of(serialized_principal_url.bytes_as_string_view()), is_top_level, &context, [](void* context_pointer, FFI::ContentScriptInjection injection, bool is_in_main_world, u64 user_script_number, FFI::FfiBytes user_script_metadata_json, FFI::FfiBytes path, FFI::FfiBytes contents) {
         auto& context = *static_cast<Context*>(context_pointer);
+        auto world = is_in_main_world ? Web::WebExtensions::ContentScriptWorld::Main : Web::WebExtensions::ContentScriptWorld::Isolated;
+        if (user_script_number != 0)
+            world = Web::WebExtensions::ContentScriptWorld::UserScript;
         Web::WebExtensions::ContentScriptFile file {
             .url = MUST(String::formatted("{}{}", context.extension.base_url().serialize(), string_view_of(path))),
             .source = string_of(contents),
-            .world = is_in_main_world ? Web::WebExtensions::ContentScriptWorld::Main : Web::WebExtensions::ContentScriptWorld::Isolated,
+            .world = world,
+            .user_script_number = user_script_number,
+            .user_script_metadata_json = string_of(user_script_metadata_json),
         };
         switch (injection) {
         case FFI::ContentScriptInjection::StyleSheet:
@@ -1294,6 +1301,9 @@ Optional<Web::WebExtensions::ContentScriptsOfExtension> Extension::content_scrip
             break;
         case FFI::ContentScriptInjection::DocumentIdle:
             context.scripts.document_idle_scripts.append(move(file));
+            break;
+        case FFI::ContentScriptInjection::UserScriptApiScript:
+            context.scripts.user_script_api_script = move(file);
             break;
         }
     });

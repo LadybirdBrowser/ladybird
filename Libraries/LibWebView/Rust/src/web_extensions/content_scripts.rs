@@ -26,6 +26,8 @@ pub enum ContentScriptInjection {
     DocumentStart,
     DocumentEnd,
     DocumentIdle,
+    /// The API script of the user scripts that go into the document, which runs once before the first of them.
+    UserScriptApiScript,
 }
 
 /// The matcher of the documents that the entry goes into, or why its match patterns or globs are not valid.
