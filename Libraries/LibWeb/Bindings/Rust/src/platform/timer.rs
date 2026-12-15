@@ -5,8 +5,10 @@
  */
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
-use libjs_rust::api::{Trace, Vm};
+use ak::time::Duration;
+use libjs_rust::api::{EmbedderCell, Gc, Trace, Vm};
 
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::promise::{pending_steps, run_pending_steps};
@@ -18,6 +20,12 @@ unsafe extern "C" {
         steps: unsafe extern "C" fn(*mut c_void),
     ) -> *mut c_void;
     fn web_platform_timer_stop(timer: *mut c_void);
+    fn web_platform_timer_create_restartable(
+        cell: *mut c_void,
+        steps: unsafe extern "C" fn(*mut c_void, usize),
+        data: usize,
+    ) -> *mut c_void;
+    fn web_platform_timer_restart(timer: *mut c_void, nanoseconds: i64);
 }
 
 #[derive(Clone, Trace)]
@@ -39,6 +47,35 @@ impl CppTimer {
                 run_pending_steps,
             ))
         })
+    }
+
+    /// A timer that is not started, and runs the steps with the cell each time it times out once restarted. The timer
+    /// keeps the cell alive.
+    pub(crate) fn create_restartable<T: 'static>(
+        cell: Gc<EmbedderCell<T>>,
+        steps: fn(&Vm, Gc<EmbedderCell<T>>),
+    ) -> Self {
+        unsafe extern "C" fn run<T: 'static>(cell: *mut c_void, data: usize) {
+            // SAFETY: The timer passes the cell and the steps it was created with, and keeps the cell alive.
+            unsafe {
+                let steps = core::mem::transmute::<usize, fn(&Vm, Gc<EmbedderCell<T>>)>(data);
+                let cell = Gc::from_non_null(NonNull::new_unchecked(cell.cast::<EmbedderCell<T>>()));
+                steps(crate::bindings::cpp_cell::vm_of_cell(cell.as_ptr().cast()), cell);
+            }
+        }
+        // SAFETY: The cell is live, and LibWeb returns a live timer.
+        Self(unsafe {
+            CppCell::from_raw(web_platform_timer_create_restartable(
+                cell.as_ptr().cast(),
+                run::<T>,
+                steps as usize,
+            ))
+        })
+    }
+
+    pub(crate) fn restart(&self, delay: Duration) {
+        // SAFETY: The timer is live.
+        unsafe { web_platform_timer_restart(self.0.as_ptr(), delay.to_nanoseconds()) };
     }
 
     pub(crate) fn stop(&self) {

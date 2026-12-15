@@ -26,6 +26,7 @@
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
+#include <LibWeb/HTML/UserScrollGestureHold.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Painting/Forward.h>
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
@@ -435,7 +436,7 @@ private:
 
     GC::Weak<DOM::Element> m_keyboard_activation_target;
     Optional<UIEvents::KeyCode> m_held_scroll_key;
-    OwnPtr<HTML::UserScrollGestureHold> m_scroll_key_gesture_hold;
+    HTML::OwnUserScrollGestureHold m_scroll_key_gesture_hold;
 
     // The target of the wheel gesture in progress, which the gesture's later wheel events go to without hit testing.
     // The compositor latches the scroller of the gesture.

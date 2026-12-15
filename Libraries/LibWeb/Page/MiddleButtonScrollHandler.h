@@ -11,6 +11,7 @@
 #include <LibGC/Cell.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Forward.h>
+#include <LibWeb/HTML/UserScrollGestureHold.h>
 #include <LibWebCommon/PixelUnits.h>
 
 namespace Web {
@@ -51,8 +52,8 @@ private:
     Optional<double> m_last_frame_time;
     CSSPixelPoint m_fractional_delta;
     // One hold for each axis's scroller, since the two can be in different documents.
-    OwnPtr<HTML::UserScrollGestureHold> m_horizontal_scroll_gesture_hold;
-    OwnPtr<HTML::UserScrollGestureHold> m_vertical_scroll_gesture_hold;
+    HTML::OwnUserScrollGestureHold m_horizontal_scroll_gesture_hold;
+    HTML::OwnUserScrollGestureHold m_vertical_scroll_gesture_hold;
     bool m_mouse_has_moved_beyond_dead_zone { false };
 };
 

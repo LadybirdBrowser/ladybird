@@ -4602,6 +4602,10 @@ pub enum GeometryRead {
     ElementFromPoint,
     /// Brings the whole layout of the node, a document, up to date, as elementsFromPoint() reads it.
     ElementsFromPoint,
+    /// Brings the whole layout of the node, a document, up to date, as a scroll of its viewport reads it.
+    NavigableViewportScroll,
+    /// Says whether the layout of the node, a document, is up to date and not being updated.
+    LayoutIsUsable,
 }
 
 /// What C++ answers for a [`GeometryRead`]: the facts of the element's document after it brought layout up to date.
@@ -4635,6 +4639,8 @@ pub struct GeometryReadFacts {
     pub has_layout_root: bool,
     /// The zoom level of the document's page.
     pub zoom_level: f64,
+    /// For [`GeometryRead::LayoutIsUsable`], whether layout is up to date and not being updated.
+    pub layout_is_usable: bool,
 }
 
 /// Has C++ bring layout up to date for `read` of the geometry of `element`, and answers the facts of its document.

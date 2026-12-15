@@ -542,19 +542,31 @@ pub fn wheel_routing_refusal_for_with_generation(
 
 impl crate::ipc_types::Compositing_RequestedRelativeScroll {
     pub fn applied_to(&self, offset: FloatPoint) -> FloatPoint {
-        let clamp = |value: f32, min: f32, max: f32| {
-            if value > max {
-                max
-            } else if value < min {
-                min
-            } else {
-                value
-            }
-        };
         FloatPoint {
-            x: clamp(offset.x + self.delta.x, self.lower_bound.x, self.upper_bound.x),
-            y: clamp(offset.y + self.delta.y, self.lower_bound.y, self.upper_bound.y),
+            x: clamp_to(offset.x + self.delta.x, self.lower_bound.x, self.upper_bound.x),
+            y: clamp_to(offset.y + self.delta.y, self.lower_bound.y, self.upper_bound.y),
         }
+    }
+
+    /// A later scroll by a distance, which goes on from where this one leaves the box.
+    pub fn then(&mut self, later: &Self) {
+        self.lower_bound = later.applied_to(self.lower_bound);
+        self.upper_bound = later.applied_to(self.upper_bound);
+        self.delta = FloatPoint {
+            x: self.delta.x + later.delta.x,
+            y: self.delta.y + later.delta.y,
+        };
+    }
+}
+
+fn clamp_to(value: f32, min: f32, max: f32) -> f32 {
+    debug_assert!(max >= min);
+    if value > max {
+        max
+    } else if value < min {
+        min
+    } else {
+        value
     }
 }
 
@@ -566,5 +578,228 @@ impl crate::ipc_types::Compositing_RequestedSmoothScroll {
             lower_bound: self.relative_lower_bound,
             upper_bound: self.relative_upper_bound,
         }
+    }
+    /// A later scroll of the same operation goes on from where this one was headed.
+    pub fn fold_later(&mut self, later: &Self) {
+        assert_eq!(later.operation_id, self.operation_id);
+        let earlier = core::mem::replace(self, later.clone());
+        self.retargets_operation |= earlier.retargets_operation;
+        if !later.destination_is_relative {
+            return;
+        }
+        if !earlier.destination_is_relative {
+            self.destination_offset = later.relative_scroll().applied_to(earlier.destination_offset);
+            self.destination_is_relative = false;
+            return;
+        }
+        let mut folded = earlier.relative_scroll();
+        folded.then(&later.relative_scroll());
+        self.destination_offset = folded.delta;
+        self.relative_lower_bound = folded.lower_bound;
+        self.relative_upper_bound = folded.upper_bound;
+    }
+}
+
+impl crate::ipc_types::Compositing_ScrollRequest {
+    /// A request made later in the same frame aborts the smooth scroll of this one, which never got under way.
+    pub fn fold_later(&mut self, later: Self) {
+        self.request_id = later.request_id;
+        self.takes_over_from_momentum |= later.takes_over_from_momentum;
+        if later.jump_offset.is_some() || later.relative_scroll.is_some() {
+            self.instant_scroll_is_for_user_input = later.instant_scroll_is_for_user_input;
+        }
+        if later.jump_offset.is_some() {
+            self.jump_offset = later.jump_offset;
+            if later.visual_viewport_scale.is_some() {
+                self.visual_viewport_scale = later.visual_viewport_scale;
+            }
+            self.relative_scroll = later.relative_scroll;
+            self.relative_scroll_moves_visual_viewport_first = later.relative_scroll_moves_visual_viewport_first;
+        } else if let Some(later_relative_scroll) = &later.relative_scroll {
+            // A box is scrolled by distances of one kind: the viewport by its position in the page, the rest by offset.
+            if let Some(relative_scroll) = self.relative_scroll.as_mut() {
+                assert_eq!(
+                    self.relative_scroll_moves_visual_viewport_first,
+                    later.relative_scroll_moves_visual_viewport_first
+                );
+                relative_scroll.then(later_relative_scroll);
+            } else {
+                self.relative_scroll = later.relative_scroll;
+                self.relative_scroll_moves_visual_viewport_first = later.relative_scroll_moves_visual_viewport_first;
+            }
+        }
+        match (self.smooth_scroll.as_mut(), later.smooth_scroll) {
+            (Some(smooth_scroll), Some(later_smooth_scroll))
+                if smooth_scroll.operation_id == later_smooth_scroll.operation_id =>
+            {
+                smooth_scroll.fold_later(&later_smooth_scroll);
+            }
+            (_, later_smooth_scroll) => self.smooth_scroll = later_smooth_scroll,
+        }
+    }
+}
+
+#[cfg(test)]
+mod scroll_request_tests {
+    use crate::display_list::commands::UniqueNodeId;
+    use crate::ipc_types::{
+        Compositing_RequestedRelativeScroll, Compositing_RequestedSmoothScroll, Compositing_ScrollAnimationKind,
+        Compositing_ScrollRequest, Compositing_SmoothScrollInitiator, Web_AsyncScrollNodeKind,
+        Web_AsyncScrollNodeStableID,
+    };
+    use libgfx_rust::FloatPoint;
+
+    fn scroll_by(delta: f32, minimum: f32, maximum: f32) -> Compositing_RequestedRelativeScroll {
+        Compositing_RequestedRelativeScroll {
+            delta: FloatPoint { x: 0.0, y: delta },
+            lower_bound: FloatPoint { x: 0.0, y: minimum },
+            upper_bound: FloatPoint { x: 0.0, y: maximum },
+        }
+    }
+
+    // Applying each scroll in turn, clamped to the range it had.
+    fn scrolled_in_turn(mut offset: f32, scrolls: &[Compositing_RequestedRelativeScroll]) -> f32 {
+        for scroll in scrolls {
+            offset = scroll.applied_to(FloatPoint { x: 0.0, y: offset }).y;
+        }
+        offset
+    }
+
+    fn request(
+        request_id: u64,
+        jump_offset: Option<f32>,
+        relative_scroll: Compositing_RequestedRelativeScroll,
+    ) -> Compositing_ScrollRequest {
+        Compositing_ScrollRequest {
+            stable_node_id: Web_AsyncScrollNodeStableID {
+                node_id: UniqueNodeId(0),
+                kind: Web_AsyncScrollNodeKind::Viewport,
+                pseudo_element_type: 0,
+            },
+            request_id,
+            jump_offset: jump_offset.map(|y| FloatPoint { x: 0.0, y }),
+            visual_viewport_scale: None,
+            relative_scroll: Some(relative_scroll),
+            relative_scroll_moves_visual_viewport_first: false,
+            instant_scroll_is_for_user_input: false,
+            smooth_scroll: None,
+            takes_over_from_momentum: false,
+        }
+    }
+
+    fn smooth_scroll(
+        destination_y: f32,
+        destination_is_relative: bool,
+        retargets_operation: bool,
+    ) -> Compositing_RequestedSmoothScroll {
+        Compositing_RequestedSmoothScroll {
+            operation_id: (1 << 63) + 1,
+            destination_offset: FloatPoint {
+                x: 0.0,
+                y: destination_y,
+            },
+            destination_is_relative,
+            relative_lower_bound: FloatPoint {
+                x: f32::NEG_INFINITY,
+                y: f32::NEG_INFINITY,
+            },
+            relative_upper_bound: FloatPoint {
+                x: f32::INFINITY,
+                y: f32::INFINITY,
+            },
+            animation_kind: Compositing_ScrollAnimationKind::SmoothScroll,
+            initiator: Compositing_SmoothScrollInitiator::UserInput,
+            retargets_operation,
+            settled_user_input_scroll_count: None,
+        }
+    }
+
+    #[test]
+    fn folded_relative_scrolls_clamp_where_each_did() {
+        let scrolls = [
+            scroll_by(300.0, 0.0, 500.0),
+            scroll_by(-450.0, 0.0, 500.0),
+            scroll_by(100.0, 0.0, 800.0),
+        ];
+        let mut folded = scrolls[0].clone();
+        folded.then(&scrolls[1]);
+        folded.then(&scrolls[2]);
+
+        for offset in [0.0, 100.0, 250.0, 400.0, 500.0, 700.0] {
+            assert_eq!(
+                folded.applied_to(FloatPoint { x: 0.0, y: offset }).y,
+                scrolled_in_turn(offset, &scrolls)
+            );
+        }
+    }
+
+    #[test]
+    fn relative_scroll_after_a_jump_replaces_the_one_before() {
+        let mut scroll_request = request(1, None, scroll_by(100.0, 0.0, 500.0));
+        scroll_request.fold_later(request(2, Some(40.0), scroll_by(10.0, 0.0, 500.0)));
+
+        assert_eq!(scroll_request.request_id, 2);
+        assert_eq!(scroll_request.jump_offset, Some(FloatPoint { x: 0.0, y: 40.0 }));
+        let relative_scroll = scroll_request.relative_scroll.expect("the jump has a relative scroll");
+        assert_eq!(relative_scroll.applied_to(FloatPoint { x: 0.0, y: 40.0 }).y, 50.0);
+    }
+
+    #[test]
+    fn later_relative_scroll_folds_into_the_one_before() {
+        let mut scroll_request = request(1, Some(40.0), scroll_by(500.0, 0.0, 500.0));
+        scroll_request.fold_later(request(2, None, scroll_by(-100.0, 0.0, 500.0)));
+
+        assert_eq!(scroll_request.jump_offset, Some(FloatPoint { x: 0.0, y: 40.0 }));
+        let relative_scroll = scroll_request
+            .relative_scroll
+            .expect("the request has a relative scroll");
+        assert_eq!(relative_scroll.applied_to(FloatPoint { x: 0.0, y: 40.0 }).y, 400.0);
+    }
+
+    #[test]
+    fn later_step_of_an_unsent_operation_goes_on_from_where_it_was_headed() {
+        let mut by_a_distance = smooth_scroll(100.0, true, false);
+        by_a_distance.fold_later(&smooth_scroll(100.0, true, true));
+        assert_eq!(by_a_distance.destination_offset, FloatPoint { x: 0.0, y: 200.0 });
+        assert!(by_a_distance.destination_is_relative);
+        assert!(by_a_distance.retargets_operation);
+
+        let mut to_an_offset = smooth_scroll(300.0, false, false);
+        to_an_offset.fold_later(&smooth_scroll(100.0, true, true));
+        assert_eq!(to_an_offset.destination_offset, FloatPoint { x: 0.0, y: 400.0 });
+        assert!(!to_an_offset.destination_is_relative);
+
+        let mut then_to_an_offset = smooth_scroll(100.0, true, true);
+        then_to_an_offset.fold_later(&smooth_scroll(50.0, false, false));
+        assert_eq!(then_to_an_offset.destination_offset, FloatPoint { x: 0.0, y: 50.0 });
+        assert!(!then_to_an_offset.destination_is_relative);
+        assert!(then_to_an_offset.retargets_operation);
+    }
+
+    #[test]
+    fn step_past_the_end_of_the_scroll_range_takes_nothing_from_the_later_step_of_an_unsent_operation() {
+        let step = |delta: f32| {
+            let mut scroll = smooth_scroll(delta, true, true);
+            scroll.relative_lower_bound = FloatPoint { x: 0.0, y: 0.0 };
+            scroll.relative_upper_bound = FloatPoint { x: 0.0, y: 1000.0 };
+            scroll
+        };
+
+        let mut from_the_start = step(-100.0);
+        from_the_start.fold_later(&step(100.0));
+        for (offset, expected) in [(0.0, 100.0), (500.0, 500.0), (1000.0, 1000.0)] {
+            assert_eq!(
+                from_the_start
+                    .relative_scroll()
+                    .applied_to(FloatPoint { x: 0.0, y: offset }),
+                FloatPoint { x: 0.0, y: expected }
+            );
+        }
+
+        let mut to_an_offset = smooth_scroll(950.0, false, false);
+        to_an_offset.fold_later(&step(100.0));
+        assert_eq!(to_an_offset.destination_offset, FloatPoint { x: 0.0, y: 1000.0 });
+        to_an_offset.fold_later(&step(-100.0));
+        assert_eq!(to_an_offset.destination_offset, FloatPoint { x: 0.0, y: 900.0 });
     }
 }

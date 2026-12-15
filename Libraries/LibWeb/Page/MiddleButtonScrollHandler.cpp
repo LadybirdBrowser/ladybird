@@ -131,7 +131,7 @@ void MiddleButtonScrollHandler::perform_tick(double frame_timestamp)
     auto scroll_y = m_fractional_delta.y().to_int();
     m_fractional_delta -= CSSPixelPoint { scroll_x, scroll_y };
 
-    auto scroll = [&](DOM::Element& scroller, OwnPtr<HTML::UserScrollGestureHold>& scroll_gesture_hold, int delta_x, int delta_y) {
+    auto scroll = [&](DOM::Element& scroller, HTML::OwnUserScrollGestureHold& scroll_gesture_hold, int delta_x, int delta_y) {
         auto& document = scroller.document();
         Layout::ForcedReadScope read { document };
         document.update_layout(DOM::UpdateLayoutReason::AutoScrollSelection);
@@ -142,12 +142,9 @@ void MiddleButtonScrollHandler::perform_tick(double frame_timestamp)
             // Middle button scrolling is one scroll gesture that runs until the mode it belongs to is exited, rather
             // than until it runs out of scrolls, so it is held open for as long as this handler lives.
             if (!scroll_gesture_hold)
-                scroll_gesture_hold = make<HTML::UserScrollGestureHold>(*navigable);
-            if (auto stable_node_id = Painting::async_scroll_node_stable_id(*layout_node); stable_node_id.has_value())
-                scroll_gesture_hold->hold(stable_node_id.value());
-            navigable->note_user_scroll_input_intent(Compositing::SnapSelectionStrategy::Type::EndPosition);
+                scroll_gesture_hold = HTML::OwnUserScrollGestureHold { navigable->scrolling(), HTML::TakesOverMomentum::No };
+            HTML::web_navigable_scrolling_scroll_box_by_user_input(navigable->scrolling(), scroll_gesture_hold.ptr(), document, Painting::committed_row_slot(*layout_node).index, delta_x, delta_y);
         }
-        Painting::scroll_by(*layout_node, delta_x, delta_y);
     };
 
     if (m_scrollers.horizontal == m_scrollers.vertical) {

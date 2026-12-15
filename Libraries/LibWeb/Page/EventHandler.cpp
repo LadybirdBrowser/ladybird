@@ -965,28 +965,28 @@ static VisualViewportPanAxes visual_viewport_pan_axes_for_scroll_step(DOM::Docum
     };
 }
 
-// Each box is measured from where its user scroll of the given kind in flight is headed, as the step that continues
-// that scroll measures it, so a box already headed for its extent passes the step on to an ancestor. No box around
-// `box_ending_scroll_chain` is offered the step.
-static Layout::Node* scrolling_box_for_continued_scroll_step(HTML::LocalNavigable& navigable, Layout::Node& target, CSSPixelPoint delta, Compositing::ScrollAnimationKind animation_kind, Layout::Node const* box_ending_scroll_chain)
+// The rows of the boxes a continued scroll step is offered to, from the innermost. Each box is measured from where its
+// user scroll of the given kind in flight is headed, as the step that continues that scroll measures it, so a box
+// already headed for its extent passes the step on to an ancestor. No box around `box_ending_scroll_chain` is offered
+// the step, and neither is a viewport whose visual viewport pans by it.
+static Vector<u32, 8> scroll_chain_for_continued_scroll_step(Layout::Node& target, CSSPixelPoint delta, Layout::Node const* box_ending_scroll_chain)
 {
+    Vector<u32, 8> slots;
     for (auto* scrolling_box = &target; scrolling_box; scrolling_box = scrolling_box->containing_block()) {
-        if (navigable.continued_scroll_step_moves(*scrolling_box, delta, animation_kind)) {
-            if (scrolling_box->is_viewport() && !visual_viewport_pan_axes_for_scroll_step(target.document(), delta.x().to_double(), delta.y().to_double()).is_empty())
-                return nullptr;
-            return scrolling_box;
-        }
+        if (scrolling_box->is_viewport() && !visual_viewport_pan_axes_for_scroll_step(target.document(), delta.x().to_double(), delta.y().to_double()).is_empty())
+            break;
+        slots.append(Painting::committed_row_slot(*scrolling_box).index);
         if (scrolling_box == box_ending_scroll_chain)
-            return nullptr;
+            break;
     }
-    return nullptr;
+    return slots;
 }
 
 // No box around `box_ending_scroll_chain` is offered the scroll.
 static Layout::Node* scroll_containing_block_chain_smoothly(HTML::LocalNavigable& navigable, Layout::Node& node, CSSPixelPoint delta, Painting::ScrollKind scroll_kind, Compositing::ScrollAnimationKind animation_kind, Layout::Node const* box_ending_scroll_chain)
 {
     for (auto* scrolling_box = &node; scrolling_box; scrolling_box = scrolling_box->containing_block()) {
-        if (navigable.scroll_scrolling_box_by_delta(*scrolling_box, delta, scroll_kind, animation_kind))
+        if (HTML::web_navigable_scrolling_scroll_scrolling_box_by_delta(navigable.scrolling(), scrolling_box->document(), Painting::committed_row_slot(*scrolling_box).index, delta, scroll_kind, animation_kind))
             return scrolling_box;
         if (scrolling_box == box_ending_scroll_chain)
             return nullptr;
@@ -1058,10 +1058,10 @@ EventResult EventHandler::handle_mousewheel(CSSPixelPoint visual_viewport_positi
         auto navigable = local_navigable_with_compositor_context(m_navigable->page(), *answer.operation_context_id);
         if (!navigable)
             return;
-        if (auto const& followed_operation = *async_scroll_operation; followed_operation.has_value() && followed_operation->navigable)
-            followed_operation->navigable->forget_expected_wait_for_async_scroll_operation(followed_operation->operation_id);
         // The operation may end, and the navigable adopt its end, before the event is handled.
-        navigable->expect_wait_for_async_scroll_operation(*answer.operation_id);
+        auto const& followed_operation = *async_scroll_operation;
+        auto* followed_before = followed_operation.has_value() && followed_operation->navigable ? &followed_operation->navigable->scrolling() : nullptr;
+        HTML::web_navigable_scrolling_follow_async_scroll_operation(navigable->scrolling(), *answer.operation_id, followed_before, followed_before ? followed_operation->operation_id : 0);
         *async_scroll_operation = AsyncScrollOperation { navigable, *answer.operation_id };
     };
 
@@ -1119,28 +1119,23 @@ EventResult EventHandler::handle_mousewheel(CSSPixelPoint visual_viewport_positi
 
     bool gesture_lasts_until_fingers_lift = wheel_gesture_mark.has_value() && wheel_gesture_mark->lasts_until_fingers_lift;
     ScopeGuard measure_next_pause_from_end_of_handling = [this, gesture_lasts_until_fingers_lift] {
-        m_navigable->did_handle_wheel_event(gesture_lasts_until_fingers_lift);
+        if (m_navigable->has_scrolling_work(HTML::ScrollingWork::HasWheelUserScrollGestureHold))
+            HTML::web_navigable_scrolling_did_handle_wheel_event(m_navigable->scrolling(), gesture_lasts_until_fingers_lift);
     };
-
-    // A wheel step is routed against the offsets the compositor holds now, which a step it just took may
-    // have moved ahead of any rendering update.
-    m_navigable->adopt_pending_async_scroll_offsets(Compositing::AsyncScrollUpdateFreshness::FromCompositor);
 
     // The end of a gesture settles here once the compositor has had it, so that a snap scroll the compositor starts for
     // it is the scroll the settlement finds in flight rather than one of its own.
     bool gesture_end_awaits_compositor = scroll_gesture_phase == Web::ScrollGesturePhase::Ended && !async_scroll_performed_default_action;
     auto settle_gesture_if_it_ended = [&] {
         if (gesture_end_awaits_compositor)
-            m_navigable->note_user_scroll_gesture_phase(Web::ScrollGesturePhase::Ended);
+            HTML::web_navigable_scrolling_note_user_scroll_gesture_phase(m_navigable->scrolling(), Web::ScrollGesturePhase::Ended);
     };
-    if (!gesture_end_awaits_compositor)
-        m_navigable->note_user_scroll_gesture_phase(scroll_gesture_phase);
 
-    // Wheel activity marks the scroll gesture as still in progress even when it no longer moves any scrolling box. The
-    // end of the gesture is not such activity.
-    if (scroll_gesture_phase != Web::ScrollGesturePhase::Ended)
-        m_navigable->extend_wheel_user_scroll_gesture();
-    m_navigable->note_user_scroll_input_intent(wheel_delta_precision == Web::WheelDeltaPrecision::Discrete
+    // A wheel step is routed against the offsets the compositor holds now, which a step it just took may
+    // have moved ahead of any rendering update. Wheel activity marks the scroll gesture as still in progress even when
+    // it no longer moves any scrolling box; the end of the gesture is not such activity.
+    m_navigable->note_wheel_event(!gesture_end_awaits_compositor, scroll_gesture_phase,
+        wheel_delta_precision == Web::WheelDeltaPrecision::Discrete
             ? Compositing::SnapSelectionStrategy::Type::Direction
             : Compositing::SnapSelectionStrategy::Type::EndPosition);
 
@@ -1288,7 +1283,9 @@ EventResult EventHandler::handle_mousewheel(CSSPixelPoint visual_viewport_positi
 
     auto device_position = m_navigable->page().css_to_device_point(visual_viewport_position);
     auto scroll_chain = scroll_chain_start ? wheel_scroll_chain_from(*scroll_chain_start) : Vector<Web::AsyncScrollNodeStableID> {};
-    auto last_scroll_request_ids = m_navigable->note_wheel_step_let_through(scroll_chain);
+    Vector<u64> last_scroll_request_ids;
+    last_scroll_request_ids.resize(scroll_chain.size());
+    HTML::web_navigable_scrolling_note_wheel_step_let_through(m_navigable->scrolling(), scroll_chain.data(), last_scroll_request_ids.data(), scroll_chain.size());
     Compositing::WheelStepLetThrough step {
         .document_id = document->unique_id(),
         .wheel_gesture_mark = *wheel_gesture_mark,
@@ -1652,7 +1649,7 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
             && !m_mousedown_target
             && !m_nested_navigable_under_pointer;
         if (full_update_would_hit_test_and_find_what_the_mouse_hovers_again) {
-            if (!m_navigable->leave_hover_update_to_end_of_user_scroll()) {
+            if (!m_navigable->has_scrolling_work(HTML::ScrollingWork::HasUserScrollInFlight) || !HTML::web_navigable_scrolling_leave_hover_update_to_end_of_user_scroll(m_navigable->scrolling())) {
                 update_cursor(read, target_layout_node, *node, layout_node, target->resize_handle, target->is_text_fragment);
                 report_hovered_link_to_client(node);
             }
@@ -1676,7 +1673,7 @@ void EventHandler::update_hover_after_scroll(HoverUpdateCause cause, CSSPixelPoi
         return;
     // NB: A pointer at rest waits for a scroll of the user's to stop moving, here or in the frame the update reached.
     //     The update then starts from this position, of which a nested navigable hears nothing else.
-    if (cause == HoverUpdateCause::PointerRests && m_navigable->leave_hover_update_to_end_of_user_scroll()) {
+    if (cause == HoverUpdateCause::PointerRests && m_navigable->has_scrolling_work(HTML::ScrollingWork::HasUserScrollInFlight) && HTML::web_navigable_scrolling_leave_hover_update_to_end_of_user_scroll(m_navigable->scrolling())) {
         record_last_known_mouse_position(visual_viewport_position, screen_position, buttons, modifiers);
         return;
     }
@@ -1980,9 +1977,11 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
     auto hold_scroll_gesture_until_key_release = [&](Compositing::SnapSelectionStrategy::Type intent) {
         m_held_scroll_key = key;
         if (!m_scroll_key_gesture_hold)
-            m_scroll_key_gesture_hold = make<HTML::UserScrollGestureHold>(*m_navigable, HTML::UserScrollGestureHold::TakesOverMomentum::Yes);
-        m_navigable->note_user_scroll_input_intent(intent);
-        return m_navigable->hold_boxes_user_input_scrolls_with(*m_scroll_key_gesture_hold);
+            m_scroll_key_gesture_hold = HTML::OwnUserScrollGestureHold { m_navigable->scrolling(), HTML::TakesOverMomentum::Yes };
+        auto& input = m_navigable->user_scroll_input();
+        auto* previous_hold = exchange(input.hold, m_scroll_key_gesture_hold.ptr());
+        input.intent = intent;
+        return ScopeGuard { [navigable = m_navigable, previous_hold] { navigable->user_scroll_input().hold = previous_hold; } };
     };
     // https://drafts.csswg.org/css-overscroll-1/#overscroll-behavior-properties
     // This property must be applied to all scrolling methods supported by the user agent.
@@ -2011,7 +2010,14 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
         auto* target = layout_node_keys_scroll_from(read);
         if (!target)
             return nullptr;
-        return scrolling_box_for_continued_scroll_step(*m_navigable, *target, delta, animation_kind, box_ending_scroll_chain_from(*target, delta));
+        auto slots = scroll_chain_for_continued_scroll_step(*target, delta, box_ending_scroll_chain_from(*target, delta));
+        auto index = HTML::web_navigable_scrolling_first_box_a_continued_scroll_step_moves(m_navigable->scrolling(), document, slots.data(), slots.size(), delta, animation_kind);
+        if (index == slots.size())
+            return nullptr;
+        auto* scrolling_box = target;
+        for (; index > 0; --index)
+            scrolling_box = scrolling_box->containing_block();
+        return scrolling_box;
     };
     // The viewport is the last scroller a key scrolls. It is not offered a scroll that a box inside it keeps to itself.
     auto viewport_is_in_scroll_chain_for_key_input = [&](CSSPixelPoint delta) {
@@ -2024,17 +2030,18 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
     };
     auto perform_scroll_step_for_key_input = [&](CSSPixelPoint delta, Compositing::SnapSelectionStrategy::Type strategy_type) {
         Layout::ForcedReadScope read { document };
-        auto* scrolling_box = scrolling_box_for_key_input(read, delta);
-        if (!scrolling_box)
+        auto* target = layout_node_keys_scroll_from(read);
+        if (!target)
             return false;
-        return m_navigable->perform_a_scroll_step_for_key_input(*scrolling_box, delta, strategy_type);
+        auto slots = scroll_chain_for_continued_scroll_step(*target, delta, box_ending_scroll_chain_from(*target, delta));
+        return HTML::web_navigable_scrolling_perform_a_scroll_step_for_key_input(m_navigable->scrolling(), document, slots.data(), slots.size(), delta, strategy_type);
     };
     auto perform_snapped_scroll_to_extent_for_key_input = [&](CSSPixelPoint delta) {
         Layout::ForcedReadScope read { document };
         auto* scrolling_box = scrolling_box_for_key_input(read, delta);
         if (!scrolling_box)
             return false;
-        return m_navigable->perform_a_snapped_scroll_for_key_input(*scrolling_box, delta, Compositing::SnapSelectionStrategy::Type::EndPosition, Painting::ScrollKind::Absolute);
+        return HTML::web_navigable_scrolling_perform_a_snapped_scroll_for_key_input(m_navigable->scrolling(), scrolling_box->document(), Painting::committed_row_slot(*scrolling_box).index, delta, Compositing::SnapSelectionStrategy::Type::EndPosition, Painting::ScrollKind::Absolute);
     };
     auto scroll_by_for_key_input = [&](CSSPixels delta_x, CSSPixels delta_y, Compositing::SnapSelectionStrategy::Type intent) {
         auto key_holds_boxes_it_scrolls = hold_scroll_gesture_until_key_release(intent);
@@ -2042,7 +2049,7 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
             return;
         if (!viewport_is_in_scroll_chain_for_key_input({ delta_x, delta_y }))
             return;
-        m_navigable->scroll_viewport_by_delta({ delta_x, delta_y }, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Relative, animation_kind);
+        HTML::web_navigable_scrolling_scroll_viewport_by_delta(m_navigable->scrolling(), { delta_x, delta_y }, Painting::ScrollKind::Relative);
     };
     auto scroll_by_page_for_key_input = [&](bool backward) {
         auto key_holds_boxes_it_scrolls = hold_scroll_gesture_until_key_release(Compositing::SnapSelectionStrategy::Type::EndPositionAndDirection);
@@ -2051,14 +2058,15 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
             Layout::ForcedReadScope read { document };
             if (auto* scrolling_box = scrolling_box_for_key_input(read, { 0, direction })) {
                 CSSPixelPoint delta { 0, direction * page_scroll_distance_for_key_input(scrolling_box) };
-                if (m_navigable->perform_a_scroll_step_for_key_input(*scrolling_box, delta, Compositing::SnapSelectionStrategy::Type::EndPositionAndDirection))
+                auto slot = Painting::committed_row_slot(*scrolling_box).index;
+                if (HTML::web_navigable_scrolling_perform_a_scroll_step_for_key_input(m_navigable->scrolling(), document, &slot, 1, delta, Compositing::SnapSelectionStrategy::Type::EndPositionAndDirection))
                     return;
             }
         }
         CSSPixelPoint delta { 0, direction * page_scroll_distance_for_key_input(nullptr) };
         if (!viewport_is_in_scroll_chain_for_key_input(delta))
             return;
-        m_navigable->scroll_viewport_by_delta(delta, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Relative, animation_kind);
+        HTML::web_navigable_scrolling_scroll_viewport_by_delta(m_navigable->scrolling(), delta, Painting::ScrollKind::Relative);
     };
     auto scroll_to_the_beginning_for_key_input = [&] {
         auto key_holds_boxes_it_scrolls = hold_scroll_gesture_until_key_release(Compositing::SnapSelectionStrategy::Type::EndPosition);
@@ -2070,7 +2078,7 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
             return;
         if (!viewport_is_in_scroll_chain_for_key_input({ 0, -CSSPixels::max() }))
             return;
-        m_navigable->scroll_viewport_by_delta({ 0, -CSSPixels::max() }, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Absolute, animation_kind);
+        HTML::web_navigable_scrolling_scroll_viewport_by_delta(m_navigable->scrolling(), { 0, -CSSPixels::max() }, Painting::ScrollKind::Absolute);
     };
     auto scroll_to_the_end_for_key_input = [&] {
         auto key_holds_boxes_it_scrolls = hold_scroll_gesture_until_key_release(Compositing::SnapSelectionStrategy::Type::EndPosition);
@@ -2080,7 +2088,7 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
             return;
         if (!viewport_is_in_scroll_chain_for_key_input({ 0, CSSPixels::max() }))
             return;
-        m_navigable->scroll_viewport_by_delta({ 0, CSSPixels::max() }, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Absolute, animation_kind);
+        HTML::web_navigable_scrolling_scroll_viewport_by_delta(m_navigable->scrolling(), { 0, CSSPixels::max() }, Painting::ScrollKind::Absolute);
     };
     using KeyScroll = DOM::RustFFI::KeyScroll;
     switch (scroll) {
@@ -2301,7 +2309,7 @@ EventResult EventHandler::handle_pinch_event(CSSPixelPoint point, PinchEvent con
     // top-level traversable has a visual viewport that a pinch zooms.
     AsyncScrollNodeStableID visual_viewport_stable_node_id { .node_id = document->unique_id(), .kind = AsyncScrollNodeKind::VisualViewport };
     if (m_navigable->is_top_level_traversable())
-        m_navigable->extend_user_scroll_gesture_of(visual_viewport_stable_node_id);
+        HTML::web_navigable_scrolling_extend_user_scroll_gesture_of(m_navigable->scrolling(), visual_viewport_stable_node_id);
 
     auto scale = 1.0 + event.scale_delta;
     if (scale == 1.0)
@@ -2331,8 +2339,7 @@ EventResult EventHandler::handle_pinch_event(CSSPixelPoint point, PinchEvent con
     if (!document || !document->is_fully_active())
         return EventResult::Dropped;
 
-    if (m_navigable->zoom_visual_viewport(point, event.scale_delta))
-        m_navigable->note_user_scroll_gesture_of(visual_viewport_stable_node_id, {}, HTML::LocalNavigable::UserScrollMovedBox::Yes);
+    HTML::web_navigable_scrolling_zoom_visual_viewport(m_navigable->scrolling(), HTML::VisualViewportZoom::ByPinch, point, event.scale_delta);
     return EventResult::Handled;
 }
 
@@ -4810,7 +4817,7 @@ void EventHandler::end_middle_button_scroll_after_release_elsewhere(Badge<Page>,
 void EventHandler::release_held_scroll_key()
 {
     m_held_scroll_key.clear();
-    m_scroll_key_gesture_hold = nullptr;
+    m_scroll_key_gesture_hold.clear();
 }
 
 void EventHandler::clear_per_test_input_state()

@@ -30,6 +30,8 @@ rename_types = "PascalCase"
 # An ak::Span is laid out as an AK ReadonlySpan, which C++ passes it as.
 "Span" = "AK::ReadonlySpan"
 "SpanMut" = "AK::Span"
+# The kind of an async scroll node is laid out as a Web::AsyncScrollNodeKind.
+"AsyncScrollNodeKind" = "uint8_t"
 # A style engine handle is opaque to C++.
 "StyleEngineHandle" = "const void*"
 # What an unresolved value's text holds, as bits C++ does not read.

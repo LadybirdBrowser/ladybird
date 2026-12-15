@@ -107,7 +107,7 @@ void AutoScrollHandler::activate()
     // Moving the mouse back inside the scrollport pauses the scrolling without ending the selection drag it belongs
     // to, so the hold outlives deactivation and is released when the handler is torn down.
     if (!m_scroll_gesture_hold)
-        m_scroll_gesture_hold = make<HTML::UserScrollGestureHold>(m_navigable);
+        m_scroll_gesture_hold = HTML::OwnUserScrollGestureHold { m_navigable->scrolling(), HTML::TakesOverMomentum::No };
 }
 
 void AutoScrollHandler::deactivate()
@@ -159,10 +159,7 @@ void AutoScrollHandler::perform_tick()
     int scroll_y = m_fractional_delta.y().to_int();
     m_fractional_delta -= CSSPixelPoint { scroll_x, scroll_y };
 
-    if (auto stable_node_id = Painting::async_scroll_node_stable_id(*layout_node); stable_node_id.has_value() && m_scroll_gesture_hold)
-        m_scroll_gesture_hold->hold(stable_node_id.value());
-    m_navigable->note_user_scroll_input_intent(Compositing::SnapSelectionStrategy::Type::EndPosition);
-    if (Painting::scroll_by(*layout_node, scroll_x, scroll_y) == Painting::ScrollHandled::No)
+    if (!HTML::web_navigable_scrolling_scroll_box_by_user_input(m_navigable->scrolling(), m_scroll_gesture_hold.ptr(), document, Painting::committed_row_slot(*layout_node).index, scroll_x, scroll_y))
         return;
 
     DOM::RustFFI::MouseSelectionInput input {};

@@ -134,7 +134,7 @@ pub struct FfiSeal {
     pub has_visual_context_tree_structural_epoch: bool,
     pub visual_context_tree_structural_epoch: u64,
     pub sends_visual_context_tree: bool,
-    /// The scroll requests, IPC-encoded as a `Vector<Compositing::ScrollRequest>`.
+    /// The scroll requests, IPC-encoded as a `Vector<Compositing::ScrollRequest>`, or no bytes if there are none.
     pub encoded_scroll_requests: *const u8,
     pub encoded_scroll_requests_size: usize,
     /// The keyboard scroll state, IPC-encoded as an `Optional<Compositing::KeyboardScrollState>`.
@@ -416,9 +416,11 @@ impl Presentation {
                     .then_some(ffi.visual_context_tree_structural_epoch),
                 sends_visual_context_tree: ffi.sends_visual_context_tree,
                 presented_other_scroll_offsets: false,
-                // SAFETY: Guaranteed by the caller.
-                scroll_requests: unsafe {
-                    decode_ipc_bytes(ffi.encoded_scroll_requests, ffi.encoded_scroll_requests_size)
+                scroll_requests: if ffi.encoded_scroll_requests_size == 0 {
+                    Vec::new()
+                } else {
+                    // SAFETY: Guaranteed by the caller.
+                    unsafe { decode_ipc_bytes(ffi.encoded_scroll_requests, ffi.encoded_scroll_requests_size) }
                 },
                 // SAFETY: Guaranteed by the caller.
                 keyboard_scroll_state: unsafe {

@@ -161,23 +161,35 @@ pub unsafe extern "C" fn render_state_select_snap_destination(
     receiver: *mut c_void,
     receive: unsafe extern "C" fn(*mut c_void, &crate::painting::host::FfiSnapDestination<'_>),
 ) -> bool {
-    use libcompositing_rust::scrolling::scroll_snap_selection::{axes_to_evaluate, select_snap_destination};
-    let Some(geometry) = snap_container_geometry(host, snap_container) else {
+    let Some(destination) = select_snap_destination(host, snap_container, destination.into(), &strategy.into()) else {
         return false;
     };
-    let strategy = strategy.into();
-    if axes_to_evaluate(geometry.axes, &strategy).is_empty() {
-        return false;
-    }
-    let destination = select_snap_destination(
-        &geometry,
-        &snap_areas(host, snap_container),
-        destination.into(),
-        &strategy,
-    );
     // SAFETY: The caller copies what it keeps of the destination synchronously.
     unsafe { receive_snap_destination(destination, receiver, receive) };
     true
+}
+
+/// The snap position of the scroll container `snap_container` for a scroll to `destination`, or none for a box that
+/// snaps along none of the axes the scroll selects a snap position in.
+pub(crate) fn select_snap_destination(
+    host: &crate::render_state::DocumentHost,
+    snap_container: NodeSlotId,
+    destination: libcompositing_rust::css_pixels::CssPixelPoint,
+    strategy: &libcompositing_rust::scrolling::scroll_snap_selection::SnapSelectionStrategy,
+) -> Option<libcompositing_rust::scrolling::SnapDestination> {
+    use libcompositing_rust::scrolling::scroll_snap_selection::axes_to_evaluate;
+    let geometry = snap_container_geometry(host, snap_container)?;
+    if axes_to_evaluate(geometry.axes, strategy).is_empty() {
+        return None;
+    }
+    Some(
+        libcompositing_rust::scrolling::scroll_snap_selection::select_snap_destination(
+            &geometry,
+            &snap_areas(host, snap_container),
+            destination,
+            strategy,
+        ),
+    )
 }
 
 /// What resnap selection asks of the DOM about snap areas, answered from the DOM with the focused node and the targeted
@@ -257,60 +269,33 @@ impl crate::painting::scroll_resnap::SnapAreaDomRelations for SnapAreaDomRelatio
 
 /// Answers false, without calling `receive`, for a box that snaps along no axis.
 ///
-/// # Safety
-///
-/// `host` must be the live host of the live document `document`, on the main thread. `focused_node` and
-/// `targeted_element` must each be null or live, and `receive` must copy what it keeps of the destination synchronously.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_select_resnap_destination(
+/// The snap position the scroll container `snap_container`, snapped to the areas of `selection`, re-snaps to from
+/// `current_offset`, or none for a box that snaps along no axis.
+pub(crate) fn select_resnap_destination(
+    main_thread: &mut crate::stage::MainThread<'_>,
     host: &crate::render_state::DocumentHost,
     snap_container: NodeSlotId,
-    current_offset: FfiCssPixelPoint,
-    document: &crate::dom::node::NodeCell,
-    scroll_container_node_id: i64,
-    scroll_container_kind: u8,
-    scroll_container_pseudo_element_type: u8,
-    focused_node: Option<&crate::dom::node::NodeCell>,
-    targeted_element: Option<&crate::dom::node::NodeCell>,
-    receiver: *mut c_void,
-    receive: unsafe extern "C" fn(*mut c_void, &crate::painting::host::FfiSnapDestination<'_>),
-) -> bool {
-    let Some(geometry) = snap_container_geometry(host, snap_container) else {
-        return false;
-    };
+    current_offset: libcompositing_rust::css_pixels::CssPixelPoint,
+    selection: &libcompositing_rust::scrolling::SnappedAreas,
+    focused_node: Option<crate::dom::node_ref::NodeRef>,
+    targeted_element: Option<crate::dom::node_ref::NodeRef>,
+) -> Option<libcompositing_rust::scrolling::SnapDestination> {
+    let geometry = snap_container_geometry(host, snap_container)?;
     if geometry.axes.is_empty() {
-        return false;
+        return None;
     }
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread(host) };
-    // SAFETY: The document is live, as the caller guarantees.
-    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
-    let scroll_container = crate::dom::box_description::FfiAsyncScrollNodeStableId {
-        node_id: scroll_container_node_id,
-        kind: scroll_container_kind,
-        pseudo_element_type: scroll_container_pseudo_element_type,
-    };
-    let selection = crate::css::scroll_state::snapped_areas_of_scroll_container(document, &scroll_container);
-    // SAFETY: The nodes are live, as the caller guarantees.
-    let focused_node = focused_node.map(|node| unsafe { crate::dom::node_ref::NodeRef::from_cell(node, &main_thread) });
-    // SAFETY: As above.
-    let targeted_element =
-        targeted_element.map(|node| unsafe { crate::dom::node_ref::NodeRef::from_cell(node, &main_thread) });
     let relations = SnapAreaDomRelationsOfDocument {
-        main_thread: core::cell::RefCell::new(&mut main_thread),
+        main_thread: core::cell::RefCell::new(main_thread),
         focused_node,
         targeted_element,
     };
-    let destination = crate::painting::scroll_resnap::select_resnap_destination(
+    Some(crate::painting::scroll_resnap::select_resnap_destination(
         &geometry,
         &snap_areas(host, snap_container),
-        current_offset.into(),
-        &selection,
+        current_offset,
+        selection,
         &relations,
-    );
-    // SAFETY: The caller copies what it keeps of the destination synchronously.
-    unsafe { receive_snap_destination(destination, receiver, receive) };
-    true
+    ))
 }
 
 #[unsafe(no_mangle)]
