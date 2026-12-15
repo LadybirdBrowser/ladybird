@@ -295,17 +295,12 @@ fn style_deciding_visibility<'a>(
 
 /// Whether the box `row` and all of its ancestors have a used opacity greater than zero.
 fn ancestors_have_opacity(rows: &PaintSource<'_>, row: NodeSlotId) -> bool {
-    let mut ancestor = Some(row);
-    while let Some(box_) = ancestor {
-        let is_text = rows.node_kind_if_live(box_).is_some_and(kind_is_text);
-        if !is_text
-            && rows
-                .node_style_if_live(box_)
-                .is_some_and(|style| style.effects().opacity <= 0.0)
-        {
+    let mut ancestor = row;
+    while let Some(node) = rows.node(ancestor) {
+        if !kind_is_text(node.kind) && node.style().is_some_and(|style| style.effects().opacity <= 0.0) {
             return false;
         }
-        ancestor = rows.node_parent_if_live(box_);
+        ancestor = node.parent;
     }
     true
 }
