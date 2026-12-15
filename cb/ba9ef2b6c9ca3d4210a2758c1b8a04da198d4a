@@ -1,0 +1,19 @@
+Ladybird tries a GBM display on Skia’s Vulkan render node, or on
+the presentation’s node with CPU painting. ANGLE’s GL backend takes
+the GBM device in DisplayEGL::initialize(). But if initialization
+fails, FunctionsEGL::getNativeDisplay() can choose another GPU.
+
+If GBM fails or EGL reports another node, Ladybird tries the default
+surfaceless display. A mismatch there rules out WebGL. If EGL can’t
+identify its node, CPU painting surfaces let WebGL work without
+sharing dma-bufs across GPUs. Without a node to request, Ladybird
+keeps the default display and drawing buffer policy.
+
+In the Linux sources, WebKit’s WebProcess uses mainGBMDevice() in
+initializePlatformDisplayIfNeeded() for hardware transport. Gecko’s
+GetAndInitDeviceDisplay() matches gfxVars::DrmRenderDevice() to an
+EGL device, with a surfaceless fallback in the headless GTK path.
+Chromium’s GLOzoneEGLGbm::GetNativeDisplay() calls the driver-based
+GetPreferredEGLDevice(), which can fall back to the first device.
+Ladybird checks the result because the display that imports Skia’s
+images needs to be on the same GPU.
