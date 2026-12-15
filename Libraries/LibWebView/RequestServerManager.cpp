@@ -519,6 +519,16 @@ static UnixDateTime last_use_of_site_cache(ByteString const& path)
     return last_use;
 }
 
+RequestServerManager::DormantSiteCache RequestServerManager::measure_site_cache(ByteString const& path)
+{
+    DormantSiteCache cache;
+    for_each_file_under(path, [&](struct stat const& stat) {
+        cache.last_use = max(cache.last_use, UnixDateTime::from_seconds_since_epoch(stat.st_mtime));
+        cache.size += stat.st_size;
+    });
+    return cache;
+}
+
 NonnullRefPtr<Core::Promise<Requests::CacheSizes>> RequestServerManager::estimate_cache_size_accessed_since(UnixDateTime since)
 {
     struct Estimation : public RefCounted<Estimation> {
@@ -584,18 +594,36 @@ NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTi
     return clearing->promise;
 }
 
+void RequestServerManager::clear_cache_of_site(Utf16String const& site)
+{
+    // FIXME: Without site RequestServers, the responses of all sites share one cache, which cannot tell them apart.
+    if (!uses_site_request_servers())
+        return;
+
+    auto path = cache_path_for_site(site);
+    if (!is_live_cache_path(path)) {
+        auto result = FileSystem::remove(path, FileSystem::RecursionMode::Allowed);
+        if (!m_dormant_site_caches.has_value())
+            return;
+        // NB: What could not be removed still counts against the size limit.
+        if (result.is_error() && FileSystem::exists(path))
+            m_dormant_site_caches->set(path, measure_site_cache(path));
+        else
+            m_dormant_site_caches->remove(path);
+        return;
+    }
+    for (auto& instance : m_instances) {
+        if (instance->cache_path() == path)
+            (void)instance->control_client().clear_cache(UnixDateTime::earliest());
+    }
+}
+
 HashMap<ByteString, RequestServerManager::DormantSiteCache>& RequestServerManager::dormant_site_caches()
 {
     if (!m_dormant_site_caches.has_value()) {
         HashMap<ByteString, DormantSiteCache> caches;
-        for (auto const& path : dormant_site_cache_paths()) {
-            DormantSiteCache cache;
-            for_each_file_under(path, [&](struct stat const& stat) {
-                cache.last_use = max(cache.last_use, UnixDateTime::from_seconds_since_epoch(stat.st_mtime));
-                cache.size += stat.st_size;
-            });
-            caches.set(path, cache);
-        }
+        for (auto const& path : dormant_site_cache_paths())
+            caches.set(path, measure_site_cache(path));
         m_dormant_site_caches = move(caches);
     }
     return *m_dormant_site_caches;
