@@ -3493,8 +3493,8 @@ impl<'context> InlineFormattingContext<'context> {
             //     there before the boxes are.
             let start_edges_before_transfer =
                 pending_leading_edges + item.margin_start + item.border_start + item.padding_start;
-            line_builder.note_next_content(iterator.prepared_content(), &item);
             if has_tabs {
+                line_builder.note_next_content(iterator.prepared_content(), &item);
                 item.place_tabs_at_line_position(iterator.prepared_content(), || {
                     line_builder.inline_position_of_next_content() + start_edges_before_transfer
                 });
