@@ -8,9 +8,6 @@
 #include <Hub/ConnectionFromUI.h>
 #include <Hub/HubRustFFI.h>
 #include <Hub/Proxies.h>
-#include <LibCore/EventLoop.h>
-#include <LibHTTP/HeaderList.h>
-#include <LibRequests/RequestClient.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/GamepadManager.h>
@@ -52,7 +49,8 @@ ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
     // NB: The UI reads the gamepads.
     WebView::GamepadManager::the().set_source(make<GamepadSourceInUI>());
     Application::settings().on_persist = [this](JsonValue const& settings) {
-        send<Messages::HubClient::SettingsChanged>(settings.serialized().to_byte_string(), m_last_applied_settings_change_id);
+        auto json = settings.serialized();
+        FFI::hub_settings_changed(&m_service, json.bytes());
     };
     Application::settings().on_private_host_settings_forgotten = [this] {
         send<Messages::HubClient::PrivateHostSettingsForgotten>();
@@ -142,55 +140,6 @@ void ConnectionFromUI::download_removed(u64 id, WebView::IsPrivate is_private)
 void ConnectionFromUI::crash_reports_changed()
 {
     send<Messages::HubClient::CrashReportsChanged>();
-}
-
-void ConnectionFromUI::start_request(u64 request_id, ByteString const& method, URL::URL const& url, HTTP::HeaderList const& headers, ByteString const& body, HTTP::CacheMode cache_mode, HTTP::Cookie::IncludeCredentials include_credentials, WebView::IsPrivate is_private, ReadonlySpan<StringView> response_header_names)
-{
-    RefPtr<Requests::Request> request;
-    if (auto client = WebView::Application::request_server_client(is_private); !client.is_error())
-        request = client.value()->start_request(method, url, HTTP::Cookie::SameSiteContext::same_site(), headers, body.bytes(), cache_mode, include_credentials);
-    if (!request) {
-        send<Messages::HubClient::RequestFinished>(request_id, true, Optional<u32> {}, ReadonlySpan<HTTP::Header> {}, StringView {});
-        return;
-    }
-
-    request->set_buffered_request_finished_callback(
-        [this, request_id, response_header_names](u64, Requests::RequestTimingInfo const&, Optional<Requests::NetworkError> const& network_error,
-            HTTP::HeaderList const& response_headers, Optional<u32> response_code, Optional<String> const&,
-            Requests::CacheState, Core::ImmutableBytes payload) {
-            // NB: The UI gets only the headers that the response is read for.
-            Vector<HTTP::Header> headers_for_ui;
-            for (auto name : response_header_names) {
-                if (auto value = response_headers.get(name); value.has_value())
-                    headers_for_ui.append({ name, value.release_value() });
-            }
-            send<Messages::HubClient::RequestFinished>(request_id, network_error.has_value(), response_code, move(headers_for_ui), ByteString::copy(payload.bytes()));
-
-            // A request cannot be destroyed from inside its own callback.
-            Core::deferred_invoke([this, request_id] {
-                m_requests.remove(request_id);
-            });
-        });
-    m_requests.set(request_id, request.release_nonnull());
-}
-
-void ConnectionFromUI::stop_request(u64 request_id)
-{
-    if (auto request = m_requests.take(request_id); request.has_value())
-        (*request)->stop();
-}
-
-void ConnectionFromUI::update_settings(u64 change_id, ByteString changes_json)
-{
-    auto changes = JsonValue::from_string(changes_json);
-    if (changes.is_error() || !changes.value().is_object())
-        return;
-
-    // NB: This process owns the settings, so what the UI did not change stays as it is here, however old its copy is.
-    auto settings = Application::settings().serialize_json();
-    WebView::Settings::apply_changes(settings.as_object(), changes.value().as_object());
-    m_last_applied_settings_change_id = change_id;
-    Application::settings().replace_with_json(settings, WebView::Settings::PersistChange::Yes);
 }
 
 }

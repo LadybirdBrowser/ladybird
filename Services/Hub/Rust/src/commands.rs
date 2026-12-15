@@ -66,6 +66,29 @@ impl Handler for Rc<Service> {
         unsafe { hub_quit() }
     }
 
+    fn fetch_search_suggestions(&mut self, message: messages::FetchSearchSuggestions) -> Result<(), Misbehavior> {
+        self.start_request(
+            message.request_id,
+            crate::requests::RequestOptions::suggestions(),
+            |options| message.apply(options),
+        );
+        Ok(())
+    }
+
+    fn post_report(&mut self, message: messages::PostReport) -> Result<(), Misbehavior> {
+        self.start_request(
+            message.request_id,
+            crate::requests::RequestOptions::report(),
+            |options| message.apply(options),
+        );
+        Ok(())
+    }
+
+    fn stop_request(&mut self, message: messages::StopRequest) -> Result<(), Misbehavior> {
+        self.requests.stop(message.request_id);
+        Ok(())
+    }
+
     fn active_view_changed(&mut self, message: messages::ActiveViewChanged) -> Result<(), Misbehavior> {
         self.browser.active_view.set(message.view_id);
         Ok(())
@@ -336,9 +359,6 @@ impl Handler for Rc<Service> {
         ui_did_start => UiDidStart,
         add_web_ui_page => AddWebUiPage,
         send_web_ui_message => SendWebUiMessage,
-        fetch_search_suggestions => FetchSearchSuggestions,
-        post_report => PostReport,
-        stop_request => StopRequest,
         toggle_devtools_enabled => ToggleDevtoolsEnabled,
         check_for_updates => CheckForUpdates,
         skip_update_version => SkipUpdateVersion,

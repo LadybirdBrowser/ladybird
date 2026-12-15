@@ -7,6 +7,7 @@
 use crate::browser::Browser;
 use crate::ipc_types::{hub_client, hub_server};
 use crate::replies::Replies;
+use crate::requests::Requests;
 use crate::rust_panic::abort_on_panic;
 use ak::Span;
 use libcore_rust::core_event_loop::CoreEventLoop;
@@ -15,7 +16,7 @@ use libipc_rust::cpp_connection::RawAttachment;
 use libipc_rust::transport::Transport;
 use libipc_rust::transport_handle_ffi::{FfiTransportHandle, transport_from_ffi};
 use libipc_rust::{Attachment, Connection, DispatcherSlot, EndpointMessage};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::rc::{Rc, Weak};
@@ -45,6 +46,8 @@ impl Drop for PreparedClose {
 pub struct Service {
     pub(crate) browser: Rc<Browser>,
     pub(crate) replies: Replies,
+    pub(crate) requests: Requests,
+    last_applied_settings_change_id: Cell<u64>,
     connection: Arc<Connection<hub_server::Endpoint, hub_client::Endpoint>>,
     dispatcher: DispatcherSlot<hub_server::Endpoint, hub_client::Endpoint>,
     pub(crate) prepared_closes: RefCell<HashMap<u64, PreparedClose>>,
@@ -63,6 +66,8 @@ impl Service {
             Self {
                 browser,
                 replies: Replies::default(),
+                requests: Requests::default(),
+                last_applied_settings_change_id: Cell::new(0),
                 connection,
                 dispatcher,
                 prepared_closes: RefCell::default(),
@@ -125,5 +130,20 @@ pub unsafe extern "C" fn hub_post_event(service: &Service, bytes: Span<'_, u8>, 
         // SAFETY: The C++ encoder released each attachment to this call.
         let attachments = unsafe { RawAttachment::take_all(attachments.as_slice()) };
         service.post_encoded(bytes.as_slice(), attachments);
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hub_applying_settings(service: &Service, change_id: u64) {
+    service.last_applied_settings_change_id.set(change_id);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn hub_settings_changed(service: &Service, json: Span<'_, u8>) {
+    abort_on_panic(|| {
+        service.post(hub_client::messages::SettingsChanged {
+            settings_json: libipc_rust::wire::ByteString(json.as_slice().to_vec()),
+            last_applied_change_id: service.last_applied_settings_change_id.get(),
+        });
     });
 }

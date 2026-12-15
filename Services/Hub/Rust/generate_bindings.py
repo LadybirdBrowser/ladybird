@@ -48,7 +48,7 @@ def bind_outgoing(parameters):
     # Fields built by C++ arrive encoded. Keep plain messages fully typed for Rust senders.
     for index, parameter in enumerate(parameters):
         inner = parameter.type.removeprefix("Optional<").removesuffix(">")
-        if inner not in ipc.RUST_BUILTIN_TYPES:
+        if inner not in ipc.RUST_BUILTIN_TYPES and parameter.type != "Vector<HTTP::Header>":
             if parameter.type.startswith("Optional<") and index == len(parameters) - 1:
                 return parameters[:index] + [ipc.Parameter(type="Optional<Native::Fields>", name=parameter.name)]
             return parameters[:index] + [ipc.Parameter(type="Native::Fields", name="fields")]
@@ -57,6 +57,7 @@ def bind_outgoing(parameters):
 
 # These requests have no corresponding call into LibWebView.
 RUST_ONLY = {
+    "stop_request",
     "finish_prepared_close",
     "active_view_changed",
     "view_set_wants_frame_notifications",
@@ -203,6 +204,13 @@ def write_operation(rust, cpp, message, prefix, fields):
     cpp_result = "void"
     rust_result = ""
     result = ""
+    if message.name in {"fetch_search_suggestions", "post_report"}:
+        receiver += ", options: crate::requests::RequestOptions"
+        cpp_parameters.append("RequestOptions options")
+        rust_parameters.append("options: crate::requests::RequestOptions")
+        arguments.append("options")
+        cpp_result = "Requests::Request*"
+        rust_result = result = " -> *mut crate::requests::CppRequest"
     if message.is_synchronous:
         result = f" -> hub_server::messages::{name}Response"
         if len(message.outputs) == 1 and message.outputs[0].type == "bool":

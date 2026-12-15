@@ -8,7 +8,6 @@
 
 #include <Hub/HubClientEndpoint.h>
 #include <LibIPC/TransportHandle.h>
-#include <LibRequests/Request.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/FileDownloader.h>
 
@@ -48,10 +47,6 @@ public:
 
     FFI::Service const& service() const { return m_service; }
 
-    void start_request(u64 request_id, ByteString const& method, URL::URL const&, HTTP::HeaderList const& headers, ByteString const& body, HTTP::CacheMode, HTTP::Cookie::IncludeCredentials, WebView::IsPrivate, ReadonlySpan<StringView> response_header_names);
-    void stop_request(u64 request_id);
-    void update_settings(u64 change_id, ByteString changes_json);
-
 private:
     explicit ConnectionFromUI(FFI::Service const&);
     void post(IPC::MessageBuffer);
@@ -62,8 +57,6 @@ private:
     virtual void download_removed(u64 id, WebView::IsPrivate) override;
 
     FFI::Service const& m_service;
-    HashMap<u64, NonnullRefPtr<Requests::Request>> m_requests;
-    u64 m_last_applied_settings_change_id { 0 };
 };
 
 }
