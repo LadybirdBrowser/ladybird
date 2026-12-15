@@ -189,8 +189,8 @@ static void warn_of_delete_failure(ErrorOr<void> result)
         warnln("Unable to remove entries from the download database, which may be read-only or full: {}", result.error());
 }
 
-// NB: A database that cannot be written, as a read-only or full one, loses the change rather than stop the process. Only
-//     the first failure is told, so that every later change does not add to the log.
+// NB: A database that cannot be written, as a read-only or full one, loses the change rather than stop the process.
+//     Only the first failure is told, so that every later change does not add to the log.
 static void warn_of_write_failure(ErrorOr<void> result)
 {
     static bool has_warned = false;

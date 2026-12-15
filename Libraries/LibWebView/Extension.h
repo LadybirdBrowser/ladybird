@@ -150,7 +150,6 @@ struct ExtensionFrame {
     bool error_occurred { false };
 };
 
-// A request that the webRequest listeners of extensions may see.
 // The body of a request, for onBeforeRequest, as RequestServer read it: the names and values of a form in turn, or the
 // first bytes of the body, of size in all, or why the form could not be read.
 struct ExtensionWebRequestBody {
@@ -160,6 +159,7 @@ struct ExtensionWebRequestBody {
     Optional<ByteString> error;
 };
 
+// A request that the webRequest listeners of extensions may see.
 struct ExtensionWebRequest {
     u64 id { 0 };
     URL::URL url;
