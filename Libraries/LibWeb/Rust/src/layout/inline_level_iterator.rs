@@ -635,7 +635,7 @@ impl Item {
     }
 
     /// The extent of this item on its own, including its box edges.
-    fn inline_extent(&self) -> CssPixels {
+    pub(super) fn inline_extent(&self) -> CssPixels {
         if self.carries_inline_box_edges() {
             inline_extent([self])
         } else {
@@ -955,7 +955,7 @@ impl Item {
             } else {
                 CssPixels::default()
             };
-            if inline_extent([&fragment]) + following > available {
+            if fragment.inline_extent() + following > available {
                 return chosen.unwrap_or(fragment);
             }
             chosen = Some(fragment);
@@ -3593,7 +3593,7 @@ pub(crate) fn whitespace_and_sequence_inline_size(
         last_line_content(items[..length].iter()),
         starts_line_content(items[length..].iter()),
     );
-    (size > inline_extent([whitespace])).then_some(size + hyphen)
+    (size > whitespace.inline_extent()).then_some(size + hyphen)
 }
 
 pub(crate) fn sequence_inline_size(

@@ -2909,7 +2909,7 @@ impl<'context> InlineFormattingContext<'context> {
         let Some(remaining) = line_builder.remaining_inline_size_for_soft_wrap() else {
             return false;
         };
-        let item_extent = inline_level_iterator::inline_extent([&*item]);
+        let item_extent = item.inline_extent();
         let mut following_inline_size = iterator.inline_size_following_text(self, item);
         // NB: Where nothing glued follows an item that ends in a soft hyphen, the line ends in that hyphen if the next
         //     run doesn't fit after the item.
@@ -2965,7 +2965,7 @@ impl<'context> InlineFormattingContext<'context> {
             } else {
                 CssPixels::default()
             };
-            if inline_level_iterator::inline_extent([&prefix]) + hyphen + grapheme_continuation > remaining {
+            if prefix.inline_extent() + hyphen + grapheme_continuation > remaining {
                 if overflow_break_allowed {
                     let continues_grapheme = prefix.continues_grapheme(prepared);
                     let physical_remaining = line_builder
@@ -3512,7 +3512,7 @@ impl<'context> InlineFormattingContext<'context> {
                     let preserved_whitespace_inline_size = if item.is_collapsible_whitespace {
                         CssPixels::default()
                     } else {
-                        inline_level_iterator::inline_extent([&item])
+                        item.inline_extent()
                     };
                     for empty_box in iterator.empty_inline_boxes_after_last_item() {
                         line_builder.add_strut_of_empty_inline_box(
@@ -3871,10 +3871,9 @@ impl<'context> InlineFormattingContext<'context> {
                                 // https://drafts.csswg.org/css-text-3/#white-space-phase-2
                                 // "If 'white-space' is set to 'pre-wrap', the UA must (unconditionally) hang this
                                 // sequence, unless the sequence is followed by a forced line break"
+                                let whitespace_extent = item.inline_extent();
                                 if !item.is_collapsible_whitespace {
-                                    line_builder.set_hanging_whitespace_inline_size(
-                                        inline_level_iterator::inline_extent([&item]),
-                                    );
+                                    line_builder.set_hanging_whitespace_inline_size(whitespace_extent);
                                 }
                                 // NB: The white space ends the line it breaks, and so do the inline boxes that end with it.
                                 line_builder.set_end_edges_of_whitespace_at_break(
@@ -3885,8 +3884,7 @@ impl<'context> InlineFormattingContext<'context> {
                                 } else {
                                     // NB: The white space stays at the end of this line, so a line past floats has to
                                     //     fit only what follows it.
-                                    let after_whitespace =
-                                        sequence_inline_size - inline_level_iterator::inline_extent([&item]);
+                                    let after_whitespace = sequence_inline_size - whitespace_extent;
                                     line_builder
                                         .break_if_needed_sized_by(sequence_inline_size, &mut |_| after_whitespace)
                                 };
@@ -3917,7 +3915,7 @@ impl<'context> InlineFormattingContext<'context> {
                                         || line_builder.current_line_is_empty();
                                     iterator.unbreakable_run_inline_size(self, &item, stop_at_overflow_breakable_text)
                                 } else {
-                                    inline_level_iterator::inline_extent([&item])
+                                    item.inline_extent()
                                 };
                                 if overflow_break_allowed {
                                     line_builder
