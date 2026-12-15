@@ -706,10 +706,21 @@ impl<'w> Allocator<'_, 'w> {
     }
 
     fn start_block(&mut self, block: BlockId) {
+        let block_data = self.graph.block(block);
+        // Where we just allocated the only predecessor, the incoming values are still in their registers.
+        if let [predecessor] = block_data.predecessors.as_slice()
+            && predecessor.index() + 1 == block.index()
+        {
+            for &(register, value) in self.end_contents[predecessor.index()] {
+                if !self.liveness.is_live_in(block, value) {
+                    self.free_register(register);
+                }
+            }
+            return;
+        }
         for register in self.occupied.iter() {
             self.free_register(register);
         }
-        let block_data = self.graph.block(block);
         // NB: The only predecessor of a loop header that on-stack replacement entries lead to
         //     may be a back edge, which is allocated after it.
         if let [predecessor] = block_data.predecessors.as_slice()
