@@ -21,7 +21,10 @@ endpoint RequestServerControlClient
     look_up_known_hsts_host(int client_id, u64 lookup_id, String host) =|
     // A request that the webRequest listeners of extensions may see is about to start, and waits for decided_web_request().
     // web_request_chain_id: the random ID that the client gave the request, which it keeps across its redirects, or 0.
-    web_request_will_start(int client_id, Optional<u64> page_id, u64 web_request_id, u64 web_request_chain_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id) =|
+    // The body of a request whose URL the request body URL patterns match, as listeners read it, is one of:
+    // request_body_form_data, the names and values of a form in turn; request_body_bytes, its first bytes, of
+    // request_body_size in all; or request_body_error, why the form could not be read.
+    web_request_will_start(int client_id, Optional<u64> page_id, u64 web_request_id, u64 web_request_chain_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Optional<Vector<ByteString>> request_body_form_data, Optional<ByteBuffer> request_body_bytes, u64 request_body_size, Optional<ByteString> request_body_error) =|
     // A request that the webRequest listeners of extensions may see is about to go out with the headers, and waits for
     // decided_web_request(). extension_request_id: what the UI process named the request with, or 0 if it did not yet.
     web_request_will_send_headers(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Vector<HTTP::Header> request_headers) =|

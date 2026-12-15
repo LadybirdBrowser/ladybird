@@ -1260,6 +1260,7 @@ fn cookies_stored_after_listener(
             before_send_headers: false,
             headers_received: true,
             finished: false,
+            request_body_url_patterns: Vec::new(),
         });
         client.post(cacheable_request(1));
         let finished = client.wait_for_request_finished(1);

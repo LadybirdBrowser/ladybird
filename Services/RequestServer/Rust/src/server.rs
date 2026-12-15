@@ -25,6 +25,7 @@ use libipc_rust::transport::{ReceivedMessage, Transport};
 use libipc_rust::wire::{ByteString, DecodeError, EndpointMessage, Utf16String};
 use libipc_rust::{Attachment, MAX_MESSAGE_ATTACHMENT_COUNT};
 use liburl_rust::{BasicParseOptions, Url};
+use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::sync::oneshot;
 
@@ -198,6 +199,8 @@ pub struct Server {
 
     next_cookie_request_id: Cell<u64>,
     web_request_interception: Cell<WebRequestInterception>,
+    /// The URLs of the requests whose body goes along with the start of the request, if any.
+    request_body_urls: RefCell<Option<MatchPatternSet>>,
     next_web_request_id: Cell<u64>,
     /// The requests and WebSockets that wait for what the webRequest listeners of extensions decide, by the ID that the
     /// UI process answers with.
@@ -380,6 +383,14 @@ impl Server {
 
     pub fn web_request_interception(&self) -> WebRequestInterception {
         self.web_request_interception.get()
+    }
+
+    /// Whether the body of a request for the URL goes along with the start of the request.
+    pub fn wants_request_body_of(&self, url: &Url) -> bool {
+        self.request_body_urls
+            .borrow()
+            .as_ref()
+            .is_some_and(|patterns| patterns.matches(url))
     }
 
     /// The IDs start at 1, as 0 names no decision.
@@ -802,6 +813,15 @@ impl Server {
                     headers_received: message.headers_received,
                     finished: message.finished,
                 });
+                // NB: A list that does not parse matches nothing, so that no body is copied that nothing asked for.
+                let patterns: Vec<&str> = message
+                    .request_body_url_patterns
+                    .iter()
+                    .filter_map(|pattern| pattern.as_str().ok())
+                    .collect();
+                *self.request_body_urls.borrow_mut() = (!patterns.is_empty())
+                    .then(|| MatchPatternSet::parse(patterns).ok())
+                    .flatten();
             }
             Message::DecidedWebRequest(decided) => {
                 let Some(awaiting) = self
@@ -1681,6 +1701,7 @@ pub async fn run(control: Transport, options: Options) {
         event_loop_watch: Rc::default(),
         next_cookie_request_id: Cell::new(0),
         web_request_interception: Cell::new(WebRequestInterception::default()),
+        request_body_urls: RefCell::new(None),
         next_web_request_id: Cell::new(0),
         web_requests_awaiting_decision: RefCell::new(HashMap::new()),
         next_response_storage_request_id: Cell::new(0),

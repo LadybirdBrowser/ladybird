@@ -3261,6 +3261,7 @@ dependencies = [
  "libhttp_rust",
  "libipc_rust",
  "liburl_rust",
+ "libwebcommon_rust",
  "libwebsocket_rust",
  "rustc-demangle",
  "serde_json",
