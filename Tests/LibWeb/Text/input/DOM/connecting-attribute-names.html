@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    test(() => {
+        const container = document.createElement("div");
+        container.dir = "ltr";
+        document.body.append(container);
+        const showDirection = element => {
+            element.textContent = "אב";
+            println(getComputedStyle(element).direction);
+            element.textContent = "ab";
+            println(getComputedStyle(element).direction);
+        };
+
+        // Include equal attribute lists, then change just one before connecting it.
+        const template = document.createElement("template");
+        template.innerHTML = '<div class="item"></div><div class="item"></div>';
+        const [first, second] = template.content.children;
+        first.setAttribute("DIR", "auto");
+        second.setAttributeNS("urn:test", "test:dir", "auto");
+        container.append(template.content);
+        showDirection(first);
+        showDirection(second);
+
+        const copy = first.cloneNode();
+        copy.removeAttribute("dir");
+        container.append(copy);
+        showDirection(copy);
+
+        // Grow the list and materialize its NamedNodeMap before reconnecting.
+        copy.remove();
+        for (let i = 0; i < 12; ++i)
+            copy.setAttribute("data-" + i, "value");
+        const direction = document.createAttribute("dir");
+        direction.value = "auto";
+        copy.attributes.setNamedItem(direction);
+        container.append(copy);
+        showDirection(copy);
+
+        const bdi = document.createElement("bdi");
+        bdi.className = "item";
+        container.append(bdi);
+        showDirection(bdi);
+    });
+</script>

@@ -75,6 +75,8 @@ pub(super) const LOCAL_NAME_IS_NAME: u16 = 1 << 6;
 /// The name is that of the id attribute, or of the class attribute, without a namespace.
 pub(super) const LOCAL_NAME_IS_ID: u16 = 1 << 7;
 pub(super) const LOCAL_NAME_IS_CLASS: u16 = 1 << 8;
+/// The name is that of the dir attribute, without a namespace.
+pub(super) const LOCAL_NAME_IS_DIR: u16 = 1 << 9;
 /// The attribute change steps of every element act on each change to an attribute with the name, which has no
 /// namespace.
 pub(super) const LOCAL_NAME_HAS_BASE_STEPS: u16 = 1 << 10;
@@ -106,13 +108,14 @@ fn local_name_facts_of(local_name: Utf16StringUnits<'_>, has_namespace: bool) ->
     if has_namespace {
         return facts_in_any_namespace;
     }
-    let collection_and_slot_facts = match ascii {
+    let attribute_facts = match ascii {
         b"class" => (1 << 0) | LOCAL_NAME_IS_CLASS,
         b"name" => (1 << 1) | (1 << 2) | LOCAL_NAME_IS_NAME,
         b"id" => (1 << 2) | LOCAL_NAME_IS_ID,
         b"href" => 1 << 3,
         b"type" => 1 << 4,
         b"slot" => LOCAL_NAME_IS_SLOT,
+        b"dir" => LOCAL_NAME_IS_DIR,
         _ => 0,
     };
     let step_facts = match ascii {
@@ -140,7 +143,7 @@ fn local_name_facts_of(local_name: Utf16StringUnits<'_>, has_namespace: bool) ->
         _ if ascii.starts_with(b"on") => LOCAL_NAME_HAS_HTML_ELEMENT_STEPS,
         _ => 0,
     };
-    facts_in_any_namespace | collection_and_slot_facts | step_facts
+    facts_in_any_namespace | attribute_facts | step_facts
 }
 
 impl QualifiedNameImpl {

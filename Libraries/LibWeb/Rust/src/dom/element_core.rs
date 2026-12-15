@@ -587,7 +587,9 @@ struct ElementDataHeader {
     /// block to the style engine, which can share the block's state with it, so the block is never changed in place,
     /// see take_inline_declarations().
     inline_declarations_were_adopted: Cell<bool>,
-    _padding: [u8; 2],
+    /// The union of the local name facts of the attributes this list has held.
+    /// A clear bit rules out the attribute even after removals.
+    attribute_name_facts: Cell<u16>,
     /// The value of the element's id attribute, or none where it has none or an empty one.
     id: OptionalFlyStringField,
     /// The tokens of the element's class attribute.
@@ -604,6 +606,7 @@ const _: () = assert!(offset_of!(ElementDataHeader, capacity) == 4);
 const _: () = assert!(offset_of!(ElementDataHeader, reference_count) == 8);
 const _: () = assert!(offset_of!(ElementDataHeader, inline_declarations_are_shareable) == 12);
 const _: () = assert!(offset_of!(ElementDataHeader, inline_declarations_were_adopted) == 13);
+const _: () = assert!(offset_of!(ElementDataHeader, attribute_name_facts) == 14);
 const _: () = assert!(offset_of!(ElementDataHeader, id) == 16);
 const _: () = assert!(offset_of!(ElementDataHeader, classes) == 24);
 const _: () = assert!(offset_of!(ElementDataHeader, inline_declarations) == 32);
@@ -671,6 +674,16 @@ impl ElementDataField {
         self.header()
     }
 
+    #[inline(always)]
+    pub(super) fn attribute_name_facts(&self) -> u16 {
+        let list = self.header();
+        if list.is_null() {
+            return 0;
+        }
+        // SAFETY: The list is live.
+        unsafe { (*list).attribute_name_facts.get() }
+    }
+
     /// Whether more than this element holds the list.
     #[inline(always)]
     fn is_shared(&self) -> bool {
@@ -724,7 +737,7 @@ impl ElementDataField {
                 reference_count: Cell::new(1),
                 inline_declarations_are_shareable: Cell::new(false),
                 inline_declarations_were_adopted: Cell::new(false),
-                _padding: [0; 2],
+                attribute_name_facts: Cell::new((*old_list).attribute_name_facts.get()),
                 id: OptionalFlyStringField::from_owned((*old_list).id.get().map(FlyStringField::to_fly_string)),
                 classes,
                 inline_declarations: Cell::new(inline_declarations),
@@ -1024,7 +1037,7 @@ impl ElementDataField {
                 reference_count: Cell::new(1),
                 inline_declarations_are_shareable: Cell::new(are_shareable),
                 inline_declarations_were_adopted: Cell::new(were_adopted),
-                _padding: [0; 2],
+                attribute_name_facts: Cell::new(self.attribute_name_facts()),
                 id,
                 classes,
                 inline_declarations: Cell::new(inline_declarations),
@@ -1098,6 +1111,8 @@ impl ElementDataField {
         // SAFETY: Guaranteed by the caller. The list has room for one more attribute, a qualified name and a string,
         //         each a word that holds a reference, which moves into the slot after the last attribute.
         unsafe {
+            let facts = &(*list).attribute_name_facts;
+            facts.set(facts.get() | name.as_ref().local_name_facts());
             let attribute = list.add(1).cast::<Attribute>().add(size);
             attribute.cast::<NonNull<QualifiedNameImpl>>().write(name);
             attribute.cast::<usize>().add(1).write(value.into_raw());
@@ -1166,6 +1181,8 @@ impl ElementDataField {
         // SAFETY: As for take(), and the attribute at `index` takes over the references of `name` and `value`.
         unsafe {
             let attribute = list.add(1).cast::<Attribute>().add(index);
+            let facts = &(*list).attribute_name_facts;
+            facts.set(facts.get() | name.as_ref().local_name_facts());
             let old_name = attribute.cast::<NonNull<QualifiedNameImpl>>().replace(name);
             let old_value = attribute.cast::<usize>().add(1).replace(value.into_raw());
             (old_name, ak::Utf16String::from_raw_owned(old_value))
@@ -1752,17 +1769,10 @@ impl ElementCore {
     /// The core with the attributes `attributes`, in a list the test leaks.
     pub(crate) fn with_attributes_for_test(self, attributes: Vec<(QualifiedNameField, &str)>) -> Self {
         self.data.reserve(attributes.len());
-        let list = self.data.header();
-        for (index, (name, value)) in attributes.into_iter().enumerate() {
-            // SAFETY: The list has room for the attributes, which follow its header, and the test holds the only
-            //         reference to the core.
-            unsafe {
-                list.add(1).cast::<Attribute>().add(index).write(Attribute {
-                    name,
-                    value: StringField::for_test(value),
-                });
-                *(*list).size.get() += 1;
-            }
+        for (name, value) in attributes {
+            let value = ak::Utf16String::from_utf16(&value.encode_utf16().collect::<Vec<_>>());
+            // SAFETY: Nothing borrows the attributes. The list takes over the test's reference to the name.
+            unsafe { self.data.append(NonNull::from(name.parts()), value) };
         }
         self
     }
@@ -1867,6 +1877,35 @@ mod tests {
             attributes[1].value().units(),
             ak::Utf16StringUnits::Ascii(b"")
         ));
+    }
+
+    #[test]
+    fn attribute_name_facts_follow_the_list_when_it_is_copied_and_grown() {
+        let element = || ElementCore::for_test(QualifiedNameField::for_test("div", None));
+        let original = element().with_attributes_for_test(vec![
+            (QualifiedNameField::for_test("dir", Some("urn:test")), "auto"),
+            (QualifiedNameField::for_test("id", None), "key"),
+        ]);
+        assert_eq!(
+            original.data().attribute_name_facts() & qualified_name::LOCAL_NAME_IS_DIR,
+            0
+        );
+        let shared = original.data().share().unwrap();
+        let other = element();
+        other.data().adopt(&shared);
+        shared.release(&mut MainThread::for_test());
+
+        let other = other.with_attributes_for_test(vec![(QualifiedNameField::for_test("dir", None), "auto")]);
+        other.data().reserve(32);
+        other.data().ensure_attribute_map();
+        let facts = other.data().attribute_name_facts();
+        assert_ne!(facts & qualified_name::LOCAL_NAME_IS_DIR, 0);
+        assert_ne!(facts & qualified_name::LOCAL_NAME_IS_ID, 0);
+        assert_ne!(facts & qualified_name::LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT, 0);
+        assert_eq!(
+            original.data().attribute_name_facts() & qualified_name::LOCAL_NAME_IS_DIR,
+            0
+        );
     }
 
     #[test]
