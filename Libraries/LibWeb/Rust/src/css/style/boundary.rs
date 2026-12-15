@@ -448,10 +448,10 @@ impl StyleChange {
         )
     }
 
-    /// Whether the change may move a fact the host knows of the render state. One that keeps records alive never does:
-    /// it stages no style input and touches no layout box.
+    /// Neither keeping a record alive nor unlinking a node from DOM order stages a style
+    /// input or touches a layout box. The change to the style tree is published separately.
     pub(crate) fn may_move_facts(&self) -> bool {
-        !self.only_keeps_records_alive()
+        !self.only_keeps_records_alive() && !matches!(self, Self::UnlinkStyleNodeFromDomOrder { .. })
     }
 }
 

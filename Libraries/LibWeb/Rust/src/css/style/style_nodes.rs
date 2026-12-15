@@ -18,14 +18,13 @@ use std::collections::HashSet;
 use libgc_api::Visitor;
 use libgc_api::capi::GCVisitor;
 
-use super::boundary::StyleChange;
 use super::tree::{StyleNodeID, TreeScopeID};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::{NodeRef, RawNullableNodeRef};
 use crate::editing::document_editing::WeakNode;
-use crate::render_state::{ArenaChange, DocumentHost};
+use crate::render_state::DocumentHost;
 
 crate::stage::main_thread_ffi_entries!();
 
@@ -110,9 +109,7 @@ impl StyleNodes {
             .is_some();
         if in_table {
             self.retired_beside_lanes.borrow_mut().insert(style_node.raw());
-            host.queue_change(ArenaChange::Style(StyleChange::ConsumeElementStyleInput {
-                node: style_node,
-            }));
+            host.consume_element_style_input(style_node);
         }
     }
 
