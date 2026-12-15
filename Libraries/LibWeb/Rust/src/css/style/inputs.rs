@@ -501,22 +501,6 @@ impl RetainedState {
             })
     }
 
-    /// Of the elements whose links were written, those under which the deepest element may have deepened: those that
-    /// arrived, and those standing under another parent than the last transaction committed.
-    pub(super) fn depth_recompute_nodes(&self, nodes: &[StyleNodeID]) -> HashSet<StyleNodeID> {
-        nodes
-            .iter()
-            .copied()
-            .filter(|&node| {
-                self.projection.written_relations(node).is_some_and(|relations| {
-                    self.projection
-                        .committed_relations(node)
-                        .is_none_or(|committed| committed.parent != relations.parent)
-                })
-            })
-            .collect()
-    }
-
     /// The depth of `node` in the tree as its links were written, which walks its ancestors.
     #[must_use]
     pub(super) fn element_depth(&self, node: StyleNodeID) -> u32 {
@@ -2257,30 +2241,18 @@ impl StyleEngine {
         if !self.retained.projection.has_written_links() {
             return;
         }
-        let mut nodes: Vec<StyleNodeID> = self.retained.projection.links_written().collect();
-        nodes.sort_unstable();
-        // Depth changes only for arrivals and for nodes whose parent differs from the one the last transaction
-        // committed: a sibling-only write must not count as a moved parent. A moved parent's subtree walk covers its
-        // moved descendants, so those are skipped below.
-        let depth_recompute_nodes = self.depth_recompute_nodes(&nodes);
-
         self.retained.tree.note_element_links_moved();
-        for &node in &nodes {
-            if !depth_recompute_nodes.contains(&node) || !self.retained.tree.is_live(node) {
-                continue;
+        let projection = &self.retained.projection;
+        let mut deepest = 0;
+        for node in projection.depth_recompute_roots() {
+            if self.retained.tree.is_live(node) {
+                deepest = deepest.max(self.retained.tree.deepest_depth_under(projection, node));
             }
-            let parent_is_recomputed = self
-                .retained
-                .projection
-                .written_relations(node)
-                .and_then(|relations| relations.parent)
-                .is_some_and(|parent| depth_recompute_nodes.contains(&parent));
-            if !parent_is_recomputed {
-                let deepest = self.retained.tree.deepest_depth_under(&self.retained.projection, node);
-                self.retained
-                    .deepest_element
-                    .fetch_max(deepest, std::sync::atomic::Ordering::Relaxed);
-            }
+        }
+        if deepest > self.retained.deepest_element_depth() {
+            self.retained
+                .deepest_element
+                .fetch_max(deepest, std::sync::atomic::Ordering::Relaxed);
         }
         let live_animation_overlays_before = self.retained.computed_group_sets.live_animation_overlay_records();
         let mut retired_nodes: Vec<StyleNodeID> = Vec::new();
