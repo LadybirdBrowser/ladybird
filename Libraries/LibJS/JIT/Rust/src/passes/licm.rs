@@ -28,7 +28,7 @@
 use ak::Zone;
 use ak::ZoneVec;
 
-use super::dominators::Dominators;
+use super::dominators::{Dominators, Loop};
 use super::edit;
 use crate::code::ExitKind;
 use crate::ir::Block;
@@ -37,15 +37,6 @@ use crate::ir::FrameStateId;
 use crate::ir::Graph;
 use crate::ir::Locations;
 use crate::ir::Op;
-use ak::ZoneBitSet;
-
-struct Loop<'w> {
-    header: BlockId,
-    preheader: BlockId,
-    blocks: ZoneBitSet<'w>,
-    /// The blocks in the loop that jump back to its header.
-    back_edge_sources: ZoneVec<'w, BlockId>,
-}
 
 /// Gives each loop header that several earlier blocks outside the loop
 /// enter, or one that also leads elsewhere, a preheader: a new block right
@@ -129,33 +120,17 @@ fn add_preheaders(graph: &mut Graph, dominators: &Dominators, work: &Zone) -> bo
     true
 }
 
-fn find_loops<'w>(graph: &Graph, dominators: &Dominators, work: &'w Zone) -> ZoneVec<'w, Loop<'w>> {
-    let mut loops = ZoneVec::new_in(work);
-    for (index, block) in graph.blocks.iter().enumerate() {
-        let header = BlockId::from_index(index);
-        let back_edge_sources = dominators.back_edge_sources(graph, header, work);
-        if back_edge_sources.is_empty() {
-            continue;
-        }
-        let blocks = dominators.loop_blocks(graph, header, &back_edge_sources, work);
-        let mut entries = block
-            .predecessors
-            .iter()
-            .filter(|predecessor| !blocks.contains(predecessor.index()));
-        let (Some(preheader), None) = (entries.next(), entries.next()) else {
-            continue;
-        };
-        if *graph.successors(*preheader) != [header] {
-            continue;
-        }
-        loops.push(Loop {
-            header,
-            preheader: *preheader,
-            blocks,
-            back_edge_sources,
-        });
-    }
-    loops
+/// The one predecessor outside the loop, if it only enters the loop.
+fn preheader(graph: &Graph, loop_: &Loop) -> Option<BlockId> {
+    let mut entries = graph
+        .block(loop_.header)
+        .predecessors
+        .iter()
+        .filter(|predecessor| !loop_.blocks.contains(predecessor.index()));
+    let (Some(preheader), None) = (entries.next(), entries.next()) else {
+        return None;
+    };
+    (*graph.successors(*preheader) == [loop_.header]).then_some(*preheader)
 }
 
 pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
@@ -177,7 +152,7 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
         edit::remove_trivial_phis(graph, work);
         dominators.compute(graph);
     }
-    let loops = find_loops(graph, dominators, work);
+    let loops = dominators.loops(graph);
     if loops.is_empty() {
         return;
     }
@@ -193,6 +168,9 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
     // Inner loops come later in this order; hoisting out of them first lets
     // their invariants move on out of the outer loops.
     for loop_ in loops.iter().rev() {
+        let Some(preheader) = preheader(graph, loop_) else {
+            continue;
+        };
         // NB: Code that runs may write anything. Calls of runtime helpers
         //     that run no code write what they say they do.
         let mut writes = Locations::NONE;
@@ -255,7 +233,7 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                         continue;
                     }
                     let state = *exit_state.get_or_insert_with(|| {
-                        let state = edit::frame_state_entering(graph, loop_.header, loop_.preheader, work)?;
+                        let state = edit::frame_state_entering(graph, loop_.header, preheader, work)?;
                         Some(graph.add_frame_state(state))
                     });
                     let Some(state) = state else {
@@ -267,10 +245,10 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                     }
                 }
                 graph.blocks[block].body.retain(|other| *other != node);
-                block_of[node.index()] = Some(loop_.preheader.index());
+                block_of[node.index()] = Some(preheader.index());
                 hoisted.push(node);
             }
         }
-        graph.blocks[loop_.preheader.index()].body.extend_from_slice(&hoisted);
+        graph.blocks[preheader.index()].body.extend_from_slice(&hoisted);
     }
 }
