@@ -1393,3 +1393,29 @@ TEST_CASE(extension_side_panel_header_uses_the_selected_tabs_sidebar_action)
     window.close_extension_side_panel(panel);
     set_extension_actions({}, false);
 }
+
+TEST_CASE(hub_ignores_late_commands_and_answers_queries_for_a_closed_view)
+{
+    auto& hub = HubConnection::the();
+    u64 id;
+    {
+        BrowserWindow window({ URL::about_blank() });
+        id = window.view().view_id();
+        VERIFY(id != 0);
+        EXPECT(hub.view_session_history_snapshot(id).has_value());
+    }
+
+    hub.async_view_set_viewport(id, { 800, 600 }, 1.0);
+    hub.async_view_zoom_in(id);
+    hub.async_destroy_view(id);
+    auto state = hub.view_description(id);
+    EXPECT_EQ(state.url, URL::about_blank());
+    EXPECT_EQ(state.displayed_url, URL::about_blank());
+    EXPECT_EQ(state.zoom_level, 1.0);
+    auto page = hub.view_page_description(id);
+    EXPECT_EQ(page.url(), URL::about_blank());
+    EXPECT(page.viewport_size().is_empty());
+    EXPECT(!hub.view_session_history_snapshot(id).has_value());
+    EXPECT(!hub.view_needs_beforeunload_check(id));
+    EXPECT(!hub.view_history_step_at_delta(id, 0).has_value());
+}

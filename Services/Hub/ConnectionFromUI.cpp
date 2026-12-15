@@ -819,6 +819,17 @@ Messages::HubServer::InitializeResponse ConnectionFromUI::initialize()
     return state;
 }
 
+static Hub::ViewState empty_view_state()
+{
+    // IPC decodes a URL by parsing its serialization. A default-constructed URL cannot make that round trip.
+    Hub::ViewState state;
+    state.url = URL::about_blank();
+    state.displayed_url = URL::about_blank();
+    state.permission_origin = URL::Origin::create_opaque();
+    state.zoom_level = 1.0;
+    return state;
+}
+
 Messages::HubServer::CreateViewResponse ConnectionFromUI::create_view(Hub::NewViewRequest request)
 {
     auto* view = Application::the().create_view_for_new_tab({
@@ -835,11 +846,7 @@ Messages::HubServer::CreateViewResponse ConnectionFromUI::create_view(Hub::NewVi
         .is_tab = request.is_tab,
     });
     if (!view) {
-        Hub::ViewState state {};
-        // IPC can't carry an empty URL.
-        state.url = URL::about_blank();
-        state.displayed_url = URL::about_blank();
-        state.permission_origin = URL::Origin::create_opaque();
+        auto state = empty_view_state();
         state.crash_overlay_active = true;
         return { 0, move(state) };
     }
@@ -851,7 +858,7 @@ Messages::HubServer::ViewDescriptionResponse ConnectionFromUI::view_description(
     // NB: The UI can ask about a view that the Hub has let go of already, and must not take the Hub down by that.
     auto* view = find_view(view_id);
     if (!view)
-        return Hub::ViewState {};
+        return empty_view_state();
     return { view->current_state() };
 }
 
@@ -1143,7 +1150,7 @@ Messages::HubServer::ViewPageDescriptionResponse ConnectionFromUI::view_page_des
 {
     auto* view = find_view(view_id);
     if (!view)
-        return { URL::URL {}, String {}, Gfx::IntSize {}, 1.0, 1.0 };
+        return { URL::about_blank(), String {}, Gfx::IntSize {}, 1.0, 1.0 };
     auto page = WebView::WebCompatReport::describe_page(*view);
     return { move(page.url), move(page.user_agent), page.viewport_size, page.device_pixel_ratio, page.zoom_level };
 }
