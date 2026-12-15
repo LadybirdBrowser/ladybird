@@ -5409,6 +5409,7 @@ NonnullRefPtr<Core::Promise<Empty>> ViewImplementation::reset_state_for_testing(
     // automatic rendering before acknowledging the reset.
     traversable().append_history_queue_steps([this](NonnullRefPtr<Core::Promise<Empty>> promise) {
         m_pending_test_state_reset_queue_promise = move(promise);
+        select_dropdown_closed(m_select_dropdown_request_id, {});
         page().reset_state_for_testing();
     });
     return *m_pending_test_state_reset;

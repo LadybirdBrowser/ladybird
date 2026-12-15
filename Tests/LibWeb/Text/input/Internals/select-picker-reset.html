@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<input type="file">
+<select><option>One</option></select>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const input = document.querySelector("input");
+        const changed = new Promise(resolve => input.addEventListener("change", resolve, { once: true }));
+        internals.dispatchUserActivatedEvent(input, new Event("mousedown"));
+        input.showPicker();
+        await changed;
+        println(input.files[0].name);
+
+        const select = document.querySelector("select");
+        internals.sendKey(select, "Space");
+        println(`Select left open: ${select.matches(":open")}`);
+    });
+</script>

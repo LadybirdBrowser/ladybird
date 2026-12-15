@@ -47,7 +47,13 @@ if (BUILD_TESTING)
             --results-dir test-dumps/ui-process-session-history-results
     )
 
-    set_tests_properties(LibWeb LibWebUIProcessSessionHistory PROPERTIES
+    add_test(
+        NAME LibWebSelectPickerReset
+        COMMAND $<TARGET_FILE:test-web> -j1 --repeat 2 -f Text/input/Internals/select-picker-reset.html
+            --results-dir test-dumps/select-picker-reset-results
+    )
+
+    set_tests_properties(LibWeb LibWebUIProcessSessionHistory LibWebSelectPickerReset PROPERTIES
         ENVIRONMENT LADYBIRD_SOURCE_DIR=${LADYBIRD_SOURCE_DIR}
         RUN_SERIAL TRUE)
     # CTest refuses to run tests with a timeout signal on Windows.
