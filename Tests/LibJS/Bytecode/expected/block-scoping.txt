@@ -98,7 +98,7 @@ block1:
   [   e] CreateLexicalEnvironment dst:reg5, parent:reg4, layout:0
   [  15] InitializeLexicalBinding `x`, src:i~1
   [  1a] NewFunction dst:f~2, shared_function_data_index:0 (f)
-  [  1f] GetBinding value_feedback:0, dst:reg6, `x`
+  [  1f] GetInitializedBinding value_feedback:0, dst:reg6, `x`
   [  26] JumpGreaterThanRhsInt32 arith_feedback:0, lhs:reg6, rhs:1, true_target:block2, false_target:block3
 
 block2:

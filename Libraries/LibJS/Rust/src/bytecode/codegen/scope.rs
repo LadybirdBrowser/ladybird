@@ -206,6 +206,8 @@ pub struct CodeScope {
     generation: u32,
     entries: Vec<NameEntry>,
     bindings: Vec<Binding>,
+    /// What declarations have run on every path here, indexed by BindingId for both locals and captured bindings.
+    pub(super) initialized_bindings: Vec<bool>,
     /// Where the bindings of the open blocks start, as indices of `bindings`, and the block around each.
     block_starts: Vec<(u32, BlockId)>,
     next_block: BlockId,
@@ -261,6 +263,7 @@ pub struct CodeScope {
 impl CodeScope {
     pub(super) fn clear(&mut self) {
         self.bindings.clear();
+        self.initialized_bindings.clear();
         self.block_starts.clear();
         self.locals.clear();
         self.parameters.clear();
@@ -313,6 +316,25 @@ impl CodeScope {
             binding: Some(id),
         };
         id
+    }
+
+    /// Record the initialization only after the store, so the initializer itself still sees the dead zone.
+    pub(super) fn mark_initialized(&mut self, name: Name) {
+        // NB: Declaration instantiation handles globals and module bindings separately.
+        if self.is_program() && !self.is_in_block() {
+            return;
+        }
+        let id = self.binding_of(name).expect("a declaration has a binding");
+        let index = id.0 as usize;
+        if index >= self.initialized_bindings.len() {
+            self.initialized_bindings.resize(index + 1, false);
+        }
+        self.initialized_bindings[index] = true;
+    }
+
+    #[inline(always)]
+    fn is_initialized(&self, id: BindingId) -> bool {
+        self.initialized_bindings.get(id.0 as usize).copied().unwrap_or(false)
     }
 
     #[inline(always)]
@@ -765,7 +787,8 @@ impl Generator<'_> {
             if binding.is_captured {
                 let identifier = generator.intern_identifier(binding.name);
                 let value = generator.temporary();
-                emit_get_binding(generator, value, identifier, false);
+                // CreatePerIterationEnvironment only runs after the loop head has finished initializing every binding.
+                emit_get_binding(generator, value, identifier, true);
                 names.push((identifier, value));
             }
         });
@@ -1289,7 +1312,7 @@ impl Generator<'_> {
                     local_index: 0,
                     is_global: false,
                     declaration_kind: Some(kind),
-                    has_value_from_start: false,
+                    initialized: false,
                 };
             }
         }
@@ -1381,7 +1404,9 @@ impl Generator<'_> {
             local_index,
             is_global: binding.is_global,
             declaration_kind: binding.kind,
-            has_value_from_start: binding.has_value_from_start,
+            initialized: binding.has_value_from_start
+                || (self.context.scope.is_initialized(id)
+                    && (local_type.is_some() || !self.context.scope.is_in_with())),
         }
     }
 
@@ -1698,7 +1723,6 @@ impl Generator<'_> {
         let index = self.register_nested_function(row, None);
         if ident.is_local() {
             self.put_new_function(Operand::local(ident.local_index), index, None);
-            self.mark_local_initialized(ident.local_index);
         } else {
             let dst = self.temporary();
             self.put_new_function(dst, index, None);
@@ -1710,6 +1734,7 @@ impl Generator<'_> {
             }
             self.end_of_statement();
         }
+        self.context.scope.mark_initialized(name);
     }
 
     /// A function declaration of a block comes up, which got evaluated when the block started. In code that is not strict

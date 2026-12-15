@@ -69,7 +69,7 @@ block0:
   [  20] DynamicGetBinding value_feedback:1, dst:reg8, `outer`
   [  28] Add arith_feedback:0, dst:inner~0, lhs:reg7, rhs:reg8
   [  2e] SetLexicalEnvironment environment:reg4
-  [  30] GetBinding value_feedback:2, dst:reg5, `outer`
+  [  30] GetInitializedBinding value_feedback:2, dst:reg5, `outer`
   [  37] Return value:reg5
 
 

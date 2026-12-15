@@ -36,7 +36,7 @@ block0:
   [  16] NewPrimitiveArray dst:reg5, elements:[1]
   [  24] Call call_feedback:0, dst:reg5, callee:middle~0, this_value:Undefined, arguments:[reg5]
   [  2c] Call call_feedback:1, dst:reg5, callee:reg5, this_value:Undefined
-  [  33] GetBinding value_feedback:0, dst:reg5, `callbacks`
+  [  33] GetInitializedBinding value_feedback:0, dst:reg5, `callbacks`
   [  3a] GetByValue keyed_feedback:0, dst:reg6, base:reg5, property:Int32(0)
   [  42] Call call_feedback:2, dst:reg5, callee:reg6, this_value:reg5
   [  49] Return value:reg5

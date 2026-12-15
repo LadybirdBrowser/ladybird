@@ -121,7 +121,6 @@ impl Generator<'_> {
         let a_column = tree.ast.a;
         let b_column = tree.ast.b;
         let mut declaration_kind = DeclarationKind::Var;
-        let mut declared_ident = None;
         let mut declared_resource = None;
 
         let mut pending_logical = None;
@@ -178,7 +177,6 @@ impl Generator<'_> {
                     if declaration_kind != DeclarationKind::Var || tags[row + 1] != tag::DECLARATOR {
                         self.target_of_declaration(ident);
                     }
-                    declared_ident = Some(ident);
                 }
                 tag::IDENT_TYPEOF => {
                     let ident = self.identifier_of(Name(a));
@@ -380,10 +378,7 @@ impl Generator<'_> {
                 }
                 tag::FUNCTION_DECL => {}
                 tag::EXPR_STMT => self.end_of_expression_statement(),
-                tag::DECLARATOR => {
-                    let ident = declared_ident.take().expect("a declarator comes after its name");
-                    self.declare(ident, b != 0, declaration_kind, declared_resource);
-                }
+                tag::DECLARATOR => self.declare(b != 0, declaration_kind, declared_resource),
                 tag::VAR | tag::LET | tag::CONST | tag::USING | tag::AWAIT_USING | tag::EMPTY => {}
                 tag::MARK_IF_TEST => {
                     self.reset_completion();

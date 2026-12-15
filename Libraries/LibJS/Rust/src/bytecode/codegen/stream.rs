@@ -1767,7 +1767,7 @@ impl Generator<'_> {
     }
 
     #[inline(always)]
-    fn check_local_is_initialized(&mut self, local: Operand) {
+    fn check_local_is_initialized(&mut self, local: Operand, initialized: bool) {
         if local.is_argument() {
             if self
                 .context
@@ -1779,7 +1779,7 @@ impl Generator<'_> {
                 self.emit_mov(local, empty);
                 self.put(op::ThrowIfTDZ { src: local });
             }
-        } else if self.local_has_temporal_dead_zone(local.index()) && !self.is_local_initialized(local.index()) {
+        } else if !initialized && self.context.scope.is_local_lexical(local.index()) {
             // NB: The initializer of a local sees it in its dead zone, whatever the iteration before left in there.
             let is_being_initialized = self
                 .context
@@ -1801,7 +1801,7 @@ impl Generator<'_> {
         let first_temporary = self.next_temporary();
         if ident.is_local() {
             let local = self.local_operand(&ident);
-            self.check_local_is_initialized(local);
+            self.check_local_is_initialized(local, ident.initialized);
             self.push_value(local, first_temporary);
             return;
         }
@@ -1853,7 +1853,7 @@ impl Generator<'_> {
         let first_temporary = self.next_temporary();
         if ident.is_local() {
             let src = self.local_operand(&ident);
-            self.check_local_is_initialized(src);
+            self.check_local_is_initialized(src, ident.initialized);
             self.push_result_of(first_temporary, |dst| op::Typeof { dst, src });
             return;
         }
@@ -2913,7 +2913,7 @@ impl Generator<'_> {
                 cache: u32::MAX,
                 is_global: false,
                 is_const,
-                known_initialized: false,
+                known_initialized: ident.initialized,
                 initializes: false,
             });
             return;
@@ -3040,6 +3040,10 @@ impl Generator<'_> {
                 unreachable!("this is no target")
             }
         }
+        if initializes {
+            debug_assert!(matches!(target.kind, ValKind::LocalTarget | ValKind::NameTarget));
+            self.context.scope.mark_initialized(Name(target.name));
+        }
     }
 
     #[inline(always)]
@@ -3054,7 +3058,7 @@ impl Generator<'_> {
 
     pub(super) fn check_target_is_initialized(&mut self, target: Val) {
         if target.kind == ValKind::LocalTarget {
-            self.check_local_is_initialized(target.a);
+            self.check_local_is_initialized(target.a, target.known_initialized);
         }
     }
 
@@ -3063,9 +3067,6 @@ impl Generator<'_> {
         self.target_of_declaration(ident);
         let target = self.pop_value();
         self.store_to_target(target, value, kind != DeclarationKind::Var);
-        if ident.local_type == Some(LocalType::Variable) {
-            self.mark_local_initialized(ident.local_index);
-        }
     }
 
     /// `target = value`, for the two on top of the stack.
@@ -3094,7 +3095,7 @@ impl Generator<'_> {
         let first_temporary = self.next_temporary();
         match target.kind {
             ValKind::LocalTarget => {
-                self.check_local_is_initialized(target.a);
+                self.check_local_is_initialized(target.a, target.known_initialized);
                 // NB: Whatever the right side does to the local, the old value is what counts.
                 self.push_value(target.a, first_temporary);
             }
@@ -3576,7 +3577,6 @@ impl Generator<'_> {
 
     pub(super) fn declare(
         &mut self,
-        target_ident: Identifier,
         has_initializer: bool,
         kind: DeclarationKind,
         resource: Option<DisposableResourceKind>,
@@ -3592,9 +3592,6 @@ impl Generator<'_> {
             let target = self.pop_value();
             let undefined = self.context.constants.add_undefined();
             self.store_to_target(target, undefined, true);
-        }
-        if target_ident.local_type == Some(LocalType::Variable) {
-            self.mark_local_initialized(target_ident.local_index);
         }
         self.end_of_statement();
     }

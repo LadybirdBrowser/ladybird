@@ -67,15 +67,15 @@ pub(super) struct Identifier {
     pub(super) local_index: u32,
     pub(super) is_global: bool,
     pub(super) declaration_kind: Option<DeclarationKind>,
-    /// Whether the binding has its value before any code can read it, like a `var`, without being one.
-    pub(super) has_value_from_start: bool,
+    /// Whether the declaration has already initialized the binding at this use.
+    pub(super) initialized: bool,
 }
 
 impl Identifier {
     /// Whether the binding can be read or assigned without a TDZ check.
     #[inline(always)]
     pub(super) fn is_known_initialized(&self) -> bool {
-        self.has_value_from_start || self.declaration_kind == Some(DeclarationKind::Var)
+        self.initialized || self.declaration_kind == Some(DeclarationKind::Var)
     }
 
     #[inline(always)]
