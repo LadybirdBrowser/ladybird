@@ -665,20 +665,33 @@ pub unsafe extern "C" fn web_extensions_response_filters_command(
     });
 }
 
-/// The link's extension, process or document went away, or, if `not_responding`, its process stopped responding, which
-/// then learns that the link failed.
+/// The links go away, for `reason`: 0 when their extension, process or document went away; 1 when their process
+/// stopped responding and 2 when their extension may no longer filter the responses, which the process then learns as
+/// the error.
 ///
 /// # Safety
-/// `sink` must be callable.
+/// `links` must point to `count` IDs, and `sink` must be callable.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_extensions_response_filters_drop_link(
-    link: u64,
-    not_responding: bool,
+pub unsafe extern "C" fn web_extensions_response_filters_drop_links(
+    links: *const u64,
+    count: usize,
+    reason: u8,
     sink: &FfiResponseFilterSink,
 ) {
     abort_on_panic(|| {
+        let error = match reason {
+            0 => None,
+            1 => Some(NOT_RESPONDING),
+            _ => Some(INVALID_REQUEST_ID),
+        };
+        // SAFETY: The caller lends the IDs.
+        let links = unsafe { ak::slice_from_raw_parts(links, count) };
+        // NB: All go before the filters that stay are sent what the freed room lets them have, so that none that goes
+        //     is sent more.
         with_filters(sink, |filters| {
-            filters.drop_link(link, not_responding.then_some(NOT_RESPONDING));
+            for &link in links {
+                filters.drop_link(link, error);
+            }
         });
     });
 }

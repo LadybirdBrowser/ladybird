@@ -44,15 +44,19 @@
 
             const server = httpTestServer();
             let echoes = 0;
-            const echo = async (type, body) => {
+            const echo = async (type, body, name = "", hostname = "other.localhost") => {
                 const url = new URL(
-                    await server.createEcho("GET", `/optional-permissions-${uuid}-${++echoes}`, {
+                    await server.createEcho("GET", `/optional-permissions-${uuid}-${name}${++echoes}`, {
                         status: 200,
-                        headers: { "Content-Type": type },
+                        // NB: Only a frame of other.localhost reads from another host.
+                        headers: {
+                            "Content-Type": type,
+                            ...(hostname === "other.localhost" ? {} : { "Access-Control-Allow-Origin": "*" }),
+                        },
                         body,
                     })
                 );
-                url.hostname = "other.localhost";
+                url.hostname = hostname;
                 return url;
             };
             const wanted = { permissions: ["cookies"], origins: ["*://other.localhost/*"] };
@@ -131,10 +135,54 @@
             };
             await internals.answerNextExtensionPermissionPrompt(id, "allow");
             show("allowed to block", await click({ call: "request", permissions: blocking }));
-            show(
-                "onAdded",
-                (await nextMessage(message => message.event === "onAdded" && message.from === page.from)).permissions
-            );
+            show("onAdded", (await nextMessage(message => message.event === "onAdded" && message.from === page.from)).permissions);
+
+            // NB: What the extension holds or filters goes on without it once it no longer has access to the host.
+            const fetchInFrame = async (name, hostname) => {
+                const url = await echo("text/plain", "data", name, hostname);
+                const frameUrl = await echo(
+                    "text/html",
+                    `<script>fetch("${url.href}").then(response => response.text()).then(text => parent.postMessage({ fetched: text, url: "${url.href}" }, "*"));<\/script>`
+                );
+                const frame = document.createElement("iframe");
+                frame.src = frameUrl.href;
+                document.body.appendChild(frame);
+                return async () => {
+                    const { fetched } = await nextMessage(message => message.url === url.href);
+                    frame.remove();
+                    return fetched;
+                };
+            };
+            const host = { origins: ["*://other.localhost/*"] };
+            const removeHost = async () => {
+                const answer = await call({ call: "remove", permissions: host });
+                await nextMessage(message => message.event === "onRemoved" && message.from === page.from);
+                return answer;
+            };
+            const regrantHost = async () => {
+                await internals.answerNextExtensionPermissionPrompt(id, "allow");
+                await click({ call: "request", permissions: host });
+                await nextMessage(message => message.event === "onAdded" && message.from === page.from);
+            };
+            show("hold", await call({ call: "hold", match: `*://other.localhost/*${uuid}-held*` }));
+            let fetched = await fetchInFrame("held");
+            await nextMessage(message => message.held && message.from === page.from);
+            show("remove host while held", await removeHost());
+            show("held fetch", await fetched());
+            await regrantHost();
+            // NB: The filter goes as the extension may no longer see the request's host, or the document that made it.
+            const filterUntilRemoved = async (match, name, hostname) => {
+                show("filter", await call({ call: "filter", match }));
+                const fetched = await fetchInFrame(name, hostname);
+                await nextMessage(message => message.filtering === match && message.from === page.from);
+                show("remove host while filtering", await removeHost());
+                show("filter error", (await nextMessage(message => message.match === match && message.from === page.from)).filterError);
+                show("filtered fetch", await fetched());
+                await regrantHost();
+            };
+            await filterUntilRemoved(`*://other.localhost/*${uuid}-filtered*`, "filtered");
+            await filterUntilRemoved(`*://required.localhost/*${uuid}-documentfiltered*`, "documentfiltered", "required.localhost");
+
             show("listen", await call({ call: "block", match: `*://other.localhost/*${uuid}*` }));
             show("fetch while blocking", await loads());
             show("remove blocking", await call({ call: "remove", permissions: blocking }));
