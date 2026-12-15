@@ -146,13 +146,19 @@ impl<'w> Liveness<'w> {
         let mut live = live_in;
         for (block_index, block) in cfg.blocks.iter().enumerate() {
             block_live_out(block, &transfers.block_live_in, &transfers.always_live, &mut live);
-            for (offset, index) in block.instructions.clone().rev().enumerate() {
-                block_of_instruction[index] = block_index as u32;
-                if offset % CHECKPOINT_INTERVAL == 0 {
-                    checkpoints.push((index, live.clone()));
+            let mut end = block.instructions.end;
+            while end > block.instructions.start {
+                let start = block.instructions.start.max(end.saturating_sub(CHECKPOINT_INTERVAL));
+                let range = start..end;
+                block_of_instruction[range.clone()].fill(block_index as u32);
+                checkpoint_of_instruction[range.clone()].fill(checkpoints.len() as u32);
+                checkpoints.push((end - 1, live.clone()));
+                // Only walk these instructions if we need the live set for an earlier checkpoint.
+                if start == block.instructions.start {
+                    break;
                 }
-                checkpoint_of_instruction[index] = (checkpoints.len() - 1) as u32;
-                transfers.transfer(index, block_index, &mut live);
+                transfers.transfer(range, block_index, &mut live);
+                end = start;
             }
         }
         Self {
@@ -167,14 +173,15 @@ impl<'w> Liveness<'w> {
     /// they fit.
     pub fn live_in(&self, instruction_index: usize, live: &mut ZoneBitSet<'w>) {
         let block = self.block_of_instruction[instruction_index];
-        // The fixed point already gave us the live set at the start of the block.
-        if block != NO_BLOCK && (instruction_index == 0 || self.block_of_instruction[instruction_index - 1] != block) {
+        if block == NO_BLOCK {
+            live.clone_from(&self.transfers.always_live);
+            live.clear();
+        } else if instruction_index != 0 && self.block_of_instruction[instruction_index - 1] == block {
+            // Within a block one instruction's live inputs are the previous instruction's live outputs.
+            self.live_out(instruction_index - 1, live);
+        } else {
+            // We already computed the live set at the start of the block.
             live.clone_from(&self.transfers.block_live_in[block as usize]);
-            return;
-        }
-        self.live_out(instruction_index, live);
-        if block != NO_BLOCK {
-            self.transfers.transfer(instruction_index, block as usize, live);
         }
     }
 
@@ -192,18 +199,17 @@ impl<'w> Liveness<'w> {
             &self.checkpoints[self.checkpoint_of_instruction[instruction_index] as usize];
         live.clone_from(checkpoint);
         if instruction_index < *checkpoint_index {
-            for index in (instruction_index + 1..=*checkpoint_index).rev() {
-                self.transfers.transfer_slots(index, live);
-            }
-            self.transfers.add_slots_live_throughout(block as usize, live);
+            self.transfers
+                .transfer(instruction_index + 1..*checkpoint_index + 1, block as usize, live);
         }
     }
 }
 
 impl<'w> Transfers<'w> {
-    /// Turns the slots live out of an instruction into those live into it.
-    fn transfer(&self, index: usize, block: usize, live: &mut ZoneBitSet<'w>) {
-        self.transfer_slots(index, live);
+    fn transfer(&self, instructions: core::ops::Range<usize>, block: usize, live: &mut ZoneBitSet<'w>) {
+        for index in instructions.rev() {
+            self.transfer_slots(index, live);
+        }
         self.add_slots_live_throughout(block, live);
     }
 
