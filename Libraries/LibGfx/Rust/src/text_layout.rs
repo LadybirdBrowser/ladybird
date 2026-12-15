@@ -380,6 +380,18 @@ impl<T: Clone> GlyphStorage<T> {
         }
     }
 
+    /// On the first append to a shared buffer, copy the old and new glyphs
+    /// into one allocation. Calling to_mut() first would have made a copy
+    /// with no room to append to it.
+    fn extend_from_slice(&mut self, tail: &[T]) {
+        match self {
+            Self::Owned(items) => items.extend_from_slice(tail),
+            Self::Shared(shared) => {
+                *self = Self::Owned(shared.iter().chain(tail).cloned().collect());
+            }
+        }
+    }
+
     fn to_mut(&mut self) -> &mut Vec<T> {
         if let Self::Shared(shared) = self {
             *self = Self::Owned(shared.to_vec());
@@ -693,7 +705,8 @@ impl GlyphBuffer {
             };
             end
         };
-        self.glyphs_mut().extend_from_slice(run);
+        self.simple_advance = 0.0;
+        self.glyphs.extend_from_slice(run);
         *end = Some(new_end);
         true
     }
