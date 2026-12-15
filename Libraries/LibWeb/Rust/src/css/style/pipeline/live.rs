@@ -2112,34 +2112,25 @@ impl Live {
             if !projection.is_live(parent) || !projection.children_were_connected(parent) {
                 continue;
             }
-            let children_before: Vec<StyleNodeID> =
-                projection.children_on(TransactionFactSide::Before, parent).collect();
-            let children: Vec<StyleNodeID> = projection.children(parent).collect();
-            let staying: HashSet<StyleNodeID> = children.iter().copied().collect();
-            let rank_before: HashMap<StyleNodeID, usize> = children_before
-                .iter()
-                .copied()
-                .filter(|child| staying.contains(child))
+            let rank_before: HashMap<StyleNodeID, usize> = projection
+                .children_on(TransactionFactSide::Before, parent)
                 .enumerate()
                 .map(|(rank, child)| (child, rank))
                 .collect();
-            let staying: Vec<(StyleNodeID, usize)> = children
-                .iter()
-                .filter_map(|&child| Some((child, *rank_before.get(&child)?)))
+            let staying: Vec<(StyleNodeID, usize)> = projection
+                .children(parent)
+                .filter_map(|child| Some((child, *rank_before.get(&child)?)))
                 .collect();
-            let kept = longest_increasing_run(&staying);
-            for &(node, _) in staying.iter().filter(|(node, _)| !kept.contains(node)) {
+            let kept = first_kept_at_or_after(&staying, rank_before.len());
+            for (node, rank) in staying {
+                let first_kept = kept[rank];
+                if first_kept == Some(node) {
+                    continue;
+                }
                 hints.add(node, RESTYLE_SELF | RESTYLE_DESCENDANTS);
                 moves.push((node, false, projection.next_element_sibling(node)));
-                // The siblings that kept their order after where it stood all stand after the
-                // first of them now.
-                let first_kept_after = children_before
-                    .iter()
-                    .skip_while(|&&child| child != node)
-                    .skip(1)
-                    .copied()
-                    .find(|child| kept.contains(child));
-                moves.push((node, true, first_kept_after));
+                // All the later siblings that kept their order still follow the first of them.
+                moves.push((node, true, first_kept));
             }
         }
     }
@@ -2676,9 +2667,9 @@ fn rule_change_roots(state: &RetainedState, root: StyleNodeID, scopes: &[TreeSco
         .collect()
 }
 
-/// The facts of the element at `row` that selectors test, each as a trigger.
-/// The elements of the longest run of `sequence` whose ranks increase, which keep their order.
-fn longest_increasing_run(sequence: &[(StyleNodeID, usize)]) -> HashSet<StyleNodeID> {
+/// For each old position, the first child at or after it that kept its order. These
+/// children form a longest increasing subsequence of the old ranks in the new order.
+fn first_kept_at_or_after(sequence: &[(StyleNodeID, usize)], old_length: usize) -> Vec<Option<StyleNodeID>> {
     // The index of the element ending the shortest-ranked run of each length, and the element
     // before each one in its run.
     let mut ends: Vec<usize> = Vec::new();
@@ -2691,11 +2682,21 @@ fn longest_increasing_run(sequence: &[(StyleNodeID, usize)]) -> HashSet<StyleNod
             None => ends.push(index),
         }
     }
-    std::iter::successors(ends.last().copied(), |&index| previous[index])
-        .map(|index| sequence[index].0)
-        .collect()
+    // Fill the gaps once, rather than searching the old children for each moved sibling.
+    let mut kept = vec![None; old_length];
+    for index in std::iter::successors(ends.last().copied(), |&index| previous[index]) {
+        let (node, rank) = sequence[index];
+        kept[rank] = Some(node);
+    }
+    let mut next = None;
+    for child in kept.iter_mut().rev() {
+        next = child.or(next);
+        *child = next;
+    }
+    kept
 }
 
+/// The facts of the element at `row` that selectors test, each as a trigger.
 fn triggers_of(facts: ProjectionRow<'_>) -> SmallVec<[Trigger; 16]> {
     let mut triggers = unordered_triggers_of(facts);
     triggers.sort_unstable_by_key(|trigger| trigger_order(*trigger));
@@ -5016,6 +5017,17 @@ mod tests {
             }
             assert!(steps.get() <= SIBLINGS);
         }
+    }
+
+    #[test]
+    fn old_ranks_find_the_next_kept_sibling_across_departures_and_moves() {
+        let [a, b, c, d, e] = [1, 2, 4, 6, 7].map(StyleNodeID::element);
+        // Two children left and the others now stand in the order c, a, e, b, d.
+        let staying = [(c, 3), (a, 0), (e, 6), (b, 1), (d, 5)];
+        assert_eq!(
+            first_kept_at_or_after(&staying, 7),
+            [Some(a), Some(b), Some(d), Some(d), Some(d), Some(d), None]
+        );
     }
 
     #[test]
