@@ -61,6 +61,7 @@ use crate::html::scripts::{
     create_a_javascript_module_script, create_a_javascript_module_script_from_compilation, create_a_json_module_script,
     create_a_text_module_script, create_a_webassembly_module_script,
 };
+use crate::html::worklet::AddModule;
 
 unsafe extern "C" {
     /// The settings object of the HTML::Script.
@@ -130,7 +131,7 @@ pub(crate) fn base_url_of_script(script: NonNull<c_void>) -> Option<Url> {
 }
 
 /// onComplete of the script fetching algorithms.
-#[derive(Trace)]
+#[derive(Clone, Trace)]
 pub(crate) enum OnFetchScriptComplete {
     /// An HTML::OnFetchScriptComplete.
     Cpp(CppCell),
@@ -138,6 +139,7 @@ pub(crate) enum OnFetchScriptComplete {
     FetchDescendantsAndLink(Gc<EmbedderCell<FetchDescendantsAndLink>>),
     Modulepreload(Gc<EmbedderCell<Modulepreload>>),
     FireEventAtLink(LinkFetch),
+    AddModule(Gc<EmbedderCell<AddModule>>),
     EmptyAlgorithm,
 }
 
@@ -157,6 +159,7 @@ impl OnFetchScriptComplete {
             Self::FetchDescendantsAndLink(steps) => steps.run(vm, script),
             Self::Modulepreload(steps) => steps.run(vm, script),
             Self::FireEventAtLink(fetch) => fetch.modulepreload_complete(script),
+            Self::AddModule(steps) => AddModule::run(*steps, vm, script),
             Self::EmptyAlgorithm => {}
         }
     }
@@ -169,7 +172,7 @@ pub(crate) struct FetchDescendantsAndLink {
     #[gc(untraced)]
     destination: Destination,
     perform_fetch: Option<CppCell>,
-    on_complete: CppCell,
+    on_complete: OnFetchScriptComplete,
 }
 
 static FETCH_DESCENDANTS_AND_LINK_CLASS: EmbedderClass<FetchDescendantsAndLink> =
@@ -181,11 +184,9 @@ impl EmbedderValue for FetchDescendantsAndLink {
 
 impl FetchDescendantsAndLink {
     fn run(&self, vm: &Vm, result: Option<&CppCell>) {
-        let on_complete = OnFetchScriptComplete::Cpp(self.on_complete.clone());
-
         // 1. If result is null, run onComplete with null, and abort these steps.
         let Some(result) = result else {
-            on_complete.run(vm, None);
+            self.on_complete.run(vm, None);
             return;
         };
 
@@ -197,7 +198,7 @@ impl FetchDescendantsAndLink {
             &self.fetch_client,
             self.destination,
             self.perform_fetch.as_ref(),
-            on_complete,
+            self.on_complete.clone(),
         );
     }
 }
@@ -1213,7 +1214,7 @@ pub unsafe extern "C" fn web_html_fetch_a_classic_worker_imported_script(
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-worklet/module-worker-script-graph
 #[expect(clippy::too_many_arguments, reason = "the algorithm has these arguments")]
-fn fetch_a_worklet_module_worker_script_graph(
+pub(crate) fn fetch_a_worklet_module_worker_script_graph(
     vm: &Vm,
     url: Url,
     fetch_client: &FetchClient,
@@ -1221,7 +1222,7 @@ fn fetch_a_worklet_module_worker_script_graph(
     credentials_mode: RequestCredentials,
     settings_object: &CppEnvironmentSettingsObject,
     perform_fetch: Option<&CppCell>,
-    on_complete: CppCell,
+    on_complete: OnFetchScriptComplete,
 ) {
     // 1. Let options be a script fetch options whose cryptographic nonce is the empty string, integrity metadata is the
     //    empty string, parser metadata is "not-parser-inserted", credentials mode is credentialsMode, referrer policy is
@@ -1281,7 +1282,7 @@ pub unsafe extern "C" fn web_html_fetch_a_worklet_module_worker_script_graph(
         credentials_mode,
         &CppEnvironmentSettingsObject::from_lent(settings_object),
         perform_fetch.map(CppCell::from_lent).as_ref(),
-        CppCell::from_lent(on_complete),
+        OnFetchScriptComplete::Cpp(CppCell::from_lent(on_complete)),
     );
 }
 
@@ -1614,7 +1615,7 @@ fn fetch_an_external_module_script_graph(
         fetch_client: fetch_client.clone(),
         destination: Destination::Script,
         perform_fetch: None,
-        on_complete,
+        on_complete: OnFetchScriptComplete::Cpp(on_complete),
     });
     fetch_a_single_module_script(
         vm,

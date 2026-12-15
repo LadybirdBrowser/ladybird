@@ -17,17 +17,11 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
-#include <LibWeb/WebAudio/AudioWorklet.h>
-#include <LibWeb/WebAudio/BaseAudioContext.h>
 #include <LibWeb/WebAudio/RustFFI.h>
 
 namespace Web::WebAudio {
 
-extern "C" float web_rust_audio_context_sample_rate(void const*);
-extern "C" DOM::EventTarget* web_rust_audio_context_global(void const*);
 extern "C" void web_rust_audio_context_document_inactive(void*);
-float BaseAudioContext::sample_rate() const { return web_rust_audio_context_sample_rate(this); }
-GC::Ref<DOM::EventTarget> BaseAudioContext::relevant_global_event_target() const { return *web_rust_audio_context_global(this); }
 extern "C" HTML::UniqueTaskSource* web_audio_context_create_task_source();
 extern "C" void web_audio_context_destroy_task_source(HTML::UniqueTaskSource*);
 extern "C" void web_audio_context_queue_task(HTML::UniqueTaskSource*, DOM::EventTarget*, GC::Cell*, void (*)(void*));
@@ -36,7 +30,6 @@ extern "C" HTML::EnvironmentSettingsObject* web_audio_context_global_settings_ob
 extern "C" bool web_audio_context_document_is_fully_active(DOM::EventTarget*);
 extern "C" bool web_audio_context_responsible_document_is_fully_active(DOM::EventTarget*);
 extern "C" bool web_audio_context_navigable_is_destroyed(DOM::EventTarget*);
-extern "C" AudioWorklet* web_audio_context_get_worklet(BaseAudioContext*);
 void* RustFFI::web_audio_current_event_loop() { return &Core::EventLoop::current(); }
 void RustFFI::web_audio_deferred_invoke(void* event_loop, void* task, void (*invoke)(void*))
 {
@@ -74,6 +67,5 @@ bool web_audio_context_navigable_is_destroyed(DOM::EventTarget* global)
     auto navigable = as<HTML::Window>(*global).navigable();
     return navigable && navigable->has_been_destroyed();
 }
-AudioWorklet* web_audio_context_get_worklet(BaseAudioContext* context) { return AudioWorklet::create(*context).ptr(); }
 
 }

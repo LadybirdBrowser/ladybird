@@ -1,5 +1,5 @@
 // https://webaudio.github.io/web-audio-api/#audioworklet
-[Exposed=Window, SecureContext, RustBindings]
+[Exposed=Window, SecureContext, ImplementedIn=Rust]
 interface AudioWorklet : Worklet {
     readonly attribute MessagePort port;
 };

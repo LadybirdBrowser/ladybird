@@ -323,7 +323,7 @@ pub unsafe extern "C" fn web_html_run_a_classic_script_for_settled_json_result(
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#run-a-module-script
-fn run_a_module_script(vm: &Vm, script: NonNull<c_void>, prevent_error_reporting: bool) -> WebIdlPromise {
+pub(crate) fn run_a_module_script(vm: &Vm, script: NonNull<c_void>, prevent_error_reporting: bool) -> WebIdlPromise {
     // 1. Let settings be the settings object of script.
     // 2. Check if we can run script with settings. If this returns "do not run", then return a promise resolved with
     //    undefined.
