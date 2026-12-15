@@ -692,6 +692,8 @@ static StringView error_name(Requests::NetworkError network_error)
         return "net::ERR_CONTENT_DECODING_FAILED"sv;
     case Requests::NetworkError::CacheReadFailed:
         return "net::ERR_CACHE_READ_FAILURE"sv;
+    case Requests::NetworkError::CanceledByEmbedder:
+        return "net::ERR_BLOCKED_BY_CLIENT"sv;
     case Requests::NetworkError::RequestServerDied:
     case Requests::NetworkError::Unknown:
         return "net::ERR_FAILED"sv;
@@ -703,7 +705,7 @@ static StringView error_name(Requests::NetworkError network_error)
 // NB: RequestServer does not report a request that a listener canceled, which fails here instead.
 static void did_cancel(ExtensionWebRequest request)
 {
-    request.error = "net::ERR_BLOCKED_BY_CLIENT"sv;
+    request.error = error_name(Requests::NetworkError::CanceledByEmbedder);
     notify("onErrorOccurred"sv, request);
 }
 

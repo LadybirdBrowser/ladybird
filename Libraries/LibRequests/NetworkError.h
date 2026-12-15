@@ -30,6 +30,7 @@ enum class NetworkError {
     InvalidContentEncoding,
     RequestServerDied,
     CacheReadFailed,
+    CanceledByEmbedder,
     Unknown,
 };
 
@@ -74,6 +75,8 @@ constexpr StringView network_error_to_string(NetworkError network_error)
         return "RequestServer is currently unavailable"sv;
     case NetworkError::CacheReadFailed:
         return "RequestServer encountered an error reading a cached HTTP response"sv;
+    // NB: A canceled request looks to the page like any other failed one.
+    case NetworkError::CanceledByEmbedder:
     case NetworkError::Unknown:
         return "An unexpected network error occurred"sv;
     }
