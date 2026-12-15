@@ -6,6 +6,7 @@
 
 //! The engine's computation of one element's style from the winners its cascade decided.
 
+use super::super::element_declarations::ElementDeclarations;
 use super::super::process_style::{InitialGroupsInputs, SharedInitialGroups};
 use super::super::publication::pseudo_kind;
 use super::super::*;
@@ -18,6 +19,9 @@ use crate::css::style::input_types::StyleEnvironment;
 use crate::css::style_compute::RootFontReads;
 use crate::css::style_value::ShorthandPayload;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
+
+/// The declarations an element contributes to the cascade, indexed by source.
+type ElementDeclarationBlocks<'a> = [Option<ElementDeclarations<'a>>; ElementDeclarationKind::COUNT];
 
 /// Root-relative computation reads these inputs independently of its inheritance parent.
 /// Bitwise keys keep equality exact without using an invalidation generation as a substitute
@@ -459,17 +463,9 @@ impl RetainedState {
         };
 
         // Which winners compute directly, with their values, and which need the drive.
-        let element_declarations = [
-            ElementDeclarationKind::InlineStyle,
-            ElementDeclarationKind::PresentationalHint,
-            ElementDeclarationKind::SvgPresentationAttribute,
-        ]
-        .map(|kind| {
-            match declared_only {
-                Some(own) => Some(own.declarations.declarations(kind)),
-                None => self.element_declarations.declarations(node, kind),
-            }
-            .map(|declarations| (kind, declarations))
+        let element_declarations = ElementDeclarationKind::ALL.map(|kind| match declared_only {
+            Some(own) => Some(own.declarations.declarations(kind)),
+            None => self.element_declarations.declarations(node, kind),
         });
         let parent_values = ParentValues {
             longhands: parent_longhands,
@@ -539,20 +535,13 @@ impl RetainedState {
                 plain_block = Some((
                     source,
                     match source {
-                        WinnerSource::Rule(rule) => {
-                            crate::css::style::element_declarations::ElementDeclarations::of_parts(
-                                self.rules.declared_properties_of(rule),
-                                self.rules.written_values_of(rule),
-                                self.rules.written_value_checks_of(rule),
-                            )
-                        }
+                        WinnerSource::Rule(rule) => ElementDeclarations::of_parts(
+                            self.rules.declared_properties_of(rule),
+                            self.rules.written_values_of(rule),
+                            self.rules.written_value_checks_of(rule),
+                        ),
                         WinnerSource::Element(kind) => {
-                            let (_, declarations) = element_declarations
-                                .iter()
-                                .flatten()
-                                .find(|(declarations_kind, _)| *declarations_kind == kind)
-                                .expect("the style engine answers every row");
-                            *declarations
+                            element_declarations[kind.index()].expect("a winner has a declaration")
                         }
                     },
                 ));
@@ -1409,10 +1398,7 @@ impl RetainedState {
     #[inline]
     fn declaration_of<'a>(
         &'a self,
-        element_declarations: &[Option<(
-            ElementDeclarationKind,
-            crate::css::style::element_declarations::ElementDeclarations<'a>,
-        )>; 3],
+        element_declarations: &ElementDeclarationBlocks<'a>,
         source: WinnerSource,
         index: usize,
     ) -> (
@@ -1434,11 +1420,9 @@ impl RetainedState {
                 self.rules.written_value_checks(rule, index),
             ),
             WinnerSource::Element(kind) => {
-                let (_, declarations) = element_declarations
-                    .iter()
-                    .flatten()
-                    .find(|(declarations_kind, _)| *declarations_kind == kind)
-                    .expect("the style engine answers every row");
+                let declarations = element_declarations[kind.index()]
+                    .as_ref()
+                    .expect("a winner has a declaration");
                 (
                     *declarations
                         .declared_property(index)
@@ -1460,10 +1444,7 @@ impl RetainedState {
         decided: &mut DecidedWinners<'_, 'a>,
         winners: &[Winner],
         cascade: &dyn CascadeBelow,
-        element_declarations: &[Option<(
-            ElementDeclarationKind,
-            crate::css::style::element_declarations::ElementDeclarations<'a>,
-        )>; 3],
+        element_declarations: &ElementDeclarationBlocks<'a>,
         custom_properties: super::custom_properties::CustomPropertyStores<'_>,
         defaulting: &WinnerDefaulting<'_>,
         is_select: bool,
@@ -1748,10 +1729,7 @@ impl RetainedState {
     /// of a longhand the engine computes directly, the value's external dependencies.
     fn classify_winner<'a>(
         &'a self,
-        element_declarations: &[Option<(
-            ElementDeclarationKind,
-            crate::css::style::element_declarations::ElementDeclarations<'a>,
-        )>; 3],
+        element_declarations: &ElementDeclarationBlocks<'a>,
         custom_properties: super::custom_properties::CustomPropertyStores<'_>,
         property: u16,
         source: WinnerSource,
