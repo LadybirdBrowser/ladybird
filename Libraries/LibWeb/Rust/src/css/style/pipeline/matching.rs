@@ -443,13 +443,12 @@ impl<'a> Matcher<'a> {
         }
         result?;
         let slice = &mut out[start..];
-        if slice.len() > 1 {
-            if !other_trees {
-                if !slice.is_sorted_by_key(|matched| matched.entry) {
-                    slice.sort_unstable_by_key(|matched| matched.entry);
-                }
-            } else {
+        // A strictly increasing run is already in index order and has no duplicates.
+        if !slice.is_sorted_by(|left, right| left.entry < right.entry) {
+            if other_trees {
                 slice.sort_unstable_by_key(|matched| (matched.entry, matched.scope));
+            } else {
+                slice.sort_unstable_by_key(|matched| matched.entry);
             }
             // An entry of the document's sheets can reach an element from more than one tree. One of a
             // group of shadow trees decides from each tree of the group that reaches the element.
