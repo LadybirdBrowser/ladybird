@@ -75,7 +75,10 @@ impl FixupKind {
 
     /// Whether a reference of this kind starting at `from` reaches `to`.
     pub const fn reaches(self, from: usize, to: usize) -> bool {
-        let distance = to as i64 - self.origin(from) as i64;
+        self.encodes(to as i64 - self.origin(from) as i64)
+    }
+
+    const fn encodes(self, distance: i64) -> bool {
         distance <= self.max_forward_distance() && -distance <= self.max_backward_distance()
     }
 
@@ -357,16 +360,21 @@ impl<'a> CodeBuffer<'a> {
         if self.lost != 0 {
             return;
         }
-        if !kind.reaches(at, target) {
-            self.set_error(AsmError::BranchOutOfRange);
-            return;
-        }
         let distance = target as i64 - kind.origin(at) as i64;
         match kind {
-            FixupKind::X86Rel8 => self.bytes[at] = distance as i8 as u8,
-            FixupKind::X86Rel32 => {
-                self.bytes[at..at + 4].copy_from_slice(&(distance as i32).to_le_bytes());
+            FixupKind::X86Rel8 => {
+                let Ok(distance) = i8::try_from(distance) else {
+                    return self.set_error(AsmError::BranchOutOfRange);
+                };
+                self.bytes[at] = distance as u8;
             }
+            FixupKind::X86Rel32 => {
+                let Ok(distance) = i32::try_from(distance) else {
+                    return self.set_error(AsmError::BranchOutOfRange);
+                };
+                self.bytes[at..at + 4].copy_from_slice(&distance.to_le_bytes());
+            }
+            _ if !kind.encodes(distance) => self.set_error(AsmError::BranchOutOfRange),
             FixupKind::A64Branch26 => {
                 let word = self.read_u32(at) & !0x03ff_ffff;
                 self.write_u32(at, word | ((distance >> 2) as u32 & 0x03ff_ffff));
@@ -462,6 +470,32 @@ mod tests {
         buffer.emit_bytes(&[0x90; 128]);
         buffer.bind(label);
         assert_eq!(buffer.finish(), Err(AsmError::BranchOutOfRange));
+    }
+
+    #[test]
+    fn patch_checks_the_displacement_before_writing() {
+        for kind in [
+            FixupKind::X86Rel8,
+            FixupKind::X86Rel32,
+            FixupKind::A64Branch26,
+            FixupKind::A64Branch19,
+            FixupKind::A64Branch14,
+            FixupKind::A64Adr21,
+        ] {
+            let (mut code, work) = (crate::asm::test_code(), crate::asm::test_work());
+            let mut buffer = CodeBuffer::new(&mut code, &work);
+            buffer.emit_u32(0);
+
+            let last = kind.origin(0) + kind.max_forward_distance() as usize;
+            buffer.patch(0, kind, last);
+            assert!(buffer.error.is_none());
+            let patched = buffer.read_u32(0);
+            assert_ne!(patched, 0);
+
+            buffer.patch(0, kind, last + 1);
+            assert_eq!(buffer.read_u32(0), patched);
+            assert_eq!(buffer.finish(), Err(AsmError::BranchOutOfRange));
+        }
     }
 
     #[test]
