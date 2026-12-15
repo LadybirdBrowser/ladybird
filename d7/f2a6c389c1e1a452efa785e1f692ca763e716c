@@ -1,0 +1,9 @@
+Ladybird escapes ampersands for menu actions and unescapes them for
+the list. Blink’s ListPicker.configureItem_() sets the label as text.
+WebKit’s WebPopupMenuProxyGtk::createPopupMenu() puts that text in
+the label column, and Gecko’s SelectParentHelper.populateChildren()
+sets the label attribute. None interprets the text as a mnemonic.
+
+Chrome 159.0.8154.58, Firefox 151.0, and WebKit 26.5 preserved the
+ampersands in the option and group labels. The comparison of how
+the native menus display those labels is from source.
