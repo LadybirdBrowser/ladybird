@@ -2906,19 +2906,20 @@ impl<'context> InlineFormattingContext<'context> {
         state_at_clamp_point: &mut Option<LineBuildingState<'builder, 'context>>,
     ) -> bool {
         let prepared = iterator.prepared_content();
+        let Some(remaining) = line_builder.remaining_inline_size_for_soft_wrap() else {
+            return false;
+        };
+        let item_extent = inline_level_iterator::inline_extent([&*item]);
         let mut following_inline_size = iterator.inline_size_following_text(self, item);
         // NB: Where nothing glued follows an item that ends in a soft hyphen, the line ends in that hyphen if the next
         //     run doesn't fit after the item.
-        if following_inline_size == CssPixels::default()
-            && let Some(remaining) = line_builder.remaining_inline_size_for_soft_wrap()
-            && inline_level_iterator::inline_extent([&*item]) + iterator.next_line_content_inline_size(self) > remaining
+        if prepared.has_soft_hyphen
+            && following_inline_size == CssPixels::default()
+            && item_extent + iterator.next_line_content_inline_size(self) > remaining
         {
             following_inline_size = inline_level_iterator::hyphen_inline_size_after(self, prepared, item);
         }
-        if line_builder
-            .remaining_inline_size_for_soft_wrap()
-            .is_none_or(|remaining| inline_level_iterator::inline_extent([&*item]) + following_inline_size <= remaining)
-        {
+        if item_extent + following_inline_size <= remaining {
             return false;
         }
         let text_content = self.pass.text_content(item.node);
