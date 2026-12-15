@@ -500,8 +500,7 @@ impl RetainedState {
         // A winner that needs nothing but its value absolutized against the element's context, with
         // what it computes against known from how it was written, is applied as it is. An element
         // whose every winner is one takes no drive, whatever it declares.
-        let takes_no_drive = parent_view.is_some()
-            && !pseudo_kind::is_highlight(target_pseudo_kind)
+        let can_take_plain_values = !pseudo_kind::is_highlight(target_pseudo_kind)
             && parent_longhands.is_some_and(|longhands| longhands.effective_zoom() == 1.0);
         let is_select = !is_pseudo_element
             && self.element_construction_facts(node) & bridge::element_construction_fact::IS_HTML_SELECT_ELEMENT != 0;
@@ -518,7 +517,7 @@ impl RetainedState {
                             }
                         )
                 }));
-        let mut plain_dependencies = (takes_no_drive && !may_revert_native_appearance).then_some(0_u32);
+        let mut plain_dependencies = (can_take_plain_values && !may_revert_native_appearance).then_some(0_u32);
         let mut plain_block = None;
         for &Winner {
             property,
@@ -648,10 +647,6 @@ impl RetainedState {
             true => winners,
             false => &deciding[..],
         };
-        let mut groups = 0_u32;
-        for winner in winners {
-            groups |= moved_longhand_groups(winner.property);
-        }
         // A drive evaluates the box inputs itself, so with a drive they are the drive's.
         // A zoom scales the computed values of longhands the element does not declare, such as the
         // font size it inherits or the initial widths of its borders, so an element declaring one
@@ -662,10 +657,12 @@ impl RetainedState {
         // https://drafts.csswg.org/css-color-adjust-1/#color-scheme-effect
         // The root's initial values, such as the `canvastext` of color, resolve against the color
         // scheme it uses, which the initial values the seed holds were not computed under.
-        let drives_everything = parent_view.is_none()
-            || pseudo_kind::is_highlight(target_pseudo_kind)
-            || winners.iter().any(|winner| winner.property == prop::ZOOM)
-            || parent_longhands.is_some_and(|longhands| longhands.effective_zoom() != 1.0);
+        let mut drives_everything = !can_take_plain_values;
+        let mut groups = 0_u32;
+        for winner in winners {
+            groups |= moved_longhand_groups(winner.property);
+            drives_everything |= winner.property == prop::ZOOM;
+        }
         // A drive of every longhand computes the color scheme and the widths of borders it does
         // not declare against the document's environment.
         if drives_everything {
