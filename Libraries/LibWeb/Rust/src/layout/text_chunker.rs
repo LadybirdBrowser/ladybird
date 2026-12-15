@@ -1542,6 +1542,17 @@ impl<'text> TextChunker<'text> {
             }
 
             self.current_index += ascii_word_prefix_to_skip(&self.text[self.current_index..], self.word_characters);
+            // The skipped word uses the first font with a single orientation and no bidi
+            // levels. A space in that font ends the word without a change of run.
+            if self.current_index != pending.start
+                && self.should_wrap_lines
+                && self.text.get(self.current_index) == Some(&0x20)
+                && self
+                    .first_font_and_ascii_code_points_it_resolves
+                    .is_some_and(|(_, covered)| covered & (1 << b' ') != 0)
+            {
+                return self.try_commit_chunk_at_cursor(&pending, false);
+            }
             while self.current_index < self.text.len() {
                 let code_point = self.current_code_point();
 
