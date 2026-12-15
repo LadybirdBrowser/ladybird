@@ -1271,23 +1271,35 @@ pub unsafe extern "C" fn rust_dom_append_an_attribute(
 pub(crate) struct RepeatedAttributes {
     start: u32,
     class: NodeClassId,
+    run_last_steps: bool,
     list: SharedElementData,
     filter_bits: u64,
 }
 
 impl RepeatedAttributes {
     /// Gives a new element the list for the nonempty run at `start` on the same tape, if it is the one we kept.
-    /// We already know that the names need no change steps, but the new element must need none either.
-    pub(crate) fn try_adopt(&self, element: NodeRef, start: u32) -> bool {
+    /// The new element has the same steps as the one that shared the list. At most the
+    /// last attribute needs them, with the whole list visible to it.
+    pub(crate) fn try_adopt(&self, main_thread: &mut MainThread<'_>, element: NodeRef, start: u32) -> bool {
         if self.start != start || self.class != element.class_id() || !adoption_is_unobserved(element) {
             return false;
         }
-        element
-            .element_core()
-            .expect("only an element has attributes")
-            .data()
-            .adopt(&self.list);
+        let core = element.element_core().expect("only an element has attributes");
+        core.data().adopt(&self.list);
         add_to_subtree_name_filter(element, self.filter_bits);
+        if self.run_last_steps {
+            // The reference we hold to the list keeps both the name and the value alive,
+            // even if the steps change the element's attributes.
+            let last = core.attributes().last().expect("only a nonempty run is shared");
+            handle_attribute_changes_of(
+                main_thread,
+                element,
+                NonNull::from(last.name().parts()),
+                None,
+                Some(last.value().raw()),
+                ChangedElement::NewFromParserWithSharedList,
+            );
+        }
         true
     }
 
@@ -1356,19 +1368,20 @@ pub(crate) unsafe fn append_attributes_to_new_element(
         .flatten();
     if let Some((filter_bits, names_need_no_changes)) = adopted {
         add_to_subtree_name_filter(element, filter_bits);
-        // OPTIMIZATION: Where neither the names of the attributes nor the element give handle_attribute_changes_of()
-        //               anything to do, see adoption_is_unobserved(), only the references to the values
-        //               that the caller passes are dropped.
-        if skip == count || (!class_has_steps && names_need_no_changes && adoption_is_unobserved(element)) {
-            // OPTIMIZATION: The same run on the tape can skip building and looking up the list altogether.
-            if repeated.is_none() {
-                *repeated = core.data().share().map(|list| RepeatedAttributes {
-                    start,
-                    class: element.class_id(),
-                    list,
-                    filter_bits,
-                });
-            }
+        let no_steps = skip == count || (!class_has_steps && names_need_no_changes && adoption_is_unobserved(element));
+        // OPTIMIZATION: The same run on the tape can skip building and looking up the list
+        //               altogether. If just the last attribute has steps, get its name and
+        //               value directly from the list when we run them.
+        if repeated.is_none() && (no_steps || skip + 1 == count) {
+            *repeated = core.data().share().map(|list| RepeatedAttributes {
+                start,
+                class: element.class_id(),
+                run_last_steps: !no_steps,
+                list,
+                filter_bits,
+            });
+        }
+        if no_steps {
             for &value in values {
                 // SAFETY: The caller passes its reference to the value, which the list holds one of its own to.
                 drop(unsafe { ak::Utf16String::from_raw_owned(value) });
