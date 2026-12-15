@@ -452,12 +452,17 @@ impl CollectionCore {
         if self.versions_are_current(main_thread) {
             return true;
         }
+        self.reset_for_current_versions(main_thread);
+        false
+    }
+
+    #[inline(never)]
+    fn reset_for_current_versions(&self, main_thread: &MainThread<'_>) {
         let (tree_version, attribute_version) = self.current_versions();
         self.tree_version.set(tree_version);
         self.attribute_version.set(attribute_version);
         self.stamp.set(last_stamp(main_thread));
         self.forget_nodes();
-        false
     }
 }
 
@@ -721,19 +726,16 @@ fn find_backward(
 #[inline(always)]
 pub(crate) fn length(main_thread: &mut MainThread<'_>, collection: &CollectionCell) -> u32 {
     let core = collection.core();
-    if core.versions_are_current(main_thread) && core.length.get() != COLLECTION_LENGTH_UNKNOWN {
+    if core.validate(main_thread) && core.length.get() != COLLECTION_LENGTH_UNKNOWN {
         return core.length.get();
     }
     count(main_thread, collection)
 }
 
-/// Counts the nodes `collection` represents, whose number it does not know.
+/// Counts the nodes `collection` represents. The caller has validated the collection and found no cached length.
 #[inline(never)]
 fn count(main_thread: &mut MainThread<'_>, collection: &CollectionCell) -> u32 {
     let core = collection.core();
-    if core.validate(main_thread) && core.length.get() != COLLECTION_LENGTH_UNKNOWN {
-        return core.length.get();
-    }
     if core.filter == CollectionFilter::TableRows {
         remember_table_rows(main_thread, core);
         return core.length.get();
@@ -768,7 +770,7 @@ fn count(main_thread: &mut MainThread<'_>, collection: &CollectionCell) -> u32 {
 pub(crate) fn item(main_thread: &mut MainThread<'_>, collection: &CollectionCell, index: u32) -> Option<NodeRef> {
     let core = collection.core();
     // NB: Asking for the nodes in turn asks for the cursor's node or the one after it.
-    if core.versions_are_current(main_thread)
+    if core.validate(main_thread)
         && let Some((cursor, cursor_index)) = core.cursor()
     {
         if cursor_index == index {
@@ -833,11 +835,10 @@ fn next_matching_a_named_filter(
     None
 }
 
-/// The node at `index` among the nodes `collection` represents, or none, by walking from the nearest node it knows.
+/// Walks from the nearest known node to the one at `index`. The caller has validated the collection.
 #[inline(never)]
 fn walk_to_item(main_thread: &mut MainThread<'_>, collection: &CollectionCell, index: u32) -> Option<NodeRef> {
     let core = collection.core();
-    core.validate(main_thread);
     let length = core.length.get();
     if length != COLLECTION_LENGTH_UNKNOWN && index >= length {
         return None;
