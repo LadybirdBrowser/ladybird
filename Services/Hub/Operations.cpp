@@ -242,11 +242,6 @@ void hub_view_description(View* view, void* reply)
     return respond(reply, view->current_state());
 }
 
-void hub_ui_did_start()
-{
-    Application::the().ui_did_start();
-}
-
 void hub_add_web_ui_page(Arguments::AddWebUiPage& arguments)
 {
     auto& [host, title] = arguments;

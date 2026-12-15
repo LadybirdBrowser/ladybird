@@ -37,10 +37,9 @@ public:
 
     FFI::Browser const& browser() const { return *m_browser; }
 
-    // The UI has made its first windows and asked for what they start out showing.
-    void ui_did_start();
     virtual Optional<pid_t> ui_process_id() const override;
     virtual void notify_webdriver_window_created(String const& handle) override;
+    virtual void extensions_did_change() override;
     void set_ui_info(Hub::UIInfo);
     Hub::UIInfo const* ui_info() const;
     StringView ui_mach_server_name() const { return m_ui_mach_server_name; }
@@ -55,7 +54,6 @@ private:
     Application();
     View* create_view(View::InitialState, WebView::CanonicalTraversable*);
 
-    void send_extension_actions_to_ui();
     Optional<Gfx::ShareableBitmap> extension_action_icon(WebView::Extension const&, WebView::ExtensionActionState const&, HashMap<u64, Gfx::ShareableBitmap>& icons_in_use);
 
     // ^WebView::Application
@@ -100,8 +98,8 @@ private:
     virtual OwnPtr<WebView::ExtensionSidebar> create_extension_sidebar(WebView::ViewImplementation&, u64 window_id, String extension_id) override;
     virtual OwnPtr<WebView::ExtensionPopup> create_extension_popup(WebView::ViewImplementation& owner_view, String extension_id) override;
     virtual Vector<String> browser_shortcuts() const override;
+    void send_extension_actions_to_ui();
     void send_extension_shortcuts_to_ui();
-    virtual void extensions_did_change() override;
     virtual void show_extension_install_prompt(WebView::ExtensionInstallPrompt const&) override;
     virtual void show_extension_permission_prompt(WebView::ExtensionPermissionPrompt const&) override;
     virtual void close_extension_permission_prompt(u64 request_id) override;
@@ -129,15 +127,11 @@ private:
     StringView m_ui_pid;
     mutable Optional<Hub::UIInfo> m_ui_info;
     FFI::Browser const* m_browser;
-    bool m_ui_did_start { false };
     // NB: The Hub lives as long as the process does, and so does what its icons call back.
     WebView::ExtensionToolbarIcons m_extension_toolbar_icons { [this] { send_extension_actions_to_ui(); } };
     WebView::ExtensionToolbarIcons m_extension_sidebar_icons { [this] { send_extension_actions_to_ui(); } };
     // The icons that extensions set their toolbar buttons to show, by their serials.
     HashMap<u64, Gfx::ShareableBitmap> m_extension_action_icons;
-    Vector<String> m_webdriver_windows_awaiting_ui;
-    // The system probe reports while the UI may still be opening its windows.
-    Optional<PlatformFeatures::OpenSSLFacts> m_openssl_mismatch_awaiting_ui;
 
     struct NewTabSource {
         Optional<u64> view_id;
