@@ -35,6 +35,7 @@ TEST_CASE(a_tab_whose_process_cannot_be_launched_fails_to_open)
     auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
 
     // A private tab always launches a process of its own, rather than taking the spare one.
+    app->clear_helper_executables_for_testing();
     WebView::set_helper_process_directory_for_testing("/nonexistent"sv);
     auto failed_view = WebView::HeadlessWebView::try_create(theme, { 800, 600 }, WebView::IsPrivate::Yes);
     WebView::set_helper_process_directory_for_testing({});

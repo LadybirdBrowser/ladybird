@@ -650,6 +650,9 @@ Hub::UIInfo Application::current_ui_info() const
 ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
 {
     auto hub_path = TRY(hub_executable_path());
+#    if defined(AK_OS_LINUX)
+    auto hub_executable = WebView::open_helper_executable(hub_path);
+#    endif
 
 #    if defined(LADYBIRD_HAS_TRANSLATOR)
     m_translator = create_platform_translator();
@@ -720,6 +723,10 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
             .executable = hub_path,
             .arguments = round_arguments,
         };
+#    if defined(AK_OS_LINUX)
+        if (hub_executable.is_valid())
+            spawn_options.executable_fd = hub_executable.fd();
+#    endif
 
 #    if defined(AK_OS_MACOS)
         auto port_a_recv = TRY(Core::MachPort::create_with_right(Core::MachPort::PortRight::Receive));
@@ -2810,8 +2817,6 @@ void Application::display_update_check_result(WebView::UpdateCheckResult::Kind k
 #endif
 
 #if defined(AK_OS_LINUX)
-// The system replaces the files of a package that it updates while Ladybird runs from the ones that it started with. The
-// processes that Ladybird starts from then on would be of the new version, so the user is asked to restart it.
 void Application::watch_for_replaced_installation()
 {
     if (!WebView::install_method_traits(WebView::describe_current_system().install_method).is_native_package)
