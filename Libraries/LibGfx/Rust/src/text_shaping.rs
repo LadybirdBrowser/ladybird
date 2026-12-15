@@ -374,6 +374,9 @@ fn is_word_separator(code_point: u32) -> bool {
 
 // https://drafts.csswg.org/css-text-3/#cursive-script
 fn is_cursive_script(code_point: u32) -> bool {
+    if code_point <= 0x7f {
+        return false;
+    }
     // SAFETY: The default Unicode functions are HarfBuzz's immutable built-in ones, which any thread may use.
     let script = unsafe { harfbuzz::hb_unicode_script(harfbuzz::hb_unicode_funcs_get_default(), code_point) };
     match script {
@@ -524,7 +527,8 @@ pub(crate) fn shape_text(
     // with one, such as a Hangul syllable whose initial is the choseong filler, still shows its other characters.
     let should_paint_glyph = |index: usize, cluster_length: usize| -> bool {
         let starting_offset = glyph_info[index].cluster as usize;
-        if starting_offset >= text_length {
+        // No ASCII character is default-ignorable. One such character makes the whole cluster visible.
+        if starting_offset >= text_length || text[starting_offset] <= 0x7f {
             return true;
         }
         let cluster = &text[starting_offset..starting_offset + cluster_length];
