@@ -203,12 +203,13 @@ pub(super) fn invalidate_style_after_text_change_under(main_thread: &mut MainThr
 
     let ancestors = || core::iter::successors(Some(parent_of_text), |&ancestor| parent_element(ancestor));
     if !ancestors().any(|ancestor| ancestor.assigned_slot().is_some()) {
-        let mut ancestor = Some(parent_of_text);
-        while let Some(current) = ancestor {
-            if has_auto_directionality(main_thread, current) {
-                publish_directionality(main_thread, current);
-            }
-            ancestor = parent_element(current);
+        // Every auto ancestor republishes its entire subtree, so the outermost one covers
+        // all the others. Assigned slots can depend on the same text along another path.
+        if let Some(outermost) = ancestors()
+            .filter(|&node| has_auto_directionality(main_thread, node))
+            .last()
+        {
+            publish_directionality(main_thread, outermost);
         }
         return;
     }
