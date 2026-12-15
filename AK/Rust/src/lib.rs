@@ -422,6 +422,21 @@ impl Utf16String {
         Self::try_from_ascii(string).expect("an ASCII string holds ASCII bytes")
     }
 
+    /// Creates a string from the first `length` bytes of `string`, which must be ASCII.
+    #[inline]
+    pub fn from_ascii_prefix(string: &[u8], length: usize) -> Self {
+        // OPTIMIZATION: If a whole word can be read, mask out the bytes after the prefix instead of
+        //               copying a variable number of bytes into a zero-filled word.
+        if length < size_of::<usize>()
+            && let Some(&word) = string.first_chunk()
+        {
+            let bytes = first_bytes_of_word(word, length);
+            assert!(bytes.is_ascii(), "an ASCII string holds ASCII bytes");
+            return Self::from_short_ascii(bytes, length);
+        }
+        Self::from_ascii(&string[..length])
+    }
+
     /// Creates a string in AK's native representation from bytes that are known to be ASCII, without looking at them.
     ///
     /// # Safety
@@ -1036,6 +1051,13 @@ impl Utf16FlyString {
     }
 }
 
+#[inline]
+fn first_bytes_of_word(bytes: [u8; size_of::<usize>()], length: usize) -> [u8; size_of::<usize>()] {
+    debug_assert!(length < size_of::<usize>());
+    let mask = (1usize << (length * 8)) - 1;
+    (usize::from_le_bytes(bytes) & mask).to_le_bytes()
+}
+
 // The tag occupies the low byte. On little-endian machines, move the characters up a
 // byte in the word so the compiler can read them all with a single load.
 #[inline]
@@ -1307,6 +1329,16 @@ pub unsafe fn utf16_string_units(raw: &usize) -> Utf16StringUnits<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_string_prefixes_clear_the_rest_of_the_word() {
+        let mut bytes = [0xff; size_of::<usize>()];
+        for length in 0..bytes.len() {
+            let prefix = first_bytes_of_word(bytes, length);
+            assert_eq!(prefix, Utf16String::short_string_bytes(&bytes[..length]));
+            bytes[length] = length as u8;
+        }
+    }
 
     #[test]
     fn short_strings_have_the_same_word_as_literals() {
