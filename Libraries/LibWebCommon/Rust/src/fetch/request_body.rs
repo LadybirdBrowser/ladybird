@@ -11,23 +11,23 @@ use liburl_rust::url::{form_urlencoded, percent_decode_bytes};
 use crate::mime_sniff::mime_type::MimeType;
 
 /// The most bytes of a body that is not a form that listeners see.
-pub const MAX_RAW_BYTES: usize = 1024 * 1024;
-pub const MAX_FORM_PARTS: usize = 1000;
-pub const MAX_PART_HEADER_LENGTH: usize = 8 * 1024;
+const MAX_RAW_BYTES: usize = 1024 * 1024;
+const MAX_FORM_PARTS: usize = 1000;
+const MAX_PART_HEADER_LENGTH: usize = 8 * 1024;
 // https://datatracker.ietf.org/doc/html/rfc2046#section-5.1.1
-pub const MAX_BOUNDARY_LENGTH: usize = 70;
-pub const MAX_FORM_PAIRS: usize = 10_000;
-pub const MAX_FORM_FIELD_LENGTH: usize = 64 * 1024;
+const MAX_BOUNDARY_LENGTH: usize = 70;
+const MAX_FORM_PAIRS: usize = 10_000;
+const MAX_FORM_FIELD_LENGTH: usize = 64 * 1024;
 /// The most bytes of all names and values of a form together.
-pub const MAX_FORM_DATA_LENGTH: usize = 1024 * 1024;
+const MAX_FORM_DATA_LENGTH: usize = 1024 * 1024;
 /// The longest multipart/form-data body that is read, as the one pass over it looks for its boundaries in the bytes of
 /// its files too. The slowest body, of carriage returns only, takes tens of milliseconds at this length.
-pub const MAX_MULTIPART_LENGTH: usize = 32 * 1024 * 1024;
+const MAX_MULTIPART_LENGTH: usize = 32 * 1024 * 1024;
 const MAX_CONTENT_TYPE_LENGTH: usize = 4 * 1024;
 
 const INVALID_MULTIPART_ERROR: &str = "Invalid MIME stream";
 const MALFORMED_PERCENT_ENCODING_ERROR: &str = "Malformed URI sequence";
-pub const FORM_DATA_TOO_LARGE_ERROR: &str = "Form data is too large";
+const FORM_DATA_TOO_LARGE_ERROR: &str = "Form data is too large";
 
 #[derive(Debug, PartialEq)]
 pub enum RequestBody {
