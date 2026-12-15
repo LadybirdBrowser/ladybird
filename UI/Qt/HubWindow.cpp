@@ -1,0 +1,73 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <AK/TypeCasts.h>
+#include <UI/Qt/Application.h>
+#include <UI/Qt/HubWindow.h>
+#include <UI/Qt/Popover.h>
+#include <UI/Qt/RemoteDownloads.h>
+
+#include <QApplication>
+#include <QWidget>
+
+namespace Ladybird {
+
+HubWindow::HubWindow(QWidget& widget)
+    : m_widget(widget)
+{
+    static u64 s_next_hub_window_key = 1;
+    m_hub_window_key = s_next_hub_window_key++;
+}
+
+void HubWindow::set_window_rect(Optional<Web::DevicePixels> x, Optional<Web::DevicePixels> y, Optional<Web::DevicePixels> width, Optional<Web::DevicePixels> height)
+{
+    x = x.value_or(0);
+    y = y.value_or(0);
+    if (!width.has_value() || width.value() == 0)
+        width = 800;
+    if (!height.has_value() || height.value() == 0)
+        height = 600;
+
+    m_widget.setGeometry(x.value().value(), y.value().value(), width.value().value(), height.value().value());
+}
+
+void HubWindow::bring_to_front()
+{
+    close_popups_of_other_windows(m_widget);
+    if (m_widget.isMinimized())
+        m_widget.setWindowState(m_widget.windowState() & ~Qt::WindowMinimized);
+    m_widget.raise();
+    m_widget.activateWindow();
+}
+
+bool HubWindow::may_stop_active_downloads_on_close()
+{
+    if (!RemoteDownloads::the().has_active_downloads())
+        return true;
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        if (widget != &m_widget && widget->isVisible() && is<HubWindow>(*widget))
+            return true;
+    }
+    return Application::the().confirm_stop_active_downloads(&m_widget);
+}
+
+WebView::WindowReport HubWindow::report_without_tabs() const
+{
+    WebView::WindowReport report;
+    report.window_key = m_hub_window_key;
+    if (m_widget.isFullScreen())
+        report.state = WebView::WindowState::Fullscreen;
+    else if (m_widget.isMinimized())
+        report.state = WebView::WindowState::Minimized;
+    else if (m_widget.isMaximized())
+        report.state = WebView::WindowState::Maximized;
+    report.is_focused = m_widget.isActiveWindow();
+    auto frame = m_widget.frameGeometry();
+    report.bounds = { frame.x(), frame.y(), frame.width(), frame.height() };
+    return report;
+}
+
+}
