@@ -16,7 +16,6 @@ use ak::Zone;
 use ak::ZoneVec;
 
 use super::dominators::Dominators;
-use super::edit;
 use super::edit::Replacements;
 use crate::ir::Graph;
 use crate::ir::Node;
@@ -70,7 +69,6 @@ fn run_with_hash(graph: &mut Graph, work: &Zone, hash: impl Fn(&Node, &Replaceme
     let dominators = Dominators::for_walk(graph, work);
     let mut replacements = Replacements::new(graph, work);
     let mut removed = ZoneBitSet::new_in(graph.nodes.len(), work);
-    let mut changed = false;
     // Entries leave in reverse insertion order, so the stack doubles as
     // the collision chains. Each bucket holds the stack depth of its most
     // recent entry, or zero. Popping that entry restores the previous head.
@@ -87,6 +85,7 @@ fn run_with_hash(graph: &mut Graph, work: &Zone, hash: impl Fn(&Node, &Replaceme
             let (key, _, previous) = added.pop().expect("the scope added a node");
             heads[bucket(key)] = previous;
         }
+        let mut changed = false;
         for node_id in graph.block(block).body.iter().copied() {
             let node = graph.node(node_id);
             if !is_numbered(&node.op) {
@@ -126,15 +125,16 @@ fn run_with_hash(graph: &mut Graph, work: &Zone, hash: impl Fn(&Node, &Replaceme
             added.push((key, node_id, *head));
             *head = added.len();
         }
+        if changed {
+            graph.blocks[block.index()]
+                .body
+                .retain(|node| !removed.contains(node.index()));
+        }
         for child in dominators.children_in_reverse(block) {
             steps.push((child, added.len()));
         }
     }
-    if !changed {
-        return;
-    }
     replacements.apply(graph);
-    edit::remove_body_nodes(graph, &removed);
 }
 
 #[cfg(test)]
