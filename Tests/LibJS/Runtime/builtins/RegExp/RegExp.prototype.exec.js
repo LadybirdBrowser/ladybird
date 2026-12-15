@@ -507,3 +507,23 @@ test("a greedy quantifier counts astral characters once in Unicode mode", () => 
     expect(match.index).toBe(3);
     expect(match[0]).toBe("😃😃😃");
 });
+
+test("Unicode properties in character classes ignore case", () => {
+    const kelvinSign = "\u212A";
+    const longS = "\u017F";
+    const text = `aB1 -é${kelvinSign}${longS}’б✨`;
+
+    expect(text.match(/[\p{L}\p{N}]/giu).join("")).toBe(`aB1é${kelvinSign}${longS}б`);
+    expect(text.match(/[^\p{L}\p{N}]/giu).join("")).toBe(" -’✨");
+    expect(text.match(/[^\p{L}\p{N}]+/giu)).toEqual([" -", "’", "✨"]);
+    expect(text.match(/[^\p{L}\p{N}]/giv).join("")).toBe(" -’✨");
+
+    expect("kKsSaA1".match(/[\p{Lu}1]/giu).join("")).toBe("kKsSaA1");
+    expect("kKsSaA1".match(/[^\p{Lu}1]/giu)).toBeNull();
+    expect("kKsSaA1".match(/[\p{Lu}1]/gu).join("")).toBe("KSA1");
+    expect("kKsSaA1".match(/(?i:[^\p{ASCII}])/gu)).toBeNull();
+
+    // Only k and s are equal to a character outside of ASCII ignoring case.
+    expect("kKsSaA1".match(/[\P{ASCII}_]/giu).join("")).toBe("kKsS");
+    expect("kKsSaA1".match(/\P{ASCII}/giv)).toBeNull();
+});
