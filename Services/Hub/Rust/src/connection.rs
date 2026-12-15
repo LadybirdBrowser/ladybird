@@ -17,7 +17,6 @@ use libcore_rust::core_event_loop::CoreEventLoop;
 use libcore_rust::event_loop_handle::LoopBoundWeak;
 use libipc_rust::cpp_connection::RawAttachment;
 use libipc_rust::transport::Transport;
-use libipc_rust::transport_handle_ffi::{FfiTransportHandle, transport_from_ffi};
 use libipc_rust::{Attachment, Connection, DispatcherSlot, EndpointMessage};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -60,7 +59,15 @@ pub struct Service {
 }
 
 impl Service {
-    fn connect(browser: Rc<Browser>, transport: Transport) -> Rc<Self> {
+    /// # Safety
+    ///
+    /// The application thread must lend its reference from hub_create_browser.
+    pub(crate) unsafe fn connect(browser: *const Browser, transport: Transport) -> Rc<Self> {
+        // SAFETY: The application still owns a reference. Give the connection one of its own.
+        let browser = unsafe {
+            Rc::increment_strong_count(browser);
+            Rc::from_raw(browser)
+        };
         Rc::new_cyclic(|weak_self: &Weak<Service>| {
             let service = LoopBoundWeak::new(CoreEventLoop::current(), weak_self.clone());
             let (connection, dispatcher) = DispatcherSlot::connect(transport, move || {
@@ -91,43 +98,6 @@ impl Service {
     pub(crate) fn post(&self, message: impl EndpointMessage<Endpoint = hub_client::Endpoint>) {
         let _ = self.connection.post(message);
     }
-}
-
-/// # Safety
-///
-/// The main thread lends its reference from hub_create_browser and hands over the transport, with any
-/// buffered bytes valid for the duration of this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn hub_connect(browser: *const Browser, handle: FfiTransportHandle) -> *const Service {
-    abort_on_panic(|| {
-        // SAFETY: The owner transfers the handle exactly once.
-        match unsafe { transport_from_ffi(handle) } {
-            Ok(transport) => {
-                // SAFETY: The application still owns a reference. Give the connection one of its own.
-                let browser = unsafe {
-                    Rc::increment_strong_count(browser);
-                    Rc::from_raw(browser)
-                };
-                Rc::into_raw(Service::connect(browser, transport))
-            }
-            Err(error) => {
-                ak::warnln!("Could not connect to the UI: {}", error);
-                std::ptr::null()
-            }
-        }
-    })
-}
-
-/// # Safety
-///
-/// The caller gives back the reference returned by hub_connect on the application thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn hub_disconnect(service: *const Service) {
-    abort_on_panic(|| {
-        // SAFETY: This is the one reference that was handed to C++ with Rc::into_raw.
-        let service = unsafe { Rc::from_raw(service) };
-        service.dispatcher.close();
-    });
 }
 
 /// # Safety

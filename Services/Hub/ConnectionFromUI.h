@@ -7,7 +7,6 @@
 #pragma once
 
 #include <Hub/HubClientEndpoint.h>
-#include <LibIPC/TransportHandle.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/FileDownloader.h>
 
@@ -27,9 +26,7 @@ class ConnectionFromUI final
     AK_MAKE_NONMOVABLE(ConnectionFromUI);
 
 public:
-    AK_ALLOC_WITH_KMALLOC;
-
-    static ErrorOr<NonnullOwnPtr<ConnectionFromUI>> create(IPC::TransportHandle);
+    explicit ConnectionFromUI(FFI::Service const&);
     virtual ~ConnectionFromUI() override;
 
     static ConnectionFromUI* the();
@@ -48,7 +45,6 @@ public:
     FFI::Service const& service() const { return m_service; }
 
 private:
-    explicit ConnectionFromUI(FFI::Service const&);
     void post(IPC::MessageBuffer);
 
     virtual void crash_reports_changed() override;

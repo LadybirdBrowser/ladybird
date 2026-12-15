@@ -11,7 +11,7 @@ line_length = 120
 tab_width = 4
 no_includes = true
 sys_includes = ["stdint.h", "stddef.h"]
-includes = ["AK/Span.h", "LibIPC/RawAttachment.h", "LibIPC/TransportHandleFFI.h"]
+includes = ["AK/Span.h", "LibIPC/RawAttachment.h"]
 after_includes = """
 namespace Requests { class Request; }
 namespace WebView { class CanonicalTraversable; enum class CaptureAuthorization : uint8_t; enum class CaptureDevice : uint8_t; }
@@ -23,6 +23,9 @@ usize_is_size_t = true
 [parse]
 parse_deps = false
 
+[defines]
+"windows" = "_WIN32"
+
 [export.rename]
 "Span" = "AK::ReadonlySpan"
 "CppRequest" = "Requests::Request"
@@ -32,7 +35,6 @@ parse_deps = false
 "CaptureAuthorization" = "WebView::CaptureAuthorization"
 "CanonicalTraversable" = "WebView::CanonicalTraversable"
 "RawAttachment" = "IPC::RawAttachment"
-"FfiTransportHandle" = "LadybirdIPCTransportHandle"
 
 [export.mangle]
 rename_types = "PascalCase"
