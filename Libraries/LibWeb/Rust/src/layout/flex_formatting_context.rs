@@ -5093,6 +5093,12 @@ impl<'pass> FlexFormattingContext<'pass> {
                 .and_then(|line_index| self.baseline_of_line(line_index, formatting_context::BaselineSet::First)),
             last: endmost_line
                 .and_then(|line_index| self.baseline_of_line(line_index, formatting_context::BaselineSet::Last)),
+            first_mirror_shift: startmost_line.map_or_else(CssPixels::default, |line_index| {
+                self.mirror_shift_of_line_baseline(line_index, formatting_context::BaselineSet::First)
+            }),
+            last_mirror_shift: endmost_line.map_or_else(CssPixels::default, |line_index| {
+                self.mirror_shift_of_line_baseline(line_index, formatting_context::BaselineSet::Last)
+            }),
         };
     }
 
@@ -5181,6 +5187,49 @@ impl<'pass> FlexFormattingContext<'pass> {
         baseline_set: formatting_context::BaselineSet,
         purpose: formatting_context::BaselinePurpose,
     ) -> Option<CssPixels> {
+        let (item, baseline_set) = self.baseline_item_of_line(line_index, baseline_set)?;
+        let source = self.baseline_source_for_item(item);
+        formatting_context::baseline_of_laid_out_child_for_purpose(
+            &self.run.pass,
+            formatting_context::LaidOutChild {
+                node: self.flex_items[item].box_,
+                metrics: &self.flex_item_details[item].cells,
+                content_baselines: self.flex_item_details[item].content_baselines,
+                content_offset: self.item_content_offset(item),
+            },
+            baseline_set,
+            source,
+            purpose,
+        )
+    }
+
+    /// The mirror shift of the baseline the line at `line_index` gives the container, see
+    /// formatting_context::DerivedBaselines.
+    fn mirror_shift_of_line_baseline(
+        &self,
+        line_index: usize,
+        baseline_set: formatting_context::BaselineSet,
+    ) -> CssPixels {
+        self.baseline_item_of_line(line_index, baseline_set)
+            .map_or_else(CssPixels::default, |(item, baseline_set)| {
+                formatting_context::mirror_shift_of_child_baseline(
+                    &self.run.pass,
+                    self.flex_items[item].box_,
+                    &self.flex_item_details[item].cells,
+                    self.flex_item_details[item].content_baselines,
+                    baseline_set,
+                    self.baseline_source_for_item(item),
+                )
+            })
+    }
+
+    /// The item of the line at `line_index` whose baseline gives the container its baseline of `baseline_set`, with the
+    /// baseline set of the item that gives it.
+    fn baseline_item_of_line(
+        &self,
+        line_index: usize,
+        baseline_set: formatting_context::BaselineSet,
+    ) -> Option<(usize, formatting_context::BaselineSet)> {
         let items = &self.flex_lines.get(line_index)?.items;
         // 1. If any of the flex items on the flex container's first line participate in baseline alignment, the flex
         //    container's main-axis baseline is the baseline of those flex items.
@@ -5208,27 +5257,14 @@ impl<'pass> FlexFormattingContext<'pass> {
         //         also when flex-direction reverses it.
         let takes_lowest_offset = (baseline_set == formatting_context::BaselineSet::First)
             != self.container.main_axis_writing_mode_start_is_reverse;
-        let (item, baseline_set) = participating.or_else(|| {
+        participating.or_else(|| {
             let item = if takes_lowest_offset {
                 items.iter().min_by_key(|&index| self.flex_items[index].main_offset)
             } else {
                 items.iter().max_by_key(|&index| self.flex_items[index].main_offset)
             };
             item.map(|item| (item, baseline_set))
-        })?;
-        let source = self.baseline_source_for_item(item);
-        formatting_context::baseline_of_laid_out_child_for_purpose(
-            &self.run.pass,
-            formatting_context::LaidOutChild {
-                node: self.flex_items[item].box_,
-                metrics: &self.flex_item_details[item].cells,
-                content_baselines: self.flex_item_details[item].content_baselines,
-                content_offset: self.item_content_offset(item),
-            },
-            baseline_set,
-            source,
-            purpose,
-        )
+        })
     }
 
     fn baseline_source_for_item(&self, item: usize) -> formatting_context::ChildBaselineSource {

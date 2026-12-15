@@ -4508,19 +4508,12 @@ impl<'pass> GridFormattingContext<'pass> {
         &self,
         item: GridItem,
         metrics: &used_values::RootInputCells,
-        mut content_baselines: formatting_context::DerivedBaselines,
+        content_baselines: formatting_context::DerivedBaselines,
     ) -> formatting_context::DerivedBaselines {
         if !self.facts(item.box_).is_scroll_container() {
             return content_baselines;
         }
-        let collapsed = metrics.uses_collapsing_borders_model;
-        let border_box_top = metrics.margin_top - metrics.margin_box_top(collapsed);
-        let border_box_bottom = border_box_top + metrics.border_box_block_size(collapsed);
-        let clamp = |baseline: CssPixels| baseline.max(border_box_top).min(border_box_bottom);
-        content_baselines.first = content_baselines.first.map(clamp);
-        content_baselines.last = content_baselines.last.map(clamp);
-        content_baselines.inline_alignment = content_baselines.inline_alignment.map(clamp);
-        content_baselines
+        content_baselines.clamped_to_border_edge(metrics)
     }
 
     /// The distance from the start of the item's grid area to its first baseline, or from the end of its area to its
@@ -6032,6 +6025,8 @@ impl<'pass> GridFormattingContext<'pass> {
             inline_alignment: None,
             first: self.baseline_of_items(formatting_context::BaselineSet::First),
             last: self.baseline_of_items(formatting_context::BaselineSet::Last),
+            first_mirror_shift: self.mirror_shift_of_items_baseline(formatting_context::BaselineSet::First),
+            last_mirror_shift: self.mirror_shift_of_items_baseline(formatting_context::BaselineSet::Last),
         };
     }
 
@@ -6509,8 +6504,40 @@ impl<'pass> GridFormattingContext<'pass> {
         if let Some(lanes) = self.lanes
             && !lanes.stacking_axis().is_column()
         {
-            return self.grid_lanes_baseline_of_items(lanes, baseline_set);
+            return self
+                .grid_lanes_baseline_item(lanes, baseline_set)
+                .map(|(baseline, _, _)| baseline);
         }
+        let (item, source) = self.baseline_item(baseline_set)?;
+        self.baseline_of_placed_item(item, baseline_set, source)
+    }
+
+    /// The mirror shift of the baseline of `baseline_set` the items give the container, see
+    /// formatting_context::DerivedBaselines.
+    fn mirror_shift_of_items_baseline(&self, baseline_set: formatting_context::BaselineSet) -> CssPixels {
+        let baseline_item = match self.lanes {
+            Some(lanes) if !lanes.stacking_axis().is_column() => self
+                .grid_lanes_baseline_item(lanes, baseline_set)
+                .map(|(_, item, source)| (item, source)),
+            _ => self.baseline_item(baseline_set),
+        };
+        baseline_item.map_or_else(CssPixels::default, |(item, source)| {
+            formatting_context::mirror_shift_of_child_baseline(
+                &self.run.pass,
+                item.box_,
+                &self.cells_of(item),
+                self.laid_out_item(item).content_baselines,
+                baseline_set,
+                source,
+            )
+        })
+    }
+
+    /// The item whose baseline gives the container its baseline of `baseline_set`, with where that baseline comes from.
+    fn baseline_item(
+        &self,
+        baseline_set: formatting_context::BaselineSet,
+    ) -> Option<(GridItem, formatting_context::ChildBaselineSource)> {
         let row_major_order = |item: &&GridItem| (item.row, item.column);
         // 1. If any of the grid items whose areas intersect the grid container's first row/column participate in
         //    baseline alignment in that axis, the grid container's baseline set is generated from the shared alignment
@@ -6539,7 +6566,7 @@ impl<'pass> GridFormattingContext<'pass> {
         } else {
             formatting_context::ChildBaselineSource::OwnOrSynthesized
         };
-        self.baseline_of_placed_item(*item, baseline_set, source)
+        Some((*item, source))
     }
 
     fn used_track_list_data(&self, axis: Axis, subgrid: bool) -> OwnedUsedGridTrackList {

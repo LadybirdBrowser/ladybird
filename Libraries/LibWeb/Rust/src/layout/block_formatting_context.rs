@@ -7931,22 +7931,28 @@ impl<'pass> BlockFormattingContext<'pass> {
         };
 
         let mut baselines = formatting_context::DerivedBaselines::default();
-        let mut note_baselines =
-            |first: Option<CssPixels>, last: Option<CssPixels>, inline_alignment: Option<CssPixels>| {
-                if let Some(first) = first {
-                    baselines.first = Some(baselines.first.map_or(first, |baseline| baseline.min(first)));
-                }
-                if let Some(last) = last {
-                    baselines.last = Some(baselines.last.map_or(last, |baseline| baseline.max(last)));
-                }
-                if let Some(inline_alignment) = inline_alignment {
-                    baselines.inline_alignment = Some(
-                        baselines
-                            .inline_alignment
-                            .map_or(inline_alignment, |baseline| baseline.max(inline_alignment)),
-                    );
-                }
-            };
+        // NB: The mirror shift of a baseline comes along with it from the column or spanner that gives it.
+        let mut note_baselines = |contributed: formatting_context::DerivedBaselines| {
+            if let Some(first) = contributed.first
+                && baselines.first.is_none_or(|baseline| first < baseline)
+            {
+                baselines.first = Some(first);
+                baselines.first_mirror_shift = contributed.first_mirror_shift;
+            }
+            if let Some(last) = contributed.last
+                && baselines.last.is_none_or(|baseline| last >= baseline)
+            {
+                baselines.last = Some(last);
+                baselines.last_mirror_shift = contributed.last_mirror_shift;
+            }
+            if let Some(inline_alignment) = contributed.inline_alignment {
+                baselines.inline_alignment = Some(
+                    baselines
+                        .inline_alignment
+                        .map_or(inline_alignment, |baseline| baseline.max(inline_alignment)),
+                );
+            }
+        };
         let mut root_line_count = 0;
         let mut root_line_data_of_columns = Vec::new();
         let mut rows = Vec::new();
@@ -8014,12 +8020,11 @@ impl<'pass> BlockFormattingContext<'pass> {
                     root_line_data_of_columns.push((line_data, origin));
                 }
                 note_baselines(
-                    column_baselines.first.map(|baseline| baseline + row_block_offset),
-                    column_baselines.last.map(|baseline| baseline + row_block_offset),
-                    column_baselines
-                        .inline_alignment
-                        .or(column_baselines.last)
-                        .map(|baseline| baseline + row_block_offset),
+                    formatting_context::DerivedBaselines {
+                        inline_alignment: column_baselines.inline_alignment.or(column_baselines.last),
+                        ..column_baselines
+                    }
+                    .moved_down_by(row_block_offset),
                 );
                 let Some(outgoing) = outcome.outgoing else {
                     break;
@@ -8064,11 +8069,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 .map_or_else(DerivedBaselines::default, |outcome| {
                     outcome.baselines_in_containing_block
                 });
-            note_baselines(
-                spanner_baselines.first,
-                spanner_baselines.last,
-                spanner_baselines.inline_alignment,
-            );
+            note_baselines(spanner_baselines);
             if let Some(margin_box_block_end) = spanner_outcome.and_then(|outcome| outcome.margin_box_block_end) {
                 row_block_offset = row_block_offset.max(margin_box_block_end);
             }
@@ -8661,11 +8662,20 @@ impl<'pass> BlockFormattingContext<'pass> {
         //     has the baselines of the one empty line that text would make, which the input takes its own from.
         if baselines.first.is_none() && root_facts.produces_line_box_fragment_when_empty() {
             let style = self.style(self.run.box_);
-            let baseline = line_builder::LineBuilder::baseline_for_style(style, style.line_height());
+            let line_height = style.line_height();
+            let baseline = line_builder::LineBuilder::baseline_for_style(style, line_height);
+            // NB: That line is mirrored within itself in vertical-lr, as derive_baselines_from_lines describes.
+            let mirror_shift = if style.writing_mode() == writing_mode::VERTICAL_LR {
+                line_height - baseline - baseline
+            } else {
+                CssPixels::default()
+            };
             baselines = DerivedBaselines {
                 first: Some(baseline),
                 last: Some(baseline),
                 inline_alignment: Some(baseline),
+                first_mirror_shift: mirror_shift,
+                last_mirror_shift: mirror_shift,
             };
         }
         self.record_derived_baselines_of_root_box(baselines);

@@ -774,11 +774,12 @@ impl GridFormattingContext<'_> {
     // The first baseline set of the grid container in this axis is generated from the highest alignment baseline among
     // the grid items placed first in each track, and the last baseline set from the lowest alignment baseline among the
     // grid items placed last in each track.
-    pub(super) fn grid_lanes_baseline_of_items(
+    // NB: Gives the item whose baseline that is too, with where the baseline comes from.
+    pub(super) fn grid_lanes_baseline_item(
         &self,
         lanes: GridLanes,
         baseline_set: formatting_context::BaselineSet,
-    ) -> Option<CssPixels> {
+    ) -> Option<(CssPixels, GridItem, formatting_context::ChildBaselineSource)> {
         let grid_axis = lanes.grid_axis;
         let track_count = self.axis_tracks(grid_axis).len();
         // NB: Whether an item is first or last in its tracks depends only on placement, including dense packing
@@ -809,10 +810,11 @@ impl GridFormattingContext<'_> {
                 formatting_context::ChildBaselineSource::OwnOrSynthesized
             };
             self.baseline_of_placed_item(item, baseline_set, source)
+                .map(|baseline| (baseline, item, source))
         });
         match baseline_set {
-            formatting_context::BaselineSet::First => baselines.min(),
-            formatting_context::BaselineSet::Last => baselines.max(),
+            formatting_context::BaselineSet::First => baselines.min_by_key(|(baseline, _, _)| *baseline),
+            formatting_context::BaselineSet::Last => baselines.max_by_key(|(baseline, _, _)| *baseline),
         }
     }
 
