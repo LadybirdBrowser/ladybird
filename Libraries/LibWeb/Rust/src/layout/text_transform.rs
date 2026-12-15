@@ -187,17 +187,31 @@ fn unicode_mapping(source: &[u16], transform: u8, locale: Option<&[u16]>) -> Tra
     result
 }
 
-pub(super) fn may_require_bidi_processing(text: &[u16]) -> bool {
-    // NB: No code point below U+0590 (Hebrew) or in U+2010..=U+2027 (general punctuation: dashes,
-    //     curly quotes, bullets, ellipsis) has a right-to-left or explicit bidi formatting class.
-    if text
-        .iter()
-        .all(|&unit| unit < 0x0590 || (0x2010..=0x2027).contains(&unit))
-    {
-        return false;
+/// Facts about the rendered text used when preparing a paragraph for layout.
+#[derive(Default, PartialEq, Eq)]
+pub(super) struct TextFeatures {
+    pub(super) may_require_bidi_processing: bool,
+    pub(super) has_soft_hyphen: bool,
+}
+
+impl TextFeatures {
+    pub(super) fn of(text: &[u16]) -> Self {
+        // NB: No code point below U+0590 (Hebrew) or in U+2010..=U+2027 (general punctuation: dashes,
+        //     curly quotes, bullets, ellipsis) has a right-to-left or explicit bidi formatting class.
+        let mut check_bidi = false;
+        let mut has_soft_hyphen = false;
+        for &unit in text {
+            check_bidi |= unit >= 0x0590 && !(0x2010..=0x2027).contains(&unit);
+            has_soft_hyphen |= unit == super::text_chunker::SOFT_HYPHEN;
+        }
+        // SAFETY: The Unicode lookup only reads this borrowed text during the call.
+        let may_require_bidi_processing =
+            check_bidi && unsafe { unicode_text_may_require_bidi_processing(text.as_ptr(), text.len()) };
+        Self {
+            may_require_bidi_processing,
+            has_soft_hyphen,
+        }
     }
-    // SAFETY: The Unicode lookup only reads this borrowed text during the call.
-    unsafe { unicode_text_may_require_bidi_processing(text.as_ptr(), text.len()) }
 }
 
 fn map_code_points(source: &[u16], mapping: impl Fn(u32) -> u32) -> TransformedText {
@@ -463,6 +477,19 @@ fn math_auto(code_point: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn soft_hyphens_in_rendered_text_need_no_bidi_lookup() {
+        let mut text = vec![u16::from(b'a'); 128];
+        assert!(!TextFeatures::of(&text).has_soft_hyphen);
+        for at in 0..text.len() {
+            text[at] = super::super::text_chunker::SOFT_HYPHEN;
+            let features = TextFeatures::of(&text);
+            assert!(features.has_soft_hyphen);
+            assert!(!features.may_require_bidi_processing);
+            text[at] = u16::from(b'a');
+        }
+    }
 
     #[test]
     fn password_masking_counts_grapheme_clusters_and_preserves_dom_spans() {
