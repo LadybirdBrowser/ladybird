@@ -1770,6 +1770,14 @@ public:
     // AD-HOC: The WebExtension APIs of the document, which it keeps for as long as it lives.
     Vector<GC::Ref<GC::Cell>>& web_extension_contexts() { return m_web_extension_contexts; }
 
+    // AD-HOC: The embedder lets the document read and write the system clipboard without the user's activation.
+    struct ClipboardAccessGrantedByEmbedder {
+        bool read { false };
+        bool write { false };
+    };
+    ClipboardAccessGrantedByEmbedder clipboard_access_granted_by_embedder() const { return m_clipboard_access_granted_by_embedder; }
+    void set_clipboard_access_granted_by_embedder(ClipboardAccessGrantedByEmbedder access) { m_clipboard_access_granted_by_embedder = access; }
+
 protected:
     virtual void visit_edges(Cell::Visitor&) override;
 
@@ -2468,6 +2476,7 @@ private:
     GC::Ptr<Element> m_picture_in_picture_element;
 
     Vector<GC::Ref<GC::Cell>> m_web_extension_contexts;
+    ClipboardAccessGrantedByEmbedder m_clipboard_access_granted_by_embedder;
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
     Optional<Vector<URL::Origin>> m_internal_ancestor_origin_objects_list;
