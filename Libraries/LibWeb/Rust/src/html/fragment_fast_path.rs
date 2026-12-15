@@ -289,14 +289,7 @@ fn build(
                     }
                     None => create_an_element(main_thread, document, name, None, false, registry),
                 };
-                // OPTIMIZATION: The scanner only reuses a nonempty run on the tape for identical attributes.
-                //               If we kept the shared list for that run, skip making the names and values again.
-                if operation.length > 0
-                    && !tag_interface
-                        .repeated_attributes
-                        .as_ref()
-                        .is_some_and(|run| run.try_adopt(element, operation.start))
-                {
+                if operation.length > 0 {
                     // OPTIMIZATION: An input element leaves the steps for its checked and value attributes to the reset
                     //               algorithm, which runs below. The scanner only takes the Text and Checkbox states.
                     let is_input = element.class_id() == NodeClassId::HTMLInputElement;
@@ -306,69 +299,77 @@ fn build(
                             web_html_fragment_fast_path_set_parser_is_appending_attributes(element.cell(), true);
                         }
                     }
-                    attribute_names.clear();
-                    attribute_values.clear();
-                    let start = operation.start as usize;
-                    for attribute in &attributes[start..start + operation.length as usize] {
-                        let value = find_or_make_string(
-                            attribute.value_start,
-                            attribute.value_length,
-                            attribute.value_is_ascii,
-                        );
-                        let name = (attribute.name_start, attribute.name_length);
-                        let known = known_attribute_names
-                            .iter()
-                            .find(|known| match attribute.known_name {
-                                0 => known.known_name == 0 && names_are_equal(input, known.name, name),
-                                known_name => known.known_name == known_name,
-                            })
-                            .map(|known| known.qualified_name);
-                        let qualified_name = match known {
-                            Some(qualified_name) => qualified_name,
-                            None => {
-                                let local_name = match attribute.known_name {
-                                    0 => name_in(input, attribute.name_start, attribute.name_length),
-                                    // SAFETY: The scanner gives the raw word of a live interned string.
-                                    known_name => unsafe { ak::Utf16FlyString::from_raw_borrowed(known_name) },
-                                };
-                                // SAFETY: The interned string is live for the call.
-                                let qualified_name =
-                                    unsafe { qualified_name::ensure(main_thread, local_name.raw_identity(), 0, 0) };
-                                if known_attribute_names.len() < MAX_KNOWN_ATTRIBUTE_NAMES {
-                                    known_attribute_names.push(KnownAttributeName {
-                                        known_name: attribute.known_name,
-                                        name,
-                                        qualified_name,
-                                    });
-                                } else {
-                                    uncached_attribute_names.push(qualified_name);
+                    // OPTIMIZATION: The scanner only reuses a nonempty run on the tape for identical attributes.
+                    //               If we kept the shared list for that run, skip making the names and values again.
+                    if !tag_interface
+                        .repeated_attributes
+                        .as_ref()
+                        .is_some_and(|run| run.try_adopt(main_thread, element, operation.start))
+                    {
+                        attribute_names.clear();
+                        attribute_values.clear();
+                        let start = operation.start as usize;
+                        for attribute in &attributes[start..start + operation.length as usize] {
+                            let value = find_or_make_string(
+                                attribute.value_start,
+                                attribute.value_length,
+                                attribute.value_is_ascii,
+                            );
+                            let name = (attribute.name_start, attribute.name_length);
+                            let known = known_attribute_names
+                                .iter()
+                                .find(|known| match attribute.known_name {
+                                    0 => known.known_name == 0 && names_are_equal(input, known.name, name),
+                                    known_name => known.known_name == known_name,
+                                })
+                                .map(|known| known.qualified_name);
+                            let qualified_name = match known {
+                                Some(qualified_name) => qualified_name,
+                                None => {
+                                    let local_name = match attribute.known_name {
+                                        0 => name_in(input, attribute.name_start, attribute.name_length),
+                                        // SAFETY: The scanner gives the raw word of a live interned string.
+                                        known_name => unsafe { ak::Utf16FlyString::from_raw_borrowed(known_name) },
+                                    };
+                                    // SAFETY: The interned string is live for the call.
+                                    let qualified_name =
+                                        unsafe { qualified_name::ensure(main_thread, local_name.raw_identity(), 0, 0) };
+                                    if known_attribute_names.len() < MAX_KNOWN_ATTRIBUTE_NAMES {
+                                        known_attribute_names.push(KnownAttributeName {
+                                            known_name: attribute.known_name,
+                                            name,
+                                            qualified_name,
+                                        });
+                                    } else {
+                                        uncached_attribute_names.push(qualified_name);
+                                    }
+                                    qualified_name
                                 }
-                                qualified_name
-                            }
-                        };
-                        attribute_names.push(qualified_name.as_ptr());
-                        attribute_values.push(value.into_raw());
-                    }
-                    // OPTIMIZATION: The element is new and has no parent yet, and no script runs until it is inserted,
-                    //               so the steps for the change that can do nothing for it are left out. All of its
-                    //               attributes are appended in one call, which makes its list with room for them at
-                    //               once.
-                    // SAFETY: The element is new, the names are held for the call, and each value is a reference
-                    //         that passes to the call. The document keeps the lists, which nothing else borrows.
-                    unsafe {
-                        append_attributes_to_new_element(
-                            main_thread,
-                            element,
-                            &attribute_names,
-                            &attribute_values,
-                            shared_lists,
-                            operation.start,
-                            &mut tag_interface.repeated_attributes,
-                        );
-                    }
-                    // NB: The element holds references of its own to the names.
-                    for name in uncached_attribute_names.drain(..) {
-                        release_qualified_name(main_thread, name);
+                            };
+                            attribute_names.push(qualified_name.as_ptr());
+                            attribute_values.push(value.into_raw());
+                        }
+                        // OPTIMIZATION: The element is new and has no parent yet, and no script runs until it is inserted,
+                        //               so the steps for the change that can do nothing for it are left out. All of its
+                        //               attributes are appended in one call, which makes its list with room for them at
+                        //               once.
+                        // SAFETY: The element is new, the names are held for the call, and each value is a reference
+                        //         that passes to the call. The document keeps the lists, which nothing else borrows.
+                        unsafe {
+                            append_attributes_to_new_element(
+                                main_thread,
+                                element,
+                                &attribute_names,
+                                &attribute_values,
+                                shared_lists,
+                                operation.start,
+                                &mut tag_interface.repeated_attributes,
+                            );
+                        }
+                        // NB: The element holds references of its own to the names.
+                        for name in uncached_attribute_names.drain(..) {
+                            release_qualified_name(main_thread, name);
+                        }
                     }
                     if is_input {
                         // SAFETY: The element is live.
