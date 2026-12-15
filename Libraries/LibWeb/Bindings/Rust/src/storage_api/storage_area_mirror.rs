@@ -375,11 +375,8 @@ impl MirrorState {
     // A change another process made, as the owner serialized it. One that reached the owner before a write this
     // process still has pending predates that write, so the mirror already shows the later state and leaves it be.
     // While a clear is pending, that goes for every change.
+    // The change still goes into what the pending writes replaced, so that undoing one that fails restores it.
     fn apply_remote_change(&mut self, key: Option<&Utf16String>, new_value: Option<&Utf16String>) {
-        if self.pending_clear_count > 0 {
-            return;
-        }
-
         let Some(key) = key else {
             // The owner emptied the bottle before applying this process's pending writes, so those come back on top.
             self.map.apply_clear();
@@ -387,17 +384,44 @@ impl MirrorState {
             return;
         };
 
-        if self.pending_count_by_key.contains_key(key) {
+        let entry = new_value.map(|value| Entry {
+            value: value.clone(),
+            quota_size: storage_quota_size(key) + storage_quota_size(value),
+        });
+
+        if self.pending_clear_count == 0 && !self.pending_count_by_key.contains_key(key) {
+            match entry {
+                Some(entry) => self.map.apply_set(key.clone(), entry.value, entry.quota_size),
+                None => self.map.apply_remove(key),
+            }
             return;
         }
 
-        match new_value {
-            Some(value) => self.map.apply_set(
-                key.clone(),
-                value.clone(),
-                storage_quota_size(key) + storage_quota_size(value),
-            ),
-            None => self.map.apply_remove(key),
+        // The oldest pending write of this key, or the oldest pending clear, replaced what the key held before them.
+        for write in &mut self.pending_writes[self.first_pending_write..] {
+            match (&write.key, &mut write.replaced) {
+                (Some(write_key), Replaced::Entry(replaced)) if write_key == key => {
+                    *replaced = entry;
+                    return;
+                }
+                (None, Replaced::Entries(entries, quota_used)) => {
+                    // NB: A key that is set again keeps its place, as in the owner's map.
+                    match entry {
+                        Some(entry) => {
+                            *quota_used -= entries.get(key).map_or(0, |old| old.quota_size);
+                            *quota_used += entry.quota_size;
+                            entries.set(key.clone(), entry);
+                        }
+                        None => {
+                            if let Some(old) = entries.remove(key) {
+                                *quota_used -= old.quota_size;
+                            }
+                        }
+                    }
+                    return;
+                }
+                _ => {}
+            }
         }
     }
 }
@@ -1172,6 +1196,53 @@ mod tests {
         assert_eq!(mirror.quota_used(), 4 + quota_of("c", "3"));
         assert_eq!(mirror.pending_write_count(), 1);
         assert_eq!(reported.changes.len(), 2);
+    }
+
+    #[test]
+    fn a_failed_write_restores_the_remote_changes_that_arrived_while_it_was_pending() {
+        let f = Fixture::new();
+        *f.client.keys.borrow_mut() = vec![string("a"), string("b")];
+        *f.client.values.borrow_mut() = vec![string("1"), string("2")];
+        f.client.usage.set(4);
+        let mirror = f.mirror("remote.example");
+
+        // A set fails after another process set the same key.
+        let _ = mirror.set(&f.requester(), &string("a"), &string("x"), URL);
+        let id = f.client.last_id();
+        let _ = StorageAreaMirror::did_change(id, some("a"), some("1"), some("r"), URL.into());
+        assert_eq!(mirror.get(&f.requester(), &string("a")), some("x"));
+        let _ = StorageAreaMirror::did_fail_write(id).expect("the area is mirrored");
+        assert_eq!(mirror.get(&f.requester(), &string("a")), some("r"));
+        assert_eq!(mirror.quota_used(), 4);
+
+        // A set fails after another process removed the same key.
+        let _ = mirror.set(&f.requester(), &string("b"), &string("x"), URL);
+        let _ = StorageAreaMirror::did_change(id, some("b"), some("2"), None, URL.into());
+        let _ = StorageAreaMirror::did_fail_write(id).expect("the area is mirrored");
+        assert_eq!(mirror.get(&f.requester(), &string("b")), None);
+        assert_eq!(mirror.quota_used(), 2);
+
+        // A clear fails after another process set an existing key, set a new one and removed another, and the keys
+        // keep the owner's order: a key that is set again keeps its place.
+        let _ = mirror.set(&f.requester(), &string("b"), &string("2"), URL);
+        StorageAreaMirror::did_acknowledge_write(id);
+        let _ = mirror.set(&f.requester(), &string("d"), &string("4"), URL);
+        StorageAreaMirror::did_acknowledge_write(id);
+        assert_eq!(mirror.keys(&f.requester()), vec![string("a"), string("b"), string("d")]);
+        assert!(mirror.clear(&f.requester(), URL));
+        let _ = StorageAreaMirror::did_change(id, some("a"), some("r"), some("9"), URL.into());
+        let _ = StorageAreaMirror::did_change(id, some("c"), None, some("3"), URL.into());
+        let _ = StorageAreaMirror::did_change(id, some("b"), some("2"), None, URL.into());
+        assert_eq!(mirror.size(&f.requester()), 0);
+        let _ = StorageAreaMirror::did_fail_write(id).expect("the area is mirrored");
+        assert_eq!(mirror.keys(&f.requester()), vec![string("a"), string("d"), string("c")]);
+        assert_eq!(mirror.get(&f.requester(), &string("a")), some("9"));
+        assert_eq!(mirror.get(&f.requester(), &string("c")), some("3"));
+        assert_eq!(
+            mirror.quota_used(),
+            quota_of("a", "9") + quota_of("d", "4") + quota_of("c", "3")
+        );
+        assert_eq!(mirror.pending_write_count(), 0);
     }
 
     // A script can queue thousands of writes in one task; their acknowledgments arrive after it yields. Each one has to
