@@ -2254,23 +2254,16 @@ impl StyleEngine {
                 .deepest_element
                 .fetch_max(deepest, std::sync::atomic::Ordering::Relaxed);
         }
-        let live_animation_overlays_before = self.retained.computed_group_sets.live_animation_overlay_records();
-        let mut retired_nodes: Vec<StyleNodeID> = Vec::new();
-        let mut departed: Vec<StyleNodeID> = self
-            .retained
-            .projection
+        let mut retired_nodes: Vec<_> = projection
             .relations_written()
-            .filter(|&node| self.retained.projection.written_relations(node).is_none())
+            .filter(|&node| projection.written_relations(node).is_none() && self.retained.tree.is_live(node))
             .collect();
-        departed.sort_unstable();
-        for node in departed {
-            if !self.retained.tree.is_live(node) {
-                continue;
-            }
-            self.retained.retire_node_state(node);
-            retired_nodes.push(node);
-        }
         if !retired_nodes.is_empty() {
+            let live_animation_overlays_before = self.retained.computed_group_sets.live_animation_overlay_records();
+            retired_nodes.sort_unstable();
+            for &node in &retired_nodes {
+                self.retained.retire_node_state(node);
+            }
             // NB: The host retired the elements' rows as it published their departure.
             self.retained.tree.retire_elements(&retired_nodes);
             let live_animation_overlays_after = self.retained.computed_group_sets.live_animation_overlay_records();
