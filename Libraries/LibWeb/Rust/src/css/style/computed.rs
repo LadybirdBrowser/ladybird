@@ -352,6 +352,11 @@ impl<'a> ViewLonghands<'a> {
             .map_or(self.0.facts().display(), crate::css::style_compute::display_of)
     }
 
+    /// The writing mode and direction of the base record, before animations compose.
+    pub(crate) fn flow(self) -> (u8, u8) {
+        self.0.value_groups().inherited_bits().flow()
+    }
+
     /// The computed `writing-mode` with what `overlay` composes over it.
     pub(crate) fn effective_writing_mode(
         self,

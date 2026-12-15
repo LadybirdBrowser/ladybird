@@ -4587,11 +4587,7 @@ fn adjust_computed_box(
     let mut box_type_input = *box_type_input;
     box_type_input.display = display_before;
     box_type_input.float_value = inputs.float_value;
-    box_type_input.writing_mode = writing_mode_and_direction_of(
-        Some(writer.value(prop::WRITING_MODE)),
-        Some(writer.value(prop::DIRECTION)),
-    )
-    .0;
+    box_type_input.writing_mode = writer.bits().inherited.bits.writing_mode();
     box_type_input.position = inputs.position;
     box_type_input.force_line_height_normal &= keyword_of(prop::APPEARANCE) != keyword::NONE;
     box_type_input.webkit_box_layout_transformation_applies =
@@ -5349,12 +5345,6 @@ fn append_transition_longhands(
     }
 }
 
-fn computed_writing_mode_and_direction(longhands: crate::css::style::ViewLonghands<'_>) -> (u8, u8) {
-    use crate::css::property_metadata::property_id as prop;
-
-    writing_mode_and_direction_of(longhands.handle(prop::WRITING_MODE), longhands.handle(prop::DIRECTION))
-}
-
 /// The writing mode and direction the computed `writing-mode` and `direction` values hold.
 pub(crate) fn writing_mode_and_direction_of(
     writing_mode: Option<&RetainedStyleValueData>,
@@ -5433,8 +5423,7 @@ pub(crate) fn transition_entries(
     let timing_function_values = computed_value_list(longhands, prop::TRANSITION_TIMING_FUNCTION);
     let delay_values = computed_value_list(longhands, prop::TRANSITION_DELAY);
     let behavior_values = computed_value_list(longhands, prop::TRANSITION_BEHAVIOR);
-    let (writing_mode, direction) =
-        writing_mode_and_direction_of(longhands.handle(prop::WRITING_MODE), longhands.handle(prop::DIRECTION));
+    let (writing_mode, direction) = longhands.flow();
 
     let mut entries: Vec<crate::css::transition::TransitionEntry> = Vec::new();
     // Where each longhand's entry is in `entries`, so a longhand named again takes the later entry's place.
@@ -7011,7 +7000,7 @@ pub unsafe extern "C" fn rust_compute_css_keyframe_values(
     description.animation = EffectAnimation::Animation(crate::animations::easing::CompactEasing::Linear);
     let effect = PublishedEffect::new(std::sync::Arc::new(description));
     let resolved = with_engine(read, host, |engine| {
-        let (writing_mode, direction) = computed_writing_mode_and_direction(sample.longhands);
+        let (writing_mode, direction) = sample.longhands.flow();
         let conversions = std::cell::RefCell::new(anim::KeyframeConversionCache::new(
             None,
             sample.stores,
@@ -7456,7 +7445,7 @@ fn begin_animation_sample(
         return finished(Cleared);
     };
     let pseudo = input.pseudo();
-    let (writing_mode, direction) = computed_writing_mode_and_direction(input.longhands);
+    let (writing_mode, direction) = input.longhands.flow();
     let description = |composed: &crate::css::animation::SampledAnimationEffect| {
         descriptions
             .iter()
