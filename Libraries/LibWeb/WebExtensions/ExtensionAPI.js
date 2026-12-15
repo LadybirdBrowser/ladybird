@@ -68,6 +68,8 @@
     const fetchFunction = globalObject.fetch;
     const createImageBitmapFunction = globalObject.createImageBitmap;
     const OffscreenCanvasConstructor = globalObject.OffscreenCanvas;
+    const ImageConstructor = globalObject.Image;
+    const HTMLImageElementPrototypeDecode = globalObject.HTMLImageElement?.prototype.decode;
     const NumberPrototypeToString = Number.prototype.toString;
     const MathMax = Math.max;
     const MathRound = Math.round;
@@ -2496,7 +2498,27 @@
             throw new ErrorConstructor(`The icon ${path} could not be loaded`);
         }
         if (!response.ok) throw new ErrorConstructor(`The icon ${path} could not be loaded`);
-        return await call(createImageBitmapFunction, globalObject, await response.blob());
+        const blob = await response.blob();
+        // NB: An image element decodes an SVG image as every image of a page is, with no scripts and no resources of its
+        //     own, and the canvas rasterizes it at the size that the icon is drawn at. A page with no document has no
+        //     image element, and gets the error of createImageBitmap() for an SVG image.
+        if (blob.type !== "image/svg+xml" || ImageConstructor === undefined)
+            return await call(createImageBitmapFunction, globalObject, blob);
+        const image = new ImageConstructor();
+        image.src = url;
+        try {
+            await call(HTMLImageElementPrototypeDecode, image);
+        } catch {
+            throw new ErrorConstructor(`The icon ${path} could not be decoded`);
+        }
+        // NB: An SVG image is drawn as large as an icon goes, keeping its aspect ratio, or square if it has none.
+        const hasSize = image.naturalWidth > 0 && image.naturalHeight > 0;
+        const width = hasSize ? image.naturalWidth : 1;
+        const height = hasSize ? image.naturalHeight : 1;
+        const scale = MAX_ICON_IMAGE_SIZE / MathMax(width, height);
+        image.width = MathMax(1, MathRound(width * scale));
+        image.height = MathMax(1, MathRound(height * scale));
+        return image;
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserAction/ImageDataType
