@@ -2337,10 +2337,7 @@ unsafe fn value_in_groups_of<'a>(
     bits: &StyleBits,
     property: u16,
 ) -> &'a RetainedStyleValueData {
-    // SAFETY: As the caller guarantees.
-    let property = GROUP_VALUE_LAYOUT.resolved(property, |property| unsafe {
-        value_in_groups_of(group_of, bits, property)
-    });
+    let property = GROUP_VALUE_LAYOUT.resolved(property, bits.inherited.bits);
     let place = GROUP_VALUE_LAYOUT.place_of(property);
     if let Some(field) = place.bit_field() {
         return bits.value(field);
@@ -3372,6 +3369,10 @@ impl_bit_word!(InheritedBits, Inherited);
 impl_bit_word!(ResetBits, Reset);
 
 impl crate::css::computed_value_types::InheritedBits {
+    pub(crate) fn flow(self) -> (u8, u8) {
+        (self.writing_mode(), self.direction())
+    }
+
     pub(crate) fn writing_mode(self) -> u8 {
         self.get(StyleBitField::WritingMode)
     }
@@ -4109,28 +4110,18 @@ impl GroupValueLayout {
         self.places[longhand.index()] != LonghandPlace::NONE
     }
 
-    /// The longhand whose value is the computed value of `property`, among values `value_of`
-    /// answers: `property` itself, or for a logical alias holding no value of its own, the
-    /// physical longhand it maps to in the flow of the writing mode and direction those values
-    /// hold. https://drafts.csswg.org/css-logical/#box
-    /// NB: A logical alias computes as the physical longhand it maps to, so its value is that
-    ///     longhand's, held once.
-    pub(crate) fn resolved<'v>(&self, property: u16, value_of: impl Fn(u16) -> &'v RetainedStyleValueData) -> u16 {
-        use crate::css::property_metadata::property_id;
+    /// A logical alias that holds no value of its own reads the physical longhand it maps to
+    /// in this flow. The inherited bits already hold the writing mode and direction.
+    /// https://drafts.csswg.org/css-logical/#box
+    fn resolved(&self, property: u16, inherited: InheritedBits) -> u16 {
         if self.holds_value(LonghandID::new(property)) {
             return property;
         }
-        let (writing_mode, direction) = match (
-            value_of(property_id::WRITING_MODE).optional_data(),
-            value_of(property_id::DIRECTION).optional_data(),
-        ) {
-            (Some(_), Some(_)) => crate::css::style_compute::writing_mode_and_direction_of(
-                Some(value_of(property_id::WRITING_MODE)),
-                Some(value_of(property_id::DIRECTION)),
-            ),
-            _ => (0, 0),
-        };
-        crate::css::style_compute::map_logical_alias_to_physical(property, writing_mode, direction)
+        crate::css::style_compute::map_logical_alias_to_physical(
+            property,
+            inherited.writing_mode(),
+            inherited.direction(),
+        )
     }
 
     fn place_of(&self, property: u16) -> LonghandPlace {
@@ -4705,7 +4696,7 @@ impl GroupValues<'_> {
 
     /// The computed value of `property`.
     pub(crate) fn value(&self, property: u16) -> &RetainedStyleValueData {
-        let property = GROUP_VALUE_LAYOUT.resolved(property, |property| self.value(property));
+        let property = GROUP_VALUE_LAYOUT.resolved(property, self.bits.inherited.bits);
         let place = GROUP_VALUE_LAYOUT.place_of(property);
         if let Some(field) = place.bit_field() {
             return self.bits.value(field);
@@ -5069,7 +5060,7 @@ impl<'a> GroupValuesWriter<'a> {
 
     /// The computed value of `property` written so far.
     pub(crate) fn value(&self, property: u16) -> &RetainedStyleValueData {
-        let property = GROUP_VALUE_LAYOUT.resolved(property, |property| self.value(property));
+        let property = GROUP_VALUE_LAYOUT.resolved(property, self.bits.inherited.bits);
         let place = GROUP_VALUE_LAYOUT.place_of(property);
         if let Some(field) = place.bit_field() {
             return self.bits.value(field);
@@ -5088,7 +5079,7 @@ impl<'a> GroupValuesWriter<'a> {
     /// Whether the value of `property` differs from what the writer was seeded with, the bits
     /// standing as `seeded_bits`.
     pub(crate) fn moved_from_seed(&self, property: u16, seeded_bits: StyleBits) -> bool {
-        let property = GROUP_VALUE_LAYOUT.resolved(property, |property| self.value(property));
+        let property = GROUP_VALUE_LAYOUT.resolved(property, self.bits.inherited.bits);
         let place = GROUP_VALUE_LAYOUT.place_of(property);
         if let Some(field) = place.bit_field() {
             return self.bits.get(field) != seeded_bits.get(field);
@@ -7146,6 +7137,35 @@ mod tests {
             for descriptor in group_field_descriptors(group) {
                 let declared = crate::css::property_metadata::property_style_group_index(descriptor.property_id);
                 assert_eq!(declared.map(usize::from), Some(group));
+            }
+        }
+    }
+
+    #[test]
+    fn logical_longhands_read_the_physical_value_for_each_flow() {
+        use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID};
+        use crate::css::style_compute::{DIRECTION_COUNT, WRITING_MODE_COUNT, map_logical_alias_to_physical};
+        let layout = GroupValueLayout::get();
+        for mode in 0..WRITING_MODE_COUNT as u8 {
+            for direction in 0..DIRECTION_COUNT as u8 {
+                let bits = StyleBits::INITIAL
+                    .with(StyleBitField::WritingMode, mode)
+                    .with(StyleBitField::Direction, direction);
+                let keyword_flow = crate::css::style_compute::writing_mode_and_direction_of(
+                    Some(bits.value(StyleBitField::WritingMode)),
+                    Some(bits.value(StyleBitField::Direction)),
+                );
+                assert_eq!(bits.inherited.bits.flow(), keyword_flow);
+                for property in FIRST_LONGHAND_PROPERTY_ID..=LAST_LONGHAND_PROPERTY_ID {
+                    let resolved = layout.resolved(property, bits.inherited.bits);
+                    let expected = if layout.holds_value(LonghandID::new(property)) {
+                        property
+                    } else {
+                        map_logical_alias_to_physical(property, mode, direction)
+                    };
+                    assert_eq!(resolved, expected);
+                    assert!(layout.holds_value(LonghandID::new(resolved)));
+                }
             }
         }
     }

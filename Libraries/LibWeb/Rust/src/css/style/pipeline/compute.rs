@@ -1029,10 +1029,7 @@ impl RetainedState {
         // a quirks-mode body or table cell, so it reads which margins those are. Only a quirks-mode document
         // records them, so they split no style groups anywhere else.
         if self.document_style_computation_inputs.in_quirks_mode {
-            let (writing_mode, direction) = crate::css::style_compute::writing_mode_and_direction_of(
-                writer.get(prop::WRITING_MODE),
-                writer.get(prop::DIRECTION),
-            );
+            let (writing_mode, direction) = writer.bits().inherited.bits.flow();
             writer.set_user_agent_margin_sides(user_agent_margin_sides(
                 winners,
                 |winner| cascade.priority_of(winner.source, winner.important),
@@ -1451,9 +1448,7 @@ impl RetainedState {
         quirks_color: Option<&RetainedStyleValueData>,
     ) {
         use crate::css::property_metadata::property_id as prop;
-        use crate::css::style_compute::{
-            initial_value_handle, keyword, writing_mode_and_direction_of, writing_mode_from_specified_keyword,
-        };
+        use crate::css::style_compute::{keyword, writing_mode_from_specified_keyword};
 
         decided.easy.clear();
         decided.hard.clear();
@@ -1467,24 +1462,8 @@ impl RetainedState {
         // back below a revert, the place of that declaration and of the revert.
         let mut resolved: Vec<(_, _, Option<RolledBack>)> = Vec::with_capacity(winners.len());
         let mut rolled_below = false;
-        let initial_flow = writing_mode_and_direction_of(
-            Some(initial_value_handle(prop::WRITING_MODE)),
-            Some(initial_value_handle(prop::DIRECTION)),
-        );
-        let inherited_flow = writing_mode_and_direction_of(
-            Some(
-                defaulting
-                    .parent
-                    .value(prop::WRITING_MODE)
-                    .unwrap_or_else(|| initial_value_handle(prop::WRITING_MODE)),
-            ),
-            Some(
-                defaulting
-                    .parent
-                    .value(prop::DIRECTION)
-                    .unwrap_or_else(|| initial_value_handle(prop::DIRECTION)),
-            ),
-        );
+        let initial_flow = crate::css::computed_value_types::InheritedBits::INITIAL.flow();
+        let inherited_flow = defaulting.parent.flow().unwrap_or(initial_flow);
         let mut flow = inherited_flow;
         // Resolve the mapping before searching the lower cascade for either half of a logical pair.
         let native_sources = cascade.native_appearance_sources();
@@ -2527,12 +2506,7 @@ impl WinnerDefaulting<'_> {
         {
             return None;
         }
-        self.parent
-            .value(prop::WRITING_MODE)
-            .zip(self.parent.value(prop::DIRECTION))
-            .map(|(writing_mode, direction)| {
-                crate::css::style_compute::writing_mode_and_direction_of(Some(writing_mode), Some(direction))
-            })
+        self.parent.flow()
     }
 }
 
@@ -2544,6 +2518,19 @@ struct ParentValues<'a> {
 }
 
 impl<'a> ParentValues<'a> {
+    /// The flow inherited from the parent, including any animations it hands down.
+    fn flow(self) -> Option<(u8, u8)> {
+        use crate::css::property_metadata::property_id as prop;
+        let longhands = self.longhands?;
+        if self.overlay.is_none() {
+            return Some(longhands.flow());
+        }
+        Some(crate::css::style_compute::writing_mode_and_direction_of(
+            self.value(prop::WRITING_MODE),
+            self.value(prop::DIRECTION),
+        ))
+    }
+
     /// A parent's computed value: its record's, or its table's with the animated value it hands
     /// down where its animations compose.
     fn value(self, property: u16) -> Option<&'a RetainedStyleValueData> {
