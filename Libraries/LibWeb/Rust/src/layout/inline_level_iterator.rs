@@ -3146,32 +3146,25 @@ impl InlineLevelIterator {
             return iterator;
         }
         let items = iterator.items.into_vec();
-        let shared_items: std::rc::Rc<[Item]> = items.as_slice().into();
+        // A run that laid out atomic inlines still needs its own queue. Otherwise
+        // give the items to the cache and use the shared queue from the first run.
+        let (shared_items, items) = if items.iter().any(|item| item.type_ == ItemType::Element) {
+            (std::rc::Rc::from(items.as_slice()), ItemQueue::Owned(items.into_iter()))
+        } else {
+            let shared: std::rc::Rc<[Item]> = items.into();
+            (shared.clone(), ItemQueue::Shared { items: shared, next: 0 })
+        };
         cache.items_by_block_container.borrow_mut().insert(
             containing_block,
             SharedInlineItems {
                 inline_basis,
-                items: shared_items.clone(),
+                items: shared_items,
                 entered_box_model_nodes: iterator.entered_box_model_nodes.as_slice().into(),
                 empty_inline_boxes: iterator.empty_inline_boxes.clone(),
                 prepared: iterator.prepared.clone(),
             },
         );
-        let laid_out_atomic_inlines = items.iter().any(|item| item.type_ == ItemType::Element);
-        Self {
-            entered_box_model_nodes: iterator.entered_box_model_nodes,
-            empty_inline_boxes: iterator.empty_inline_boxes,
-            items: if laid_out_atomic_inlines {
-                ItemQueue::Owned(items.into_iter())
-            } else {
-                ItemQueue::Shared {
-                    items: shared_items,
-                    next: 0,
-                }
-            },
-            items_kept_for_looking_ahead: 0,
-            prepared: iterator.prepared,
-        }
+        Self { items, ..iterator }
     }
 
     pub(crate) fn for_intrinsic_inline_size(
