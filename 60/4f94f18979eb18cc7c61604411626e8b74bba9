@@ -1,0 +1,13 @@
+Ladybird requires the device and driver IDs to match whenever the
+window system names a GPU. Without a preference, Vulkan can still
+choose a discrete GPU. This keeps the probe and the compositor on
+the same selection policy.
+
+In the Linux sources, WebKit’s Instance::deviceForDisplay() tries
+UUIDs, PCI and DRM information, then a single device of the right
+kind. It can decline Vulkan if the choice is ambiguous. Gecko’s
+GetAndInitDeviceDisplay() checks gfxVars::DrmRenderDevice() before
+the GTK headless path tries a surfaceless display. Chromium’s DRM
+GetPreferredEGLDevice() can pick the first device if no preferred
+driver matches. Ladybird is stricter with an explicit identity,
+since its shared frames have to import on the named GPU.
