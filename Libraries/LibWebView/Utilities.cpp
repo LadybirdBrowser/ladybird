@@ -116,4 +116,17 @@ ByteString sleep_inhibition_reason(StringView activity, URL::URL const& url, IsP
     return ByteString::formatted("{} on {}", activity, host);
 }
 
+void warn_of_store_write_failure(StringView database_name, Atomic<bool>& has_warned, ErrorOr<void> const& result)
+{
+    if (!result.is_error() || has_warned.exchange(true))
+        return;
+    warnln("Unable to write to the {} database, which may be read-only or full: {}", database_name, result.error());
+}
+
+void warn_of_store_delete_failure(StringView database_name, ErrorOr<void> const& result)
+{
+    if (result.is_error())
+        warnln("Unable to remove entries from the {} database, which may be read-only or full: {}", database_name, result.error());
+}
+
 }
