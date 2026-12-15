@@ -276,8 +276,8 @@ fn build(
     let attributes = fragment.attributes();
     for operation in fragment.operations() {
         match operation.kind {
-            RustFfiHtmlFragmentOperationKind::OpenElement | RustFfiHtmlFragmentOperationKind::AppendVoidElement => {
-                let tag_interface = &mut tag_interfaces[usize::from(operation.tag_slot)];
+            RustFfiHtmlFragmentOperationKind::AppendElement { tag_slot, is_void } => {
+                let tag_interface = &mut tag_interfaces[usize::from(tag_slot)];
                 // SAFETY: The name is held.
                 let name = unsafe { tag_interface.qualified_name.as_ref() };
                 let element = match tag_interface.interface {
@@ -384,22 +384,22 @@ fn build(
                     None => top_level_nodes.push(element),
                     Some(parent) => append_new_child_for_parser(parent, element),
                 }
-                if operation.kind == RustFfiHtmlFragmentOperationKind::OpenElement {
+                if !is_void {
                     parent = Some(element);
                 }
             }
-            RustFfiHtmlFragmentOperationKind::CloseElement => {
-                parent = parent.expect("the scanner matched every end tag").parent();
-            }
-            RustFfiHtmlFragmentOperationKind::AppendText => {
+            RustFfiHtmlFragmentOperationKind::AppendText {
+                is_ascii,
+                is_newline_then_spaces,
+            } => {
                 // NB: The scanner marks a run of a newline followed by spaces, so the text is not compared with one here.
-                let data = if operation.is_newline_then_spaces
+                let data = if is_newline_then_spaces
                     && operation.length > 1
                     && (operation.length as usize) < NEWLINE_THEN_SPACES_TABLE_SIZE
                 {
                     newline_then_spaces_string(operation.length as usize)
                 } else {
-                    find_or_make_string(operation.start, operation.length, operation.is_ascii)
+                    find_or_make_string(operation.start, operation.length, is_ascii)
                 };
                 // OPTIMIZATION: Text in an element is made and appended to it in one step.
                 match parent {
@@ -407,6 +407,9 @@ fn build(
                     Some(parent) => append_new_text_for_parser(main_thread, parent, data),
                 }
             }
+        }
+        for _ in 0..operation.close_count {
+            parent = parent.expect("the scanner matched every end tag").parent();
         }
     }
     for tag_interface in tag_interfaces {
