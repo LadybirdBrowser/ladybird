@@ -1874,9 +1874,12 @@ impl RetainedState {
         let prepared = checks.dependencies();
         let dependencies =
             (prepared & winner_store::DEPENDENCIES_COMPUTED != 0).then(|| winner_store::unpack_dependencies(prepared));
-        let computation = match value
-            .optional_data()
-            .is_some_and(|data| crate::css::style_compute::value_computes_directly(property, data, dependencies))
+        // A plain declaration has already passed value_computes_directly() when its
+        // written value was prepared, even if another winner needs a full computation.
+        let computation = match checks.is_plain()
+            || value
+                .optional_data()
+                .is_some_and(|data| crate::css::style_compute::value_computes_directly(property, data, dependencies))
         {
             true => WinnerComputation::Direct(dependencies),
             false => WinnerComputation::Full,
