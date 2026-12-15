@@ -3,7 +3,7 @@
 <script>
     // A page of an extension with the clipboardWrite and clipboardRead permissions writes and reads the clipboard
     // without the user's activation, also in a frame of a web page and in its background page, which no view shows.
-    // A page of an extension without them, and a web page, may not.
+    // A page of an extension without them, a page that outlives its extension, and a web page, may not.
     promiseTest(async () => {
         const describe = promise =>
             promise.then(
@@ -25,8 +25,11 @@
             const { write, read, background } = await answer;
             println(`${name}: writeText() ${write}, readText() ${read}`);
             println(`${name} background page: writeText() ${background.write}, readText() ${background.read}`);
-            iframe.remove();
             await internals.unloadExtension(id);
+            const afterUnload = nextMessage();
+            iframe.contentWindow.postMessage(`text of ${name} after unload`, "*");
+            println(`${name} after unload: writeText() ${(await afterUnload).write}`);
+            iframe.remove();
         };
 
         internals.setClipboardFile("other.txt", "text/plain", "other application");
