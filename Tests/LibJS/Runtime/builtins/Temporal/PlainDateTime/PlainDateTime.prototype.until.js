@@ -58,6 +58,15 @@ describe("correct behavior", () => {
             expect(plainDateTime.until(other, { largestUnit }).toString()).toBe(expected);
         }
     });
+
+    test("rounding a difference just short of a whole number of days", () => {
+        const start = new Temporal.PlainDateTime(1600, 1, 1);
+        const end = new Temporal.PlainDateTime(2000, 1, 1, 23, 59, 59, 999, 999);
+        const options = { largestUnit: "day", smallestUnit: "microsecond" };
+
+        expect(start.until(end, options).toString()).toBe("P146097DT23H59M59.999999S");
+        expect(end.until(start, options).toString()).toBe("-P146097DT23H59M59.999999S");
+    });
 });
 
 describe("errors", () => {

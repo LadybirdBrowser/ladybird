@@ -121,6 +121,20 @@ describe("correct behavior", () => {
         expect(result.toString()).toBe("PT0S");
     });
 
+    test("time just short of a whole number of days", () => {
+        const duration = new Temporal.Duration(0, 0, 0, 146097, 23, 59, 59, 999, 999, 999);
+        const relativeTo = new Temporal.PlainDate(2000, 1, 1);
+        const options = { largestUnit: "day", smallestUnit: "microsecond", relativeTo };
+
+        const down = { ...options, roundingMode: "trunc" };
+        expect(duration.round(down).toString()).toBe("P146097DT23H59M59.999999S");
+        expect(duration.negated().round(down).toString()).toBe("-P146097DT23H59M59.999999S");
+
+        const up = { ...options, roundingMode: "expand" };
+        expect(duration.round(up).toString()).toBe("P146098D");
+        expect(duration.negated().round(up).toString()).toBe("-P146098D");
+    });
+
     test("leap day rounding", () => {
         const duration = new Temporal.Duration(1, 0, 0, 0, 1);
         const relativeTo = new Temporal.PlainDate(2020, 2, 29);
