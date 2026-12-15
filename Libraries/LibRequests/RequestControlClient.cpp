@@ -131,6 +131,25 @@ void RequestControlClient::web_request_headers_received(int client_id, Optional<
     on_web_request_headers_received(client_id, page_id, web_request_id, extension_request_id, url, method, resource_type, document_url, document_namespace_id, document_local_id, status_code, response_headers, from_cache, move(decide));
 }
 
+// NB: The UI process only gets these for filters that it asked for, which have their handlers set up first.
+void RequestControlClient::response_body_filter_data(u64 filter_id, ByteBuffer data)
+{
+    if (on_response_body_filter_data)
+        on_response_body_filter_data(filter_id, move(data));
+}
+
+void RequestControlClient::response_body_filter_finished(u64 filter_id)
+{
+    if (on_response_body_filter_finished)
+        on_response_body_filter_finished(filter_id);
+}
+
+void RequestControlClient::response_body_filter_failed(u64 filter_id, u8 reason)
+{
+    if (on_response_body_filter_failed)
+        on_response_body_filter_failed(filter_id, reason);
+}
+
 void RequestControlClient::look_up_known_hsts_host(int client_id, u64 lookup_id, String host)
 {
     auto is_known = on_look_up_known_hsts_host ? on_look_up_known_hsts_host(client_id, host) : true;
