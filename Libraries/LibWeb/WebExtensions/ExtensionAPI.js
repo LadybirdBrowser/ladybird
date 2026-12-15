@@ -200,7 +200,8 @@
     const onPermissionsAdded = makeEvent();
     const onPermissionsRemoved = makeEvent();
     const onBeforeUserScript = makeEvent();
-    // NB: The onChange events of the settings, by "namespace.name", one in each of the chrome and browser namespaces.
+    // NB: The onChange events of the settings, by "namespace.name", which the chrome and browser namespaces share. Each
+    //     is made once, so that building the API again makes none.
     const settingChangeEvents = new MapConstructor();
     // The functions that only throw that a permission is missing, which a permission change replaces.
     const missingPermissionFunctions = new WeakSetConstructor();
@@ -1301,8 +1302,8 @@
         }
         if (text === "settings.onChange") {
             const parsed = JSONParse(json);
-            const settingEvents = call(MapPrototypeGet, settingChangeEvents, parsed[0] + "." + parsed[1]) ?? [];
-            for (let i = 0; i < settingEvents.length; ++i) dispatchEvent(settingEvents[i], [parsed[2]]);
+            const settingEvent = call(MapPrototypeGet, settingChangeEvents, parsed[0] + "." + parsed[1]);
+            if (settingEvent !== undefined) dispatchEvent(settingEvent, [parsed[2]]);
             return;
         }
         if (text === "alarms.onAlarm") {
@@ -2172,11 +2173,12 @@
             const names = settingNamespaces[i][1];
             for (let j = 0; j < names.length; ++j) {
                 const withName = args => [names[j], args[0] ?? null];
-                const onChange = makeEvent();
                 const key = namespaceName + "." + names[j];
-                const events = call(MapPrototypeGet, settingChangeEvents, key) ?? [];
-                call(ArrayPrototypePush, events, onChange);
-                call(MapPrototypeSet, settingChangeEvents, key, events);
+                let onChange = call(MapPrototypeGet, settingChangeEvents, key);
+                if (onChange === undefined) {
+                    onChange = makeEvent();
+                    call(MapPrototypeSet, settingChangeEvents, key, onChange);
+                }
                 settings[names[j]] = {
                     get: settingFunction("get", withName),
                     set: settingFunction("set", withName),
