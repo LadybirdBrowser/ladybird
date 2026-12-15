@@ -100,6 +100,9 @@ public:
     NonnullRefPtr<Web::LoaderConfigSnapshot const> loader_config() const;
     void set_site_compatibility_data_for_testing(NonnullRefPtr<Web::SharedSiteCompatibilityData const> data) { m_site_compatibility_data_for_testing = move(data); }
 
+    // Whether the embedder canceled a request that it loaded, as a blocking listener does.
+    bool canceled_a_load() const { return m_canceled_a_load; }
+
     // The client of the request it loaded last over the network.
     RefPtr<PartitionedRequestServerClient> const& client() const { return m_client; }
 
@@ -121,6 +124,7 @@ private:
     ExtensionNavigationAccess m_extension_access;
     ResourceRequesterID m_resource_requester_id { next_resource_requester_id() };
     bool m_requester_closed { false };
+    bool m_canceled_a_load { false };
     RefPtr<PartitionedRequestServerClient> m_client;
     bool m_disk_cache_enabled_for_testing { false };
     bool m_uses_proxy_autoconfig { false };

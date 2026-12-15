@@ -849,6 +849,7 @@ void NavigationParamsCreation::finish()
         m_result.navigation_params = m_response->network_error_message().map([](auto const& error_message) {
             return Utf16String::from_utf8(error_message);
         });
+        m_result.was_canceled_by_embedder = m_network_loader->canceled_a_load();
         complete();
         return;
     }
