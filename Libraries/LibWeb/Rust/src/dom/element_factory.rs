@@ -128,6 +128,7 @@ pub(crate) fn with_qualified_name<R>(
 }
 
 /// https://dom.spec.whatwg.org/#create-an-element-internal
+#[inline]
 fn create_an_element_internal(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
