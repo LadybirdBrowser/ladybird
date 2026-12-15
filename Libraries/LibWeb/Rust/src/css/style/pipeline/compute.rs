@@ -821,11 +821,10 @@ impl RetainedState {
             initial.dependency_flags,
         );
         match overrides_of_seed {
-            Some(overrides) => writer.inherit(seeds[1], overrides.into_iter()),
+            Some(overrides) => writer.inherit(overrides.into_iter()),
             None => {
                 let parent_longhands = parent_longhands.expect("the style engine answers every row");
                 writer.inherit(
-                    seeds[1],
                     crate::css::computed_values::GroupValueLayout::inherited_longhands()
                         .filter_map(|property| Some((property, parent_longhands.handle(property)?.clone())))
                         .chain(parent_longhands.inherited_overrides(parent_overlay)),

@@ -5030,6 +5030,9 @@ pub(crate) struct GroupValuesWriter<'a> {
     /// element inherits. Borrow the initial style's until a record changes. Only the finished
     /// values have `read_by_groups` set for this element.
     inheritance_dependent_values: std::borrow::Cow<'a, [InheritanceDependentValue]>,
+    /// A bit for each recorded property modulo 64. Other properties can share its bit, so a clear
+    /// bit rules out a record and removing a record leaves its bit set.
+    recorded_property_bits: u64,
     uncoordinated_background_values: Option<std::sync::Arc<Vec<(u16, RetainedStyleValueData)>>>,
     effective_zoom: f32,
     display_before_box_type_transformation: u32,
@@ -5070,7 +5073,7 @@ impl<'a> GroupValuesWriter<'a> {
         dependency_flags: u8,
     ) -> Self {
         let mut writer = Self::seeded(parent, initial, flags, dependency_flags);
-        writer.inherit(initial, inherited_overrides);
+        writer.inherit(inherited_overrides);
         writer
     }
 
@@ -5101,6 +5104,8 @@ impl<'a> GroupValuesWriter<'a> {
                 inherited: parent.style_bits().inherited,
                 reset: initial.style_bits().reset,
             },
+            // `inherit` narrows this as it visits the initial records.
+            recorded_property_bits: u64::MAX,
             inheritance_dependent_values: std::borrow::Cow::Borrowed(
                 initial
                     .facts
@@ -5119,12 +5124,8 @@ impl<'a> GroupValuesWriter<'a> {
     }
 
     /// Writes what the parent hands down over the seeded values, with the recorded specified values
-    /// of `initial` as a child holds them.
-    pub(crate) fn inherit(
-        &mut self,
-        initial: GroupSeed<'_>,
-        inherited_overrides: impl Iterator<Item = (u16, RetainedStyleValueData)>,
-    ) {
+    /// of the initial style as a child holds them.
+    pub(crate) fn inherit(&mut self, inherited_overrides: impl Iterator<Item = (u16, RetainedStyleValueData)>) {
         use crate::css::property_metadata::property_is_inherited;
         // NB: What the parent hands down is not the child's computation, so it is not evaluated.
         for (property, value) in inherited_overrides {
@@ -5135,12 +5136,12 @@ impl<'a> GroupValuesWriter<'a> {
         }
         // NB: An initial recorded value is that of the initial value. A longhand that inherits another one holds none,
         //     or a group build would read the initial `currentcolor` in place of what the parent hands down.
-        for held in initial
-            .facts
-            .inheritance_dependent_values
-            .as_deref()
-            .unwrap_or_default()
-        {
+        let std::borrow::Cow::Borrowed(initial) = self.inheritance_dependent_values else {
+            unreachable!("inheritance precedes writing the element's own declarations");
+        };
+        self.recorded_property_bits = 0;
+        for held in initial {
+            self.recorded_property_bits |= Self::recorded_property_bit(held.property);
             if property_is_inherited(held.property)
                 && crate::css::style_value::retained_value_depends_on_current_color(&held.value)
                 && *self.value(held.property) != held.value
@@ -5148,6 +5149,10 @@ impl<'a> GroupValuesWriter<'a> {
                 self.set_inheritance_dependent_value(held.property, None);
             }
         }
+    }
+
+    fn recorded_property_bit(property: u16) -> u64 {
+        1 << (property % 64)
     }
 
     fn was_written(&self, property: u16) -> bool {
@@ -5201,7 +5206,8 @@ impl<'a> GroupValuesWriter<'a> {
     /// The value a group build reads for `property`: its recorded currentcolor-dependent specified
     /// value where the computation did not evaluate it, else its computed value.
     pub(crate) fn effective_value(&self, property: u16) -> &RetainedStyleValueData {
-        if !self.was_written(property)
+        if self.recorded_property_bits & Self::recorded_property_bit(property) != 0
+            && !self.was_written(property)
             && let Some(recorded) = self
                 .inheritance_dependent_values
                 .iter()
@@ -5289,8 +5295,19 @@ impl<'a> GroupValuesWriter<'a> {
     /// Records `value` as the specified value of `property` where its computed value depends on
     /// what the element inherits, or that it does not depend on it for none.
     pub(crate) fn set_inheritance_dependent_value(&mut self, property: u16, value: Option<RetainedStyleValueData>) {
+        let bit = Self::recorded_property_bit(property);
+        let existing = if self.recorded_property_bits & bit == 0 {
+            if value.is_none() {
+                return;
+            }
+            self.recorded_property_bits |= bit;
+            None
+        } else {
+            self.inheritance_dependent_values
+                .iter()
+                .position(|held| held.property == property)
+        };
         let values = &mut self.inheritance_dependent_values;
-        let existing = values.iter().position(|held| held.property == property);
         match (existing, value) {
             (Some(index), Some(value)) => {
                 if values[index].value.pointer() != value.pointer() {
@@ -7331,6 +7348,47 @@ mod tests {
         assert_eq!(
             layout.place(LonghandID::new(property_id::ZOOM)).group(),
             group_index::BOX
+        );
+    }
+
+    #[test]
+    fn changing_a_record_preserves_other_records_with_the_same_bit_and_the_initial_style() {
+        use crate::css::computed_longhand_table::LonghandTableFlags;
+        use crate::css::property_metadata::property_id;
+
+        let color = property_id::BORDER_TOP_COLOR;
+        let other = color + 64;
+        let current_color = RetainedStyleValueData::from_owned(StyleValueData::Keyword {
+            keyword: crate::css::css_enums::keyword::CURRENTCOLOR,
+        });
+        let number = RetainedStyleValueData::from_owned(StyleValueData::Number { value: 1.0 });
+        let defaults = DefaultGroups::default();
+        let initial = with_default_seed(&defaults, |seed| {
+            let mut writer =
+                GroupValuesWriter::seeded_for_child(seed, seed, std::iter::empty(), LonghandTableFlags::empty(), 0);
+            writer.set_inheritance_dependent_value(color, Some(current_color.clone()));
+            writer.finish(&[]).0.into_facts()
+        });
+        let seed = GroupSeed::new(defaults.groups(), &initial);
+        let mut writer =
+            GroupValuesWriter::seeded_for_child(seed, seed, std::iter::empty(), LonghandTableFlags::empty(), 0);
+        writer.set_inheritance_dependent_value(other, None);
+        assert_eq!(writer.effective_value(color).pointer(), current_color.pointer());
+        writer.set_inheritance_dependent_value(other, Some(number.clone()));
+        writer.set_inheritance_dependent_value(color, None);
+        writer.set_inheritance_dependent_value(color, Some(current_color.clone()));
+        writer.set_inheritance_dependent_value(other, None);
+        assert_eq!(writer.effective_value(color).pointer(), current_color.pointer());
+
+        // Evaluating the longhand changes which value a group reads without changing the record.
+        writer.set(color, number.clone());
+        assert_eq!(writer.effective_value(color).pointer(), number.pointer());
+        let (values, ..) = writer.finish(&[seed]);
+        assert!(values.facts().value_read_in_place(color).is_none());
+        assert_eq!(values.facts().inheritance_dependent_values().count(), 1);
+        assert_eq!(
+            initial.value_read_in_place(color).unwrap().pointer(),
+            current_color.pointer()
         );
     }
 
