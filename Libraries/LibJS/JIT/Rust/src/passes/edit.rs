@@ -460,24 +460,13 @@ pub fn remove_trivial_phis(graph: &mut Graph, work: &Zone) {
 
 /// Drops the frame states no node uses anymore (directly or as the parent
 /// of one it uses) and renumbers the others in their order.
-pub fn remove_unused_frame_states(graph: &mut Graph, work: &Zone) {
+pub fn remove_unused_frame_states(graph: &mut Graph, used: &[bool], work: &Zone) {
     // NB: No pass exits to the start of blocks anymore.
     for block in &mut graph.blocks {
         block.start_frame_state = None;
     }
     let count = graph.frame_states.len();
-    let mut used = ZoneVec::from_elem_in(false, count, work);
-    for block in &graph.blocks {
-        for node in block.nodes() {
-            let mut frame_state = graph.nodes[node.index()].frame_state;
-            while let Some(id) = frame_state {
-                if core::mem::replace(&mut used[id.index()], true) {
-                    break;
-                }
-                frame_state = graph.frame_states[id.index()].parent;
-            }
-        }
-    }
+    debug_assert_eq!(used.len(), count);
     if used.iter().all(|used| *used) {
         return;
     }
