@@ -177,6 +177,7 @@ private:
     virtual void extension_history_search_done(u64 search_id, Vector<WebView::ExtensionHistoryPage> pages) override;
     virtual void history_page_visited(WebView::ExtensionHistoryPage page) override;
     virtual void history_pages_removed(bool all_history, Vector<String> urls) override;
+    virtual void extension_bookmarks_read(u64 request_id, String items_json) override;
     virtual void answer_clipboard_text(u64 request_id, Utf16String text) override;
     virtual void answer_clipboard_item(u64 request_id, Web::Clipboard::SystemClipboardItem item) override;
     virtual void answer_download_path(u64 request_id, Optional<ByteString> path) override;

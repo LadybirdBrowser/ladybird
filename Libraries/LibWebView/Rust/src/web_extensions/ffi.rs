@@ -20,6 +20,7 @@ use crate::rust_panic::abort_on_panic;
 use super::action::{self, ActionState};
 use super::alarms::{self, ExtensionAlarms};
 use super::api;
+use super::bookmarks;
 use super::browser_settings;
 use super::content_scripts::{ContentScriptInjection, ContentScripts};
 use super::cookies::{self, CookieAccess, CookieToSet, JarCookie, JarRules, Outcome};
@@ -3863,5 +3864,70 @@ pub unsafe extern "C" fn web_extensions_history_visit_removed_event(
         let urls_json = unsafe { urls_json.to_string_lossy() };
         let urls: Vec<String> = serde_json::from_str(&urls_json).unwrap_or_default();
         report(ctx, on_event, &history::visit_removed_event(all_history, &urls));
+    });
+}
+
+/// Checks a call of the function of the bookmarks API with the arguments, a JSON array, before the Hub asks the UI for
+/// the bookmarks. Calls `on_error` with the error of the call, if it has one.
+///
+/// # Safety
+/// `extension` must be live, the strings must lend their bytes for the call, and `on_error` must be safe to call with
+/// `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_bookmarks_check(
+    extension: &FfiExtension,
+    function: FfiBytes,
+    arguments_json: FfiBytes,
+    ctx: *mut c_void,
+    on_error: OnString,
+) {
+    abort_on_panic(|| {
+        if !extension.extension.manifest.permissions.has("bookmarks") {
+            report(ctx, on_error, "The extension does not have the bookmarks permission");
+            return;
+        }
+        // SAFETY: The caller lends the bytes.
+        let (function, arguments_json) = unsafe { (function.to_string_lossy(), arguments_json.to_string_lossy()) };
+        if let Err(error) = arguments_of(&arguments_json).and_then(|arguments| bookmarks::check(&function, &arguments))
+        {
+            report(ctx, on_error, &error);
+        }
+    });
+}
+
+/// Runs a call of the function of the bookmarks API with the arguments, a JSON array, on the bookmarks that the UI
+/// gave, see bookmarks::handle(). Calls `on_answer` with the JSON of the result, or with the error of the call.
+///
+/// # Safety
+/// The strings must lend their bytes for the call, and `on_answer` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_bookmarks_result(
+    function: FfiBytes,
+    arguments_json: FfiBytes,
+    items_json: FfiBytes,
+    ctx: *mut c_void,
+    on_answer: unsafe extern "C" fn(ctx: *mut c_void, is_error: bool, string: FfiBytes),
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (function, arguments_json) = unsafe { (function.to_string_lossy(), arguments_json.to_string_lossy()) };
+        // NB: The bookmarks are bounded before they are read.
+        if items_json.length > bookmarks::MAX_TREE_JSON_LENGTH {
+            let message = "The bookmarks cannot be read";
+            // SAFETY: The caller passes a callback that is safe to call with `ctx`.
+            unsafe { on_answer(ctx, true, FfiBytes::from_slice(message.as_bytes())) };
+            return;
+        }
+        // SAFETY: The caller lends the bytes.
+        let items_json = unsafe { items_json.to_string_lossy() };
+        let answer = arguments_of(&arguments_json)
+            .and_then(|arguments| bookmarks::handle(&function, &arguments, &items_json))
+            .map(|result| result.to_string());
+        let (is_error, string) = match &answer {
+            Ok(json) => (false, json),
+            Err(error) => (true, error),
+        };
+        // SAFETY: The caller passes a callback that is safe to call with `ctx`, and the string outlives the call.
+        unsafe { on_answer(ctx, is_error, FfiBytes::from_slice(string.as_bytes())) };
     });
 }

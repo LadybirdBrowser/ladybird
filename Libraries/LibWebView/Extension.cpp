@@ -630,6 +630,28 @@ String Extension::history_visit_removed_event(bool all_history, StringView urls_
     return arguments;
 }
 
+Optional<String> Extension::bookmarks_check(StringView function_name, StringView arguments_json) const
+{
+    if (!m_extension)
+        return "The extension is not loaded"_string;
+    Optional<String> error;
+    FFI::web_extensions_extension_bookmarks_check(m_extension, bytes_of(function_name), bytes_of(arguments_json), &error, [](void* context, FFI::FfiBytes message) {
+        *static_cast<Optional<String>*>(context) = string_of(message);
+    });
+    return error;
+}
+
+ExtensionAPIAnswer Extension::bookmarks_result(StringView function_name, StringView arguments_json, StringView items_json)
+{
+    ExtensionAPIAnswer answer { ExtensionAPIAnswer::Kind::Error, {} };
+    FFI::web_extensions_bookmarks_result(bytes_of(function_name), bytes_of(arguments_json), bytes_of(items_json), &answer, [](void* context, bool is_error, FFI::FfiBytes string) {
+        auto& answer = *static_cast<ExtensionAPIAnswer*>(context);
+        answer.kind = is_error ? ExtensionAPIAnswer::Kind::Error : ExtensionAPIAnswer::Kind::Result;
+        answer.value = string_of(string);
+    });
+    return answer;
+}
+
 Optional<String> Extension::setting_change_event(StringView setting) const
 {
     Optional<String> arguments;

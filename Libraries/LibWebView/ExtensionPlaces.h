@@ -38,9 +38,11 @@ struct ExtensionHistorySearch {
 
 }
 
-// The Hub's side of the history API of extensions. The UI keeps the history of the session that is not private, and
-// records no visit of a private session, so extensions see nothing of private sessions here.
+// The Hub's side of the history and bookmarks APIs of extensions, which read what the UI keeps. The UI keeps the history
+// of the session that is not private, and records no visit of a private session, so extensions see nothing of private
+// sessions here.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/bookmarks
 namespace WebView::ExtensionPlaces {
 
 void handle_request(WebContentPage&, Extension const&, Web::HTML::CrossProcessId document_id, u64 request_id, StringView namespace_name, StringView function_name, StringView arguments_json);
@@ -50,6 +52,12 @@ void handle_request(WebContentPage&, Extension const&, Web::HTML::CrossProcessId
 WEBVIEW_API void set_ui_history_search_handler(Function<void(ExtensionHistorySearch const&)>);
 // The UI found the pages for the search with the ID.
 WEBVIEW_API void history_search_done(u64 search_id, Vector<ExtensionHistoryPage> const&);
+
+// Sends the requests of extensions for the bookmarks to the UI, as for set_ui_history_search_handler(). The UI answers
+// with bookmarks_read().
+WEBVIEW_API void set_ui_bookmarks_handler(Function<void(u64 request_id)>);
+// The UI gave its bookmarks for the request with the ID, as the JSON of its items, see Rust/src/web_extensions/bookmarks.rs.
+WEBVIEW_API void bookmarks_read(u64 request_id, String const& items_json);
 
 // The UI recorded a visit of the page, which fires history.onVisited.
 WEBVIEW_API void history_page_visited(ExtensionHistoryPage const&);
@@ -61,8 +69,8 @@ WEBVIEW_API void history_pages_removed(bool all_history, Vector<String> const& u
 
 // Plays the part of the UI for tests, which have none, with a history of its own that only tests reach. With
 // "history-visit", it records a visit of the page of the JSON {url, title, time}, as the UI records the visits of
-// pages; with "history-remove", it removes the page with the URL of the JSON {url}. It answers with an empty string,
-// or an error.
+// pages; with "history-remove", it removes the page with the URL of the JSON {url}; with "bookmarks-set", the
+// bookmarks become the items of the JSON. It answers with an empty string, or an error.
 String play_ui_for_testing(StringView action, StringView json);
 
 }
