@@ -338,17 +338,17 @@ fn read_body_file_prefix(body_file: &CacheEntryBodyFile) -> std::io::Result<Vec<
 /// Reads up to `byte_count` bytes of a response body, from `start` on, from the file that holds it.
 fn read_body_file_range(body_file: &CacheEntryBodyFile, start: u64, byte_count: usize) -> std::io::Result<Vec<u8>> {
     let byte_count = body_file.size.saturating_sub(start).min(byte_count as u64) as usize;
-    let mut prefix = vec![0; byte_count];
+    let mut bytes = vec![0; byte_count];
     let offset = body_file.offset + start;
     #[cfg(unix)]
-    std::os::unix::fs::FileExt::read_exact_at(&body_file.file, &mut prefix, offset)?;
+    std::os::unix::fs::FileExt::read_exact_at(&body_file.file, &mut bytes, offset)?;
     #[cfg(windows)]
     {
         let mut byte_count = 0;
-        while byte_count < prefix.len() {
+        while byte_count < bytes.len() {
             match std::os::windows::fs::FileExt::seek_read(
                 &body_file.file,
-                &mut prefix[byte_count..],
+                &mut bytes[byte_count..],
                 offset + byte_count as u64,
             )? {
                 0 => return Err(std::io::ErrorKind::UnexpectedEof.into()),
@@ -356,7 +356,7 @@ fn read_body_file_range(body_file: &CacheEntryBodyFile, start: u64, byte_count: 
             }
         }
     }
-    Ok(prefix)
+    Ok(bytes)
 }
 
 /// The pipe that a response body goes to its client through.
@@ -927,8 +927,8 @@ unsafe extern "C" fn on_data_received(buffer: *mut c_char, size: usize, count: u
         return CURL_WRITEFUNC_PAUSE;
     }
 
-    // NB: This pauses a response that is being stored too, as what arrives has to wait for the filter, or what the filter
-    //     writes for the client, somewhere.
+    // NB: This pauses a response that is being stored too, as what arrives has to wait for the filter, or what the
+    //     filter writes for the client, somewhere.
     if request
         .response_body_filter
         .as_ref()
@@ -2845,7 +2845,7 @@ impl Request {
     /// waiting for that.
     pub fn notify_web_request_decided(&mut self, mut decision: WebRequestDecision) -> bool {
         if let Some(filter_id) = decision.response_body_filter_id.take() {
-            // NB: A response has at most one filter. The UI process chains the filters of several listeners itself.
+            // NB: A response has at most one filter.
             if self.awaited_web_request_id() == decision.web_request_id
                 && self.requested_response_body_filter_id.is_none()
                 && !self.response_body_was_filtered
@@ -3926,7 +3926,8 @@ impl Request {
                         filter.end_input();
                     }
                     Ok(bytes) => {
-                        // NB: Refused bytes are read again once the client got the original body that comes before them.
+                        // NB: Refused bytes are read again once the client got the original body that comes before
+                        //     them.
                         if !filter.take_input(&bytes) {
                             return self.give_up_response_body_filter();
                         }
