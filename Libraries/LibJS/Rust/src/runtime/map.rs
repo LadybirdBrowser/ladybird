@@ -85,15 +85,17 @@ impl Indices {
         self.hasher.hash_one(ValueTraitsKey(key))
     }
 
-    fn find<V: StoredValue>(&self, entries: &[StoredEntry<V>], key: Value) -> Option<usize> {
+    /// On a miss, return the hash so the caller can insert the key without hashing it again.
+    fn find<V: StoredValue>(&self, entries: &[StoredEntry<V>], key: Value) -> Result<usize, u64> {
+        let hash = self.hash(key);
         let key = ValueTraitsKey(key);
         self.positions
-            .find(self.hash(key.0), |&index| ValueTraitsKey(entries[index].key) == key)
+            .find(hash, |&index| ValueTraitsKey(entries[index].key) == key)
             .copied()
+            .ok_or(hash)
     }
 
-    fn insert<V: StoredValue>(&mut self, entries: &[StoredEntry<V>], key: Value, index: usize) {
-        let hash = self.hash(key);
+    fn insert<V: StoredValue>(&mut self, entries: &[StoredEntry<V>], hash: u64, index: usize) {
         let hasher = &self.hasher;
         self.positions.insert_unique(hash, index, |&index| {
             hasher.hash_one(ValueTraitsKey(entries[index].key))
@@ -244,11 +246,13 @@ impl<V: StoredValue> Storage<V> {
 
     pub(crate) fn set(&mut self, key: Value, value: V) {
         if let Some(indices) = &mut self.indices {
-            if let Some(index) = indices.find(&self.entries, key) {
-                self.entries[index].value = value;
-                return;
+            match indices.find(&self.entries, key) {
+                Ok(index) => {
+                    self.entries[index].value = value;
+                    return;
+                }
+                Err(hash) => indices.insert(&self.entries, hash, self.entries.len()),
             }
-            indices.insert(&self.entries, key, self.entries.len());
         } else {
             if let Some(index) = self.index_of(key) {
                 self.entries[index].value = value;
@@ -259,11 +263,8 @@ impl<V: StoredValue> Storage<V> {
                     self.compact_entries();
                 } else {
                     self.build_indices();
-                    let new_index = self.entries.len();
-                    self.indices
-                        .as_mut()
-                        .expect("the indices were just built")
-                        .insert(&self.entries, key, new_index);
+                    let indices = self.indices.as_mut().expect("the indices were just built");
+                    indices.insert(&self.entries, indices.hash(key), self.entries.len());
                 }
             }
         }
@@ -280,7 +281,7 @@ impl<V: StoredValue> Storage<V> {
     fn index_of(&self, key: Value) -> Option<usize> {
         let key = ValueTraitsKey(key);
         match &self.indices {
-            Some(indices) => indices.find(&self.entries, key.0),
+            Some(indices) => indices.find(&self.entries, key.0).ok(),
             None => {
                 // NB: The key of a removed entry is the empty value, so an empty key would find a removed entry.
                 assert!(!key.0.is_empty());
@@ -316,7 +317,7 @@ impl<V: StoredValue> Storage<V> {
             .reserve(self.entries.len() + 1, |_| unreachable!("the table is empty"));
         for (index, entry) in self.entries.iter().enumerate() {
             if !entry.is_removed() {
-                indices.insert(&self.entries, entry.key, index);
+                indices.insert(&self.entries, indices.hash(entry.key), index);
             }
         }
         self.indices = Some(indices);
