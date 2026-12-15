@@ -3975,11 +3975,10 @@ impl Request {
             return;
         };
         if self.response_buffer.len() + data.len() > response_body_filter::MAXIMUM_BUFFERED_OUTPUT_SIZE {
-            let filter_id = filter.id();
-            self.response_body_filter = None;
-            self.server.unregister_response_body_filter(filter_id);
-            self.server
-                .post_response_body_filter_failed(filter_id, FilterFailure::OutputTooLarge);
+            if let Some(filter_id) = self.take_response_body_filter() {
+                self.server
+                    .post_response_body_filter_failed(filter_id, FilterFailure::OutputTooLarge);
+            }
             self.free_curl_structs();
             return self.fail_with(Requests_NetworkError::Unknown);
         }
@@ -4002,15 +4001,7 @@ impl Request {
     }
 
     pub fn close_response_body_filter(&mut self) {
-        let filter_id = self
-            .requested_response_body_filter_id
-            .take()
-            .or_else(|| self.response_body_filter.take().map(|filter| filter.id()));
-        let Some(filter_id) = filter_id else {
-            return;
-        };
-        self.server.unregister_response_body_filter(filter_id);
-        if !self.response_body_was_filtered {
+        if self.take_response_body_filter().is_none() || !self.response_body_was_filtered {
             return;
         }
         // NB: The response that the client gets ends here, so the rest is not fetched, and the cache, which never keeps
@@ -4057,15 +4048,20 @@ impl Request {
 
     /// Ends the filter of a response that failed or went away without the whole body.
     fn fail_response_body_filter(&mut self) {
-        if let Some(filter_id) = self
-            .requested_response_body_filter_id
-            .take()
-            .or_else(|| self.response_body_filter.take().map(|filter| filter.id()))
-        {
-            self.server.unregister_response_body_filter(filter_id);
+        if let Some(filter_id) = self.take_response_body_filter() {
             self.server
                 .post_response_body_filter_failed(filter_id, FilterFailure::Failed);
         }
+    }
+
+    /// Forgets the filter that was asked for, or the one that runs, and gives its ID.
+    fn take_response_body_filter(&mut self) -> Option<u64> {
+        let filter_id = self
+            .requested_response_body_filter_id
+            .take()
+            .or_else(|| self.response_body_filter.take().map(|filter| filter.id()))?;
+        self.server.unregister_response_body_filter(filter_id);
+        Some(filter_id)
     }
 
     /// Queues more of the stored body of a response whose filter went away, which the client gets unchanged.
