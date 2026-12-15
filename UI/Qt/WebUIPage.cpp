@@ -5,7 +5,6 @@
  */
 
 #include <LibWebView/WebUI.h>
-#include <LibWebView/WebUI/ApplicationWebUI.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/WebUIPage.h>
 
@@ -19,13 +18,8 @@ void WebUIPage::send_message(String name, JsonValue data) const
 
 bool WebUIPage::consume_user_activation() const
 {
-#ifdef LADYBIRD_HUB_IN_OWN_PROCESS
     auto* hub = HubConnection::the_if_connected();
     return hub && hub->web_ui_consume_user_activation(m_web_ui_id);
-#else
-    auto* web_ui = WebView::ApplicationWebUI::find(m_web_ui_id);
-    return web_ui && web_ui->consume_user_activation();
-#endif
 }
 
 void WebUIPages::register_page(String host, String title, Factory factory)

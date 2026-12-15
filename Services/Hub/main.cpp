@@ -153,7 +153,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
     end_with_ui_process(arguments);
 
-    auto application = TRY(Hub::Application::create(arguments, nullptr));
+    auto application = TRY(Hub::Application::create(arguments));
     if (application->browser_is_unresponsive()) {
         warnln("Ladybird is already running with this profile, but it is not responding");
         return WebView::BrowserProcess::unresponsive_browser_exit_status;

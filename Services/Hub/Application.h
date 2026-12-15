@@ -18,45 +18,12 @@
 
 namespace Hub {
 
-// What the application needs from the UI. With no UI, as in headless mode, it does without.
-class ApplicationHost {
-public:
-    virtual ~ApplicationHost() = default;
-
-    virtual void will_create_event_loop(Main::Arguments&) = 0;
-    virtual void did_create_event_loop(Core::EventLoop&) = 0;
-
-    virtual void create_platform_actions() = 0;
-    virtual Optional<String> ui_font_family() const = 0;
-    virtual Web::CSS::PreferredColorScheme interface_color_scheme() const = 0;
-    virtual Optional<String> system_font_family() const = 0;
-    virtual bool supports_picture_in_picture() const = 0;
-    virtual bool supports_clipboard_type(WebView::Application::ClipboardType type) const = 0;
-    virtual bool supports_system_menu_bar() const = 0;
-    virtual bool supports_vertical_tabs() const = 0;
-    virtual bool supports_private_browsing_windows() const = 0;
-    virtual bool supports_client_side_window_decorations() const = 0;
-    virtual bool platform_reports_scroll_momentum() const = 0;
-    virtual bool platform_scrolls_elastically() const = 0;
-    virtual bool platform_scrollbar_track_press_jumps() const = 0;
-    virtual bool platform_scrollbars_always_shown() const = 0;
-    virtual bool platform_prefers_reduced_motion() const = 0;
-    virtual bool platform_prefers_more_contrast() const = 0;
-    virtual Vector<String> platform_preferred_languages() const = 0;
-    virtual Optional<Gfx::GpuDeviceIdentity> platform_presentation_gpu_device() const = 0;
-    virtual Optional<Gfx::DrmRenderNode> platform_presentation_render_node() const = 0;
-    virtual Vector<u64> platform_presentation_drm_format_modifiers() const = 0;
-};
-
 // The browser itself: its state, and the helper processes that do its work.
 class Application final : public WebView::Application {
     WEB_VIEW_APPLICATION(Application)
 
 public:
     virtual ~Application() override;
-
-    // The host is going away, and takes no more calls.
-    void detach_from_host() { m_host = nullptr; }
 
     View& create_view(View::InitialState, WebView::CanonicalTraversable&);
     View* create_view_for_new_tab(View::InitialState);
@@ -84,13 +51,12 @@ public:
     void set_extension_pinned(StringView extension_id, bool pinned);
 
 private:
-    explicit Application(ApplicationHost*);
+    Application() = default;
 
     void send_extension_actions_to_ui();
     Optional<Gfx::ShareableBitmap> extension_action_icon(WebView::Extension const&, WebView::ExtensionActionState const&, HashMap<u64, Gfx::ShareableBitmap>& icons_in_use);
 
     // ^WebView::Application
-    virtual Core::EventLoop& create_platform_event_loop() override;
     virtual void create_platform_arguments(Core::ArgsParser&) override;
     virtual Optional<pid_t> ui_process_id() const override;
     virtual Optional<WebView::ViewImplementation&> active_web_view() const override;
@@ -123,7 +89,6 @@ private:
     virtual void on_devtools_enabled() const override;
     virtual void on_devtools_disabled() const override;
     virtual void on_compositor_gpu_painting_changed() const override;
-    virtual void create_platform_actions() override;
     virtual Optional<String> ui_font_family() const override;
     virtual Web::CSS::PreferredColorScheme interface_color_scheme() const override;
     virtual Optional<String> system_font_family() const override;
@@ -155,7 +120,6 @@ private:
     virtual Optional<Gfx::DrmRenderNode> platform_presentation_render_node() const override;
     virtual Vector<u64> platform_presentation_drm_format_modifiers() const override;
 
-    ApplicationHost* m_host { nullptr };
     StringView m_encoded_ui_info;
     StringView m_ui_mach_server_name;
     StringView m_ui_pid;

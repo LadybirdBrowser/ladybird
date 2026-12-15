@@ -508,15 +508,7 @@ public:
 
 Application* Application::s_the = nullptr;
 
-#ifndef LADYBIRD_HUB_IN_OWN_PROCESS
-static void refresh_default_browser_when_activated(Qt::ApplicationState state)
-{
-    if (state == Qt::ApplicationActive)
-        Application::hub().default_browser().refresh();
-}
-#endif
-
-ErrorOr<NonnullOwnPtr<Application>> Application::create(Main::Arguments const& arguments, [[maybe_unused]] Optional<ByteString> ladybird_binary_path)
+ErrorOr<NonnullOwnPtr<Application>> Application::create(Main::Arguments const& arguments, Optional<ByteString> ladybird_binary_path)
 {
     auto application = adopt_own(*new Application);
     application->m_command_line = MUST(String::join(' ', arguments.strings));
@@ -527,58 +519,32 @@ ErrorOr<NonnullOwnPtr<Application>> Application::create(Main::Arguments const& a
             application->m_restart_command.arguments.append(argument);
     }
 
-#ifdef LADYBIRD_HUB_IN_OWN_PROCESS
     WebView::platform_init(move(ladybird_binary_path));
     application->m_arguments_for_qt = arguments;
     application->will_create_event_loop(application->m_arguments_for_qt);
     application->m_event_loop = &Core::EventLoop::initialize_for_current_thread();
     application->did_create_event_loop(*application->m_event_loop);
     TRY(application->connect_to_hub(arguments));
-#else
-    application->m_hub = TRY(Hub::Application::create(arguments, static_cast<Hub::ApplicationHost*>(application.ptr())));
-    if (hub().should_exit_after_profile_coordination())
-        return application;
-    s_browser_has_started = true;
-
-    // Headless mode has no UI to connect to the Hub.
-    if (browser_options().headless_mode.has_value())
-        return application;
-
-    auto transports = TRY(IPC::TransportHandle::create_pair());
-    application->m_connection_from_ui = Hub::ConnectionFromUI::construct(TRY(transports.first.create_transport()));
-    application->m_hub_connection = adopt_ref(*new HubConnection(TRY(transports.second.create_transport())));
-
-    // The Hub reads the platform's preferences from us when it needs them, but open pages only learn of a change once
-    // the Hub sends the preference again.
-    QObject::connect(&SystemAppearance::the(), &SystemAppearance::reduced_motion_changed, [] {
-        hub().platform_motion_preference_changed();
-    });
-    QObject::connect(&SystemAppearance::the(), &SystemAppearance::contrast_changed, [] {
-        hub().platform_contrast_preference_changed();
-    });
-    QObject::connect(qGuiApp, &QGuiApplication::applicationStateChanged, refresh_default_browser_when_activated);
-#endif
     return application;
 }
 
-#ifdef LADYBIRD_HUB_IN_OWN_PROCESS
-#    if defined(AK_OS_MACOS)
+#if defined(AK_OS_MACOS)
 // What the Hub gets its end of the connection from. The thread that answers the Hub can outlive connecting.
 struct HubBootstrap : public AtomicRefCounted<HubBootstrap> {
     IPC::TransportBootstrapMachServer server;
 };
-#    endif
+#endif
 
 ErrorOr<ByteString> Application::hub_executable_path()
 {
     for (auto const& path : TRY(WebView::get_paths_for_helper_process("ladybird-hub"sv))) {
-#    if defined(AK_OS_WINDOWS)
+#if defined(AK_OS_WINDOWS)
         if (FileSystem::exists(path))
             return path;
-#    else
+#else
         if (!Core::System::access(path, X_OK).is_error())
             return path;
-#    endif
+#endif
     }
     return Error::from_string_literal("Unable to find the Hub");
 }
@@ -645,7 +611,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
 {
     auto hub_path = TRY(hub_executable_path());
 
-#    if defined(LADYBIRD_HAS_TRANSLATOR)
+#if defined(LADYBIRD_HAS_TRANSLATOR)
     m_translator = create_platform_translator();
     // The Hub decides what to offer for each page, so it hears whenever a language's download starts or finishes.
     if (m_translator) {
@@ -654,18 +620,18 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
                 hub->async_translator_languages_changed();
         };
     }
-#    endif
-#    if defined(AK_OS_MACOS)
+#endif
+#if defined(AK_OS_MACOS)
     m_spell_checker = create_platform_spell_checker();
     m_capture_authorizer = make<CaptureAuthorizerMacOS>();
     m_default_browser = make<DefaultBrowserMacOS>();
-#    elif defined(AK_OS_LINUX)
+#elif defined(AK_OS_LINUX)
     auto desktop_id = ByteString::formatted("{}.desktop", ak_byte_string_from_qstring(QGuiApplication::desktopFileName()));
     m_default_browser = make<DefaultBrowserLinux>(move(desktop_id));
-#    elif defined(AK_OS_WINDOWS)
+#elif defined(AK_OS_WINDOWS)
     m_spell_checker = create_platform_spell_checker();
     m_default_browser = make<DefaultBrowserWindows>();
-#    endif
+#endif
 
     IPC::MessageBuffer ui_info_buffer;
     IPC::Encoder encoder { ui_info_buffer };
@@ -674,17 +640,17 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
     Vector<ByteString> hub_arguments;
     for (auto argument : arguments.strings.slice(1))
         hub_arguments.append(argument);
-#    if defined(AK_OS_MACOS)
+#if defined(AK_OS_MACOS)
     // NB: When macOS launches the browser to open a URL or a file, such as a link clicked in another app, the URL is in a
     //     launch Apple event to this process, never in argv. The Hub opens it like a URL from the command line, and
     //     hands it to the browser already running for the profile, if there is one.
     hub_arguments.extend(take_urls_from_launch_apple_events());
-#    endif
+#endif
     // FIXME: Pass the Hub's options before any "--" in the browser arguments so the Hub doesn't treat them as URLs.
     hub_arguments.append(ByteString::formatted("--ui-info={}", encode_hex(ui_info_buffer.data().span())));
     hub_arguments.append(ByteString::formatted("--ui-pid={}", Core::System::getpid()));
 
-#    if defined(AK_OS_MACOS)
+#if defined(AK_OS_MACOS)
     // NB: This must answer while the main thread waits for the Hub to initialize, so it answers on its own thread.
     //     Every round uses the same server, as its name cannot be registered again right after it was let go of.
     auto hub_bootstrap = adopt_ref(*new HubBootstrap);
@@ -696,7 +662,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
             dbgln("Unable to bootstrap the Hub: {}", result.error());
     };
     hub_arguments.append(ByteString::formatted("--ui-mach-server={}", bootstrap_listener.server_port_name()));
-#    endif
+#endif
 
     // NB: A browser that is already running for the profile takes what we were asked to open. One that does not answer
     //     can be ended to start in its place, which is for the user to decide.
@@ -718,7 +684,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
             .arguments = round_arguments,
         };
 
-#    if defined(AK_OS_MACOS)
+#if defined(AK_OS_MACOS)
         auto port_a_recv = TRY(Core::MachPort::create_with_right(Core::MachPort::PortRight::Receive));
         auto port_a_send = TRY(port_a_recv.insert_right(Core::MachPort::MessageRight::MakeSend));
         auto port_b_recv = TRY(Core::MachPort::create_with_right(Core::MachPort::PortRight::Receive));
@@ -736,7 +702,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
             hub_bootstrap->server.register_child_transport(spawned_process->pid(), IPC::TransportBootstrapMachPorts { move(port_b_recv), move(port_a_send) });
         }
         auto process = spawned_process.release_value();
-#    elif defined(AK_OS_WINDOWS)
+#elif defined(AK_OS_WINDOWS)
         auto channel = TRY(Core::System::duplex_pipe());
         auto broker_channel = TRY(Core::System::duplex_pipe());
 
@@ -755,7 +721,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
             return {};
         }
         auto transport = transport_or_error.release_value();
-#    else
+#else
         auto sockets = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
 
         spawn_options.inherited_handles.append({ "ipc"sv, sockets[1] });
@@ -763,7 +729,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
         sockets[1].close();
 
         auto transport = TRY(IPC::Transport::adopt_socket(move(sockets[0])));
-#    endif
+#endif
         m_hub_connection = adopt_ref(*new HubConnection(move(transport)));
 
         // The Hub can find that there is nothing for us to do, as when another process has this profile and takes our
@@ -777,7 +743,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
 
         m_hub_connection = nullptr;
         auto exit_status = TRY(process.wait_for_termination());
-#    if !defined(AK_OS_WINDOWS)
+#if !defined(AK_OS_WINDOWS)
         // FIXME: Ask on Windows as well, once the Hub can end an unresponsive browser there.
         if (exit_status == WebView::BrowserProcess::unresponsive_browser_exit_status) {
             if (user_wants_to_replace_unresponsive_browser()) {
@@ -785,7 +751,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
                 continue;
             }
         }
-#    endif
+#endif
         m_exit_status_if_done = exit_status;
         return {};
     }
@@ -815,9 +781,9 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
         m_devtools_port = state.devtools_port;
     m_gpu_painting_enabled = state.gpu_painting_enabled;
     m_profile_is_temporary = state.profile_is_temporary;
-#    if defined(AK_OS_MACOS)
+#if defined(AK_OS_MACOS)
     set_profile_application_icon(state.profile_identifier, state.profile_identity, state.profile_is_temporary);
-#    endif
+#endif
 
     RemoteDownloads::the().set_downloads(state.downloads);
 
@@ -839,7 +805,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
         };
     });
 
-#    if defined(AK_OS_MACOS)
+#if defined(AK_OS_MACOS)
     // NB: The system tells of this through the run loop, and only this process has one.
     if (!Core::Environment::has("TZ"sv)) {
         m_time_zone_watcher = TRY(Core::TimeZoneWatcher::create());
@@ -848,7 +814,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
                 hub->async_system_time_zone_changed();
         };
     }
-#    endif
+#endif
 
     // NB: The user can give the browser the microphone or the camera in the system settings at any time, and comes back
     //     to the browser after doing it.
@@ -904,11 +870,11 @@ Vector<WebView::ProcessSnapshot> Application::process_snapshots()
     // NB: The Hub knows the processes that it launched. Only this one can always tell how it is doing itself.
     if (m_ui_process_statistics.processes.is_empty()) {
         auto process_info = make<Core::Platform::ProcessInfo>(Core::System::getpid());
-#    if defined(AK_OS_MACH)
+#if defined(AK_OS_MACH)
         mach_port_t task_name_port = MACH_PORT_NULL;
         VERIFY(task_get_special_port(mach_task_self(), TASK_NAME_PORT, &task_name_port) == KERN_SUCCESS);
         process_info->task_name_port = Core::MachPort::adopt_right(task_name_port, Core::MachPort::PortRight::Send);
-#    endif
+#endif
         m_ui_process_statistics.processes.append(move(process_info));
     }
     if (auto result = Core::Platform::update_process_statistics(m_ui_process_statistics); result.is_error())
@@ -932,22 +898,6 @@ ErrorOr<int> Application::execute()
 {
     return m_event_loop->exec();
 }
-#else
-bool Application::has_translator() const { return WebView::Application::the().translator() != nullptr; }
-Optional<int> Application::exit_status_if_done() const
-{
-    if (!hub().should_exit_after_profile_coordination())
-        return {};
-    if (hub().browser_is_unresponsive()) {
-        // FIXME: Offer to end the unresponsive browser, as is done when the Hub is in its own process.
-        warnln("Ladybird is already running with this profile, but it is not responding");
-        return WebView::BrowserProcess::unresponsive_browser_exit_status;
-    }
-    outln("Opening in existing process");
-    return 0;
-}
-ErrorOr<int> Application::execute() { return hub().execute(); }
-#endif
 
 class Application::ActionSettingsObserver final : public WebView::SettingsObserver {
     AK_ALLOC_WITH_KMALLOC;
@@ -1026,10 +976,6 @@ Application::~Application()
         }
 
         // NB: The views go along with the windows that showed them, and their timers need the QApplication.
-#ifndef LADYBIRD_HUB_IN_OWN_PROCESS
-        if (m_hub)
-            m_hub->destroy_all_views();
-#endif
         m_media_session_platform_backend = nullptr;
         m_action_settings_observer = nullptr;
         m_application_menu_owner = nullptr;
@@ -1042,12 +988,6 @@ Application::~Application()
         if (m_hub_connection)
             m_hub_connection->transport().close();
         m_hub_connection = nullptr;
-#ifndef LADYBIRD_HUB_IN_OWN_PROCESS
-        m_connection_from_ui = nullptr;
-        if (m_hub)
-            m_hub->detach_from_host();
-        m_hub = nullptr;
-#endif
         s_the = nullptr;
     };
 
@@ -1140,13 +1080,8 @@ void Application::show_process_manager()
 {
     if (!m_process_manager_window) {
         m_process_manager_window = make<ProcessManagerWindow>(ProcessManagerWindow::Source {
-#ifdef LADYBIRD_HUB_IN_OWN_PROCESS
             .take_snapshots = [this] { return process_snapshots(); },
             .end_process = [](u64 child_id) { return HubConnection::the().terminate_process(child_id); },
-#else
-            .take_snapshots = [] { return WebView::process_snapshots(WebView::Application::process_manager()); },
-            .end_process = [](u64 child_id) { return WebView::end_process(WebView::Application::process_manager(), child_id); },
-#endif
             .favicon_hash = [](WebView::ProcessPageSnapshot const& page) -> Optional<String> {
                 if (auto* view = RemoteView::find(page.view_id))
                     return view->favicon_hash();
@@ -1172,32 +1107,6 @@ void Application::show_process_manager()
     m_process_manager_window->show();
     m_process_manager_window->raise();
     m_process_manager_window->activateWindow();
-}
-
-void Application::create_platform_actions()
-{
-#ifndef LADYBIRD_HUB_IN_OWN_PROCESS
-    auto& hub = WebView::Application::the();
-
-    m_settings = make<WebView::Settings>(WebView::Settings::create_from_json(WebView::Application::settings().serialize_json()));
-    m_profile_is_temporary = WebView::Application::profile().is_temporary();
-    create_session_store(WebView::Application::profile().paths().data, hub.persists_sessions());
-    create_history_store(WebView::Application::profile().paths().data, WebView::Application::browser_options().disable_sql_database == WebView::DisableSQLDatabase::No);
-    m_bookmark_store = make<BookmarkStore>(BookmarkStore::create(LexicalPath::join(WebView::Application::profile().paths().config, "Bookmarks.json"sv).string(), *m_favicon_store));
-
-    if (hub.devtools_enabled())
-        m_devtools_port = WebView::Application::browser_options().devtools_port;
-    m_gpu_painting_enabled = hub.compositor_gpu_painting_enabled();
-    RemoteDownloads::the().set_downloads(Hub::ConnectionFromUI::downloads());
-
-    initialize_platform_actions({
-        .user_agent = hub.user_agent_string(),
-        .navigator_compatibility_mode = hub.navigator_compatibility_mode(),
-        .scripting_enabled = hub.scripting_enabled(),
-        .blocks_pop_ups = hub.blocks_pop_ups(),
-        .devtools_enabled = hub.devtools_enabled(),
-    });
-#endif
 }
 
 void Application::initialize_platform_actions(PageOptions const& options)
@@ -1505,7 +1414,7 @@ void Application::create_session_store(ByteString const& data_directory, bool pe
         on_recently_closed_entries_changed();
     };
 
-#if !defined(AK_OS_WINDOWS) && defined(LADYBIRD_HUB_IN_OWN_PROCESS)
+#if !defined(AK_OS_WINDOWS)
     // A run stopped by SIGINT or SIGTERM ends like a quit, rather than like a crash: It saves the session, leaves its
     // windows for the next launch to recover, and records a clean exit. The Hub hears of a signal sent to it alone, and
     // passes it on.
