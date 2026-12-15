@@ -18,6 +18,7 @@
 #include <LibHTTP/HeaderList.h>
 #include <LibIPC/Encoder.h>
 #include <LibIPC/Transport.h>
+#include <LibURL/ExtensionScheme.h>
 #include <LibURL/InternalURLs.h>
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
@@ -66,6 +67,7 @@
 #include <UI/Qt/CompositorLayersWindow.h>
 #include <UI/Qt/DownloadsPage.h>
 #include <UI/Qt/EventLoopImplementationQt.h>
+#include <UI/Qt/ExtensionWindow.h>
 #include <UI/Qt/ExternalURLHandler.h>
 #include <UI/Qt/HistoryPage.h>
 #include <UI/Qt/Menu.h>
@@ -996,10 +998,10 @@ Application::~Application()
     //     their widgets.
     if (!m_application)
         return;
-    Vector<QPointer<BrowserWindow>> windows;
+    Vector<QPointer<QWidget>> windows;
     for (auto* widget : QApplication::topLevelWidgets()) {
-        if (auto* window = as_if<BrowserWindow>(widget))
-            windows.append(window);
+        if (is<HubWindow>(widget))
+            windows.append(widget);
     }
     for (auto& window : windows)
         delete window.data();
@@ -1360,6 +1362,20 @@ BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, Win
     return *window;
 }
 
+static void show_in_front(HubWindow& window, WindowConfiguration const& configuration)
+{
+    auto& widget = window.widget();
+    close_popups_of_other_windows(widget);
+
+    if (configuration.maximized == true)
+        widget.showMaximized();
+    else
+        widget.show();
+
+    widget.activateWindow();
+    widget.raise();
+}
+
 void Application::present_window(BrowserWindow& window, WindowConfiguration const& configuration, ShowWindow show_window)
 {
     set_active_window(window);
@@ -1370,18 +1386,20 @@ void Application::present_window(BrowserWindow& window, WindowConfiguration cons
 
     window.set_window_rect(configuration.x, configuration.y, configuration.width, configuration.height);
     if (show_window == ShowWindow::Yes) {
-        close_popups_of_other_windows(window);
-        if (configuration.maximized == true)
-            window.showMaximized();
-        else
-            window.show();
-
-        window.activateWindow();
-        window.raise();
+        show_in_front(window, configuration);
 
         if (m_openssl_mismatch_awaiting_window.has_value())
             show_openssl_mismatch_card(window);
     }
+}
+
+ExtensionWindow& Application::open_extension_window(URL::URL const& url, String const& extension_name, WindowConfiguration const& configuration)
+{
+    auto* window = new ExtensionWindow(qstring_from_ak_string(extension_name), url);
+    window->set_window_rect(configuration.x, configuration.y, configuration.width, configuration.height);
+    show_in_front(*window, configuration);
+    window->view().load_from_user_input(url);
+    return *window;
 }
 
 SessionLaunchPolicy Application::launch_restore_policy() const
@@ -1935,6 +1953,19 @@ static Vector<BrowserWindow*> visible_browser_windows_active_first(BrowserWindow
     return windows;
 }
 
+// The windows that a quit asks and closes. The browser window that the user looked at last is asked first.
+static Vector<HubWindow*> windows_to_quit(BrowserWindow* active_window)
+{
+    Vector<HubWindow*> windows;
+    for (auto* window : visible_browser_windows_active_first(active_window))
+        windows.append(window);
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        if (auto* window = as_if<ExtensionWindow>(widget); window && window->isVisible())
+            windows.append(window);
+    }
+    return windows;
+}
+
 void Application::quit()
 {
     // A quit is already asking the pages, so a repeated one does nothing.
@@ -1947,20 +1978,19 @@ void Application::quit()
     m_quit_in_progress = true;
     m_windows_awaiting_quit_preflight.clear();
 
-    // The window the user is looking at gets asked first.
-    for (auto* window : visible_browser_windows_active_first(m_active_window))
-        m_windows_awaiting_quit_preflight.append(window);
+    for (auto* window : windows_to_quit(m_active_window))
+        m_windows_awaiting_quit_preflight.append(&window->widget());
     ask_next_window_to_close_for_quit();
 }
 
 void Application::ask_next_window_to_close_for_quit()
 {
     while (!m_windows_awaiting_quit_preflight.is_empty()) {
-        auto window = m_windows_awaiting_quit_preflight.take_first();
-        if (!window)
+        auto widget = m_windows_awaiting_quit_preflight.take_first();
+        if (!widget)
             continue;
 
-        window->request_close_preflight([this](bool approved) {
+        as<HubWindow>(*widget).request_close_preflight([this](bool approved) {
             if (approved)
                 ask_next_window_to_close_for_quit();
             else
@@ -1978,9 +2008,9 @@ void Application::ask_next_window_to_close_for_quit()
 
 bool Application::ask_windows_yet_to_agree_to_quit()
 {
-    for (auto* window : visible_browser_windows_active_first(m_active_window)) {
+    for (auto* window : windows_to_quit(m_active_window)) {
         if (!window->is_window_close_approved())
-            m_windows_awaiting_quit_preflight.append(window);
+            m_windows_awaiting_quit_preflight.append(&window->widget());
     }
     if (m_windows_awaiting_quit_preflight.is_empty())
         return false;
@@ -2012,9 +2042,9 @@ void Application::finish_quit()
     session_store(WebView::IsPrivate::No).application_quitting();
 
     // Each window's pages agreed, so it closes at once; the active window goes last, so no close activates another.
-    auto windows = visible_browser_windows_active_first(m_active_window);
+    auto windows = windows_to_quit(m_active_window);
     for (auto* window : windows.in_reverse())
-        window->close();
+        window->widget().close();
 
     QApplication::quit();
 }
@@ -2030,7 +2060,7 @@ void Application::cancel_quit()
 
     // The windows whose pages already agreed go back to needing their own close check.
     for (auto* widget : QApplication::topLevelWidgets()) {
-        if (auto* window = as_if<BrowserWindow>(widget))
+        if (auto* window = as_if<HubWindow>(widget))
             window->cancel_window_close_preflight();
     }
 
@@ -2134,6 +2164,12 @@ static HubWindow* window_with_hub_key(u64 key)
     return nullptr;
 }
 
+static ExtensionWindow* extension_window_with_view(u64 view_id)
+{
+    auto* view = RemoteView::find(view_id);
+    return view ? ExtensionWindow::find(*view) : nullptr;
+}
+
 // The tab that shows the view, with its window, if a window that is not private has it.
 static Tab* tab_with_view(u64 view_id, BrowserWindow*& window)
 {
@@ -2150,6 +2186,8 @@ static Optional<String> move_tabs_for_extension(Vector<WebView::TabMove> const& 
     //     nothing.
     for (auto const& tab_move : moves) {
         BrowserWindow* window = nullptr;
+        if (extension_window_with_view(tab_move.view_id) || is<ExtensionWindow>(window_with_hub_key(tab_move.window_key)))
+            return "Tabs can only be moved to and from normal windows"_string;
         if (!tab_with_view(tab_move.view_id, window) || !window_with_hub_key(tab_move.window_key))
             return "The tab or the window is gone"_string;
     }
@@ -2212,6 +2250,18 @@ static Optional<Web::DevicePixels> device_pixels(Optional<i32> value)
 void Application::do_window_request(WebView::WindowRequest const& request, Function<void(Optional<String> error, Optional<u64> window_key)> on_done)
 {
     using Kind = WebView::WindowRequest::Kind;
+
+    if (request.view_id.has_value() && extension_window_with_view(*request.view_id)) {
+        // The window always shows its only tab.
+        if (request.kind == Kind::ActivateTab)
+            on_done({}, {});
+        else if (request.kind == Kind::SetTabPinned)
+            on_done("The tab of a popup window cannot be pinned"_string, {});
+        else
+            on_done("Tabs can only be moved to and from normal windows"_string, {});
+        return;
+    }
+
     BrowserWindow* window = nullptr;
     auto* tab = request.view_id.has_value() ? tab_with_view(*request.view_id, window) : nullptr;
     if (request.view_id.has_value() && !tab) {
@@ -2232,6 +2282,7 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
         on_done({}, {});
         return;
     }
+
     if (request.kind == Kind::OpenWindow) {
         // NB: What the request does not give is as for a window that the user opens.
         auto configuration = configuration_for_new_window();
@@ -2247,17 +2298,33 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
         auto urls = request.urls;
         if (!tab && urls.is_empty())
             urls.append(Application::settings().new_tab_page_url());
-        auto& new_window = this->new_window(tab ? Vector<URL::URL> {} : urls, configuration, is_popup, WebView::IsPrivate::No, {}, ShowWindow::Yes, {}, [&](BrowserWindow& new_window) {
-            if (tab)
-                window->move_tab_to_window(window->tab_index(tab), new_window, 0);
+        auto arrange = [&](QWidget& new_window) {
             if (has_bounds)
                 set_window_frame(new_window, request);
             if (request.state.has_value())
                 set_window_state(new_window, *request.state);
+        };
+
+        // A page of an extension has controls of its own, while the user needs the address of a website. The new tab page
+        // does not count, as the user may have set it to a page of another extension.
+        if (request.is_popup && !tab && request.urls.size() == 1 && URL::is_extension_scheme(request.urls.first().scheme())) {
+            auto& new_window = open_extension_window(request.urls.first(), request.extension_name, configuration);
+            arrange(new_window);
+            new_window.start_reporting_to_hub();
+            on_done({}, new_window.hub_window_key());
+            return;
+        }
+
+        auto& new_window = this->new_window(tab ? Vector<URL::URL> {} : urls, configuration, is_popup, WebView::IsPrivate::No, {}, ShowWindow::Yes, {}, [&](BrowserWindow& new_window) {
+            if (tab)
+                window->move_tab_to_window(window->tab_index(tab), new_window, 0);
+            arrange(new_window);
         });
+
         on_done({}, new_window.hub_window_key());
         return;
     }
+
     auto* target = window_with_hub_key(request.window_key);
     if (!target) {
         on_done("The window is gone"_string, {});
@@ -2331,11 +2398,8 @@ void Application::focus_view_from_notification(u64 view_id)
     auto* view = RemoteView::find(view_id);
     if (!view)
         return;
-    auto* window = window_for_view(*view);
-    if (!window)
-        return;
-    window->activate_tab(window->tab_index(window->tab_for_view(*view)));
-    window->bring_to_front();
+    if (view->on_activate_tab_and_window)
+        view->on_activate_tab_and_window();
 }
 
 void Application::open_url_in_new_tab_from_notification(URL::URL const& url, Optional<u64> view_id, WebView::IsPrivate is_private)

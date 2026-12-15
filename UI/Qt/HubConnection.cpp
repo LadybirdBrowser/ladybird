@@ -1050,7 +1050,7 @@ void HubConnection::view_state_changed(u64 view_id, Hub::ViewState state)
         if (url_changed)
             view->update_bookmark_action();
         // NB: The application actions follow the active view only, and background tabs change state often.
-        if (auto* tab = Application::the().active_tab(); tab && tab->is_loaded() && &tab->view() == view)
+        if (Application::the().active_view() == view)
             Application::the().update_actions_for_active_view();
     }
 }

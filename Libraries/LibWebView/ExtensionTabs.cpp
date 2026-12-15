@@ -1734,6 +1734,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             if (action.tab_id != 0)
                 request.view_id = action.tab_id;
             request.urls = move(action.urls);
+            request.extension_name = extension.name();
             break;
         case ExtensionTabsAction::Kind::ChangeWindow:
             request.kind = WindowRequest::Kind::ChangeWindow;

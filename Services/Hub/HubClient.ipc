@@ -66,6 +66,7 @@ struct WebView::WindowRequest {
     u64 window_key;
     bool pinned;
     Vector<URL::URL> urls;
+    String extension_name;
     Optional<bool> focused;
     Optional<WebView::WindowState> state;
     bool is_popup;
