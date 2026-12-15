@@ -76,6 +76,9 @@ RUST_ONLY = {
     "finish_prepared_close",
     "active_view_changed",
     "view_set_wants_frame_notifications",
+    "view_needs_beforeunload_check",
+    "view_keep_state_for_discarding",
+    "view_history_step_at_delta",
     "view_prepare_for_close_without_prompting",
     "view_prepare_for_immediate_close",
 }

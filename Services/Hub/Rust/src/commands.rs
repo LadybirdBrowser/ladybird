@@ -217,12 +217,9 @@ impl Handler for Rc<Service> {
         let id = message.view_id;
         // The page can start to need a beforeunload check after the UI checked. The user already closed the
         // tab, so in that case we still have to close it without prompting.
-        let needs_check = messages::ViewNeedsBeforeunloadCheck { view_id: id }
-            .apply(self.browser.find(id))
-            .needs_check;
-        if let Some(view) = self.browser.find(id) {
+        if let Some(view) = self.browser.with_traversable(id) {
             // SAFETY: The view is live, and the operation takes place before any other command.
-            if needs_check {
+            if view.needs_beforeunload_check() {
                 unsafe { hub_prepare_close(view.as_ptr()) }.finish();
             } else {
                 unsafe { hub_close_immediately(view.as_ptr()) };
@@ -371,15 +368,21 @@ impl Handler for Rc<Service> {
         &mut self,
         message: messages::ViewNeedsBeforeunloadCheck,
     ) -> Result<messages::ViewNeedsBeforeunloadCheckResponse, Misbehavior> {
-        let view = self.browser.find(message.view_id);
-        Ok(message.apply(view))
+        let needs_check = self
+            .browser
+            .with_traversable(message.view_id)
+            .is_some_and(|view| view.needs_beforeunload_check());
+        Ok(messages::ViewNeedsBeforeunloadCheckResponse { needs_check })
     }
 
     fn view_session_history_traversal_items(
         &mut self,
         message: messages::ViewSessionHistoryTraversalItems,
     ) -> Result<messages::ViewSessionHistoryTraversalItemsResponse, Misbehavior> {
-        let view = self.browser.find(message.view_id);
+        let view = match message.direction {
+            -1 | 1 => self.browser.with_traversable(message.view_id),
+            _ => None,
+        };
         Ok(message.apply(view))
     }
 
@@ -387,7 +390,7 @@ impl Handler for Rc<Service> {
         &mut self,
         message: messages::ViewSessionHistorySnapshot,
     ) -> Result<messages::ViewSessionHistorySnapshotResponse, Misbehavior> {
-        let view = self.browser.find(message.view_id);
+        let view = self.browser.with_traversable(message.view_id);
         Ok(message.apply(view))
     }
 
@@ -395,7 +398,7 @@ impl Handler for Rc<Service> {
         &mut self,
         message: messages::ViewRestoreSessionHistoryFromSnapshot,
     ) -> Result<messages::ViewRestoreSessionHistoryFromSnapshotResponse, Misbehavior> {
-        let view = self.browser.find(message.view_id);
+        let view = self.browser.with_traversable(message.view_id);
         Ok(message.apply(view))
     }
 
@@ -403,8 +406,11 @@ impl Handler for Rc<Service> {
         &mut self,
         message: messages::ViewKeepStateForDiscarding,
     ) -> Result<messages::ViewKeepStateForDiscardingResponse, Misbehavior> {
-        let view = self.browser.find(message.view_id);
-        Ok(message.apply(view))
+        let discarded_tab_state_id = self
+            .browser
+            .with_traversable(message.view_id)
+            .and_then(|view| view.keep_state_for_discarding());
+        Ok(messages::ViewKeepStateForDiscardingResponse { discarded_tab_state_id })
     }
 
     fn view_unload_by_user_check(
@@ -419,8 +425,11 @@ impl Handler for Rc<Service> {
         &mut self,
         message: messages::ViewHistoryStepAtDelta,
     ) -> Result<messages::ViewHistoryStepAtDeltaResponse, Misbehavior> {
-        let view = self.browser.find(message.view_id);
-        Ok(message.apply(view))
+        let step = self
+            .browser
+            .with_traversable(message.view_id)
+            .and_then(|view| view.history_step_at_delta(message.delta));
+        Ok(messages::ViewHistoryStepAtDeltaResponse { step })
     }
 
     fn view_look_up_selected_text_at(

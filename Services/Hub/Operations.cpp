@@ -436,9 +436,9 @@ bool hub_terminate_process(u64 child_id)
     return WebView::end_process(Application::process_manager(), child_id);
 }
 
-bool hub_view_needs_beforeunload_check(View* view)
+bool hub_view_needs_beforeunload_check(View const* view)
 {
-    return view && view->needs_beforeunload_check();
+    return view->needs_beforeunload_check();
 }
 
 void hub_view_session_history_traversal_items(View* view, i32 direction, void* reply)
@@ -461,11 +461,13 @@ bool hub_view_restore_session_history_from_snapshot(View* view, Arguments::ViewR
     return view && !view->restore_session_history_from_snapshot(move(snapshot)).is_error();
 }
 
-void hub_view_keep_state_for_discarding(View* view, void* reply)
+bool hub_view_keep_state_for_discarding(View* view, u64* id)
 {
-    if (!view)
-        return respond(reply, Optional<u64> {});
-    return respond(reply, view->keep_state_for_discarding());
+    auto state = view->keep_state_for_discarding();
+    if (!state.has_value())
+        return false;
+    *id = *state;
+    return true;
 }
 
 void hub_view_decline_discard(View* view)
@@ -491,16 +493,18 @@ void hub_release_held_source_of_navigation(Arguments::ReleaseHeldSourceOfNavigat
     WebView::WebContentPage::release_held_source_of_navigation(navigation_id);
 }
 
-void hub_view_history_step_at_delta(View* view, i32 delta, void* reply)
+size_t hub_current_history_step_index(View const* view)
 {
-    if (!view)
-        return respond(reply, Optional<i32> {});
-    auto const& traversable = view->traversable();
-    auto used_steps = traversable.session_history().used_steps();
-    auto step_index = traversable.effective_current_session_history_step_index() + delta;
-    if (step_index >= used_steps.size())
-        return respond(reply, Optional<i32> {});
-    return respond(reply, Optional<i32> { used_steps[step_index] });
+    return view->traversable().effective_current_session_history_step_index();
+}
+
+bool hub_history_step(View const* view, size_t index, i32* step)
+{
+    auto steps = view->traversable().session_history().used_steps();
+    if (index >= steps.size())
+        return false;
+    *step = steps[index];
+    return true;
 }
 
 bool hub_view_look_up_selected_text_at(View* view, Arguments::ViewLookUpSelectedTextAt& arguments)

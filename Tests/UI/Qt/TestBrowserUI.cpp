@@ -1460,6 +1460,7 @@ TEST_CASE(hub_answers_history_queries_relative_to_the_current_step)
     EXPECT(QTest::qWaitFor([&] { return window.view().can_navigate_forward(); }));
     EXPECT_EQ(hub.view_history_step_at_delta(id, 0), previous);
     EXPECT_EQ(hub.view_history_step_at_delta(id, 1), current);
+    EXPECT(hub.view_session_history_traversal_items(id, 0).is_empty());
 }
 
 TEST_CASE(hub_ignores_late_commands_and_answers_queries_for_a_closed_view)
