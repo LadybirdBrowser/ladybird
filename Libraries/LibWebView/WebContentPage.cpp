@@ -2138,6 +2138,15 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/request
+    // NB: The Hub goes by the activation of the input that it delivered to the page, whatever the process claims. Each
+    //     request takes the activation, as the renderer does, so that a page cannot ask again without the user acting
+    //     again, and the two agree on what is left of it.
+    if (namespace_name == "permissions"sv && function_name == "request"sv && !consume_transient_user_activation()) {
+        async_deliver_extension_api_response(document_id, {}, request_id, "permissions.request may only be called from a user input handler"_string, {});
+        return;
+    }
+
     auto answer = extension->handle_api_request(document_id, Extension::APIRequester::ExtensionPage, namespace_name, function_name, arguments_json);
     if (namespace_name.is_one_of("webRequest"sv, "contentScripts"sv))
         ExtensionWebRequests::listeners_may_have_changed();
@@ -2205,6 +2214,16 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
             instance.value()->ui_client().resolve_host(lookup.get_string("host"sv)->to_byte_string(), cache_use, move(on_resolved));
         break;
     }
+    case ExtensionAPIAnswer::Kind::RequestPermissions:
+        Application::the().request_extension_permissions(*extension, *this, document_id, request_id, answer.value);
+        break;
+    case ExtensionAPIAnswer::Kind::RemovePermissions:
+        if (!Application::the().remove_extension_permissions(*extension, answer.value)) {
+            async_deliver_extension_api_response(document_id, {}, request_id, "The permissions could not be removed"_string, {});
+            break;
+        }
+        async_deliver_extension_api_response(document_id, {}, request_id, {}, "true"_string);
+        break;
     }
 }
 
@@ -2278,6 +2297,8 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
         break;
     case ExtensionAPIAnswer::Kind::Reload:
     case ExtensionAPIAnswer::Kind::ResolveHost:
+    case ExtensionAPIAnswer::Kind::RequestPermissions:
+    case ExtensionAPIAnswer::Kind::RemovePermissions:
         respond(MUST(String::formatted("{}.{}() is not available to content scripts", namespace_name, function_name)), {});
         break;
     }

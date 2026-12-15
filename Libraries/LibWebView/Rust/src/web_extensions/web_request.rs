@@ -276,21 +276,52 @@ impl WebRequestListeners {
         if !manifest.permissions.has("webRequest") {
             return None;
         }
-        // NB: The manifest parser left out each host permission that is not a valid match pattern.
-        let host_permissions = MatchPatternSet::parse(manifest.permissions.hosts.iter().map(String::as_str)).ok()?;
-        Some(Self {
-            host_permissions,
-            host_permission_patterns: manifest.permissions.hosts.clone(),
-            may_block: manifest.permissions.has("webRequestBlocking"),
-            may_provide_auth: manifest.permissions.has("webRequestBlocking")
-                || manifest.permissions.has("webRequestAuthProvider"),
-            may_filter_responses: manifest.permissions.has("webRequestBlocking")
-                && (manifest.manifest_version < 3 || manifest.permissions.has("webRequestFilterResponse")),
+        let mut listeners = Self {
+            host_permissions: MatchPatternSet::default(),
+            host_permission_patterns: Vec::new(),
+            may_block: false,
+            may_provide_auth: false,
+            may_filter_responses: false,
             uuid: uuid.to_owned(),
             own_origin: format!("{}://{uuid}", flavor.scheme()),
             listeners: BTreeMap::new(),
             primed: Vec::new(),
-        })
+        };
+        listeners.permissions_did_change(manifest).then_some(listeners)
+    }
+
+    /// Takes the permissions of the manifest as they are now, as after the user granted or took away some, for the
+    /// requests that start from now on. Returns false if the extension may no longer use webRequest.
+    pub fn permissions_did_change(&mut self, manifest: &Manifest) -> bool {
+        let permissions = &manifest.permissions;
+        // NB: The manifest parser left out each host permission that is not a valid match pattern.
+        let Ok(host_permissions) = MatchPatternSet::parse(permissions.hosts.iter().map(String::as_str)) else {
+            return false;
+        };
+        self.host_permissions = host_permissions;
+        self.host_permission_patterns = permissions.hosts.clone();
+        self.may_block = permissions.has("webRequestBlocking");
+        self.may_provide_auth = permissions.has("webRequestBlocking") || permissions.has("webRequestAuthProvider");
+        self.may_filter_responses = permissions.has("webRequestBlocking")
+            && (manifest.manifest_version < 3 || permissions.has("webRequestFilterResponse"));
+        // NB: A listener keeps no more than it would get if it were added now: one that may no longer block only sees
+        //     the requests, and one of the last session that may no longer block holds none.
+        let mut listeners = std::mem::take(&mut self.listeners);
+        for listener in listeners.values_mut().flat_map(BTreeMap::values_mut) {
+            listener.blocking &= self.may_block_event(&listener.event);
+        }
+        self.listeners = listeners;
+        let primed = std::mem::take(&mut self.primed);
+        self.primed = primed
+            .into_iter()
+            .filter(|listener| self.may_block_event(&listener.event))
+            .collect();
+        permissions.has("webRequest")
+    }
+
+    /// Whether the listeners of the event may block requests, and so be waited for.
+    pub fn may_block_event(&self, event: &str) -> bool {
+        self.may_block || (event == "onAuthRequired" && self.may_provide_auth)
     }
 
     /// Runs webRequest.addListener() or webRequest.removeListener() for the document, with its arguments.
@@ -415,7 +446,7 @@ impl WebRequestListeners {
             return Err("The blocking and asyncBlocking options exclude each other".to_owned());
         }
         blocking |= async_blocking;
-        if blocking && !(self.may_block || (event == "onAuthRequired" && self.may_provide_auth)) {
+        if blocking && !self.may_block_event(event) {
             return Err("Blocking listeners need the webRequestBlocking permission".to_owned());
         }
         Ok(Listener {
@@ -1485,6 +1516,40 @@ mod tests {
             parse(r#"{"responseHeaders":[[]]}"#, "onBeforeSendHeaders").headers,
             None
         );
+    }
+
+    #[test]
+    fn listeners_stop_blocking_with_the_permission() {
+        let mut manifest = Manifest::default();
+        manifest.permissions.api = vec![
+            "webRequest".to_owned(),
+            "webRequestBlocking".to_owned(),
+            "webRequestAuthProvider".to_owned(),
+        ];
+        manifest.permissions.hosts = vec!["<all_urls>".to_owned()];
+        let mut listeners = WebRequestListeners::new(&manifest, ExtensionFlavor::Firefox, UUID).unwrap();
+        for arguments in [
+            json!(["onBeforeRequest", 1, { "urls": ["<all_urls>"] }, ["blocking"]]),
+            json!(["onAuthRequired", 2, { "urls": ["<all_urls>"] }, ["blocking"]]),
+        ] {
+            let Value::Array(arguments) = arguments else {
+                unreachable!()
+            };
+            listeners.handle(DOCUMENT, "addListener", &arguments).unwrap();
+        }
+        let recorded = listeners.blocking_listeners_of(DOCUMENT);
+        listeners.prime(&recorded);
+        manifest.permissions.api.retain(|name| name != "webRequestBlocking");
+        assert!(listeners.permissions_did_change(&manifest));
+        assert!(!listeners.may_block_event("onBeforeRequest"));
+        assert!(listeners.may_block_event("onAuthRequired"));
+        assert!(listeners.blocking_listeners_of(DOCUMENT).contains("onAuthRequired"));
+        assert!(!listeners.blocking_listeners_of(DOCUMENT).contains("onBeforeRequest"));
+        assert!(!listeners.holds_at_start("onBeforeRequest", "https://a.org/", "script"));
+        manifest.permissions.api.retain(|name| name != "webRequestAuthProvider");
+        assert!(listeners.permissions_did_change(&manifest));
+        assert_eq!(listeners.blocking_listeners_of(DOCUMENT), "[]");
+        assert!(!listeners.clear_primed());
     }
 
     #[test]

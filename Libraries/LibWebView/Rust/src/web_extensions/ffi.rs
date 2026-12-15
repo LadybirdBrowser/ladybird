@@ -33,6 +33,7 @@ use super::manifest::{ContentScriptWorld, RunAt};
 use super::menus::{ExtensionMenus, MenuContext, PageAccess};
 use super::parse_url;
 use super::permission_text;
+use super::permissions;
 use super::popup;
 use super::registered_content_scripts::{self, ExtensionFileSource, RegisteredContentScripts};
 use super::registry::{
@@ -236,18 +237,70 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         .options_ui
         .as_ref()
         .and_then(|options| popup::popup_file_url_path(&extension, &options.page).ok());
-    let permissions = &extension.manifest.permissions;
-    let storage = permissions.has("storage").then(|| {
-        ExtensionStorage::new(
-            registry.storage_directory(&extension.uuid),
-            permissions.has("unlimitedStorage"),
-        )
-    });
-    let web_requests = WebRequestListeners::new(&extension.manifest, extension.flavor, &extension.uuid);
-    let alarms = permissions.has("alarms").then(ExtensionAlarms::default);
-    let web_navigation = permissions.has("webNavigation").then(WebNavigationListeners::default);
     let tabs = TabAccess::new(&extension.manifest, extension.flavor, &extension.uuid);
     let content_scripts = ContentScripts::new(extension.content_scripts.iter().map(|script| &script.entry));
+    let action = ActionState::new(&extension);
+    let mut extension = FfiExtension {
+        extension,
+        base_url,
+        background_page_url_path,
+        action_icon_url_path,
+        options_url_path,
+        storage: None,
+        web_requests: None,
+        alarms: None,
+        web_navigation: None,
+        tabs,
+        content_scripts,
+        registered_content_scripts: None,
+        action,
+        menus: None,
+        cookies: None,
+        pending_dns_lookups: 0,
+        uninstall_url: None,
+    };
+    permissions_did_change(registry, &mut extension);
+    Box::into_raw(Box::new(extension))
+}
+
+/// Makes the parts of the extension's state that its permissions decide match its permissions as they are now, as
+/// they were just granted or taken away. A part that the extension may still have keeps what it holds.
+fn permissions_did_change(registry: &ExtensionRegistry, ffi_extension: &mut FfiExtension) {
+    let extension = &ffi_extension.extension;
+    let permissions = &extension.manifest.permissions;
+    // NB: An extension that has a part already keeps it as it is, and one that no longer has the permission loses it.
+    fn update<T>(part: &mut Option<T>, has_permission: bool, make: impl FnOnce() -> Option<T>) {
+        if !has_permission {
+            *part = None;
+        } else if part.is_none() {
+            *part = make();
+        }
+    }
+    update(&mut ffi_extension.storage, permissions.has("storage"), || {
+        Some(ExtensionStorage::new(
+            registry.storage_directory(&extension.uuid),
+            permissions.has("unlimitedStorage"),
+        ))
+    });
+    if let Some(storage) = &mut ffi_extension.storage {
+        storage.set_has_unlimited_storage(permissions.has("unlimitedStorage"));
+    }
+    let has_web_request = match &mut ffi_extension.web_requests {
+        Some(listeners) => listeners.permissions_did_change(&extension.manifest),
+        None => permissions.has("webRequest"),
+    };
+    update(&mut ffi_extension.web_requests, has_web_request, || {
+        WebRequestListeners::new(&extension.manifest, extension.flavor, &extension.uuid)
+    });
+    update(&mut ffi_extension.alarms, permissions.has("alarms"), || {
+        Some(ExtensionAlarms::default())
+    });
+    update(
+        &mut ffi_extension.web_navigation,
+        permissions.has("webNavigation"),
+        || Some(WebNavigationListeners::default()),
+    );
+    ffi_extension.tabs.permissions_did_change(&extension.manifest);
     // NB: The scripting API keeps the content scripts that persist across sessions. Those of contentScripts, of
     //     Manifest V2, go away with their pages.
     let has_scripting_permission = permissions.has("scripting");
@@ -259,21 +312,28 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
             registry.ownership(),
         );
     }
-    let registered_content_scripts =
-        (has_scripting_permission || extension.manifest.manifest_version == 2).then(|| {
-            RegisteredContentScripts::load(
-                registry
-                    .storage_directory(&extension.uuid)
-                    .filter(|_| has_scripting_permission),
-                &extension.manifest.version,
-                registry.ownership(),
-                &FilesOfExtension {
-                    extension: &extension,
-                    tabs: &tabs,
-                },
-            )
-        });
-    let action = ActionState::new(&extension);
+    let tabs = &ffi_extension.tabs;
+    let load = || {
+        RegisteredContentScripts::load(
+            registry
+                .storage_directory(&extension.uuid)
+                .filter(|_| has_scripting_permission),
+            &extension.manifest.version,
+            registry.ownership(),
+            &FilesOfExtension { extension, tabs },
+        )
+    };
+    update(
+        &mut ffi_extension.registered_content_scripts,
+        has_scripting_permission || extension.manifest.manifest_version == 2,
+        || Some(load()),
+    );
+    // NB: Manifest V2 keeps the scripts of contentScripts whether it has the scripting permission or not.
+    if let Some(scripts) = &mut ffi_extension.registered_content_scripts
+        && scripts.has_scripting() != has_scripting_permission
+    {
+        scripts.scripting_permission_did_change(has_scripting_permission.then(load));
+    }
     let button_context = if extension.manifest.manifest_version >= 3 {
         "action"
     } else if extension
@@ -286,28 +346,101 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
     } else {
         "browser_action"
     };
-    let menus =
-        (permissions.has("menus") || permissions.has("contextMenus")).then(|| ExtensionMenus::new(button_context));
-    let cookies = CookieAccess::new(&extension.manifest);
-    Box::into_raw(Box::new(FfiExtension {
-        extension,
-        base_url,
-        background_page_url_path,
-        action_icon_url_path,
-        options_url_path,
-        storage,
-        web_requests,
-        alarms,
-        web_navigation,
-        tabs,
-        content_scripts,
-        registered_content_scripts,
-        action,
-        menus,
-        cookies,
-        pending_dns_lookups: 0,
-        uninstall_url: None,
-    }))
+    update(
+        &mut ffi_extension.menus,
+        permissions.has("menus") || permissions.has("contextMenus"),
+        || Some(ExtensionMenus::new(button_context)),
+    );
+    ffi_extension.cookies = CookieAccess::new(&extension.manifest);
+}
+
+/// Calls `on_prompt` with what the user is asked before the extension gets the permissions, as JSON that
+/// permissions.request() made, unless the user need not be asked. Returns false if the JSON is not that.
+///
+/// # Safety
+/// `registry` and `extension` must be live, `permissions_json` must lend its bytes for the call, and `on_prompt` must
+/// be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_permission_prompt(
+    registry: &ExtensionRegistry,
+    extension: &FfiExtension,
+    permissions_json: FfiBytes,
+    ctx: *mut c_void,
+    on_prompt: OnString,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let json = unsafe { permissions_json.to_string_lossy() };
+        let Some(asked) = serde_json::from_str(&json)
+            .ok()
+            .as_ref()
+            .and_then(permissions::from_json)
+        else {
+            return false;
+        };
+        if !permissions::needs_prompt(&asked) {
+            return true;
+        }
+        // NB: The user knows the extension by the name it was installed with, if it was.
+        let name = registry.installed_entry(&extension.extension.id).map_or_else(
+            || extension.extension.display_name().to_owned(),
+            |entry| entry.name.clone(),
+        );
+        let prompt = json!({
+            "title": format!("Allow \u{201c}{}\u{201d} more access?", sanitize_ui_text(&name, MAX_NAME_LENGTH)),
+            "intro": "It will also be able to:",
+            "groups": permission_text::groups_json(&permissions::prompt_groups(
+                &extension.extension.manifest.permissions,
+                &asked
+            )),
+        });
+        report(ctx, on_prompt, &prompt.to_string());
+        true
+    })
+}
+
+/// Grants the extension the permissions, as JSON that permissions.request() made, or takes those away that
+/// permissions.remove() made, and keeps that for the extension. Calls `on_changed` with what changed, as the same JSON,
+/// unless nothing did. Returns false if the JSON is not that, or if the change could not be kept, which changes nothing.
+///
+/// # Safety
+/// `registry` and `extension` must be live, `permissions_json` must lend its bytes for the call, and `on_changed` must
+/// be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_change_granted_permissions(
+    registry: &mut ExtensionRegistry,
+    extension: &mut FfiExtension,
+    permissions_json: FfiBytes,
+    is_grant: bool,
+    ctx: *mut c_void,
+    on_changed: OnString,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let json = unsafe { permissions_json.to_string_lossy() };
+        let Some(change) = serde_json::from_str(&json)
+            .ok()
+            .as_ref()
+            .and_then(permissions::from_json)
+        else {
+            return false;
+        };
+        if change.api.is_empty() && change.hosts.is_empty() {
+            return true;
+        }
+        let changed = match registry.change_granted_permissions(&mut extension.extension, &change, is_grant) {
+            Ok(changed) => changed,
+            Err(error) => {
+                eprintln!("Could not keep the permissions of {}: {error}", extension.extension.id);
+                return false;
+            }
+        };
+        permissions_did_change(registry, extension);
+        if !changed.api.is_empty() || !changed.hosts.is_empty() {
+            report(ctx, on_changed, &permissions::to_json(&changed).to_string());
+        }
+        true
+    })
 }
 
 /// The files of the extension, as the content scripts that it registers name them.
@@ -1130,6 +1263,8 @@ pub enum FfiAnswerKind {
     DisconnectPort,
     Reload,
     ResolveHost,
+    RequestPermissions,
+    RemovePermissions,
 }
 
 /// # Safety
@@ -1643,6 +1778,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             manifest_version: extension.extension.manifest.manifest_version,
             permissions: &extension.extension.manifest.permissions,
             optional_permissions: &extension.extension.manifest.optional_permissions,
+            granted_optional_permissions: &extension.extension.granted_optional_permissions,
             user_settings: user_settings.as_ref(),
             system_languages: &system_languages,
             uninstall_url: Some(&mut extension.uninstall_url),
@@ -1671,6 +1807,8 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
                 extension.pending_dns_lookups += 1;
                 (FfiAnswerKind::ResolveHost, 0, host)
             }
+            api::Answer::RequestPermissions(json) => (FfiAnswerKind::RequestPermissions, 0, json),
+            api::Answer::RemovePermissions(json) => (FfiAnswerKind::RemovePermissions, 0, json),
         };
         // SAFETY: The caller passes a callback for `ctx`.
         unsafe { on_answer(ctx, kind, port_id, FfiBytes::from_slice(string.as_bytes())) };
@@ -2137,6 +2275,25 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_holds_at_start(
             )
         };
         web_requests.holds_at_start(&event, &url, &resource_type)
+    })
+}
+
+/// Whether the webRequest listeners of the extension may block the event, and so be waited for.
+///
+/// # Safety
+/// `extension` must be live, and `event` must lend its bytes for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_web_request_may_block(
+    extension: &FfiExtension,
+    event: FfiBytes,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let event = unsafe { event.to_string_lossy() };
+        extension
+            .web_requests
+            .as_ref()
+            .is_some_and(|web_requests| web_requests.may_block_event(&event))
     })
 }
 

@@ -1,0 +1,33 @@
+cookies API: false
+request without a click: {"error":"permissions.request may only be called from a user input handler"}
+request of what is not optional: {"error":"Cannot request permission history since it was not declared in optional_permissions"}
+request of what is required: {"result":true}
+fetch: "Request with 'cors' response tainting failed CORS check"
+register: "refused"
+denied: {"result":false}
+contains: {"result":false}
+allowed: {"result":true}
+onAdded: {"permissions":["cookies"],"origins":["*://other.localhost/*"]}
+contains: {"result":true}
+getAll: {"result":{"permissions":["storage","webRequest","cookies"],"origins":["*://required.localhost/*","*://other.localhost/*"]}}
+fetch: "read"
+register: "registered"
+cookies API of a new page: true
+request again: {"result":true}
+register for good: {"result":"registered"}
+injected: true
+allowed to block: {"result":true}
+onAdded: {"permissions":["webRequestBlocking"],"origins":[]}
+listen: {"result":"listening"}
+fetch while blocking: "blocked"
+remove blocking: {"result":true}
+onRemoved: {"permissions":["webRequestBlocking"],"origins":[]}
+fetch after remove: "read"
+remove: {"result":true}
+onRemoved: {"permissions":["cookies"],"origins":["*://other.localhost/*"]}
+contains: {"result":false}
+fetch: "Request with 'cors' response tainting failed CORS check"
+register: "refused"
+injected: false
+request while one waits: {"error":"Another permission prompt is open"}
+request once the extension loaded again: {"result":true}

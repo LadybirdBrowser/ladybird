@@ -73,6 +73,11 @@ struct ExtensionAPIAnswer {
         Reload,
         // The browser looks up the hostname in the value, and the call resolves with dns_record().
         ResolveHost,
+        // The browser asks the user for the permissions, as JSON in the value, and the call resolves with whether
+        // they were granted.
+        RequestPermissions,
+        // The browser takes the permissions, as JSON in the value, away, and the call resolves with true.
+        RemovePermissions,
     };
     Kind kind;
     String value;
@@ -456,6 +461,7 @@ public:
     // request to the URL, which then waits until that page added its listeners again. See
     // ExtensionRegistry::prime_web_request_listeners().
     bool web_request_holds_at_start(StringView event_name, URL::URL const&, StringView resource_type) const;
+    bool web_request_may_block(StringView event_name) const;
     // Stops holding requests for the listeners of the last session. Returns whether it held any.
     bool clear_primed_web_request_listeners();
     // Forgets the webRequest listeners, and the content scripts that contentScripts.register() registered, of the
@@ -526,9 +532,12 @@ public:
     bool is_loaded() const { return m_extension; }
     void did_unload(Badge<ExtensionRegistry>);
     FFI::FfiExtension* ffi_extension(Badge<ExtensionRegistry>) const { return m_extension; }
+    // Takes what the permissions of the extension decide anew, as after the user granted or took away some.
+    void permissions_did_change(Badge<ExtensionRegistry>);
 
 private:
     explicit Extension(FFI::FfiExtension*);
+    void read_permission_state();
 
     void fire_due_alarms();
 

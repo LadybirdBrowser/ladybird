@@ -1061,6 +1061,30 @@ void extension_did_unload(Extension const& extension)
     stop_awaiting([&](auto, auto const& awaited) { return awaited.extension.ptr() == &extension; }, &extension);
 }
 
+void extension_permissions_did_change(Extension const& extension)
+{
+    Vector<u64> decided_tokens;
+    for (auto& [token, pending] : pending_events()) {
+        if (extension.web_request_may_block(pending->event_name))
+            continue;
+        pending->awaited_documents.remove_all_matching([&](auto document_id, auto const& awaited) {
+            if (awaited.extension.ptr() != &extension)
+                return false;
+            retire_deliveries(document_id, awaited);
+            return true;
+        });
+        if (pending->answers.remove_all_matching([&](auto const& answer) { return answer.extension.ptr() == &extension; }))
+            pending->decide_from_answers();
+        if (pending->awaited_documents.is_empty())
+            decided_tokens.append(token);
+    }
+    for (auto token : decided_tokens)
+        decide(token);
+    // NB: A request that the extension held at start, which it may no longer do, goes on.
+    start_hold_may_have_ended();
+    listeners_may_have_changed();
+}
+
 // The commands of did_control_response_filter() that the Hub handles itself. See response_filters.rs for the others.
 static constexpr u8 attach_response_filter_command = 0;
 

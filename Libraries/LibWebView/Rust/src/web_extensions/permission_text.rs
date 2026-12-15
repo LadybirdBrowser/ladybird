@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 use libwebcommon_rust::web_extensions::match_pattern::{MatchPattern, PatternHosts, PatternSchemes};
 
-use super::manifest::Manifest;
+use super::manifest::{Manifest, Permissions};
 use super::ui_text::escape_ui_text;
 
 /// The groups of what an extension may do, in the order that the browser shows them.
@@ -81,6 +81,15 @@ enum GrantKey<'a> {
 }
 
 impl Grants {
+    /// The grants of the permissions, as permissions.request() asks for them.
+    pub fn of_permissions(permissions: &Permissions) -> Self {
+        Self {
+            permissions: permissions.api.clone(),
+            host_patterns: permissions.hosts.clone(),
+            content_scripts: Vec::new(),
+        }
+    }
+
     pub fn of_manifest(manifest: &Manifest) -> Self {
         let mut seen_permissions = HashSet::new();
         let mut seen_host_patterns = HashSet::new();
