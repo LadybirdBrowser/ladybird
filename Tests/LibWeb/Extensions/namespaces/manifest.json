@@ -1,0 +1,34 @@
+{
+    "manifest_version": 2,
+    "name": "Namespaces test extension",
+    "version": "1.0",
+    "permissions": [
+        "alarms",
+        "bookmarks",
+        "browserSettings",
+        "clipboardRead",
+        "contextMenus",
+        "cookies",
+        "dns",
+        "history",
+        "management",
+        "menus",
+        "privacy",
+        "scripting",
+        "search",
+        "sessions",
+        "storage",
+        "tabs",
+        "webNavigation",
+        "webRequest",
+        "webRequestBlocking"
+    ],
+    "content_scripts": [
+        {
+            "matches": ["*://*.namespaces.localhost/*"],
+            "js": ["walk.js", "content.js"],
+            "run_at": "document_end"
+        }
+    ],
+    "web_accessible_resources": ["namespaces-page.html", "walk.js", "namespaces-page.js"]
+}

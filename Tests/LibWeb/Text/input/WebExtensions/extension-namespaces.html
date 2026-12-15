@@ -1,0 +1,45 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The chrome namespace of an extension has what its browser namespace has, and the other way around, in extension
+    // pages and in content scripts. The lists are the names that one lacks.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own, whose content
+        //     script acts only on the page that names its ID.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("namespaces"));
+        const print = (where, missing) => {
+            println(`${where}, missing from chrome: ${missing.chrome.join(", ") || "(none)"}`);
+            println(`${where}, missing from browser: ${missing.browser.join(", ") || "(none)"}`);
+        };
+
+        const pageReport = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://${uuid}/namespaces-page.html`;
+        document.body.appendChild(iframe);
+        print("extension page", await pageReport);
+
+        const url = new URL(
+            await httpTestServer().createEcho("GET", `/namespaces-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>
+                    document.addEventListener("namespaces-walked", () =>
+                        opener.postMessage({ missing: document.documentElement.dataset.missing }, "*"));
+                <\/script>`,
+            })
+        );
+        url.hostname = "page.namespaces.localhost";
+        url.searchParams.set("id", id);
+        const contentReport = new Promise(resolve =>
+            addEventListener("message", function listener(event) {
+                if (event.data?.missing === undefined) return;
+                removeEventListener("message", listener);
+                resolve(JSON.parse(event.data.missing));
+            })
+        );
+        // NB: Content scripts go into top-level documents only.
+        const popup = window.open(url.href);
+        print("content script", await contentReport);
+        popup.close();
+    });
+</script>
