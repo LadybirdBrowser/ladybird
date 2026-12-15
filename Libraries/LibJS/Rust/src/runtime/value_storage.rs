@@ -140,7 +140,7 @@ pub fn allocate(heap: &Heap, capacity: u32, fill: Value) -> *mut Value {
     let index = usize::from(index);
     let storage = heap.allocate_storage_with_size_class(
         size_classes(heap)[index],
-        |_| ValueStorage {
+        ValueStorage {
             header: CellHeader::for_class(ValueStorage::CLASS),
             _padding: [0; 1],
             capacity: SIZE_CLASS_CAPACITIES[index],
@@ -165,7 +165,7 @@ fn allocate_large(heap: &Heap, capacity: u32, fill: Value) -> *mut Value {
     let size = libgc_api::capi::gc_large_cell_capacity(VALUES_OFFSET + capacity as usize * size_of::<Value>());
     let storage = heap.allocate_large_storage(
         size,
-        |_| ValueStorage {
+        ValueStorage {
             header: CellHeader::for_class(ValueStorage::CLASS),
             _padding: [0; 1],
             capacity,
