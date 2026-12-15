@@ -65,6 +65,12 @@
     const NumberParseInt = Number.parseInt;
     const reportError = globalObject.reportError;
     const navigatorObject = globalObject.navigator;
+    const Uint8ArrayConstructor = Uint8Array;
+    const Uint8ArrayFromBase64 = Uint8Array.fromBase64;
+    const TypedArrayPrototypeGetBuffer = ObjectGetOwnPropertyDescriptor(
+        ObjectGetPrototypeOf(Uint8Array.prototype),
+        "buffer"
+    ).get;
     const navigatorLanguagesGetter = ObjectGetOwnPropertyDescriptor(
         ObjectGetPrototypeOf(navigatorObject),
         "languages"
@@ -512,6 +518,15 @@
         report(new ErrorConstructor(message));
     }
     function dispatchWebRequestEvent(token, ids, details) {
+        // NB: The bytes of a request body arrive in base64, and listeners read them as an ArrayBuffer.
+        const raw = details.requestBody === undefined ? undefined : details.requestBody.raw;
+        if (raw !== undefined) {
+            for (let i = 0; i < raw.length; ++i)
+                raw[i].bytes = call(
+                    TypedArrayPrototypeGetBuffer,
+                    call(Uint8ArrayFromBase64, Uint8ArrayConstructor, raw[i].bytes)
+                );
+        }
         // NB: The answers are kept by the position of their listener, in a Map, as arrays use built-ins that the page
         //     can change.
         const results = new MapConstructor();

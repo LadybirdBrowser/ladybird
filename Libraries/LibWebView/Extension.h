@@ -151,6 +151,15 @@ struct ExtensionFrame {
 };
 
 // A request that the webRequest listeners of extensions may see.
+// The body of a request, for onBeforeRequest, as RequestServer read it: the names and values of a form in turn, or the
+// first bytes of the body, of size in all, or why the form could not be read.
+struct ExtensionWebRequestBody {
+    Optional<Vector<ByteString>> form_data;
+    Optional<ByteBuffer> bytes;
+    u64 size { 0 };
+    Optional<ByteString> error;
+};
+
 struct ExtensionWebRequest {
     u64 id { 0 };
     URL::URL url;
@@ -179,6 +188,8 @@ struct ExtensionWebRequest {
     bool is_of_background_page { false };
     // The child process that made the request, as the Hub knows it from the connection, if any.
     Optional<u64> child_id_of_requester {};
+    // The body of the request, for onBeforeRequest, if a listener asked for it.
+    Optional<ExtensionWebRequestBody> request_body {};
 };
 
 // What a blocking webRequest listener asked for.
@@ -411,6 +422,9 @@ public:
     // The match patterns of the URLs whose requests a webRequest listener of a page of the extension may see, or of
     // more URLs.
     Vector<String> web_request_url_patterns() const;
+    // The match patterns of the URLs of the requests whose body an onBeforeRequest listener of a page of the extension
+    // reads, or of more URLs.
+    Vector<String> web_request_body_url_patterns() const;
     // Whether a blocking webRequest listener that the background page had in its last session matches the event of the
     // request to the URL, which then waits until that page added its listeners again. See
     // ExtensionRegistry::prime_web_request_listeners().

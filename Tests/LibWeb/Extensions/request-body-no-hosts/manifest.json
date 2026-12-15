@@ -1,0 +1,10 @@
+{
+    "manifest_version": 2,
+    "name": "requestBody test extension without access to the page",
+    "version": "1.0",
+    "permissions": ["webRequest", "*://target.requestbody.localhost/*"],
+    "background": {
+        "scripts": ["background.js"]
+    },
+    "web_accessible_resources": ["war/*"]
+}

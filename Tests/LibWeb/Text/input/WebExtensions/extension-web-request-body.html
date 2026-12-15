@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A listener of onBeforeRequest that asks for the body of a request gets the fields of a form, or the bytes of any
+    // other body, or why a form could not be read. A listener that does not ask, or an extension that has no access to
+    // the page that sends the body, gets none.
+    promiseTest(async () => {
+        const { uuid } = JSON.parse(await internals.loadTestExtension("request-body"));
+        const { uuid: otherUuid } = JSON.parse(await internals.loadTestExtension("request-body-no-hosts"));
+        const server = httpTestServer();
+        // NB: Other copies of this test may run at the same time, so each copy names its URLs with an ID of its own.
+        const token = crypto.randomUUID();
+        const echo = async (method, name, host, options = {}) => {
+            const url = new URL(
+                await server.createEcho(method, `/${name}-${token}`, {
+                    status: 200,
+                    body: "ok",
+                    ...options,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/plain", ...options.headers },
+                })
+            );
+            url.hostname = `${host}.requestbody.localhost`;
+            return url.href;
+        };
+        const urls = {};
+        for (const name of [
+            "urlencoded",
+            "multipart",
+            "json",
+            "arraybuffer",
+            "blob",
+            "malformed",
+            "percent",
+            "redirected",
+        ])
+            urls[name] = await echo("POST", name, "page");
+        urls.get = await echo("GET", "get", "page");
+        urls.redirect = await echo("POST", "redirect", "page", {
+            status: 307,
+            headers: { Location: urls.redirected },
+        });
+        urls.navigation = await echo("POST", "navigation", "target", {
+            headers: { "Content-Type": "text/html" },
+            body: `<script>opener.postMessage("navigated", "*")<\/script>`,
+        });
+        const page = await echo("GET", "page", "page", {
+            headers: { "Content-Type": "text/html" },
+            body: `<script>
+                const urls = ${JSON.stringify(urls)};
+                const urlencoded = { "Content-Type": "application/x-www-form-urlencoded" };
+                const post = (url, body, headers) => fetch(url, { method: "POST", body, headers }).then(response => response.text());
+                (async () => {
+                    await post(urls.urlencoded, "a=1&b=x+y%21&a=%C3%A9&c", urlencoded);
+                    const form = new FormData();
+                    form.append("first", "Ada");
+                    form.append("upload", new File([new Uint8Array(4 * 1024)], "big.bin", { type: "application/octet-stream" }));
+                    form.append("last", "Lovelace");
+                    await post(urls.multipart, form);
+                    await post(urls.json, JSON.stringify({ hello: "world" }), { "Content-Type": "application/json" });
+                    await post(urls.arraybuffer, new Uint8Array([1, 2, 3, 255]).buffer);
+                    await post(urls.blob, new Blob(["blob text"]));
+                    await post(urls.malformed, "garbage", { "Content-Type": "multipart/form-data; boundary=XyZ" });
+                    await post(urls.percent, "a=%zz", urlencoded);
+                    await fetch(urls.get);
+                    await post(urls.redirect, "r=1", urlencoded);
+                    const navigation = document.createElement("form");
+                    navigation.method = "POST";
+                    navigation.action = urls.navigation;
+                    const field = document.createElement("input");
+                    field.name = "q";
+                    field.value = "hello world";
+                    navigation.appendChild(field);
+                    document.body.appendChild(navigation);
+                    navigation.submit();
+                })();
+            <\/script>`,
+        });
+
+        const message = () => new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const navigated = message();
+        const tab = window.open(page);
+        println(await navigated);
+        tab.close();
+
+        for (const id of [uuid, otherUuid]) {
+            const reported = message();
+            const report = document.createElement("iframe");
+            report.src = `moz-extension://${id}/war/report.html#${token}`;
+            document.body.appendChild(report);
+            for (const line of await reported) println(line);
+        }
+    });
+</script>
