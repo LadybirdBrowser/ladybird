@@ -112,9 +112,9 @@ impl Range {
     }
 }
 
-struct Ranges<'a> {
+struct Ranges<'a, 'd> {
     graph: &'a Graph<'a>,
-    dominators: &'a Dominators<'a>,
+    dominators: &'a Dominators<'d>,
     /// The block of each phi.
     phi_blocks: &'a ZoneMap<'a, NodeId, BlockId>,
     /// The ranges of entering counters that checks added where they enter
@@ -123,7 +123,7 @@ struct Ranges<'a> {
     known: ZoneMap<'a, NodeId, Option<Range>>,
 }
 
-impl Ranges<'_> {
+impl Ranges<'_, '_> {
     fn of(&mut self, value: NodeId) -> Option<Range> {
         if let Some(range) = self.assumed.get(&value) {
             return Some(*range);
