@@ -38,7 +38,9 @@ onRemoved: {"permissions":["webRequestBlocking"],"origins":[]}
 fetch after remove: "read"
 allowed to hide: {"result":true}
 onAdded: {"permissions":["tabHide"],"origins":[]}
+onAdded in a frozen page: {"permissions":["tabHide"],"origins":[]}
 hide: {"result":["function","function"]}
+hide in a frozen page: {"result":["undefined","function"]}
 remove hiding: {"result":true}
 onRemoved: {"permissions":["tabHide"],"origins":[]}
 hide after remove: {"result":["undefined","undefined"]}
