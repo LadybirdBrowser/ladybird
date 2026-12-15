@@ -1193,6 +1193,10 @@ fn lay_out_in_flow_child_ahead(pass: LayoutPass<'_>, job: InFlowChildJob) -> Opt
                 None,
             );
             let flow = BlockFormattingContext::new(&run, root_cells, None, None);
+            // An in-flow job can lose all its work, e.g. if the box turns out to have zero
+            // height. Starting more such jobs inside it and again when retrying it in order
+            // can double the work at each level of nesting.
+            flow.can_start_in_flow_jobs.set(false);
             flow.block_offset_of_current_block_container
                 .set(Some(CssPixels::default()));
             let containing_block_position_in_root = FfiCssPixelPoint {
@@ -1477,6 +1481,8 @@ pub(crate) struct BlockFormattingContext<'pass> {
     /// again with it: the floats beside the box are those beside all of it.
     laid_out_block_size_of_box_avoiding_floats: Cell<Option<(Node, CssPixels)>>,
     float_reads: Cell<FloatReads>,
+    /// Whether this walk can still lay out children of this flow ahead of their placement.
+    can_start_in_flow_jobs: Cell<bool>,
     /// The in-flow children laid out ahead of the walks over them that are in progress, by slot.
     in_flow_children_laid_out_ahead: RefCell<HashMap<u32, InFlowChildLaidOutAhead>>,
     /// Whether the flow takes back the placement of each clean child it places from its kept layout, lays the child out
@@ -1701,6 +1707,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             lowest_floating_descendant_bottom_margin_edge: Cell::new(None),
             laid_out_block_size_of_box_avoiding_floats: Cell::new(None),
             float_reads: Cell::new(FloatReads::default()),
+            can_start_in_flow_jobs: Cell::new(true),
             in_flow_children_laid_out_ahead: RefCell::new(HashMap::default()),
             verifies_reused_layouts: cfg!(debug_assertions) || run.pass.arena().verifies_reused_layouts(),
             clean_children_to_check: RefCell::new(Vec::new()),
@@ -7070,6 +7077,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         let child_input = &adjusted_input;
         let pass = &self.run.pass;
         if self.keeps_memo_ahead(child) {
+            if !self.can_start_in_flow_jobs.get() {
+                return ChildAheadPlan::NotEligible;
+            }
             // A child laid out ahead of the walk is laid out in a flow of its own, from the block start of the run's
             // root, where it may leave out quirky margins that its place in the walk keeps.
             let Some(key) = self.in_flow_block_key_of(
@@ -7162,18 +7172,24 @@ impl<'pass> BlockFormattingContext<'pass> {
             .siblings_from(first_child, Node::INVALID)
             .filter(|&child| !is_clean(child) || kept_by_kind[usize::from(self.keeps_memo_ahead(child))] != Some(true))
             .collect();
-        let jobs = parallel_layout::fork_candidates(&pass, siblings, |child| child)
+        let jobs: Vec<_> = parallel_layout::fork_candidates(&pass, siblings, |child| child)
             .into_iter()
             .filter_map(|child| {
                 self.job_of_child_ahead(child, block_container, child_input, containing_block_position_in_root)
             })
             .collect();
         self.float_reads.set(float_reads);
+        let has_in_flow_jobs = jobs.iter().any(|job| matches!(job, ChildJobAhead::InFlow(_)));
         let Ok(tasks) =
             parallel_layout::lay_out_in_parallel(&pass, jobs, ChildJobAhead::child, |pass, job| job.lay_out(pass))
         else {
             return;
         };
+        // The walk will retry any child it cannot place. Keep those retries in order too.
+        // Children with independent formatting contexts can still run in parallel.
+        if has_in_flow_jobs {
+            self.can_start_in_flow_jobs.set(false);
+        }
         self.in_flow_children_laid_out_ahead.borrow_mut().extend(
             tasks
                 .into_iter()
@@ -7215,6 +7231,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         let saved = self
             .block_offset_of_current_block_container
             .replace(Some(CssPixels::default()));
+        let could_start_in_flow_jobs = self.can_start_in_flow_jobs.get();
         let saved_children_stamp = self
             .children_stamp
             .replace(self.children_stamp_of(block_container, &child_input));
@@ -7380,6 +7397,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
         self.block_offset_of_current_block_container.set(saved);
         self.children_stamp.set(saved_children_stamp);
+        self.can_start_in_flow_jobs.set(could_start_in_flow_jobs);
         summary.fragmentainer_stop_token = fragmentation_state.and_then(|state| state.container_stop_token);
         summary
     }
