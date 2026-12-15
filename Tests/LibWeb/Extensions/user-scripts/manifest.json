@@ -1,0 +1,10 @@
+{
+    "manifest_version": 2,
+    "name": "User scripts test extension",
+    "version": "1.0",
+    "permissions": ["*://*.userscripts.localhost/*"],
+    "user_scripts": {
+        "api_script": "api.js"
+    },
+    "web_accessible_resources": ["war/*"]
+}

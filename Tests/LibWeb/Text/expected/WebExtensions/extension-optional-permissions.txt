@@ -15,6 +15,8 @@ register: "registered"
 cookies API of a new page: true
 request again: {"result":true}
 register for good: {"result":"registered"}
+register a user script for good: {"result":"registered"}
+user script injected: true
 injected: true
 allowed to block: {"result":true}
 onAdded: {"permissions":["webRequestBlocking"],"origins":[]}
@@ -28,6 +30,7 @@ onRemoved: {"permissions":["cookies"],"origins":["*://other.localhost/*"]}
 contains: {"result":false}
 fetch: "Request with 'cors' response tainting failed CORS check"
 register: "refused"
+user script injected: false
 injected: false
 request while one waits: {"error":"Another permission prompt is open"}
 request once the extension loaded again: {"result":true}

@@ -166,6 +166,8 @@ pub struct Context<'a> {
     /// The content scripts that the extension registered, and its files, if it may register any.
     pub registered_content_scripts: Option<(&'a mut RegisteredContentScripts, &'a dyn ExtensionFileSource)>,
     pub manifest_version: u64,
+    /// Whether the manifest has the user_scripts key, which only Manifest V2 has.
+    pub has_user_scripts_key: bool,
     /// The permissions that the extension has, and those that its manifest names as optional.
     pub permissions: &'a Permissions,
     pub optional_permissions: &'a Permissions,
@@ -267,6 +269,26 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
         };
         let permissions = context.permissions;
         return match registered_content_scripts.handle_content_scripts(
+            context.document,
+            function,
+            &arguments,
+            files,
+            |pattern| permissions::grant_hosts_of(permissions, pattern),
+        ) {
+            Ok(result) => Answer::Result(result),
+            Err(error) => Answer::Error(error),
+        };
+    }
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts_legacy
+    if namespace == "userScripts" {
+        let Some((registered_content_scripts, files)) = context
+            .registered_content_scripts
+            .filter(|_| context.has_user_scripts_key && !context.is_content_script)
+        else {
+            return Answer::Error("userScripts is not available".to_owned());
+        };
+        let permissions = context.permissions;
+        return match registered_content_scripts.handle_user_scripts(
             context.document,
             function,
             &arguments,
@@ -420,6 +442,8 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("scripting", "executeScript" | "insertCSS" | "removeCSS") => Some(MAX_ARGUMENTS_LENGTH),
         ("contentScripts", "register") => Some(MAX_ARGUMENTS_LENGTH),
         ("contentScripts", "unregister") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("userScripts", "register") => Some(MAX_ARGUMENTS_LENGTH),
+        ("userScripts", "unregister") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: Registered content scripts may have many match patterns.
         (
             "scripting",
@@ -672,6 +696,7 @@ mod tests {
             web_navigation: None,
             registered_content_scripts: None,
             manifest_version: 2,
+            has_user_scripts_key: false,
             permissions: &NO_PERMISSIONS,
             optional_permissions: &NO_PERMISSIONS,
             granted_optional_permissions: &NO_PERMISSIONS,

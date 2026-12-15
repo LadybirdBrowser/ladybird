@@ -9,10 +9,13 @@ const run = async command => {
                 await (await fetch(command.url)).text();
                 return { result: "read" };
             case "register": {
-                // NB: A content script that runs before the scripts of the page tells the test where it ran.
-                const registered = await browser.contentScripts.register({
+                // NB: A content script or a user script that runs before the scripts of the page tells the test where
+                //     it ran.
+                const register = command.userScript ? browser.userScripts.register : browser.contentScripts.register;
+                const key = command.userScript ? "injectedUserScript" : "injected";
+                const registered = await register({
                     matches: [command.match],
-                    js: [{ code: 'parent.postMessage({ injected: location.pathname }, "*");' }],
+                    js: [{ code: `parent.postMessage({ ${key}: location.pathname }, "*");` }],
                     runAt: "document_start",
                     allFrames: true,
                 });

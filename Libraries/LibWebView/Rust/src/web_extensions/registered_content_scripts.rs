@@ -8,9 +8,11 @@
 //! contentScripts.register() of Manifest V2, which go into the documents that are created later as those of
 //! content_scripts do, in the documents that the extension has the host permission for. Those of the scripting API that
 //! persist across sessions are kept in a file in the extension's storage directory, and those of contentScripts go away
-//! with the page that registered them.
+//! with the page that registered them. The user scripts of userScripts.register() of Manifest V2 are kept with those of
+//! contentScripts, and go away with their pages too.
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/registerContentScripts
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contentScripts/register
+//! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts_legacy/register
 
 use std::path::{Path, PathBuf};
 
@@ -32,6 +34,32 @@ const MAX_FILES_LENGTH: u64 = 64 * 1024 * 1024;
 /// The most bytes of the IDs, match patterns, globs and names of files of the registered content scripts, which is far
 /// more than an extension needs.
 const MAX_REGISTRATIONS_LENGTH: u64 = 1024 * 1024;
+
+/// The most scripts of one user script.
+const MAX_FILES_PER_USER_SCRIPT: usize = 256;
+
+/// What each script of a user script counts as, at the least, against the most bytes of the files, so that the files
+/// that a document gets are few enough, however short each one is.
+const MIN_USER_SCRIPT_FILE_LENGTH: u64 = 1024;
+
+/// What registers a script: the content scripts of scripting and contentScripts, whose limits stay as they were for
+/// what is saved, or userScripts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Registrar {
+    ContentScripts,
+    UserScripts,
+}
+
+fn counted_length(contents: &str, registrar: Registrar) -> u64 {
+    let length = contents.len() as u64;
+    match registrar {
+        Registrar::ContentScripts => length,
+        Registrar::UserScripts => length.max(MIN_USER_SCRIPT_FILE_LENGTH),
+    }
+}
+
+/// The most bytes of the JSON of the metadata of a user script.
+const MAX_USER_SCRIPT_METADATA_LENGTH: usize = 1024 * 1024;
 
 /// The most bytes of the file that keeps the content scripts that persist across sessions.
 const MAX_SAVED_LENGTH: u64 = 16 * 1024 * 1024;
@@ -213,7 +241,10 @@ impl Registration {
         MatchPatternSet::parse_naming_invalid(self.matches.iter().map(String::as_str))?;
         MatchPatternSet::parse_naming_invalid(self.exclude_matches.iter().map(String::as_str))?;
         let mut read = |paths: &[String]| -> Result<Vec<ContentScriptFile>, String> {
-            paths.iter().map(|text| read_file(files, text, budget)).collect()
+            paths
+                .iter()
+                .map(|text| read_file(files, text, budget, Registrar::ContentScripts))
+                .collect()
         };
         Ok(ContentScript {
             entry: ContentScriptEntry {
@@ -240,7 +271,12 @@ const FILES_TOO_LONG: &str = "The files of the registered content scripts are to
 
 /// The file of the extension that the text names, with its path relative to the extension's root, if it fits in the
 /// budget, which it then takes from.
-fn read_file(files: &dyn ExtensionFileSource, text: &str, budget: &mut u64) -> Result<ContentScriptFile, String> {
+fn read_file(
+    files: &dyn ExtensionFileSource,
+    text: &str,
+    budget: &mut u64,
+    registrar: Registrar,
+) -> Result<ContentScriptFile, String> {
     let url_path = files
         .url_path_of(text)
         .ok_or_else(|| format!("{text} is not a file of the extension"))?;
@@ -248,7 +284,9 @@ fn read_file(files: &dyn ExtensionFileSource, text: &str, budget: &mut u64) -> R
         ResourcePathError::TooLarge => FILES_TOO_LONG.to_owned(),
         _ => format!("The file {text} could not be read"),
     })?;
-    *budget = budget.saturating_sub(contents.len() as u64);
+    *budget = budget
+        .checked_sub(counted_length(&contents, registrar))
+        .ok_or_else(|| FILES_TOO_LONG.to_owned())?;
     let path = url_path.strip_prefix('/').unwrap_or(&url_path).to_owned();
     Ok(ContentScriptFile { path, contents })
 }
@@ -268,13 +306,25 @@ fn registration_length(id: &str, entry: &ContentScriptEntry) -> u64 {
     })
 }
 
-fn files_length(script: &ContentScript) -> u64 {
+/// The bytes of the files of the registered content script, and of the metadata of a user script.
+fn files_length(entry: &Entry) -> u64 {
+    let script = &entry.content_script;
+    let registrar = if entry.user_script.is_some() {
+        Registrar::UserScripts
+    } else {
+        Registrar::ContentScripts
+    };
+    let metadata_length = entry
+        .user_script
+        .as_ref()
+        .map_or(0, |user_script| user_script.metadata_json.len() as u64);
     script
         .js
         .iter()
         .chain(&script.css)
-        .map(|file| file.contents.len() as u64)
-        .sum()
+        .map(|file| counted_length(&file.contents, registrar))
+        .sum::<u64>()
+        + metadata_length
 }
 
 fn registrations_of(entries: &[Entry]) -> impl Iterator<Item = &Registration> {
@@ -297,6 +347,17 @@ struct Entry {
     registration: Option<Registration>,
     is_user_style_sheet: bool,
     content_script: ContentScript,
+    /// What a user script of userScripts.register() has of its own.
+    user_script: Option<UserScript>,
+}
+
+/// A user script, which runs in a world of its own rather than in the world of the content scripts of its extension.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UserScript {
+    /// The number of its registration, which names its world.
+    pub number: u64,
+    /// The scriptMetadata that it was registered with, as JSON, or nothing if it has none.
+    pub metadata_json: String,
 }
 
 /// The content scripts that an extension registered.
@@ -366,6 +427,7 @@ impl RegisteredContentScripts {
                 is_user_style_sheet: registration.is_user_style_sheet,
                 registration: Some(registration),
                 content_script,
+                user_script: None,
             });
         }
         scripts.matchers = ContentScripts::new(scripts.entries.iter().map(|entry| &entry.content_script.entry));
@@ -411,6 +473,7 @@ impl RegisteredContentScripts {
                         is_user_style_sheet: registration.is_user_style_sheet,
                         registration: Some(registration),
                         content_script,
+                        user_script: None,
                     });
                 }
                 self.replace(entries)?;
@@ -444,7 +507,7 @@ impl RegisteredContentScripts {
                     let registration = Registration::parse(object, Some(updated))?;
                     let entry = &mut entries[position];
                     // NB: The files of the script that the update replaces no longer count.
-                    budget = budget.saturating_add(files_length(&entry.content_script));
+                    budget = budget.saturating_add(files_length(entry));
                     entry.content_script = registration.content_script(files, &mut budget)?;
                     entry.is_user_style_sheet = registration.is_user_style_sheet;
                     entry.registration = Some(registration);
@@ -490,7 +553,7 @@ impl RegisteredContentScripts {
             ("register", [Value::Object(options)]) => {
                 let mut budget = self.files_budget();
                 let (content_script, is_user_style_sheet) =
-                    Self::content_script_of_options(options, files, &mut budget)?;
+                    Self::content_script_of_options(options, files, &mut budget, Registrar::ContentScripts)?;
                 for pattern in &content_script.entry.matches {
                     if !grants_hosts_of(pattern) {
                         return Err(format!("Permission denied to register a content script for {pattern}"));
@@ -504,6 +567,7 @@ impl RegisteredContentScripts {
                     registration: None,
                     is_user_style_sheet,
                     content_script,
+                    user_script: None,
                 });
                 self.replace(entries)?;
                 self.next_owned_id += 1;
@@ -515,7 +579,7 @@ impl RegisteredContentScripts {
                 if let Some(position) = self
                     .entries
                     .iter()
-                    .position(|entry| entry.id == *id && entry.owner == Some(owner))
+                    .position(|entry| entry.id == *id && entry.owner == Some(owner) && entry.user_script.is_none())
                 {
                     let mut entries = self.entries.clone();
                     entries.remove(position);
@@ -528,11 +592,106 @@ impl RegisteredContentScripts {
         }
     }
 
+    /// Runs the function of userScripts of Manifest V2 that a page of the extension called, which registers user
+    /// scripts that go away with the page, and answers the JSON of its result.
+    pub fn handle_user_scripts(
+        &mut self,
+        owner: DocumentKey,
+        function: &str,
+        arguments: &[Value],
+        files: &dyn ExtensionFileSource,
+        grants_hosts_of: impl Fn(&str) -> bool,
+    ) -> Result<String, String> {
+        match (function, arguments) {
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts_legacy/register
+            ("register", [Value::Object(options)]) => {
+                if !options
+                    .get("js")
+                    .and_then(Value::as_array)
+                    .is_some_and(|js| !js.is_empty())
+                {
+                    return Err("js must be a list of at least one script".to_owned());
+                }
+                if !options
+                    .get("matches")
+                    .and_then(Value::as_array)
+                    .is_some_and(|matches| !matches.is_empty())
+                {
+                    return Err("matches must be a list of at least one match pattern".to_owned());
+                }
+                // NB: A user script has no style sheets, and runs in a world of its own.
+                let mut known_options = Map::new();
+                for key in [
+                    "js",
+                    "matches",
+                    "excludeMatches",
+                    "includeGlobs",
+                    "excludeGlobs",
+                    "allFrames",
+                    "matchAboutBlank",
+                    "runAt",
+                    "cookieStoreId",
+                ] {
+                    if let Some(value) = options.get(key) {
+                        known_options.insert(key.to_owned(), value.clone());
+                    }
+                }
+                // NB: A script without metadata has none, rather than null.
+                let metadata_json = options.get("scriptMetadata").map_or_else(String::new, Value::to_string);
+                if metadata_json.len() > MAX_USER_SCRIPT_METADATA_LENGTH {
+                    return Err("scriptMetadata is too long".to_owned());
+                }
+                let mut budget = self
+                    .files_budget()
+                    .checked_sub(metadata_json.len() as u64)
+                    .ok_or_else(|| FILES_TOO_LONG.to_owned())?;
+                let (content_script, _) =
+                    Self::content_script_of_options(&known_options, files, &mut budget, Registrar::UserScripts)?;
+                for pattern in &content_script.entry.matches {
+                    if !grants_hosts_of(pattern) {
+                        return Err(format!("Permission denied to register a user script for {pattern}"));
+                    }
+                }
+                let number = self.next_owned_id;
+                let id = format!("_userScripts.{number}");
+                let mut entries = self.entries.clone();
+                entries.push(Entry {
+                    id: id.clone(),
+                    owner: Some(owner),
+                    registration: None,
+                    is_user_style_sheet: false,
+                    content_script,
+                    user_script: Some(UserScript { number, metadata_json }),
+                });
+                self.replace(entries)?;
+                self.next_owned_id += 1;
+                Ok(json!(id).to_string())
+            }
+            ("register", [_]) => Err("The options are not an object".to_owned()),
+            // NB: A script that is gone, or of another page, is not there to be unregistered.
+            ("unregister", [Value::String(id)]) => {
+                if let Some(position) = self
+                    .entries
+                    .iter()
+                    .position(|entry| entry.id == *id && entry.owner == Some(owner) && entry.user_script.is_some())
+                {
+                    let mut entries = self.entries.clone();
+                    entries.remove(position);
+                    self.replace(entries)?;
+                }
+                Ok("null".to_owned())
+            }
+            ("register" | "unregister", _) => Err("Wrong number of arguments".to_owned()),
+            _ => Err(format!("userScripts.{function}() is not supported")),
+        }
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contentScripts/RegisteredContentScriptOptions
     fn content_script_of_options(
         options: &Map<String, Value>,
         files: &dyn ExtensionFileSource,
         budget: &mut u64,
+        registrar: Registrar,
     ) -> Result<(ContentScript, bool), String> {
         let matches = optional_owned_strings(options, "matches")?.ok_or("matches is not a list of strings")?;
         let run_at = optional_run_at(options)?.unwrap_or(RunAt::DocumentIdle);
@@ -551,6 +710,9 @@ impl RegisteredContentScripts {
                 return Ok(Default::default());
             };
             let values = values.as_array().ok_or_else(|| format!("{key} is not a list"))?;
+            if registrar == Registrar::UserScripts && values.len() > MAX_FILES_PER_USER_SCRIPT {
+                return Err(format!("{key} has too many entries"));
+            }
             let mut names = Vec::new();
             let mut read = Vec::new();
             for value in values {
@@ -560,11 +722,11 @@ impl RegisteredContentScripts {
                 match (optional_string(object, "file")?, optional_string(object, "code")?) {
                     (Some(file), None) => {
                         names.push(file.to_owned());
-                        read.push(read_file(files, file, budget)?);
+                        read.push(read_file(files, file, budget, registrar)?);
                     }
                     (None, Some(code)) => {
                         *budget = budget
-                            .checked_sub(code.len() as u64)
+                            .checked_sub(counted_length(code, registrar))
                             .ok_or_else(|| FILES_TOO_LONG.to_owned())?;
                         names.push(String::new());
                         read.push(ContentScriptFile {
@@ -670,11 +832,7 @@ impl RegisteredContentScripts {
 
     /// The bytes that the files of more content scripts may have.
     fn files_budget(&self) -> u64 {
-        let length: u64 = self
-            .entries
-            .iter()
-            .map(|entry| files_length(&entry.content_script))
-            .sum();
+        let length: u64 = self.entries.iter().map(files_length).sum();
         MAX_FILES_LENGTH.saturating_sub(length)
     }
 
@@ -684,12 +842,7 @@ impl RegisteredContentScripts {
         if entries.len() > MAX_REGISTERED_CONTENT_SCRIPTS {
             return Err("Too many content scripts are registered".to_owned());
         }
-        if entries
-            .iter()
-            .map(|entry| files_length(&entry.content_script))
-            .sum::<u64>()
-            > MAX_FILES_LENGTH
-        {
+        if entries.iter().map(files_length).sum::<u64>() > MAX_FILES_LENGTH {
             return Err(FILES_TOO_LONG.to_owned());
         }
         if entries
@@ -726,14 +879,15 @@ impl RegisteredContentScripts {
 
     /// Calls `on_file` for each file of the registered content scripts that goes into the document with the URL, see
     /// ContentScripts::for_each_file_of_document(). Only the scripts whose `may_go_into` answers true for whether they
-    /// go into about:blank and about:srcdoc documents go in. A style sheet of the user origin goes in as such.
+    /// go into about:blank and about:srcdoc documents go in. A style sheet of the user origin goes in as such, and the
+    /// files of a user script with what it has of its own.
     pub fn for_each_file_of_document<'a>(
         &'a self,
         url: &str,
         principal_url: Option<&str>,
         is_top_level: bool,
         may_go_into: impl Fn(bool) -> bool,
-        mut on_file: impl FnMut(ContentScriptInjection, ContentScriptWorld, &'a ContentScriptFile),
+        mut on_file: impl FnMut(ContentScriptInjection, ContentScriptWorld, Option<&'a UserScript>, &'a ContentScriptFile),
     ) {
         let matching = self.matchers.matching_entries(url, principal_url, is_top_level);
         for (entry, matches) in self.entries.iter().zip(matching) {
@@ -747,7 +901,7 @@ impl RegisteredContentScripts {
                 ContentScriptInjection::StyleSheet
             };
             for file in &script.css {
-                on_file(style_sheet, script.entry.world, file);
+                on_file(style_sheet, script.entry.world, None, file);
             }
             let injection = match script.entry.run_at {
                 RunAt::DocumentStart => ContentScriptInjection::DocumentStart,
@@ -755,7 +909,7 @@ impl RegisteredContentScripts {
                 RunAt::DocumentIdle => ContentScriptInjection::DocumentIdle,
             };
             for file in &script.js {
-                on_file(injection, script.entry.world, file);
+                on_file(injection, script.entry.world, entry.user_script.as_ref(), file);
             }
         }
     }
@@ -806,8 +960,11 @@ mod tests {
             None,
             true,
             |_| true,
-            |injection, world, file| {
-                files.push(format!("{injection:?} {world:?} {}", file.path));
+            |injection, world, user_script, file| {
+                let user_script = user_script.map_or(String::new(), |user_script| {
+                    format!(" user script {} {}", user_script.number, user_script.metadata_json)
+                });
+                files.push(format!("{injection:?} {world:?} {}{user_script}", file.path));
             },
         );
         files
@@ -937,6 +1094,128 @@ mod tests {
     }
 
     #[test]
+    fn content_scripts_keep_their_limits_on_files() {
+        let mut scripts = scripts();
+        let code = vec![json!({"code": ""}); MAX_FILES_PER_USER_SCRIPT + 1];
+        let options = json!({"matches": ["https://a.example/*"], "js": code});
+        assert!(
+            scripts
+                .handle_content_scripts((1, 1), "register", &[options], &Files, |_| true)
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn user_scripts_count_each_entry_against_the_length_of_the_files() {
+        let mut scripts = scripts();
+        let call = |scripts: &mut RegisteredContentScripts, function, argument: Value| {
+            scripts.handle_user_scripts((1, 1), function, &[argument], &Files, |_| true)
+        };
+        // NB: Each entry counts, however short, so that what a document gets stays small.
+        let empty_code = |count: usize| vec![json!({"code": ""}); count];
+        assert_eq!(
+            call(
+                &mut scripts,
+                "register",
+                json!({"matches": ["https://a.example/*"], "js": empty_code(MAX_FILES_PER_USER_SCRIPT + 1)})
+            ),
+            Err("js has too many entries".to_owned())
+        );
+        let metadata = "x".repeat(MAX_USER_SCRIPT_METADATA_LENGTH - 2);
+        let mut registered: u64 = 0;
+        while call(
+            &mut scripts,
+            "register",
+            json!({"matches": ["https://a.example/*"], "js": empty_code(MAX_FILES_PER_USER_SCRIPT),
+                   "scriptMetadata": metadata}),
+        )
+        .is_ok()
+        {
+            registered += 1;
+        }
+        let per_script =
+            MAX_FILES_PER_USER_SCRIPT as u64 * MIN_USER_SCRIPT_FILE_LENGTH + MAX_USER_SCRIPT_METADATA_LENGTH as u64;
+        assert_eq!(registered, MAX_FILES_LENGTH / per_script);
+    }
+
+    #[test]
+    fn user_scripts_go_away_with_their_pages() {
+        const PAGE: DocumentKey = (1, 1);
+        let mut scripts = scripts();
+        let call = |scripts: &mut RegisteredContentScripts, function, argument: Value| {
+            scripts.handle_user_scripts(PAGE, function, &[argument], &Files, |pattern| {
+                pattern.starts_with("https://a.example/")
+            })
+        };
+        let id = call(
+            &mut scripts,
+            "register",
+            json!({"matches": ["https://a.example/*"], "excludeMatches": ["https://a.example/no/*"],
+                   "js": [{"code": "1"}, {"file": "a.js"}], "css": [{"file": "a.css"}], "runAt": "document_start",
+                   "scriptMetadata": {"name": "a", "list": [1, null]}}),
+        )
+        .unwrap();
+        assert_eq!(id, r#""_userScripts.1""#);
+        let metadata = r#"{"name":"a","list":[1,null]}"#;
+        assert_eq!(
+            files_of(&scripts, "https://a.example/"),
+            vec![
+                format!("DocumentStart Isolated  user script 1 {metadata}"),
+                format!("DocumentStart Isolated a.js user script 1 {metadata}"),
+            ]
+        );
+        assert!(files_of(&scripts, "https://a.example/no/").is_empty());
+        assert_eq!(
+            call(
+                &mut scripts,
+                "register",
+                json!({"matches": ["https://b.example/*"], "js": [{"code": "1"}]})
+            ),
+            Err("Permission denied to register a user script for https://b.example/*".to_owned())
+        );
+        assert!(
+            call(
+                &mut scripts,
+                "register",
+                json!({"matches": ["https://a.example/*"], "js": []})
+            )
+            .is_err()
+        );
+        assert!(call(&mut scripts, "register", json!({"matches": [], "js": [{"code": "1"}]})).is_err());
+        assert_eq!(
+            call(
+                &mut scripts,
+                "register",
+                json!({"matches": ["https://a.example/*"], "js": [{"code": "1"}],
+                       "scriptMetadata": "x".repeat(MAX_USER_SCRIPT_METADATA_LENGTH)})
+            ),
+            Err("scriptMetadata is too long".to_owned())
+        );
+
+        // NB: contentScripts does not unregister it.
+        let id: Value = serde_json::from_str(&id).unwrap();
+        scripts
+            .handle_content_scripts(PAGE, "unregister", &[id.clone()], &Files, |_| true)
+            .unwrap();
+        assert_eq!(files_of(&scripts, "https://a.example/").len(), 2);
+        call(&mut scripts, "unregister", id).unwrap();
+        assert!(files_of(&scripts, "https://a.example/").is_empty());
+
+        call(
+            &mut scripts,
+            "register",
+            json!({"matches": ["https://a.example/*"], "js": [{"code": "1"}]}),
+        )
+        .unwrap();
+        assert_eq!(
+            files_of(&scripts, "https://a.example/"),
+            vec!["DocumentIdle Isolated  user script 2 "]
+        );
+        scripts.retain_owners(&[]);
+        assert!(files_of(&scripts, "https://a.example/").is_empty());
+    }
+
+    #[test]
     fn updates_keep_what_they_do_not_name() {
         let mut scripts = scripts();
         call(
@@ -1061,7 +1340,7 @@ mod tests {
             call(
                 &mut scripts,
                 "registerContentScripts",
-                json!([{"id": "a", "matches": ["https://a.example/*"], "js": long_files(512)}]),
+                json!([{"id": "a", "matches": ["https://a.example/*"], "js": long_files(32)}]),
             ),
             too_long
         );
