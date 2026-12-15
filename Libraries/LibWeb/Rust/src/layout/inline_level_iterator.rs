@@ -3365,33 +3365,39 @@ impl InlineLevelIterator {
             })
     }
 
-    pub(crate) fn unbreakable_run_inline_size(
+    pub(crate) fn unbreakable_text_run_inline_size(
         &self,
         context: &inline_formatting_context::InlineFormattingContext<'_>,
         item: &Item,
+        style: StyleValues,
         stop_at_overflow_breakable_text: bool,
     ) -> CssPixels {
         // A word with no internal break is the whole run if the next item wraps or is wrapping white space. Overflow
         // breaking stays on the segment-measuring path. The extent includes every inline edge, and the hyphen that a
         // soft hyphen at the item's end draws if the line breaks there.
-        if item.type_ == ItemType::Text
-            && item.trailing_whitespace.length_in_code_units == 0
+        debug_assert_eq!(item.type_, ItemType::Text);
+        if item.trailing_whitespace.length_in_code_units == 0
             && !item.has_soft_wraps(&self.prepared)
             && !item.is_whitespace(context, &self.prepared)
-            && (!stop_at_overflow_breakable_text || !context.overflow_break_applies(item.node))
+            && (!stop_at_overflow_breakable_text || !context.overflow_break_applies_to_style(style))
         {
             if let Some(next) = self.items().first()
                 && !next.can_break_before
             {
                 // Wrapping white space ends the sequence without a hyphen. It can still
                 // contribute to the extent under break-spaces or when it carries box edges.
-                if next.type_ == ItemType::Text
-                    && next.is_whitespace(context, &self.prepared)
-                    && next.text_style(context).text_wrap_mode() == text_wrap_mode::WRAP
-                {
+                if next.type_ == ItemType::Text && next.is_whitespace(context, &self.prepared) {
+                    let space_style = if next.node == item.node {
+                        style
+                    } else {
+                        next.text_style(context)
+                    };
+                    if space_style.text_wrap_mode() != text_wrap_mode::WRAP {
+                        return self.unbreakable_run_inline_size(context, item, stop_at_overflow_breakable_text);
+                    }
                     // The word has no trailing whitespace, so only the following space
                     // can hang. There's no need to find the last non-space in the run.
-                    let Some((space, hanging)) = whitespace_at_end_of_sequence(context, next) else {
+                    let Some((space, hanging)) = whitespace_at_end_of_sequence(next, || space_style) else {
                         return item.inline_extent();
                     };
                     if !item.carries_inline_box_edges() && !space.carries_inline_box_edges() {
@@ -3413,6 +3419,15 @@ impl InlineLevelIterator {
                 return item.inline_extent() + hyphen;
             }
         }
+        self.unbreakable_run_inline_size(context, item, stop_at_overflow_breakable_text)
+    }
+
+    pub(crate) fn unbreakable_run_inline_size(
+        &self,
+        context: &inline_formatting_context::InlineFormattingContext<'_>,
+        item: &Item,
+        stop_at_overflow_breakable_text: bool,
+    ) -> CssPixels {
         let items = std::iter::once(item).chain(self.items());
         let (length, end) = sequence_length(
             context,
@@ -3782,15 +3797,14 @@ fn first_breakable_segment(
 }
 
 /// The white space to measure after the sequence, and how much of its advance hangs.
-fn whitespace_at_end_of_sequence<'item>(
-    context: &inline_formatting_context::InlineFormattingContext<'_>,
+fn whitespace_at_end_of_sequence<'item, 'style>(
     item: &'item Item,
+    style: impl FnOnce() -> StyleValues<'style>,
 ) -> Option<(&'item Item, CssPixels)> {
     // NB: Under white-space-collapse: break-spaces, white space takes up its room even at a line's end. White space that
     //     collapses is never under break-spaces, so only preserved white space needs its style. And white space that
     //     hangs and carries no box edges adds nothing, so it's left out of the measurement altogether.
-    let hangs = item.is_collapsible_whitespace
-        || item.text_style(context).white_space_collapse() != white_space_collapse::BREAK_SPACES;
+    let hangs = item.is_collapsible_whitespace || style().white_space_collapse() != white_space_collapse::BREAK_SPACES;
     (!hangs || item.carries_inline_box_edges())
         .then(|| (item, if hangs { item.inline_size } else { CssPixels::default() }))
 }
@@ -3822,7 +3836,8 @@ fn sequence_inline_extent<'item>(
             last_content = Some((index, whitespace.inline_size));
         }
     }
-    let whitespace_after = whitespace_after.and_then(|item| whitespace_at_end_of_sequence(context, item));
+    let whitespace_after =
+        whitespace_after.and_then(|item| whitespace_at_end_of_sequence(item, || item.text_style(context)));
     inline_extent_without_removed_whitespace(
         items
             .enumerate()

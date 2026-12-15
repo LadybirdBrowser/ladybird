@@ -3907,7 +3907,12 @@ impl<'context> InlineFormattingContext<'context> {
                                     let stop_at_overflow_breakable_text = opportunity
                                         == TextItemWrapOpportunity::AfterOverflowBreakableText
                                         || line_builder.current_line_is_empty();
-                                    iterator.unbreakable_run_inline_size(self, &item, stop_at_overflow_breakable_text)
+                                    iterator.unbreakable_text_run_inline_size(
+                                        self,
+                                        &item,
+                                        style,
+                                        stop_at_overflow_breakable_text,
+                                    )
                                 } else {
                                     item.inline_extent()
                                 };
@@ -3950,9 +3955,10 @@ impl<'context> InlineFormattingContext<'context> {
                         || (line_builder.current_line_is_empty()
                             && self.style(self.containing_block).text_wrap_mode() == text_wrap_mode::WRAP)
                     {
-                        line_builder.break_if_needed(iterator.unbreakable_run_inline_size(
+                        line_builder.break_if_needed(iterator.unbreakable_text_run_inline_size(
                             self,
                             &item,
+                            style,
                             !item.can_break_before,
                         ));
                         line_builder.note_soft_wrap_opportunity();
