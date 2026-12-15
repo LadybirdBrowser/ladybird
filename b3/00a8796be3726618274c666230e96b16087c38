@@ -1,0 +1,14 @@
+Ladybird records the Vulkan device and WebGL renderer in the GPU
+process itself. That distinguishes the GPUs used at run time from
+the one a separate probe selects. No device or driver UUID goes in
+the report.
+
+In Chromium’s DRM path, GetPreferredEGLDevice() prefers drivers.
+CollectGraphicsInfoGL() queries GL_RENDERER, and the POSIX crash
+keys include gpu_renderer. Gecko’s GetAndInitDeviceDisplay() can
+select a DRM render node, and GLContext::InitImpl() stores the GL
+renderer in mRendererString. WebKit can use mainGBMDevice() for a
+display, and GLDisplay::isSoftwareRendered() checks the renderer
+reported by EGL or GL. These are source comparisons of selection
+and identification. They don’t establish which fields each browser
+includes in a crash report.
