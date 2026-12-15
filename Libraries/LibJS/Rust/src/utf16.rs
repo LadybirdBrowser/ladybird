@@ -7,6 +7,7 @@
 //! The operations on AK's UTF-16 strings that the runtime needs and the ak crate does not provide. The ak crate only
 //! exposes a string's storage, so new strings are built here by copying code units.
 
+use core::hash::{Hash, Hasher};
 use core::sync::atomic::Ordering;
 
 use ak::character_types::is_unicode_surrogate;
@@ -1022,6 +1023,37 @@ impl PartialEq for Utf16View<'_> {
 
 impl Eq for Utf16View<'_> {}
 
+impl Hash for Utf16View<'_> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // Equal strings can have different storage. Feed the hasher the same UTF-16
+        // code units in the same groups regardless of the width of the storage.
+        fn hash_units<T: Copy + Into<u16>, H: Hasher>(units: &[T], state: &mut H) {
+            let (chunks, rest) = units.as_chunks::<8>();
+            // Up to seven code units fit in a word with their length. Send that
+            // word first, so that a short string needs only a single write.
+            let mut last = rest.len() as u128;
+            for &unit in rest {
+                last = (last << 16) | u128::from(unit.into());
+            }
+            if chunks.is_empty() {
+                state.write_u128(last);
+                return;
+            }
+            // The top bit is free. Set it to say that full chunks follow, with
+            // their count, keeping the input to the hasher prefix-free.
+            state.write_u128(last | (1 << 127));
+            state.write_usize(chunks.len());
+            for chunk in chunks {
+                u16::hash_slice(&chunk.map(Into::into), state);
+            }
+        }
+        match self {
+            Self::Ascii(bytes) | Self::Latin1(bytes) => hash_units(bytes, state),
+            Self::Utf16(units) => hash_units(units, state),
+        }
+    }
+}
+
 impl<'a> From<&'a [u16]> for Utf16View<'a> {
     fn from(units: &'a [u16]) -> Self {
         Self::Utf16(units)
@@ -1213,6 +1245,24 @@ pub fn string_from_utf8_with_replacement_character(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn equal_strings_have_the_same_hash_in_every_storage_width() {
+        use core::hash::BuildHasher;
+
+        let hasher = foldhash::fast::FixedState::default();
+        for bytes in [b"0123456789abcdefghijk".as_slice(), b"\0caf\xe9\0\xff123456789012345"] {
+            let wide: Vec<_> = bytes.iter().copied().map(u16::from).collect();
+            for length in 0..=bytes.len() {
+                let bytes = &bytes[..length];
+                let hash = hasher.hash_one(Utf16View::Utf16(&wide[..length]));
+                assert_eq!(hasher.hash_one(Utf16View::Latin1(bytes)), hash);
+                if bytes.is_ascii() {
+                    assert_eq!(hasher.hash_one(Utf16View::Ascii(bytes)), hash);
+                }
+            }
+        }
+    }
 
     #[test]
     fn short_latin1_appends_preserve_bytes_in_both_encodings() {
