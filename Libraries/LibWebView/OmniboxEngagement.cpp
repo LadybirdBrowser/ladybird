@@ -50,11 +50,16 @@ String normalize_omnibox_destination(StringView destination, OmniboxDestinationK
     if (destination_kind == OmniboxDestinationKind::Search)
         return normalize_text(destination);
 
+    // NB: Text such as "localhost:8080" parses with "localhost" as its scheme, so text is taken for a URL with a scheme
+    //     only if it has a host or names a scheme the browser opens itself.
     auto url = URL::Parser::basic_parse(destination);
-    if (!url.has_value() || !url->scheme().is_one_of("about"sv, "data"sv, "file"sv, "http"sv, "https"sv, "resource"sv))
+    if (!url.has_value() || (!url->host().has_value() && !url->scheme().is_one_of("about"sv, "data"sv, "file"sv, "resource"sv)))
         url = URL::Parser::basic_parse(MUST(String::formatted("https://{}", destination)));
     if (!url.has_value())
         return MUST(String::from_utf8(destination.trim_whitespace()));
+    // NB: As with history, other schemes are not learned from. An extension's pages, for one, go away with its UUID.
+    if (!url->scheme().is_one_of("about"sv, "data"sv, "file"sv, "http"sv, "https"sv, "resource"sv))
+        return {};
     return url->serialize();
 }
 
