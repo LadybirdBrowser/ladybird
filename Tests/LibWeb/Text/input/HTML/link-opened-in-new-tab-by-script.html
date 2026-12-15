@@ -1,0 +1,103 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A click that script dispatches on a link, with the platform's key for opening a link in a new tab held, opens
+    // the link as a popup that script opens with noopener: only with the user's activation, which that uses up, only
+    // from a document that may open popups, with no opener, and sandboxed as the document that opened it.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const copy = crypto.randomUUID();
+        const echo = (name, body = "<!DOCTYPE html>") =>
+            server.createEcho("GET", `/link-new-tab-by-script-${name}-${copy}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body,
+            });
+        const urls = {};
+        for (const name of ["without-activation", "activation-used-up", "sandboxed"]) urls[name] = await echo(name);
+        // The opened page requests the URL of the report that is true of it.
+        const reportingPage = async (name, condition, [ifTrue, ifFalse]) => {
+            const reports = { [ifTrue]: await echo(`${name}-${ifTrue}`), [ifFalse]: await echo(`${name}-${ifFalse}`) };
+            urls[name] = await echo(
+                name,
+                `<script>fetch(${condition} ? "${reports[ifTrue]}" : "${reports[ifFalse]}");<\/script>`
+            );
+            return reports;
+        };
+        const openerReports = await reportingPage("with-activation", "opener === null", ["no opener", "has opener"]);
+        const sandboxReports = await reportingPage("sandboxed-allow-popups", 'origin === "null"', [
+            "sandboxed",
+            "not sandboxed",
+        ]);
+        // NB: The sandboxed frames run this too, from its source.
+        const dispatchModifiedClick = link => {
+            const mac = /mac/i.test(navigator.platform);
+            link.dispatchEvent(
+                new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: !mac, metaKey: mac })
+            );
+        };
+        const click = href => {
+            const link = document.createElement("a");
+            link.href = href;
+            document.body.append(link);
+            dispatchModifiedClick(link);
+        };
+        // NB: The server answers with no CORS headers for a URL that nobody requested yet.
+        const wasRequested = async url => {
+            try {
+                return (await fetch(server.recordedRequestHeadersURL(url))).ok;
+            } catch {
+                return false;
+            }
+        };
+        const clickInSandboxedFrame = (sandbox, href) =>
+            new Promise(resolve => {
+                const frame = document.createElement("iframe");
+                frame.sandbox = sandbox;
+                frame.srcdoc = `<a href="${href}"></a><script>
+                    internals.grantTransientActivation();
+                    (${dispatchModifiedClick})(document.querySelector("a"));
+                    parent.postMessage(navigator.userActivation.isActive ? "activation kept" : "activation used up", "*");
+                <\/script>`;
+                window.addEventListener("message", event => resolve(event.data), { once: true });
+                document.body.append(frame);
+            });
+
+        // NB: The browser runs tests with the popup blocker off.
+        internals.setBlocksPopUps(true);
+        try {
+            click(urls["without-activation"]);
+            println(`sandboxed: ${await clickInSandboxedFrame("allow-scripts", urls["sandboxed"])}`);
+            println(
+                `sandboxed-allow-popups: ${await clickInSandboxedFrame("allow-scripts allow-popups", urls["sandboxed-allow-popups"])}`
+            );
+
+            internals.grantTransientActivation();
+            const activation = () => (navigator.userActivation.isActive ? "activation kept" : "activation used up");
+            click("http://[");
+            println(`invalid href: ${activation()}`);
+            click("javascript:document.title = 'ran'");
+            println(`javascript: href: ${activation()}, title ${JSON.stringify(document.title)}`);
+            click(urls["with-activation"]);
+            click(urls["activation-used-up"]);
+        } finally {
+            internals.setBlocksPopUps(false);
+        }
+
+        const report = async reports => {
+            for (;;) {
+                for (const [name, url] of Object.entries(reports)) if (await wasRequested(url)) return name;
+                await new Promise(resolve => setTimeout(resolve, 10));
+            }
+        };
+        const opener = await report(openerReports);
+        const sandbox = await report(sandboxReports);
+        // NB: The browser handles the requests of this page in order, so once the link opened, the earlier ones would
+        //     have too, and the one after it has been refused.
+        for (const [name, url] of Object.entries(urls))
+            println(`${name}: ${(await wasRequested(url)) ? "opened" : "not opened"}`);
+        println(`tab opened with activation: ${opener}`);
+        println(`tab opened from the sandboxed frame: ${sandbox}`);
+        println(`this page still at ${location.pathname.split("/").pop()}`);
+    });
+</script>

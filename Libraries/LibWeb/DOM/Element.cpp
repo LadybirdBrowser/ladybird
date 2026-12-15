@@ -568,7 +568,9 @@ Optional<URL::Origin> Element::extract_an_origin() const
 }
 
 // https://html.spec.whatwg.org/multipage/links.html#following-hyperlinks-2
-void Element::follow_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTML::UserNavigationInvolvement user_involvement)
+// NB: With InNewTopLevelTraversable::Yes, the hyperlink is followed as if it had target="_blank" and rel="noopener", so
+//     that it opens as a popup that script opens does.
+void Element::follow_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTML::UserNavigationInvolvement user_involvement, InNewTopLevelTraversable in_new_top_level_traversable)
 {
     // 1. If subject cannot navigate, then return.
     if (cannot_navigate())
@@ -580,6 +582,8 @@ void Element::follow_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTML:
     // 3. If subject is an a or area element, then set targetAttributeValue to the result of getting an element's target given subject.
     if (is_html_anchor_element() || is_html_area_element() || is_svg_a_element() || is_mathml_anchor_element())
         target_attribute_value = get_an_elements_target();
+    if (in_new_top_level_traversable == InNewTopLevelTraversable::Yes)
+        target_attribute_value = "_blank"_utf16;
 
     // 4. Let urlRecord be the result of encoding-parsing a URL given subject's href attribute value, relative to subject's node document.
     auto href = get_attribute_ns({}, HTML::AttributeNames::href);
@@ -593,8 +597,14 @@ void Element::follow_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTML:
     if (!url_record.has_value())
         return;
 
+    // INTEROP: Other browsers do not open a javascript: URL in a new top-level traversable for a link.
+    if (in_new_top_level_traversable == InNewTopLevelTraversable::Yes && url_record->scheme() == "javascript"sv)
+        return;
+
     // 6. Let noopener be the result of getting an element's noopener with subject, urlRecord, and targetAttributeValue.
-    auto noopener = get_an_elements_noopener(*url_record, target_attribute_value);
+    auto noopener = in_new_top_level_traversable == InNewTopLevelTraversable::Yes
+        ? HTML::TokenizedFeature::NoOpener::Yes
+        : get_an_elements_noopener(*url_record, target_attribute_value);
 
     // 7. Let targetNavigable be the first return value of applying the rules for choosing a navigable given
     //    targetAttributeValue, subject's node navigable, and noopener.

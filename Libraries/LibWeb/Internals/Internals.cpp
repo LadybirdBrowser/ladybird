@@ -718,6 +718,11 @@ void Internals::grant_transient_activation()
     window().notify_about_user_activation();
 }
 
+void Internals::set_blocks_pop_ups(bool blocks)
+{
+    page().set_should_block_pop_ups(blocks);
+}
+
 namespace {
 
 struct MouseEventsTheUIProcessHasNotHandledYet : public RefCounted<MouseEventsTheUIProcessHasNotHandledYet> {
