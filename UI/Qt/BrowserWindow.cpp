@@ -2818,6 +2818,7 @@ void BrowserWindow::raise_for_close_prompt()
 
 void BrowserWindow::bring_to_front()
 {
+    close_popups_of_other_windows(*this);
     if (isMinimized())
         setWindowState(windowState() & ~Qt::WindowMinimized);
     raise();

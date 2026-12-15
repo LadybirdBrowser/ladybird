@@ -1370,6 +1370,7 @@ void Application::present_window(BrowserWindow& window, WindowConfiguration cons
 
     window.set_window_rect(configuration.x, configuration.y, configuration.width, configuration.height);
     if (show_window == ShowWindow::Yes) {
+        close_popups_of_other_windows(window);
         if (configuration.maximized == true)
             window.showMaximized();
         else
