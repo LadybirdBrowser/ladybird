@@ -207,7 +207,7 @@ using DownloadBody = Variant<ReadonlyBytes, NavigationLoader::ResponseBodyForDow
 
 // https://html.spec.whatwg.org/multipage/links.html#handle-as-a-download
 // Returns whether a download adopted the response body that RequestServer holds.
-static bool handle_as_a_download(IsPrivate is_private, URL::URL const& response_url, HTTP::HeaderList const& header_list, DownloadBody const& body, Optional<ByteString> const& proposed_filename, Optional<URL::Origin> const& interface_origin, FileDownloader::MayIssueOwnRequests may_issue_own_requests, FileDownloader::ResponseFinished report_download_finished)
+static bool handle_as_a_download(IsPrivate is_private, URL::URL const& response_url, HTTP::HeaderList const& header_list, DownloadBody const& body, Optional<ByteString> const& proposed_filename, Optional<URL::Origin> const& interface_origin, FileDownloader::MayIssueOwnRequests may_issue_own_requests, Optional<FileDownloader::RequestCredentials> retry_credentials, FileDownloader::ResponseFinished report_download_finished)
 {
     // 1. Let suggestedFilename be the result of getting the suggested filename for response.
     auto suggested_filename = Web::suggested_download_filename(response_url, header_list, proposed_filename, interface_origin);
@@ -279,7 +279,7 @@ static bool handle_as_a_download(IsPrivate is_private, URL::URL const& response_
         return false;
     }
     auto const& lease = body.get<NavigationLoader::ResponseBodyForDownload>();
-    auto download_id = file_downloader.adopt_download(is_private, response_url, destination.release_value(), Web::response_content_length(header_list), lease.same_site_context, lease.transfer_lease.source_client_id, lease.transfer_lease.source_request_id, lease.owner_client_id, may_issue_own_requests, move(report_download_finished));
+    auto download_id = file_downloader.adopt_download(is_private, response_url, destination.release_value(), Web::response_content_length(header_list), lease.same_site_context, lease.transfer_lease.source_client_id, lease.transfer_lease.source_request_id, lease.owner_client_id, may_issue_own_requests, retry_credentials, move(report_download_finished));
     return is_download_in_progress(file_downloader, download_id);
 }
 
@@ -4704,7 +4704,11 @@ void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnviron
                             }
                             report(decoded_size, timing, error);
                         };
-                        if (!handle_as_a_download(is_private, response_url, *header_list, lease_body, proposed_filename, interface_origin, FileDownloader::MayIssueOwnRequests::No, move(stop_source_and_report))) {
+                        // NB: The credentials mode is "same-origin", so an opaque response came without credentials.
+                        auto retry_credentials = request->response_tainting() == Web::Fetch::Infrastructure::Request::ResponseTainting::Basic
+                            ? FileDownloader::RequestCredentials::SameOrigin
+                            : FileDownloader::RequestCredentials::Omit;
+                        if (!handle_as_a_download(is_private, response_url, *header_list, lease_body, proposed_filename, interface_origin, FileDownloader::MayIssueOwnRequests::No, retry_credentials, move(stop_source_and_report))) {
                             handle->release_transfer_lease();
                             handle->stop();
                         }
@@ -4714,7 +4718,7 @@ void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnviron
 
                 auto const& delivered_body = body.get<Web::Fetch::Engine::Delivered<Web::Fetch::Engine::NonNullLocalBodyHandle>>();
                 if (auto const* bytes = delivered_body.handle().get_pointer<Core::ImmutableBytes>()) {
-                    handle_as_a_download(is_private, response_url, *header_list, bytes->bytes(), proposed_filename, interface_origin, FileDownloader::MayIssueOwnRequests::No, move(report_download_finished));
+                    handle_as_a_download(is_private, response_url, *header_list, bytes->bytes(), proposed_filename, interface_origin, FileDownloader::MayIssueOwnRequests::No, {}, move(report_download_finished));
                     return;
                 }
                 auto const& channel = delivered_body.handle().get<NonnullRefPtr<Web::Fetch::Engine::FetchByteChannel>>();
@@ -4725,7 +4729,7 @@ void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnviron
                         report_download_finished(0, nullptr, "Response body could not be read"sv);
                         return;
                     }
-                    handle_as_a_download(is_private, response_url, *header_list, bytes->bytes(), proposed_filename, interface_origin, FileDownloader::MayIssueOwnRequests::No, move(report_download_finished));
+                    handle_as_a_download(is_private, response_url, *header_list, bytes->bytes(), proposed_filename, interface_origin, FileDownloader::MayIssueOwnRequests::No, {}, move(report_download_finished));
                 }); },
             // NB: Main fetch checks the request against its client's connect-src.
             .on_violation = [source_page = source->page, environment_id = fetch_client.id](Web::ContentSecurityPolicy::RequestViolation violation) {
@@ -4780,11 +4784,11 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
 
     //          1. Handle as a download navigationParams's response with navigable and navigationId.
     if (auto const* bytes = navigation_params.response_body.get_pointer<ByteBuffer>()) {
-        handle_as_a_download(client().is_private(), response_url, *header_list, bytes->bytes(), {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, move(report_download_finished));
+        handle_as_a_download(client().is_private(), response_url, *header_list, bytes->bytes(), {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, {}, move(report_download_finished));
         return;
     }
     if (auto body = navigation_params.service_worker_response_body) {
-        handle_as_a_download(client().is_private(), response_url, *header_list, body.release_nonnull(), {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, move(report_download_finished));
+        handle_as_a_download(client().is_private(), response_url, *header_list, body.release_nonnull(), {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, {}, move(report_download_finished));
         return;
     }
 
@@ -4801,8 +4805,13 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
         }
         report(decoded_size, timing, error);
     };
+    // NB: A retry sends a GET request, which would not repeat a form submission.
+    Optional<FileDownloader::RequestCredentials> retry_credentials;
+    if (body->same_site_context.is_safe_method)
+        retry_credentials = FileDownloader::RequestCredentials::Include;
+
     // NB: A download that failed before adopting the response body leaves the loader to stop it.
-    if (handle_as_a_download(client().is_private(), response_url, *header_list, body.release_value(), {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, move(stop_source_and_report)))
+    if (handle_as_a_download(client().is_private(), response_url, *header_list, body.release_value(), {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, retry_credentials, move(stop_source_and_report)))
         loader.did_hand_response_body_to_a_download();
 
     //       6. Set saveExtraDocumentState to false.

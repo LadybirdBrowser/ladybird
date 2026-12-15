@@ -105,6 +105,12 @@ public:
 
     u16 port() const { return m_port; }
 
+    void answer_next_request_with(ByteString response)
+    {
+        MutexLocker locker { m_mutex };
+        m_next_response = move(response);
+    }
+
     Vector<ByteString> range_requests()
     {
         MutexLocker locker { m_mutex };
@@ -183,6 +189,11 @@ private:
             if (range_header.has_value())
                 m_range_requests.append(*range_header);
             m_request_cookies.append(move(cookie_header));
+
+            if (auto response = exchange(m_next_response, {}); response.has_value()) {
+                (void)write_all(client, response->bytes());
+                return true;
+            }
         }
 
         if (range_header.has_value() && m_range_request_behavior != RangeRequestBehavior::Serve) {
@@ -305,6 +316,7 @@ private:
     Mutex m_mutex;
     Vector<ByteString> m_range_requests;
     Vector<ByteString> m_request_cookies;
+    Optional<ByteString> m_next_response;
     size_t m_request_count { 0 };
     size_t m_refused_count { 0 };
 };
@@ -377,6 +389,14 @@ ByteString run_download(TestHttpServer& server, StringView destination_directory
     VERIFY(watcher.status() == WebView::FileDownloader::DownloadStatus::Completed);
 
     return destination.string();
+}
+
+void retry_download(u64 id)
+{
+    // The canceled or failed attempt is removed from the event loop.
+    Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+    WebView::Application::the().file_downloader().retry_download(id);
+    VERIFY(WebView::Application::the().file_downloader().download(id)->status == WebView::FileDownloader::DownloadStatus::InProgress);
 }
 
 void expect_file_matches(StringView path, ReadonlyBytes expected)
@@ -567,7 +587,7 @@ void expect_leased_request_is_torn_down_when_transferred_after_finishing(TestHtt
     VERIFY(delivered_size == expected_body_size);
 }
 
-ByteString run_adopted_cross_site_download(TestHttpServer& server, StringView destination_directory, StringView destination_name, ByteBuffer const& body, WebView::FileDownloader::MayIssueOwnRequests may_issue_own_requests)
+ByteString run_adopted_cross_site_download(TestHttpServer& server, StringView destination_directory, StringView destination_name, ByteBuffer const& body, WebView::FileDownloader::MayIssueOwnRequests may_issue_own_requests, Optional<WebView::FileDownloader::RequestCredentials> retry_credentials = {}, Function<void(u64)> during_download = {})
 {
     auto& request_client = *MUST(WebView::Application::request_server_client());
     auto url = URL::Parser::basic_parse(ByteString::formatted("http://127.0.0.1:{}/file", server.port()));
@@ -600,11 +620,13 @@ ByteString run_adopted_cross_site_download(TestHttpServer& server, StringView de
 
     DownloadWatcher watcher;
     auto destination = LexicalPath::join(destination_directory, destination_name);
-    auto download_id = WebView::Application::the().file_downloader().adopt_download(WebView::IsPrivate::No, *url, destination, body.size(), cross_site_navigation, request_client.request_server_client_id(), request->id(), request_client.request_server_client_id(), may_issue_own_requests);
+    auto download_id = WebView::Application::the().file_downloader().adopt_download(WebView::IsPrivate::No, *url, destination, body.size(), cross_site_navigation, request_client.request_server_client_id(), request->id(), request_client.request_server_client_id(), may_issue_own_requests, retry_credentials);
     watcher.watch(download_id);
 
+    if (during_download)
+        during_download(download_id);
+
     Core::EventLoop::current().spin_until([&] { return watcher.is_finished(); });
-    VERIFY(watcher.status() == WebView::FileDownloader::DownloadStatus::Completed);
 
     return destination.string();
 }
@@ -884,6 +906,64 @@ TEST_CASE(file_downloader)
         auto range_requests = server.range_requests();
         outln("changed validator: {} requests, {} of them ranged", server.request_count(), range_requests.size());
         VERIFY(range_requests.size() >= 1);
+    }
+
+    {
+        TestHttpServer server { body, RangeSupport::Yes };
+        auto& downloader = WebView::Application::the().file_downloader();
+        server.answer_next_request_with("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"sv);
+
+        auto path = run_download(server, test_directory, "retried.bin"sv, [&](u64 id, DownloadWatcher& watcher) {
+            Core::EventLoop::current().spin_until([&] { return watcher.is_finished(); });
+            VERIFY(watcher.status() == WebView::FileDownloader::DownloadStatus::Failed);
+            VERIFY(downloader.download(id)->can_retry);
+
+            retry_download(id);
+            VERIFY(!downloader.download(id)->can_retry);
+            VERIFY(!downloader.download(id)->error.has_value());
+        });
+        expect_file_matches(path, body.bytes());
+        outln("retry after failing: {} requests", server.request_count());
+    }
+
+    {
+        using Credentials = WebView::FileDownloader::RequestCredentials;
+        struct RetriedDownload {
+            StringView file_name;
+            Credentials credentials;
+            StringView cookies;
+            StringView cookies_after_redirect;
+        };
+        for (auto const& test : {
+                 RetriedDownload { "retried-include.bin"sv, Credentials::Include, "lax=1"sv, "lax=1"sv },
+                 RetriedDownload { "retried-same-origin.bin"sv, Credentials::SameOrigin, "lax=1"sv, ""sv },
+                 RetriedDownload { "retried-omit.bin"sv, Credentials::Omit, ""sv, ""sv },
+             }) {
+            TestHttpServer server { body, RangeSupport::No };
+            TestHttpServer other_server { body, RangeSupport::No };
+
+            auto path = run_adopted_cross_site_download(server, test_directory, test.file_name, body, WebView::FileDownloader::MayIssueOwnRequests::No, test.credentials, [&](u64 id) {
+                WebView::Application::the().file_downloader().cancel_download(id);
+                server.answer_next_request_with(ByteString::formatted("HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{}/file\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", other_server.port()));
+                retry_download(id);
+            });
+            expect_file_matches(path, body.bytes());
+
+            VERIFY(server.request_cookies().last() == test.cookies);
+            VERIFY(other_server.request_cookies().last() == test.cookies_after_redirect);
+        }
+        outln("retry with the credentials of the first request");
+    }
+
+    {
+        TestHttpServer server { body, RangeSupport::No };
+        auto& downloader = WebView::Application::the().file_downloader();
+
+        run_adopted_cross_site_download(server, test_directory, "not-retriable.bin"sv, body, WebView::FileDownloader::MayIssueOwnRequests::Yes, {}, [&](u64 id) {
+            downloader.cancel_download(id);
+            VERIFY(!downloader.download(id)->can_retry);
+        });
+        outln("no retry of a request that is not repeatable");
     }
 
     outln("PASS");
