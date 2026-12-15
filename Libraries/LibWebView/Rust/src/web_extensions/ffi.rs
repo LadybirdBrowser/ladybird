@@ -2409,19 +2409,34 @@ pub unsafe extern "C" fn web_extensions_registry_record_blocking_listeners(
     })
 }
 
-/// Whether webRequest.filterResponseData() of the extension may filter the response to a request to the URL.
+/// Whether webRequest.filterResponseData() of the extension may filter the response to the request to the URL, of the
+/// type, of the document (empty for none).
 ///
 /// # Safety
-/// `extension` must be live, and `url` must lend its bytes for the call.
+/// `extension` must be live, and the strings must lend their bytes for the call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_extensions_extension_may_filter_response(extension: &FfiExtension, url: FfiBytes) -> bool {
+pub unsafe extern "C" fn web_extensions_extension_may_filter_response(
+    extension: &FfiExtension,
+    url: FfiBytes,
+    resource_type: FfiBytes,
+    document_url: FfiBytes,
+) -> bool {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
-        let url = unsafe { url.to_string_lossy() };
-        extension
-            .web_requests
-            .as_ref()
-            .is_some_and(|web_requests| web_requests.may_filter_response(&url))
+        let (url, resource_type, document_url) = unsafe {
+            (
+                url.to_string_lossy(),
+                resource_type.to_string_lossy(),
+                document_url.to_string_lossy(),
+            )
+        };
+        extension.web_requests.as_ref().is_some_and(|web_requests| {
+            web_requests.may_filter_response(
+                &url,
+                &resource_type,
+                (!document_url.is_empty()).then_some(document_url.as_str()),
+            )
+        })
     })
 }
 
@@ -2452,22 +2467,38 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_holds_at_start(
     })
 }
 
-/// Whether the webRequest listeners of the extension may block the event, and so be waited for.
+/// Whether a blocking listener of the extension may still answer the event of the request to the URL, of the type, of
+/// the document (empty for none), as its permissions are now.
 ///
 /// # Safety
-/// `extension` must be live, and `event` must lend its bytes for the call.
+/// `extension` must be live, and the strings must lend their bytes for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_web_request_may_block(
     extension: &FfiExtension,
     event: FfiBytes,
+    url: FfiBytes,
+    resource_type: FfiBytes,
+    document_url: FfiBytes,
 ) -> bool {
     abort_on_panic(|| {
+        let Some(web_requests) = extension.web_requests.as_ref() else {
+            return false;
+        };
         // SAFETY: The caller lends the bytes.
-        let event = unsafe { event.to_string_lossy() };
-        extension
-            .web_requests
-            .as_ref()
-            .is_some_and(|web_requests| web_requests.may_block_event(&event))
+        let (event, url, resource_type, document_url) = unsafe {
+            (
+                event.to_string_lossy(),
+                url.to_string_lossy(),
+                resource_type.to_string_lossy(),
+                document_url.to_string_lossy(),
+            )
+        };
+        web_requests.may_block_request(
+            &event,
+            &url,
+            &resource_type,
+            (!document_url.is_empty()).then_some(document_url.as_str()),
+        )
     })
 }
 

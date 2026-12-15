@@ -489,15 +489,18 @@ public:
     // The match patterns of the URLs of the requests whose body an onBeforeRequest listener of a page of the extension
     // reads, or of more URLs.
     Vector<String> web_request_body_url_patterns() const;
-    // Whether webRequest.filterResponseData() of the extension may filter the response to a request to the URL.
-    bool may_filter_response(URL::URL const&) const;
+    // Whether webRequest.filterResponseData() of the extension may filter the response to the request to the URL, of the
+    // type and the document.
+    bool may_filter_response(URL::URL const&, StringView resource_type, Optional<URL::URL> const& document_url) const;
     // Whether a host permission of the extension grants the host of the URL.
     bool has_host_permission(URL::URL const&) const;
     // Whether a blocking webRequest listener that the background page had in its last session matches the event of the
     // request to the URL, which then waits until that page added its listeners again. See
     // ExtensionRegistry::prime_web_request_listeners().
     bool web_request_holds_at_start(StringView event_name, URL::URL const&, StringView resource_type) const;
-    bool web_request_may_block(StringView event_name) const;
+    // Whether a blocking webRequest listener of the extension may still answer the event of the request, as its
+    // permissions are now.
+    bool web_request_may_block(StringView event_name, URL::URL const&, StringView resource_type, Optional<URL::URL> const& document_url) const;
     // Stops holding requests for the listeners of the last session. Returns whether it held any.
     bool clear_primed_web_request_listeners();
     // Forgets the webRequest listeners, and the content scripts that contentScripts.register() registered, of the
