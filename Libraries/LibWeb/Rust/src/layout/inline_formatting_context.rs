@@ -3471,9 +3471,10 @@ impl<'context> InlineFormattingContext<'context> {
                 stopped_at_line_limit = true;
                 break;
             }
-            let Some((item_index, mut item)) = iterator.next_with_index(item_count) else {
+            let Some(item_index) = iterator.next_item_index(item_count) else {
                 break;
             };
+            let mut item = iterator.take_next_item();
             if let Some(consumed_item_nodes) = consumed_item_nodes.as_mut() {
                 consumed_item_nodes.push((item_index, item.node));
             }
