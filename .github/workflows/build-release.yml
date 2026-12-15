@@ -245,6 +245,7 @@ jobs:
         run: ./Meta/Docker/ci/install-build-dependencies.sh
 
       - name: Download the profile
+        if: ${{ matrix.os_name != 'Windows' }}
         uses: actions/download-artifact@v8.0.2
         with:
           name: pgo-profile-${{ matrix.os_name }}-${{ matrix.arch }}
@@ -259,7 +260,7 @@ jobs:
           build_preset: 'Distribution'
           version: ${{ inputs.version }}
           use_caches: false
-          pgo_profile: pgo/ladybird.profdata
+          pgo_profile: ${{ matrix.os_name != 'Windows' && 'pgo/ladybird.profdata' || '' }}
 
       - name: Package
         if: ${{ matrix.archives }}
