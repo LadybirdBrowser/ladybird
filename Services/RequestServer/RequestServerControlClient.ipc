@@ -41,9 +41,9 @@ endpoint RequestServerControlClient
     // All of the body of a filtered response arrived, and was sent.
     response_body_filter_finished(u64 filter_id) =|
     // The filter ends without the whole body: the response failed, the request stopped, or the filter could not start.
-    // reason: 0 if it failed, 1 if the response is a redirect, whose body goes to the client unfiltered, 2 if the body is
-    // too large to filter, whose rest goes to the client unfiltered, and 3 if the filter wrote more than the client may be
-    // made to wait for, so the request failed.
+    // reason: 0 if it failed, 1 if the response is a redirect, whose body goes to the client unfiltered, 2 if the body
+    // is too large to filter, whose rest goes to the client unfiltered, and 3 if the filter wrote more than the client
+    // may be made to wait for, so the request failed.
     response_body_filter_failed(u64 filter_id, u8 reason) =|
     store_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, Vector<HTTP::Cookie::ParsedCookie> cookies, Optional<HTTP::HSTS::ParsedHSTSPolicy> hsts_policy) =|
 
