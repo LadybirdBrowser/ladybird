@@ -581,3 +581,13 @@ test("alternations of many literals ignore case", () => {
     const ignoreCaseGroup = new RegExp(`(?i:${words}) (?:${words})`);
     expect(ignoreCaseGroup.exec("DOG DOG dog").index).toBe(4);
 });
+
+test("matches start only where the pattern can start", () => {
+    expect(/(^|[^\p{L}])b/u.exec("ab b").index).toBe(2);
+    expect(/(^|[^\p{L}])b/u.exec("b").index).toBe(0);
+    expect("bab\nb".match(/(^|[,;])b/g)).toEqual(["b"]);
+    expect("bab\nb".match(/(^|[,;])b/gm)).toEqual(["b", "b"]);
+    expect(/(?:x*|y)$/.exec("abc").index).toBe(3);
+    expect(/(?:x?y|[0-9])$/i.exec("xy XY").index).toBe(3);
+    expect(/(?:[0-9]|😃)b/u.exec("a😃b").index).toBe(1);
+});
