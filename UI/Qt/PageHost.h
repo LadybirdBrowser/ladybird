@@ -14,6 +14,7 @@
 #include <AK/Types.h>
 #include <AK/Vector.h>
 #include <LibCompositing/Types.h>
+#include <LibGfx/DrmRenderNode.h>
 #include <LibGfx/Forward.h>
 #include <LibGfx/GpuDeviceIdentity.h>
 
@@ -106,6 +107,7 @@ public:
 #ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
     // The GPU that the hosts present on, when the window system says which one it presents on.
     static Optional<Gfx::GpuDeviceIdentity> presentation_gpu_device();
+    static Optional<Gfx::DrmRenderNode> presentation_render_node();
     static Vector<u64> presentation_drm_format_modifiers();
 
     // The part of the covered widget that the page's window covers, in device pixels. Qt paints the rest of the page of

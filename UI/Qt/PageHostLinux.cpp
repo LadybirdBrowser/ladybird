@@ -82,6 +82,7 @@ static QVulkanInstance* vulkan_instance()
 
 struct PresentationGpu {
     int physical_device_index { 0 };
+    Optional<Gfx::DrmRenderNode> render_node;
     Gfx::GpuDeviceIdentity identity;
     // The layouts the window system can import frames in, or empty if it does not say.
     Vector<u64> drm_format_modifiers;
@@ -159,8 +160,12 @@ static Optional<PresentationGpu> const& presentation_gpu()
             auto is_primary_node = drm_properties.hasPrimary && makedev(drm_properties.primaryMajor, drm_properties.primaryMinor) == main_device->device;
             auto is_render_node = drm_properties.hasRender && makedev(drm_properties.renderMajor, drm_properties.renderMinor) == main_device->device;
             if (is_primary_node || is_render_node) {
+                Optional<Gfx::DrmRenderNode> render_node;
+                if (drm_properties.hasRender)
+                    render_node = Gfx::DrmRenderNode { static_cast<u32>(drm_properties.renderMajor), static_cast<u32>(drm_properties.renderMinor) };
                 return PresentationGpu {
                     .physical_device_index = static_cast<int>(i),
+                    .render_node = render_node,
                     .identity = Gfx::gpu_device_identity_of(physical_device),
                     .drm_format_modifiers = main_device->drm_format_modifiers,
                 };
@@ -175,6 +180,13 @@ Optional<Gfx::GpuDeviceIdentity> PageHost::presentation_gpu_device()
 {
     if (auto const& gpu = presentation_gpu(); gpu.has_value())
         return gpu->identity;
+    return {};
+}
+
+Optional<Gfx::DrmRenderNode> PageHost::presentation_render_node()
+{
+    if (auto const& gpu = presentation_gpu(); gpu.has_value())
+        return gpu->render_node;
     return {};
 }
 

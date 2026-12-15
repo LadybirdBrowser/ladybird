@@ -624,6 +624,7 @@ Hub::UIInfo Application::current_ui_info() const
     info.prefers_more_contrast = platform_prefers_more_contrast();
     info.preferred_languages = platform_preferred_languages();
     info.presentation_gpu_device = platform_presentation_gpu_device();
+    info.presentation_render_node = platform_presentation_render_node();
     info.presentation_drm_format_modifiers = platform_presentation_drm_format_modifiers();
     return info;
 }
@@ -1376,6 +1377,15 @@ Optional<Gfx::GpuDeviceIdentity> Application::platform_presentation_gpu_device()
 {
 #ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
     return PageHost::presentation_gpu_device();
+#else
+    return {};
+#endif
+}
+
+Optional<Gfx::DrmRenderNode> Application::platform_presentation_render_node() const
+{
+#ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
+    return PageHost::presentation_render_node();
 #else
     return {};
 #endif
