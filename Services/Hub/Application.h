@@ -33,6 +33,7 @@ public:
 
     // The UI has made its first windows and asked for what they start out showing.
     void ui_did_start();
+    virtual Optional<pid_t> ui_process_id() const override;
     virtual void notify_webdriver_window_created(String const& handle) override;
     void set_ui_info(Hub::UIInfo);
     Hub::UIInfo const* ui_info() const;
@@ -57,7 +58,6 @@ private:
 
     // ^WebView::Application
     virtual void create_platform_arguments(Core::ArgsParser&) override;
-    virtual Optional<pid_t> ui_process_id() const override;
     virtual Optional<WebView::ViewImplementation&> active_web_view() const override;
     virtual bool ui_places_tabs_in_windows() const override;
     virtual Optional<WebView::ViewImplementation&> open_blank_new_tab(Web::HTML::ActivateTab, WebView::ViewImplementation const* related_view = nullptr, MayBePrivate = MayBePrivate::Yes) const override;

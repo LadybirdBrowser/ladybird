@@ -12,6 +12,9 @@ target_include_directories(hubipc PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/../..)
 target_include_directories(hubipc PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/)
 target_link_libraries(hubipc PRIVATE LibCore LibGfx LibHTTP LibIPC LibURL LibWebView)
 
+import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME hub_service FEATURES allocator FFI_HEADER HubRustFFI.h)
+test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME hub_service)
+
 set(SOURCES
     Application.cpp
     ConnectionFromUI.cpp
@@ -24,7 +27,7 @@ add_executable(Hub ${SOURCES})
 add_dependencies(Hub hubipc)
 target_include_directories(Hub PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/../..)
 target_include_directories(Hub PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/)
-target_link_libraries(Hub PRIVATE hubipc LibCore LibGfx LibHTTP LibIPC LibMain LibRequests LibThreading LibURL LibWebView)
+target_link_libraries(Hub PRIVATE hub_service hubipc LibCore LibGfx LibHTTP LibIPC LibMain LibRequests LibURL LibWebView)
 
 if (WIN32)
     ladybird_windows_bin(Hub CONSOLE)
