@@ -2789,16 +2789,16 @@ impl<'context> InlineFormattingContext<'context> {
 
     #[inline]
     #[allow(clippy::too_many_arguments)]
-    fn text_item_wrap_opportunity(
+    fn text_item_wrap_opportunity<Sequence>(
         &self,
         prepared: &prepared_inline_content::PreparedInlineContent,
         item: &inline_level_iterator::Item,
         style: StyleValues<'_>,
         is_whitespace: bool,
-        remaining_items: &[inline_level_iterator::Item],
+        whitespace_sequence: impl FnOnce() -> Option<Sequence>,
         line_ends_in_whitespace: impl FnOnce() -> bool,
         can_break_after_previous_overflow_item: bool,
-    ) -> TextItemWrapOpportunity {
+    ) -> TextItemWrapOpportunity<Sequence> {
         if style.text_wrap_mode() != text_wrap_mode::WRAP || item.continues_grapheme(prepared) {
             return TextItemWrapOpportunity::None;
         }
@@ -2813,11 +2813,10 @@ impl<'context> InlineFormattingContext<'context> {
                     TextItemWrapOpportunity::None
                 };
             }
-            return inline_level_iterator::whitespace_and_sequence_inline_size(self, prepared, item, remaining_items)
-                .map_or(
-                    TextItemWrapOpportunity::None,
-                    TextItemWrapOpportunity::BeforeWhitespaceSequence,
-                );
+            return whitespace_sequence().map_or(
+                TextItemWrapOpportunity::None,
+                TextItemWrapOpportunity::BeforeWhitespaceSequence,
+            );
         }
         if item.can_break_before || line_ends_in_whitespace() {
             TextItemWrapOpportunity::BeforeText
@@ -3855,7 +3854,14 @@ impl<'context> InlineFormattingContext<'context> {
                             &item,
                             style,
                             is_whitespace,
-                            iterator.items(),
+                            || {
+                                inline_level_iterator::whitespace_and_sequence_inline_size(
+                                    self,
+                                    iterator.prepared_content(),
+                                    &item,
+                                    iterator.items(),
+                                )
+                            },
                             line_ends_in_whitespace,
                             can_break_after_previous_overflow_item,
                         );
@@ -5277,6 +5283,9 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
             return;
         }
         let remaining_items = &items[index + 1..];
+        let whitespace_sequence = || {
+            inline_level_iterator::can_break_before_whitespace(context, prepared, item, remaining_items).then_some(())
+        };
         let previous_text_item_breaks_between_graphemes =
             std::mem::take(&mut self.previous_text_item_breaks_between_graphemes);
         if item.is_collapsible_whitespace
@@ -5292,7 +5301,7 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
                         item,
                         *text_style.expect("a text item has a style"),
                         true,
-                        remaining_items,
+                        whitespace_sequence,
                         || line_is_empty_or_ends_in_whitespace,
                         false,
                     ),
@@ -5414,7 +5423,7 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
                             item,
                             style,
                             is_whitespace,
-                            remaining_items,
+                            whitespace_sequence,
                             || {
                                 self.lines.is_empty_or_ends_in_whitespace_that_wraps()
                                     || can_break_after_previous_grapheme_broken_item
@@ -5586,9 +5595,9 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TextItemWrapOpportunity {
+enum TextItemWrapOpportunity<Sequence> {
     None,
-    BeforeWhitespaceSequence(CssPixels),
+    BeforeWhitespaceSequence(Sequence),
     BeforeText,
     AfterOverflowBreakableText,
 }

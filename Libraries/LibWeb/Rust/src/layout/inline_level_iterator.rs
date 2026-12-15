@@ -3566,6 +3566,30 @@ impl InlineLevelIterator {
     }
 }
 
+/// Min-content sizing only needs to know if a line can end at this white space.
+/// The sequence's extent is the furthest edge of any of its items. If the first
+/// word already extends past the space, later items cannot change the answer.
+pub(super) fn can_break_before_whitespace(
+    context: &inline_formatting_context::InlineFormattingContext<'_>,
+    prepared: &PreparedInlineContent,
+    whitespace: &Item,
+    items: &[Item],
+) -> bool {
+    if let Some(word) = items.first()
+        && word.type_ == ItemType::Text
+        && word.trailing_whitespace.length_in_code_units == 0
+        && !word.is_whitespace(context, prepared)
+        && !word.has_soft_wraps(prepared)
+        && !word.collapses_into_preceding_space(prepared)
+        && !whitespace.collapses_into_preceding_space(prepared)
+        && inline_extent([whitespace, word]) > whitespace.inline_extent()
+    {
+        debug_assert!(whitespace_and_sequence_inline_size(context, prepared, whitespace, items).is_some());
+        return true;
+    }
+    whitespace_and_sequence_inline_size(context, prepared, whitespace, items).is_some()
+}
+
 pub(crate) fn whitespace_and_sequence_inline_size(
     context: &inline_formatting_context::InlineFormattingContext<'_>,
     prepared: &PreparedInlineContent,
