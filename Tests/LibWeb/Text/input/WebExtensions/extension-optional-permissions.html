@@ -90,7 +90,7 @@
             show("contains", await call({ call: "contains", permissions: wanted }));
 
             await internals.answerNextExtensionPermissionPrompt(id, "allow");
-            show("allowed", await click({ call: "request", permissions: wanted }));
+            show("allowed", await click({ call: "requestThenCookies", permissions: wanted }));
             show("onAdded", (await nextMessage(message => message.event === "onAdded" && message.from === page.from)).permissions);
             show("contains", await call({ call: "contains", permissions: wanted }));
             show("getAll", await call({ call: "getAll" }));
@@ -122,6 +122,7 @@
 
             show("remove", await call({ call: "remove", permissions: wanted }));
             show("onRemoved", (await nextMessage(message => message.event === "onRemoved" && message.from === page.from)).permissions);
+            show("cookies API after remove", await call({ call: "cookies" }));
             show("contains", await call({ call: "contains", permissions: wanted }));
             await access();
             show("injected", await injectedInFrame());

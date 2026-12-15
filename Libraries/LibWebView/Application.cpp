@@ -1219,7 +1219,7 @@ void Application::answer_next_extension_permission_prompt_for_testing(String ext
 }
 
 // NB: The Hub decides with the permissions as they are now from here on. The processes of the extension build the API
-//     of the pages they create from now on with them too, and the pages hear of the change.
+//     of the pages they create from now on with them too, and the open pages hear of the change and rebuild theirs.
 bool Application::extension_permissions_did_change(Extension& extension, String const& permissions_json, StringView event_name)
 {
     auto changed = m_extension_registry->change_granted_permissions(extension, permissions_json, event_name == "permissions.onAdded"sv);
@@ -1236,7 +1236,8 @@ bool Application::extension_permissions_did_change(Extension& extension, String 
     extension.schedule_alarms();
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/onAdded
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/onRemoved
-    auto arguments = MUST(String::formatted("[{}]", changed.value()));
+    // NB: The pages rebuild their API from the bootstrap, so that their namespaces follow the change.
+    auto arguments = MUST(String::formatted("[{},{}]", changed.value(), extension.api_bootstrap_json()));
     for (auto is_private : { IsPrivate::No, IsPrivate::Yes }) {
         WebContentPage::for_each_extension_document(extension, is_private, [&](WebContentPage& page, Web::HTML::CrossProcessId id) { page.async_deliver_extension_event(id, {}, 0, MUST(String::from_utf8(event_name)), arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
     }
