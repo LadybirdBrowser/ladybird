@@ -59,8 +59,8 @@ pub trait Input: Copy {
     fn code_unit(self, pos: usize) -> u16;
 
     #[inline(always)]
-    fn find_in_class(self, start: usize, ranges: &CharRanges, negated: bool) -> Option<usize> {
-        (start..self.len()).find(|&pos| ranges.contains(u32::from(self.code_unit(pos))) != negated)
+    fn find_in_class(self, start: usize, end: usize, ranges: &CharRanges, negated: bool) -> Option<usize> {
+        (start..end).find(|&pos| ranges.contains(u32::from(self.code_unit(pos))) != negated)
     }
 
     #[inline(always)]
@@ -132,8 +132,8 @@ impl Input for &[u16] {
     }
 
     #[inline(always)]
-    fn find_in_class(self, start: usize, ranges: &CharRanges, negated: bool) -> Option<usize> {
-        ranges.find(self.get(start..)?, negated).map(|pos| start + pos)
+    fn find_in_class(self, start: usize, end: usize, ranges: &CharRanges, negated: bool) -> Option<usize> {
+        ranges.find(self.get(start..end)?, negated).map(|pos| start + pos)
     }
 
     #[inline(always)]
@@ -170,8 +170,8 @@ impl Input for &[u8] {
     }
 
     #[inline(always)]
-    fn find_in_class(self, start: usize, ranges: &CharRanges, negated: bool) -> Option<usize> {
-        ranges.find(self.get(start..)?, negated).map(|pos| start + pos)
+    fn find_in_class(self, start: usize, end: usize, ranges: &CharRanges, negated: bool) -> Option<usize> {
+        ranges.find(self.get(start..end)?, negated).map(|pos| start + pos)
     }
 
     #[inline(always)]
@@ -982,10 +982,12 @@ fn find_simple_scan<I: Input>(program: &Program, input: I, start_pos: usize, sca
         }
         SimpleScan::CharClass { ranges, negated } if !program.unicode => {
             // Without the u and v flags, every code unit is a character of its own.
-            input.find_in_class(start_pos, ranges, *negated).map(|pos| MatchPair {
-                start: pos,
-                end: pos + 1,
-            })
+            input
+                .find_in_class(start_pos, input.len(), ranges, *negated)
+                .map(|pos| MatchPair {
+                    start: pos,
+                    end: pos + 1,
+                })
         }
         _ => {
             let mut pos = start_pos;
@@ -1102,6 +1104,24 @@ fn find_simple_greedy_scan<I: Input>(
     min: u32,
     max: Option<u32>,
 ) -> Option<MatchPair> {
+    // Without u or v, the first code unit in the class starts the run, and the first one
+    // outside it ends the run. Limit the second search to what the quantifier can consume.
+    if !program.unicode
+        && let SimpleMatch::CharClass { ranges, negated } = matcher
+    {
+        let mut pos = start_pos;
+        while let Some(start) = input.find_in_class(pos, input.len(), ranges, *negated) {
+            let limit = max.map_or(input.len(), |max| input.len().min(start.saturating_add(max as usize)));
+            let end = input.find_in_class(start + 1, limit, ranges, !negated).unwrap_or(limit);
+            if end - start >= min as usize {
+                return Some(MatchPair { start, end });
+            }
+            // A run shorter than the minimum ended at a non-match or the end of the input.
+            pos = end + 1;
+        }
+        return None;
+    }
+
     let mut pos = start_pos;
     while pos < input.len() {
         let (cp, length) = code_point_and_len(program.unicode, input, pos);

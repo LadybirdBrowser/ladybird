@@ -484,3 +484,26 @@ test("captures after repeated groups at a single start position", () => {
     }
     expect(text.match(/^((ab)|(cd))+END/g)).toEqual([text]);
 });
+
+test("greedy character classes stop at the bound or at a non-match", () => {
+    for (const prefix of ["", "π", "-".repeat(15), "π".repeat(31)]) {
+        const text = prefix + "aaaa-b-bbcca";
+        const regexp = /[a-c]{2,3}/g;
+        const first = regexp.exec(text);
+        expect(first.index).toBe(prefix.length);
+        expect(first[0]).toBe("aaa");
+        const second = regexp.exec(text);
+        expect(second.index).toBe(prefix.length + 7);
+        expect(second[0]).toBe("bbc");
+        expect(regexp.exec(text)[0]).toBe("ca");
+        expect(regexp.exec(text)).toBeNull();
+        expect(text.match(regexp)).toEqual(["aaa", "bbc", "ca"]);
+        expect(text.match(/[a-c]+/g)).toEqual(["aaaa", "b", "bbcca"]);
+    }
+});
+
+test("a greedy quantifier counts astral characters once in Unicode mode", () => {
+    const match = /[^x]{2,3}/u.exec("😃x😃😃😃😃");
+    expect(match.index).toBe(3);
+    expect(match[0]).toBe("😃😃😃");
+});
