@@ -49,7 +49,6 @@ use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
 use super::node_core::DOCUMENT_HAS_MUTATION_LISTENER;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
-use super::node_core::DOCUMENT_OBSERVES_ATTRIBUTES;
 use super::node_ref::NodeRef;
 use super::qualified_name;
 use super::qualified_name::LOCAL_NAME_COLLECTION_ATTRIBUTE_TYPES;
@@ -1452,8 +1451,8 @@ fn name_needs_no_attribute_changes_on_adoption(name: &QualifiedNameImpl) -> bool
 /// NB: These are all the things that handle_attribute_changes_of() does, and why each does nothing here:
 ///     - The editing history hears of the change through the attribute_changed hook, only in a document that has one,
 ///       which this checks for.
-///     - The mutation record is queued only in a document with a mutation listener or an observer of attributes, which
-///       this checks for.
+///     - A mutation listener hears of every change in the document. An observer must be registered on the
+///       element or one of its ancestors. The parser hasn't given the element a parent yet.
 ///     - The custom element reaction is enqueued only for a custom element, which this checks for.
 ///     - The style engine hears of the change only for ChangedElement::Any.
 ///     - The element's ID and classes are kept only for elements other than those with a shared list, which come with
@@ -1475,9 +1474,9 @@ fn name_needs_no_attribute_changes_on_adoption(name: &QualifiedNameImpl) -> bool
 #[inline(always)]
 fn adoption_needs_no_attribute_changes(element: NodeRef) -> bool {
     let core = element.element_core().expect("only an element has attributes");
-    element.document_core().flags()
-        & (DOCUMENT_HAS_EDITING_HISTORY | DOCUMENT_HAS_MUTATION_LISTENER | DOCUMENT_OBSERVES_ATTRIBUTES)
-        == 0
+    debug_assert!(element.parent().is_none());
+    element.document_core().flags() & (DOCUMENT_HAS_EDITING_HISTORY | DOCUMENT_HAS_MUTATION_LISTENER) == 0
+        && !element.core().has_registered_observers()
         && core.flags() & (ELEMENT_IS_CUSTOM | ELEMENT_IS_FORM_ASSOCIATED_CUSTOM) == 0
         && element.class_id().steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS == 0
         && core.extra_flags()
