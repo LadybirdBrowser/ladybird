@@ -48,7 +48,10 @@ def bind_outgoing(parameters):
     # Fields built by C++ arrive encoded. Keep plain messages fully typed for Rust senders.
     for index, parameter in enumerate(parameters):
         inner = parameter.type.removeprefix("Optional<").removesuffix(">")
-        if inner not in ipc.RUST_BUILTIN_TYPES and parameter.type != "Vector<HTTP::Header>":
+        if inner not in ipc.RUST_BUILTIN_TYPES and parameter.type not in {
+            "Vector<HTTP::Header>",
+            "WebView::CaptureDevice",
+        }:
             if parameter.type.startswith("Optional<") and index == len(parameters) - 1:
                 return parameters[:index] + [ipc.Parameter(type="Optional<Native::Fields>", name=parameter.name)]
             return parameters[:index] + [ipc.Parameter(type="Native::Fields", name="fields")]
@@ -57,6 +60,8 @@ def bind_outgoing(parameters):
 
 # These requests have no corresponding call into LibWebView.
 RUST_ONLY = {
+    "capture_authorization_changed",
+    "default_browser_make_default_finished",
     "ui_did_start",
     "stop_request",
     "finish_prepared_close",
@@ -140,10 +145,7 @@ using {name} = Function<void({types})>;
 inline u64 expect_{message.name}(FFI::Service const& service, {scope}{name} on_reply)
 {{
     auto message_id = Messages::HubServer::{name}::static_message_id();
-    FFI::Callback callback {{
-        .object = new {name}(move(on_reply)),
-        .destroy = [](void* object) {{ delete static_cast<{name}*>(object); }},
-    }};
+    auto callback = take(move(on_reply));
     return FFI::{register};
 }}
 """)
@@ -249,6 +251,16 @@ def generate(directory, output):
         replies.write(
             "#pragma once\n#include <Hub/HubRustFFI.h>\n#include <Hub/HubServerEndpoint.h>\nnamespace Hub::Replies {\n"
         )
+        replies.write("""
+template<typename T>
+FFI::Callback take(T callback)
+{
+    return {
+        .object = new T(move(callback)),
+        .destroy = [](void* object) { delete static_cast<T*>(object); },
+    };
+}
+""")
         for name in ("HubServer", "HubClient"):
             document = ipc.parse((directory / f"{name}.ipc").read_text())
             for endpoint in document.endpoints:
@@ -265,7 +277,7 @@ def generate(directory, output):
                             write_reply(rust, operations, replies, message, prefix, fields)
                         else:
                             write_operation(rust, operations, message, prefix, fields)
-                    else:
+                    elif name == "HubClient":
                         message.inputs = bind_outgoing(message.inputs)
                 ipc.write_rust_endpoint(rust, endpoint)
         cpp.write("}\n\n" + operations.getvalue())

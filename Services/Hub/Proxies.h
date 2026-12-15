@@ -124,49 +124,19 @@ private:
     Core::GeolocationAuthorization m_authorization { Core::GeolocationAuthorization::Unknown };
 };
 
-// NB: The Hub never waits for the UI, so it keeps the last authorization the UI told it about for each device.
 class CaptureAuthorizerInUI final : public WebView::CaptureAuthorizer {
-public:
-    CaptureAuthorizerInUI(WebView::CaptureAuthorization microphone, WebView::CaptureAuthorization camera);
-    virtual ~CaptureAuthorizerInUI() override;
-
-    static CaptureAuthorizerInUI* the();
-
-    void did_change_authorization(WebView::CaptureDevice, WebView::CaptureAuthorization);
-
 private:
-    struct Device {
-        WebView::CaptureAuthorization authorization;
-        Vector<Function<void(WebView::CaptureAuthorization)>> pending_requests {};
-    };
-
-    Device& device(WebView::CaptureDevice);
-    Device const& device(WebView::CaptureDevice) const;
-
-    virtual WebView::CaptureAuthorization authorization(WebView::CaptureDevice device) const override { return this->device(device).authorization; }
+    virtual WebView::CaptureAuthorization authorization(WebView::CaptureDevice) const override;
     virtual void request_authorization(WebView::CaptureDevice, Function<void(WebView::CaptureAuthorization)> on_complete) override;
     // NB: The UI opens the system settings itself.
     virtual void open_system_settings(WebView::CaptureDevice) override { }
-
-    Device m_microphone;
-    Device m_camera;
 };
 
 class DefaultBrowserInUI final : public WebView::DefaultBrowser {
-public:
-    DefaultBrowserInUI();
-    virtual ~DefaultBrowserInUI() override;
-
-    static DefaultBrowserInUI* the();
-
-    void did_make_default(WebView::MakeDefaultBrowserResult const&);
-
 private:
     // The UI reads the status again whenever it may have changed, and tells the Hub.
     virtual void refresh() override { }
     virtual void make_default(Function<void(WebView::MakeDefaultBrowserResult const&)> on_complete) override;
-
-    Vector<Function<void(WebView::MakeDefaultBrowserResult const&)>> m_pending_requests;
 };
 
 class GamepadSourceInUI final : public WebView::GamepadSource {

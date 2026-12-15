@@ -155,29 +155,30 @@ pub extern "C" fn hub_close_translation_session(service: &Service, session_id: u
 }
 
 #[cfg(test)]
+pub(crate) fn counting_callback(destroyed: &std::rc::Rc<Cell<u64>>) -> Callback {
+    unsafe extern "C" fn destroy(context: *mut c_void) {
+        // SAFETY: Each callback stores its own reference to the counter.
+        let destroyed = unsafe { std::rc::Rc::from_raw(context.cast::<Cell<u64>>()) };
+        destroyed.set(destroyed.get() + 1);
+    }
+    Callback {
+        object: std::rc::Rc::into_raw(destroyed.clone()).cast_mut().cast(),
+        destroy,
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::ipc_types::hub_server::messages::{TranslatorTranslationFinished, ViewAnswer, ViewAnswerPin};
     use std::rc::Rc;
-
-    fn callback(destroyed: &Rc<Cell<u64>>) -> Callback {
-        unsafe extern "C" fn destroy(context: *mut c_void) {
-            // SAFETY: Each callback stores its own reference to the counter.
-            let destroyed = unsafe { Rc::from_raw(context.cast::<Cell<u64>>()) };
-            destroyed.set(destroyed.get() + 1);
-        }
-        Callback {
-            object: Rc::into_raw(destroyed.clone()).cast_mut().cast(),
-            destroy,
-        }
-    }
 
     #[test]
     fn replies_must_match_the_view_and_the_question_and_can_only_be_taken_once() {
         let first = Replies::default();
         let second = Replies::default();
         let destroyed = Rc::new(Cell::new(0));
-        let id = first.register(ViewAnswer::MESSAGE_ID, callback(&destroyed), None);
+        let id = first.register(ViewAnswer::MESSAGE_ID, counting_callback(&destroyed), None);
         assert!(second.take::<ViewAnswer>(id).is_none());
         assert!(first.take::<ViewAnswerPin>(id).is_none());
         let reply = first.take::<ViewAnswer>(id).unwrap();
@@ -191,7 +192,7 @@ mod tests {
     fn replaced_and_dismissed_prompts_cannot_cancel_another_prompt() {
         let replies = Replies::default();
         let destroyed = Rc::new(Cell::new(0));
-        let ask = || replies.register(ViewAnswer::MESSAGE_ID, callback(&destroyed), None);
+        let ask = || replies.register(ViewAnswer::MESSAGE_ID, counting_callback(&destroyed), None);
         let unrelated = ask();
         let first = ask();
         replies.set_security_key_prompt(Some(first));
@@ -213,9 +214,9 @@ mod tests {
             move || assert_eq!(destroyed.get(), 2)
         });
         view.replies()
-            .register(ViewAnswerPin::MESSAGE_ID, callback(&destroyed), None);
+            .register(ViewAnswerPin::MESSAGE_ID, counting_callback(&destroyed), None);
         view.replies()
-            .register(ViewAnswer::MESSAGE_ID, callback(&destroyed), None);
+            .register(ViewAnswer::MESSAGE_ID, counting_callback(&destroyed), None);
         drop(view);
         assert_eq!(destroyed.get(), 2);
     }
@@ -227,7 +228,7 @@ mod tests {
         let translate = |session| {
             replies.register(
                 TranslatorTranslationFinished::MESSAGE_ID,
-                callback(&destroyed),
+                counting_callback(&destroyed),
                 Some(session),
             )
         };

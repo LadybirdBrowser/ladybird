@@ -14,7 +14,7 @@ sys_includes = ["stdint.h", "stddef.h"]
 includes = ["AK/Span.h", "LibIPC/RawAttachment.h", "LibIPC/TransportHandleFFI.h"]
 after_includes = """
 namespace Requests { class Request; }
-namespace WebView { class CanonicalTraversable; }
+namespace WebView { class CanonicalTraversable; enum class CaptureAuthorization : uint8_t; enum class CaptureDevice : uint8_t; }
 namespace Hub { class View; }
 namespace Hub::FFI { struct Process; }
 """
@@ -27,6 +27,8 @@ parse_deps = false
 "Span" = "AK::ReadonlySpan"
 "CppRequest" = "Requests::Request"
 "CppView" = "Hub::View"
+"CaptureDevice" = "WebView::CaptureDevice"
+"CaptureAuthorization" = "WebView::CaptureAuthorization"
 "CanonicalTraversable" = "WebView::CanonicalTraversable"
 "RawAttachment" = "IPC::RawAttachment"
 "FfiTransportHandle" = "LadybirdIPCTransportHandle"
