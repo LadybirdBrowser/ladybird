@@ -240,6 +240,58 @@ Application::Application(Optional<ByteString> ladybird_binary_path)
     };
 
     platform_init(move(ladybird_binary_path));
+
+#if defined(AK_OS_LINUX)
+    // A package update can replace even a helper that the Hub hasn't launched yet. Keep its executable until restart.
+    auto keep_executable = [&](StringView name) {
+        auto result = get_paths_for_helper_process(name);
+        if (result.is_error())
+            return;
+        auto paths = result.release_value();
+        for (size_t i = 0; i < paths.size(); ++i) {
+            auto const& path = paths[i];
+            if (!FileSystem::is_regular_file(path) || Core::System::access(path, X_OK).is_error())
+                continue;
+            auto handle = open_helper_executable(path);
+            if (!handle.is_valid())
+                return;
+            if (i != 0)
+                paths.prepend(paths.take(i));
+            m_helper_executables.set(name, HelperExecutable { move(paths), move(handle) });
+            return;
+        }
+    };
+    static constexpr ProcessType helper_types[] {
+        ProcessType::Compositor,
+        ProcessType::WebContent,
+        ProcessType::RequestServer,
+        ProcessType::ImageDecoder,
+        ProcessType::MediaServer,
+        ProcessType::AudioServer,
+        ProcessType::CameraServer,
+        ProcessType::VideoDecoderServer,
+        ProcessType::WebRTCClient,
+    };
+    for (auto type : helper_types)
+        keep_executable(process_name_from_type(type));
+    keep_executable("ladybird-probe"sv);
+#endif
+}
+
+ErrorOr<Application::HelperProcessPaths> Application::helper_process_paths(StringView name) const
+{
+#if defined(AK_OS_LINUX)
+    if (auto it = m_helper_executables.find(name); it != m_helper_executables.end())
+        return HelperProcessPaths { it->value.paths, it->value.handle.fd() };
+#endif
+    return HelperProcessPaths { TRY(get_paths_for_helper_process(name)), {} };
+}
+
+void Application::clear_helper_executables_for_testing()
+{
+#if defined(AK_OS_LINUX)
+    m_helper_executables.clear();
+#endif
 }
 
 void Application::set_media_session_platform_backend(OwnPtr<MediaSessionPlatformBackend> backend)

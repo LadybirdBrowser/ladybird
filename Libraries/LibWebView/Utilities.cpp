@@ -24,9 +24,35 @@
 
 #if defined(AK_OS_LINUX)
 #    include <linux/magic.h>
+#    include <unistd.h>
 #endif
 
 namespace WebView {
+
+#if defined(AK_OS_LINUX)
+Core::Handle open_helper_executable(StringView path)
+{
+    auto fd = Core::System::open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (fd.is_error())
+        return {};
+    auto handle = Core::Handle::adopt(fd.value());
+    if (!FileSystem::is_regular_file(handle.fd()))
+        return {};
+    if (Core::System::access(ByteString::formatted("/proc/self/fd/{}", handle.fd()), X_OK).is_error())
+        return {};
+    // A script's interpreter can't reopen /dev/fd/N after execveat() closes the descriptor.
+    char header[2];
+    if (pread(handle.fd(), header, sizeof(header), 0) != sizeof(header) || StringView(header, sizeof(header)) == "#!"sv)
+        return {};
+    if (handle.fd() <= STDERR_FILENO) {
+        auto duplicate = Core::System::fcntl(handle.fd(), F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+        if (duplicate.is_error())
+            return {};
+        return Core::Handle::adopt(duplicate.value());
+    }
+    return handle;
+}
+#endif
 
 ErrorOr<Web::HTML::SelectedFile> create_selected_file(ByteString const& file_path)
 {

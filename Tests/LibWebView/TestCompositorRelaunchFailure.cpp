@@ -37,6 +37,7 @@ TEST_CASE(a_compositor_that_cannot_be_relaunched_at_once_is_relaunched_later)
     auto restart_count = app->compositor_restart_count();
 
     // With no helper binaries where the Hub looks for them, the replacement can't be launched.
+    app->clear_helper_executables_for_testing();
     WebView::set_helper_process_directory_for_testing(LexicalPath::join(environment.directory(), "no-helpers"sv).string());
 
     kill_compositor();
