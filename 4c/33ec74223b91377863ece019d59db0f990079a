@@ -1,0 +1,17 @@
+On Linux, Ladybird gets punctuation keyCode from the typed character.
+WebKitGTK also maps a typed colon to 186, in WebKeyboardEvent::
+windowsKeyCodeForGdkKeyval(). Gecko’s KeymapWrapper::ComputeDOMKeyCode()
+prefers the unshifted punctuation in the event’s layout group. Blink
+uses the plain keysym in KeyboardCodeFromXKeyEvent() on X11 and the
+plain key in XkbKeyboardLayoutEngine::DifficultKeyboardCode() on
+Wayland. Qt’s Wayland plugin keeps that group in its XKB state and
+omits it from the native modifiers it sends with each key event.
+
+On Windows, Ladybird uses the unshifted character for punctuation,
+as Gecko’s KeyboardLayout::ConvertNativeKeyCodeToDOMKeyCode() does
+for OEM keys that type ASCII punctuation. Blink’s KeyboardCodeFromMSG()
+and WebKit’s WebEventFactory::createWebKeyboardEvent() use the Windows
+virtual key directly. That can differ from the character a key types,
+which is what Ladybird’s punctuation table takes as its input.
+
+These comparisons are from source only.
