@@ -1,0 +1,38 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A page of an extension with the clipboardWrite and clipboardRead permissions writes and reads the clipboard
+    // without the user's activation, also in a frame of a web page and in its background page, which no view shows.
+    // A page of an extension without them, and a web page, may not.
+    promiseTest(async () => {
+        const describe = promise =>
+            promise.then(
+                value => `resolved with ${JSON.stringify(value)}`,
+                error => `rejected with ${error.name}`
+            );
+        const nextMessage = () =>
+            new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const run = async name => {
+            // NB: Other copies of this test may run at the same time, so each loads extensions of its own.
+            const { id, uuid } = JSON.parse(await internals.loadTestExtension(name));
+            const ready = nextMessage();
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/clipboard-page.html`;
+            document.body.appendChild(iframe);
+            await ready;
+            const answer = nextMessage();
+            iframe.contentWindow.postMessage(`text of ${name}`, "*");
+            const { write, read, background } = await answer;
+            println(`${name}: writeText() ${write}, readText() ${read}`);
+            println(`${name} background page: writeText() ${background.write}, readText() ${background.read}`);
+            iframe.remove();
+            await internals.unloadExtension(id);
+        };
+
+        internals.setClipboardFile("other.txt", "text/plain", "other application");
+        await run("clipboard");
+        await run("clipboard-without-permissions");
+        println(`web page: writeText() ${await describe(navigator.clipboard.writeText("web page"))}`);
+        println(`web page: readText() ${await describe(navigator.clipboard.readText())}`);
+    });
+</script>

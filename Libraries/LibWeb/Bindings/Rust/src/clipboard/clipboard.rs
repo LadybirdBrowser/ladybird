@@ -49,7 +49,7 @@ unsafe extern "C" {
     ) -> bool;
 
     /// Calls the steps with the request and the system clipboard data, a Vector<SystemClipboardItem>, once the UI
-    /// process hands it over.
+    /// process hands it over, or with null if the Window may not read the system clipboard.
     fn web_clipboard_request_system_clipboard_data(
         window: *mut c_void,
         request: *mut c_void,
@@ -68,6 +68,10 @@ unsafe extern "C" {
         representations: ak::Span<'_, SystemClipboardRepresentationAbi<'_>>,
         presentation_style: ak::Span<'_, u8>,
     );
+
+    /// Whether the embedder lets the associated Document of the Window read the system clipboard, or write it if
+    /// `write`, without the user's activation.
+    fn web_clipboard_access_granted_by_embedder(window: *mut c_void, write: bool) -> bool;
 }
 
 // https://w3c.github.io/clipboard-apis/#system-clipboard-representation
@@ -271,6 +275,13 @@ fn check_clipboard_read_permission(realm: Gc<Realm>, is_running_from_paste: bool
 
     let window = relevant_window(realm);
 
+    // INTEROP: A document that the embedder grants clipboard access, as other browsers grant the pages of an extension
+    //          with the permission to read the clipboard, reads it with no gesture and no "Paste" element.
+    // SAFETY: The Window is live.
+    if unsafe { web_clipboard_access_granted_by_embedder(window.as_ptr(), false) } {
+        return ClipboardReadPermission::Granted;
+    }
+
     // NB: "This API must not be available unless the script is executing in the context of a document that has focus."
     //     https://w3c.github.io/clipboard-apis/#privacy-async
     if !window.associated_document().has_focus() {
@@ -304,8 +315,17 @@ fn check_clipboard_write_permission(realm: Gc<Realm>) -> bool {
     //       the Permissions spec. So this partially implements the proposed update:
     //       https://pr-preview.s3.amazonaws.com/w3c/clipboard-apis/pull/164.html#write-permission
 
+    let window = relevant_window(realm);
+
+    // INTEROP: A document that the embedder grants clipboard access, as other browsers grant the pages of an extension
+    //          with the permission to write the clipboard, writes it with no gesture.
+    // SAFETY: The Window is live.
+    if unsafe { web_clipboard_access_granted_by_embedder(window.as_ptr(), true) } {
+        return true;
+    }
+
     // 1. Let hasGesture be true if the relevant global object of this has transient activation, false otherwise.
-    let has_gesture = relevant_window(realm).has_transient_activation();
+    let has_gesture = window.has_transient_activation();
 
     // 2. If hasGesture then,
     if has_gesture {
@@ -489,12 +509,11 @@ impl Clipboard {
 
             // 3. Let data be the system clipboard data.
             // NB: A read running as a result of a paste of the system clipboard reads the data being pasted.
-            if result == ClipboardReadPermission::Granted {
-                read_steps_with_data(
-                    vm,
-                    request,
-                    pasted_data.expect("a read granted as a result of a paste has its data"),
-                );
+            // NB: A read that the embedder grants outside a paste reads the system clipboard data from the Hub.
+            if result == ClipboardReadPermission::Granted
+                && let Some(pasted_data) = pasted_data
+            {
+                read_steps_with_data(vm, request, pasted_data);
                 return;
             }
 
@@ -532,12 +551,11 @@ impl Clipboard {
 
             // 3. Let data be a copy of the system clipboard data.
             // NB: A read running as a result of a paste of the system clipboard reads the data being pasted.
-            if result == ClipboardReadPermission::Granted {
-                read_text_steps_with_data(
-                    vm,
-                    request,
-                    pasted_data.expect("a read granted as a result of a paste has its data"),
-                );
+            // NB: A read that the embedder grants outside a paste reads the system clipboard data from the Hub.
+            if result == ClipboardReadPermission::Granted
+                && let Some(pasted_data) = pasted_data
+            {
+                read_text_steps_with_data(vm, request, pasted_data);
                 return;
             }
 
@@ -671,20 +689,22 @@ fn request_system_clipboard_data<T: EmbedderValue>(
 unsafe fn requested_data_arguments<'a, T: EmbedderValue>(
     request: *mut c_void,
     system_clipboard_data: *const c_void,
-) -> (&'a Vm, Gc<EmbedderCell<T>>, Vec<SystemClipboardItem>) {
+) -> (&'a Vm, Gc<EmbedderCell<T>>, Option<Vec<SystemClipboardItem>>) {
     let mut data = Vec::new();
-    // SAFETY: The caller passes live pointers, and the list outlives the call.
+    // SAFETY: The caller passes live pointers or a null list, and the list outlives the call.
     unsafe {
-        web_clipboard_for_each_system_clipboard_item(
-            system_clipboard_data,
-            (&raw mut data).cast(),
-            on_system_clipboard_item,
-            on_system_clipboard_representation,
-        );
+        if !system_clipboard_data.is_null() {
+            web_clipboard_for_each_system_clipboard_item(
+                system_clipboard_data,
+                (&raw mut data).cast(),
+                on_system_clipboard_item,
+                on_system_clipboard_representation,
+            );
+        }
         (
             crate::bindings::cpp_cell::vm_of_cell(request),
             Gc::from_non_null(NonNull::new(request.cast()).expect("LibWeb passes the request")),
-            data,
+            (!system_clipboard_data.is_null()).then_some(data),
         )
     }
 }
@@ -692,20 +712,20 @@ unsafe fn requested_data_arguments<'a, T: EmbedderValue>(
 unsafe extern "C" fn read_with_requested_data(request: *mut c_void, data: *const c_void) {
     // SAFETY: LibWeb passes the request that read() made and the data.
     let (vm, request, data) = unsafe { requested_data_arguments::<ReadRequest>(request, data) };
-    if data.is_empty() {
+    let Some(data) = data else {
         queue_a_permission_denial(vm, request.realm, request.promise, READING_IS_NOT_ALLOWED);
         return;
-    }
+    };
     read_steps_with_data(vm, request, data);
 }
 
 unsafe extern "C" fn read_text_with_requested_data(request: *mut c_void, data: *const c_void) {
     // SAFETY: LibWeb passes the request that readText() made and the data.
     let (vm, request, data) = unsafe { requested_data_arguments::<ReadTextRequest>(request, data) };
-    if data.is_empty() {
+    let Some(data) = data else {
         queue_a_permission_denial(vm, request.realm, request.promise, READING_IS_NOT_ALLOWED);
         return;
-    }
+    };
     read_text_steps_with_data(vm, request, data);
 }
 

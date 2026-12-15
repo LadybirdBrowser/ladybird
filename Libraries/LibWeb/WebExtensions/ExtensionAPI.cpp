@@ -228,6 +228,7 @@ GC_DEFINE_ALLOCATOR(ExtensionContext);
 struct HostedExtension {
     String uuid;
     String bootstrap_json;
+    DOM::Document::ClipboardAccessGrantedByEmbedder clipboard_access;
 };
 
 static Optional<HostedExtension>& hosted_extension()
@@ -472,11 +473,24 @@ void set_hosted_extension(String uuid, String bootstrap_json)
     // INTEROP: A page of the extension reads the responses of the hosts that the extension has permissions for, with
     //          no CORS. Content scripts, which run with the origin of their page, do not.
     // NB: The Hub sends the extension's own processes only, never a process of web pages, what the extension may read.
+    DOM::Document::ClipboardAccessGrantedByEmbedder clipboard_access;
     auto bootstrap = JsonValue::from_string(bootstrap_json);
     if (!bootstrap.is_error() && bootstrap.value().is_object()) {
         auto const& object = bootstrap.value().as_object();
         auto base_url = object.get_string("baseURL"sv).map([](auto const& url) { return URL::Parser::basic_parse(url); });
         auto permissions = object.get_object("permissions"sv);
+        // NB: As in other browsers, the pages of the extension read the clipboard with clipboardRead, and write it
+        //     with clipboardWrite, without the user's activation. The Hub checks the permissions again.
+        if (auto api = permissions.has_value() ? permissions->get_array("api"sv) : Optional<JsonArray const&> {}; api.has_value()) {
+            api->for_each([&](JsonValue const& permission) {
+                if (!permission.is_string())
+                    return;
+                if (permission.as_string() == "clipboardRead"sv)
+                    clipboard_access.read = true;
+                else if (permission.as_string() == "clipboardWrite"sv)
+                    clipboard_access.write = true;
+            });
+        }
         auto hosts = permissions.has_value() ? permissions->get_array("hosts"sv) : Optional<JsonArray const&> {};
         if (base_url.has_value() && base_url->has_value() && hosts.has_value()) {
             Vector<String> patterns;
@@ -491,7 +505,7 @@ void set_hosted_extension(String uuid, String bootstrap_json)
             Fetch::Fetching::set_urls_readable_by_origin((*base_url)->origin(), move(urls));
         }
     }
-    hosted_extension() = HostedExtension { move(uuid), move(bootstrap_json) };
+    hosted_extension() = HostedExtension { move(uuid), move(bootstrap_json), clipboard_access };
 }
 
 void hosted_extension_did_unload()
@@ -537,6 +551,8 @@ void document_was_created(DOM::Document& document)
         });
     }
     contexts().remove_all_matching([](auto const&, auto const& document_contexts) { return document_contexts.is_empty(); });
+
+    document.set_clipboard_access_granted_by_embedder(extension->clipboard_access);
 
     auto context = document.heap().allocate<ExtensionContext>(document, OptionalNone {});
     if (is_generated_background_page)

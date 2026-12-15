@@ -1,0 +1,10 @@
+{
+    "manifest_version": 2,
+    "name": "Clipboard test extension",
+    "version": "1.0",
+    "permissions": ["clipboardRead", "clipboardWrite"],
+    "web_accessible_resources": ["clipboard-page.html", "clipboard-page.js"],
+    "background": {
+        "scripts": ["background.js"]
+    }
+}

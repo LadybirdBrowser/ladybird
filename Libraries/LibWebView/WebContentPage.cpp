@@ -3487,11 +3487,34 @@ void WebContentPage::did_change_background_color(Gfx::Color color)
         view().did_change_background_color({}, color);
 }
 
+// NB: A page that may read the system clipboard gets no entries from it while it is empty. So outside a read that an
+//     extension's permission grants, empty data tells the page that it may not read the clipboard.
+static Optional<Vector<Web::Clipboard::SystemClipboardItem>> entries_or_denial(Vector<Web::Clipboard::SystemClipboardItem> items)
+{
+    if (items.is_empty())
+        return {};
+    return items;
+}
+
+// NB: As other browsers do, a page of an extension whose manifest asks for the permission reads or writes the system
+//     clipboard without the user's input. The Hub knows which extension the process acts for, so a process of web
+//     pages never gets this, whatever it claims.
+static bool extension_grants_clipboard_access(WebContentPage const& page, Optional<Web::HTML::CrossProcessId> document_id, StringView permission)
+{
+    if (!document_id.has_value())
+        return false;
+    auto extension = page.client().hosted_extension();
+    if (!extension || !extension->has_api_permission(permission))
+        return false;
+    auto document = page.hosted_document_with_id(*document_id);
+    return document && document->extension_uuid() == extension->uuid();
+}
+
 // NB: The system clipboard belongs to the user, so a page reaches it only right after the user's own input to it, as
 //     with a copy or paste shortcut, a click on a page control, or the browser's Paste command.
 void WebContentPage::did_insert_clipboard_item(Web::Clipboard::SystemClipboardItem item, String, Optional<Web::HTML::CrossProcessId> writing_document_id)
 {
-    if (!has_transient_user_activation()) {
+    if (!has_transient_user_activation() && !extension_grants_clipboard_access(*this, writing_document_id, "clipboardWrite"sv)) {
         if (!m_traversable)
             return;
         auto view = m_traversable->view();
@@ -3509,11 +3532,18 @@ void WebContentPage::did_insert_clipboard_item(Web::Clipboard::SystemClipboardIt
             return;
     }
 
+    // NB: A page of an extension that no view shows, like its background page, writes the clipboard of the browser,
+    //     which a view writes too.
+    auto* view = view_if_exists();
+    if (!view) {
+        Application::the().insert_clipboard_item(move(item));
+        return;
+    }
     if (writing_document_id.has_value()) {
         if (auto document = hosted_document_with_id(*writing_document_id))
-            view().did_insert_clipboard_item_written_by(document->origin(), item);
+            view->did_insert_clipboard_item_written_by(document->origin(), item);
     }
-    view().insert_clipboard_item(move(item));
+    view->insert_clipboard_item(move(item));
 }
 
 void WebContentPage::set_audibility(Audio::Audibility audibility)
@@ -3928,7 +3958,7 @@ void WebContentPage::did_request_clipboard_entries_for_paste(u64 request_id)
 {
     Vector<Web::Clipboard::SystemClipboardItem> items;
     if (!may_synthesize_input(*this) && !view().take_paste_shortcut_handled_by({}, *this)) {
-        async_retrieved_clipboard_entries(request_id, items);
+        async_retrieved_clipboard_entries(request_id, entries_or_denial(move(items)));
         return;
     }
     view().read_clipboard_item([page = NonnullRefPtr { *this }, request_id](Web::Clipboard::SystemClipboardItem item) {
@@ -3937,7 +3967,7 @@ void WebContentPage::did_request_clipboard_entries_for_paste(u64 request_id)
         Vector<Web::Clipboard::SystemClipboardItem> items;
         if (!item.system_clipboard_representations.is_empty())
             items.append(move(item));
-        page->async_retrieved_clipboard_entries(request_id, items);
+        page->async_retrieved_clipboard_entries(request_id, entries_or_denial(move(items)));
     });
 }
 
@@ -3945,8 +3975,25 @@ void WebContentPage::did_request_clipboard_entries(u64 request_id, Web::HTML::Cr
 {
     Vector<Web::Clipboard::SystemClipboardItem> items;
     auto document = hosted_document_with_id(reading_document_id);
+    if (document && extension_grants_clipboard_access(*this, reading_document_id, "clipboardRead"sv)) {
+        // NB: A page of an extension that no view shows, like its background page, reads the clipboard of the
+        //     browser, which a view reads too.
+        auto on_read = [page = NonnullRefPtr { *this }, request_id](Web::Clipboard::SystemClipboardItem item) {
+            if (!page->is_open())
+                return;
+            Vector<Web::Clipboard::SystemClipboardItem> items;
+            if (!item.system_clipboard_representations.is_empty())
+                items.append(move(item));
+            page->async_retrieved_clipboard_entries(request_id, move(items));
+        };
+        if (auto* view = view_if_exists())
+            view->read_clipboard_item(move(on_read));
+        else
+            Application::the().read_clipboard_item(move(on_read));
+        return;
+    }
     if (!document || !has_transient_user_activation()) {
-        async_retrieved_clipboard_entries(request_id, items);
+        async_retrieved_clipboard_entries(request_id, entries_or_denial(move(items)));
         return;
     }
     view().read_clipboard_item([page = NonnullRefPtr { *this }, request_id, reading_document_id, origin = document->origin()](Web::Clipboard::SystemClipboardItem item) mutable {
@@ -3954,13 +4001,13 @@ void WebContentPage::did_request_clipboard_entries(u64 request_id, Web::HTML::Cr
             return;
         auto* view = page->view_if_exists();
         if (!view || item.system_clipboard_representations.is_empty()) {
-            page->async_retrieved_clipboard_entries(request_id, {});
+            page->async_retrieved_clipboard_entries(request_id, OptionalNone {});
             return;
         }
         if (view->is_clipboard_data_written_by(item, origin)) {
             Vector<Web::Clipboard::SystemClipboardItem> items;
             items.append(move(item));
-            page->async_retrieved_clipboard_entries(request_id, items);
+            page->async_retrieved_clipboard_entries(request_id, entries_or_denial(move(items)));
             return;
         }
         // The clipboard is read again once the user presses Paste, so the page gets what the user is pasting.
@@ -3969,7 +4016,7 @@ void WebContentPage::did_request_clipboard_entries(u64 request_id, Web::HTML::Cr
                 return;
             auto* view = page->view_if_exists();
             if (!accepted || !view || !page->hosted_document_with_id(reading_document_id)) {
-                page->async_retrieved_clipboard_entries(request_id, {});
+                page->async_retrieved_clipboard_entries(request_id, OptionalNone {});
                 return;
             }
             view->read_clipboard_item([page, request_id](Web::Clipboard::SystemClipboardItem item) {
@@ -3978,7 +4025,7 @@ void WebContentPage::did_request_clipboard_entries(u64 request_id, Web::HTML::Cr
                 Vector<Web::Clipboard::SystemClipboardItem> items;
                 if (!item.system_clipboard_representations.is_empty())
                     items.append(move(item));
-                page->async_retrieved_clipboard_entries(request_id, items);
+                page->async_retrieved_clipboard_entries(request_id, entries_or_denial(move(items)));
             });
         });
     });
