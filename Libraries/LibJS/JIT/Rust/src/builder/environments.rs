@@ -29,6 +29,13 @@ pub(super) enum InitializationCheck {
     Elided,
 }
 
+#[derive(PartialEq, Eq)]
+pub(super) enum BindingRead {
+    Checked,
+    Initialized,
+    Immutable,
+}
+
 impl GraphBuilder<'_, '_> {
     /// `field` of the running execution context. Inlined callees need no
     /// function environment and never change their environments, so their
@@ -120,26 +127,25 @@ impl GraphBuilder<'_, '_> {
         Ok(environment)
     }
 
-    /// GetBinding and GetInitializedBinding: the binding at `coordinate` from
+    /// GetBinding, GetInitializedBinding and GetImmutableBinding: the binding at `coordinate` from
     /// the lexical environment in `dst`.
     pub(super) fn build_get_binding(
         &mut self,
         dst: Operand,
         coordinate: EnvironmentCoordinate,
-        check: InitializationCheck,
+        read: BindingRead,
     ) -> Result<Flow, CompileFailure> {
         let environment = self.coordinate_environment(FrameField::LexicalEnvironment, coordinate)?;
-        let binding = self.emit(
-            Op::LoadEnvironmentBinding {
-                index: coordinate.index,
-            },
-            &[environment],
-            Some(Repr::Tagged),
-        );
+        let index = coordinate.index;
+        let load = match read {
+            BindingRead::Immutable => Op::LoadImmutableEnvironmentBinding { index },
+            _ => Op::LoadEnvironmentBinding { index },
+        };
+        let binding = self.emit(load, &[environment], Some(Repr::Tagged));
         // NB: Reading an uninitialized binding of a declarative environment
         //     throws a ReferenceError, so the instruction continues with the
         //     binding's value only.
-        let binding = if check == InitializationCheck::Elided {
+        let binding = if read != BindingRead::Checked {
             binding
         } else {
             self.check_initialized(binding)?

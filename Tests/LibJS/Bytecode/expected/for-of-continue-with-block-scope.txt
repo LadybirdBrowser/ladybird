@@ -34,13 +34,13 @@ block1:
 block2:
   [  1c] CreateLexicalEnvironment dst:reg9, parent:reg4, layout:0
   [  23] InitializeLexicalBinding `r`, src:reg5
-  [  28] GetInitializedBinding value_feedback:0, dst:reg10, `r`
+  [  28] GetImmutableBinding value_feedback:0, dst:reg10, `r`
   [  2f] Not dst:reg10, src:reg10
   [  32] JumpFalse condition:reg10, target:block4
 
 block3:
   [  38] GetById dst:reg10, base:t~0, `push`
-  [  3f] GetInitializedBinding value_feedback:1, dst:reg11, `r`
+  [  3f] GetImmutableBinding value_feedback:1, dst:reg11, `r`
   [  46] Call call_feedback:0, dst:reg10, callee:reg10, this_value:t~0, arguments:[reg11]
   [  4e] SetLexicalEnvironment environment:reg4
   [  50] JumpLoop target:block1

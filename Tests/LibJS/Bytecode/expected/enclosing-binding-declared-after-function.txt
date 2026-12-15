@@ -93,7 +93,7 @@ $c78077c7 enclosing-binding-declared-after-function.js:8:16
 
 block0:
   [   0] Enter
-  [   1] GetInitializedBinding value_feedback:0, dst:reg5, `late`
+  [   1] GetImmutableBinding value_feedback:0, dst:reg5, `late`
   [   8] Return value:reg5
 
 
@@ -104,6 +104,6 @@ $4ec8fb45 enclosing-binding-declared-after-function.js:6:49
 block0:
   [   0] Enter
   [   1] GetInitializedBinding value_feedback:0, dst:reg5, `a`
-  [   8] GetInitializedBinding value_feedback:1, dst:reg6, `item`
+  [   8] GetImmutableBinding value_feedback:1, dst:reg6, `item`
   [   f] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
   [  15] Return value:reg5

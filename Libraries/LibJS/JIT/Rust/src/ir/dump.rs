@@ -232,6 +232,9 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         }
         Op::BoxCell => inputs.after(f, format_args!("BoxCell")),
         Op::LoadOuterEnvironment => inputs.after(f, format_args!("LoadOuterEnvironment")),
+        Op::LoadImmutableEnvironmentBinding { index } => {
+            inputs.after(f, format_args!("LoadImmutableEnvironmentBinding {index}"))
+        }
         Op::LoadEnvironmentBinding { index } => inputs.after(f, format_args!("LoadEnvironmentBinding {index}")),
         Op::StoreEnvironmentBinding { index } => inputs.after(f, format_args!("StoreEnvironmentBinding {index}")),
         Op::SetLexicalEnvironment => inputs.after(f, format_args!("SetLexicalEnvironment")),

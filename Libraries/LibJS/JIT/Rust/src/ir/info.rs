@@ -303,6 +303,7 @@ impl Op<'_> {
                 ..P::PURE
             }),
             Op::LoadOuterEnvironment | Op::BoxCell => OpInfo::pure(I::POINTER),
+            Op::LoadImmutableEnvironmentBinding { .. } => OpInfo::pure(I::POINTER).never_empty(),
             Op::LoadEnvironmentBinding { .. } => OpInfo::pure(I::POINTER)
                 .with_properties(P::reading(Locations::BINDINGS.union(Locations::GLOBAL_BINDINGS))),
             Op::StoreEnvironmentBinding { .. } => OpInfo::pure(I::Exactly(&[Repr::Pointer, Repr::Tagged]))

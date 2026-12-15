@@ -288,7 +288,9 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::LoadSlot { .. } | Op::StoreSlot { .. } | Op::PublishFrame | Op::Suspend { .. } => plain,
         // A value and a cursor for filling the registers and locals.
         Op::InitializeFrame | Op::EnsureFrameInitialized => plain.with_temps(2),
-        Op::LoadOuterEnvironment | Op::LoadEnvironmentBinding { .. } => plain,
+        Op::LoadOuterEnvironment | Op::LoadEnvironmentBinding { .. } | Op::LoadImmutableEnvironmentBinding { .. } => {
+            plain
+        }
         // The environment's binding values.
         Op::StoreEnvironmentBinding { .. } => plain.with_temps(1),
         Op::BoxCell

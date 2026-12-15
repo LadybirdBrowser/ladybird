@@ -551,6 +551,11 @@ define_ops! {
         LoadEnvironmentBinding {
             index: u32,
         },
+        /// A static immutable binding whose initialization dominates this read. Only the binding
+        /// itself is invariant: the object it holds may still change.
+        LoadImmutableEnvironmentBinding {
+            index: u32,
+        },
         /// Stores input 1 into binding `index` of the declarative environment
         /// at the `Repr::Pointer` input 0.
         StoreEnvironmentBinding {

@@ -755,6 +755,7 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
         Op::LoadNamed { .. }
         | Op::LoadDirectGetter { .. }
         | Op::LoadGlobalBinding { .. }
+        | Op::LoadImmutableEnvironmentBinding { .. }
         | Op::LoadEnvironmentBinding { .. }
         | Op::LoadElementsLength
         | Op::LoadElementsCapacity
@@ -902,7 +903,7 @@ fn loaded_location(graph: &Graph, decisions: &Decisions, load: NodeId) -> Option
             immutable: descriptor.field.immutable,
         },
         Op::LoadGlobalBinding { environment, index } => Location::GlobalBinding { environment, index },
-        Op::LoadEnvironmentBinding { index } => Location::Binding {
+        Op::LoadEnvironmentBinding { index } | Op::LoadImmutableEnvironmentBinding { index } => Location::Binding {
             environment: input(0),
             index,
         },
