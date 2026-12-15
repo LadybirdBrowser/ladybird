@@ -15,7 +15,6 @@ mod tls_server;
 
 mod alternative_services;
 mod certificate_exceptions;
-mod content_coding_retry;
 mod cookie_responses;
 mod disk_cache_waiters;
 mod dns_over_https;

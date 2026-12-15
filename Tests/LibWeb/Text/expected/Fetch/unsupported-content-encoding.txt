@@ -1,3 +1,5 @@
-Content-Encoding: base64
-Retry Accept-Encoding: identity
+GET ISO-8859-1: Unsupported coding is passed through
+POST ISO-8859-1: Unsupported coding is passed through
+gzip, ISO-8859-1: Unsupported coding is passed through
+ISO-8859-1, gzip: Unsupported coding is passed through
 Supported coding is still decoded
