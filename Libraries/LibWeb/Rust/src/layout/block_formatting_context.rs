@@ -263,7 +263,7 @@ struct UnplacedBlockLevelBox {
 /// The floats and margins of a block formatting context before finding where lines break changes them.
 pub(crate) struct StateBeforeFindingLineBreaks {
     float_count: usize,
-    bands: SmallVec<[FloatBand; 4]>,
+    bands: FloatBands,
     lowest_left_margin_edge: Option<CssPixels>,
     lowest_right_margin_edge: Option<CssPixels>,
     margin_state: BlockMarginState,
@@ -1363,6 +1363,8 @@ pub(crate) struct FloatBand {
     pub(crate) right_intrusion: Option<CssPixels>,
 }
 
+type FloatBands = SmallVec<[FloatBand; 4]>;
+
 impl FloatBand {
     /// The first band of a flow, which starts above every position in the flow and which no float touches until one is
     /// placed at its start.
@@ -1377,6 +1379,20 @@ impl FloatBand {
     /// before `block_offset` advances the index of the band containing it by one.
     fn index_at(bands: &[Self], block_offset: CssPixels) -> usize {
         bands[1..].partition_point(|band| band.block_start <= block_offset)
+    }
+
+    /// Return the index of the band starting at `block_start`, splitting its band if needed.
+    fn ensure_boundary(bands: &mut FloatBands, block_start: CssPixels) -> usize {
+        let index = Self::index_at(bands, block_start);
+        if bands[index].block_start == block_start {
+            return index;
+        }
+        let band = Self {
+            block_start,
+            ..bands[index]
+        };
+        bands.insert(index + 1, band);
+        index + 1
     }
 }
 
@@ -1453,7 +1469,7 @@ pub(crate) struct BlockFormattingContext<'pass> {
     outside_marker_line_box_block_size_of_root: Cell<Option<CssPixels>>,
     floats: RefCell<Vec<FloatingBox>>,
     deferred_float_sides: Cell<u8>,
-    bands: RefCell<SmallVec<[FloatBand; 4]>>,
+    bands: RefCell<FloatBands>,
     lowest_left_margin_edge: Cell<Option<CssPixels>>,
     lowest_right_margin_edge: Cell<Option<CssPixels>>,
     lowest_floating_descendant_bottom_margin_edge: Cell<Option<CssPixels>>,
@@ -3228,25 +3244,6 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
     }
 
-    fn ensure_band_boundary(&self, block_start: CssPixels) {
-        let mut bands = self.bands.borrow_mut();
-        assert!(!bands.is_empty());
-        for index in 0..bands.len() {
-            if bands[index].block_start == block_start {
-                return;
-            }
-            if bands[index].block_start > block_start {
-                let mut band = bands[index - 1];
-                band.block_start = block_start;
-                bands.insert(index, band);
-                return;
-            }
-        }
-        let mut band = *bands.last().unwrap();
-        band.block_start = block_start;
-        bands.push(band);
-    }
-
     fn add_float_to_bands(&self, floating_box: FloatingBox) {
         let pending_adjustment =
             self.block_offset_adjustment_from_pending_ancestor_block_start_margins(floating_box.box_);
@@ -3270,16 +3267,11 @@ impl<'pass> BlockFormattingContext<'pass> {
         if margin_box_rect.width <= CssPixels::default() {
             return;
         }
-        self.ensure_band_boundary(block_start);
-        self.ensure_band_boundary(block_end);
+        let mut bands = self.bands.borrow_mut();
+        let start = FloatBand::ensure_boundary(&mut bands, block_start);
+        let end = FloatBand::ensure_boundary(&mut bands, block_end);
         let intrusion = floating_box.inline_intrusion_into_root(self.root_cells.content_inline_size);
-        for band in self.bands.borrow_mut().iter_mut() {
-            if band.block_start < block_start {
-                continue;
-            }
-            if band.block_start >= block_end {
-                break;
-            }
+        for band in &mut bands[start..end] {
             if floating_box.side == FloatSide::Left {
                 band.left_intrusion = band.left_intrusion.max(Some(intrusion));
             } else {
@@ -9919,4 +9911,38 @@ enum ChildAheadPlan {
     ReusesStoredLayout,
     /// The child is not one that can be laid out ahead.
     NotEligible,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splitting_a_float_band_keeps_the_intrusions_on_both_sides_of_the_boundary() {
+        let px = CssPixels::from_raw;
+        let mut bands = smallvec![FloatBand::above_every_float()];
+        let start = FloatBand::ensure_boundary(&mut bands, px(-10));
+        let end = FloatBand::ensure_boundary(&mut bands, px(10));
+        for band in &mut bands[start..end] {
+            band.left_intrusion = Some(px(20));
+        }
+
+        // Split a band and insert boundaries out of order, including ones already present.
+        for boundary in [0, -20, 15, 0, 10, -5, -10, i32::MIN] {
+            let index = FloatBand::ensure_boundary(&mut bands, px(boundary));
+            assert_eq!(bands[index].block_start, px(boundary));
+        }
+        assert_eq!(bands.len(), 7);
+        assert!(bands.windows(2).all(|pair| pair[0].block_start < pair[1].block_start));
+
+        for offset in -21..=21 {
+            let index = FloatBand::index_at(&bands, px(offset));
+            assert!(bands[index].block_start <= px(offset));
+            assert!(bands.get(index + 1).is_none_or(|next| next.block_start > px(offset)));
+            assert_eq!(
+                bands[index].left_intrusion,
+                (-10..10).contains(&offset).then_some(px(20))
+            );
+        }
+    }
 }
