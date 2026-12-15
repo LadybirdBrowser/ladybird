@@ -291,6 +291,12 @@ static void expect_history_entries_for_same_site_can_be_removed(WebView::History
         .destination = "https://news.example.com/"_string,
         .was_explicit = true,
     });
+    store.record_omnibox_engagement({
+        .input = "news"_string,
+        .destination_kind = WebView::OmniboxDestinationKind::URL,
+        .destination = "https://news.example.com/#top"_string,
+        .was_explicit = true,
+    });
 
     store.remove_entries_for_same_site(example_url);
 

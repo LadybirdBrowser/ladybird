@@ -7,6 +7,7 @@
 #include <AK/Array.h>
 #include <AK/Atomic.h>
 #include <AK/Debug.h>
+#include <AK/HashTable.h>
 #include <AK/Math.h>
 #include <AK/NumericLimits.h>
 #include <AK/QuickSort.h>
@@ -1373,14 +1374,18 @@ void HistoryStore::PersistedStorage::remove_entries_for_same_site(StringView sit
         });
 
     // NB: The engagements are found on their own rather than through the History rows, so that removing the site again
-    //     also removes the engagements that a failed removal left after their History rows were gone.
-    Vector<String> destinations_to_remove;
+    //     also removes the engagements that a failed removal left after their History rows were gone. One removal of a
+    //     destination without its fragment also removes the engagements of its fragments.
+    HashTable<String> destinations_to_remove;
     m_database->execute_statement(
         m_statements.omnibox_url_destination_keys,
         [&](auto statement_id) -> ErrorOr<void> {
             auto destination = m_database->result_column<String>(statement_id, 0);
-            if (history_entry_matches_site_key(destination.bytes_as_string_view(), site_key))
-                destinations_to_remove.append(move(destination));
+            if (!history_entry_matches_site_key(destination.bytes_as_string_view(), site_key))
+                return {};
+            if (auto fragment = destination.bytes_as_string_view().find('#'); fragment.has_value())
+                destination = MUST(String::from_utf8(destination.bytes_as_string_view().substring_view(0, *fragment)));
+            destinations_to_remove.set(move(destination));
             return {};
         });
 
