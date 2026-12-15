@@ -4,6 +4,6 @@
     "version": "1.0",
     "permissions": ["storage", "webRequest", "*://required.localhost/*"],
     "user_scripts": {},
-    "optional_permissions": ["cookies", "webRequestBlocking", "*://other.localhost/*"],
+    "optional_permissions": ["cookies", "webRequestBlocking", "tabHide", "*://other.localhost/*"],
     "web_accessible_resources": ["page.html", "page.js"]
 }
