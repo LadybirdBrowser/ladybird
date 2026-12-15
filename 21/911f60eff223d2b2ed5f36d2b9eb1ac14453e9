@@ -1,0 +1,51 @@
+Ladybird rounds a positive date, month or week step to the nearest
+whole unit, with a minimum of one. HTML scales the parsed step as
+given. Rounding first matches how browsers validate and step through
+dates that can only represent whole days.
+
+With a minimum of January 1, Chrome 159.0.8154.58, Firefox 151.0 and
+WebKit 26.5 all stepped to January 3 for a step of 1.5 days. Each
+accepted January 3 and rejected January 2. Steps of 0.1, 0.75 and
+1.49 advanced one day, and 2.5 advanced three.
+
+Chrome applied the same rule to weeks and months. The Firefox and
+WebKit builds treated both types as text. In source, all three use
+the same rounding for dates, months and weeks. Blink rounds before
+scaling in StepRange::ParseStep(), WebKit in StepRange::parseStep()
+and Gecko in HTMLInputElement::GetStep().
+
+All three kept fractional seconds for time and datetime-local when
+the step was a whole number of milliseconds. For a step of 1.5ms,
+Ladybird and Firefox accept multiples of 3ms. Chrome and WebKit
+round the step to 2ms. Ladybird keeps the fractional step for those
+types, as HTML specifies.
+
+Ladybird suggests 00:01:40.001 and 00:03:20.002 for 00:02 with a step of
+0.00100001 seconds from midnight. Both times round-trip and satisfy the
+step. Firefox 151.0 keeps that fractional time step in Gecko’s
+HTMLInputElement::GetStep() and agrees on the mismatch. In both,
+stepUp() leaves 00:02 unchanged and stepDown() gives 00:01:59.999. But
+InputType::GetValidationMessage() in Firefox suggests those two times,
+including the rejected value. Chrome 159.0.8154.58 and WebKit 26.5 both
+round the time step to 1ms in Blink’s StepRange::ParseStep() and
+WebKit’s StepRange::parseStep(). Both accept 00:02 without a message
+and step by 1ms in either direction.
+
+Ladybird accepts week and datetime-local bounds in year 300000, so it
+shows the original attribute when it can’t serialize the bound. Chrome
+159.0.8154.58 and WebKit 26.5 limit the input year to 275760 in
+DateComponents::ParseYear() and DateComponents::parseYear(). In Firefox
+151.0, DateTimeLocalInputType::ConvertStringToNumber() applies
+JS::TimeClip() to reject the same out-of-range bound. All three ignored
+the datetime-local minimum, showed no message and stepped by a minute
+either way. Chrome ignored the week minimum and stepped by a week.
+Firefox and WebKit treated week as text, with no message and an
+InvalidStateError from both stepping methods.
+
+With a step of 0.00100000001 seconds, Ladybird rejects 6ms after
+midnight and suggests 5ms, the last time within its step tolerance.
+Firefox 151.0 keeps the fractional step in HTMLInputElement::GetStep()
+and rejects both times, but Gecko’s InputType::GetValidationMessage()
+suggests both. Chrome 159.0.8154.58 and WebKit 26.5 accept both times
+and show no message. Blink’s StepRange::ParseStep() and WebKit’s
+StepRange::parseStep() round the scaled step to 1ms.
