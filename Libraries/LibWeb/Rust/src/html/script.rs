@@ -82,6 +82,8 @@ unsafe extern "C" {
         element: NonNull<NodeCell>,
         source_text: usize,
     ) -> bool;
+    /// Whether the running script is of a wrapper world other than the main one.
+    fn web_html_script_element_running_script_is_of_other_world() -> bool;
     /// Queues an element task on the DOM manipulation task source given `element` to fire an event named error at it.
     fn web_html_script_element_queue_error_event_task(element: NonNull<NodeCell>);
     /// The [[CryptographicNonce]] of `element`, whose reference passes to the caller, where `element` is nonceable, and
@@ -256,6 +258,8 @@ const SCRIPT_READY_TO_BE_PARSER_EXECUTED: u8 = 1 << 3;
 const SCRIPT_PARSER_IS_CHANGING_CHILDREN: u8 = 1 << 4;
 /// Whether anything but the parser ever changed the children of the element.
 const SCRIPT_CHILDREN_CHANGED_BY_API: u8 = 1 << 5;
+/// Whether script of the main world ever changed the children of the element.
+const SCRIPT_CHILDREN_CHANGED_BY_MAIN_WORLD: u8 = 1 << 6;
 
 impl Default for ScriptCore {
     fn default() -> Self {
@@ -1880,6 +1884,16 @@ pub(crate) fn children_changed_steps(
     let core = script_core(main_thread, element);
     if !core.has(SCRIPT_PARSER_IS_CHANGING_CHILDREN) {
         core.set(SCRIPT_CHILDREN_CHANGED_BY_API, true);
+        // INTEROP: The policies of a page do not govern the text that script of a wrapper world other than the main one
+        //          gives a script element, as they do not in other browsers. Its text is then the script text, which
+        //          the element does not check when it is prepared, unless script of the main world ever changed it.
+        // SAFETY: The service only reads the running execution context.
+        if !unsafe { web_html_script_element_running_script_is_of_other_world() } {
+            core.set(SCRIPT_CHILDREN_CHANGED_BY_MAIN_WORLD, true);
+        } else if !core.has(SCRIPT_CHILDREN_CHANGED_BY_MAIN_WORLD) {
+            let text = child_text_content(main_thread, element);
+            core.script_text.replace(text);
+        }
     }
     core.set(SCRIPT_PARSER_IS_CHANGING_CHILDREN, false);
 
@@ -1925,5 +1939,11 @@ pub(crate) fn cloning_steps(
     // already started.
     let already_started = script_core(main_thread, node).has(SCRIPT_ALREADY_STARTED);
     set_already_started(main_thread, copy, already_started);
+
+    // NB: The copy remembers whether script of the main world ever changed the children of node, so that the copy that
+    //     script of another world makes of text that the main world gave node is checked when it is prepared.
+    if script_core(main_thread, node).has(SCRIPT_CHILDREN_CHANGED_BY_MAIN_WORLD) {
+        script_core(main_thread, copy).set(SCRIPT_CHILDREN_CHANGED_BY_MAIN_WORLD, true);
+    }
     Ok(())
 }

@@ -282,6 +282,18 @@ pub(crate) fn wrapper_world_if_set_up(vm: &Vm, realm: Gc<Realm>) -> Option<Wrapp
     Some(wrapper_world)
 }
 
+/// Whether the running script is of a wrapper world other than the main one.
+pub(crate) fn running_script_is_of_other_world(vm: &Vm) -> bool {
+    vm.current_realm()
+        .and_then(|realm| wrapper_world_if_set_up(vm, realm))
+        .is_some_and(|world| !world.is_main_world())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_bindings_running_script_is_of_other_world() -> bool {
+    running_script_is_of_other_world(Vm::of_this_thread())
+}
+
 /// wrapper_world_if_set_up(), without allocating the data of the realm.
 fn wrapper_world_if_set_up_without_allocating(realm: Gc<Realm>) -> Option<WrapperWorld> {
     if let Some(wrapper_world) = realm
