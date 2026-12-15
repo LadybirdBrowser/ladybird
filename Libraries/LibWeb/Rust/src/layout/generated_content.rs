@@ -67,6 +67,10 @@ impl GeneratedContent {
         self.accessible_texts.get(&owner).map_or(&[], Vec::as_slice)
     }
 
+    pub(crate) fn any_content_shows_counter_value(&self) -> bool {
+        !self.owners_showing_counter_values.is_empty()
+    }
+
     /// Whether the content `owner` last resolved to shows the value of a counter, which a counter changing before it
     /// changes: a `counter()` or `counters()` of its content, or the counter style its marker shows, that represents
     /// some values differently.
@@ -86,7 +90,11 @@ impl GeneratedContent {
                 self.accessible_texts.remove(&owner);
             }
             AccessibleText::Set(text) => {
-                self.accessible_texts.insert(owner, text);
+                if text.is_empty() {
+                    self.accessible_texts.remove(&owner);
+                } else {
+                    self.accessible_texts.insert(owner, text);
+                }
             }
             AccessibleText::Pending => unreachable!("a content is recorded once its accessible text is known"),
         }
@@ -101,9 +109,15 @@ impl GeneratedContent {
     pub(crate) fn forget(&mut self, element: StyleNodeID) {
         // NB: One lookup per owner, not a walk over every pseudo-element of the document: a removed
         //     subtree retires its identities one at a time.
-        for owner in CounterOwner::every_owner_of(element) {
-            self.accessible_texts.remove(&owner);
-            self.owners_showing_counter_values.remove(&owner);
+        if !self.accessible_texts.is_empty() {
+            for owner in CounterOwner::every_owner_of(element) {
+                self.accessible_texts.remove(&owner);
+            }
+        }
+        if self.any_content_shows_counter_value() {
+            for owner in CounterOwner::every_owner_of(element) {
+                self.owners_showing_counter_values.remove(&owner);
+            }
         }
     }
 }
