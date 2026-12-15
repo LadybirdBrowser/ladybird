@@ -16,7 +16,7 @@
 //!
 //! Nothing of this is created for script of the world of the stored values, so the main world pays for none of it.
 
-use libjs_rust::api::{Gc, NativeFunction, Object, Promise, PromiseState, PropertyKey, Value, Vm, wrappable_of};
+use libjs_rust::api::{Gc, NativeFunction, Object, Promise, PromiseState, PropertyKey, Realm, Value, Vm, wrappable_of};
 
 use crate::bindings::CallContext;
 use crate::bindings::conversions::{window_proxy_from_object, window_proxy_to_js};
@@ -51,6 +51,15 @@ fn same_platform_object_in_realm_of_call(cx: &CallContext, object: Gc<Object>) -
         return Some(unsafe { wrap_wrappable_in_realm(cx.vm(), cx.realm(), wrappable) });
     }
     cx.with_brand(|cx| wrapper_of_rust_interface_object_in_realm(cx, object))
+}
+
+/// The wrapper in the realm of the same platform object as the object, if it is one.
+pub(in crate::bindings) fn same_platform_object_in_realm(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    object: Gc<Object>,
+) -> Option<Gc<Object>> {
+    CallContext::new(vm, realm).with_brand(|cx| same_platform_object_in_realm_of_call(cx.call_context(), object))
 }
 
 /// The value that an object stored, as script of the realm of the call may see it: the value itself if it is no object
