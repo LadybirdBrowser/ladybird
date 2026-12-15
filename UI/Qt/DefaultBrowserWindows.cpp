@@ -227,7 +227,6 @@ DefaultBrowserWindows::DefaultBrowserWindows()
 {
     if (auto executable_path = Core::System::current_executable_path(); !executable_path.is_error())
         m_executable_path = executable_path.release_value();
-    refresh();
 }
 
 bool DefaultBrowserWindows::prog_id_opens_this_browser() const

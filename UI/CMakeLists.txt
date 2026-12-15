@@ -208,7 +208,7 @@ endif()
 
 set(LADYBIRD_LIBS AK LibCore LibGfx LibIPC LibMain LibThreading LibWebView LibURL LibWakeLock LibGamepad hubipc)
 # NB: Where the Hub is a process of its own, the UI must not be able to reach into it.
-if (LINUX OR APPLE)
+if (LINUX OR APPLE OR WIN32)
     target_compile_definitions(${LADYBIRD_TARGET} LADYBIRD_HUB_IN_OWN_PROCESS)
 else()
     list(APPEND LADYBIRD_LIBS hubservice)

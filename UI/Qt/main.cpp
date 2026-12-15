@@ -7,6 +7,7 @@
 #include <LibCore/BrowserVersion.h>
 #include <LibCore/Environment.h>
 #include <LibCore/GeolocationProvider.h>
+#include <LibCore/Process.h>
 #include <LibCore/System.h>
 #include <LibMain/Main.h>
 #include <LibWebView/Application.h>
@@ -77,6 +78,30 @@ static void hold_mutex_that_tells_installer_the_browser_is_running()
 {
     (void)CreateMutexA(nullptr, FALSE, LADYBIRD_MUTEX_HELD_WHILE_RUNNING);
 }
+
+static BOOL WINAPI leave_console_interrupts_to_the_hub(DWORD event)
+{
+    return event == CTRL_C_EVENT || event == CTRL_BREAK_EVENT;
+}
+
+static ErrorOr<int> run_hub_in_place_of_this_process(ByteString const& hub_path, Main::Arguments const& arguments)
+{
+    Vector<ByteString> hub_arguments;
+    for (auto argument : arguments.strings.slice(1))
+        hub_arguments.append(argument);
+    hub_arguments.append(ByteString::formatted("--ui-pid={}", Core::System::getpid()));
+
+    Core::ProcessSpawnOptions spawn_options {
+        .name = "ladybird-hub"sv,
+        .executable = hub_path,
+        .arguments = hub_arguments,
+    };
+    spawn_options.without_console = GetConsoleWindow() == nullptr;
+
+    SetConsoleCtrlHandler(leave_console_interrupts_to_the_hub, TRUE);
+    auto hub = TRY(Core::Process::spawn(spawn_options));
+    return hub.wait_for_termination();
+}
 #endif
 
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
@@ -94,8 +119,12 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     // Headless mode has no use for a UI, so the Hub takes over this process.
     if (any_of(arguments.strings, [](auto argument) { return argument.starts_with("--headless"sv); })) {
         auto hub_path = TRY(Ladybird::Application::hub_executable_path());
+#    if defined(AK_OS_WINDOWS)
+        return run_hub_in_place_of_this_process(hub_path, arguments);
+#    else
         execv(hub_path.characters(), arguments.argv);
         return Error::from_syscall("execv"sv, errno);
+#    endif
     }
 #endif
 

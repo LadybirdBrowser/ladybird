@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AnyOf.h>
 #include <Hub/Application.h>
 #include <Hub/ConnectionFromUI.h>
 #include <Hub/Proxies.h>
@@ -23,6 +24,9 @@
 #endif
 #if defined(AK_OS_WINDOWS)
 #    include <AK/Windows.h>
+#    include <LibCore/InheritedHandles.h>
+#    include <LibIPC/HandleBrokerServer.h>
+#    include <LibIPC/Transport.h>
 #else
 #    include <errno.h>
 #    include <signal.h>
@@ -76,6 +80,18 @@ static void wait_for_process_to_exit(pid_t pid)
 }
 #endif
 
+static Optional<pid_t> ui_pid_from(Main::Arguments const& arguments)
+{
+    Optional<pid_t> ui_pid;
+    for (auto argument : arguments.strings) {
+        if (argument.starts_with("--ui-pid="sv))
+            ui_pid = argument.substring_view("--ui-pid="sv.length()).to_number<pid_t>();
+    }
+    if (!ui_pid.has_value() || *ui_pid <= 0)
+        return {};
+    return ui_pid;
+}
+
 // The Hub ends when the UI does, which it learns from its connection to the UI. It does not learn that while it has
 // not taken that connection yet, or while its main thread waits for something else. A Hub that the UI left behind has
 // no window to tell the user of it, yet it keeps its helpers running and the profile to itself. So this watches the UI
@@ -83,12 +99,8 @@ static void wait_for_process_to_exit(pid_t pid)
 static void end_with_ui_process(Main::Arguments const& arguments)
 {
     // NB: This starts before the arguments are parsed, as that is where the Hub may begin to wait.
-    Optional<pid_t> ui_pid;
-    for (auto argument : arguments.strings) {
-        if (argument.starts_with("--ui-pid="sv))
-            ui_pid = argument.substring_view("--ui-pid="sv.length()).to_number<pid_t>();
-    }
-    if (!ui_pid.has_value() || *ui_pid <= 0)
+    auto ui_pid = ui_pid_from(arguments);
+    if (!ui_pid.has_value())
         return;
 
 #if defined(AK_OS_WINDOWS)
@@ -96,10 +108,12 @@ static void end_with_ui_process(Main::Arguments const& arguments)
     if (!ui_process && GetLastError() != ERROR_INVALID_PARAMETER)
         return;
 
-    auto watcher = Threading::Thread::construct("UIExitWatcher"sv, [ui_process]() -> intptr_t {
+    auto is_headless = any_of(arguments.strings, [](auto argument) { return argument.starts_with("--headless"sv); });
+    DWORD milliseconds_to_outlive_the_ui = is_headless ? 0 : seconds_to_outlive_the_ui * 1000;
+    auto watcher = Threading::Thread::construct("UIExitWatcher"sv, [ui_process, milliseconds_to_outlive_the_ui]() -> intptr_t {
         if (ui_process)
             WaitForSingleObject(ui_process, INFINITE);
-        Sleep(seconds_to_outlive_the_ui * 1000);
+        Sleep(milliseconds_to_outlive_the_ui);
         Core::Process::terminate_immediately(1);
     });
 #else
@@ -113,6 +127,21 @@ static void end_with_ui_process(Main::Arguments const& arguments)
     watcher->start();
     watcher->detach();
 }
+
+#if defined(AK_OS_WINDOWS)
+static ErrorOr<NonnullOwnPtr<IPC::Transport>> take_over_connection_to_ui(Optional<pid_t> ui_pid)
+{
+    if (!ui_pid.has_value())
+        return Error::from_string_literal("The UI did not tell the Hub its process");
+    HANDLE ui_process = OpenProcess(PROCESS_DUP_HANDLE, FALSE, static_cast<DWORD>(*ui_pid));
+    if (!ui_process)
+        return Error::from_windows_error();
+    auto ui_process_handle = Core::Handle::adopt(ui_process);
+
+    WebView::Application::handle_broker_server().add_child(ui_process_handle, TRY(Core::take_inherited_handle("ui-handle-broker"sv)));
+    return IPC::Transport::adopt_pipe(TRY(Core::take_inherited_handle("ipc"sv)));
+}
+#endif
 
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
@@ -137,7 +166,11 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     // Headless mode runs on its own, with no UI to serve.
     RefPtr<Hub::ConnectionFromUI> connection;
     if (!Hub::Application::browser_options().headless_mode.has_value()) {
+#if defined(AK_OS_WINDOWS)
+        auto transport = TRY(take_over_connection_to_ui(ui_pid_from(arguments)));
+#else
         auto transport = TRY(IPC::take_over_startup_transport(application->ui_mach_server_name()));
+#endif
         connection = Hub::ConnectionFromUI::construct(move(transport));
 
         // NB: Translating and finding the location need a run loop on macOS, and the UI is the process that has one.
