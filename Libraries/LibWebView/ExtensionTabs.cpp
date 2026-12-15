@@ -1046,6 +1046,18 @@ static void when_ready(ViewImplementation& view, bool needs_activation, Function
     awaited_tabs().append({ view.make_weak_ptr(), needs_activation, move(callback) });
 }
 
+void when_tab_placed(u64 tab_id, Function<void(ViewImplementation const*)> callback)
+{
+    auto view = ViewImplementation::find_view_by_id(tab_id);
+    if (!view.has_value() || !is_tab(*view)) {
+        callback(nullptr);
+        return;
+    }
+    when_ready(*view, false, [callback = move(callback)](ViewImplementation const& view) {
+        callback(placement_of(view).has_value() ? &view : nullptr);
+    });
+}
+
 void view_did_become_active(ViewImplementation const& view)
 {
     if (s_an_extension_is_loaded)

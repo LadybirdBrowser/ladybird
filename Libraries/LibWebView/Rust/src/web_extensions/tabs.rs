@@ -641,6 +641,12 @@ impl TabAccess {
         self.has_tabs_permission || self.sees_page(url, Some(tab_id))
     }
 
+    /// Whether the extension sees the URL of a closed tab, as of an open one, see sees_details_of(). A closed tab has no
+    /// activeTab grant.
+    pub fn sees_closed_tab_url(&self, url: &str) -> bool {
+        self.has_tabs_permission || self.sees_page(url, None)
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/Tab
     pub fn tab_json(&self, tab: &Tab) -> Value {
         let mut object = Map::new();

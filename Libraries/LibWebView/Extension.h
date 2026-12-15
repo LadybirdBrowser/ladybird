@@ -469,6 +469,16 @@ public:
     Optional<String> bookmarks_check(StringView function_name, StringView arguments_json) const;
     // The answer to the call, on the bookmarks that the UI gave, as the JSON of its items.
     static ExtensionAPIAnswer bookmarks_result(StringView function_name, StringView arguments_json, StringView items_json);
+    // What a call of the sessions API asks the UI for: the closed tabs, at most max_results, or to reopen the closed tab
+    // with the ID, or else the most recently closed tab.
+    struct SessionsRequest {
+        bool restore { false };
+        u64 max_results { 0 };
+        Optional<u64> closed_tab_id;
+    };
+    ErrorOr<SessionsRequest, String> sessions_request(StringView function_name, StringView arguments_json) const;
+    // The answer of sessions.getRecentlyClosed() from the JSON of the closed tabs that the UI gave, see ExtensionPlaces.h.
+    ExtensionAPIAnswer sessions_recently_closed_result(StringView closed_tabs_json, u64 max_results);
     // The JSON of the arguments of cookies.onChanged for a change of the cookie, if the extension sees it.
     // The arguments of the onChange event of the setting, "namespace.name", if the extension may read it.
     Optional<String> setting_change_event(StringView setting) const;
