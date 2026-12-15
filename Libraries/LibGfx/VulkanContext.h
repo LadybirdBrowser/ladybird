@@ -47,7 +47,7 @@ struct VulkanContext {
 #    endif
 };
 
-// The preferred device is picked when it is present, since memory the context shares can only be imported on the same one.
+// If the presentation names a device, only that device and driver can import the memory the context shares.
 ErrorOr<VulkanContext> create_vulkan_context(Optional<GpuDeviceIdentity> const& preferred_device = {});
 // The device a context would be created on, which the system probe describes without creating one.
 ErrorOr<VkPhysicalDevice> pick_physical_device(VkInstance, Optional<GpuDeviceIdentity> const& preferred_device);

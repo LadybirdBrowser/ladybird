@@ -31,8 +31,11 @@ Optional<PlatformFeatures::GpuFacts> describe_gpu_through_vulkan(Optional<Gfx::G
         return {};
 
     auto physical_device = Gfx::pick_physical_device(instance, preferred_device);
-    if (physical_device.is_error())
+    if (physical_device.is_error()) {
+        if (preferred_device.has_value())
+            warnln("Could not describe the presentation GPU: {}", physical_device.error());
         return {};
+    }
 #ifdef USE_VULKAN_DMABUF_IMAGES
     render_node = Gfx::render_node_of(physical_device.value());
 #else
