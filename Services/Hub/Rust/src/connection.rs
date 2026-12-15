@@ -6,6 +6,7 @@
 
 use crate::browser::Browser;
 use crate::ipc_types::{hub_client, hub_server};
+use crate::replies::Replies;
 use crate::rust_panic::abort_on_panic;
 use ak::Span;
 use libcore_rust::core_event_loop::CoreEventLoop;
@@ -43,6 +44,7 @@ impl Drop for PreparedClose {
 
 pub struct Service {
     pub(crate) browser: Rc<Browser>,
+    pub(crate) replies: Replies,
     connection: Arc<Connection<hub_server::Endpoint, hub_client::Endpoint>>,
     dispatcher: DispatcherSlot<hub_server::Endpoint, hub_client::Endpoint>,
     pub(crate) prepared_closes: RefCell<HashMap<u64, PreparedClose>>,
@@ -60,6 +62,7 @@ impl Service {
             });
             Self {
                 browser,
+                replies: Replies::default(),
                 connection,
                 dispatcher,
                 prepared_closes: RefCell::default(),

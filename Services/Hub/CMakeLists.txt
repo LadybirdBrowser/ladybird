@@ -12,7 +12,7 @@ target_include_directories(hubipc PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/../..)
 target_include_directories(hubipc PRIVATE ${LADYBIRD_SOURCE_DIR}/Services/)
 target_link_libraries(hubipc PRIVATE LibCore LibGfx LibHTTP LibIPC LibURL LibWebView)
 
-import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME hub_service FEATURES allocator FFI_HEADERS HubRustFFI.h HubArguments.h)
+import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME hub_service FEATURES allocator FFI_HEADERS HubRustFFI.h HubArguments.h HubReplies.h)
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME hub_service)
 
 set(SOURCES

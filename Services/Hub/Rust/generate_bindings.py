@@ -67,10 +67,6 @@ RUST_ONLY = {
 # The rest of the asynchronous view operations have the same name and parameters on View. An adapter for
 # one of these operations is a direct call, with all routing and input policy in the Rust handler.
 CUSTOM_VIEW_CALLS = {
-    "answer",
-    "answer_permission_request",
-    "answer_passkey_choice",
-    "answer_pin",
     "enqueue_key_event",
     "enqueue_mouse_event",
     "enqueue_drag_event",
@@ -94,6 +90,86 @@ CUSTOM_VIEW_CALLS = {
     "set_page_host",
     "paste",
 }
+
+
+# These requests are answers to one-shot callbacks. Generate both ends of each binding from the
+# same signature, so the C++ type of a stored function always matches the arguments it receives.
+REPLIES = {
+    "view_answer",
+    "view_answer_permission_request",
+    "view_answer_passkey_choice",
+    "view_answer_pin",
+    "answer_download_path",
+    "answer_clipboard_text",
+    "answer_clipboard_item",
+    "external_url_handler_resolved",
+    "external_url_launched",
+    "translator_language_detected",
+    "translator_target_languages_ready",
+    "translator_translation_finished",
+    "spell_checker_checked",
+    "spell_checker_guessed",
+    "spell_checker_suggested",
+    "spell_checker_found_text_replacement",
+}
+
+
+def write_reply(rust, cpp, header, message, prefix, fields):
+    name = ipc.pascal_case(message.name)
+    view = message.name.startswith("view_")
+    identifier = "answer_id" if view else "request_id"
+    index = 1 if view else 0
+    assert prefix[index].name == identifier and prefix[index].type == "u64"
+    values = prefix[index + 1 :]
+    types = ", ".join(field.type for field in values + fields)
+    scope = ""
+    if view:
+        scope = "u64 view_id, "
+        register = "hub_expect_answer(&service, view_id, message_id, callback)"
+    elif message.name == "translator_translation_finished":
+        scope = "u64 session_id, "
+        register = "hub_expect_translation(&service, message_id, session_id, callback)"
+    else:
+        register = "hub_expect_reply(&service, message_id, callback)"
+
+    header.write(f"""
+using {name} = Function<void({types})>;
+
+inline u64 expect_{message.name}(FFI::Service const& service, {scope}{name} on_reply)
+{{
+    auto message_id = Messages::HubServer::{name}::static_message_id();
+    FFI::Callback callback {{
+        .object = new {name}(move(on_reply)),
+        .destroy = [](void* object) {{ delete static_cast<{name}*>(object); }},
+    }};
+    return FFI::{register};
+}}
+""")
+    function = f"hub_deliver_{message.name}"
+    cpp_parameters = [f"Replies::{name}* callback"] + [f"{value.type} {value.name}" for value in values]
+    rust_parameters = ["callback: *mut c_void"] + [f"{value.name}: {ipc.rust_type(value.type)}" for value in values]
+    arguments = ["callback.as_ptr()"] + [f"self.{value.name}" for value in values]
+    if fields:
+        cpp_parameters.append(f"Arguments::{name}& arguments")
+        rust_parameters.append("arguments: *mut c_void")
+        arguments.append("self.arguments.as_ptr()")
+    signature = f'extern "C" void {function}({", ".join(cpp_parameters)})'
+    reply = [value.name for value in values] + [f"move(arguments.{field.name})" for field in fields]
+    cpp.write(f"{signature};\n{signature}\n{{\n    (*callback)({', '.join(reply)});\n}}\n\n")
+    receiver = "mut self" if fields else "self"
+    recipient = "view: crate::view::View" if view else "replies: &crate::replies::Replies"
+    replies = "view.replies()" if view else "replies"
+    rust.write(f"""
+impl hub_server::messages::{name} {{
+    pub(crate) fn apply({receiver}, {recipient}) {{
+        unsafe extern "C" {{ fn {function}({", ".join(rust_parameters)}); }}
+        if let Some(callback) = {replies}.take::<Self>(self.{identifier}) {{
+            // SAFETY: take checked the message ID registered by expect_{message.name}.
+            unsafe {{ {function}({", ".join(arguments)}) }};
+        }}
+    }}
+}}
+""")
 
 
 def write_operation(rust, cpp, message, prefix, fields):
@@ -160,6 +236,10 @@ def generate(directory, output):
     with (output / "endpoints.rs").open("w") as rust, (output / "HubArguments.h").open("w") as cpp:
         cpp.write("namespace Arguments {\n")
         operations = io.StringIO()
+        replies = io.StringIO()
+        replies.write(
+            "#pragma once\n#include <Hub/HubRustFFI.h>\n#include <Hub/HubServerEndpoint.h>\nnamespace Hub::Replies {\n"
+        )
         for name in ("HubServer", "HubClient"):
             document = ipc.parse((directory / f"{name}.ipc").read_text())
             for endpoint in document.endpoints:
@@ -172,11 +252,15 @@ def generate(directory, output):
                                 type=f"Arguments::{ipc.pascal_case(message.name)}", name="arguments"
                             )
                             message.inputs = prefix + [arguments]
-                        write_operation(rust, operations, message, prefix, fields)
+                        if message.name in REPLIES:
+                            write_reply(rust, operations, replies, message, prefix, fields)
+                        else:
+                            write_operation(rust, operations, message, prefix, fields)
                     else:
                         message.inputs = bind_outgoing(message.inputs)
                 ipc.write_rust_endpoint(rust, endpoint)
         cpp.write("}\n\n" + operations.getvalue())
+        (output / "HubReplies.h").write_text(replies.getvalue() + "}\n")
 
 
 if __name__ == "__main__":

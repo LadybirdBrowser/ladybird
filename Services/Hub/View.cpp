@@ -6,6 +6,7 @@
 
 #include <Hub/Application.h>
 #include <Hub/ConnectionFromUI.h>
+#include <Hub/HubReplies.h>
 #include <Hub/HubRustFFI.h>
 #include <Hub/View.h>
 #include <LibWebView/PageHost.h>
@@ -180,30 +181,6 @@ void View::set_screen_rects(ScreenRects screen_rects)
     update_screen_rects();
 }
 
-void View::did_get_answer(u64 answer_id, bool answer)
-{
-    if (auto on_answer = m_pending_answers.take(answer_id); on_answer.has_value())
-        (*on_answer)(answer);
-}
-
-void View::did_get_permission_answer(u64 answer_id, Web::Permissions::PromptOutcome outcome)
-{
-    if (auto on_answer = m_pending_permission_answers.take(answer_id); on_answer.has_value())
-        (*on_answer)(outcome);
-}
-
-void View::did_get_passkey_choice(u64 answer_id, Optional<u32> index)
-{
-    if (auto on_choice = m_pending_passkey_choices.take(answer_id); on_choice.has_value())
-        (*on_choice)(index);
-}
-
-void View::did_get_pin(u64 answer_id, Optional<String> pin)
-{
-    if (auto on_pin = m_pending_pins.take(answer_id); on_pin.has_value())
-        (*on_pin)(move(pin));
-}
-
 // NB: The UI may keep the tab, such as when the user sees it after all. It then stays as it is.
 void View::did_request_discard()
 {
@@ -262,8 +239,7 @@ void View::forward_callbacks_to_ui(bool is_tab)
                 on_complete(true);
                 return;
             }
-            auto answer_id = m_next_answer_id++;
-            m_pending_answers.set(answer_id, move(on_complete));
+            auto answer_id = Replies::expect_view_answer(ui->service(), view_id(), move(on_complete));
             push_state_to_ui();
             ui->send<Messages::HubClient::ViewRequestBeforeUnload>(view_id(), answer_id, source);
         };
@@ -274,8 +250,7 @@ void View::forward_callbacks_to_ui(bool is_tab)
                 on_complete(false);
                 return;
             }
-            auto answer_id = m_next_answer_id++;
-            m_pending_answers.set(answer_id, move(on_complete));
+            auto answer_id = Replies::expect_view_answer(ui->service(), view_id(), move(on_complete));
             push_state_to_ui();
             ui->send<Messages::HubClient::ViewRequestExternalUrlConfirmation>(view_id(), answer_id, url, initiator_origin, handler.application_name());
         };
@@ -286,8 +261,7 @@ void View::forward_callbacks_to_ui(bool is_tab)
                 on_outcome(Web::Permissions::PromptOutcome::Dismissed);
                 return;
             }
-            auto answer_id = m_next_answer_id++;
-            m_pending_permission_answers.set(answer_id, move(on_outcome));
+            auto answer_id = Replies::expect_view_answer_permission_request(ui->service(), view_id(), move(on_outcome));
             push_state_to_ui();
             ui->send<Messages::HubClient::ViewRequestPermission>(view_id(), answer_id, request);
         };
@@ -298,12 +272,8 @@ void View::forward_callbacks_to_ui(bool is_tab)
                 on_cancel();
                 return;
             }
-            // NB: The UI answers only when the user cancels the prompt. A prompt that is dismissed has no answer.
-            if (m_security_key_prompt_answer_id.has_value())
-                m_pending_answers.remove(*m_security_key_prompt_answer_id);
-            auto answer_id = m_next_answer_id++;
-            m_security_key_prompt_answer_id = answer_id;
-            m_pending_answers.set(answer_id, [on_cancel = move(on_cancel)](bool) { on_cancel(); });
+            auto answer_id = Replies::expect_view_answer(ui->service(), view_id(), [on_cancel = move(on_cancel)](bool) { on_cancel(); });
+            FFI::hub_set_security_key_prompt(&ui->service(), view_id(), answer_id);
             push_state_to_ui();
             ui->send<Messages::HubClient::ViewRequestSecurityKeyPrompt>(view_id(), answer_id, kind, rp_id, qr_code);
         };
@@ -314,11 +284,8 @@ void View::forward_callbacks_to_ui(bool is_tab)
         };
 
         on_dismiss_passkey_prompt = [this] {
-            if (m_security_key_prompt_answer_id.has_value())
-                m_pending_answers.remove(*m_security_key_prompt_answer_id);
-            m_security_key_prompt_answer_id.clear();
             if (auto* ui = ConnectionFromUI::the())
-                ui->send<Messages::HubClient::ViewDismissPasskeyPrompt>(view_id());
+                FFI::hub_dismiss_passkey_prompt(&ui->service(), view_id());
         };
 
         on_request_pin = [this](WebView::PinPromptReason reason, String const& rp_id, Function<void(Optional<String>)> on_pin) {
@@ -327,8 +294,7 @@ void View::forward_callbacks_to_ui(bool is_tab)
                 on_pin({});
                 return;
             }
-            auto answer_id = m_next_answer_id++;
-            m_pending_pins.set(answer_id, move(on_pin));
+            auto answer_id = Replies::expect_view_answer_pin(ui->service(), view_id(), move(on_pin));
             push_state_to_ui();
             ui->send<Messages::HubClient::ViewRequestPin>(view_id(), answer_id, reason, rp_id);
         };
@@ -344,8 +310,7 @@ void View::forward_callbacks_to_ui(bool is_tab)
                 on_choice({});
                 return;
             }
-            auto answer_id = m_next_answer_id++;
-            m_pending_passkey_choices.set(answer_id, move(on_choice));
+            auto answer_id = Replies::expect_view_answer_passkey_choice(ui->service(), view_id(), move(on_choice));
             push_state_to_ui();
             ui->send<Messages::HubClient::ViewRequestPasskeyChoice>(view_id(), answer_id, kind, rp_id, options);
         };
@@ -481,8 +446,7 @@ void View::forward_callbacks_to_ui(bool is_tab)
             on_answer(false);
             return;
         }
-        auto answer_id = m_next_answer_id++;
-        m_pending_answers.set(answer_id, move(on_answer));
+        auto answer_id = Replies::expect_view_answer(ui->service(), view_id(), move(on_answer));
         push_state_to_ui();
         ui->send<Messages::HubClient::ViewRequestPasteConfirmation>(view_id(), answer_id);
     };
