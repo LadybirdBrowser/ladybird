@@ -119,6 +119,8 @@ interface Internals {
     undefined sendTextThroughUIProcess(DOMString text);
     undefined sendKeyThroughUIProcess(DOMString keyName, optional unsigned short modifiers = 0);
     undefined grantTransientActivation();
+    // Whether this page blocks popups that script opens without the user's activation. Tests run with it off.
+    undefined setBlocksPopUps(boolean blocks);
     // These send input as the UI process would send the user's, after the compositor has every frame rendered so far,
     // and resolve once the UI process reports that the input has been handled.
     [CreatesPromise] Promise<undefined> clickThroughUIProcess(double x, double y);
