@@ -35,6 +35,29 @@ const run = async command => {
             }
             case "cookies":
                 return { result: [typeof browser.cookies, typeof chrome.cookies] };
+            case "hold":
+                browser.webRequest.onBeforeRequest.addListener(
+                    () => {
+                        post({ held: true });
+                        return new Promise(() => {});
+                    },
+                    { urls: [command.match] },
+                    ["blocking"]
+                );
+                return { result: "holding" };
+            case "filter":
+                browser.webRequest.onBeforeRequest.addListener(
+                    details => {
+                        // NB: The filter keeps what it reads, so the response waits for it.
+                        const filter = browser.webRequest.filterResponseData(details.requestId);
+                        filter.ondata = () => post({ filtering: command.match });
+                        filter.onerror = () => post({ filterError: filter.error, match: command.match });
+                        return {};
+                    },
+                    { urls: [command.match] },
+                    ["blocking"]
+                );
+                return { result: "filtering" };
             default:
                 return { result: await browser.permissions[command.call](command.permissions) };
         }

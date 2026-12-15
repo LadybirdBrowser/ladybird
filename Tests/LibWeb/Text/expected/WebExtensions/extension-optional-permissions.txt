@@ -20,6 +20,17 @@ user script injected: true
 injected: true
 allowed to block: {"result":true}
 onAdded: {"permissions":["webRequestBlocking"],"origins":[]}
+hold: {"result":"holding"}
+remove host while held: {"result":true}
+held fetch: "data"
+filter: {"result":"filtering"}
+remove host while filtering: {"result":true}
+filter error: "Invalid request ID"
+filtered fetch: "data"
+filter: {"result":"filtering"}
+remove host while filtering: {"result":true}
+filter error: "Invalid request ID"
+filtered fetch: "data"
 listen: {"result":"listening"}
 fetch while blocking: "blocked"
 remove blocking: {"result":true}
