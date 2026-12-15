@@ -309,6 +309,7 @@ fn permissions_did_change(registry: &ExtensionRegistry, ffi_extension: &mut FfiE
         || Some(WebNavigationListeners::default()),
     );
     ffi_extension.tabs.permissions_did_change(&extension.manifest);
+    browser_settings::permissions_did_change(&extension.id, permissions);
     // NB: The scripting API keeps the content scripts that persist across sessions. Those of contentScripts, of
     //     Manifest V2, go away with their pages.
     let has_scripting_permission = permissions.has("scripting");
