@@ -4,8 +4,7 @@
   "runtime-version": "6.10",
   "sdk": "org.kde.Sdk",
   "sdk-extensions": [
-    "org.freedesktop.Sdk.Extension.llvm22",
-    "org.freedesktop.Sdk.Extension.rust-stable"
+    "org.freedesktop.Sdk.Extension.llvm22"
   ],
   "command": "ladybird",
   "finish-args": [
@@ -26,6 +25,7 @@
     "*.a",
     "/lib/cmake",
     "/lib/pkgconfig",
+    "/lib/debug/rust",
     "/include",
     "/share/aclocal",
     "/share/cmake",
@@ -707,6 +707,22 @@
       ]
     },
     {
+      "name": "rust",
+      "buildsystem": "simple",
+      "build-options": {
+        "no-debuginfo": true
+      },
+      "build-commands": [
+        "./rustc/install.sh --prefix=$FLATPAK_DEST/rust --disable-ldconfig",
+        "./cargo/install.sh --prefix=$FLATPAK_DEST/rust --disable-ldconfig",
+        "./rust-std/install.sh --prefix=$FLATPAK_DEST/rust --disable-ldconfig"
+      ],
+      "cleanup": [ "*" ],
+      "sources": [
+        "rust-toolchain-sources.json"
+      ]
+    },
+    {
       "name": "Ladybird",
       "buildsystem": "cmake-ninja",
       "sources": [
@@ -754,7 +770,8 @@
       ],
       "build-options": {
         "ldflags": "-Wl,-rpath-link,/app/lib",
-        "append-path": "/usr/lib/sdk/llvm22/bin:/usr/lib/sdk/rust-stable/bin",
+        "append-path": "/usr/lib/sdk/llvm22/bin",
+        "prepend-path": "/app/rust/bin",
         "prepend-ld-library-path": "/usr/lib/sdk/llvm22/lib"
       },
       "config-opts": [

@@ -166,6 +166,10 @@ This command will build the Flatpak bundle and install it into the local Flatpak
 to take a long time, as it will download and build all the dependencies of Ladybird as well. `flatpak-builder` will drop
 caches and build files in `.flatpak-builder`, as well as in the two subfolders `Build/repo` and `Build/flatpak`.
 
+The manifest builds Ladybird with the Rust release that `rust-toolchain.toml` pins, from the archives that
+`Meta/CMake/flatpak/rust-toolchain-sources.json` lists. After a change to `rust-toolchain.toml`, run
+`Meta/CMake/flatpak/generate-rust-toolchain-sources.py` to update that list.
+
 `flatpak-builder` 1.4.5 and newer record the license files of the dependencies, which the `LICENSES.txt` of the
 Flatpak reproduces. With an older version, `LICENSES.txt` only names the dependencies.
 
