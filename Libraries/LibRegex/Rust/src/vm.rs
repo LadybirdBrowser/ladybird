@@ -1302,7 +1302,7 @@ fn find_common_first_char(program: &Program, start: u32) -> Option<(u32, bool)> 
 }
 
 /// Get the first character-matching instruction at a given position.
-fn first_char_at(program: &Program, pc: usize) -> Option<(u32, bool)> {
+pub(crate) fn first_char_at(program: &Program, pc: usize) -> Option<(u32, bool)> {
     match program.instructions.get(pc)? {
         Instruction::Char(c) => Some((*c, false)),
         Instruction::CharNoCase(c, _) => Some((*c, true)),
@@ -1975,6 +1975,18 @@ impl<'a, I: Input> Vm<'a, I> {
                     } else {
                         self.push_backtrack(*other, self.pos);
                         self.pc = *prefer;
+                    }
+                    true
+                }
+
+                Instruction::LiteralAlternatives(index) => {
+                    let alternatives = &program.literal_alternatives[*index as usize];
+                    match self.code_point_in::<FAST>() {
+                        Some(cp) if cp < 0x80 => self.pc = alternatives.starts_by_ascii_character[cp as usize],
+                        _ => {
+                            self.push_backtrack(alternatives.other, self.pos);
+                            self.pc = alternatives.prefer;
+                        }
                     }
                     true
                 }

@@ -9,6 +9,7 @@
 /// This is the main entry point for using the regex engine.
 use crate::bytecode::NamedGroupEntry;
 use crate::copy_out;
+use crate::literal_alternatives::index_literal_alternatives;
 use crate::vm;
 use crate::vm::{
     CompactMatchList, CompactMatchPair, FindAllError, LimitExceeded, MatchPair, MatchSink,
@@ -120,12 +121,16 @@ impl Regex {
                     .map(|alternatives| LiteralFastPath::Alternatives(copy_out::literal_alternatives(alternatives)))
             });
 
-        let program = copy_out::program(&zone_program);
+        let mut program = copy_out::program(&zone_program);
         let hints = vm::analyze_pattern(
             &program,
             required_literal_hint.as_ref().map(copy_out::required_literal_hint),
             literal_fast_path.is_none().then_some(&parsed),
         );
+        // NB: The analysis above looks at the splits that this replaces.
+        if literal_fast_path.is_none() || flags.sticky {
+            index_literal_alternatives(&mut program);
+        }
 
         Ok(Self {
             program,
