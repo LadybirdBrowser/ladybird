@@ -33,6 +33,7 @@ use super::node_class::NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
 use super::node_class::NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_INSERTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_MOVING_STEPS;
+use super::node_class::NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_POST_CONNECTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_PRESENTATIONAL_HINTS;
 use super::node_class::NODE_CLASS_HAS_REMOVING_STEPS;
@@ -202,6 +203,8 @@ pub(crate) struct ElementSteps {
     /// which tell the style engine of the change, as the steps decide state that the style engine reads then. Those of
     /// other classes run after them.
     pub(crate) attribute_change_steps_precede_cxx: bool,
+    /// Whether the steps only act on a parent or ancestor of the element.
+    pub(crate) attribute_change_steps_need_parent: bool,
     /// Whether the class's own attribute change steps do nothing for id and class.
     pub(crate) attribute_change_steps_ignore_id_and_class: bool,
     /// The insertion steps, the removing steps and the moving steps of a class, which its C++ class forwards to, see
@@ -256,6 +259,7 @@ impl ElementSteps {
         box_kind: None,
         attribute_change_steps: None,
         attribute_change_steps_precede_cxx: false,
+        attribute_change_steps_need_parent: false,
         attribute_change_steps_ignore_id_and_class: false,
         insertion_steps: None,
         removing_steps: None,
@@ -293,6 +297,14 @@ impl ElementSteps {
         Self {
             attribute_change_steps: Some(attribute_change_steps),
             attribute_change_steps_precede_cxx: true,
+            ..self
+        }
+    }
+
+    const fn requiring_parent(self) -> Self {
+        assert!(self.attribute_change_steps.is_some());
+        Self {
+            attribute_change_steps_need_parent: true,
             ..self
         }
     }
@@ -580,6 +592,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         NodeClassId::HTMLLIElement,
         html::LI
             .with_attribute_change_steps(attribute_change_steps::li)
+            .requiring_parent()
             .ignoring_id_and_class(),
     ),
     (
@@ -640,7 +653,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (NodeClassId::HTMLOListElement, html::OLIST),
     (
         NodeClassId::HTMLOptGroupElement,
-        ElementSteps::NONE.with_attribute_change_steps(attribute_change_steps::optgroup),
+        ElementSteps::NONE
+            .with_attribute_change_steps(attribute_change_steps::optgroup)
+            .requiring_parent(),
     ),
     (
         NodeClassId::HTMLOptionElement,
@@ -905,6 +920,9 @@ pub(super) const RUST_CLASS_STEPS: [u16; NODE_CLASS_ID_COUNT] = {
         }
         if steps.attribute_change_steps.is_some() {
             bits[index] |= NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
+            if !steps.attribute_change_steps_need_parent {
+                bits[index] |= NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS;
+            }
             if !steps.attribute_change_steps_ignore_id_and_class {
                 bits[index] |= NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS;
             }

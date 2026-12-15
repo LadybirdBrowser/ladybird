@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<style>
+    ol {
+        font: 16px monospace;
+        list-style-position: inside;
+    }
+</style>
+<ol id="list" start="2"></ol>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // The value of each first item sets the ordinal of its following sibling.
+        const pair = '<li class="item" data-key="alpha" value="2"><span>a</span></li><li><span>b</span></li>';
+        list.innerHTML = pair.repeat(6);
+        const first = list.firstElementChild;
+        const second = first.nextElementSibling;
+        const last = list.lastElementChild.previousElementSibling;
+        const position = item => item.firstElementChild.getBoundingClientRect().left;
+        const original = position(second);
+        println(position(list.lastElementChild) === original);
+
+        first.value = 123456;
+        first.classList.add("changed");
+        first.dataset.key = "beta";
+        println(position(second) > original);
+        println(position(list.lastElementChild) === original);
+        println([last.value, last.className, last.dataset.key].join(" "));
+
+        first.removeAttribute("value");
+        println(position(second) === original);
+        last.remove();
+        last.value = 123456;
+        list.insertBefore(last, list.lastElementChild);
+        println(position(list.lastElementChild) > original);
+    });
+</script>

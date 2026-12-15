@@ -46,6 +46,7 @@ use super::mutation_observers::queue_a_mutation_record;
 use super::node::NodeCell;
 use super::node_class::NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS;
+use super::node_class::NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
 use super::node_core::DOCUMENT_HAS_MUTATION_LISTENER;
@@ -616,6 +617,8 @@ fn handle_attribute_changes_of(
     }
     let class_step = if !has_namespace && name_facts & (LOCAL_NAME_IS_ID | LOCAL_NAME_IS_CLASS) != 0 {
         NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS
+    } else if changed_element != ChangedElement::Any {
+        NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS
     } else {
         NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS
     };
@@ -1345,7 +1348,8 @@ pub(crate) unsafe fn append_attributes_to_new_element(
     // all elements and HTML elements read only the attribute being appended, so it
     // doesn't matter if the rest of the list is visible to them.
     let class_steps = element.class_id().steps();
-    let class_has_steps = class_steps & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS != 0;
+    // A list item has no list to renumber yet, nor an option group a select to notify.
+    let class_has_steps = class_steps & NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS != 0;
     // SAFETY: The caller holds each name.
     let skip =
         if class_has_steps && class_steps & NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS == 0 && !shared_lists.is_null() {
