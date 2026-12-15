@@ -1,0 +1,23 @@
+Ladybird discards the whole rule when a selector in a group rule
+contains a semicolon, unless the group accepts declarations. This
+matches Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 in
+@media, @supports, @layer, @container and @starting-style, and
+inside a style rule. At the top level and in @media and @supports
+the margins were 16px, and inside a style rule they were 10px.
+
+Blink’s CSSParserImpl::ConsumeRuleListOrNestedDeclarationList()
+chooses a rule list outside style and function nesting. In Gecko,
+NestedRuleParser::parse_nested() uses RuleBodyParser, which takes
+its semicolon handling from parse_declarations(). WebKit’s
+CSSParser::consumeQualifiedRule() stops at a semicolon only with
+a style-rule ancestor. For direct children of @scope, Ladybird
+keeps declaration recovery like Chrome and Firefox. WebKit
+discards the entire malformed rule there.
+
+For “--x:hover; .invalid {} .valid {}”, Ladybird and all three
+engines keep only .valid at the top level and in those five group
+rules. Inside a style rule, all four parse --x as a declaration
+with the value hover, and keep both nested rules. In a rule list,
+only the first block gets discarded. Blink skips that block in
+CSSParserImpl::ConsumeStyleRule(), Gecko in parse_qualified_rule(),
+and WebKit in CSSParser::consumeQualifiedRule().
