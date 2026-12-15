@@ -18,6 +18,7 @@
 #include <LibWebView/HistoryDebug.h>
 #include <LibWebView/HistoryStore.h>
 #include <LibWebView/URL.h>
+#include <LibWebView/Utilities.h>
 
 namespace WebView {
 
@@ -1070,23 +1071,8 @@ void HistoryStore::TransientStorage::remove_entries_accessed_since(UnixDateTime 
     });
 }
 
-// NB: A removal that the user asked for and that failed is told each time, as nothing else tells that the entries stay.
-static void warn_of_delete_failure(ErrorOr<void> result)
-{
-    if (result.is_error())
-        warnln("Unable to remove entries from the history database, which may be read-only or full: {}", result.error());
-}
-
-// NB: A database that cannot be written, as a read-only or full one, loses the change rather than stop the process. Only
-//     the first failure is told, so that every later change does not add to the log. The flag is shared by the stores
-//     of the UI thread and of the autocomplete thread.
-static void warn_of_write_failure(ErrorOr<void> result)
-{
-    static Atomic<bool> has_warned { false };
-    if (!result.is_error() || has_warned.exchange(true))
-        return;
-    warnln("Unable to write to the history database, which may be read-only or full: {}", result.error());
-}
+// NB: The stores of the UI thread and of the autocomplete thread share it.
+static Atomic<bool> s_has_warned_of_write_failure { false };
 
 HistoryStore::PersistedStorage::PersistedStorage(Database::Database& database, Statements&& statements)
     : m_database(database)
@@ -1099,7 +1085,7 @@ HistoryStore::PersistedStorage::~PersistedStorage() = default;
 void HistoryStore::PersistedStorage::record_visit(String const& url, Optional<String> const& title, UnixDateTime visited_at, HistoryVisitTransition transition)
 {
     auto entry = entry_after_visit(entry_for_url(url), url, title, visited_at, transition);
-    warn_of_write_failure(m_database->try_execute_statement(
+    auto result = m_database->try_execute_statement(
         m_statements.upsert_entry,
         {},
         url,
@@ -1111,26 +1097,24 @@ void HistoryStore::PersistedStorage::record_visit(String const& url, Optional<St
         entry.last_direct_visit_time,
         entry.decayed_visit_score,
         entry.decayed_direct_score,
-        entry.score_updated_at));
+        entry.score_updated_at);
+    warn_of_store_write_failure("history"sv, s_has_warned_of_write_failure, result);
 }
 
 void HistoryStore::PersistedStorage::update_title(String const& url, String const& title)
 {
-    warn_of_write_failure(m_database->try_execute_statement(
-        m_statements.update_title,
-        {},
-        title,
-        url));
+    warn_of_store_write_failure("history"sv, s_has_warned_of_write_failure, m_database->try_execute_statement(m_statements.update_title, {}, title, url));
 }
 
 void HistoryStore::PersistedStorage::update_favicon(String const& url, String const& favicon_hash, Optional<String> root_site)
 {
-    warn_of_write_failure(m_database->try_execute_statement(
+    auto result = m_database->try_execute_statement(
         m_statements.update_favicon,
         {},
         favicon_hash,
         root_site,
-        url));
+        url);
+    warn_of_store_write_failure("history"sv, s_has_warned_of_write_failure, result);
 }
 
 Optional<ByteBuffer> HistoryStore::PersistedStorage::root_favicon_for_site(String const& site)
@@ -1312,7 +1296,7 @@ void HistoryStore::PersistedStorage::record_omnibox_engagement(OmniboxEngagement
     if (normalized_input.is_empty() || destination.is_empty())
         return;
 
-    warn_of_write_failure(m_database->try_execute_statement(
+    auto result = m_database->try_execute_statement(
         m_statements.upsert_omnibox_engagement,
         {},
         normalized_input,
@@ -1321,7 +1305,8 @@ void HistoryStore::PersistedStorage::record_omnibox_engagement(OmniboxEngagement
         destination,
         engagement.was_explicit ? 1u : 0u,
         engagement.was_explicit ? 0u : 1u,
-        used_at));
+        used_at);
+    warn_of_store_write_failure("history"sv, s_has_warned_of_write_failure, result);
 }
 
 Vector<StoredOmniboxEngagement> HistoryStore::PersistedStorage::omnibox_engagements(StringView normalized_url_input, StringView normalized_search_input, size_t limit)
@@ -1355,9 +1340,9 @@ Vector<StoredOmniboxEngagement> HistoryStore::PersistedStorage::omnibox_engageme
 
 void HistoryStore::PersistedStorage::remove_entry_for_url(String const& url, RemoveHistoryEntryEngagements remove_engagements)
 {
-    warn_of_delete_failure(m_database->try_execute_statement(m_statements.delete_entry, {}, url));
+    warn_of_store_delete_failure("history"sv, m_database->try_execute_statement(m_statements.delete_entry, {}, url));
     if (remove_engagements == RemoveHistoryEntryEngagements::Yes)
-        warn_of_delete_failure(m_database->try_execute_statement(m_statements.delete_omnibox_engagements_for_url, {}, url));
+        warn_of_store_delete_failure("history"sv, m_database->try_execute_statement(m_statements.delete_omnibox_engagements_for_url, {}, url));
 }
 
 void HistoryStore::PersistedStorage::remove_entries_for_same_site(StringView site_key)
@@ -1392,13 +1377,13 @@ void HistoryStore::PersistedStorage::remove_entries_for_same_site(StringView sit
     for (auto const& url : urls_to_remove)
         remove_entry_for_url(url, RemoveHistoryEntryEngagements::No);
     for (auto const& destination : destinations_to_remove)
-        warn_of_delete_failure(m_database->try_execute_statement(m_statements.delete_omnibox_engagements_for_url, {}, destination));
+        warn_of_store_delete_failure("history"sv, m_database->try_execute_statement(m_statements.delete_omnibox_engagements_for_url, {}, destination));
 }
 
 void HistoryStore::PersistedStorage::remove_entries_accessed_since(UnixDateTime since)
 {
-    warn_of_delete_failure(m_database->try_execute_statement(m_statements.delete_entries_accessed_since, {}, since));
-    warn_of_delete_failure(m_database->try_execute_statement(m_statements.delete_omnibox_engagements_used_since, {}, since));
+    warn_of_store_delete_failure("history"sv, m_database->try_execute_statement(m_statements.delete_entries_accessed_since, {}, since));
+    warn_of_store_delete_failure("history"sv, m_database->try_execute_statement(m_statements.delete_omnibox_engagements_used_since, {}, since));
 }
 
 }

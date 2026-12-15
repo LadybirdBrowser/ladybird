@@ -10,6 +10,7 @@
 #include <AK/JsonValue.h>
 #include <LibDatabase/Database.h>
 #include <LibWebView/DownloadStore.h>
+#include <LibWebView/Utilities.h>
 
 namespace WebView {
 
@@ -182,23 +183,7 @@ NonnullOwnPtr<DownloadStore> DownloadStore::create_disabled()
     return adopt_own(*new DownloadStore {});
 }
 
-// NB: A removal that the user asked for and that failed is told each time, as nothing else tells that the entries stay.
-static void warn_of_delete_failure(ErrorOr<void> result)
-{
-    if (result.is_error())
-        warnln("Unable to remove entries from the download database, which may be read-only or full: {}", result.error());
-}
-
-// NB: A database that cannot be written, as a read-only or full one, loses the change rather than stop the process.
-//     Only the first failure is told, so that every later change does not add to the log.
-static void warn_of_write_failure(ErrorOr<void> result)
-{
-    static bool has_warned = false;
-    if (!result.is_error() || has_warned)
-        return;
-    has_warned = true;
-    warnln("Unable to write to the download database, which may be read-only or full: {}", result.error());
-}
+static Atomic<bool> s_has_warned_of_write_failure { false };
 
 DownloadStore::DownloadStore(Database::Database& database, Statements&& statements)
     : m_database(&database)
@@ -215,7 +200,7 @@ void DownloadStore::save_download(DownloadRecord const& download, UnixDateTime u
     if (download.id < 0 || download.total_size < 0)
         return;
 
-    warn_of_write_failure(m_database->try_execute_statement(
+    auto result = m_database->try_execute_statement(
         m_statements.upsert_download,
         {},
         download.id,
@@ -233,7 +218,8 @@ void DownloadStore::save_download(DownloadRecord const& download, UnixDateTime u
         download.same_site_context.is_top_level_navigation,
         download.same_site_context.is_safe_method,
         download.created_time,
-        updated_at));
+        updated_at);
+    warn_of_store_write_failure("download"sv, s_has_warned_of_write_failure, result);
 }
 
 void DownloadStore::remove_download(i64 id)
@@ -241,7 +227,7 @@ void DownloadStore::remove_download(i64 id)
     if (!m_database)
         return;
 
-    warn_of_delete_failure(m_database->try_execute_statement(m_statements.delete_download, {}, id));
+    warn_of_store_delete_failure("download"sv, m_database->try_execute_statement(m_statements.delete_download, {}, id));
 }
 
 Vector<DownloadRecord> DownloadStore::resumable_downloads()
