@@ -4733,6 +4733,10 @@ impl GroupValues<'_> {
     /// The writes into `group`, in place order.
     fn writes_of(&self, group: usize) -> &[ValueWrite] {
         let range = &self.write_ranges[group];
+        // Most groups keep all their seed values. Leave the SmallVec alone for those.
+        if range.is_empty() {
+            return &[];
+        }
         &self.writes[usize::from(range.start)..usize::from(range.end)]
     }
 
