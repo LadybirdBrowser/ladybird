@@ -170,6 +170,10 @@ pub struct InstallPrompt {
     pub replaces_folder_copy: bool,
     /// The host permissions of the extension, which the install records as what the user approved.
     pub hosts: Vec<String>,
+    /// The permissions that the extension asks for, and those that it may ask for later, which decide what an update
+    /// keeps of the optional permissions that the user granted.
+    pub permissions: Permissions,
+    pub optional_permissions: Permissions,
 }
 
 /// The text of the install prompt, other than what the extension may do, which the browser's UI lays out.
@@ -266,6 +270,8 @@ pub fn install_prompt(
         installed_version: installed.map(|installed| installed.version.clone()),
         replaces_folder_copy: false,
         hosts: manifest.permissions.hosts.clone(),
+        permissions: manifest.permissions.clone(),
+        optional_permissions: manifest.optional_permissions.clone(),
     })
 }
 
@@ -568,9 +574,18 @@ impl InstalledExtensions {
                 entry.first_load_pending = true;
                 entry.previous_version = None;
                 entry.granted_permissions = Permissions::default();
-            } else if !entry.first_load_pending && entry.previous_version.is_none() {
-                // NB: An update that has not loaded yet is still an update of the version that ran before it.
-                entry.previous_version = Some(entry.version.clone());
+            } else {
+                if !entry.first_load_pending && entry.previous_version.is_none() {
+                    // NB: An update that has not loaded yet is still an update of the version that ran before it.
+                    entry.previous_version = Some(entry.version.clone());
+                }
+                // NB: The update keeps only the grants that it still names as optional, also if it does not load now,
+                //     as for a disabled extension.
+                entry.granted_permissions = permissions::grantable(
+                    &entry.granted_permissions,
+                    &prompt.optional_permissions,
+                    &prompt.permissions,
+                );
             }
             // NB: An update keeps the extension disabled if the user disabled it, as other browsers do. Installing the
             //     version that is installed again, or one that was removed, is how the user asks for it back.
@@ -725,6 +740,8 @@ pub(crate) mod tests {
             installed_version: None,
             replaces_folder_copy: false,
             hosts: vec!["https://example.com/*".to_owned()],
+            permissions: Permissions::default(),
+            optional_permissions: Permissions::default(),
         }
     }
 
@@ -905,11 +922,26 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"version 1");
         assert_eq!(path, installed.package_path(&entry).unwrap());
         installed.set_enabled("t@example.com", false).unwrap();
+        let granted = |names: &[&str]| Permissions {
+            api: names.iter().map(|name| (*name).to_owned()).collect(),
+            hosts: Vec::new(),
+        };
+        installed
+            .set_granted_permissions("t@example.com", &granted(&["cookies", "tabs"]))
+            .unwrap();
 
         let staged = installed.stage_package(b"version 2").unwrap();
         let (updated, updated_path) = installed
-            .install(&staged, &update_prompt("t@example.com", "2", "1"), 20)
+            .install(
+                &staged,
+                &InstallPrompt {
+                    optional_permissions: granted(&["tabs"]),
+                    ..update_prompt("t@example.com", "2", "1")
+                },
+                20,
+            )
             .unwrap();
+        assert_eq!(updated.granted_permissions, granted(&["tabs"]));
         assert_eq!(updated.uuid, entry.uuid);
         assert_eq!(updated_path, path);
         assert_eq!(std::fs::read(&path).unwrap(), b"version 2");
