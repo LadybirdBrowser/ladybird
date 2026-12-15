@@ -338,10 +338,12 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
     }
 
     fn ensure_last_line_index(&mut self) -> usize {
-        if self.line_count() == 0 {
+        let count = self.line_count();
+        if count == 0 {
             self.push_line_box();
+            return 0;
         }
-        self.line_count() - 1
+        count - 1
     }
 
     fn line(&self, index: usize) -> Ref<'_, line_box::LineBoxData> {
@@ -572,11 +574,15 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         start_side_intrusion + self.line(line_index).inline_length
     }
 
-    pub(crate) fn current_line_is_empty(&mut self) -> bool {
-        self.line_count() == 0 || self.line(self.line_count() - 1).is_empty()
+    pub(crate) fn current_line_is_empty(&self) -> bool {
+        self.context()
+            .line_data()
+            .line_boxes
+            .last()
+            .is_none_or(|line| line.is_empty())
     }
 
-    pub(crate) fn can_break_before_next_item(&mut self) -> bool {
+    pub(crate) fn can_break_before_next_item(&self) -> bool {
         !self.current_line_is_empty() || self.floats_intrude_at_current_line_start()
     }
 
