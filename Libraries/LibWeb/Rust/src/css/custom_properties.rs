@@ -2150,6 +2150,36 @@ fn resolve_custom_property_with_lookup(
     result
 }
 
+/// Substitute the first argument to var() or inherit() and parse it as a custom property name.
+fn substitute_custom_property_name<'a>(
+    store: Option<&CustomPropertyStore>,
+    registry: Option<&CustomPropertyRegistry>,
+    argument: &'a [ComponentValue],
+    context: &mut ASFResolutionContext,
+    recursion_depth: u32,
+) -> Result<Option<Cow<'a, Utf16FlyString>>, ()> {
+    fn parse(tokens: &[ComponentValue]) -> Option<Cow<'_, Utf16FlyString>> {
+        let [value] = trim_whitespace(tokens) else {
+            return None;
+        };
+        let name = value.ident_string()?;
+        name.starts_with_ascii("--").then(|| name.fly_string())
+    }
+
+    // A literal name has no functions to substitute. Read it without copying its tokens.
+    // At the recursion limit let substitute_tokens() record the failed substitution.
+    if recursion_depth <= MAX_SUBSTITUTION_RECURSION_DEPTH
+        && let Some(name) = parse(argument)
+    {
+        return Ok(Some(name));
+    }
+    match substitute_tokens(store, registry, argument, context, recursion_depth) {
+        TokenResolution::Resolved(tokens) => Ok(parse(&tokens).map(|name| Cow::Owned(name.into_owned()))),
+        TokenResolution::Invalid | TokenResolution::Cyclic => Ok(None),
+        TokenResolution::NotHandled => Err(()),
+    }
+}
+
 fn replace_var_function(
     store: Option<&CustomPropertyStore>,
     registry: Option<&CustomPropertyRegistry>,
@@ -2167,17 +2197,11 @@ fn replace_var_function(
     // 2. Substitute arbitrary substitution functions in first arg, then parse it as a <custom-property-name>.
     //    If parsing returned a <custom-property-name>, let result be the computed value of the corresponding custom
     //    property on el. Otherwise, let result be the guaranteed-invalid value.
-    let substituted_first = match substitute_tokens(store, registry, first_argument, context, recursion_depth + 1) {
-        TokenResolution::Resolved(tokens) => tokens,
-        TokenResolution::Invalid | TokenResolution::Cyclic => ComponentValueList::default(),
-        TokenResolution::NotHandled => return TokenResolution::NotHandled,
-    };
-    let name = match trim_whitespace(&substituted_first) {
-        [value] => value.ident_string().filter(|name| name.starts_with_ascii("--")),
-        _ => None,
+    let Ok(name) = substitute_custom_property_name(store, registry, first_argument, context, recursion_depth + 1)
+    else {
+        return TokenResolution::NotHandled;
     };
     if let Some(name) = name {
-        let name = name.fly_string();
         match resolve_custom_property(store, registry, &name, context, recursion_depth) {
             TokenResolution::Cyclic if comma.is_none() => return TokenResolution::Cyclic,
             TokenResolution::Invalid | TokenResolution::Cyclic => {}
@@ -2208,17 +2232,11 @@ fn replace_inherit_function(
     // https://drafts.csswg.org/css-values-5/#replace-an-inherit-function
     let comma = arguments.iter().position(ComponentValue::is_comma);
     let first_argument = &arguments[..comma.unwrap_or(arguments.len())];
-    let substituted_first = match substitute_tokens(store, registry, first_argument, context, recursion_depth + 1) {
-        TokenResolution::Resolved(tokens) => tokens,
-        TokenResolution::Invalid | TokenResolution::Cyclic => ComponentValueList::default(),
-        TokenResolution::NotHandled => return TokenResolution::NotHandled,
-    };
-    let name = match trim_whitespace(&substituted_first) {
-        [value] => value.ident_string().filter(|name| name.starts_with_ascii("--")),
-        _ => None,
+    let Ok(name) = substitute_custom_property_name(store, registry, first_argument, context, recursion_depth + 1)
+    else {
+        return TokenResolution::NotHandled;
     };
     if let Some(name) = name {
-        let name = name.fly_string();
         let local_scope = context.function_local_scopes.pop();
         let inherited_store = if local_scope.is_some() {
             store
@@ -4161,6 +4179,30 @@ mod tests {
             0,
         );
         (result, context.contains_attr_tainted_values)
+    }
+
+    #[test]
+    fn a_literal_custom_property_name_obeys_the_same_recursion_limit_as_a_substitution() {
+        let expected = Utf16FlyString::from_utf16(&utf16("--name"));
+        for source in ["--name", r"  --n\61 me  ", "var(--missing, --name)"] {
+            let argument = parse_substitution_values(source.as_bytes()).unwrap();
+            let mut context = ASFResolutionContext::default();
+            let name = substitute_custom_property_name(None, None, &argument, &mut context, 1)
+                .unwrap()
+                .unwrap();
+            assert_eq!(name.as_ref(), &expected);
+            assert_eq!(context.substitution_limit_hits, 0);
+            let name = substitute_custom_property_name(
+                None,
+                None,
+                &argument,
+                &mut context,
+                MAX_SUBSTITUTION_RECURSION_DEPTH + 1,
+            )
+            .unwrap();
+            assert!(name.is_none());
+            assert_eq!(context.substitution_limit_hits, 1);
+        }
     }
 
     #[test]
