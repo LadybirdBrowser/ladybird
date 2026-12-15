@@ -65,6 +65,8 @@ pub struct Program {
     pub classes: Vec<CharRanges>,
     /// The properties of `UnicodeProperty` instructions.
     pub unicode_properties: Vec<UnicodePropertyData>,
+    /// The matchers of `SimpleMatch` instructions.
+    pub matchers: Vec<SimpleMatch>,
     /// The group names of `BackrefNamed` instructions.
     pub backref_names: Vec<String>,
     /// The data of `RepeatCheck` instructions.
@@ -109,6 +111,9 @@ pub enum Instruction {
 
     /// Match the Unicode property `Program::unicode_properties[index]`.
     UnicodeProperty(u32),
+
+    /// Match a character with `Program::matchers[index]`, for the classes that no other instruction matches.
+    SimpleMatch(u32),
 
     /// Unconditional jump to target instruction.
     Jump(u32),
@@ -330,6 +335,8 @@ pub enum SimpleMatch {
     UnicodeProperty(Box<UnicodePropertyData>),
     /// Union of two matchers: matches if either alternative matches.
     Union(Box<SimpleMatch>, Box<SimpleMatch>),
+    /// Matches any character that the matcher does not.
+    Not(Box<SimpleMatch>),
 }
 
 /// The ranges of a character class, sorted, with its ASCII members in a bitmap that spares the search through the
@@ -461,6 +468,7 @@ impl Program {
             literals: Vec::new(),
             classes: Vec::new(),
             unicode_properties: Vec::new(),
+            matchers: Vec::new(),
             backref_names: Vec::new(),
             repeat_checks: Vec::new(),
             string_properties: Vec::new(),
@@ -497,6 +505,11 @@ impl Program {
     #[inline(always)]
     pub fn unicode_property(&self, index: u32) -> &UnicodePropertyData {
         &self.unicode_properties[index as usize]
+    }
+
+    #[inline(always)]
+    pub fn matcher(&self, index: u32) -> &SimpleMatch {
+        &self.matchers[index as usize]
     }
 
     #[inline(always)]

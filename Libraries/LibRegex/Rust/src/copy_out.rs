@@ -56,6 +56,7 @@ pub(crate) fn program(zone_program: &ZoneProgram<'_>) -> Program {
     program.literals.shrink_to_fit();
     program.classes.shrink_to_fit();
     program.unicode_properties.shrink_to_fit();
+    program.matchers.shrink_to_fit();
     program.backref_names.shrink_to_fit();
     program.repeat_checks.shrink_to_fit();
     program.string_properties.shrink_to_fit();
@@ -99,6 +100,10 @@ fn instruction(instruction: &ZoneInstruction<'_>, program: &mut Program) -> Inst
         ZoneInstruction::UnicodeProperty(property) => {
             let property = unicode_property(property, program.unicode_sets);
             Instruction::UnicodeProperty(push(&mut program.unicode_properties, property))
+        }
+        ZoneInstruction::SimpleMatch(matcher) => {
+            let matcher = simple_match(matcher, program.unicode_sets);
+            Instruction::SimpleMatch(push(&mut program.matchers, matcher))
         }
         ZoneInstruction::Jump(target) => Instruction::Jump(target),
         ZoneInstruction::Split { prefer, other } => Instruction::Split { prefer, other },
@@ -203,6 +208,7 @@ fn simple_match(matcher: &ZoneSimpleMatch<'_>, unicode_sets: bool) -> SimpleMatc
             let rhs = simple_match(rhs, unicode_sets);
             SimpleMatch::Union(Box::new(lhs), Box::new(rhs))
         }
+        ZoneSimpleMatch::Not(matcher) => SimpleMatch::Not(Box::new(simple_match(matcher, unicode_sets))),
     }
 }
 
