@@ -44,6 +44,7 @@
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionCookies.h>
+#include <LibWebView/ExtensionDownloads.h>
 #include <LibWebView/ExtensionMenus.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionPorts.h>
@@ -2068,6 +2069,16 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
             async_deliver_extension_api_response(document_id, {}, request_id, "Extension disallowed access to the private cookies storeId."_string, {});
         else
             ExtensionCookies::handle_request(*this, *extension, document_id, request_id, function_name, arguments_json);
+        return;
+    }
+
+    // NB: The downloads of extensions go to the downloads list of the session that is not private, which a page in a
+    //     private session does not add to.
+    if (namespace_name == "downloads"sv) {
+        if (client().is_private() == IsPrivate::Yes)
+            async_deliver_extension_api_response(document_id, {}, request_id, "downloads is not available in private browsing"_string, {});
+        else
+            ExtensionDownloads::handle_request(*this, *extension, document_id, request_id, function_name, arguments_json);
         return;
     }
 

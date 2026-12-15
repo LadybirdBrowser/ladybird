@@ -6,6 +6,7 @@
 
 #include <AK/Format.h>
 #include <AK/JsonArray.h>
+#include <AK/NumericLimits.h>
 #include <LibCore/BrowserVersion.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/MimeData.h>
@@ -582,6 +583,100 @@ ExtensionAPIAnswer Extension::cookies_set_result(StringView cookie_json, StringV
         answer.value = string_of(string);
     });
     return answer;
+}
+
+ExtensionDownloadsAnswer Extension::handle_downloads_request(StringView function_name, StringView arguments_json, Function<bool(StringView path)> const& exists) const
+{
+    if (!m_extension)
+        return { .kind = ExtensionDownloadsAnswer::Kind::Error, .value = "The extension is not loaded"_string, .save_as = false };
+    struct Context {
+        ExtensionDownloadsAnswer answer;
+        Function<bool(StringView)> const& exists;
+    } context { {}, exists };
+    FFI::web_extensions_extension_downloads_request(
+        m_extension, bytes_of(function_name), bytes_of(arguments_json), &context,
+        [](void* context, FFI::FfiBytes path) {
+            return static_cast<Context*>(context)->exists(string_of(path));
+        },
+        [](void* context, FFI::FfiDownloadsAnswerKind kind, FFI::FfiBytes value, bool save_as) {
+            auto& answer = static_cast<Context*>(context)->answer;
+            switch (kind) {
+            case FFI::FfiDownloadsAnswerKind::Result:
+                answer.kind = ExtensionDownloadsAnswer::Kind::Result;
+                break;
+            case FFI::FfiDownloadsAnswerKind::Error:
+                answer.kind = ExtensionDownloadsAnswer::Kind::Error;
+                break;
+            case FFI::FfiDownloadsAnswerKind::Start:
+                answer.kind = ExtensionDownloadsAnswer::Kind::Start;
+                break;
+            case FFI::FfiDownloadsAnswerKind::Cancel:
+                answer.kind = ExtensionDownloadsAnswer::Kind::Cancel;
+                break;
+            case FFI::FfiDownloadsAnswerKind::Erase:
+                answer.kind = ExtensionDownloadsAnswer::Kind::Erase;
+                break;
+            }
+            answer.value = string_of(value);
+            answer.save_as = save_as;
+        });
+    return move(context.answer);
+}
+
+static i64 ffi_total_size(Optional<u64> total_size)
+{
+    return total_size.has_value() && *total_size <= static_cast<u64>(NumericLimits<i64>::max()) ? static_cast<i64>(*total_size) : -1;
+}
+
+Optional<String> Extension::download_created(u64 id, StringView url, StringView path, Optional<u64> total_size, Vector<u64>& evicted_ids) const
+{
+    if (!m_extension)
+        return {};
+    struct Context {
+        Optional<String> json;
+        Vector<u64>& evicted_ids;
+    } context { {}, evicted_ids };
+    FFI::web_extensions_extension_downloads_created(
+        m_extension, id, bytes_of(url), bytes_of(path), ffi_total_size(total_size), &context,
+        [](void* context, FFI::FfiBytes string) {
+            static_cast<Context*>(context)->json = string_of(string);
+        },
+        [](void* context, u64 evicted_id) {
+            static_cast<Context*>(context)->evicted_ids.append(evicted_id);
+        });
+    return move(context.json);
+}
+
+Optional<String> Extension::download_changed(u64 id, DownloadState state, StringView error, StringView path, u64 received_size, Optional<u64> total_size) const
+{
+    if (!m_extension)
+        return {};
+    auto ffi_state = [&] {
+        switch (state) {
+        case DownloadState::InProgress:
+            return FFI::FfiDownloadState::InProgress;
+        case DownloadState::Interrupted:
+            return FFI::FfiDownloadState::Interrupted;
+        case DownloadState::Complete:
+            break;
+        }
+        return FFI::FfiDownloadState::Complete;
+    }();
+    Optional<String> json;
+    FFI::web_extensions_extension_downloads_changed(m_extension, id, ffi_state, bytes_of(error), bytes_of(path), received_size, ffi_total_size(total_size), &json, [](void* context, FFI::FfiBytes string) {
+        *static_cast<Optional<String>*>(context) = string_of(string);
+    });
+    return json;
+}
+
+bool Extension::download_erased(u64 id) const
+{
+    return m_extension && FFI::web_extensions_extension_downloads_erase(m_extension, id);
+}
+
+bool Extension::download_save_as_ended() const
+{
+    return m_extension && FFI::web_extensions_extension_downloads_save_as_ended(m_extension);
 }
 
 bool Extension::has_cookie_access() const
