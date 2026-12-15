@@ -26,12 +26,18 @@ LGPL_LIBRARIES = LADYBIRD_SOURCE_DIR / "Meta" / "CMake" / "lgpl-libraries.txt"
 CARGO_LOCK = LADYBIRD_SOURCE_DIR / "Cargo.lock"
 CARGO_SOURCES = LADYBIRD_SOURCE_DIR / "Meta" / "CMake" / "flatpak" / "cargo-sources.json"
 GENERATE_CARGO_SOURCES = LADYBIRD_SOURCE_DIR / "Meta" / "CMake" / "flatpak" / "generate-cargo-sources.py"
+RUST_TOOLCHAIN = LADYBIRD_SOURCE_DIR / "rust-toolchain.toml"
+RUST_TOOLCHAIN_SOURCES = LADYBIRD_SOURCE_DIR / "Meta" / "CMake" / "flatpak" / "rust-toolchain-sources.json"
+GENERATE_RUST_TOOLCHAIN_SOURCES = (
+    LADYBIRD_SOURCE_DIR / "Meta" / "CMake" / "flatpak" / "generate-rust-toolchain-sources.py"
+)
 SELF = "Ladybird"
 
 # List of build tools that are not provided by the Flatpak SDK and therefore in the manifest
 # For a vcpkg build these are installed on the host system
 flatpak_build_tools = [
     "gn",
+    "rust",
 ]
 
 # List of libraries that are transitive dependencies
@@ -271,11 +277,18 @@ def check_cargo_sources_match_cargo_lock():
     return subprocess.run([sys.executable, GENERATE_CARGO_SOURCES, "--check"]).returncode != 0
 
 
+def check_rust_toolchain_sources_match_rust_toolchain():
+    return subprocess.run([sys.executable, GENERATE_RUST_TOOLCHAIN_SOURCES, "--check"]).returncode != 0
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--vcpkg-repo", required=False, type=Path, default=VCPKG_REPO)
     parser.add_argument(
-        "file_list", type=Path, nargs="*", default=[VCPKG, FLATPAK_MANIFEST, LGPL_LIBRARIES, CARGO_LOCK]
+        "file_list",
+        type=Path,
+        nargs="*",
+        default=[VCPKG, FLATPAK_MANIFEST, LGPL_LIBRARIES, CARGO_LOCK, RUST_TOOLCHAIN],
     )
     args = parser.parse_args()
 
@@ -292,6 +305,9 @@ def main():
 
     if any(path in requested for path in (CARGO_LOCK, CARGO_SOURCES, GENERATE_CARGO_SOURCES)):
         did_fail |= check_cargo_sources_match_cargo_lock()
+
+    if any(path in requested for path in (RUST_TOOLCHAIN, RUST_TOOLCHAIN_SOURCES, GENERATE_RUST_TOOLCHAIN_SOURCES)):
+        did_fail |= check_rust_toolchain_sources_match_rust_toolchain()
 
     # TODO: Add linting of Flatpak and AppStream manifest
     # See #5594, bullet point "Missing lint job in CI to ensure Flatpak and AppStream manifests are up to snuff"
