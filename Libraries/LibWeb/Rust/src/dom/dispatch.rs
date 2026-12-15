@@ -1064,29 +1064,18 @@ pub(crate) fn dispatch(
     let is_activation_event = flags & DISPATCH_IS_ACTIVATION_EVENT != 0;
     let path_ends_below_disabled_form_control = flags & DISPATCH_PATH_ENDS_BELOW_DISABLED_FORM_CONTROL != 0;
 
-    // OPTIMIZATION: Only dispatch events if there is at least one listener on the node or its ancestors. Activation
-    //               events are always dispatched. This saves us from going through the path building and dispatch
-    //               phases for events that will be dropped on the floor anyway.
-    let mut should_dispatch = is_activation_event;
-    if !should_dispatch {
-        match target.as_node() {
-            None => should_dispatch = true,
-            Some(node) => {
-                should_dispatch = has_listener_on_event_path(main_thread, event, facts, target, types.bits);
-
-                // NB: The script that dispatched an untrusted event can read the target that dispatch leaves on it.
-                //     For a node outside any shadow tree, with no related target or touch targets, that's
-                //     targetOverride itself, so set it, and skip the dispatch. Anywhere else, retargeting decides
-                //     what's left, so dispatch.
-                if !should_dispatch && !is_trusted {
-                    if node.root().is_shadow_root() || event_related_target.is_some() || had_touch_targets {
-                        should_dispatch = true;
-                    } else {
-                        event.core().set_target(Some(target_override));
-                    }
-                }
-            }
-        }
+    // OPTIMIZATION: A node with no listeners on its event path can skip dispatch unless we need to run
+    //               activation behavior or work out which targets script can see afterwards.
+    let mut should_dispatch = is_activation_event
+        || target.as_node().is_none_or(|node| {
+            let needs_retargeting =
+                !is_trusted && (had_touch_targets || event_related_target.is_some() || node.root().is_shadow_root());
+            needs_retargeting || has_listener_on_event_path(main_thread, event, facts, target, types.bits)
+        });
+    if !should_dispatch && !is_trusted {
+        // NB: Script can still read the target of an event it dispatched. Outside a shadow tree and with no
+        //     related target or touch targets, dispatch would leave targetOverride on the event.
+        event.core().set_target(Some(target_override));
     }
 
     // AD-HOC: The spec only has a disabled form control prevent the click events queued on the user interaction task
