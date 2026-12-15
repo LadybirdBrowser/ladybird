@@ -43,6 +43,7 @@
 #include <LibURL/ExtensionScheme.h>
 #include <LibURL/InternalURLs.h>
 #include <LibURL/Parser.h>
+#include <LibURL/Site.h>
 #include <LibWebCommon/CSS/PropertyList.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
 #include <LibWebCommon/Loader/ContentBlocking.h>
@@ -1217,6 +1218,8 @@ void Application::clear_site_data_of_forgotten_extensions()
         clear_session(*m_default_session);
         if (auto private_session = m_private_session.strong_ref())
             clear_session(*private_session);
+        if (auto site = URL::Site::serialize_for_partitioning(url->origin()); site.has_value())
+            m_request_server_manager->clear_cache_of_site(*site);
 
         ViewImplementation::for_each_view([&](ViewImplementation& view) {
             if (view.has_traversable())
