@@ -27,6 +27,8 @@
     "use strict";
 
     const ArrayIsArray = Array.isArray;
+    const DateConstructor = Date;
+    const DatePrototypeGetTime = Date.prototype.getTime;
     const ArrayPrototypeShift = Array.prototype.shift;
     const ArrayPrototypePush = Array.prototype.push;
     const ArrayPrototypeIncludes = Array.prototype.includes;
@@ -180,6 +182,8 @@
     const onStorageChanged = makeEvent();
     const onAlarm = makeEvent();
     const onCookieChanged = makeEvent();
+    const onHistoryVisited = makeEvent();
+    const onHistoryVisitRemoved = makeEvent();
     // NB: The onChange events of the settings, by "namespace.name", one in each of the chrome and browser namespaces.
     const settingChangeEvents = new MapConstructor();
     const onActionClicked = makeEvent();
@@ -1235,6 +1239,14 @@
             dispatchEvent(onMenuClicked, args);
             return;
         }
+        if (text === "history.onVisited") {
+            dispatchEvent(onHistoryVisited, JSONParse(json));
+            return;
+        }
+        if (text === "history.onVisitRemoved") {
+            dispatchEvent(onHistoryVisitRemoved, JSONParse(json));
+            return;
+        }
         if (text === "cookies.onChanged") {
             dispatchEvent(onCookieChanged, JSONParse(json));
             return;
@@ -1386,6 +1398,27 @@
     }
 
     // The arguments of a function that takes one, which the Hub reads as null if it is left out.
+    // The time of a date of the history API in milliseconds since the epoch, which may be given as a Date, a number, or
+    // a string, as other browsers read it. The Hub rejects a date that is not valid.
+    function historyTime(value) {
+        if (value === undefined || value === null) return null;
+        if (typeof value === "string" && call(RegExpPrototypeExec, /^\d+$/, value) !== null)
+            value = NumberParseInt(value, 10);
+        const time = call(DatePrototypeGetTime, new DateConstructor(value));
+        return time === time ? time : "invalid";
+    }
+
+    // The query of history.search(), with its dates in milliseconds.
+    function historyQuery(query) {
+        if (typeof query !== "object" || query === null) return query ?? null;
+        return {
+            text: query.text,
+            startTime: historyTime(query.startTime),
+            endTime: historyTime(query.endTime),
+            maxResults: query.maxResults ?? null,
+        };
+    }
+
     function firstArgument(args) {
         return [args[0] ?? null];
     }
@@ -2425,6 +2458,14 @@
                 remove: cookiesFunction("remove"),
                 getAllCookieStores: cookiesFunction("getAllCookieStores", () => []),
                 onChanged: onCookieChanged.event,
+            };
+        }
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history
+        if (hasPermission("history")) {
+            api.history = {
+                search: hubFunctions("history", takesCallbacks)("search", args => [historyQuery(args[0])]),
+                onVisited: onHistoryVisited.event,
+                onVisitRemoved: onHistoryVisitRemoved.event,
             };
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/dns/resolve

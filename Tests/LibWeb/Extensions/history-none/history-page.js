@@ -1,0 +1,15 @@
+// Runs the calls of the history API that the test which framed this page asks for, and tells it of its events.
+if (browser.history !== undefined) {
+    browser.history.onVisited.addListener(item => parent.postMessage({ visited: item }, "*"));
+    browser.history.onVisitRemoved.addListener(removed => parent.postMessage({ removed }, "*"));
+}
+addEventListener("message", async event => {
+    const { id, query } = event.data;
+    try {
+        if (browser.history === undefined) throw new Error("browser.history is undefined");
+        parent.postMessage({ id, result: await browser.history.search(query) }, "*");
+    } catch (error) {
+        parent.postMessage({ id, error: error.message }, "*");
+    }
+});
+parent.postMessage({ ready: true }, "*");

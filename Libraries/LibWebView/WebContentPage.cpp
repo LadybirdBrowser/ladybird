@@ -45,6 +45,7 @@
 #include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionCookies.h>
 #include <LibWebView/ExtensionMenus.h>
+#include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
@@ -2067,6 +2068,15 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
             async_deliver_extension_api_response(document_id, {}, request_id, "Extension disallowed access to the private cookies storeId."_string, {});
         else
             ExtensionCookies::handle_request(*this, *extension, document_id, request_id, function_name, arguments_json);
+        return;
+    }
+
+    // NB: Private sessions keep no history, and a page in one never reads the history of the others.
+    if (namespace_name == "history"sv) {
+        if (client().is_private() == IsPrivate::Yes)
+            async_deliver_extension_api_response(document_id, {}, request_id, "history is not available in private browsing"_string, {});
+        else
+            ExtensionPlaces::handle_request(*this, *extension, document_id, request_id, namespace_name, function_name, arguments_json);
         return;
     }
 

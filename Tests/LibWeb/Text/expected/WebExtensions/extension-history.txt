@@ -1,0 +1,21 @@
+without permission: error: browser.history is undefined
+visit: 
+onVisited: http://<prefix>.history.test/a "Page A" visits=1 at=1000 id=string
+visit: 
+onVisited: http://<prefix>.history.test/b "Page B" visits=1 at=2000 id=string
+visit: 
+onVisited: http://<prefix>.history.test/a "Page A again <prefix>" visits=2 at=3000 id=string
+all: http://<prefix>.history.test/a "Page A again <prefix>" visits=2 at=3000 | http://<prefix>.history.test/b "Page B" visits=1 at=2000
+by title: http://<prefix>.history.test/a "Page A again <prefix>" visits=2 at=3000
+each word: http://<prefix>.history.test/a "Page A again <prefix>" visits=2 at=3000
+most recent: http://<prefix>.history.test/a "Page A again <prefix>" visits=2 at=3000
+since 2500: http://<prefix>.history.test/a "Page A again <prefix>" visits=2 at=3000
+last day: 
+reversed: error: The startTime cannot be after the endTime
+no text: error: The text of the query is not a string
+zero results: error: maxResults must be an integer of at least 1
+remove: 
+onVisitRemoved: all=false http://<prefix>.history.test/a
+remove: 
+onVisitRemoved: all=false http://<prefix>.history.test/b
+after removal: 

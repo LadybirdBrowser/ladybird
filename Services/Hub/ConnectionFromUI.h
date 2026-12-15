@@ -174,6 +174,9 @@ private:
     virtual void active_view_changed(Optional<u64> view_id) override;
     virtual void window_did_report(WebView::WindowReport report) override;
     virtual void window_request_done(u64 request_id, Optional<String> error, Optional<u64> window_key) override;
+    virtual void extension_history_search_done(u64 search_id, Vector<WebView::ExtensionHistoryPage> pages) override;
+    virtual void history_page_visited(WebView::ExtensionHistoryPage page) override;
+    virtual void history_pages_removed(bool all_history, Vector<String> urls) override;
     virtual void answer_clipboard_text(u64 request_id, Utf16String text) override;
     virtual void answer_clipboard_item(u64 request_id, Web::Clipboard::SystemClipboardItem item) override;
     virtual void answer_download_path(u64 request_id, Optional<ByteString> path) override;

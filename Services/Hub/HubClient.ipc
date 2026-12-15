@@ -28,6 +28,7 @@
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/ContextMenuRequest.h>
 #include <LibWebView/DefaultBrowser.h>
+#include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/HistoryVisitTransition.h>
@@ -44,6 +45,15 @@ struct WebView::TabMove {
     u64 view_id;
     u64 window_key;
     u32 index;
+}
+
+[ExistingCpp]
+struct WebView::ExtensionHistorySearch {
+    u64 id;
+    String text;
+    UnixDateTime visited_since;
+    UnixDateTime visited_until;
+    u32 max_results;
 }
 
 [ExistingCpp]
@@ -432,6 +442,9 @@ endpoint HubClient
     app_open_view_in_new_tab(u64 view_id, Optional<u64> source_view_id, WebView::IsPrivate is_private, Web::HTML::ActivateTab activate_tab) =|
     // A request of extensions for the UI's tabs and windows. See LibWebView/ExtensionTabs.h.
     window_request(WebView::WindowRequest request) =|
+    // A search of extensions in the history, which the UI answers with extension_history_search_done(). See
+    // LibWebView/ExtensionPlaces.h.
+    extension_history_search(WebView::ExtensionHistorySearch search) =|
     app_display_error_dialog(String message) =|
     app_display_openssl_mismatch(String curl_openssl_version, String linked_openssl_version) =|
     app_display_update_check_result(WebView::UpdateCheckResult::Kind kind, Optional<String> version, Optional<URL::URL> release_notes, WebView::InstallMethod install_method, WebView::UpdateCheckTrigger trigger) =|
