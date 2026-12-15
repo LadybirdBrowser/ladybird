@@ -45,6 +45,7 @@ Libraries/LibWeb/Bindings/Rust/src/web_assembly/promise_integration.rs # the Jav
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/suspending.rs # the JavaScript functions of Suspending objects, which are [NotSharedAcrossWorlds] and so reach no other world
 Libraries/LibWeb/Bindings/Rust/src/web_assembly/values.rs # the primitive values that WebAssembly refers to as host values
 Libraries/LibWeb/Bindings/Rust/src/web_audio/audio_buffer.rs # weak channel views of each realm over one store, given only to it
+Libraries/LibWeb/Bindings/Rust/src/web_extensions/user_scripts.rs # the functions and the handle that stand for objects of the other world of a user script, which never return them unconverted
 Libraries/LibWeb/Bindings/Rust/src/web_gl/buffer_source.rs # the conversions of IDL arguments
 Libraries/LibWeb/Bindings/Rust/src/web_gl/types.rs # the conversions of IDL arguments
 Libraries/LibWeb/Bindings/Rust/src/web_gl/web_gl2_rendering_context_base.rs # the conversions of IDL arguments

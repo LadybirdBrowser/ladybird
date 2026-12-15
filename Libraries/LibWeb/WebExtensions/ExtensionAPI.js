@@ -192,6 +192,7 @@
     const onHistoryVisitRemoved = makeEvent();
     const onPermissionsAdded = makeEvent();
     const onPermissionsRemoved = makeEvent();
+    const onBeforeUserScript = makeEvent();
     // NB: The onChange events of the settings, by "namespace.name", one in each of the chrome and browser namespaces.
     const settingChangeEvents = new MapConstructor();
     const onActionClicked = makeEvent();
@@ -1170,7 +1171,21 @@
         return responseFilter;
     }
 
-    setHandler((kind, id, text, json) => {
+    // NB: For a user script that is about to run, the handler gets its metadata as JSON, then the handle of its global
+    //     and the functions defineGlobals() and export() for it.
+    setHandler((kind, id, text, json, userScriptGlobal, defineGlobals, exportToUserScript) => {
+        if (kind === "userScript") {
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts_legacy/UserScript
+            dispatchEvent(onBeforeUserScript, [
+                {
+                    metadata: text === "" ? undefined : JSONParse(text),
+                    global: userScriptGlobal,
+                    defineGlobals,
+                    export: exportToUserScript,
+                },
+            ]);
+            return;
+        }
         if (kind === "response") {
             settleRequest(id, text, json);
             return;
@@ -2452,6 +2467,17 @@
         // NB: Only an extension with the storage permission has the storage API.
         if (bootstrap.storage !== null) api.storage = buildStorage(takesCallbacks);
         if (isContentScript) {
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts_legacy/onBeforeScript
+            // NB: Only the content scripts of an extension of Manifest V2 whose manifest names the API script of the
+            //     user scripts have the event.
+            const userScriptsKey = bootstrap.manifest.user_scripts;
+            if (
+                bootstrap.manifest.manifest_version === 2 &&
+                typeof userScriptsKey === "object" &&
+                userScriptsKey !== null &&
+                typeof userScriptsKey.api_script === "string"
+            )
+                api.userScripts = { onBeforeScript: onBeforeUserScript.event };
             addSchemaEnums(api, true);
             return api;
         }
