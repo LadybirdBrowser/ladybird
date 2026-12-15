@@ -205,6 +205,16 @@ static void expect_history_page_entries_are_paginated_and_searchable(WebView::Hi
     VERIFY(title_search_entries.size() == 2);
     EXPECT_EQ(title_search_entries[0].url, "https://docs.ladybird.dev/"_string);
     EXPECT_EQ(title_search_entries[1].url, "https://www.alpha.example.com/path"_string);
+
+    auto ranged_entries = store.list_entries({}, 0, 10, { .visited_since = UnixDateTime::from_seconds_since_epoch(20), .visited_until = UnixDateTime::from_seconds_since_epoch(30) });
+    VERIFY(ranged_entries.size() == 2);
+    EXPECT_EQ(ranged_entries[0].url, "https://beta.example.com/"_string);
+    EXPECT_EQ(ranged_entries[1].url, "https://gamma.example.com/search"_string);
+
+    auto word_entries = store.list_entries("DOCS ladybird"sv, 0, 10, { .match_each_word = true });
+    VERIFY(word_entries.size() == 1);
+    EXPECT_EQ(word_entries[0].url, "https://docs.ladybird.dev/"_string);
+    EXPECT(store.list_entries("docs ladybird"sv, 0, 10).is_empty());
 }
 
 static void expect_history_entries_can_be_removed(WebView::HistoryStore& store)

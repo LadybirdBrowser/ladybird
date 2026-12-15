@@ -25,6 +25,7 @@ use super::content_scripts::{ContentScriptInjection, ContentScripts};
 use super::cookies::{self, CookieAccess, CookieToSet, JarCookie, JarRules, Outcome};
 use super::dns;
 use super::extension_files::FileReader;
+use super::history;
 use super::installed::InstallPrompt;
 use super::management;
 use super::manifest::{ContentScriptWorld, RunAt};
@@ -3744,4 +3745,123 @@ mod tests {
     fn text_of_extensions_reaches_the_terminal_without_control_characters() {
         assert_eq!(super::terminal_text("bad\u{1b}[2Jname\nnext"), "bad[2Jname next");
     }
+}
+
+/// Whether the manifest of the extension grants it the API permission with the name.
+///
+/// # Safety
+/// `extension` must be live, and the name must lend its bytes for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_has_api_permission(extension: &FfiExtension, name: FfiBytes) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let name = unsafe { name.to_string_lossy() };
+        extension.extension.manifest.permissions.has(&name)
+    })
+}
+
+fn arguments_of(arguments_json: &str) -> Result<Vec<Value>, String> {
+    match serde_json::from_str::<Value>(arguments_json) {
+        Ok(Value::Array(arguments)) => Ok(arguments),
+        _ => Err("The arguments are not an array".to_owned()),
+    }
+}
+
+/// What history.search() asks the UI for, see history::Search.
+type OnHistorySearch =
+    unsafe extern "C" fn(ctx: *mut c_void, text: FfiBytes, start_time: i64, end_time: i64, max_results: u32);
+
+/// Reads a call of history.search() with the arguments, a JSON array, at the time `now`, in milliseconds since the
+/// epoch. Calls `on_search` with what to ask the UI for, or `on_error` with the error of the call.
+///
+/// # Safety
+/// `extension` must be live, the arguments must lend their bytes for the call, and the callbacks must be safe to call
+/// with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_history_search(
+    extension: &FfiExtension,
+    arguments_json: FfiBytes,
+    now: i64,
+    ctx: *mut c_void,
+    on_search: OnHistorySearch,
+    on_error: OnString,
+) {
+    abort_on_panic(|| {
+        if !extension.extension.manifest.permissions.has("history") {
+            report(ctx, on_error, "The extension does not have the history permission");
+            return;
+        }
+        // SAFETY: The caller lends the bytes.
+        let arguments_json = unsafe { arguments_json.to_string_lossy() };
+        match arguments_of(&arguments_json).and_then(|arguments| history::search(&arguments, now)) {
+            // SAFETY: The caller passes a callback that is safe to call with `ctx`, and the text outlives the call.
+            Ok(search) => unsafe {
+                on_search(
+                    ctx,
+                    FfiBytes::from_slice(search.text.as_bytes()),
+                    search.start_time,
+                    search.end_time,
+                    search.max_results,
+                );
+            },
+            Err(error) => report(ctx, on_error, &error),
+        }
+    });
+}
+
+/// Calls `on_result` with the result of history.search(), see history::search_result().
+///
+/// # Safety
+/// The pages must lend their bytes for the call, and `on_result` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_history_search_result(
+    pages_json: FfiBytes,
+    max_results: u32,
+    ctx: *mut c_void,
+    on_result: OnString,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let pages_json = unsafe { pages_json.to_string_lossy() };
+        report(ctx, on_result, &history::search_result(&pages_json, max_results));
+    });
+}
+
+/// Calls `on_event` with the arguments of history.onVisited, see history::visited_event(), if there are any.
+///
+/// # Safety
+/// The page must lend its bytes for the call, and `on_event` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_history_visited_event(
+    page_json: FfiBytes,
+    ctx: *mut c_void,
+    on_event: OnString,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let page_json = unsafe { page_json.to_string_lossy() };
+        if let Some(arguments) = history::visited_event(&page_json) {
+            report(ctx, on_event, &arguments);
+        }
+    });
+}
+
+/// Calls `on_event` with the arguments of history.onVisitRemoved, see history::visit_removed_event(), for the URLs,
+/// a JSON array of strings.
+///
+/// # Safety
+/// The URLs must lend their bytes for the call, and `on_event` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_history_visit_removed_event(
+    all_history: bool,
+    urls_json: FfiBytes,
+    ctx: *mut c_void,
+    on_event: OnString,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let urls_json = unsafe { urls_json.to_string_lossy() };
+        let urls: Vec<String> = serde_json::from_str(&urls_json).unwrap_or_default();
+        report(ctx, on_event, &history::visit_removed_event(all_history, &urls));
+    });
 }

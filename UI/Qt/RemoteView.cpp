@@ -24,6 +24,7 @@
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/RemoteView.h>
@@ -720,8 +721,13 @@ void RemoteView::did_change_favicon(Optional<Gfx::Bitmap const&> favicon, Option
 
 void RemoteView::did_visit_page(URL::URL const& url, Optional<String> const& title, WebView::HistoryVisitTransition transition)
 {
-    if (is_private() == WebView::IsPrivate::No)
-        Application::history_store().record_visit(url, title, UnixDateTime::now(), transition);
+    if (is_private() == WebView::IsPrivate::Yes)
+        return;
+    auto& history = Application::history_store();
+    history.record_visit(url, title, UnixDateTime::now(), transition);
+    // NB: Extensions hear only of the visits that the history kept.
+    if (auto entry = history.entry_for_url(url); entry.has_value())
+        HubConnection::the().async_history_page_visited({ .url = entry->url, .title = entry->title, .visit_count = entry->visit_count, .last_visit_time = entry->last_visited_time });
 }
 
 void RemoteView::did_change_visited_page_title(URL::URL const& url, String const& title)

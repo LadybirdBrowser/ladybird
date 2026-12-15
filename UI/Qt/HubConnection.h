@@ -150,6 +150,7 @@ private:
     virtual void app_open_urls_in_new_tabs(Vector<URL::URL> urls) override;
     virtual void app_open_view_in_new_tab(u64 view_id, Optional<u64> source_view_id, WebView::IsPrivate is_private, Web::HTML::ActivateTab activate_tab) override;
     virtual void window_request(WebView::WindowRequest request) override;
+    virtual void extension_history_search(WebView::ExtensionHistorySearch search) override;
     virtual void app_display_error_dialog(String message) override;
     virtual void app_display_openssl_mismatch(String curl_openssl_version, String linked_openssl_version) override;
     virtual void app_display_update_check_result(WebView::UpdateCheckResult::Kind, Optional<String> version, Optional<URL::URL> release_notes, WebView::InstallMethod, WebView::UpdateCheckTrigger) override;

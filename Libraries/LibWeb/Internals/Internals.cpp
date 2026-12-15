@@ -2927,6 +2927,18 @@ GC::Ref<WebIDL::Promise> Internals::no_extension_event_waits_for_request(Utf16St
     });
 }
 
+GC::Ref<WebIDL::Promise> Internals::change_history_for_testing(Utf16String const& action, Utf16String const& json)
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        auto action_string = action.to_utf8();
+        if (!action_string.is_one_of("history-visit"sv, "history-remove"sv)) {
+            on_answer->function()("Unknown action"_string);
+            return;
+        }
+        page().client().page_did_request_extension_change_for_testing(action_string, json.to_utf8(), on_answer);
+    });
+}
+
 GC::Ref<WebIDL::Promise> Internals::click_extension_action(Utf16String const& id)
 {
     return promise_for_extension_popup_answer(window(), [&](auto on_answer) {

@@ -1,0 +1,75 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // An extension with the history permission searches the history and hears of its changes. One without it has no
+    // history API.
+    promiseTest(async () => {
+        // NB: Other tests may change the history at the same time, so this one names its pages with a prefix of its own.
+        const own = JSON.parse(await internals.loadTestExtension("history"));
+        const none = JSON.parse(await internals.loadTestExtension("history-none"));
+        const prefix = `h${uniqueID()}`.toLowerCase();
+        const pageA = `http://${prefix}.history.test/a`;
+        const pageB = `http://${prefix}.history.test/b`;
+        const messages = [];
+        let waiter = null;
+        addEventListener("message", event => {
+            messages.push(event.data);
+            waiter?.();
+        });
+        const nextMessage = async predicate => {
+            for (;;) {
+                const index = messages.findIndex(predicate);
+                if (index !== -1) return messages.splice(index, 1)[0];
+                await new Promise(resolve => (waiter = resolve));
+            }
+        };
+        const frame = async uuid => {
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/history-page.html`;
+            document.body.appendChild(iframe);
+            await nextMessage(message => message.ready);
+            return iframe.contentWindow;
+        };
+        let nextId = 0;
+        const search = async (target, query) => {
+            const id = ++nextId;
+            target.postMessage({ id, query }, "*");
+            const message = await nextMessage(message => message.id === id);
+            if (message.error !== undefined) return `error: ${message.error}`;
+            return message.result
+                .map(item => `${item.url} "${item.title}" visits=${item.visitCount} at=${item.lastVisitTime}`.replaceAll(prefix, "<prefix>"))
+                .sort()
+                .join(" | ");
+        };
+        const ownPage = await frame(own.uuid);
+        const nonePage = await frame(none.uuid);
+
+        println(`without permission: ${await search(nonePage, { text: "" })}`);
+
+        const visit = async (url, title, time) => {
+            println(`visit: ${await internals.changeHistoryForTesting("history-visit", JSON.stringify({ url, title, time }))}`);
+            const { visited } = await nextMessage(message => message.visited?.url === url);
+            println(`onVisited: ${visited.url} "${visited.title}" visits=${visited.visitCount} at=${visited.lastVisitTime} id=${typeof visited.id}`.replaceAll(prefix, "<prefix>"));
+        };
+        await visit(pageA, "Page A", 1000);
+        await visit(pageB, "Page B", 2000);
+        await visit(pageA, `Page A again ${prefix}`, 3000);
+
+        println(`all: ${await search(ownPage, { text: prefix, startTime: 0 })}`);
+        println(`by title: ${await search(ownPage, { text: `again ${prefix}`, startTime: new Date(0), endTime: 3000 })}`);
+        println(`each word: ${await search(ownPage, { text: `${prefix}  AGAIN`, startTime: 0 })}`);
+        println(`most recent: ${await search(ownPage, { text: prefix, startTime: 0, maxResults: 1 })}`);
+        println(`since 2500: ${await search(ownPage, { text: prefix, startTime: "2500" })}`);
+        println(`last day: ${await search(ownPage, { text: prefix })}`);
+        println(`reversed: ${await search(ownPage, { text: prefix, startTime: 2, endTime: 1 })}`);
+        println(`no text: ${await search(ownPage, { startTime: 0 })}`);
+        println(`zero results: ${await search(ownPage, { text: prefix, maxResults: 0 })}`);
+
+        for (const url of [pageA, pageB]) {
+            println(`remove: ${await internals.changeHistoryForTesting("history-remove", JSON.stringify({ url }))}`);
+            const { removed } = await nextMessage(message => message.removed?.urls?.includes(url));
+            println(`onVisitRemoved: all=${removed.allHistory} ${removed.urls.map(url => url.replace(prefix, "<prefix>")).join(" ")}`);
+        }
+        println(`after removal: ${await search(ownPage, { text: prefix, startTime: 0 })}`);
+    });
+</script>

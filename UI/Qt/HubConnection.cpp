@@ -7,6 +7,7 @@
 #include <AK/JsonValue.h>
 #include <LibCore/Process.h>
 #include <LibGamepad/SDLGamepadSource.h>
+#include <LibWebView/AutocompleteService.h>
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <UI/Qt/Application.h>
@@ -403,6 +404,24 @@ void HubConnection::window_request(WebView::WindowRequest request)
     Application::the().do_window_request(request, [this, request_id = request.id](Optional<String> error, Optional<u64> window_key) {
         async_window_request_done(request_id, move(error), window_key);
     });
+}
+
+void HubConnection::extension_history_search(WebView::ExtensionHistorySearch search)
+{
+    auto search_id = search.id;
+    auto answer = [search_id](Vector<WebView::HistoryEntry> entries) {
+        Vector<WebView::ExtensionHistoryPage> pages;
+        pages.ensure_capacity(entries.size());
+        for (auto& entry : entries)
+            pages.unchecked_append({ .url = move(entry.url), .title = move(entry.title), .visit_count = entry.visit_count, .last_visit_time = entry.last_visited_time });
+        HubConnection::the().async_extension_history_search_done(search_id, pages);
+    };
+    // NB: A history that is not persisted is in memory only, where the omnibox thread does not see it.
+    if (!Application::the().autocomplete_service_reads_history()) {
+        answer(Application::history_store().list_entries(search.text, 0, search.max_results, { .visited_since = search.visited_since, .visited_until = search.visited_until, .with_favicons = false, .match_each_word = true }));
+        return;
+    }
+    Application::the().autocomplete_service().search_history(move(search), move(answer));
 }
 
 void HubConnection::app_display_error_dialog(String message)
