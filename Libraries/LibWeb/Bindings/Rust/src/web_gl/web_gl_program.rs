@@ -24,6 +24,9 @@ pub(crate) struct WebGLProgram {
     /// location from before the last one names nothing in it.
     #[gc(untraced)]
     link_count: Cell<u32>,
+    /// The flush that publishes the last link of the program.
+    #[gc(untraced)]
+    flush_with_last_link: Cell<u64>,
 }
 
 impl Wrappable for WebGLProgram {
@@ -45,6 +48,7 @@ impl WebGLProgram {
             attached_vertex_shader: Cell::new(None),
             attached_fragment_shader: Cell::new(None),
             link_count: Cell::new(0),
+            flush_with_last_link: Cell::new(0),
         })
     }
 
@@ -52,7 +56,12 @@ impl WebGLProgram {
         self.link_count.get()
     }
 
-    pub(crate) fn note_link(&self) {
+    pub(crate) fn flush_with_last_link(&self) -> u64 {
+        self.flush_with_last_link.get()
+    }
+
+    pub(crate) fn note_link(&self, flush_publishing_it: u64) {
         self.link_count.set(self.link_count.get().wrapping_add(1));
+        self.flush_with_last_link.set(flush_publishing_it);
     }
 }

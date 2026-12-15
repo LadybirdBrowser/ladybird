@@ -157,6 +157,29 @@ impl<T: Transport> Proxy<T> {
         unsafe { &*self.shared_command_buffer_start.get().cast::<AtomicU64>() }.load(Ordering::Acquire)
     }
 
+    /// The number of the flush that publishes the records made so far in the region of records, or 0 for a context
+    /// without a shared command buffer, whose replayer reports no flush. A record that is sent on its own is not
+    /// counted.
+    pub(crate) fn flush_publishing_recorded_commands(&self) -> u64 {
+        if !self.has_shared_command_buffer() {
+            return 0;
+        }
+        let has_unpublished_records = self.shared_data_cursor.get() != self.shared_data_flush_base.get();
+        self.last_published_flush_sequence_number.get() + u64::from(has_unpublished_records)
+    }
+
+    /// Whether the replayer has yet to execute the flush with this number, which `flush_publishing_recorded_commands()`
+    /// gave. The flush is published if it is not yet, so that the replayer gets to it.
+    pub(crate) fn replayer_is_behind(&self, flush_sequence_number: u64) -> bool {
+        if self.lost.get() || !self.has_shared_command_buffer() {
+            return false;
+        }
+        if flush_sequence_number > self.last_published_flush_sequence_number.get() {
+            self.flush_commands();
+        }
+        self.executed_flush_sequence_number() < flush_sequence_number
+    }
+
     pub(crate) fn set_lost(&self) {
         self.lost.set(true);
     }

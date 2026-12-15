@@ -482,6 +482,7 @@ impl<V: Version> RenderingContext<V> {
             return Ok(());
         };
         self.proxy.compile_shader(shader_handle);
+        shader.note_compile(self.proxy.flush_publishing_recorded_commands());
         Ok(())
     }
 
@@ -1194,7 +1195,7 @@ impl<V: Version> RenderingContext<V> {
             return Ok(());
         };
         self.proxy.link_program(program_handle);
-        program.note_link();
+        program.note_link(self.proxy.flush_publishing_recorded_commands());
         Ok(())
     }
 

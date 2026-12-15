@@ -717,6 +717,11 @@ impl<V: Version> RenderingContext<V> {
         let Some(program_handle) = self.handle_of_program_or_shader(program) else {
             return Ok(Value::NULL);
         };
+        // NB: GL answers a query only after the replayer executes all the commands published before it, which include
+        //     the link. Thus the answer is false without a query until the replayer has executed the link.
+        if pname == GL_COMPLETION_STATUS_KHR && self.proxy.replayer_is_behind(program.flush_with_last_link()) {
+            return Ok(Value::from_bool(false));
+        }
 
         let mut result = [0];
         self.proxy
@@ -802,6 +807,11 @@ impl<V: Version> RenderingContext<V> {
         let Some(shader_handle) = self.handle_of_program_or_shader(shader) else {
             return Ok(Value::NULL);
         };
+        // NB: GL answers a query only after the replayer executes all the commands published before it, which include
+        //     the compile. Thus the answer is false without a query until the replayer has executed the compile.
+        if pname == GL_COMPLETION_STATUS_KHR && self.proxy.replayer_is_behind(shader.flush_with_last_compile()) {
+            return Ok(Value::from_bool(false));
+        }
 
         let mut result = [0];
         self.proxy
