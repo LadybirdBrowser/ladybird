@@ -74,6 +74,6 @@
         });
         println(`gzip: ${await run("fetch", gzip)}`);
         await report("response-filter", "gzip");
-        done();
+        await done();
     });
 </script>

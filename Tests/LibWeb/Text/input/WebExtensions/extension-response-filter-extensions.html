@@ -30,6 +30,6 @@
         await (await signal).text();
         println(`unload: "${await internals.unloadExtension(id("response-filter-b"))}"`);
         println(`held: ${await held}`);
-        done();
+        await done();
     });
 </script>
