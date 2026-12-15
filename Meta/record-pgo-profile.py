@@ -30,7 +30,10 @@ MINIMUM_TOTAL_COUNT = 1_000_000_000
 
 HELPER_EXIT_TIMEOUT_SECONDS = 30
 
-RUN_TIMEOUT_SECONDS = 3600
+# The instrumented browser is too slow for the time limit that web-benchmarks sets for each test.
+TEST_TIMEOUT_SECONDS = 1200
+
+RUN_TIMEOUT_SECONDS = 7200
 
 
 def log(message: str) -> None:
@@ -161,6 +164,8 @@ def run_workload(
         workload,
         "--iterations",
         "1",
+        "--timeout",
+        str(TEST_TIMEOUT_SECONDS),
         "--output",
         str(results),
     ]
