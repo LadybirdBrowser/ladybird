@@ -166,6 +166,7 @@ private:
     virtual void cancel_download(u64 id) override;
     virtual void pause_download(u64 id) override;
     virtual void resume_download(u64 id) override;
+    virtual void retry_download(u64 id) override;
     virtual void remove_inactive_download(u64 id) override;
     virtual void prune_inactive_downloads(WebView::IsPrivate is_private) override;
     virtual void pause_active_downloads() override;
