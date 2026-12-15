@@ -276,6 +276,46 @@ TEST_CASE(a_prompt_closed_as_its_window_goes_inactive_waits)
     EXPECT(recorder.outcomes == Vector { PromptOutcome::AllowOnce });
 }
 
+TEST_CASE(a_prompt_closed_for_another_window_waits)
+{
+    PermissionPromptPopover popover(nullptr, request_for("https://maps.example.com/"sv));
+    Recorder recorder;
+    recorder.attach(popover);
+    popover.show();
+
+    popover.close_for_other_window();
+    EXPECT(!popover.isVisible());
+    let_time_pass();
+    EXPECT(recorder.outcomes.is_empty());
+
+    popover.resume();
+    EXPECT(popover.isVisible());
+    child<QPushButton>(popover, "LadybirdPermissionPromptAllowOnce").click();
+    EXPECT(recorder.outcomes == Vector { PromptOutcome::AllowOnce });
+}
+
+TEST_CASE(a_prompt_closed_for_another_window_comes_back_if_that_window_is_not_activated)
+{
+    QWidget window;
+    window.show();
+    window.activateWindow();
+    wait_until([&] { return window.isActiveWindow(); });
+
+    PermissionPromptPopover popover(&window, request_for("https://maps.example.com/"sv));
+    Recorder recorder;
+    recorder.attach(popover);
+    popover.show();
+    popover.close_for_other_window();
+    EXPECT(!popover.isVisible());
+
+    // The offscreen platform does not give the focus back to the window as a popup closes.
+    window.activateWindow();
+    wait_until([&] { return popover.isVisible(); });
+    EXPECT(popover.isVisible());
+    EXPECT(recorder.outcomes.is_empty());
+    popover.ignore();
+}
+
 TEST_CASE(queued_requests_show_one_at_a_time)
 {
     PermissionPromptQueue queue;

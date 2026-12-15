@@ -70,6 +70,13 @@ private:
 
     virtual void keyPressEvent(QKeyEvent*) override;
     virtual void hideEvent(QHideEvent*) override;
+    // The window reports that it is inactive only later, so the prompt is suspended ahead of that.
+    virtual void will_close_for_other_window() override { m_suspended = true; }
+    virtual void other_window_was_not_activated() override
+    {
+        if (m_suspended)
+            resume();
+    }
     virtual bool eventFilter(QObject*, QEvent*) override;
 
     QVBoxLayout& begin_step(Step, ChromeIcon, QString const& title, QString const& body);
