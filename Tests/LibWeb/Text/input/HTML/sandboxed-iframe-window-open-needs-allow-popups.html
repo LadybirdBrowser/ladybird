@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const httpServer = httpTestServer();
+        const popupUrl = await httpServer.createEcho("GET", `/sandboxed-popup-${crypto.randomUUID()}`, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><script>opener.postMessage("popup origin: " + self.origin, "*"); window.close();<\/script>`,
+        });
+
+        const openFrom = async sandbox => {
+            const iframe = document.createElement("iframe");
+            iframe.sandbox = sandbox;
+            iframe.srcdoc = `<script>
+                onmessage = event => parent.postMessage(event.data, "*");
+                const popup = window.open(${JSON.stringify(popupUrl)});
+                if (!popup)
+                    parent.postMessage("window.open() returned null", "*");
+            <\/script>`;
+            const message = new Promise(resolve =>
+                addEventListener("message", event => resolve(event.data), { once: true })
+            );
+            document.body.appendChild(iframe);
+            println(`${sandbox}: ${await message}`);
+            iframe.remove();
+        };
+
+        await openFrom("allow-scripts");
+        await openFrom("allow-scripts allow-popups");
+    });
+</script>
