@@ -1001,6 +1001,7 @@
     function didReceiveFilterEnd(state, error) {
         if (error !== null) {
             call(MapPrototypeDelete, responseFilters, state.id);
+            state.held = [];
             state.status = "failed";
             state.error = error;
             dispatchFilterEvent(state, "onerror", { type: "error" });
@@ -1074,6 +1075,7 @@
             },
             close() {
                 if (!canTransfer(state)) throwFilterState(state);
+                state.held = [];
                 call(MapPrototypeDelete, responseFilters, id);
                 state.status = "closed";
                 controlFilter(filterClose, id, 0);
