@@ -545,10 +545,7 @@ impl std::ops::Deref for ChunkedText {
 
 pub(crate) fn chunk_text(inputs: TextChunkInputs<'_>) -> ChunkedText {
     let mut chunker = TextChunker::new(inputs);
-    let mut chunks = Vec::new();
-    while let Some(chunk) = chunker.next_chunk() {
-        chunks.push(chunk);
-    }
+    let chunks = chunker.collect_chunks();
     ChunkedText {
         // OPTIMIZATION: A memo keeps the chunks of every text node, so they keep no room to grow.
         chunks: chunks.into_boxed_slice(),
@@ -1514,12 +1511,9 @@ impl<'text> TextChunker<'text> {
         })
     }
 
-    fn next_chunk(&mut self) -> Option<TextChunk> {
-        'restart: loop {
-            if self.current_index >= self.text.len() {
-                return None;
-            }
-
+    fn collect_chunks(&mut self) -> Vec<TextChunk> {
+        let mut chunks = Vec::new();
+        'restart: while self.current_index < self.text.len() {
             let first_code_point = self.current_code_point();
             let expected_font = self.expected_font_for(first_code_point);
             let mut pending = PendingChunk {
@@ -1538,7 +1532,11 @@ impl<'text> TextChunker<'text> {
                 && !self.collapses_with_previous(first_code_point)
             {
                 self.advance_to_next_chunk_boundary();
-                return self.try_commit_chunk_at_cursor(&pending, false);
+                chunks.push(
+                    self.try_commit_chunk_at_cursor(&pending, false)
+                        .expect("a space is not empty"),
+                );
+                continue;
             }
 
             self.current_index += ascii_word_prefix_to_skip(&self.text[self.current_index..], self.word_characters);
@@ -1551,14 +1549,30 @@ impl<'text> TextChunker<'text> {
                     .first_font_and_ascii_code_points_it_resolves
                     .is_some_and(|(_, covered)| covered & (1 << b' ') != 0)
             {
-                return self.try_commit_chunk_at_cursor(&pending, false);
+                chunks.push(
+                    self.try_commit_chunk_at_cursor(&pending, false)
+                        .expect("the word is not empty"),
+                );
+
+                // The following space is a chunk of its own. It uses the same first font
+                // and level as the word. Still take the full grapheme, as a combining
+                // character may follow the space.
+                pending.start = self.current_index;
+                pending.grapheme_end_at_start = self.grapheme_end;
+                self.advance_to_next_chunk_boundary();
+                chunks.push(
+                    self.try_commit_chunk_at_cursor(&pending, false)
+                        .expect("a space is not empty"),
+                );
+                continue;
             }
             while self.current_index < self.text.len() {
                 let code_point = self.current_code_point();
 
                 if code_point == '\t' as u32 {
                     if let Some(chunk) = self.try_commit_chunk_at_cursor(&pending, false) {
-                        return Some(chunk);
+                        chunks.push(chunk);
+                        continue 'restart;
                     }
 
                     pending.broken_on_tab = true;
@@ -1569,7 +1583,8 @@ impl<'text> TextChunker<'text> {
                     && !self.is_font_at_index(&self.expected_font_for(code_point), pending.font_index)
                     && let Some(chunk) = self.try_commit_chunk_at_cursor(&pending, self.is_at_line_break_opportunity())
                 {
-                    return Some(chunk);
+                    chunks.push(chunk);
+                    continue 'restart;
                 }
 
                 if self.current_index == self.next_forced_break && self.current_index < self.text.len() {
@@ -1577,7 +1592,8 @@ impl<'text> TextChunker<'text> {
                     // If we have accumulated some code points in the current chunk, commit them now and continue with
                     // the newline next time.
                     if let Some(chunk) = self.try_commit_chunk_at_cursor(&pending, false) {
-                        return Some(chunk);
+                        chunks.push(chunk);
+                        continue 'restart;
                     }
 
                     // Otherwise, commit the newline!
@@ -1594,7 +1610,8 @@ impl<'text> TextChunker<'text> {
                         },
                         pending.font_index,
                     );
-                    return Some(chunk.expect("newline chunk must be non-empty"));
+                    chunks.push(chunk.expect("newline chunk must be non-empty"));
+                    continue 'restart;
                 }
 
                 // If both this code point and the previous code point are collapsible, skip code points until we're at
@@ -1608,7 +1625,8 @@ impl<'text> TextChunker<'text> {
                     }
 
                     if let Some(chunk) = chunk {
-                        return Some(chunk);
+                        chunks.push(chunk);
+                        continue 'restart;
                     }
 
                     continue 'restart;
@@ -1620,7 +1638,8 @@ impl<'text> TextChunker<'text> {
                     && pending.bidi_level != self.current_bidi_level()
                     && let Some(chunk) = self.try_commit_chunk_at_cursor(&pending, self.is_at_line_break_opportunity())
                 {
-                    return Some(chunk);
+                    chunks.push(chunk);
+                    continue 'restart;
                 }
 
                 // NB: Each chunk is typeset either upright or sideways as a whole, so split it where that changes.
@@ -1628,7 +1647,8 @@ impl<'text> TextChunker<'text> {
                     && pending.is_upright != self.current_code_point_is_upright()
                     && let Some(chunk) = self.try_commit_chunk_at_cursor(&pending, self.is_at_line_break_opportunity())
                 {
-                    return Some(chunk);
+                    chunks.push(chunk);
+                    continue 'restart;
                 }
 
                 // NB: Leading collapsible whitespace must be a separate chunk even when wrapping is disabled.
@@ -1638,7 +1658,8 @@ impl<'text> TextChunker<'text> {
                         // If we have accumulated some code points in the current chunk, commit them now and continue
                         // with the whitespace next time.
                         if let Some(chunk) = self.try_commit_chunk_at_cursor(&pending, false) {
-                            return Some(chunk);
+                            chunks.push(chunk);
+                            continue 'restart;
                         }
 
                         // Otherwise, commit the whitespace!
@@ -1655,7 +1676,8 @@ impl<'text> TextChunker<'text> {
                             },
                             space_font_index,
                         ) {
-                            return Some(chunk);
+                            chunks.push(chunk);
+                            continue 'restart;
                         }
                         continue;
                     }
@@ -1666,31 +1688,20 @@ impl<'text> TextChunker<'text> {
                         && self.is_at_line_break_opportunity()
                         && let Some(chunk) = self.try_commit_chunk_at_cursor(&pending, true)
                     {
-                        return Some(chunk);
+                        chunks.push(chunk);
+                        continue 'restart;
                     }
                 }
 
                 self.advance_to_next_chunk_boundary();
             }
 
-            if pending.start != self.text.len() {
-                // Try to output whatever's left at the end of the text node.
-                if let Some(chunk) = self.try_commit_chunk(
-                    &pending,
-                    self.text.len(),
-                    ChunkBreakFlags {
-                        has_breaking_newline: false,
-                        has_breaking_tab: pending.broken_on_tab,
-                        can_break_after: false,
-                    },
-                    pending.font_index,
-                ) {
-                    return Some(chunk);
-                }
+            // Commit the rest of the text.
+            if let Some(chunk) = self.try_commit_chunk_at_cursor(&pending, false) {
+                chunks.push(chunk);
             }
-
-            return None;
         }
+        chunks
     }
 
     // Commits everything accumulated since `pending.start` up to the cursor, if that range is non-empty.
@@ -1789,7 +1800,7 @@ pub(crate) fn text_chunks(
     pass.text_chunks(node, &key, bidi_levels, make_chunks)
 }
 
-// Tabs occupy one UTF-16 code unit each. Other preserved whitespace is split below by next_chunk().
+// Tabs occupy one UTF-16 code unit each. Other preserved whitespace is split below by collect_chunks().
 fn tab_chunk_end(text: &[u16], start: usize, break_after_each_tab: bool) -> usize {
     let mut end = start + 1;
     while !break_after_each_tab && text.get(end) == Some(&u16::from(b'\t')) {
