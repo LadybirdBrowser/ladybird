@@ -6,7 +6,7 @@ fetch: "Request with 'cors' response tainting failed CORS check"
 register: "refused"
 denied: {"result":false}
 contains: {"result":false}
-allowed: {"result":true}
+allowed: {"result":[true,true,"object"]}
 onAdded: {"permissions":["cookies"],"origins":["*://other.localhost/*"]}
 contains: {"result":true}
 getAll: {"result":{"permissions":["storage","webRequest","cookies"],"origins":["*://required.localhost/*","*://other.localhost/*"]}}
@@ -25,6 +25,7 @@ onRemoved: {"permissions":["webRequestBlocking"],"origins":[]}
 fetch after remove: "read"
 remove: {"result":true}
 onRemoved: {"permissions":["cookies"],"origins":["*://other.localhost/*"]}
+cookies API after remove: {"result":["undefined","undefined"]}
 contains: {"result":false}
 fetch: "Request with 'cors' response tainting failed CORS check"
 register: "refused"
