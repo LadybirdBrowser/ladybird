@@ -914,12 +914,16 @@ impl RopeString {
     }
 
     fn concatenation(&self) -> Utf16String {
-        let string =
-            if self.lhs().deferred_kind() != DeferredKind::Rope && self.rhs().deferred_kind() != DeferredKind::Rope {
-                concatenate(&[self.lhs().utf16_string_view(), self.rhs().utf16_string_view()])
-            } else {
-                self.concatenate_pieces()
-            };
+        let lhs = self.lhs();
+        let rhs = self.rhs();
+        let string = if lhs.deferred_kind() != DeferredKind::Rope && rhs.deferred_kind() != DeferredKind::Rope {
+            Utf16String::from_units_concatenation([
+                lhs.utf16_string_view().as_units(),
+                rhs.utf16_string_view().as_units(),
+            ])
+        } else {
+            self.concatenate_pieces()
+        };
         debug_assert_eq!(
             Utf16View::of_string(&string).length_in_code_units(),
             self.base.length_in_utf16_code_units()
