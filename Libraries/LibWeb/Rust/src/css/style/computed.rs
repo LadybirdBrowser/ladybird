@@ -92,8 +92,8 @@ pub(crate) struct ViewLonghands<'a>(&'a super::pipeline::Record);
 pub(crate) struct SharedLonghands {
     /// The groups the records share, one bit per group.
     shared_groups: u32,
-    /// Whether both words of longhands stored outside those groups are equal.
-    shared_bits: bool,
+    /// The bits that differ in the two words of longhands stored outside the groups.
+    differing_bits: u64,
 }
 
 impl SharedLonghands {
@@ -102,8 +102,8 @@ impl SharedLonghands {
         let layout = crate::css::computed_values::GroupValueLayout::get();
         let longhand = crate::css::computed_values::LonghandID::new(property);
         let place = layout.place(longhand);
-        if place.bit_field().is_some() {
-            return self.shared_bits;
+        if let Some(field) = place.bit_field() {
+            return self.differing_bits & field.mask() == 0;
         }
         layout.holds_value(longhand) && self.shared_groups & (1 << place.group()) != 0
     }
@@ -112,7 +112,7 @@ impl SharedLonghands {
     pub(crate) fn longhands_to_compare(self, animated: LonghandMask) -> LonghandMask {
         crate::css::computed_values::GroupValueLayout::longhands_to_compare(
             self.shared_groups,
-            self.shared_bits,
+            self.differing_bits,
             animated,
         )
     }
@@ -148,15 +148,12 @@ impl<'a> ViewLonghands<'a> {
     }
 
     /// The longhands whose computed values these and `other` hold in common.
-    pub(crate) fn shared_with(self, other: Self) -> Option<SharedLonghands> {
+    pub(crate) fn shared_with(self, other: Self) -> SharedLonghands {
         let (first, second) = (self.0.value_groups(), other.0.value_groups());
-        let shared_groups = first.shared_group_mask(second);
-        let shared_bits =
-            first.inherited_bits() == second.inherited_bits() && first.reset_bits() == second.reset_bits();
-        (shared_groups != 0 || shared_bits).then_some(SharedLonghands {
-            shared_groups,
-            shared_bits,
-        })
+        SharedLonghands {
+            shared_groups: first.shared_group_mask(second),
+            differing_bits: first.differing_bits(second),
+        }
     }
 
     /// Whether these are the longhands of `record`.
@@ -2001,7 +1998,7 @@ mod tests {
             // Leave one group unshared, or just the packed longhands on the last iteration.
             let shared = SharedLonghands {
                 shared_groups: !(1 << group),
-                shared_bits: group != group_index::COUNT,
+                differing_bits: if group == group_index::COUNT { u64::MAX } else { 0 },
             };
             let compare = shared.longhands_to_compare(LonghandMask::default());
             let mut overlay = LonghandMask::default();
@@ -2025,7 +2022,7 @@ mod tests {
     }
 
     #[test]
-    fn compares_a_packed_longhand_when_its_word_changes() {
+    fn compares_only_the_packed_longhand_that_changed() {
         use crate::css::css_enums::keyword;
         use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, property_id};
 
@@ -2036,16 +2033,7 @@ mod tests {
             (property_id::VISIBILITY, keyword::HIDDEN),
             (property_id::POSITION, keyword::RELATIVE),
         ] {
-            let index = usize::from(property - FIRST_LONGHAND_PROPERTY_ID);
-            let skipped = |other| {
-                old.shared_with(other).is_some_and(|shared| {
-                    let compares =
-                        shared.longhands_to_compare(LonghandMask::default())[index / 64] & (1 << (index % 64)) != 0;
-                    assert_eq!(shared.holds(property), !compares);
-                    !compares
-                })
-            };
-            assert!(skipped(ViewLonghands::of_record(&same)));
+            assert!(old.shared_with(ViewLonghands::of_record(&same)).holds(property));
             let changed = super::super::pipeline::Record::of_test_values(|id| {
                 if id == property {
                     RetainedStyleValueData::shared_keyword(keyword).clone()
@@ -2053,7 +2041,19 @@ mod tests {
                     crate::css::style_compute::initial_value_handle(id).clone()
                 }
             });
-            assert!(!skipped(ViewLonghands::of_record(&changed)));
+            let changed = ViewLonghands::of_record(&changed);
+            let shared = old.shared_with(changed);
+            let compare = shared.longhands_to_compare(LonghandMask::default());
+            for other in [
+                property_id::VISIBILITY,
+                property_id::TEXT_ALIGN,
+                property_id::POSITION,
+                property_id::FLOAT,
+            ] {
+                let index = usize::from(other - FIRST_LONGHAND_PROPERTY_ID);
+                assert_eq!(shared.holds(other), other != property);
+                assert_eq!(compare[index / 64] & (1 << (index % 64)) != 0, other == property);
+            }
         }
     }
 

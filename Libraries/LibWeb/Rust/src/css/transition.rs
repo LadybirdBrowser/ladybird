@@ -707,7 +707,6 @@ impl TransitionDecision {
             //               discard. Keep shared values where an animation may change them or there's a
             //               transition to act on.
             filtered_entries = crate::css::style_compute::transition_entries(after_longhands, || {
-                let shared = shared_longhands?;
                 if element.is_some_and(inherits_animated_values) {
                     return None;
                 }
@@ -717,7 +716,7 @@ impl TransitionDecision {
                     .flat_map(|overlay| overlay.entries())
                     .map(|entry| entry.property);
                 let active = animated.chain(existing.iter().map(|transition| transition.property_id));
-                Some(shared.longhands_to_compare(crate::css::computed_values::longhand_mask(active)))
+                Some(shared_longhands.longhands_to_compare(crate::css::computed_values::longhand_mask(active)))
             });
             &filtered_entries
         };
@@ -737,7 +736,7 @@ impl TransitionDecision {
             .chain(unmatched)
             .filter(|&(property_id, _, existing)| {
                 let holds_the_same_value = existing.is_none()
-                    && shared_longhands.is_some_and(|shared| shared.holds(property_id))
+                    && shared_longhands.holds(property_id)
                     && before_overlay.is_none_or(|overlay| overlay.get(property_id).is_none())
                     && after_overlay.is_none_or(|overlay| overlay.get(property_id).is_none())
                     && !element.is_some_and(|element| {

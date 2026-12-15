@@ -1244,18 +1244,19 @@ fn compare_record_views(
     .pack();
     // The damage takes the longhands of the groups both records share as unmoved: each of them
     // must read the very same value from both records.
-    if verifies_reads
-        && let Some(shared) = old_longhands.shared_with(new_longhands)
-        && (crate::css::property_metadata::FIRST_LONGHAND_PROPERTY_ID
+    if verifies_reads {
+        let shared = old_longhands.shared_with(new_longhands);
+        if (crate::css::property_metadata::FIRST_LONGHAND_PROPERTY_ID
             ..=crate::css::property_metadata::LAST_LONGHAND_PROPERTY_ID)
             .any(|property| {
                 shared.holds(property)
                     && old_longhands.handle(property).map(RetainedStyleValueData::pointer)
                         != new_longhands.handle(property).map(RetainedStyleValueData::pointer)
             })
-    {
-        ak::warnln!("the engine records that share a group read different values of a longhand it holds");
-        std::process::abort();
+        {
+            ak::warnln!("the engine records that share a group read different values of a longhand it holds");
+            std::process::abort();
+        }
     }
     packed
 }
@@ -1333,9 +1334,8 @@ fn record_move_damage(
         let new_direction = new_values.direction();
         // A longhand whose value both records hold in a group they share computes the same in
         // both, which only an animated value or a writing mode mapping it elsewhere would change.
-        let shared = old_table
-            .shared_with(new_table)
-            .filter(|_| old_writing_mode == new_writing_mode && old_direction == new_direction);
+        let shared = (old_writing_mode == new_writing_mode && old_direction == new_direction)
+            .then(|| old_table.shared_with(new_table));
         let old_overlay = old_record.animated_overlay;
         let new_overlay = new_record.animated_overlay;
         // OPTIMIZATION: An animated value only changes the longhand its overlay entry names, so the shared groups
