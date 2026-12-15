@@ -1274,12 +1274,13 @@ fn record_move_damage(
     let old_values = record_move.old.computed_values();
     let new_values = record_move.new.computed_values();
 
-    let all_groups_equal = old_record.payloads.holds_equal_payloads_as(new_record.payloads);
-    let can_skip = all_groups_equal
-        && old_table.same_record_as(new_table)
+    // A view without an animated overlay reads the payloads of its base record. Comparing
+    // them can't tell us anything more once we know whether the records are the same.
+    let can_skip = old_table.same_record_as(new_table)
         && font_lists_equal
         && old_record.animated_overlay.is_none()
         && new_record.animated_overlay.is_none();
+    debug_assert!(!can_skip || std::ptr::eq(old_record.payloads, new_record.payloads));
     let mut result = StyleInvalidation::default();
     if !font_lists_equal
         || ((old_values.continue_() != crate::css::css_enums::continue_value::AUTO
