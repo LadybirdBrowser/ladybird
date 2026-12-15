@@ -95,14 +95,14 @@ RequestControlClient::DecideWebRequest RequestControlClient::decide_web_request(
     };
 }
 
-void RequestControlClient::web_request_will_start(int client_id, Optional<u64> page_id, u64 web_request_id, u64 web_request_chain_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id)
+void RequestControlClient::web_request_will_start(int client_id, Optional<u64> page_id, u64 web_request_id, u64 web_request_chain_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Optional<Vector<ByteString>> request_body_form_data, Optional<ByteBuffer> request_body_bytes, u64 request_body_size, Optional<ByteString> request_body_error)
 {
     auto decide = decide_web_request(web_request_id);
     if (!on_web_request_will_start) {
         decide({});
         return;
     }
-    on_web_request_will_start(client_id, page_id, web_request_id, web_request_chain_id, url, method, resource_type, document_url, document_namespace_id, document_local_id, move(decide));
+    on_web_request_will_start(client_id, page_id, web_request_id, web_request_chain_id, url, method, resource_type, document_url, document_namespace_id, document_local_id, move(request_body_form_data), move(request_body_bytes), request_body_size, move(request_body_error), move(decide));
 }
 
 void RequestControlClient::web_request_will_send_headers(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Vector<HTTP::Header> request_headers)
