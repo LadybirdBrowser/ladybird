@@ -3094,7 +3094,8 @@ pub struct FfiTabsAction {
     pub is_in_main_world: bool,
     pub is_user_style_sheet: bool,
     pub is_of_scripting_api: bool,
-    /// Whether Create resolves with the window of the tab, as windows.create() does from a window that no UI reported.
+    /// Whether Create resolves with the window of the tab, as windows.create() does from a window that no UI reported, or
+    /// Search opens a new window from such a window.
     pub opens_window: bool,
     /// Whether Update has the UI pin the tab, as for `active`.
     pub pinned: i8,
@@ -3401,9 +3402,11 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 text,
                 engine,
                 tab_id,
+                opens_window,
                 window_key,
             }) => {
                 action.kind = FfiTabsActionKind::Search;
+                action.opens_window = *opens_window;
                 action.string = FfiBytes::from_slice(text.as_bytes());
                 action.search_engine = FfiBytes::from_slice(engine.as_deref().unwrap_or_default().as_bytes());
                 action.tab_id = tab_id.unwrap_or(0);
