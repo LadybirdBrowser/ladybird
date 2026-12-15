@@ -62,8 +62,6 @@ use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::prefix::CONTENT_EDITABLE_STATE_INHERIT;
 use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
-use super::qualified_name::LOCAL_NAME_IS_BDI;
-use super::qualified_name::LOCAL_NAME_IS_DIR;
 use super::qualified_name::LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT;
 use crate::html::directionality::has_auto_directionality;
 use crate::html::inertness::nearest_html_element_is_inert;
@@ -234,9 +232,7 @@ pub(super) fn note_connected_auto_directionality(main_thread: &MainThread<'_>, n
         return;
     };
     // OPTIMIZATION: Only a bdi element or an element with a dir attribute can have auto directionality.
-    if core.qualified_name().parts().local_name_facts() & LOCAL_NAME_IS_BDI == 0
-        && core.data().attribute_name_facts() & LOCAL_NAME_IS_DIR == 0
-    {
+    if !core.has_bdi_local_name() && !core.may_have_dir_attribute() {
         return;
     }
     if has_auto_directionality(main_thread, node) {
@@ -316,9 +312,7 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(
     if facts.content_blocker_has_cosmetic_rules && !core.classes().is_empty() {
         return false;
     }
-    if core.qualified_name().parts().local_name_facts() & LOCAL_NAME_IS_BDI != 0
-        || core.data().attribute_name_facts() & LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT != 0
-    {
+    if core.has_bdi_local_name() || core.data().attribute_name_facts() & LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT != 0 {
         return false;
     }
     // SAFETY: The prefix is that of a live element, and nothing calls into C++ while it is read.
