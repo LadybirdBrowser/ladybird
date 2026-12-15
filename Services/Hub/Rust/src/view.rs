@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::browser::Browser;
 use crate::connection::Service;
 use crate::replies::Replies;
 use crate::rust_panic::abort_on_panic;
@@ -59,6 +60,7 @@ pub(crate) struct View(Rc<ViewState>);
 struct ViewState {
     replies: Replies,
     native: NativeView,
+    closed: Cell<bool>,
     picture_in_picture_window: Cell<Option<NonNull<PictureInPictureWindow>>>,
     last_state: RefCell<Vec<u8>>,
     awaiting_first_frame: Cell<bool>,
@@ -70,6 +72,7 @@ impl View {
         Self(Rc::new(ViewState {
             replies: Replies::default(),
             native,
+            closed: Cell::new(false),
             picture_in_picture_window: Cell::new(None),
             last_state: RefCell::default(),
             awaiting_first_frame: Cell::new(false),
@@ -83,6 +86,10 @@ impl View {
 
     pub(crate) fn picture_in_picture_window(&self) -> Option<NonNull<PictureInPictureWindow>> {
         self.0.picture_in_picture_window.get()
+    }
+
+    pub(crate) fn is_closed(&self) -> bool {
+        self.0.closed.get()
     }
 
     pub(crate) fn is_tab(&self) -> bool {
@@ -160,11 +167,20 @@ impl View {
     }
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn hub_did_close_browsing_context(browser: &Browser, id: u64) {
+    abort_on_panic(|| {
+        if let Some(view) = browser.owned_view(id) {
+            view.0.closed.set(true);
+        }
+    });
+}
+
 // Keep the last backing store visible until the first frame in the new remote layer.
 #[unsafe(no_mangle)]
 pub extern "C" fn hub_await_first_frame(service: &Service, id: u64, in_remote_layer: bool) {
     abort_on_panic(|| {
-        if let Some(view) = service.browser.find(id) {
+        if let Some(view) = service.browser.owned_view(id) {
             view.0.awaiting_first_frame.set(in_remote_layer);
         }
     });
@@ -172,7 +188,12 @@ pub extern "C" fn hub_await_first_frame(service: &Service, id: u64, in_remote_la
 
 #[unsafe(no_mangle)]
 pub extern "C" fn hub_did_present_frame(service: &Service, id: u64) -> bool {
-    abort_on_panic(|| service.browser.find(id).is_some_and(|view| view.did_present_frame()))
+    abort_on_panic(|| {
+        service
+            .browser
+            .owned_view(id)
+            .is_some_and(|view| view.did_present_frame())
+    })
 }
 
 /// # Safety
@@ -189,7 +210,11 @@ pub unsafe extern "C" fn hub_send_view_state(
         // SAFETY: The caller released the attachments to this call, including on the unchanged path.
         let attachments = unsafe { RawAttachment::take_all(attachments.as_slice()) };
         let bytes = bytes.as_slice();
-        if service.browser.find(id).is_some_and(|view| view.state_changed(bytes)) {
+        if service
+            .browser
+            .owned_view(id)
+            .is_some_and(|view| view.state_changed(bytes))
+        {
             service.post_encoded(bytes, attachments);
         }
     });

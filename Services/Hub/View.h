@@ -66,6 +66,7 @@ private:
     virtual Optional<ScreenRects> screen_rects() const override { return m_screen_rects; }
     virtual void update_zoom() override;
     virtual void did_change_state() override { push_state_to_ui(); }
+    virtual void did_unregister_view_id() override;
     virtual bool supports_discarding() const override { return m_is_tab; }
     virtual void did_request_discard() override;
     virtual Web::DevicePixelSize viewport_size() const override { return m_viewport_size; }

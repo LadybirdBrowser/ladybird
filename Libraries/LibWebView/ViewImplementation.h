@@ -916,6 +916,9 @@ public:
     // Something the UI shows about this view may have changed, like whether it can undo or show its source.
     virtual void did_change_state() { }
 
+    // The browsing context has closed. The frontend may still own the view until it handles on_close.
+    virtual void did_unregister_view_id() { }
+
     // Whether the UI can discard the view, and how it is asked to.
     virtual bool supports_discarding() const { return false; }
     virtual void did_request_discard() { }

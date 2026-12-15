@@ -47,8 +47,13 @@ pub struct Browser {
 }
 
 impl Browser {
-    pub(crate) fn find(&self, id: u64) -> Option<View> {
+    // Native callbacks can still run after the browsing context closes, until the UI destroys the view.
+    pub(crate) fn owned_view(&self, id: u64) -> Option<View> {
         self.views.borrow().get(&id).cloned()
+    }
+
+    pub(crate) fn find(&self, id: u64) -> Option<View> {
+        self.owned_view(id).filter(|view| !view.is_closed())
     }
 
     fn new_tab(&self, related: Option<u64>, may_be_private: bool) -> Option<NewTab> {
@@ -240,6 +245,29 @@ mod tests {
             false
         }));
         assert!(browser.find(41).is_none());
+        assert!(destroyed.get());
+    }
+
+    #[test]
+    fn closing_a_browsing_context_stops_routing_without_destroying_the_view() {
+        let browser = Browser::default();
+        let destroyed = Rc::new(Cell::new(false));
+        let view = View::for_testing({
+            let destroyed = destroyed.clone();
+            move || destroyed.set(true)
+        });
+        assert!(browser.register(41, view, |_| true));
+        browser.active_view.set(Some(41));
+        assert!(!hub_active_view(&browser).is_null());
+
+        crate::view::hub_did_close_browsing_context(&browser, 41);
+        assert!(browser.find(41).is_none());
+        assert!(browser.owned_view(41).is_some());
+        assert!(hub_active_view(&browser).is_null());
+        assert!(browser.new_tab(Some(41), true).is_none());
+        assert!(!destroyed.get());
+
+        browser.remove(41);
         assert!(destroyed.get());
     }
 

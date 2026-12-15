@@ -49,7 +49,7 @@ pub unsafe extern "C" fn hub_open_picture_in_picture(
     abort_on_panic(|| {
         let view = service
             .browser
-            .find(view_id)
+            .owned_view(view_id)
             .expect("A picture-in-picture view is registered before its window opens");
         view.set_picture_in_picture_window(window);
         service.post(events::PipOpen {
@@ -63,7 +63,7 @@ pub unsafe extern "C" fn hub_open_picture_in_picture(
 #[unsafe(no_mangle)]
 pub extern "C" fn hub_close_picture_in_picture(service: &Service, view_id: u64) {
     abort_on_panic(|| {
-        if let Some(view) = service.browser.find(view_id) {
+        if let Some(view) = service.browser.owned_view(view_id) {
             view.set_picture_in_picture_window(std::ptr::null_mut());
         }
         service.post(events::PipClose { view_id });
