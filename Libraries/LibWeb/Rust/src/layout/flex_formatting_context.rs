@@ -625,6 +625,14 @@ impl<'pass> FlexFormattingContext<'pass> {
         self.select_main(vertical, horizontal)
     }
 
+    fn main_and_cross<T>(&self, horizontal: T, vertical: T) -> (T, T) {
+        if self.main_axis_is_horizontal() {
+            (horizontal, vertical)
+        } else {
+            (vertical, horizontal)
+        }
+    }
+
     fn main_sizing_axis(&self) -> SizingAxis {
         self.select_main(SizingAxis::Inline, SizingAxis::Block)
     }
@@ -1173,15 +1181,9 @@ impl<'pass> FlexFormattingContext<'pass> {
     fn resolve_item_inputs(&self, node: Node) -> (FlexItemInputs<'pass>, FlexItemAlignmentFacts) {
         let style = self.style(node);
         let facts = self.facts(node);
-        let main_axis_is_horizontal = self.main_axis_is_horizontal();
-        let select_main = |horizontal, vertical| {
-            if main_axis_is_horizontal { horizontal } else { vertical }
-        };
-        let select_cross = |horizontal, vertical| select_main(vertical, horizontal);
-        let preferred_cross_size = select_cross(style.width(), style.height());
-        // AD-HOC: Items in a legacy webkit box resolve both their flex grow and flex shrink factors from
-        //         -webkit-box-flex, and flex-grow and flex-shrink don't apply, matching other engines. A negative
-        //         -webkit-box-flex, which the property accepts, flexes the item as zero would.
+        let (preferred_main_size, preferred_cross_size) = self.main_and_cross(style.width(), style.height());
+        let (min_main_size, min_cross_size) = self.main_and_cross(style.min_width(), style.min_height());
+        let (max_main_size, max_cross_size) = self.main_and_cross(style.max_width(), style.max_height());
         let (flex_grow_factor, flex_shrink_factor) = if self.is_legacy_webkit_box() {
             let factor = style.webkit_box_flex().max(0.0);
             (factor, factor)
@@ -1201,12 +1203,12 @@ impl<'pass> FlexFormattingContext<'pass> {
         };
         let inputs = FlexItemInputs {
             style,
-            preferred_main_size: select_main(style.width(), style.height()),
-            min_main_size: select_main(style.min_width(), style.min_height()),
-            max_main_size: select_main(style.max_width(), style.max_height()),
+            preferred_main_size,
+            min_main_size,
+            max_main_size,
             preferred_cross_size,
-            min_cross_size: select_cross(style.min_width(), style.min_height()),
-            max_cross_size: select_cross(style.max_width(), style.max_height()),
+            min_cross_size,
+            max_cross_size,
             flex_basis: style.flex_basis(),
             flex_basis_is_content: style.flex_basis_is_content(),
             flex_grow_factor,
