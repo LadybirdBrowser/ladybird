@@ -1,0 +1,59 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The style-src directive of a page does not block the style elements that a content script fills, in a shadow
+    // root or in the page's head. The page's own style element is blocked, and so is the content script's style
+    // element once the page changes its text.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own, which acts
+        //     only on the page that names its ID.
+        const { id } = JSON.parse(await internals.loadTestExtension("style-csp"));
+        const copy = crypto.randomUUID();
+        const url = new URL(
+            await httpTestServer().createEcho("GET", `/style-csp-${copy}`, {
+                status: 200,
+                headers: {
+                    "Cache-Control": "no-store",
+                    "Content-Type": "text/html",
+                    "Content-Security-Policy": "style-src 'none'",
+                },
+                body: `<!DOCTYPE html><html><head><script>
+                    const violations = [];
+                    let waiter = null;
+                    addEventListener("securitypolicyviolation", event => {
+                        violations.push(event.effectiveDirective);
+                        waiter?.();
+                    });
+                    const violationCount = async count => {
+                        while (violations.length < count) await new Promise(resolve => (waiter = resolve));
+                    };
+                    const color = id => getComputedStyle(document.getElementById(id)).color;
+                    document.addEventListener("extension-styles-added", async () => {
+                        const lines = [
+                            "page style: " + color("own"),
+                            "extension style in a shadow root: " + document.documentElement.dataset.shadowColor,
+                            "extension style in the head: " + color("target"),
+                        ];
+                        document.getElementById("extension-style").textContent = "#target { color: rgb(255, 0, 0); }";
+                        lines.push("extension style after the page changed it: " + color("target"));
+                        await violationCount(2);
+                        lines.push("violations: " + violations.join(" "));
+                        opener.postMessage({ copy: "${copy}", lines }, "*");
+                    });
+                <\/script><style>#own { color: rgb(0, 128, 0); }</style></head><body><p id="own"></p><p id="target"></p>
+                </body></html>`,
+            })
+        );
+        url.hostname = "page.stylecsp.localhost";
+        url.searchParams.set("id", id);
+        const report = new Promise(resolve =>
+            addEventListener("message", event => {
+                if (event.data?.copy === copy) resolve(event.data.lines);
+            })
+        );
+        const popup = window.open(url.href);
+        for (const line of await report) println(line);
+        popup.close();
+        await internals.unloadExtension(id);
+    });
+</script>

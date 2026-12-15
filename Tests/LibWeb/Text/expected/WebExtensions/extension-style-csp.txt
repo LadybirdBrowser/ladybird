@@ -1,0 +1,5 @@
+page style: rgb(0, 0, 0)
+extension style in a shadow root: rgb(0, 0, 255)
+extension style in the head: rgb(0, 0, 255)
+extension style after the page changed it: rgb(0, 0, 0)
+violations: style-src-elem style-src-elem

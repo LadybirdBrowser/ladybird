@@ -26,6 +26,11 @@
 
 namespace Web::DOM {
 
+extern "C" {
+// Defined in Libraries/LibWeb/Bindings/Rust/src/bindings/realm_data.rs.
+bool web_bindings_running_script_is_of_other_world();
+}
+
 void StyleElementBase::set_parser_document(Badge<HTML::HTMLParser>, GC::Ref<Document> document)
 {
     m_parser_document = document;
@@ -131,8 +136,11 @@ void StyleElementBase::update_a_style_block(UpdateSource update_source)
     }
 
     // 5. If the Should element's inline behavior be blocked by Content Security Policy? algorithm returns "Blocked" when executed upon element, "style", and element's child text content, then return. [CSP]
+    // INTEROP: The policies of a page do not govern a style block that script of a wrapper world other than the main
+    //          one updates, as they do not in other browsers: such script has its own policy. Once script of the main
+    //          world changes the element, the block is checked again.
     auto child_text = style_element.child_text_content();
-    if (ContentSecurityPolicy::should_elements_inline_type_behavior_be_blocked_by_content_security_policy(style_element, ContentSecurityPolicy::Directives::Directive::InlineType::Style, child_text.utf16_view()) == ContentSecurityPolicy::Directives::Directive::Result::Blocked) {
+    if (!web_bindings_running_script_is_of_other_world() && ContentSecurityPolicy::should_elements_inline_type_behavior_be_blocked_by_content_security_policy(style_element, ContentSecurityPolicy::Directives::Directive::InlineType::Style, child_text.utf16_view()) == ContentSecurityPolicy::Directives::Directive::Result::Blocked) {
         record_deferred_detachment();
         return;
     }
