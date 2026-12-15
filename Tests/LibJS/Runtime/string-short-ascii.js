@@ -49,6 +49,18 @@ test("substrings", () => {
     expectSameString(nonAscii.slice(0, 20), "é" + alphabet.slice(0, 19));
 });
 
+test("short substrings at the end of the source", () => {
+    for (const word of ["a\0", "\0bc", "d\0e\0", "fg\0hi", "jkl\0mn", "opq\0rst"]) {
+        const map = new Map([[word, 42]]);
+        for (let tail = 0; tail <= 8; ++tail) {
+            const source = "0123456789" + word + "!".repeat(tail);
+            const part = source.slice(10, 10 + word.length);
+            expectSameString(part, word);
+            expect(map.get(part)).toBe(42);
+        }
+    }
+});
+
 test("strings of JSON texts", () => {
     for (const length of lengths) {
         const expected = alphabet.slice(0, length);
