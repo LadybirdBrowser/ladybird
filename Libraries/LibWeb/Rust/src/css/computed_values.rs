@@ -4664,6 +4664,18 @@ pub(crate) struct GroupValues<'a> {
     facts: GroupValueFacts,
 }
 
+/// The groups named by the mask, in group order.
+fn groups_in(mut mask: u32) -> impl Iterator<Item = usize> {
+    std::iter::from_fn(move || {
+        if mask == 0 {
+            return None;
+        }
+        let group = mask.trailing_zeros() as usize;
+        mask &= mask - 1;
+        Some(group)
+    })
+}
+
 impl GroupValues<'_> {
     /// Whether the values of `group` are those of `payload` itself, a seed the element holds as it
     /// is, which taking the values into it leaves.
@@ -4806,10 +4818,7 @@ impl GroupValues<'_> {
     /// of each by its identity and what is written over it by content, so that it costs what the
     /// element declares.
     pub(crate) fn read_hash(&self, reads: &GroupReads, read_groups: u32, hasher: &mut impl std::hash::Hasher) {
-        let mut remaining = read_groups;
-        while remaining != 0 {
-            let group = remaining.trailing_zeros() as usize;
-            remaining &= remaining - 1;
+        for group in groups_in(read_groups) {
             hasher.write_usize(self.seeds.pointers[group] as usize);
             for write in self.writes_of(group) {
                 if write.place.is_read_by(reads) {
@@ -4824,9 +4833,7 @@ impl GroupValues<'_> {
 
     /// The seed of each group `read_groups` names, held, in group order.
     pub(crate) fn held_read_seeds(&self, read_groups: u32) -> impl Iterator<Item = HeldGroup> + '_ {
-        (0..group_index::COUNT)
-            .filter(move |&group| read_groups & (1 << group) != 0)
-            .map(|group| self.seeds.held(group))
+        groups_in(read_groups).map(|group| self.seeds.held(group))
     }
 
     /// What is written over the values `reads` names, of the groups `read_groups` names, in place
@@ -4858,10 +4865,7 @@ impl GroupValues<'_> {
         written: &[(u32, RetainedStyleValueData)],
     ) -> bool {
         let mut seeds = seeds.iter();
-        let mut remaining = read_groups;
-        while remaining != 0 {
-            let group = remaining.trailing_zeros() as usize;
-            remaining &= remaining - 1;
+        for group in groups_in(read_groups) {
             if seeds
                 .next()
                 .is_none_or(|seed| seed.as_ptr() != self.seeds.pointers[group])
