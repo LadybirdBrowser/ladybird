@@ -1,0 +1,8 @@
+count: 25
+2000: (no url) id=string active=false
+1025: https://t<token>.seen.sessions.test/25 id=string active=false
+none: []
+too many: maxResults must be an integer from 0 to 25
+unknown id: Could not restore object using sessionId 1.
+empty id: Invalid sessionId.
+restore: The closed tabs are not available

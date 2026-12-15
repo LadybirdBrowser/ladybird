@@ -2976,7 +2976,7 @@ GC::Ref<WebIDL::Promise> Internals::change_history_for_testing(Utf16String const
 {
     return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
         auto action_string = action.to_utf8();
-        if (!action_string.is_one_of("history-visit"sv, "history-remove"sv, "bookmarks-set"sv)) {
+        if (!action_string.is_one_of("history-visit"sv, "history-remove"sv, "bookmarks-set"sv, "sessions-close"sv)) {
             on_answer->function()("Unknown action"_string);
             return;
         }
