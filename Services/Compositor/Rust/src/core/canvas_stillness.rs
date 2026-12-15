@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::io::Write;
 
 impl CompositorCore {
-    /// A canvas that was just made counts as changed.
+    /// A WebGL canvas that was just made counts as changed.
     pub fn canvases_changed(&self, client: WebContentClientId, canvases: &[CanvasId], now: MonotonicTime) {
         if canvases.is_empty() {
             return;
@@ -27,6 +27,13 @@ impl CompositorCore {
 
         self.note_canvas_changes(client, canvases, now);
         self.finish_entry(now);
+    }
+
+    /// Most 2D canvases are drawn once, or anew now and then, so a new one is still until it turns out to be animated.
+    pub fn canvas_2d_was_created(&self, client: WebContentClientId, canvas: CanvasId) {
+        self.canvas_activity
+            .borrow_mut()
+            .still_canvas_was_created(client, canvas);
     }
 
     pub fn canvas_was_destroyed(&self, client: WebContentClientId, canvas: CanvasId) {

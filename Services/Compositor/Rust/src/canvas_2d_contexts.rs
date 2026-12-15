@@ -77,7 +77,8 @@ impl Canvas2DContexts {
                 creation.canvas_id,
                 Context {
                     drew_since_presenting: false,
-                    is_double_buffered: true,
+                    // A canvas that draws in memory presents onto the GPU.
+                    is_double_buffered: creation.will_read_frequently,
                 },
             );
         }
