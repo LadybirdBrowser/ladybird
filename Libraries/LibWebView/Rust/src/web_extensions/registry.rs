@@ -922,8 +922,11 @@ fn forget_with(
         ForgetBinding::BoundTo(directory) => uuids.forget_if_bound_to(id, directory, delete_storage)?,
         ForgetBinding::Is(uuid, directory) => uuids.forget_if_binding_is(id, uuid, directory, delete_storage)?,
     };
-    if let Some(uuid) = &forgotten {
-        forgotten_origins.push(origin_of(uuid));
+    // NB: The site data of a UUID that another entry of the file still holds is that entry's.
+    if let Some(forgotten) = &forgotten
+        && !forgotten.kept_for_another_entry
+    {
+        forgotten_origins.push(origin_of(&forgotten.uuid));
     }
     Ok(unpinned.is_some() || forgotten.is_some())
 }
