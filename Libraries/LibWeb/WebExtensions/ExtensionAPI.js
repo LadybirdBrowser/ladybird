@@ -66,6 +66,9 @@
     const StringPrototypeToWellFormed = String.prototype.toWellFormed;
     const TypeErrorConstructor = TypeError;
     const URLConstructor = URL;
+    const WeakSetConstructor = WeakSet;
+    const WeakSetPrototypeAdd = WeakSet.prototype.add;
+    const WeakSetPrototypeHas = WeakSet.prototype.has;
     const consoleError = console.error;
     const fetchFunction = globalObject.fetch;
     const createImageBitmapFunction = globalObject.createImageBitmap;
@@ -199,6 +202,8 @@
     const onBeforeUserScript = makeEvent();
     // NB: The onChange events of the settings, by "namespace.name", one in each of the chrome and browser namespaces.
     const settingChangeEvents = new MapConstructor();
+    // The functions that only throw that a permission is missing, which a permission change replaces.
+    const missingPermissionFunctions = new WeakSetConstructor();
     const onActionClicked = makeEvent();
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/onClicked
     // NB: The browser and chrome namespaces share the menu items that this page made, with their onclick functions.
@@ -2658,6 +2663,7 @@
                 webRequest.filterResponseData = () => {
                     throw new ErrorConstructor('Missing required "webRequestFilterResponse" permission');
                 };
+                call(WeakSetPrototypeAdd, missingPermissionFunctions, webRequest.filterResponseData);
             }
             api.webRequest = webRequest;
         }
@@ -2960,8 +2966,18 @@
     };
 
     // The API objects that this page has, each with whether its functions take callbacks and the names of the
-    // namespaces that it was last built with.
+    // namespaces and of their members that it was last built with.
     const builtAPIs = [];
+    function memberNamesOf(api) {
+        const members = new MapConstructor();
+        const names = ObjectKeys(api);
+        for (let i = 0; i < names.length; ++i) {
+            const namespace = api[names[i]];
+            if (namespace !== null && typeof namespace === "object")
+                call(MapPrototypeSet, members, names[i], ObjectKeys(namespace));
+        }
+        return members;
+    }
     const namespaces = [
         ["browser", false],
         ["chrome", true],
@@ -2969,7 +2985,7 @@
     for (let i = 0; i < namespaces.length; ++i) {
         const takesCallbacks = namespaces[i][1];
         const api = buildAPI(takesCallbacks);
-        builtAPIs[i] = { api, takesCallbacks, names: ObjectKeys(api) };
+        builtAPIs[i] = { api, takesCallbacks, names: ObjectKeys(api), members: memberNamesOf(api) };
         ObjectDefineProperty(globalObject, namespaces[i][0], {
             value: api,
             writable: true,
@@ -2978,8 +2994,9 @@
     }
 
     // The permissions of the extension changed, and the API is now built from the bootstrap. A namespace that the page
-    // may now use appears, and one that it may no longer use goes away, as other browsers do. Namespaces that stay
-    // are kept as they are, with their listeners.
+    // may now use appears, and one that it may no longer use goes away, as other browsers do. The same goes for the
+    // members of a namespace that stays, and a function that throws that a permission is missing is replaced as the
+    // permission comes or goes. Other members that stay, events with their listeners among them, are kept.
     function permissionsDidChange(newBootstrap) {
         const keys = ObjectKeys(newBootstrap);
         for (let i = 0; i < keys.length; ++i) bootstrap[keys[i]] = newBootstrap[keys[i]];
@@ -2991,9 +3008,36 @@
                 if (!call(ArrayPrototypeIncludes, names, built.names[j])) delete built.api[built.names[j]];
             }
             for (let j = 0; j < names.length; ++j) {
-                if (!call(ArrayPrototypeIncludes, built.names, names[j])) built.api[names[j]] = fresh[names[j]];
+                if (!call(ArrayPrototypeIncludes, built.names, names[j])) {
+                    built.api[names[j]] = fresh[names[j]];
+                    continue;
+                }
+                const oldMembers = call(MapPrototypeGet, built.members, names[j]);
+                const freshNamespace = fresh[names[j]];
+                const namespace = built.api[names[j]];
+                if (oldMembers === undefined || freshNamespace === null || typeof freshNamespace !== "object") continue;
+                if (namespace === null || typeof namespace !== "object") continue;
+                const freshMembers = ObjectKeys(freshNamespace);
+                for (let k = 0; k < oldMembers.length; ++k) {
+                    if (!call(ArrayPrototypeIncludes, freshMembers, oldMembers[k])) delete namespace[oldMembers[k]];
+                }
+                for (let k = 0; k < freshMembers.length; ++k) {
+                    const member = freshMembers[k];
+                    if (!call(ArrayPrototypeIncludes, oldMembers, member)) {
+                        namespace[member] = freshNamespace[member];
+                        continue;
+                    }
+                    const oldIsMissing = call(WeakSetPrototypeHas, missingPermissionFunctions, namespace[member]);
+                    const freshIsMissing = call(
+                        WeakSetPrototypeHas,
+                        missingPermissionFunctions,
+                        freshNamespace[member]
+                    );
+                    if (oldIsMissing !== freshIsMissing) namespace[member] = freshNamespace[member];
+                }
             }
             built.names = names;
+            built.members = memberNamesOf(fresh);
         }
     }
 });

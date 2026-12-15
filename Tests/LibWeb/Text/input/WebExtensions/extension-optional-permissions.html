@@ -192,6 +192,16 @@
             );
             show("fetch after remove", await loads());
 
+            // NB: A permission can add members to a namespace that the page has already.
+            const hiding = { permissions: ["tabHide"] };
+            await internals.answerNextExtensionPermissionPrompt(id, "allow");
+            show("allowed to hide", await click({ call: "request", permissions: hiding }));
+            show("onAdded", (await nextMessage(message => message.event === "onAdded" && message.from === page.from)).permissions);
+            show("hide", await call({ call: "hide" }));
+            show("remove hiding", await call({ call: "remove", permissions: hiding }));
+            show("onRemoved", (await nextMessage(message => message.event === "onRemoved" && message.from === page.from)).permissions);
+            show("hide after remove", await call({ call: "hide" }));
+
             show("remove", await call({ call: "remove", permissions: wanted }));
             show("onRemoved", (await nextMessage(message => message.event === "onRemoved" && message.from === page.from)).permissions);
             show("cookies API after remove", await call({ call: "cookies" }));
