@@ -137,7 +137,7 @@ private:
 
     void clip_path(SkPath, Gfx::WindingRule, bool anti_aliased);
 
-    SkPaint paint_style_to_skia_paint(Compositing::DisplayListPaintStyle const&, Gfx::FloatRect const& bounding_rect, sk_sp<SkImage> pattern_tile_raster);
+    SkPaint paint_style_to_skia_paint(Compositing::DisplayListPaintStyle const&, sk_sp<SkImage> pattern_tile_raster);
     sk_sp<SkImageFilter> layer_image_filter(Compositing::ReplayLayer const&);
     sk_sp<SkImageFilter> backdrop_image_filter(Compositing::ReplayLayer const&, bool limited_to_region);
     sk_sp<SkImageFilter> image_filter_from_bytes(ReadonlyBytes, Optional<Gfx::FloatRect> blur_edge = {});

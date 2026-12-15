@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/svg/gradient-origin-on-stroke-ref.html" />
+<style>
+    body {
+        margin: 0;
+    }
+</style>
+<svg width="400" height="200">
+    <linearGradient id="user-space-halves" gradientUnits="userSpaceOnUse" x1="50" y1="0" x2="150" y2="0">
+        <stop offset="0.5" stop-color="blue" />
+        <stop offset="0.5" stop-color="orange" />
+    </linearGradient>
+    <linearGradient id="bounding-box-halves" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0.5" stop-color="blue" />
+        <stop offset="0.5" stop-color="orange" />
+    </linearGradient>
+    <rect x="50" y="50" width="100" height="100" fill="none" stroke="url(#user-space-halves)" stroke-width="40" />
+    <rect x="250" y="50" width="100" height="100" fill="none" stroke="url(#bounding-box-halves)" stroke-width="40" />
+</svg>
