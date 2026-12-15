@@ -474,13 +474,13 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
         node: S::Node,
         context: MatchContext<'_>,
     ) -> Result<Walk, S::Incomplete> {
-        let compound = at.first_compound();
+        let (compound, left) = at.split_first_compound();
         if !self.matches_compound_components(&compound, node, context)?
             || self.is_outside_the_default_namespace(&compound, is_subject, node, context)?
         {
             return Ok(Walk::RestartFromLaterSibling);
         }
-        self.walk_left_of(at, leading, node, context)
+        self.walk_left_of(left, leading, node, context)
     }
 
     /// Whether `node` is outside the default namespace that constrains `compound`, the subject compound where
@@ -528,19 +528,19 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
         Ok(self.subject.features(row).namespace_is(namespace))
     }
 
-    /// Whether what is left of the first compound of `at`, matched at `node`, matches: the compound left of it, or for
+    /// Whether what is left of the compound matched at `node` matches: the compound left of it, or for
     /// the leftmost compound of a relative selector, the anchor of the `:has()` being answered.
     ///
     /// NB: A failure tells how far back a walk has to go, so that a walk up or back across elements does not try
     ///     again what an inner walk already tried.
     fn walk_left_of(
         &mut self,
-        at: Selector<'_>,
+        left: Option<(Combinator, Selector<'_>)>,
         leading: Option<Combinator>,
         node: S::Node,
         context: MatchContext<'_>,
     ) -> Result<Walk, S::Incomplete> {
-        let (combinator, left_compounds) = match at.left() {
+        let (combinator, left_compounds) = match left {
             Some((combinator, left)) if !left.is_relative_anchor() => (combinator, Some(left)),
             Some((combinator, _)) => (leading.unwrap_or(combinator), None),
             None => (leading.unwrap_or(Combinator::None), None),
@@ -1542,14 +1542,14 @@ pub(crate) fn relative_axis(selector: Selector<'_>) -> (super::selector::Relativ
     let mut later_descends = false;
     let mut current = selector;
     let leading = loop {
-        let combinator = current.first_compound().combinator;
         match current.left() {
-            Some((_, left)) if !left.is_relative_anchor() => {
+            Some((combinator, left)) if !left.is_relative_anchor() => {
                 later_descends |= descends(combinator);
                 first_later = Some(combinator);
                 current = left;
             }
-            _ => break combinator,
+            Some((combinator, _)) => break combinator,
+            None => break Combinator::None,
         }
     };
     match leading {
@@ -1793,7 +1793,7 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
     ) -> Answer<S> {
         let context = entry.context(document);
         self.bindings.matched_scope_root = None;
-        Ok(self.walk_left_of(entry.selector, None, node, context)? == Walk::Matched)
+        Ok(self.walk_left_of(entry.selector.left(), None, node, context)? == Walk::Matched)
     }
 
     /// Whether `node` matches the first compound of `compound`, a compound of the selector of `entry` or of one
