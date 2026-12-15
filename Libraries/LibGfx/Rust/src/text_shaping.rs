@@ -548,6 +548,7 @@ pub(crate) fn shape_text(
     // NB: HarfBuzz positions glyphs in font space, where y grows upward, so its y offsets and advances are negated
     //     for our coordinates, where y grows downward.
     // NB: The arithmetic is that of Gfx::FloatPoint, operation by operation, so that every position has the same bits.
+    let has_spacing = letter_spacing != 0.0 || word_spacing != 0.0;
     let mut should_paint = true;
     for i in 0..glyph_count {
         let info = &glyph_info[i];
@@ -575,15 +576,16 @@ pub(crate) fn shape_text(
         // NB: The clusters are those HarfBuzz shaped, so the letters that a small caps variant shapes for one letter in
         //     another case, such as the "SS" of U+00DF LATIN SMALL LETTER SHARP S, are each a typographic character
         //     unit, with the marks among them in the unit of their base.
-        let is_last_glyph_of_cluster =
-            i + 1 == glyph_count || shaped_clusters[i + 1].cluster != shaped_clusters[i].cluster;
         let mut extra_advance = 0.0f32;
-        if is_last_glyph_of_cluster {
+        if has_spacing && (i + 1 == glyph_count || shaped_clusters[i + 1].cluster != shaped_clusters[i].cluster) {
             if letter_spacing != 0.0 && cluster_takes_letter_spacing(text, info.cluster) {
                 extra_advance = letter_spacing;
             }
             let starting_offset = info.cluster as usize;
-            if starting_offset < text_length && is_word_separator(code_point_at(text, starting_offset)) {
+            if word_spacing != 0.0
+                && starting_offset < text_length
+                && is_word_separator(code_point_at(text, starting_offset))
+            {
                 extra_advance += word_spacing;
             }
         }
