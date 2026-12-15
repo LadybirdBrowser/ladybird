@@ -57,6 +57,16 @@ bool content_script_load_is_current(DOM::Document&, String const& extension_uuid
 // replaced in the document, whose scripts get no API.
 WEB_API bool create_content_script_context(DOM::Document&, String const& extension_uuid, u64 extension_load_serial, String const& bootstrap_json, GC::Cell& world_realm);
 
+// Whether the API script of the user scripts of the extension with the UUID is still to run in the document, in the
+// API of its content scripts there, which it then counts as run.
+bool take_user_script_api_script_turn(DOM::Document&, String const& extension_uuid);
+bool user_script_api_script_ran(DOM::Document&, String const& extension_uuid);
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts_legacy/onBeforeScript
+// A user script with the metadata, as JSON, is about to run in the realm of its own wrapper world, and the API of the
+// content scripts of the extension with the UUID in the document fires userScripts.onBeforeScript, if it has the API.
+void fire_before_user_script(DOM::Document&, String const& extension_uuid, GC::Cell& user_script_realm, String const& metadata_json);
+
 // The Hub's response to a request of the document, or of the content scripts of the extension with the UUID in it.
 WEB_API void deliver_response(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid, u64 request_id, Optional<String> error, Optional<String> result_json);
 // An event of the API for the document, or for the content scripts of the extension with the UUID in it, which it

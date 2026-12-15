@@ -1,0 +1,32 @@
+register: registered
+onBeforeScript: {"name":"m"} true true
+user script: undefined 5
+api sees: {"a":1,"nested":[1,{"b":2}]} true true undefined
+fails: true An unexpected apiScript error occurred
+callBack: true 2
+setter: function false
+setter called: from the API script
+after setter: undefined
+eval: 14 undefined
+evaluated: number
+trap: false trap
+proxy: true
+accessor object: 2 false false
+accessor read: 1 true
+getter ran: true
+later: 5 true 5
+listeners: 0
+this: n
+cycles: true true
+same function: true
+JSON.parse: 1
+Object.keys: x,y
+method: 4
+new Promise: 4
+user promise: function read
+holes: 3
+Array.prototype: function
+window: function false
+frozen: true true inner true 3
+fixed: 1 false
+page: undefined undefined undefined undefined
