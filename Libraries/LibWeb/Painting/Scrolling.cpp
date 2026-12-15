@@ -115,31 +115,6 @@ Optional<Web::AsyncScrollNodeStableID> async_scroll_node_stable_id(Layout::Node 
     };
 }
 
-ScrollHandled scroll_by(Layout::Node& node, double delta_x, double delta_y)
-{
-    if (!has_committed_box(node))
-        return ScrollHandled::No;
-    // A scroll by nothing is not user input: it neither takes over a scroll in flight nor keeps a gesture going.
-    if (delta_x == 0 && delta_y == 0)
-        return ScrollHandled::No;
-    auto navigable = node.document().navigable();
-    auto stable_node_id = async_scroll_node_stable_id(node);
-    if (!navigable || !stable_node_id.has_value())
-        return ScrollHandled::No;
-
-    auto scroll_offset_before_scroll = scroll_offset(node);
-    navigable->abort_in_flight_smooth_scrolls_taken_over_by_user_input(*stable_node_id, scroll_offset_before_scroll);
-    auto offset = scroll_offset_before_scroll.translated(CSSPixels::nearest_value_for(delta_x), CSSPixels::nearest_value_for(delta_y));
-    if (set_scroll_offset(node, offset, CompositorScrollRequest::UserInputJump) == ScrollHandled::No) {
-        // User input keeps the scroll gesture in progress even when it does not move the scrolling box.
-        navigable->extend_user_scroll_gesture_of(*stable_node_id);
-        return ScrollHandled::No;
-    }
-    DOM::RustFFI::rust_css_did_scroll_relatively(&node.document(), node.document_host(), &node.held_read(), committed_row_slot(node), scroll_offset(node) - scroll_offset_before_scroll);
-    navigable->note_user_scroll_gesture_of(*stable_node_id, scroll_offset_before_scroll, HTML::LocalNavigable::UserScrollMovedBox::Yes);
-    return ScrollHandled::Yes;
-}
-
 Layout::Node* first_wheel_scrollable_box_in_containing_block_chain(Layout::Node const& node)
 {
     auto const& read = node.held_read();

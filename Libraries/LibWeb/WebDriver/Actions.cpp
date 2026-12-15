@@ -1560,7 +1560,9 @@ public:
         GC::RootVector<GC::Ref<WebIDL::Promise>> scroll_promises;
         for (auto& navigable : HTML::all_local_navigables()) {
             if (&navigable.page() == &m_browsing_context->page() && !navigable.has_been_destroyed())
-                navigable.wait_for_wheel_scrolls(scroll_promises);
+                HTML::web_navigable_scrolling_wait_for_wheel_scrolls(navigable.scrolling(), &scroll_promises, [](void* receiver, WebIDL::Promise* promise) {
+                    static_cast<GC::RootVector<GC::Ref<WebIDL::Promise>>*>(receiver)->append(*promise);
+                });
         }
         if (scroll_promises.is_empty()) {
             queue_next_tick->function()();

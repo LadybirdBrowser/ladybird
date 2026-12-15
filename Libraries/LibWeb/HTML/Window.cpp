@@ -1743,7 +1743,7 @@ void Window::scroll(ScrollToOptions const& options, GC::Ptr<WebIDL::Promise> pro
     // 12. Perform a scroll of the viewport to position, document’s root element as the associated element, if there is
     //     one, or null otherwise, and the scroll behavior being the value of the behavior dictionary member of options.
     //     Let scrollPromise be the Promise returned from this step.
-    auto scroll_promise = navigable->perform_a_scroll_of_the_viewport({ x, y }, options.behavior, LocalNavigable::ScrollTrigger::Programmatic, relative_displacement);
+    auto* scroll_promise = web_navigable_scrolling_perform_a_scroll(navigable->scrolling(), nullptr, 0, { x, y }, options.behavior, relative_displacement.has_value(), relative_displacement.value_or({}));
     if (promise)
         WebIDL::resolve_promise(*promise, *scroll_promise);
 }

@@ -2794,6 +2794,12 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
     case RustFFI::GeometryRead::ElementsFromPoint:
         document.update_layout(UpdateLayoutReason::DocumentElementsFromPoint);
         break;
+    case RustFFI::GeometryRead::NavigableViewportScroll:
+        document.update_layout(UpdateLayoutReason::NavigableViewportScroll);
+        break;
+    case RustFFI::GeometryRead::LayoutIsUsable:
+        facts->layout_is_usable = document.layout_is_up_to_date() && !document.is_running_update_layout();
+        break;
     case RustFFI::GeometryRead::ClientRects: {
         if (!document.navigable())
             break;
@@ -2845,7 +2851,7 @@ bool Element::rust_scroll_step(Node* node, RustFFI::ScrollStep step, RustFFI::Sc
             return true;
         }
         CSSPixelPoint position { CSSPixels::from_raw(arguments->position_x), CSSPixels::from_raw(arguments->position_y) };
-        auto scroll_promise = navigable->perform_a_scroll_of_an_element(element, position, static_cast<Bindings::ScrollBehavior>(arguments->behavior), relative_displacement);
+        auto* scroll_promise = HTML::web_navigable_scrolling_perform_a_scroll(navigable->scrolling(), &element, element.unique_id().value(), position, static_cast<Bindings::ScrollBehavior>(arguments->behavior), relative_displacement.has_value(), relative_displacement.value_or({}));
         if (promise)
             WebIDL::resolve_promise(*promise, *scroll_promise);
         return true;
@@ -3225,7 +3231,7 @@ void scroll_a_target_into_view(Layout::BegunRead const& read, ScrollIntoViewTarg
             // -> If scrolling box is associated with an element
             if (auto* element = as_if<Element>(scrolling_box)) {
                 if (auto navigable = element->document().navigable())
-                    ancestor_promises.append(navigable->perform_a_scroll_of_an_element(*element, position, behavior));
+                    ancestor_promises.append(*HTML::web_navigable_scrolling_perform_a_scroll(navigable->scrolling(), element, element->unique_id().value(), position, behavior, false, {}));
             }
             // -> If scrolling box is associated with a viewport
             else if (scrolling_box.is_document()) {
@@ -3235,7 +3241,7 @@ void scroll_a_target_into_view(Layout::BegunRead const& read, ScrollIntoViewTarg
                 // FIXME: 2. Let root element be document’s root element, if there is one, or null otherwise.
                 // FIXME: 3. Perform a scroll of the viewport to position, with root element as the associated element and behavior as the scroll behavior.
                 //           Add the Promise returned from this step in the set ancestorPromises.
-                ancestor_promises.append(document.navigable()->perform_a_scroll_of_the_viewport(position, behavior));
+                ancestor_promises.append(*HTML::web_navigable_scrolling_perform_a_scroll(document.navigable()->scrolling(), nullptr, 0, position, behavior, false, {}));
             }
         }
 

@@ -43,8 +43,8 @@ struct SealedPresentation {
     // Whether the document's tree changed since the compositor took one.
     bool sends_visual_context_tree { false };
     // The scrolls the navigable asked for since the frame before, which the compositor applies once it has the frame's
-    // boxes.
-    Vector<Compositing::ScrollRequest> scroll_requests;
+    // boxes, IPC-encoded as a Vector<Compositing::ScrollRequest>. Empty if there are none.
+    ByteBuffer encoded_scroll_requests;
     // What keyboard scrolling targets, for a top-level traversable.
     Optional<Compositing::KeyboardScrollState> keyboard_scroll_state;
     Web::CompositorContextId context_id;

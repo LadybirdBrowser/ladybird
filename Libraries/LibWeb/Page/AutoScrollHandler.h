@@ -10,6 +10,7 @@
 #include <LibGC/Cell.h>
 #include <LibGC/Ptr.h>
 #include <LibWeb/Forward.h>
+#include <LibWeb/HTML/UserScrollGestureHold.h>
 #include <LibWebCommon/PixelUnits.h>
 
 namespace Web {
@@ -42,7 +43,7 @@ private:
     GC::Ref<DOM::Element> m_container_element;
     CSSPixelPoint m_mouse_position;
     CSSPixelPoint m_fractional_delta;
-    OwnPtr<HTML::UserScrollGestureHold> m_scroll_gesture_hold;
+    HTML::OwnUserScrollGestureHold m_scroll_gesture_hold;
     bool m_active { false };
 };
 

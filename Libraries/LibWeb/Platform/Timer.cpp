@@ -16,6 +16,8 @@ extern "C" {
 // Called by Bindings/Rust/src/platform/timer.rs.
 Timer* web_platform_timer_create_single_shot(u64 milliseconds, void* cell, void (*steps)(void*));
 void web_platform_timer_stop(Timer*);
+Timer* web_platform_timer_create_restartable(void* cell, void (*steps)(void* cell, size_t data), size_t data);
+void web_platform_timer_restart(Timer*, i64 nanoseconds);
 }
 
 GC_DEFINE_ALLOCATOR(Timer);
@@ -128,6 +130,20 @@ void web_platform_timer_stop(Timer* timer)
 {
     timer->stop();
     timer->on_timeout = nullptr;
+}
+
+// NB: Unlike a single-shot timer of the function above, this runs the steps each time it times out, and is not started.
+Timer* web_platform_timer_create_restartable(void* cell, void (*steps)(void* cell, size_t data), size_t data)
+{
+    auto timeout_handler = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *static_cast<GC::Cell*>(cell) }, steps, data), [](auto& cell, auto& steps, auto& data) {
+        steps(cell.ptr(), data);
+    });
+    return Timer::create_single_shot(GC::Heap::the(), {}, timeout_handler).ptr();
+}
+
+void web_platform_timer_restart(Timer* timer, i64 nanoseconds)
+{
+    timer->restart(AK::Duration::from_nanoseconds(nanoseconds));
 }
 
 }

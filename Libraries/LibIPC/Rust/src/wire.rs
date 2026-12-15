@@ -96,6 +96,15 @@ impl Encoder {
         Self::default()
     }
 
+    /// An encoder that writes into `bytes` from the start, keeping their allocation.
+    pub fn with_bytes(mut bytes: Vec<u8>) -> Self {
+        bytes.clear();
+        Self {
+            bytes,
+            attachments: Vec::new(),
+        }
+    }
+
     pub fn encode<T: Encode + ?Sized>(&mut self, value: &T) -> Result<(), EncodeError> {
         value.encode(self)
     }

@@ -10,7 +10,7 @@
 use core::cell::{Cell, OnceCell, UnsafeCell};
 use std::collections::HashMap;
 
-use libcompositing_rust::css_pixels::FfiCssPixelPoint;
+use libcompositing_rust::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use libcompositing_rust::scrolling::{SnapAreaIdentity, SnappedAreas};
 use libgc_api::Trace;
 
@@ -39,7 +39,7 @@ use crate::painting::ffi::{
 };
 use crate::painting::host::FfiSnapAreaIdentity;
 use crate::painting::style_queries::is_sticky_position;
-use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
+use crate::render_state::{ArenaChange, BegunRead, DocumentHost, RenderWait};
 use crate::stage::MainThread;
 
 /// The state a scroll-state() query reads. stuck, scrollable and scrolled are sets of physical edges, and snapped is a
@@ -120,7 +120,7 @@ pub(crate) fn snapped_areas_of_scroll_container(document: NodeRef, id: &FfiAsync
 }
 
 fn key(id: &FfiAsyncScrollNodeStableId) -> (i64, u8, u8) {
-    (id.node_id, id.kind, id.pseudo_element_type)
+    (id.node_id, id.kind as u8, id.pseudo_element_type)
 }
 
 fn set_has_containers(document: NodeRef, state: &DocumentScrollState) {
@@ -363,21 +363,15 @@ pub unsafe extern "C" fn rust_css_scroll_state_container_queried(container: &Nod
 /// Records the direction of a relative scroll of the scrolling box in `row` by `delta`, which scroll-state(scrolled)
 /// reads for the element whose scrolling box it is. The direction is kept whether or not the element is a query
 /// container yet, so a query that starts asking later reads it too.
-///
-/// # Safety
-///
-/// The document must be live, `host` its host, `read` a read of it, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_css_did_scroll_relatively(
-    document: &NodeCell,
+pub(crate) fn did_scroll_relatively(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
     host: &DocumentHost,
-    read: &BegunRead,
+    wait: impl RenderWait,
     row: NodeSlotId,
-    delta: FfiCssPixelPoint,
+    delta: CssPixelPoint,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    let rows = host.fresh_rows(read);
+    let rows = host.fresh_rows(wait);
     let Some(node) = rows.node(row) else {
         return;
     };
@@ -386,7 +380,7 @@ pub unsafe extern "C" fn rust_css_did_scroll_relatively(
         if node.generated_for != 0 {
             return;
         }
-        element = dom_node_of_row(&mut main_thread, document, &rows, row).filter(|node| node.is_element());
+        element = dom_node_of_row(main_thread, document, &rows, row).filter(|node| node.is_element());
         if element.is_none() {
             return;
         }
@@ -416,8 +410,8 @@ pub unsafe extern "C" fn rust_css_did_scroll_relatively(
         };
     }
     match element {
-        Some(element) => set_last_relative_scroll_direction(&mut main_thread, element, direction),
-        None => ensure_scroll_state(&mut main_thread, document)
+        Some(element) => set_last_relative_scroll_direction(main_thread, element, direction),
+        None => ensure_scroll_state(main_thread, document)
             .viewport_last_relative_scroll_direction
             .set(direction),
     }
@@ -526,27 +520,19 @@ pub unsafe extern "C" fn rust_css_snapshot_post_layout_state(
 // content change.
 /// Records the snap areas `x` and `y` the scroll container `id` of `document` is snapped to, in each axis the selection
 /// evaluated. Returns whether it was already snapped to each of them, and to some.
-///
-/// # Safety
-///
-/// The document must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_css_record_snapped_areas(
-    document: &NodeCell,
+pub(crate) fn record_snapped_areas<Area: Copy + Into<SnapAreaIdentity>>(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
     id: &FfiAsyncScrollNodeStableId,
-    x: ak::Span<'_, FfiSnapAreaIdentity>,
-    y: ak::Span<'_, FfiSnapAreaIdentity>,
+    x: &[Area],
+    y: &[Area],
     evaluated_x: bool,
     evaluated_y: bool,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    let (x, y) = (x.as_slice(), y.as_slice());
     // SAFETY: Nothing borrows the map across a call out of this module.
-    let map = unsafe { &mut *ensure_scroll_state(&mut main_thread, document).snapped_areas.get() };
-    let is_subset_of = |areas: &[FfiSnapAreaIdentity], other_areas: &[SnapAreaIdentity]| {
-        areas.iter().all(|&area| other_areas.contains(&area.into()))
-    };
+    let map = unsafe { &mut *ensure_scroll_state(main_thread, document).snapped_areas.get() };
+    let is_subset_of =
+        |areas: &[Area], other_areas: &[SnapAreaIdentity]| areas.iter().all(|&area| other_areas.contains(&area.into()));
     let mut snapped_areas = map.remove(&key(id)).unwrap_or_default();
     let re_snapped_to_same_areas =
         !(x.is_empty() && y.is_empty()) && is_subset_of(x, &snapped_areas.x) && is_subset_of(y, &snapped_areas.y);

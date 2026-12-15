@@ -81,14 +81,4 @@ Compositing::SnapDestination adjust_scroll_destination_for_snapping(Layout::Node
     return result;
 }
 
-Compositing::SnapDestination select_resnap_destination(Layout::Node const& snap_container, CSSPixelPoint current_offset, ResnapSelection const& selection)
-{
-    Compositing::SnapDestination result { current_offset };
-    if (!has_committed_box(snap_container))
-        return result;
-    auto const& scroll_container = selection.scroll_container;
-    Layout::RustFFI::render_state_select_resnap_destination(snap_container.document_host(), committed_row_slot(snap_container), current_offset, &snap_container.document(), scroll_container.node_id.value(), to_underlying(scroll_container.kind), scroll_container.pseudo_element_type, selection.focused_node.ptr(), selection.targeted_element.ptr(), &result, receive_snap_destination);
-    return result;
-}
-
 }

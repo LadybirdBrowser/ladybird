@@ -111,7 +111,6 @@ static IPC::MessageBuffer encode_for_rust(T const& value)
 
 void NavigablePresenter::lend_seal(SealedPresentation const& sealed, Function<void(Layout::RustFFI::FfiSeal const&)> const& take) const
 {
-    auto scroll_requests = encode_for_rust(sealed.scroll_requests);
     auto keyboard_scroll_state = encode_for_rust(sealed.keyboard_scroll_state);
     Layout::RustFFI::FfiSeal seal {
         .presenter = m_presenter,
@@ -119,8 +118,8 @@ void NavigablePresenter::lend_seal(SealedPresentation const& sealed, Function<vo
         .has_visual_context_tree_structural_epoch = sealed.visual_context_tree_structural_epoch.has_value(),
         .visual_context_tree_structural_epoch = sealed.visual_context_tree_structural_epoch.value_or(0),
         .sends_visual_context_tree = sealed.sends_visual_context_tree,
-        .encoded_scroll_requests = scroll_requests.data().data(),
-        .encoded_scroll_requests_size = scroll_requests.data().size(),
+        .encoded_scroll_requests = sealed.encoded_scroll_requests.data(),
+        .encoded_scroll_requests_size = sealed.encoded_scroll_requests.size(),
         .encoded_keyboard_scroll_state = keyboard_scroll_state.data().data(),
         .encoded_keyboard_scroll_state_size = keyboard_scroll_state.data().size(),
         .context_id = sealed.context_id.value(),

@@ -1104,11 +1104,8 @@ void EventLoop::update_the_rendering()
 
     // 9. For each doc of docs, run the scroll steps for doc. [CSSOMVIEW]
     for (auto& document : docs) {
-        if (auto navigable = document->navigable()) {
-            navigable->process_main_thread_smooth_scrolls();
-            navigable->adopt_pending_async_scroll_offsets();
-            navigable->end_scroll_sequences_that_completed_since_the_last_frame();
-        }
+        if (auto navigable = document->navigable())
+            navigable->run_scrolls_for_rendering_update();
         // AD-HOC: A text control that script edited reveals its cursor now, once for all of the edits. See the note
         //         at FormAssociatedTextControlElement::reveal_cursor_if_pending().
         if (auto* text_control = as_if<FormAssociatedTextControlElement>(document->focused_area().ptr()))
@@ -1276,7 +1273,8 @@ static void update_style_and_layout_for_rendering(DOM::Document& document, u64 u
 
             // AD-HOC: A user scroll gesture that ended while layout was out of date could not select the snap
             //         position it ends at, so it does now.
-            navigable->snap_user_scroll_gestures_that_awaited_layout();
+            if (navigable->has_scrolling_work(ScrollingWork::SnapsGesturesAfterLayout))
+                web_navigable_scrolling_snap_user_scroll_gestures_that_awaited_layout(navigable->scrolling());
         }
 
         // https://github.com/whatwg/html/pull/11613

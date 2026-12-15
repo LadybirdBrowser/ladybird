@@ -43,6 +43,8 @@ enum class CompositorScrollRequest : u8 {
     OffsetReport,
     ProgrammaticJump,
     UserInputJump,
+    // A programmatic jump that the compositor is asked for even if the box was already where it is stored to.
+    ProgrammaticJumpEvenIfUnmoved,
 };
 
 CSSPixelPoint scroll_offset(Layout::Node const&);
@@ -60,7 +62,6 @@ WheelScrollableAxes wheel_scrollable_axes(Layout::Node const&);
 bool could_be_scrolled_by_wheel_event(Layout::Node const&);
 WEB_API Optional<Web::AsyncScrollNodeStableID> async_scroll_node_stable_id(Layout::Node const&);
 ScrollHandled set_scroll_offset(Layout::Node&, CSSPixelPoint, CompositorScrollRequest);
-ScrollHandled scroll_by(Layout::Node&, double delta_x, double delta_y);
 WEB_API Layout::Node* first_wheel_scrollable_box_in_containing_block_chain(Layout::Node const&);
 // The nearest box in the containing block chain, the given one included, that the wheel can scroll along the axis, if
 // no box before it keeps the scrolls along that axis to itself. When there is none, `chain_passes_scrolls_on` says if

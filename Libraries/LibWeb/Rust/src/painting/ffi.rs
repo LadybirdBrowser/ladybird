@@ -25,7 +25,8 @@ mod main_thread_entries;
 pub(crate) use main_thread_entries::{
     MainThreadFfiEntry, all_point_hits, caret_at_point, hit_caret_position, layout_row_paintable_maximum_scroll_offset,
     layout_row_paintable_minimum_scroll_offset, layout_row_paintable_wheel_scrollable_axes, main_visual_context_tree,
-    render_state_is_scroll_snap_container, render_state_sticky_device_offset, take_recording_traces, topmost_point_hit,
+    render_state_is_scroll_snap_container, render_state_sticky_device_offset, select_resnap_destination,
+    select_snap_destination, take_recording_traces, topmost_point_hit,
 };
 
 crate::render_state::held_node_entries!();

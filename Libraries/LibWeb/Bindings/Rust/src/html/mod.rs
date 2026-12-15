@@ -292,6 +292,8 @@ pub(crate) mod navigable;
 #[cfg(not(test))]
 pub(crate) mod navigable_container;
 #[cfg(not(test))]
+pub(crate) mod navigable_scrolling;
+#[cfg(not(test))]
 pub(crate) mod navigate_event;
 #[cfg(not(test))]
 pub(crate) mod navigation;
