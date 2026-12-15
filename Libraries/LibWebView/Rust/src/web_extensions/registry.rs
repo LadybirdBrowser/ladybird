@@ -1513,8 +1513,8 @@ impl ExtensionRegistry {
             self.load_sources.remove(&id);
         }
         self.installed_package_will_change(&pending.prompt.id);
-        let path = match self.installed.install(&pending.staged_package, &pending.prompt, now) {
-            Ok((_, path)) => path,
+        let (installed, path) = match self.installed.install(&pending.staged_package, &pending.prompt, now) {
+            Ok(installed) => installed,
             Err(error) => {
                 std::fs::remove_file(&pending.staged_package).ok();
                 return Err(error.into());
@@ -1527,7 +1527,9 @@ impl ExtensionRegistry {
             uuids.bind(&id, &path, &pending.uuid).ok();
         }
         // NB: An extension that is developed with the same ID keeps the installed one from loading until the next start.
-        let change = if self.loaded_installed.contains_key(&id) {
+        let change = if !installed.enabled {
+            InstalledChange::Done
+        } else if self.loaded_installed.contains_key(&id) {
             InstalledChange::ReloadNow
         } else if self.loaded_versions.contains_key(&id) {
             InstalledChange::AtNextStart
@@ -2473,6 +2475,50 @@ mod tests {
     }
 
     #[test]
+    fn an_update_keeps_a_disabled_extension_disabled() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let id = "installed@example.com";
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        registry.answer_install(request, true, 1).unwrap();
+        registry.set_installed_enabled(id, false).unwrap();
+        registry.set_pinned_to_toolbar(id, false).unwrap();
+
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v2.xpi", INSTALLED_V2))
+            .unwrap();
+        assert_eq!(
+            registry.answer_install(request, true, 2).unwrap(),
+            Some((id.to_owned(), InstalledChange::Done))
+        );
+        let state = &registry.installed()[0];
+        assert!(!state.extension.enabled && !state.is_loaded);
+        assert!(!profile_registry(&profile).installed()[0].extension.enabled);
+        assert!(!registry.is_pinned_to_toolbar(id));
+
+        assert_eq!(
+            registry.set_installed_enabled(id, true).unwrap(),
+            InstalledChange::LoadNow
+        );
+        assert_eq!(registry.load_installed(id).unwrap().manifest.version, "2");
+
+        // Installing the installed version again is how the user asks for a disabled extension back.
+        registry.set_installed_enabled(id, false).unwrap();
+        registry.did_unload(id);
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v2-again.xpi", INSTALLED_V2))
+            .unwrap();
+        assert_eq!(
+            registry.answer_install(request, true, 3).unwrap(),
+            Some((id.to_owned(), InstalledChange::LoadNow))
+        );
+        assert!(registry.installed()[0].extension.enabled);
+    }
+
+    #[test]
     fn a_disabled_extension_does_not_load_and_a_removed_one_loses_its_data() {
         let profile = TemporaryDirectory::new("profile");
         let downloads = TemporaryDirectory::new("downloads");
@@ -3090,6 +3136,7 @@ mod tests {
         registry.did_unload(&id);
         install(&mut registry, "v2.xpi", INSTALLED_V2, 4);
         install(&mut registry, "v1.xpi", INSTALLED_V1, 5);
+        registry.set_installed_enabled(&id, true).unwrap();
         let mut restarted = profile_registry(&profile);
         restarted.prepare_installed_for_start(ProfileOwnership::Owner);
         let updated = restarted.load_installed(&id).unwrap();
