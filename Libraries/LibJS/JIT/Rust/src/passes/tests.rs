@@ -20,6 +20,11 @@ fn verify(graph: &Graph) -> Result<(), String> {
     verify_with(graph, &crate::test_work()).map_err(|errors| errors.to_string())
 }
 
+fn run_with_dominators(pass: super::DominatorPass, graph: &mut Graph) {
+    let work = crate::test_zone();
+    pass(graph, work, &mut Dominators::new_in(work));
+}
+
 fn node<'z>(graph: &mut Graph<'z>, op: Op<'z>, inputs: Vec<NodeId>, repr: Option<Repr>) -> NodeId {
     graph.add_node(Node {
         op,
@@ -350,7 +355,7 @@ fn element_counts_move_out_of_loops_that_only_store_elements() {
     graph.blocks[2].control = Some(ret);
     verify(&graph).unwrap();
 
-    super::licm::run(&mut graph, crate::test_zone());
+    run_with_dominators(super::licm::run, &mut graph);
     assert!(graph.blocks[0].body.contains(&length), "{:?}", graph.blocks);
     assert_eq!(graph.blocks[1].body, vec![store]);
 }
@@ -409,7 +414,7 @@ fn loads_of_slots_that_nothing_writes_move_out_of_loops_that_call() {
     graph.blocks[2].control = Some(ret);
     verify(&graph).unwrap();
 
-    super::licm::run(&mut graph, crate::test_zone());
+    run_with_dominators(super::licm::run, &mut graph);
     assert_eq!(graph.blocks[0].body, vec![unwritten], "{:?}", graph.blocks);
     assert_eq!(graph.blocks[1].body, vec![written, call]);
     verify(&graph).unwrap();
@@ -622,7 +627,7 @@ fn typed_array_storage_metadata_moves_out_of_loops_that_also_grow_an_array() {
     let ret = node(&mut graph, Op::Return, vec![object], None);
     graph.blocks[2].control = Some(ret);
     verify(&graph).unwrap();
-    super::licm::run(&mut graph, crate::test_zone());
+    run_with_dominators(super::licm::run, &mut graph);
     for metadata in [length, offset, data] {
         assert!(graph.blocks[0].body.contains(&metadata));
     }
@@ -1322,7 +1327,7 @@ fn hoisted_checks_gate_exits_by_the_loop_headers_executable() {
         graph.blocks[2].control = Some(ret);
         graph.exit_sites.push((failed_executable, 77, ExitKind::NotObject));
         verify(&graph).unwrap();
-        super::licm::run(&mut graph, crate::test_zone());
+        run_with_dominators(super::licm::run, &mut graph);
         verify(&graph).unwrap();
         assert_eq!(graph.blocks[0].body.contains(&check), failed_executable == 0);
         let recovery = graph.frame_state(graph.node(check).frame_state.unwrap());
@@ -1554,7 +1559,7 @@ fn overflow_checks_removed_by_bounds_checks_check_the_counters_of_their_counts()
         graph.blocks[5].control = Some(ret);
 
         verify(&graph).unwrap();
-        super::bounds_check_elimination::run(&mut graph, crate::test_zone());
+        run_with_dominators(super::bounds_check_elimination::run, &mut graph);
         verify(&graph).unwrap();
 
         let guarded = graph.blocks[1].body.iter().any(|node| {
