@@ -1326,9 +1326,8 @@ impl<'a> TreeBuilderHost<'a> {
     /// rules style no `::selection` still holds one inherited from an ancestor's, which the
     /// published pseudo-element mask does not show.
     fn holds_highlight_style(&self, element: StyleNodeID) -> bool {
-        self.arena().with_style_store(|engine| {
-            crate::layout::tree_plan::planner::element_holds_highlight_style(engine, element)
-        })
+        self.arena()
+            .with_style_store(|engine| engine.publishes_highlight_style(element))
     }
 
     /// The row the document's viewport is built in, stamped out of its kind and the document's

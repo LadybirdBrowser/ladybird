@@ -1742,6 +1742,15 @@ impl ComputedGroupSets {
         Some(self.final_style_record(row.installed?, row.installed_overlay_slot))
     }
 
+    /// Look up the element's pseudo-elements once for both the built-in and the named
+    /// highlights. Like pseudo_style_record_of(), count only rows with an installed record.
+    pub(super) fn has_highlight_style(&self, node: StyleNodeID) -> bool {
+        self.pseudo_rows(node).iter().any(|row| {
+            row.installed.is_some()
+                && (!row.highlight_name.is_none() || super::pipeline::HIGHLIGHT_KINDS.contains(&row.kind))
+        })
+    }
+
     pub(super) fn custom_highlight_records(
         &self,
         node: StyleNodeID,
@@ -2179,6 +2188,31 @@ mod tests {
             false,
         )
         .expect("the target holds a record")
+    }
+
+    #[test]
+    fn only_installed_highlights_count_towards_an_elements_highlight_styles() {
+        use super::super::pipeline::{HIGHLIGHT_KINDS, PseudoElementTarget};
+        use super::super::publication::pseudo_kind::BEFORE;
+
+        let mut sets = ComputedGroupSets::default();
+        let node = StyleNodeID::element(1);
+        let record = assign(&mut sets, ComputedStyleTarget::new(node, BEFORE), 0, 0);
+        assert!(!sets.has_highlight_style(node));
+
+        let named = PseudoElementTarget::custom_highlight(super::StyleAtomID(7));
+        for target in HIGHLIGHT_KINDS
+            .map(PseudoElementTarget::of_kind)
+            .into_iter()
+            .chain([named])
+        {
+            sets.ensure_pseudo_row(node, target);
+            assert!(!sets.has_highlight_style(node));
+            sets.assign_installed_pseudo_record_of(node, target, record);
+            assert!(sets.has_highlight_style(node));
+            assert_eq!(sets.remove_pseudo_of(node, target), Some(record));
+            assert!(!sets.has_highlight_style(node));
+        }
     }
 
     #[test]

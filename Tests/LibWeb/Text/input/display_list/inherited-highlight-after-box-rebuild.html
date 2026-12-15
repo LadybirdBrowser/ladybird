@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .marked::highlight(example) { background-color: rgb(41, 52, 63); }
+    span::before { content: "("; }
+    span::after { content: ")"; }
+</style>
+<div id="parentBox"><span id="target">abc</span></div>
+<script>
+    test(() => {
+        const range = document.createRange();
+        range.selectNodeContents(target);
+        CSS.highlights.set("example", new Highlight(range));
+
+        const paintsHighlight = () => internals.dumpDisplayList().includes("rgb(41, 52, 63)");
+        println(paintsHighlight());
+        parentBox.className = "marked";
+        println(paintsHighlight());
+        parentBox.style.display = "contents";
+        println(paintsHighlight());
+        parentBox.className = "";
+        println(paintsHighlight());
+    });
+</script>
