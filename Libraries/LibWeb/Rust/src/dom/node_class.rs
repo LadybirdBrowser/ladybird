@@ -152,6 +152,10 @@ pub const NODE_CLASS_HAS_RESET_ALGORITHM: u16 = 1 << 10;
 /// The form-associated element steps act only on form and disabled.
 pub(super) const NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS: u16 = 1 << 11;
 
+/// Whether any of the class's attribute change steps can do work on a newly created element
+/// that has no parent yet.
+pub(super) const NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS: u16 = 1 << 12;
+
 #[cfg(not(test))]
 unsafe extern "C" {
     /// The NODE_CLASS_HAS_* bits of each class of nodes, by class id, which DOM/NodeClassSteps.cpp defines.
@@ -187,7 +191,11 @@ static ladybird_dom_node_class_attribute_change_name_masks: [u64; NODE_CLASS_ID_
 // A C++ class that lists the names it acts on cannot list id or class, see
 // lists_neither_id_nor_class() in DOM/NodeClassSteps.cpp.
 const fn cxx_class_steps(steps: u16, attribute_names: u64) -> u16 {
-    if steps & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS != 0 && attribute_names == u64::MAX {
+    if steps & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS == 0 {
+        return steps;
+    }
+    let steps = steps | NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS;
+    if attribute_names == u64::MAX {
         steps | NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS
     } else {
         steps
@@ -240,7 +248,8 @@ pub(super) unsafe fn add_cxx_class_steps() {
             *steps |= NODE_CLASS_HAS_INSERTION_STEPS
                 | NODE_CLASS_HAS_REMOVING_STEPS
                 | NODE_CLASS_HAS_MOVING_STEPS
-                | NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
+                | NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS
+                | NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS;
         }
     }
 }
