@@ -506,8 +506,9 @@ impl ArenaChange {
             Self::Layout(change) => (false, change.may_move_facts()),
             Self::Style(change) => (change.may_move_facts(), change.may_move_facts()),
             Self::Engine(write) => (write.may_move_facts(), write.may_move_facts()),
-            Self::DetachForRemoval(_)
-            | Self::ReinheritAnonymousDescendants(_)
+            // Detaching boxes may pin or release style records but stages no style input.
+            Self::DetachForRemoval(_) => (false, true),
+            Self::ReinheritAnonymousDescendants(_)
             | Self::ReinheritDisplayContentsText(_)
             | Self::RefreshFirstLetterStyles
             | Self::Rule { .. } => (true, true),
