@@ -1,0 +1,18 @@
+Ladybird keeps a bodyless HTML document render-blocked while its
+navigation parser is pending or active. That covers the time spent
+waiting for bytes to sniff the encoding. Gecko checks for the loading
+state in Document::IsRenderBlocked(), which covers that interval too.
+
+Ladybird deliberately holds the first rendering for a matching style
+sheet linked by script, even after the body exists. That avoids a
+flash of unstyled content. Blink, Gecko and WebKit only treat parser-
+created style sheet links as implicitly potentially render-blocking.
+See HTMLLinkElement::IsPotentiallyRenderBlocking() in Blink and Gecko
+and HTMLLinkElement::isImplicitlyPotentiallyRenderBlocking() in WebKit.
+
+In Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5, the child
+animation frame callback ran before the sheet loaded in all three
+cases. The parent waited for the link and body directly, since the
+second script in the iframe never signaled readiness in WebKit while
+the response was held. All three kept running callbacks after the
+first rendering when the parent removed the body.
