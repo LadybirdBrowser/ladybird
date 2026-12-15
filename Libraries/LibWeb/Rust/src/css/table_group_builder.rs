@@ -2035,13 +2035,13 @@ fn build_border_group(
     used_color_scheme: u8,
     parent: GroupShares<'_>,
 ) -> *const c_void {
-    let generic = build_generic_group(group_index::BORDER, values, input, used_color_scheme, parent);
-    if !generic.is_null() {
-        return generic;
-    }
     let Some(entries) = gather_group_entries(group_index::BORDER, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
+    let generic = build_style_group(group_index::BORDER, &entries, parent);
+    if !generic.is_null() {
+        return generic;
+    }
     let retained = |property| ComputedStyleValueHandle::from_retained(values.handle(property));
     let has_noninitial_border_radii = [
         property_id::BORDER_BOTTOM_LEFT_RADIUS,
@@ -2314,20 +2314,14 @@ fn build_inherited_list_table_group(
     used_color_scheme: u8,
     parent: GroupShares<'_>,
 ) -> *const c_void {
-    let generic = build_generic_group(
-        group_index::INHERITED_LIST_TABLE,
-        values,
-        input,
-        used_color_scheme,
-        parent,
-    );
-    if !generic.is_null() {
-        return generic;
-    }
     let Some(entries) = gather_group_entries(group_index::INHERITED_LIST_TABLE, values, input, used_color_scheme)
     else {
         return std::ptr::null();
     };
+    let generic = build_style_group(group_index::INHERITED_LIST_TABLE, &entries, parent);
+    if !generic.is_null() {
+        return generic;
+    }
 
     crate::css::computed_values::build_group_payload_with_rust_fill(
         group_index::INHERITED_LIST_TABLE,
@@ -2364,13 +2358,13 @@ fn build_content_group(
     used_color_scheme: u8,
     parent: GroupShares<'_>,
 ) -> *const c_void {
-    let generic = build_generic_group(group_index::CONTENT, values, input, used_color_scheme, parent);
-    if !generic.is_null() {
-        return generic;
-    }
     let Some(entries) = gather_group_entries(group_index::CONTENT, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
+    let generic = build_style_group(group_index::CONTENT, &entries, parent);
+    if !generic.is_null() {
+        return generic;
+    }
 
     crate::css::computed_values::build_group_payload_with_rust_fill(
         group_index::CONTENT,
@@ -2668,18 +2662,17 @@ fn build_misc_layout_group(
     let native_appearance_disabled = values.native_appearance_disabled();
     let user_agent_margin_sides = values.user_agent_margin_sides();
 
+    let Some(entries) = gather_group_entries(group_index::MISC_LAYOUT, values, input, used_color_scheme) else {
+        return std::ptr::null();
+    };
     // NB: The generic builder only decodes property values, which leaves native_appearance_disabled and
     //     user_agent_margin_sides at their defaults.
     if !native_appearance_disabled && user_agent_margin_sides == 0 {
-        let generic = build_generic_group(group_index::MISC_LAYOUT, values, input, used_color_scheme, parent);
+        let generic = build_style_group(group_index::MISC_LAYOUT, &entries, parent);
         if !generic.is_null() {
             return generic;
         }
     }
-
-    let Some(entries) = gather_group_entries(group_index::MISC_LAYOUT, values, input, used_color_scheme) else {
-        return std::ptr::null();
-    };
 
     let resolve_length = |data: &StyleValueData| -> Option<CssPixels> {
         let pixels = match data {
@@ -2799,17 +2792,16 @@ fn build_misc_interaction_group(
         .animated_overlay()
         .map_or(&[][..], |overlay| overlay.implicit_will_change.as_slice());
 
+    let Some(entries) = gather_group_entries(group_index::MISC_INTERACTION, values, input, used_color_scheme) else {
+        return std::ptr::null();
+    };
     // NB: The generic builder only decodes property values, which leaves implicit_will_change empty.
     if implicit_will_change.is_empty() {
-        let generic = build_generic_group(group_index::MISC_INTERACTION, values, input, used_color_scheme, parent);
+        let generic = build_style_group(group_index::MISC_INTERACTION, &entries, parent);
         if !generic.is_null() {
             return generic;
         }
     }
-
-    let Some(entries) = gather_group_entries(group_index::MISC_INTERACTION, values, input, used_color_scheme) else {
-        return std::ptr::null();
-    };
 
     let Some(StyleValueData::ScrollbarGutter {
         value: scrollbar_gutter,
@@ -3004,13 +2996,13 @@ fn build_anchor_group(
     used_color_scheme: u8,
     parent: GroupShares<'_>,
 ) -> *const c_void {
-    let generic = build_generic_group(group_index::ANCHOR, values, input, used_color_scheme, parent);
-    if !generic.is_null() {
-        return generic;
-    }
     let Some(entries) = gather_group_entries(group_index::ANCHOR, values, input, used_color_scheme) else {
         return std::ptr::null();
     };
+    let generic = build_style_group(group_index::ANCHOR, &entries, parent);
+    if !generic.is_null() {
+        return generic;
+    }
 
     let custom_idents = |property| {
         let mut names = Vec::new();
