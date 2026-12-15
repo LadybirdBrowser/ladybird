@@ -1,0 +1,10 @@
+{
+    "manifest_version": 2,
+    "name": "onAuthRequired test extension",
+    "version": "1.0",
+    "permissions": ["webRequest", "webRequestAuthProvider", "*://*.authrequired.localhost/*"],
+    "background": {
+        "scripts": ["background.js"]
+    },
+    "web_accessible_resources": ["war/*"]
+}

@@ -1,0 +1,10 @@
+{
+    "manifest_version": 2,
+    "name": "onAuthRequired page only test extension",
+    "version": "1.0",
+    "permissions": ["webRequest", "webRequestBlocking", "*://api.authrequired.localhost/*"],
+    "background": {
+        "scripts": ["background.js"]
+    },
+    "web_accessible_resources": ["war/*"]
+}
