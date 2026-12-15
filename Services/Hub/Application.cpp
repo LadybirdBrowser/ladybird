@@ -876,6 +876,15 @@ Optional<Gfx::GpuDeviceIdentity> Application::platform_presentation_gpu_device()
     return WebView::Application::platform_presentation_gpu_device();
 }
 
+Optional<Gfx::DrmRenderNode> Application::platform_presentation_render_node() const
+{
+    if (m_host)
+        return m_host->platform_presentation_render_node();
+    if (auto const* info = ui_info())
+        return info->presentation_render_node;
+    return WebView::Application::platform_presentation_render_node();
+}
+
 Vector<u64> Application::platform_presentation_drm_format_modifiers() const
 {
     if (m_host)

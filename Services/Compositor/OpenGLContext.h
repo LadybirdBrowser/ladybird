@@ -8,6 +8,7 @@
 
 #include <AK/NonnullOwnPtr.h>
 #include <AK/NonnullRefPtr.h>
+#include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/RefPtr.h>
 #include <AK/StringView.h>
@@ -15,6 +16,7 @@
 #include <Compositor/PaintingSurface.h>
 #include <Compositor/PresentableSurface.h>
 #include <LibCompositing/WebGL/Types.h>
+#include <LibGfx/DrmRenderNode.h>
 #include <LibGfx/Forward.h>
 #include <LibGfx/Size.h>
 
@@ -25,6 +27,14 @@ class SkImage;
 #endif
 
 namespace Compositor {
+
+enum class WebGLDisplayPolicy {
+    AllowDmaBuf,
+    UseCPUSurfaces,
+    Reject,
+};
+
+WebGLDisplayPolicy webgl_display_policy(Optional<Gfx::DrmRenderNode> intended, Optional<Gfx::DrmRenderNode> reported);
 
 class OpenGLContext {
 public:
@@ -40,6 +50,7 @@ public:
         bool premultiplied_alpha;
     };
 
+    static void set_presentation_render_node(Gfx::DrmRenderNode);
     static OwnPtr<OpenGLContext> create(RefPtr<Gfx::SkiaBackendContext>, WebGLVersion, DrawingBufferOptions);
     static void const* address_of_function(char const* name);
 
@@ -114,6 +125,7 @@ private:
     void create_texture_from_egl_image(ColorBuffer&);
 #endif
 #ifdef ENABLE_WEBGL
+    static OwnPtr<OpenGLContext> create_on_display(RefPtr<Gfx::SkiaBackendContext> const&, WebGLVersion, DrawingBufferOptions, void* native_display, Optional<Gfx::DrmRenderNode>);
     void allocate_cpu_painting_surface(ColorBuffer&);
     void copy_default_framebuffer_to_cpu_painting_surface();
 #endif

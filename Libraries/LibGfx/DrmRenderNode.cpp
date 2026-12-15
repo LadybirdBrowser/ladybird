@@ -37,6 +37,14 @@ Optional<DrmRenderNode> DrmRenderNode::from_string(StringView string)
 }
 
 #ifdef USE_VULKAN_DMABUF_IMAGES
+Optional<DrmRenderNode> DrmRenderNode::from_device_path(char const* path)
+{
+    struct stat device {};
+    if (!path || stat(path, &device) < 0 || !S_ISCHR(device.st_mode))
+        return {};
+    return DrmRenderNode { static_cast<u32>(major(device.st_rdev)), static_cast<u32>(minor(device.st_rdev)) };
+}
+
 ErrorOr<int> DrmRenderNode::open() const
 {
     auto path = ByteString::formatted("/dev/dri/renderD{}", minor);

@@ -28,6 +28,8 @@ struct DrmRenderNode {
     static Optional<DrmRenderNode> from_string(StringView);
 
 #ifdef USE_VULKAN_DMABUF_IMAGES
+    static Optional<DrmRenderNode> from_device_path(char const*);
+
     // Opens the node for reading and writing, which only succeeds if it is the device these numbers name.
     ErrorOr<int> open() const;
 #endif
