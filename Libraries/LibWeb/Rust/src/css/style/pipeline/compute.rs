@@ -2556,10 +2556,8 @@ impl<'a> DecidedWinners<'_, 'a> {
         let ClassifiedWinner {
             value,
             computation,
-            reads,
+            mut reads,
         } = classified;
-        let mut custom_properties = reads.custom_properties;
-        self.reads.custom_property_reads.append(&mut custom_properties);
         self.reads.reads_unnamed_custom_properties |= reads.unnamed_custom_properties;
         self.reads.substitution_reads |= reads.substitution;
         let property = winner.property;
@@ -2585,6 +2583,14 @@ impl<'a> DecidedWinners<'_, 'a> {
             self.reads.reads_parent_font_metric_lengths |= is_font_size || line_height_reads;
         }
         self.reads.environment_reads |= reads.environment | property_environment_reads(property);
+        // The first winner that reads custom properties already owns a list we can keep.
+        if !reads.custom_properties.is_empty() {
+            if self.reads.custom_property_reads.is_empty() {
+                self.reads.custom_property_reads = reads.custom_properties;
+            } else {
+                self.reads.custom_property_reads.append(&mut reads.custom_properties);
+            }
+        }
         let written = value.value();
         // https://drafts.csswg.org/css-cascade-5/#defaulting-keywords
         // A CSS-wide keyword's computed value is the initial value or the parent's computed
