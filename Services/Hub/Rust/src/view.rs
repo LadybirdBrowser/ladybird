@@ -30,6 +30,10 @@ unsafe extern "C" {
     pub fn hub_initialize_view(view: *mut CppView, traversable: *mut CanonicalTraversable) -> bool;
     pub fn hub_view_accepts_input(view: *const CppView) -> bool;
     pub fn hub_view_has_traversable(view: *const CppView) -> bool;
+    pub fn hub_view_needs_beforeunload_check(view: *const CppView) -> bool;
+    pub fn hub_view_keep_state_for_discarding(view: *mut CppView, id: *mut u64) -> bool;
+    pub fn hub_current_history_step_index(view: *const CppView) -> usize;
+    pub fn hub_history_step(view: *const CppView, index: usize, step: *mut i32) -> bool;
     pub fn hub_push_view_state(view: *mut CppView);
 }
 
@@ -110,6 +114,26 @@ impl View {
     pub(crate) fn has_traversable(&self) -> bool {
         // SAFETY: This reference keeps the native view alive.
         unsafe { hub_view_has_traversable(self.as_ptr()) }
+    }
+
+    pub(crate) fn needs_beforeunload_check(&self) -> bool {
+        // SAFETY: This reference keeps the native view alive.
+        unsafe { hub_view_needs_beforeunload_check(self.as_ptr()) }
+    }
+
+    pub(crate) fn keep_state_for_discarding(&self) -> Option<u64> {
+        let mut id = 0;
+        // SAFETY: The view is live and writes an ID on success.
+        unsafe { hub_view_keep_state_for_discarding(self.as_ptr(), &raw mut id) }.then_some(id)
+    }
+
+    pub(crate) fn history_step_at_delta(&self, delta: i32) -> Option<i32> {
+        // SAFETY: The view stays alive while we read its history on the browser thread.
+        let current = unsafe { hub_current_history_step_index(self.as_ptr()) };
+        let index = current.checked_add_signed(delta as isize)?;
+        let mut step = 0;
+        // SAFETY: The native history checks the index before writing the step.
+        unsafe { hub_history_step(self.as_ptr(), index, &raw mut step) }.then_some(step)
     }
 
     pub(crate) fn push_state(&self) {
