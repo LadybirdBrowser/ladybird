@@ -650,6 +650,7 @@ impl Generator<'_> {
         let environment = bindings.map(|bindings| self.enter_scope_environment(bindings, false));
         self.push_control(Control::Block { environment });
 
+        let functions_before_init = self.context.scope.nested_function_count();
         let mut row = first_row;
         if init != 0 {
             let is_expression = !matches!(
@@ -670,11 +671,11 @@ impl Generator<'_> {
         let per_iteration_bindings = (init != 0 && tree.node_tag(NodeId(init)) == tag::LET)
             .then_some(())
             .and(bindings.zip(environment));
-        // OPTIMIZATION: ForBodyEvaluation starts with CreatePerIterationEnvironment. A simple declaration
-        // like `let i = 0` cannot capture the initial environment, so the first iteration can use it directly.
-        // Later iterations still need fresh bindings, including on continue.
+        // OPTIMIZATION: The initial CreatePerIterationEnvironment of ForBodyEvaluation separates the
+        // first iteration from closures created by the initializer. Only nested functions and direct eval
+        // can capture its bindings. The copy before the update expression is still needed on continue.
         if let Some((bindings, environment)) = per_iteration_bindings
-            && !can_reuse_for_environment(tree, NodeId(init))
+            && (self.context.scope.nested_function_count() != functions_before_init || self.has_direct_eval())
         {
             self.copy_scope_environment(bindings, environment);
         }
@@ -1010,11 +1011,17 @@ impl Generator<'_> {
         let right = NodeId(tree.extra_at(tree.node_b(statement)));
         let bindings = self.begin_scope_bindings(position);
         // OPTIMIZATION: ForIn/OfHeadEvaluation puts the loop bindings in their dead zone while evaluating
-        // the RHS. Once the names are in scope, a read from a frame slot cannot observe that environment.
-        // The body still needs its own environment for each iteration.
+        // the RHS. Reading a local or `this` and following named properties cannot refer to a captured
+        // loop binding. Getters run in their own lexical environments. Check after declaring the loop
+        // names so that e.g. `for (const x of x.items)` still shadows the outer x.
         let environment = bindings.and_then(|bindings| {
-            let rhs = tree.skip_parens(right);
-            if tree.node_tag(rhs) == tag::IDENT && self.context.scope.is_local(Name(tree.node_a(rhs))) {
+            let mut base = tree.skip_parens(right);
+            while tree.node_tag(base) == tag::MEMBER {
+                base = tree.expression_a(base);
+            }
+            if tree.node_tag(base) == tag::THIS
+                || (tree.node_tag(base) == tag::IDENT && self.context.scope.is_local(Name(tree.node_a(base))))
+            {
                 return None;
             }
             Some(self.enter_scope_environment(bindings, false))
@@ -1846,20 +1853,6 @@ impl Generator<'_> {
         self.release_held_registers(held);
         Ok(())
     }
-}
-
-/// No initializer or pattern in the declaration can give a closure access to the loop head.
-fn can_reuse_for_environment(tree: &SyntaxTree<'_>, declaration: NodeId) -> bool {
-    tree.node_list(tree.node_a(declaration)).iter().all(|declarator| {
-        let target = NodeId(tree.node_a(declarator));
-        let initializer = tree.node_b(declarator);
-        tree.node_tag(target) == tag::IDENT_DECLARATION
-            && (initializer == 0
-                || matches!(
-                    tree.node_tag(NodeId(initializer)),
-                    tag::NUM | tag::STR | tag::TRUE | tag::FALSE | tag::NULL
-                ))
-    })
 }
 
 /// The value of an initializer of a field that is a literal.

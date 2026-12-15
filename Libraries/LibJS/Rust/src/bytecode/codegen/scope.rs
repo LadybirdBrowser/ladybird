@@ -361,6 +361,10 @@ impl CodeScope {
         resolution
     }
 
+    pub(super) fn nested_function_count(&self) -> usize {
+        self.nested_functions.len()
+    }
+
     pub(super) fn is_local(&mut self, name: Name) -> bool {
         self.binding_of(name)
             .is_some_and(|id| matches!(self.binding(id).location, Location::Local(_) | Location::Argument(_)))
@@ -1525,7 +1529,7 @@ impl Generator<'_> {
     }
 
     /// Whether an `eval` in the code can make any name mean something else.
-    fn has_direct_eval(&self) -> bool {
+    pub(super) fn has_direct_eval(&self) -> bool {
         self.context.scope.flags & function_flag::DIRECT_EVAL != 0
     }
 
