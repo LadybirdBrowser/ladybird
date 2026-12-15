@@ -1,0 +1,9 @@
+{
+    "manifest_version": 2,
+    "name": "CSP eval default test extension",
+    "version": "1.0",
+    "background": {
+        "scripts": ["background.js"]
+    },
+    "web_accessible_resources": ["page.html", "page.js"]
+}

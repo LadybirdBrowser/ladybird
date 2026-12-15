@@ -1,0 +1,10 @@
+{
+    "manifest_version": 2,
+    "name": "CSP eval test extension",
+    "version": "1.0",
+    "background": {
+        "scripts": ["background.js"]
+    },
+    "content_security_policy": "script-src 'self' 'unsafe-eval'; object-src 'self'",
+    "web_accessible_resources": ["page.html", "page.js"]
+}
