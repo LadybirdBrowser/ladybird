@@ -743,13 +743,13 @@ impl LayoutNodeArena {
                 data.parent.get(),
             )
         };
-        self.invalidate_one(node, AncestorInvalidation::ContentChange, node_is_box);
         let ancestor_intrinsic_sizes_after_change =
-            if node_is_box && self.box_contributes_to_no_ancestor_intrinsic_size(node) {
+            if node_is_box && Self::box_contributes_to_no_ancestor_intrinsic_size(data) {
                 AncestorIntrinsicSizes::Kept
             } else {
                 AncestorIntrinsicSizes::Reset
             };
+        self.invalidate_one(node, AncestorInvalidation::ContentChange, node_is_box);
 
         // A dirty node normally implies dirty ancestors, but the walk that marked a partial
         // relayout boundary stopped there and left its ancestors clean, so a through-ancestors
