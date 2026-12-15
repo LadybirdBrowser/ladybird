@@ -14,6 +14,7 @@
 
 use super::bridge::ElementBoxKind;
 use super::bridge::FfiElementArrival;
+use super::element_host_facts::HostFactSet;
 use super::index::AttributeFact;
 use super::index::FeatureValue;
 use super::index::LocalFeatureKey;
@@ -212,6 +213,12 @@ impl ProjectionWrites<'_> {
             self.count(InputKey::TreeRelations(node));
         }
         let facts = ArrivalFacts {
+            host_facts: HostFactSet {
+                adjustment_facts: arrival.adjustment_facts,
+                construction_facts: arrival.construction_facts,
+                box_kind: arrival.box_kind,
+                associated_pseudo_kind_plus_one: arrival.associated_pseudo_kind_plus_one,
+            },
             relations,
             tag: element.tag,
             folded_tag: element.folded_tag,
@@ -240,12 +247,6 @@ impl ProjectionWrites<'_> {
         self.projection.counters.add(Counter::RawMutationRecords, folded);
         self.projection.counters.add(Counter::LocalFeatureDeltas, folded);
         self.projection.write_arrival_facts(node, &facts);
-        self.projection.edit_host_facts(node, |set| {
-            set.adjustment_facts = arrival.adjustment_facts;
-            set.construction_facts = arrival.construction_facts;
-            set.box_kind = arrival.box_kind;
-            set.associated_pseudo_kind_plus_one = arrival.associated_pseudo_kind_plus_one;
-        });
     }
 
     /// Replace the element facts the style computation's adjustments read, answering the bits that moved.

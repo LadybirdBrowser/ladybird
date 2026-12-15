@@ -27,6 +27,7 @@ use super::super::super::element_declarations::{
     InlineDeclarationColumn, InlineDeclarationSnapshot, InlineDeclarations,
 };
 use super::super::super::element_host_facts::HostFactSet;
+use super::super::super::element_host_facts::HostFactSetID;
 use super::super::super::element_host_facts::HostFactSets;
 use super::ArrivalFacts;
 use super::Catalogs;
@@ -630,6 +631,16 @@ impl ProjectionWriter {
         });
     }
 
+    fn host_fact_set_id(&mut self, set: HostFactSet) -> HostFactSetID {
+        if set == HostFactSet::default() {
+            return HostFactSetID::default();
+        }
+        match self.host_fact_sets.id_of(&set) {
+            Some(id) => id,
+            None => Arc::make_mut(&mut self.host_fact_sets).intern(set),
+        }
+    }
+
     /// The host facts of the element as written.
     #[must_use]
     pub(in crate::css::style) fn written_host_facts(&self, node: StyleNodeID) -> HostFactSet {
@@ -652,10 +663,7 @@ impl ProjectionWriter {
         if set == previous {
             return previous;
         }
-        let id = match self.host_fact_sets.id_of(&set) {
-            Some(id) => id,
-            None => Arc::make_mut(&mut self.host_fact_sets).intern(set),
-        };
+        let id = self.host_fact_set_id(set);
         let slot = node.element_slot();
         self.rows.grow_to(slot + 1);
         self.slot_count = self.slot_count.max(slot + 1);
@@ -766,7 +774,9 @@ impl ProjectionWriter {
             self.relations_written.insert(node, node.element_slot());
             self.note_links_written(node);
         }
-        self.edit(node, |row| {
+        // The arrival already records the row as written, including any change of pseudo-element.
+        let host_facts = self.host_fact_set_id(arrival.host_facts);
+        let host_facts_changed = self.edit(node, |row| {
             if let Some(relations) = arrival.relations {
                 assert!(row.live(), "linking an identity that is not live");
                 row.links.parent = relations.parent;
@@ -785,7 +795,9 @@ impl ProjectionWriter {
             }
             facts.lists = lists;
             facts.refresh_dispatch_bloom();
+            std::mem::replace(&mut facts.host_facts, host_facts) != host_facts
         });
+        self.host_facts_written |= host_facts_changed;
     }
 
     pub(in crate::css::style) fn set_parts(&mut self, node: StyleNodeID, parts: &[StyleAtomID]) {
