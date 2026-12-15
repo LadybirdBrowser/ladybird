@@ -1,0 +1,53 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    // The API script of the user scripts runs as a content script of the extension before the user scripts, and gives
+    // each user script functions and globals in userScripts.onBeforeScript. Values that pass between the two are
+    // converted, so that neither gets an object of the other, and the page sees neither.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("user-scripts"));
+        const { nextMessage } = messageQueue();
+        const server = httpTestServer();
+        // NB: The user scripts of other copies go into the pages of their own host only.
+        const host = `${crypto.randomUUID()}.userscripts.localhost`;
+        const pageURL = new URL(
+            await server.createEcho("GET", `/user-scripts-api-script-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body:
+                    "<!DOCTYPE html><script>parent.postMessage({ line: `page: ${[typeof add, typeof evaluated, " +
+                    "typeof Object.prototype.polluted, typeof report].join(' ')}` }, '*')<\/script>",
+            })
+        );
+        pageURL.hostname = host;
+
+        const extensionPage = document.createElement("iframe");
+        extensionPage.src = `moz-extension://${uuid}/war/page.html`;
+        document.body.appendChild(extensionPage);
+        await nextMessage(message => message.ready);
+        try {
+            extensionPage.contentWindow.postMessage(
+                {
+                    command: "register",
+                    options: {
+                        js: [{ file: "/api-user.js" }],
+                        matches: [`*://${host}/*`],
+                        runAt: "document_start",
+                        allFrames: true,
+                        scriptMetadata: { name: "m" },
+                    },
+                },
+                "*"
+            );
+            println(`register: ${(await nextMessage(message => message.answer)).answer}`);
+            const frame = document.createElement("iframe");
+            frame.src = pageURL.href;
+            document.body.appendChild(frame);
+            for (let i = 0; i < 31; ++i) println((await nextMessage(message => message.line !== undefined)).line);
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

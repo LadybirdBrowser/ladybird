@@ -54,7 +54,8 @@ use crate::bindings::promise::{
 };
 use crate::bindings::realm_data::is_of_another_world;
 use crate::bindings::world_value::{
-    operation_promise_object_for_world_of_call, promise_object_for_world_of_call, set_value_for_world_of_call,
+    operation_promise_object_for_world_of_call, promise_object_for_world_of_call,
+    same_platform_object_in_realm as same_platform_object_in_realm_of, set_value_for_world_of_call,
     value_for_world_of_call,
 };
 use crate::bindings::{CallContext, Exception, WebIdlResult};
@@ -806,4 +807,13 @@ impl<T: ToWorldValue> ToWorldValue for IteratorResult<T> {
 /// promises they wait for in a promise of the realm, and for the values that exceptions throw into the realm.
 pub(in crate::bindings) fn value_for_world_of_realm(vm: &Vm, realm: Gc<raw::Realm>, value: raw::Value) -> raw::Value {
     CallContext::new(vm, realm).with_brand(|cx| value.to_world_value(cx).value)
+}
+
+/// The wrapper in the realm of the same platform object as the object, if it is one, which no script runs to find.
+pub(crate) fn same_platform_object_in_realm(
+    vm: &Vm,
+    realm: Gc<raw::Realm>,
+    object: Gc<raw::Object>,
+) -> Option<Gc<raw::Object>> {
+    same_platform_object_in_realm_of(vm, realm, object)
 }

@@ -81,8 +81,9 @@ pub use crate::layout_forward::{RawNativeFunctionPointer, RawNativeFunctionResul
 pub use crate::parser_error::ParserError;
 pub use crate::raw_native;
 pub use crate::runtime::abstract_operations::{
-    CanonicalIndexMode, call, can_be_held_weakly, canonical_numeric_index_string, construct, get_function_realm,
-    length_of_array_like, max_js_string_length, new_object_environment,
+    CanonicalIndexMode, call, can_be_held_weakly, canonical_numeric_index_string, construct,
+    create_list_from_array_like, get_function_realm, length_of_array_like, max_js_string_length,
+    new_object_environment,
 };
 pub use crate::runtime::accessor::{AccessorPart, NativeAccessorFunctions};
 pub use crate::runtime::agent::{AgentRecord, agent_can_suspend};
@@ -95,6 +96,7 @@ pub use crate::runtime::async_generator::AsyncGenerator;
 pub use crate::runtime::big_int::BigInt;
 pub use crate::runtime::big_int_object::BigIntObject;
 pub use crate::runtime::boolean_object::BooleanObject;
+pub use crate::runtime::bound_function::BoundFunction;
 pub use crate::runtime::byte_length::ByteLength;
 pub use crate::runtime::canonical_index::CanonicalIndex;
 pub use crate::runtime::completion::{Must, Throw, ThrowCompletionOr};
@@ -140,7 +142,7 @@ pub use crate::runtime::print::{PrintContext, print};
 pub use crate::runtime::promise::{Promise, PromiseState, RejectionOperation, promise_resolve, safe_promise_resolve};
 pub use crate::runtime::promise_capability::{PromiseCapability, new_promise_capability};
 pub use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
-pub use crate::runtime::property_descriptor::PropertyDescriptor;
+pub use crate::runtime::property_descriptor::{PropertyDescriptor, from_property_descriptor, to_property_descriptor};
 pub use crate::runtime::property_key::PropertyKey;
 pub use crate::runtime::proxy_object::ProxyObject;
 pub use crate::runtime::realm::{Realm, SharedArrayBufferBinding};
