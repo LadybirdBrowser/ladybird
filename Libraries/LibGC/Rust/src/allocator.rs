@@ -255,9 +255,7 @@ impl Allocator {
             (*descriptor).usable = false;
             AtomicPtr::from_ptr(&raw mut (*descriptor).evacuation).store(core::ptr::null_mut(), Ordering::Relaxed);
             (*descriptor).allocated = [0; CELL_BITMAP_WORDS];
-        }
-        for word in 0..CELL_BITMAP_WORDS {
-            self.mark_word(block, word).store(0, Ordering::Relaxed);
+            (*descriptor).clear_marks();
         }
         // SAFETY: The block is ours now, and its header is for C++ to fill in.
         unsafe { (self.config.initialize_block)(self.config.context, block as *mut c_void) };
@@ -575,7 +573,8 @@ impl Allocator {
         }
         stats.swept_blocks += 1;
         let live = bitmap::count(self.allocated(block));
-        self.clear_marks(block);
+        // SAFETY: As above. The sweep has finished with the marks of this block.
+        unsafe { (*descriptor).clear_marks() };
         if live == 0 {
             stats.freed_blocks += self.release_block(block, defer_decommit);
             return;
@@ -594,12 +593,6 @@ impl Allocator {
         !cfg!(feature = "address-sanitizer")
             && !self.destroys_cells
             && !unsafe { has_cells_moved_since_hashed(self.config.heap) }
-    }
-
-    fn clear_marks(&self, block: usize) {
-        for word in 0..CELL_BITMAP_WORDS {
-            self.mark_word(block, word).store(0, Ordering::Relaxed);
-        }
     }
 
     fn forget_cells_kept_by_pins(&self, block: usize) {

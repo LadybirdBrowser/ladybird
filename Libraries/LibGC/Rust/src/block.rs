@@ -108,6 +108,12 @@ impl BlockDescriptor {
         unsafe { AtomicU64::from_ptr(self.marked[word].get()) }
     }
 
+    pub(crate) fn clear_marks(&self) {
+        for word in 0..CELL_BITMAP_WORDS {
+            self.mark_word(word).store(0, Ordering::Relaxed);
+        }
+    }
+
     /// The evacuation state of the block, if a collection evacuates it.
     #[inline(always)]
     pub fn evacuation(&self) -> Option<&Evacuation> {
