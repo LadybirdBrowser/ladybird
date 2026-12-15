@@ -168,10 +168,7 @@ impl Generator<'_> {
         self.sweep_class(class, first_row, 0, 0)?;
         self.current_source_offset = SourceOffset(tree.node_pos(statement));
         let (value, _) = self.pop_operand();
-        // NB: Whatever comes after this may still see the binding uninitialized, in a function that got called early.
-        self.target_of_declaration(ident);
-        let target = self.pop_value();
-        self.store_to_target(target, value, true);
+        self.store_declared(ident, value, DeclarationKind::Let);
         self.end_of_statement();
         Ok(())
     }
@@ -786,12 +783,15 @@ impl Generator<'_> {
         };
 
         self.push_control(Control::Switch { break_label: end_label });
-        let initialized_locals = self.context.initialized_locals.clone();
+        let initialized_bindings = self.context.scope.initialized_bindings.clone();
         let mut row = discriminant.index() + 1;
         for (index, case) in cases.iter().enumerate() {
             self.bind_label(labels[index]);
             // NB: The code of a case runs without the cases before it having run.
-            self.context.initialized_locals.clone_from(&initialized_locals);
+            self.context
+                .scope
+                .initialized_bindings
+                .clone_from(&initialized_bindings);
             let test = tree.node_a(case);
             let first_statement_row = if test != 0 { test as usize + 1 } else { row };
             self.sweep_rows(first_statement_row, case.index())?;
@@ -799,7 +799,7 @@ impl Generator<'_> {
         }
         self.pop_control();
         self.bind_label(end_label);
-        self.context.initialized_locals = initialized_locals;
+        self.context.scope.initialized_bindings = initialized_bindings;
 
         self.pop_control();
         self.end_scope(environment);
@@ -1362,6 +1362,7 @@ impl Generator<'_> {
                 } else {
                     let identifier = self.intern_identifier(ident.name);
                     emit_initialize_lexical_binding(self, identifier, argument);
+                    self.context.scope.mark_initialized(ident.name);
                 }
             } else {
                 self.bind_target(target, first_row, argument, PatternMode::Declares(DeclarationKind::Let))?;

@@ -33,7 +33,7 @@ block0:
   [   d] InitializeLexicalBinding `x`, src:Int32(1)
   [  12] DynamicGetCalleeAndThisFromEnvironment value_feedback:0, callee:reg6, this_value:reg7, `eval`
   [  1b] CallDirectEval call_feedback:0, dst:reg6, callee:reg6, this_value:reg7, arguments:[String("")]
-  [  23] GetBinding value_feedback:1, dst:reg6, `x`
+  [  23] GetInitializedBinding value_feedback:1, dst:reg6, `x`
   [  2a] Return value:reg6
 
 

@@ -54,7 +54,6 @@ pub struct CodegenContext {
     pub(super) function_environment_layout: Option<Arc<EnvironmentLayout>>,
     pub(super) environment_layouts: Vec<Option<Arc<EnvironmentLayout>>>,
     pub(super) environment_coordinate_scope_stack: Vec<EnvironmentCoordinateScope>,
-    pub(super) initialized_locals: Vec<bool>,
     pub(super) annexb_function_names: Vec<Name>,
 
     /// The memo of what `binding_location_for_identifier()` found, by identifier, while `environment_generation` stays.
@@ -71,7 +70,6 @@ impl CodegenContext {
         self.environment_coordinate_scope_stack.clear();
         self.function_environment_layout = None;
         self.environment_layouts.clear();
-        self.initialized_locals.clear();
         self.annexb_function_names.clear();
         self.environment_generation = self.environment_generation.wrapping_add(1);
         self.stream.clear();
@@ -335,30 +333,4 @@ impl<'t> Generator<'t> {
     next_feedback_slot_method!(next_value_feedback, value_feedback);
     next_feedback_slot_method!(next_call_feedback, call_feedback);
     next_feedback_slot_method!(next_keyed_feedback, keyed_feedback);
-
-    // --- Local variable initialization tracking ---
-
-    #[inline(always)]
-    pub(super) fn is_local_initialized(&self, index: u32) -> bool {
-        self.context
-            .initialized_locals
-            .get(index as usize)
-            .copied()
-            .unwrap_or(false)
-    }
-
-    /// Whether a local starts out uninitialized. Besides what a declaration binds lexically, that goes for the names of a
-    /// binding pattern of a parameter or a catch clause: initializers in the pattern can read them before they are bound.
-    #[inline(always)]
-    pub(super) fn local_has_temporal_dead_zone(&self, index: u32) -> bool {
-        self.context.scope.is_local_lexical(index)
-    }
-
-    pub(super) fn mark_local_initialized(&mut self, index: u32) {
-        let index = index as usize;
-        if index >= self.context.initialized_locals.len() {
-            self.context.initialized_locals.resize(index + 1, false);
-        }
-        self.context.initialized_locals[index] = true;
-    }
 }

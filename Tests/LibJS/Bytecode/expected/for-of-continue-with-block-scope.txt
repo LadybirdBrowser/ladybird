@@ -38,13 +38,13 @@ block1:
 block2:
   [  25] CreateLexicalEnvironment dst:reg9, parent:reg4, layout:1
   [  2c] InitializeLexicalBinding `r`, src:reg5
-  [  31] GetBinding value_feedback:0, dst:reg10, `r`
+  [  31] GetInitializedBinding value_feedback:0, dst:reg10, `r`
   [  38] Not dst:reg10, src:reg10
   [  3b] JumpFalse condition:reg10, target:block4
 
 block3:
   [  41] GetById dst:reg10, base:t~0, `push`
-  [  48] GetBinding value_feedback:1, dst:reg11, `r`
+  [  48] GetInitializedBinding value_feedback:1, dst:reg11, `r`
   [  4f] Call call_feedback:0, dst:reg10, callee:reg10, this_value:t~0, arguments:[reg11]
   [  57] SetLexicalEnvironment environment:reg4
   [  59] JumpLoop target:block1
