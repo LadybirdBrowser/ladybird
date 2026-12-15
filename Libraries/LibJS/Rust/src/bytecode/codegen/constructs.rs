@@ -670,7 +670,12 @@ impl Generator<'_> {
         let per_iteration_bindings = (init != 0 && tree.node_tag(NodeId(init)) == tag::LET)
             .then_some(())
             .and(bindings.zip(environment));
-        if let Some((bindings, environment)) = per_iteration_bindings {
+        // OPTIMIZATION: ForBodyEvaluation starts with CreatePerIterationEnvironment. A simple declaration
+        // like `let i = 0` cannot capture the initial environment, so the first iteration can use it directly.
+        // Later iterations still need fresh bindings, including on continue.
+        if let Some((bindings, environment)) = per_iteration_bindings
+            && !can_reuse_for_environment(tree, NodeId(init))
+        {
             self.copy_scope_environment(bindings, environment);
         }
 
@@ -1832,6 +1837,20 @@ impl Generator<'_> {
         self.release_held_registers(held);
         Ok(())
     }
+}
+
+/// No initializer or pattern in the declaration can give a closure access to the loop head.
+fn can_reuse_for_environment(tree: &SyntaxTree<'_>, declaration: NodeId) -> bool {
+    tree.node_list(tree.node_a(declaration)).iter().all(|declarator| {
+        let target = NodeId(tree.node_a(declarator));
+        let initializer = tree.node_b(declarator);
+        tree.node_tag(target) == tag::IDENT_DECLARATION
+            && (initializer == 0
+                || matches!(
+                    tree.node_tag(NodeId(initializer)),
+                    tag::NUM | tag::STR | tag::TRUE | tag::FALSE | tag::NULL
+                ))
+    })
 }
 
 /// The value of an initializer of a field that is a literal.

@@ -57,3 +57,23 @@ test("let variables captured by value when the body continues", () => {
     }
     expect(functions.map(f => f())).toEqual([0, 1, 2]);
 });
+
+test("the first iteration is separate from closures created in the initializer", () => {
+    let before, first;
+    for (let i = ((before = () => i), 0); i < 1; ++i) {
+        first = () => i;
+        i = 7;
+    }
+    expect(before()).toBe(0);
+    expect(first()).toBe(7);
+
+    for (let i = 0, read = () => i; i < 1; ++i) {
+        i = 2;
+        expect(read()).toBe(0);
+    }
+
+    for (let i = ((before = eval("() => i")), 0); i < 1; ++i) {
+        i = 7;
+    }
+    expect(before()).toBe(0);
+});
