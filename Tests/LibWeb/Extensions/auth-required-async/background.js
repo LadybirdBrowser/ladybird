@@ -3,6 +3,11 @@ const seen = [];
 browser.webRequest.onAuthRequired.addListener(
     (details, callback) => {
         const name = new URL(details.url).pathname.split("/").pop();
+        // An exception after the answer does not lose the answer.
+        if (name.startsWith("throwing")) {
+            callback({ authCredentials: { username: "user", password: "secret" } });
+            throw new Error("after the answer");
+        }
         // NB: An asyncBlocking listener holds the request until it calls the callback.
         if (!name.startsWith("callback")) {
             callback();
