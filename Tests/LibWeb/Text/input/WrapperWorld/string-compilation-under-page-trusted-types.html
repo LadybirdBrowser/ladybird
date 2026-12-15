@@ -3,7 +3,7 @@
 <meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'">
 <script>
     // The page's requirement of Trusted Types for scripts governs the strings that script of the main world compiles,
-    // but not those of a world other than the main one. The script sinks of the page stay under the requirement.
+    // but not those of a world other than the main one, nor the script sinks that script of such a world reaches.
     asyncTest(async done => {
         const attempt = steps => {
             try {

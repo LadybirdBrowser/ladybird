@@ -23,6 +23,7 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, cell_into_abi, create_dictionary_object, wrap};
 use crate::bindings::pending_exception::set_pending_exception;
+use crate::bindings::realm_data::running_script_is_of_other_world;
 use crate::bindings::services::web_bindings_a_require_trusted_types_for_directive_was_made;
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{BrandedCallContext, StoredValue, Variadic};
@@ -768,8 +769,27 @@ pub(crate) fn get_trusted_type_compliant_string_for_script(
     )
 }
 
-// https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-string-algorithm
+/// get_trusted_type_compliant_string_whatever_world_runs(), unless the running script is of a wrapper world other than
+/// the main one.
+///
+/// INTEROP: The policies of a page do not govern the sinks that script of another world reaches, as they do not in
+///          other browsers.
 pub(crate) fn get_trusted_type_compliant_string(
+    vm: &Vm,
+    expected_type: TrustedTypeName,
+    global: Gc<Object>,
+    input: &TrustedTypeOrString,
+    sink: &Utf16String,
+    sink_group: &Utf16String,
+) -> WebIdlResult<Utf16String> {
+    if running_script_is_of_other_world(vm) {
+        return Ok(input.stringified());
+    }
+    get_trusted_type_compliant_string_whatever_world_runs(vm, expected_type, global, input, sink, sink_group)
+}
+
+// https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-string-algorithm
+fn get_trusted_type_compliant_string_whatever_world_runs(
     vm: &Vm,
     expected_type: TrustedTypeName,
     global: Gc<Object>,
@@ -978,6 +998,29 @@ pub extern "C" fn web_rust_trusted_types_get_trusted_type_compliant_string(
         &input,
         &sink,
         &sink_group,
+    );
+    result_into_abi(result, string)
+}
+
+/// The steps of get Trusted Type compliant string for the text of a script element as it is prepared, which the policies
+/// govern whatever world runs, as the element remembers instead whether another world set its text.
+/// https://w3c.github.io/trusted-types/dist/spec/#prepare-script-text
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_trusted_types_get_trusted_type_compliant_script_text(
+    global_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    script_text: Utf16String,
+    sink: Utf16String,
+    string: &mut usize,
+) -> u8 {
+    let vm = global_settings_object.vm();
+    let global = CppEnvironmentSettingsObject::from_lent(global_settings_object).global_object();
+    let result = get_trusted_type_compliant_string_whatever_world_runs(
+        vm,
+        TrustedTypeName::TrustedScript,
+        global,
+        &TrustedTypeOrString::String(script_text),
+        &sink,
+        &Utf16String::from_utf8(SCRIPT_SINK_GROUP),
     );
     result_into_abi(result, string)
 }
