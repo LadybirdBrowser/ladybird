@@ -104,61 +104,47 @@ pub fn to_property_descriptor(vm: &Vm, argument: Value) -> ThrowCompletionOr<Pro
     let mut descriptor = PropertyDescriptor::default();
 
     // 3. Let hasEnumerable be ? HasProperty(Obj, "enumerable").
-    let has_enumerable = object.has_property(vm, &vm.names.enumerable)?;
-
     // 4. If hasEnumerable is true, then
-    if has_enumerable {
+    if let Some(enumerable) = object.get_if_present(vm, &vm.names.enumerable)? {
         // a. Let enumerable be ToBoolean(? Get(Obj, "enumerable")).
-        let enumerable = object.get(vm, &vm.names.enumerable)?.to_boolean();
+        let enumerable = enumerable.to_boolean();
 
         // b. Set desc.[[Enumerable]] to enumerable.
         descriptor.enumerable = Some(enumerable);
     }
 
     // 5. Let hasConfigurable be ? HasProperty(Obj, "configurable").
-    let has_configurable = object.has_property(vm, &vm.names.configurable)?;
-
     // 6. If hasConfigurable is true, then
-    if has_configurable {
+    if let Some(configurable) = object.get_if_present(vm, &vm.names.configurable)? {
         // a. Let configurable be ToBoolean(? Get(Obj, "configurable")).
-        let configurable = object.get(vm, &vm.names.configurable)?.to_boolean();
+        let configurable = configurable.to_boolean();
 
         // b. Set desc.[[Configurable]] to configurable.
         descriptor.configurable = Some(configurable);
     }
 
     // 7. Let hasValue be ? HasProperty(Obj, "value").
-    let has_value = object.has_property(vm, &vm.names.value)?;
-
     // 8. If hasValue is true, then
-    if has_value {
-        // a. Let value be ? Get(Obj, "value").
-        let value = object.get(vm, &vm.names.value)?;
-
+    // a. Let value be ? Get(Obj, "value").
+    if let Some(value) = object.get_if_present(vm, &vm.names.value)? {
         // b. Set desc.[[Value]] to value.
         descriptor.value = Some(value);
     }
 
     // 9. Let hasWritable be ? HasProperty(Obj, "writable").
-    let has_writable = object.has_property(vm, &vm.names.writable)?;
-
     // 10. If hasWritable is true, then
-    if has_writable {
+    if let Some(writable) = object.get_if_present(vm, &vm.names.writable)? {
         // a. Let writable be ToBoolean(? Get(Obj, "writable")).
-        let writable = object.get(vm, &vm.names.writable)?.to_boolean();
+        let writable = writable.to_boolean();
 
         // b. Set desc.[[Writable]] to writable.
         descriptor.writable = Some(writable);
     }
 
     // 11. Let hasGet be ? HasProperty(Obj, "get").
-    let has_get = object.has_property(vm, &vm.names.get)?;
-
     // 12. If hasGet is true, then
-    if has_get {
-        // a. Let getter be ? Get(Obj, "get").
-        let getter = object.get(vm, &vm.names.get)?;
-
+    // a. Let getter be ? Get(Obj, "get").
+    if let Some(getter) = object.get_if_present(vm, &vm.names.get)? {
         // b. If IsCallable(getter) is false and getter is not undefined, throw a TypeError exception.
         if !getter.is_function() && !getter.is_undefined() {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::AccessorBadField, &[&"get"]);
@@ -169,13 +155,9 @@ pub fn to_property_descriptor(vm: &Vm, argument: Value) -> ThrowCompletionOr<Pro
     }
 
     // 13. Let hasSet be ? HasProperty(Obj, "set").
-    let has_set = object.has_property(vm, &vm.names.set)?;
-
     // 14. If hasSet is true, then
-    if has_set {
-        // a. Let setter be ? Get(Obj, "set").
-        let setter = object.get(vm, &vm.names.set)?;
-
+    // a. Let setter be ? Get(Obj, "set").
+    if let Some(setter) = object.get_if_present(vm, &vm.names.set)? {
         // b. If IsCallable(setter) is false and setter is not undefined, throw a TypeError exception.
         if !setter.is_function() && !setter.is_undefined() {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::AccessorBadField, &[&"set"]);

@@ -71,3 +71,42 @@ describe("normal behavior", () => {
         expect(o.foo).toBe(1);
     });
 });
+
+test("a descriptor field is fetched from the receiver after a proxy has trap runs", () => {
+    const calls = [];
+    const proxy = new Proxy(
+        {},
+        {
+            has(target, key) {
+                calls.push(key);
+                if (key !== "value") return false;
+                descriptor.value = 42;
+                return true;
+            },
+            get() {
+                throw new Error("the receiver now has its own property");
+            },
+        }
+    );
+    const descriptor = Object.create(Object.create(proxy));
+    const target = {};
+    expect(Reflect.defineProperty(target, "x", descriptor)).toBeTrue();
+    expect(target.x).toBe(42);
+    expect(calls).toEqual(["enumerable", "configurable", "value", "writable", "get", "set"]);
+});
+
+test("an inherited descriptor getter can change later fields on the receiver", () => {
+    const descriptor = Object.create({
+        get enumerable() {
+            this.value = 27;
+            delete this.writable;
+            return true;
+        },
+    });
+    descriptor.writable = true;
+    const target = {};
+    expect(Reflect.defineProperty(target, "x", descriptor)).toBeTrue();
+    expect(target.x).toBe(27);
+    expect(target).toHaveEnumerableProperty("x");
+    expect(target).not.toHaveWritableProperty("x");
+});

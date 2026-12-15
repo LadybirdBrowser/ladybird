@@ -909,6 +909,36 @@ impl Object {
         )
     }
 
+    /// HasProperty(O, P) followed by Get(O, P) if present, distinguishing an absent property from
+    /// one whose value is undefined. An ordinary data property only needs one lookup for both.
+    pub(super) fn get_if_present(&self, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<Option<Value>> {
+        let mut object = self.as_gc();
+        loop {
+            let methods = object.methods();
+            if !is_ordinary_method!(methods, internal_has_property)
+                || !is_ordinary_method!(methods, internal_get)
+                || !object.has_ordinary_get_prototype_of()
+                || !object.has_ordinary_get_own_property_for(vm, property_key)
+            {
+                if !object.has_property(vm, property_key)? {
+                    return Ok(None);
+                }
+                // A trap may have changed the receiver or its prototype chain. Start Get at O again.
+                return self.get(vm, property_key).map(Some);
+            }
+            if let Some(property) = object.storage_get(vm, property_key) {
+                if property.value.is_accessor() {
+                    return self.get(vm, property_key).map(Some);
+                }
+                return Ok(Some(property.value));
+            }
+            let Some(parent) = object.prototype() else {
+                return Ok(None);
+            };
+            object = parent;
+        }
+    }
+
     // 7.3.2 Get ( O, P ), https://tc39.es/ecma262/#sec-get-o-p
     pub fn get_with_cache(
         &self,
