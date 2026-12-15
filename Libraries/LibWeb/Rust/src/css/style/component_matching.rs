@@ -19,7 +19,7 @@ use crate::css::selector::{
     AttributeCaseType, AttributeMatchType, AttributeSelector, Combinator, CompoundRef, NamespaceType,
     PseudoClassSelector, PseudoClassType, Selector, SelectorListView, SimpleSelector,
 };
-use crate::css::selector_arena::{IdOrClass, Nesting};
+use crate::css::selector_arena::{ComponentRef, IdOrClass, Nesting, SimpleView};
 use smallvec::SmallVec;
 
 type Answer<S> = Result<bool, <S as SelectorSubject>::Incomplete>;
@@ -911,30 +911,24 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
             row = Some(fetched);
             Ok(fetched)
         };
-        let mut deferred: SmallVec<[crate::css::selector_arena::SimpleView<'_>; 2]> = SmallVec::new();
+        let mut deferred: SmallVec<[ComponentRef<'_>; 2]> = SmallVec::new();
         for view in simple_selectors.views() {
             let answer = match view {
-                crate::css::selector_arena::SimpleView::Id(name) => {
-                    row_of(self).map(|row| self.has_id_in(row, name, context))
-                }
-                crate::css::selector_arena::SimpleView::Class(name) => {
-                    row_of(self).map(|row| self.has_class_in(row, name, context))
-                }
-                crate::css::selector_arena::SimpleView::TagName(name) => {
-                    match self.is_in_namespace_of(&name, node, context) {
-                        Ok(true) => row_of(self).map(|row| self.has_local_name_in(row, &name, context)),
-                        other => other,
-                    }
-                }
-                crate::css::selector_arena::SimpleView::PseudoClass {
+                SimpleView::Id(name) => row_of(self).map(|row| self.has_id_in(row, name, context)),
+                SimpleView::Class(name) => row_of(self).map(|row| self.has_class_in(row, name, context)),
+                SimpleView::TagName(name) => match self.is_in_namespace_of(&name, node, context) {
+                    Ok(true) => row_of(self).map(|row| self.has_local_name_in(row, &name, context)),
+                    other => other,
+                },
+                SimpleView::PseudoClass {
                     kind,
                     is_search_text_filter,
                     ..
                 } if is_bare_pseudo_class(kind, is_search_text_filter) => {
                     self.matches_bare_pseudo_class(kind, node, context)
                 }
-                other => {
-                    deferred.push(other);
+                SimpleView::Other(component) | SimpleView::PseudoClass { component, .. } => {
+                    deferred.push(component);
                     continue;
                 }
             };
@@ -945,8 +939,8 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
                 Err(_) => known = false,
             }
         }
-        for view in deferred {
-            let simple = &view.decode();
+        for component in &deferred {
+            let simple = &component.decode();
             match decided(simple) {
                 DecodedTest::Run => {}
                 DecodedTest::Holds => continue,
@@ -1818,10 +1812,8 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
         let first = compound.first_compound();
         // NB: Only a compound starting with a pseudo-element, which the first component's kind tells
         //     without decoding it, describes another element than its own.
-        let may_lead_with_a_pseudo_element = matches!(
-            first.simple_selectors.views().next(),
-            Some(crate::css::selector_arena::SimpleView::Other(_))
-        );
+        let may_lead_with_a_pseudo_element =
+            matches!(first.simple_selectors.views().next(), Some(SimpleView::Other(_)));
         let simple_selectors = match may_lead_with_a_pseudo_element.then(|| compound_target(&first)) {
             Some(CompoundTarget::Slotted {
                 argument: Some(argument),

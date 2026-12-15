@@ -1010,6 +1010,13 @@ pub(crate) struct ComponentRef<'a> {
     index: usize,
 }
 
+impl<'a> ComponentRef<'a> {
+    #[must_use]
+    pub(crate) fn decode(self) -> SimpleSelector<'a> {
+        self.arena.decode(self.index)
+    }
+}
+
 impl<'a> SimpleSelector<'a> {
     /// The selectors nested in the simple selector: what a pseudo-class takes, what a `::slotted()` takes, and the
     /// selectors of the style rule a `&` names.
@@ -1035,7 +1042,7 @@ impl<'a> SimpleView<'a> {
             Self::Id(name) => SimpleSelector::Id(name),
             Self::Class(name) => SimpleSelector::Class(name),
             Self::TagName(name) => SimpleSelector::TagName(name),
-            Self::Other(other) | Self::PseudoClass { component: other, .. } => other.arena.decode(other.index),
+            Self::Other(other) | Self::PseudoClass { component: other, .. } => other.decode(),
         }
     }
 }
