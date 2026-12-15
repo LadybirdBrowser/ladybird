@@ -34,6 +34,8 @@ pub enum FilterFailure {
     Redirected = 1,
     /// The filter kept as much of the body as it may without having written. The client gets the rest unfiltered.
     BodyTooLarge = 2,
+    /// The filter wrote more than the client may be made to wait for, so the request failed.
+    OutputTooLarge = 3,
 }
 
 /// How many bytes of original bodies the filters of the process keep, shared by all of them.

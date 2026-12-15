@@ -3979,7 +3979,7 @@ impl Request {
             self.response_body_filter = None;
             self.server.unregister_response_body_filter(filter_id);
             self.server
-                .post_response_body_filter_failed(filter_id, FilterFailure::Failed);
+                .post_response_body_filter_failed(filter_id, FilterFailure::OutputTooLarge);
             self.free_curl_structs();
             return self.fail_with(Requests_NetworkError::Unknown);
         }

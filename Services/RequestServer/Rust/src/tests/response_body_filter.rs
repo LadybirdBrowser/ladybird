@@ -477,7 +477,9 @@ fn a_filter_that_writes_far_more_than_the_client_reads_fails_with_the_request() 
             })
             .await;
         assert!(finished.network_error.is_some());
-        // NB: The request failed, so the filter does not hear that the rest flows unfiltered.
-        assert_eq!(wait_for_failure(&mut service, &log).await, FilterFailure::Failed as u8);
+        assert_eq!(
+            wait_for_failure(&mut service, &log).await,
+            FilterFailure::OutputTooLarge as u8
+        );
     });
 }
