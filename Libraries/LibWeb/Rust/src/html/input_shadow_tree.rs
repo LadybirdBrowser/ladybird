@@ -554,7 +554,7 @@ pub(crate) fn ensure_text_node(main_thread: &mut MainThread<'_>, input: NodeRef)
     }
     let inner_text = text_input_parts(input).and_then(|parts| part(&parts.inner_text_element))?;
     // NB: An input without the node has an empty value, or a value that the steps that called this are about to show.
-    let text = create_text(main_thread, input.document(), text_control_core(&input).value());
+    let text = create_text(main_thread, input, text_control_core(&input).value());
     set_text_node(input, Some(text));
     if type_state(input) == INPUT_TYPE_STATE_PASSWORD {
         text.set_is_password_input_text(true);
@@ -573,7 +573,7 @@ fn create_button_input_shadow_tree(main_thread: &mut MainThread<'_>, input: Node
         &[("style", "display: inline-block; pointer-events: none;")],
     );
     let label = button_label(main_thread, input);
-    let text = create_text(main_thread, input.document(), label);
+    let text = create_text(main_thread, input, label);
     set_text_node(input, Some(text));
     append(main_thread, text_container, text);
     append(main_thread, shadow_root, text_container);
@@ -798,7 +798,7 @@ fn create_placeholder_element_if_needed(main_thread: &mut MainThread<'_>, input:
     associate(main_thread, placeholder_element, ShadowHostPseudoElement::Placeholder);
 
     let placeholder = placeholder(main_thread, input);
-    let placeholder_text_node = create_text(main_thread, input.document(), placeholder);
+    let placeholder_text_node = create_text(main_thread, input, placeholder);
     set_part(&parts.placeholder_text_node, Some(placeholder_text_node));
     append(main_thread, placeholder_element, placeholder_text_node);
 }
@@ -1102,7 +1102,7 @@ fn create_image_button_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, in
     let wrapper = styled_div(main_thread, input, "display: inline; unicode-bidi: normal;");
     let parts = ensure_shadow_parts(main_thread, input);
     let alternative_text = image_button_alternative_text(main_thread, input);
-    let text = create_text(main_thread, input.document(), alternative_text);
+    let text = create_text(main_thread, input, alternative_text);
     set_part(&parts.image_button_alt_text_node, Some(text));
     append(main_thread, wrapper, text);
     append(main_thread, shadow_root, wrapper);

@@ -491,7 +491,7 @@ pub unsafe extern "C" fn rust_dom_insert_adjacent_text(
     let mut list = unsafe { RootedNodes::from_core(list) };
 
     // 1. Let text be a new Text node whose data is data and node document is this’s node document.
-    let text = create_text(&mut main_thread, element.document(), data.to_utf16_string());
+    let text = create_text(&mut main_thread, element, data.to_utf16_string());
 
     // 2. Run insert adjacent, given this, where, and text.
     //    NOTE: This method returns nothing because it existed before we had a chance to design it.

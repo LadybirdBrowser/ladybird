@@ -684,7 +684,7 @@ unsafe extern "C" fn insert_text(parent: usize, offset: usize, text: RustFfiHtml
     // 5. Otherwise, create a new Text node whose data is data and whose node document is the same as that of the
     //    element in which the adjusted insertion location finds itself, and insert the newly created node at the
     //    adjusted insertion location.
-    let text = create_text(&mut main_thread, parent.document(), data);
+    let text = create_text(&mut main_thread, parent, data);
     let child = child_at_offset(parent, offset);
     insert_node_for_parser(&mut main_thread, parent, text, child);
 }
