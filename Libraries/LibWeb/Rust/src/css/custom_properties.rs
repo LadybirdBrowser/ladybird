@@ -3964,11 +3964,13 @@ pub(crate) fn resolve_vars(
         return NativeVarResolution::Invalid;
     }
     context.contains_attr_tainted_values = unresolved_payload.contains_attr_tainted_values;
-    let tokens = cached_value_tokens(value_data, &mut context);
+    // We read the root value once. Keep the token cache for the properties it references,
+    // which can occur more than once in the same resolution.
+    let tokens = tokens_for_unresolved_custom_property_value(unresolved_payload);
     let result = substitute_arbitrary_substitution_functions(
         store,
         registry,
-        tokens.as_ref(),
+        tokens.slice(),
         &mut context,
         0,
         substitution_context,
