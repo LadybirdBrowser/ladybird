@@ -1841,8 +1841,8 @@ mod tests {
             json!({ "raw": [{ "bytes": "<2>", "truncated": true, "originalSize": 9 }] })
         );
         assert_eq!(
-            request_body_json(&RequestBody::Error("Invalid MIME stream"), &encode),
-            json!({ "error": "Invalid MIME stream" })
+            request_body_json(&RequestBody::Error("Form data is too large"), &encode),
+            json!({ "error": "Form data is too large" })
         );
     }
 }
