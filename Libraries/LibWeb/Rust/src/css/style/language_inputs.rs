@@ -33,8 +33,8 @@ unsafe extern "C" {
     fn web_css_mark_boxes_after_language_change(node: &NodeCell);
 }
 
-/// Publishes the language `element` now has, and its directionality, where its initial features are published.
-fn record_element_language_and_directionality(main_thread: &mut MainThread<'_>, element: NodeRef) {
+/// Publishes the language `element` now has, where its initial features are published.
+fn record_element_language(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let host = match element.is_connected() {
         true => element.document_core().style_engine_host(),
         false => None,
@@ -56,8 +56,6 @@ fn record_element_language_and_directionality(main_thread: &mut MainThread<'_>, 
         }
         None => host_atoms::set_element_language(host, node.raw(), 0, FfiUtf16View::default()),
     }
-
-    record_element_directionality(main_thread, element, None);
 
     // Reading the tag caches it, and this can run while the element is still being built - an XML parser sets
     // attributes after insertion, so the tag read here may not be the one it ends up with. Drop the cache so the next
@@ -82,7 +80,7 @@ pub(crate) fn invalidate_style_after_language_change(main_thread: &mut MainThrea
     for_each_shadow_including_inclusive_descendant(element, &mut |node| {
         if node.is_element() {
             language::invalidate(main_thread, node);
-            record_element_language_and_directionality(main_thread, node);
+            record_element_language(main_thread, node);
             if host.is_some()
                 && node
                     .element_core()
@@ -104,6 +102,13 @@ pub(crate) fn invalidate_style_after_language_change(main_thread: &mut MainThrea
         // SAFETY: The document is live.
         unsafe { web_css_mark_boxes_after_language_change(element.document().cell()) };
     }
+}
+
+/// Moving an element under a new parent can change both inherited values. A change to a language
+/// tag alone leaves the directionality of every element unchanged.
+pub(super) fn invalidate_style_after_parent_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    invalidate_style_after_language_change(main_thread, element);
+    publish_directionality(main_thread, element, None);
 }
 
 /// Pass each element's directionality on to its children, including the children of its shadow root.
