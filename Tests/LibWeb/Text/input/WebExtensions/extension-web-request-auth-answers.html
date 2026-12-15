@@ -1,0 +1,19 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="auth-required-helpers.js"></script>
+<script>
+    // A blocking listener of onAuthRequired answers a 401 with credentials, which the request is sent with once more,
+    // with its body, so that the page gets only the final response. Wrong credentials are tried once. A listener may
+    // cancel the request, answer later or through the callback of asyncBlocking, or not at all.
+    promiseTest(async () => {
+        await runAuthRequiredTest(["auth-required", "auth-required-async"], {
+            right: {},
+            wrong: {},
+            cancel: {},
+            none: {},
+            async: {},
+            callback: {},
+            post: { method: "POST", options: { body: "got $BODY" }, init: { method: "POST", body: "the body" } },
+        });
+    });
+</script>

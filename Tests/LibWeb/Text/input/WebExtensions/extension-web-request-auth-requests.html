@@ -1,0 +1,25 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="auth-required-helpers.js"></script>
+<script>
+    // Credentials answer only a navigation or a same-origin request that includes credentials, as Fetch does HTTP
+    // authentication for no CORS request and other browsers for no cross-origin image.
+    promiseTest(async () => {
+        await runAuthRequiredTest(["auth-required"], {
+            omitted: { init: { credentials: "omit" } },
+            crossinclude: {
+                host: "other",
+                init: { credentials: "include" },
+                options: ({ pageOrigin }) => ({
+                    headers: {
+                        "Access-Control-Allow-Origin": pageOrigin.origin,
+                        "Access-Control-Allow-Credentials": "true",
+                    },
+                }),
+            },
+            frame: { kind: "frame" },
+            crossframe: { host: "other", kind: "frame" },
+            crossimage: { host: "other", kind: "image" },
+        });
+    });
+</script>

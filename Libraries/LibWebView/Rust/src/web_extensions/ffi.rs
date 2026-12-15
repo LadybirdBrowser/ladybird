@@ -2286,7 +2286,8 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
     });
 }
 
-/// Calls `on_header` with each header that replaces those of the request, and then `on_response`. See
+/// Calls `on_header` with each header that replaces those of the request, `on_credentials` with the credentials that
+/// answer onAuthRequired, if any, and then `on_response`. See
 /// web_request::parse_blocking_response().
 ///
 /// # Safety
@@ -2304,6 +2305,7 @@ pub unsafe extern "C" fn web_extensions_extension_parse_blocking_response(
     on_header: unsafe extern "C" fn(ctx: *mut c_void, name: FfiBytes, value: FfiBytes),
     on_data_response: unsafe extern "C" fn(ctx: *mut c_void, mime_type: FfiBytes, body: FfiBytes),
     on_refused_data_redirect: unsafe extern "C" fn(ctx: *mut c_void, reason: FfiBytes, resource_type: FfiBytes),
+    on_credentials: unsafe extern "C" fn(ctx: *mut c_void, username: FfiBytes, password: FfiBytes),
     on_response: unsafe extern "C" fn(ctx: *mut c_void, cancel: bool, redirect_url: FfiBytes, has_headers: bool),
 ) {
     abort_on_panic(|| {
@@ -2368,6 +2370,16 @@ pub unsafe extern "C" fn web_extensions_extension_parse_blocking_response(
                     ctx,
                     FfiBytes::from_slice(reason.as_bytes()),
                     FfiBytes::from_slice(known_type.as_bytes()),
+                );
+            }
+        }
+        if let Some(credentials) = &response.credentials {
+            // SAFETY: The caller passes a callback for `ctx`.
+            unsafe {
+                on_credentials(
+                    ctx,
+                    FfiBytes::from_slice(credentials.username.as_bytes()),
+                    FfiBytes::from_slice(credentials.password.as_bytes()),
                 );
             }
         }

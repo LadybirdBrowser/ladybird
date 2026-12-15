@@ -1,0 +1,22 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="auth-required-helpers.js"></script>
+<script>
+    // Each hop of a redirect is answered on its own, and a request with an Authorization header of its own is not sent
+    // again, as the credentials would not replace it.
+    promiseTest(async () => {
+        await runAuthRequiredTest(["auth-required"], {
+            chain: {
+                options: async ({ echo }) => ({
+                    status: 301,
+                    headers: {
+                        Location: await echo("GET", "chaintarget", "api", {
+                            authorization: `Basic ${btoa("user:secret")}`,
+                        }),
+                    },
+                }),
+            },
+            own: { init: { headers: { Authorization: `Basic ${btoa("own:own")}` } } },
+        });
+    });
+</script>

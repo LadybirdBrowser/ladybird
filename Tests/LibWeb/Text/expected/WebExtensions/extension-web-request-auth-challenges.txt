@@ -1,0 +1,14 @@
+right: 200 ok right
+digest: 401 denied
+proxy: 407 ok proxy
+right: 2 requests
+digest: 1 requests
+proxy: 1 requests
+page: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 200; onResponseStarted 200; onCompleted 200
+right: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onBeforeSendHeaders; onSendHeaders; onHeadersReceived 200; onResponseStarted 200; onCompleted 200
+digest: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 digest test isProxy=false challenger=api.authrequired.localhost; onResponseStarted 401; onCompleted 401
+proxy: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 407; 407 basic proxy isProxy=true challenger=api.authrequired.localhost; onResponseStarted 407; onCompleted 407
+page: onBeforeSendHeaders -; onSendHeaders -
+right: onBeforeSendHeaders -; onSendHeaders -; onBeforeSendHeaders -; onSendHeaders -
+digest: onBeforeSendHeaders -; onSendHeaders -
+proxy: onBeforeSendHeaders -; onSendHeaders -

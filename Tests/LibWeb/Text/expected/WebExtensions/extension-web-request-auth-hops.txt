@@ -1,0 +1,9 @@
+chain: 200 ok chaintarget
+own: 401 denied
+chaintarget: 2 requests
+chain: 2 requests
+own: 1 requests
+page: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 200; onResponseStarted 200; onCompleted 200
+chain: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onBeforeSendHeaders; onSendHeaders; onHeadersReceived 301; onBeforeRedirect 301
+chaintarget: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onBeforeSendHeaders; onSendHeaders; onHeadersReceived 200; onResponseStarted 200; onCompleted 200
+own: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onResponseStarted 401; onCompleted 401

@@ -1,0 +1,23 @@
+right: 200 ok right
+wrong: 401 denied
+cancel: TypeError
+none: 401 denied
+async: 200 ok async
+callback: 200 ok callback
+post: 200 got the body
+right: 2 requests
+wrong: 2 requests
+cancel: 1 requests
+none: 1 requests
+async: 2 requests
+callback: 2 requests
+post: 2 requests
+page: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 200; onResponseStarted 200; onCompleted 200
+right: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onBeforeSendHeaders; onSendHeaders; onHeadersReceived 200; onResponseStarted 200; onCompleted 200
+wrong: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onResponseStarted 401; onCompleted 401
+cancel: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onErrorOccurred
+none: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onResponseStarted 401; onCompleted 401
+async: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onBeforeSendHeaders; onSendHeaders; onHeadersReceived 200; onResponseStarted 200; onCompleted 200
+callback: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onBeforeSendHeaders; onSendHeaders; onHeadersReceived 200; onResponseStarted 200; onCompleted 200
+post: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onBeforeSendHeaders; onSendHeaders; onHeadersReceived 200; onResponseStarted 200; onCompleted 200
+async blocking: callback function
