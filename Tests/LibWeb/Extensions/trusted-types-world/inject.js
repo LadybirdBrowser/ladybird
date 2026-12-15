@@ -75,3 +75,14 @@ document.addEventListener("copy-page-scripts", () => {
     ownScript.appendChild(document.createTextNode("document.documentElement.dataset.ran += ' own-clone';"));
     insert(ownScript.cloneNode(true));
 });
+
+// Once the page has a default policy whose createParserOptions throws, sets innerHTML.
+document.addEventListener("page-default-policy", () => {
+    try {
+        const element = document.createElement("div");
+        element.innerHTML = "<b>bold</b>";
+        root.dataset.parserOptions = element.innerHTML;
+    } catch (error) {
+        root.dataset.parserOptions = error.name;
+    }
+});

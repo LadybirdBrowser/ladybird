@@ -519,6 +519,12 @@ pub(crate) fn get_trusted_type_compliant_parser_options(
     // 1. If input is an instance of TrustedHTMLParserOptions, return input.
     // NB: The caller returns such an input itself.
 
+    // INTEROP: The policies of a page do not govern the parser options that script of a wrapper world other than the
+    //          main one passes, as they do not in other browsers.
+    if running_script_is_of_other_world(vm) {
+        return Ok(None);
+    }
+
     // 2. Let requireTrustedTypes be the result of executing Does sink type require trusted types? algorithm, passing
     //    global, "script", and true.
     let script = Utf16String::from_utf8(SCRIPT_SINK_GROUP);
