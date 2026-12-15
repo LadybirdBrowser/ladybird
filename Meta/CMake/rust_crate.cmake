@@ -336,6 +336,11 @@ function(test_rust_crate)
         TARGET_DIR "${CMAKE_BINARY_DIR}/cargo/tests/${ARG_CRATE_NAME}"
     )
     list(APPEND cargo_env ${ARG_ENVIRONMENT})
+    # A test binary that links Ladybird's C++ libraries can also hold Rust definitions of their symbols, such as the
+    # stubs of LibMedia's test support. The Unix linkers let those take precedence, and MSVC has to be told to allow it.
+    if (MSVC)
+        list(TRANSFORM cargo_env APPEND " -Clink-arg=/FORCE:MULTIPLE" REGEX "^CARGO_TARGET_.*_RUSTFLAGS=")
+    endif()
     # Test binaries link OpenSSL themselves where libcrypto_rust is asked to; see its build script.
     if (OPENSSL_CRYPTO_LIBRARY)
         list(APPEND cargo_env "LADYBIRD_OPENSSL_CRYPTO_LIBRARY=${OPENSSL_CRYPTO_LIBRARY}")

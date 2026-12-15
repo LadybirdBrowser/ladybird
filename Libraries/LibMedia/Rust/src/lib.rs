@@ -55,7 +55,7 @@ pub mod seek_mode;
 pub mod sinks;
 pub mod subsampling;
 pub mod synchronized_wake_handler;
-#[cfg(all(any(test, feature = "test-support"), not(cpp_media_codecs)))]
+#[cfg(any(test, feature = "test-support"))]
 mod test_stubs;
 #[cfg(any(test, feature = "test-support"))]
 #[allow(clippy::arithmetic_side_effects)]
