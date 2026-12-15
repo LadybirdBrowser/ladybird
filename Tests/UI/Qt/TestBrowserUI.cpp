@@ -319,6 +319,8 @@ TEST_CASE(extension_window_names_the_site_once_its_page_leaves_the_extension)
     window->view().load(URL::Parser::basic_parse("data:text/html,Site"sv).release_value());
     EXPECT(QTest::qWaitFor([&] { return site_label->isVisible(); }));
     EXPECT_EQ(site_label->text(), "data:");
+    // The label names the page as soon as it starts to load, but a load that starts before the page commits can be lost.
+    EXPECT(QTest::qWaitFor([&] { return window->view().url().scheme() == "data"sv; }));
 
     // A site can write into the about:blank that it goes on to, so that one is not the extension either.
     window->view().load(URL::about_blank());
