@@ -37,6 +37,7 @@ struct WEBVIEW_API StoredOmniboxEngagement {
 };
 
 WEBVIEW_API String normalize_omnibox_input(StringView, OmniboxDestinationKind);
+// Empty for a destination that engagements are not recorded for.
 WEBVIEW_API String normalize_omnibox_destination(StringView, OmniboxDestinationKind);
 
 }
