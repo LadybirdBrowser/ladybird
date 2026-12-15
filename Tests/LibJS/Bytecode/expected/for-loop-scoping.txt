@@ -122,7 +122,7 @@ $59c0e889 for-loop-scoping.js:4:18
 
 block0:
   [   0] Enter
-  [   1] GetBinding value_feedback:0, dst:reg5, `i`
+  [   1] GetInitializedBinding value_feedback:0, dst:reg5, `i`
   [   8] Return value:reg5
 
 

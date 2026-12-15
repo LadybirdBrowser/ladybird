@@ -146,6 +146,6 @@ block0:
   [   0] Enter
   [   1] GetInitializedBinding value_feedback:0, dst:reg5, `a`
   [   8] GetInitializedBinding value_feedback:1, dst:reg6, `b`
-  [   f] GetBinding value_feedback:2, dst:reg7, `c`
+  [   f] GetInitializedBinding value_feedback:2, dst:reg7, `c`
   [  16] NewArray dst:reg8, elements:[reg5, reg6, reg7]
   [  1c] Return value:reg8

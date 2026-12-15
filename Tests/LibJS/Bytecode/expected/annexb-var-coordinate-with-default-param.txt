@@ -50,7 +50,7 @@ g$6435f94f annexb-var-coordinate-with-default-param.js:7:13
 
 block0:
   [   0] Enter
-  [   1] GetBinding value_feedback:0, dst:reg5, `x`
-  [   8] GetBinding value_feedback:1, dst:reg6, `y`
+  [   1] GetInitializedBinding value_feedback:0, dst:reg5, `x`
+  [   8] GetInitializedBinding value_feedback:1, dst:reg6, `y`
   [   f] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
   [  15] Return value:reg5

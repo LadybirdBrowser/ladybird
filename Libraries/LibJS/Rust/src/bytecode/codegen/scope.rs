@@ -82,7 +82,7 @@ struct Binding {
     in_parameters: bool,
     /// Whether this has the name of a parameter of a function with a scope for its parameters.
     is_parameter: bool,
-    /// Whether this is a parameter of a simple parameter list, which has its value before any code can read it.
+    /// Simple parameters and captures already initialized when this function was created.
     has_value_from_start: bool,
 }
 
@@ -121,6 +121,8 @@ struct NestedFunction {
     environment: Option<Arc<EnclosingEnvironmentScope>>,
     /// Whether the function gets compiled along with the code around it.
     is_eager: bool,
+    /// FunctionDeclarationInstantiation creates this function before the body runs.
+    is_hoisted: bool,
 }
 
 /// The bindings of a scope inside a function that exist from the start of the scope, as a range of the summary.
@@ -206,8 +208,10 @@ pub struct CodeScope {
     generation: u32,
     entries: Vec<NameEntry>,
     bindings: Vec<Binding>,
-    /// What declarations have run on every path here, indexed by BindingId for both locals and captured bindings.
-    pub(super) initialized_bindings: Vec<bool>,
+    /// For each BindingId, the first nested function registered after initialization, or u32::MAX
+    /// while uninitialized. This lets us resolve captures at the end of the function without taking
+    /// a snapshot of all the bindings at each closure.
+    pub(super) initialized_bindings: Vec<u32>,
     /// Where the bindings of the open blocks start, as indices of `bindings`, and the block around each.
     block_starts: Vec<(u32, BlockId)>,
     next_block: BlockId,
@@ -327,14 +331,34 @@ impl CodeScope {
         let id = self.binding_of(name).expect("a declaration has a binding");
         let index = id.0 as usize;
         if index >= self.initialized_bindings.len() {
-            self.initialized_bindings.resize(index + 1, false);
+            self.initialized_bindings.resize(index + 1, u32::MAX);
         }
-        self.initialized_bindings[index] = true;
+        self.initialized_bindings[index] = u32_from_usize(self.nested_functions.len());
     }
 
     #[inline(always)]
-    fn is_initialized(&self, id: BindingId) -> bool {
-        self.initialized_bindings.get(id.0 as usize).copied().unwrap_or(false)
+    fn is_initialized_at(&self, id: BindingId, nested: usize) -> bool {
+        self.initialized_bindings
+            .get(id.0 as usize)
+            .is_some_and(|&first| first as usize <= nested)
+    }
+
+    fn capture_resolution(&self, id: BindingId, nested: usize, is_hoisted: bool) -> Resolution {
+        let binding = self.binding(id);
+        let mut resolution = Resolution::default();
+        if let Some(kind) = binding.kind {
+            resolution.set_declaration_kind(kind);
+        }
+        // NB: Hoisted functions are created after parameter initialization, before the body runs.
+        let initialized = if is_hoisted {
+            binding.is_parameter
+        } else {
+            self.is_initialized_at(id, nested)
+        };
+        if binding.has_value_from_start || initialized {
+            resolution.set_is_initialized();
+        }
+        resolution
     }
 
     pub(super) fn is_local(&mut self, name: Name) -> bool {
@@ -1233,8 +1257,7 @@ impl Generator<'_> {
         // NB: The functions in the parameters do not see what the body declares, which comes after this.
         let function_count = scope.nested_functions.len();
         for nested in 0..function_count {
-            let row = self.context.scope.nested_functions[nested].row;
-            self.note_function_resolutions(row);
+            self.note_function_resolutions(nested);
         }
         let scope = &mut self.context.scope;
         scope.parameter_function_count = u32_from_usize(function_count);
@@ -1391,7 +1414,8 @@ impl Generator<'_> {
 
     #[inline(always)]
     fn identifier_of_binding(&mut self, id: BindingId) -> Identifier {
-        let binding = self.context.scope.binding(id);
+        let scope = &self.context.scope;
+        let binding = scope.binding(id);
         let (local_type, local_index) = match binding.location {
             Location::Local(index) => (Some(LocalType::Variable), index),
             Location::Argument(index) => (Some(LocalType::Argument), index),
@@ -1407,9 +1431,8 @@ impl Generator<'_> {
             local_index,
             is_global: binding.is_global,
             declaration_kind: binding.kind,
-            initialized: binding.has_value_from_start
-                || (self.context.scope.is_initialized(id)
-                    && (local_type.is_some() || !self.context.scope.is_in_with())),
+            initialized: (local_type.is_some() || !scope.is_in_with())
+                && (binding.has_value_from_start || scope.is_initialized_at(id, scope.nested_functions.len())),
         }
     }
 
@@ -1469,20 +1492,19 @@ impl Generator<'_> {
             self.unbound_resolution()
         };
         // NB: The name a function expression has for itself is in an environment that goes unnoticed from out there.
-        let is_own_name = self.is_own_function_name(name);
-        let is_global =
-            outer.is_global() && !outer.is_inside_scope_with_eval() && !is_own_name && !self.has_direct_eval();
+        let unshadowed =
+            !outer.is_inside_scope_with_eval() && !self.is_own_function_name(name) && !self.has_direct_eval();
         self.context.scope.add_binding(Binding {
             name,
             location: Location::Outer,
             kind: outer.declaration_kind(),
-            is_global,
+            is_global: unshadowed && outer.is_global(),
             block: BlockId::default(),
             shadowed: None,
             is_catch_parameter: false,
             in_parameters: false,
             is_parameter: false,
-            has_value_from_start: false,
+            has_value_from_start: unshadowed && outer.is_initialized(),
         })
     }
 
@@ -1519,6 +1541,7 @@ impl Generator<'_> {
         }
         let ident = self.declare_binding(name, DeclarationKind::Var);
         let index = self.register_nested_function(row, None);
+        self.context.scope.nested_functions[index as usize].is_hoisted = true;
         self.in_head(|generator| {
             if ident.local_type == Some(LocalType::Variable) {
                 generator.put_new_function(Operand::local(ident.local_index), index, None);
@@ -1554,6 +1577,7 @@ impl Generator<'_> {
             class_field_initializer_name: None,
             environment,
             is_eager,
+            is_hoisted: false,
         });
         u32_from_usize(nested_functions.len()) - 1
     }
@@ -1577,8 +1601,11 @@ impl Generator<'_> {
         }
     }
 
-    /// What the function at `row` captures of the bindings of this function, as they are now.
-    fn note_function_resolutions(&mut self, row: u32) {
+    /// Resolve function-scoped names once all declarations are known.
+    fn note_function_resolutions(&mut self, nested: usize) {
+        let function = &self.context.scope.nested_functions[nested];
+        let row = function.row;
+        let is_hoisted = function.is_hoisted;
         let has_direct_eval = self.has_direct_eval();
         let unbound = self.unbound_resolution();
         let tree: &SyntaxTree<'_> = self.tree;
@@ -1602,8 +1629,7 @@ impl Generator<'_> {
             let scope = &mut self.context.scope;
             let binding = scope
                 .binding_of(name)
-                .map(|binding| scope.binding(binding))
-                .filter(|binding| binding.location != Location::Outer);
+                .filter(|&id| scope.binding(id).location != Location::Outer);
             let Some(binding) = binding else {
                 if has_direct_eval {
                     let mut resolution = Resolution::default();
@@ -1614,14 +1640,7 @@ impl Generator<'_> {
                 }
                 continue;
             };
-            let mut resolution = Resolution::default();
-            if let Some(kind) = binding.kind {
-                resolution.set_declaration_kind(kind);
-            } else if binding.has_value_from_start {
-                // NB: A parameter of a simple parameter list has its value before any code can read it, which is all
-                //     that a `var` of the name tells the functions nested in the code.
-                resolution.set_declaration_kind(DeclarationKind::Var);
-            }
+            let resolution = scope.capture_resolution(binding, nested, is_hoisted);
             scope
                 .scope_resolutions
                 .push(crate::parser::outer_entry(row, name, resolution));
@@ -1653,14 +1672,10 @@ impl Generator<'_> {
             let Some(binding) = scope.binding_of(name) else {
                 continue;
             };
-            let binding = scope.binding(binding);
-            if binding.block == BlockId::default() {
+            if scope.binding(binding).block == BlockId::default() {
                 continue;
             }
-            let mut resolution = Resolution::default();
-            if let Some(kind) = binding.kind {
-                resolution.set_declaration_kind(kind);
-            }
+            let resolution = scope.capture_resolution(binding, scope.nested_functions.len(), false);
             scope
                 .scope_resolutions
                 .push(crate::parser::outer_entry(row, name, resolution));
@@ -1885,8 +1900,7 @@ impl Generator<'_> {
         // NB: What the functions of a program see of its top level is known from the parse.
         if !is_program {
             for nested in self.context.scope.parameter_function_count as usize..nested_count {
-                let nested_row = self.context.scope.nested_functions[nested].row;
-                self.note_function_resolutions(nested_row);
+                self.note_function_resolutions(nested);
             }
         }
         let parent = self.enclosing_code.clone();

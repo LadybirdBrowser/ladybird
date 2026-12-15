@@ -63,7 +63,7 @@ $32605c78 block-scoping.js:5:18
 
 block0:
   [   0] Enter
-  [   1] GetBinding value_feedback:0, dst:reg5, `x`
+  [   1] GetInitializedBinding value_feedback:0, dst:reg5, `x`
   [   8] Return value:reg5
 
 
@@ -73,7 +73,7 @@ $1a31adb4 block-scoping.js:9:18
 
 block0:
   [   0] Enter
-  [   1] GetBinding value_feedback:0, dst:reg5, `y`
+  [   1] GetInitializedBinding value_feedback:0, dst:reg5, `y`
   [   8] Return value:reg5
 
 
@@ -124,7 +124,7 @@ f$c099b840 block-scoping.js:20:21
 
 block0:
   [   0] Enter
-  [   1] GetBinding value_feedback:0, dst:reg5, `x`
+  [   1] GetInitializedBinding value_feedback:0, dst:reg5, `x`
   [   8] Return value:reg5
 
 
