@@ -654,7 +654,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
                 self.consume_literal(b"null")?;
                 Ok(Value::NULL)
             }
-            Some(0x2D | 0x30..=0x39) => self.parse_number(),
+            Some(first @ (0x2D | 0x30..=0x39)) => self.parse_number(first),
             _ => json_malformed(self.vm),
         }
     }
@@ -944,7 +944,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
     }
 
     #[inline]
-    fn parse_number(&mut self) -> ThrowCompletionOr<Value> {
+    fn parse_number(&mut self, first: u32) -> ThrowCompletionOr<Value> {
         /// The powers of ten that a double holds exactly, up to the one that the digits below can need.
         const POWERS_OF_TEN: [f64; 16] = [
             1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
@@ -960,21 +960,21 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
                 .filter(|unit| (0x30..=0x39).contains(unit))
                 .map(|unit| u64::from(unit - 0x30))
         };
-        let mut position = start;
+        let is_negative = first == 0x2D;
+        let integer_start = start + usize::from(is_negative);
 
-        let is_negative = unit_at(position) == Some(0x2D);
-        if is_negative {
-            position += 1;
-        }
-
-        // Integer part: 0, or a digit other than 0 followed by digits.
+        // The first code unit is either a minus sign or the first digit.
         // NB: The digits are collected as a number while they are found, which is the number they spell as long as
         //     there are few enough of them. More of them wrap, and are parsed again below.
-        let integer_start = position;
-        let Some(mut digits) = digit_at(position) else {
-            return json_malformed(self.vm);
+        let mut digits = if is_negative {
+            let Some(digit) = digit_at(integer_start) else {
+                return json_malformed(self.vm);
+            };
+            digit
+        } else {
+            u64::from(first - 0x30)
         };
-        position += 1;
+        let mut position = integer_start + 1;
         if digits != 0 {
             while let Some(digit) = digit_at(position) {
                 digits = digits.wrapping_mul(10).wrapping_add(digit);
