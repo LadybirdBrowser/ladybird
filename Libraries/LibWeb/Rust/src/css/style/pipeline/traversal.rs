@@ -27,7 +27,7 @@ use super::compute::{GroupSeeds, RootFontInputs};
 use super::custom_properties::{DrivenWithRegisteredProperties, SubstitutingSubject, drive_with_registered_properties};
 use super::drive::DriveRecords;
 use super::matched_declarations::{
-    self, Declared, MatchedConditions, MatchedContext, MatchedDeclarationsCache, MatchedKey, OwnDeclarationLookups,
+    Declared, MatchedConditions, MatchedContext, MatchedDeclarationsCache, MatchedKey, OwnDeclarationLookups,
 };
 use super::matching::{ElementMatch, MatchCounters, Matcher};
 use super::records::{BoxlessPseudoReads, ChildImpact, RareStyleFacts, Record, Records};
@@ -2143,7 +2143,7 @@ impl<'a> Scratch<'a> {
         }
         let state = context.state;
         // Elements styled by rules alone repeat; one with its own declarations mostly does not.
-        let declares_own = matched_declarations::declares_own(state, node);
+        let declares_own = state.element_declarations.has_declarations(node);
         if declares_own && !self.own_declaration_lookups.worth_looking() {
             return None;
         }

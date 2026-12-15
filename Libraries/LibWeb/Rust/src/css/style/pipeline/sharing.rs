@@ -142,14 +142,7 @@ pub(super) fn key_of(
     let id = facts.id();
     if state.is_quirks_table(node)
         || (id != StyleAtomID::NONE && index.tests_name(Trigger::Id(id)))
-        || !state.element_declarations.custom_declarations(node).is_empty()
-        || [
-            ElementDeclarationKind::InlineStyle,
-            ElementDeclarationKind::PresentationalHint,
-            ElementDeclarationKind::SvgPresentationAttribute,
-        ]
-        .into_iter()
-        .any(|kind| !state.element_declarations.declared_properties(node, kind).is_empty())
+        || state.element_declarations.has_declarations(node)
         || state.projection.shadow_root_of(node).is_some()
         || !state.projection.part_hosts_of(node).is_empty()
         // https://drafts.csswg.org/css-pseudo-4/#treelike

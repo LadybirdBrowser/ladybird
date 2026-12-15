@@ -751,6 +751,15 @@ impl ElementDeclarationStore {
         }
     }
 
+    /// Whether the element has any declarations of its own. The store drops empty rows, and checking an
+    /// inline block for properties needs none of its cascade data.
+    pub(super) fn has_declarations(&self, node: StyleNodeID) -> bool {
+        self.row(node).is_some()
+            || self
+                .inline_block(node)
+                .is_some_and(|block| !block.properties().entries().is_empty())
+    }
+
     /// The longhand properties one kind of the node's own declarations covers.
     #[must_use]
     pub(super) fn declared_properties(&self, node: StyleNodeID, kind: ElementDeclarationKind) -> &[DeclarationEntry] {
@@ -837,12 +846,6 @@ impl ElementDeclarationStore {
     #[must_use]
     pub(super) fn custom(&self, node: StyleNodeID) -> Option<ElementCustomDeclarations<'_>> {
         self.row(node)?.custom()
-    }
-
-    /// The custom properties the node's inline style declares, in declaration order.
-    #[must_use]
-    pub(super) fn custom_declarations(&self, node: StyleNodeID) -> &[CustomDeclaration] {
-        self.custom(node).map_or(&[], ElementCustomDeclarations::declared)
     }
 
     /// Whether any inline style declares a custom property.
@@ -969,6 +972,30 @@ mod tests {
     }
 
     #[test]
+    fn only_non_empty_declarations_are_present() {
+        use super::super::cascade::CascadeOperator;
+        let mut store = ElementDeclarationStore::default();
+        let node = StyleNodeID::element(2);
+        let hint = ElementDeclarationKind::PresentationalHint;
+        let declared = DeclarationEntry::new(3, false, CascadeOperator::Declared);
+
+        assert!(!store.has_declarations(node));
+        store.set_inline_for_test(node, Vec::new());
+        assert!(!store.has_declarations(node));
+
+        store.set_inline_for_test(node, unwritten_declarations(&[declared]));
+        assert!(store.has_declarations(node));
+        let hidden = store.hide_inline_for_demand(node).unwrap();
+        assert!(!store.has_declarations(node));
+        store.set(node, hint, unwritten_declarations(&[declared]));
+        assert!(store.has_declarations(node));
+        store.set(node, hint, Vec::new());
+        assert!(!store.has_declarations(node));
+        store.restore_inline_after_demand(node, hidden);
+        assert!(store.has_declarations(node));
+    }
+
+    #[test]
     fn elements_declaring_alike_share_one_row() {
         let mut store = ElementDeclarationStore::default();
         let hints = ElementDeclarationKind::PresentationalHint;
@@ -1017,7 +1044,7 @@ mod tests {
         store.set_custom(node, written(&[custom(7), custom(8)]));
         store.set_inline_for_test(node, unwritten_declarations(&[declared(1), declared(2)]));
         assert!(store.any_declares_custom_properties());
-        assert_eq!(store.custom_declarations(node), &[custom(7), custom(8)][..]);
+        assert_eq!(store.custom(node).unwrap().declared(), &[custom(7), custom(8)][..]);
         assert_eq!(store.custom(node).map(|custom| custom.written_values().len()), Some(2));
         assert_eq!(store.declared_properties(node, inline), &[declared(1), declared(2)][..]);
         assert_eq!(store.declared_properties(node, hints), &[declared(3)][..]);
@@ -1027,10 +1054,10 @@ mod tests {
         // A private demand takes the inline declarations, custom ones too, out and puts them back.
         let hidden = store.hide_inline_for_demand(node).expect("the element declares");
         assert!(!store.any_declares_custom_properties());
-        assert!(store.custom_declarations(node).is_empty());
+        assert!(store.custom(node).is_none());
         assert_eq!(store.declared_properties(node, hints), &[declared(3)][..]);
         store.restore_inline_after_demand(node, hidden);
-        assert_eq!(store.custom_declarations(node), &[custom(7), custom(8)][..]);
+        assert_eq!(store.custom(node).unwrap().declared(), &[custom(7), custom(8)][..]);
         assert_eq!(store.declared_properties(node, inline), &[declared(1), declared(2)][..]);
 
         store.set_custom(node, Vec::new());
