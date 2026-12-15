@@ -1,0 +1,49 @@
+Ladybird starts CSS animations on ::before and ::after only when
+their computed content generates them. Chrome 159.0.8154.58 and
+Firefox 151.0 also fired no events for none through a fallback,
+an inherited variable or a registered property. Switching either
+variable to an empty string started both animations, and setting
+it back to none removed both.
+
+Blink’s PseudoElementLayoutObjectIsNeeded() checks computed content
+through ComputedStyle::ContentPreventsBoxGeneration(). Gecko’s
+PseudoElement::should_exist() uses ineffective_content_property()
+on the computed values. WebKit’s TreeResolver::resolvePseudoElement()
+handles animations separately from pseudoElementRendererIsNeeded().
+WebKit 26.5 fired events even for literal none. Ladybird follows
+CSS Pseudo-Elements and the other two engines here.
+
+Ladybird and Firefox 151.0 generate the box and start its animation
+when an animation or transition on the originating element gives
+the pseudo-element a string through “content: inherit”. That works
+through a var() fallback too. Chrome 159.0.8154.58 computed the
+string on the element but left the pseudo-element without a box.
+WebKit 26.5 reported animations even with no box and generated no
+box for the fallback. Ladybird follows CSS Pseudo-Elements here
+and remembers the explicit inheritance even without a style record.
+
+Ladybird tracks the container units a style query compares even when
+the result leaves a pseudo-element without a box. With a registered
+length of 200px, Ladybird and Chrome 159.0.8154.58 generate the box
+when the host grows from 100px to 200px, and remove it when the host
+shrinks back. Both also update the box when the comparison reads an
+ancestor’s height in calc(). Firefox 151.0 and WebKit 26.5 generated
+no box for either comparison.
+
+Blink resolves the query against the registration in StyleCascade::
+EvalIfStyleFeature() and records the container-size dependency in
+ApplyLengthConversionFlags(). Gecko’s StyleFeaturePlain::matches()
+computes the query value with the custom property’s registration.
+WebKit’s StyleFeatureSchema::evaluate() resolves the value in the
+query context. Ladybird follows CSS Conditional Rules in comparing
+the computed lengths, and matches Chrome on both resizes.
+
+Ladybird records the container units a style query reads where the
+custom property computes, before var() substitutes the result.
+Blink resolves the declaration in StyleCascade::ResolveVariableData()
+and records the units in ApplyLengthConversionFlags(). Ladybird and
+Chrome 159.0.8154.59 both showed heights of 0px, 10px and 0px as the
+container went from 200px to 100px and back. The query set the
+content of ::before through a local or inherited custom property,
+or the height of the element itself. Firefox 151.0 and WebKit 26.5
+kept all three heights at 0px.
