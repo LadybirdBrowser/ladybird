@@ -6460,15 +6460,16 @@ impl LayoutNodeArena {
         invalidation: AncestorInvalidation,
         intrinsic_sizes: AncestorIntrinsicSizes,
     ) {
-        let reset_intrinsic_sizes = intrinsic_sizes == AncestorIntrinsicSizes::Reset
-            && super::node_facts::kind_is_box(self.data(node).kind.get());
-        self.invalidate_one(node, invalidation, reset_intrinsic_sizes);
+        let data = self.data(node);
+        let reset_intrinsic_sizes =
+            intrinsic_sizes == AncestorIntrinsicSizes::Reset && super::node_facts::kind_is_box(data.kind.get());
         let ancestor_intrinsic_sizes =
-            if reset_intrinsic_sizes && self.box_contributes_to_no_ancestor_intrinsic_size(node) {
+            if reset_intrinsic_sizes && Self::box_contributes_to_no_ancestor_intrinsic_size(data) {
                 AncestorIntrinsicSizes::Kept
             } else {
                 intrinsic_sizes
             };
+        self.invalidate_one(node, invalidation, reset_intrinsic_sizes);
         self.invalidate_ancestors_for_change_below(node, invalidation, ancestor_intrinsic_sizes);
     }
 
@@ -6493,26 +6494,28 @@ impl LayoutNodeArena {
         invalidation: AncestorInvalidation,
         intrinsic_sizes: AncestorIntrinsicSizes,
     ) -> AncestorIntrinsicSizes {
-        let reset_intrinsic_sizes = intrinsic_sizes == AncestorIntrinsicSizes::Reset
-            && super::node_facts::kind_is_box(self.data(ancestor).kind.get());
+        let data = self.data(ancestor);
+        let reset_intrinsic_sizes =
+            intrinsic_sizes == AncestorIntrinsicSizes::Reset && super::node_facts::kind_is_box(data.kind.get());
+        let above = if reset_intrinsic_sizes && Self::content_does_not_size_box(data) {
+            AncestorIntrinsicSizes::Kept
+        } else {
+            intrinsic_sizes
+        };
         self.invalidate_one(ancestor, invalidation, reset_intrinsic_sizes);
-        if reset_intrinsic_sizes && self.content_does_not_size_box(ancestor) {
-            return AncestorIntrinsicSizes::Kept;
-        }
-        intrinsic_sizes
+        above
     }
 
     /// Whether a change inside the box leaves the intrinsic sizes of its ancestors as they are.
     /// SVG root elements have intrinsic sizes determined solely by their own attributes (width,
     /// height, viewBox), not by their children.
-    fn content_does_not_size_box(&self, node: NodeSlotId) -> bool {
-        self.data(node).kind.get() == NodeKind::SVGSVGBox || self.box_contributes_to_no_ancestor_intrinsic_size(node)
+    fn content_does_not_size_box(data: &NodeData) -> bool {
+        data.kind.get() == NodeKind::SVGSVGBox || Self::box_contributes_to_no_ancestor_intrinsic_size(data)
     }
 
     /// Absolutely positioned elements don't contribute to ancestor intrinsic sizes.
-    pub(super) fn box_contributes_to_no_ancestor_intrinsic_size(&self, node: NodeSlotId) -> bool {
-        self.node_style_if_live(node)
-            .is_some_and(|style| style.is_absolutely_positioned())
+    pub(super) fn box_contributes_to_no_ancestor_intrinsic_size(data: &NodeData) -> bool {
+        Self::row_style_view(data).is_some_and(|style| style.is_absolutely_positioned())
     }
 
     pub(super) fn invalidate_one(
