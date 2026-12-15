@@ -296,6 +296,8 @@ Application::~Application()
 
     // NB: Unloading the extensions closes their background pages, views that no window owns, while what those views
     //     use is still here.
+    if (m_extension_registry)
+        m_extension_registry->unload_all_for_exit();
     m_extension_registry = nullptr;
 
     m_spare_web_content_process = nullptr;
