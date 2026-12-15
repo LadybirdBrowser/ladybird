@@ -15,7 +15,8 @@ class QWidget;
 
 namespace Ladybird {
 
-// A window that reports its tabs to the Hub, from which extensions see it.
+// A window that reports its tabs to the Hub, from which extensions see it: a browser window, or the window of a page
+// that an extension opened in one of its own.
 class HubWindow {
 public:
     virtual ~HubWindow() = default;
