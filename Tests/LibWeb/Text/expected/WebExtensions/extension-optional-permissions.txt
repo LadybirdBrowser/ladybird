@@ -36,6 +36,12 @@ fetch while blocking: "blocked"
 remove blocking: {"result":true}
 onRemoved: {"permissions":["webRequestBlocking"],"origins":[]}
 fetch after remove: "read"
+allowed to hide: {"result":true}
+onAdded: {"permissions":["tabHide"],"origins":[]}
+hide: {"result":["function","function"]}
+remove hiding: {"result":true}
+onRemoved: {"permissions":["tabHide"],"origins":[]}
+hide after remove: {"result":["undefined","undefined"]}
 remove: {"result":true}
 onRemoved: {"permissions":["cookies"],"origins":["*://other.localhost/*"]}
 cookies API after remove: {"result":["undefined","undefined"]}
