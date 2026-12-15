@@ -218,7 +218,9 @@ RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NetworkLoader::load_over_the_
     auto protocol_data_received = [on_data_received = move(on_data_received), network_transport](auto data) {
         on_data_received(network_transport.ptr(), move(data));
     };
-    auto protocol_complete = [on_complete = move(on_complete), network_transport, client](u64 total_size, Requests::RequestTimingInfo const& timing_info, Optional<Requests::NetworkError> const& network_error) {
+    auto protocol_complete = [self = NonnullRefPtr { *this }, on_complete = move(on_complete), network_transport, client](u64 total_size, Requests::RequestTimingInfo const& timing_info, Optional<Requests::NetworkError> const& network_error) {
+        if (network_error == Requests::NetworkError::CanceledByEmbedder)
+            self->m_canceled_a_load = true;
         NetworkRequestEnd network_request_end {
             .request_id = network_transport->request_id(),
             .transport_id = network_transport->id(),
@@ -299,8 +301,10 @@ void NetworkLoader::load_extension_resource(Web::Fetch::Engine::NetworkLoadReque
         return;
     }
 
-    auto load = [extension = extension.release_nonnull(), path = url.serialize_path(), access = *access, requester, on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)](bool may_load) mutable {
+    auto load = [self = NonnullRefPtr { *this }, extension = extension.release_nonnull(), path = url.serialize_path(), access = *access, requester, on_headers_received = move(on_headers_received), on_data_received = move(on_data_received), on_complete = move(on_complete)](bool may_load) mutable {
         if (!may_load) {
+            // NB: Only a listener refuses the load, which the page sees fail as a missing file does.
+            self->m_canceled_a_load = true;
             on_complete(false, {}, "The extension has no such file"sv, {});
             return;
         }

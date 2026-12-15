@@ -2853,7 +2853,7 @@ impl Request {
             if decision.cancel {
                 // NB: The UI process reports a request that a listener canceled itself.
                 self.web_request_finish_reported = true;
-                self.fail_with(Requests_NetworkError::Unknown);
+                self.fail_with(Requests_NetworkError::CanceledByEmbedder);
             } else if let Some(redirect) = decision.redirect() {
                 self.web_request_redirect = Some(redirect);
                 self.transition_to_state(State::ServeWebRequestRedirect);
@@ -2871,7 +2871,7 @@ impl Request {
             if decision.cancel {
                 // NB: The UI process reports a request that a listener canceled itself.
                 self.web_request_finish_reported = true;
-                self.fail_with(Requests_NetworkError::Unknown);
+                self.fail_with(Requests_NetworkError::CanceledByEmbedder);
             } else {
                 self.web_request_sent_headers = decision
                     .headers
@@ -2906,7 +2906,7 @@ impl Request {
         if decision.cancel {
             self.web_request_finish_reported = true;
             self.free_curl_structs();
-            self.fail_with(Requests_NetworkError::Unknown);
+            self.fail_with(Requests_NetworkError::CanceledByEmbedder);
             return true;
         }
         if let Some(redirect) = decision.redirect() {
