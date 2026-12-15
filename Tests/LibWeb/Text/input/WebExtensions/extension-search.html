@@ -1,0 +1,32 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // search.query() and search.search() load a search with the search engine into a tab, as the extension asks.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("search"));
+        let onMessage;
+        addEventListener("message", event => onMessage(event.data));
+        const nextMessage = () => new Promise(resolve => (onMessage = resolve));
+        const ready = nextMessage();
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://${uuid}/war/page.html`;
+        document.body.appendChild(iframe);
+        await ready;
+        // NB: Other copies of this test search at the same time, so the text of each search has a token of its own.
+        const token = `t${uniqueID()}`;
+        const hideToken = text => text.replaceAll(token, "TOKEN");
+        const search = async (name, properties) => {
+            const settled = nextMessage();
+            iframe.contentWindow.postMessage({ name, properties, token }, "*");
+            println(`${name}(${hideToken(JSON.stringify(properties))}): ${hideToken(await settled)}`);
+        };
+        await search("search", { query: `${token} a b&c/é`, engine: "Mojeek" });
+        await search("search", { query: "a", engine: "No such engine" });
+        await search("search", { engine: "Mojeek" });
+        await search("query", { text: "a", tabId: 1, disposition: "NEW_TAB" });
+        await search("query", { text: "a", disposition: "NEW_WINDOW" });
+        await search("query", { text: "a", disposition: "SOMEWHERE" });
+        await internals.unloadExtension(id);
+    });
+</script>
