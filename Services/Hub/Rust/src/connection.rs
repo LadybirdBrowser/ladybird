@@ -16,7 +16,7 @@ use ak::Span;
 use libcore_rust::core_event_loop::CoreEventLoop;
 use libcore_rust::event_loop_handle::LoopBoundWeak;
 use libipc_rust::cpp_connection::RawAttachment;
-use libipc_rust::transport::Transport;
+use libipc_rust::transport::{OutgoingPayload, Transport};
 use libipc_rust::{Attachment, Connection, DispatcherSlot, EndpointMessage};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -92,7 +92,12 @@ impl Service {
     }
 
     pub(crate) fn post_encoded(&self, bytes: &[u8], attachments: Vec<Attachment>) {
-        let _ = self.connection.post_encoded((bytes.to_vec(), attachments));
+        // The C++ encoder lends its buffer for this call. Copy only if the transport needs to keep it.
+        let payload = OutgoingPayload::Lent {
+            bytes,
+            hand_over: &mut || Box::new(bytes.to_vec()),
+        };
+        let _ = self.connection.post_encoded(payload, attachments);
     }
 
     pub(crate) fn post(&self, message: impl EndpointMessage<Endpoint = hub_client::Endpoint>) {

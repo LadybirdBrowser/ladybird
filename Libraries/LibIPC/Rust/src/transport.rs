@@ -18,6 +18,7 @@ use std::time::Duration;
 use ak::error::ErrorOr;
 use ak::time::MonotonicTime;
 
+use crate::Attachment;
 pub use crate::receive_queue::ReceivedMessage;
 use crate::response_router::{ResponseRouter, WaitError};
 #[cfg(target_vendor = "apple")]
@@ -60,6 +61,8 @@ pub enum OutgoingPayload<'a> {
     Owned(Vec<u8>),
     Lent {
         bytes: &'a [u8],
+        /// Called at most once while posting, under the send lock. Return the same bytes without calling back
+        /// into the transport.
         hand_over: &'a mut dyn FnMut() -> OwnedPayload,
     },
 }
@@ -70,6 +73,23 @@ impl OutgoingPayload<'_> {
             Self::Owned(bytes) => bytes,
             Self::Lent { bytes, .. } => bytes,
         }
+    }
+}
+
+impl Transport {
+    /// Sends a message, or queues it behind earlier ones that wait for the peer to make room. Refuses it once a
+    /// stop is requested or a send has failed, and refuses one with more attachments than a peer takes.
+    pub fn post_message(&self, bytes: Vec<u8>, attachments: Vec<Attachment>) -> std::io::Result<()> {
+        self.post_payload(OutgoingPayload::Owned(bytes), attachments)
+    }
+
+    pub(crate) fn post_payload(
+        &self,
+        payload: OutgoingPayload<'_>,
+        attachments: Vec<Attachment>,
+    ) -> std::io::Result<()> {
+        crate::validate_message_size(payload.bytes().len(), attachments.len())?;
+        self.post_message_with_any_number_of_attachments(payload, attachments)
     }
 }
 
