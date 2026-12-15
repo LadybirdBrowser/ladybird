@@ -108,3 +108,37 @@ test("Reflect.get skips inherited numeric properties on typed arrays", () => {
     expect(inherited).toBe(123);
     expect(intercepted).toBeUndefined();
 });
+
+test("walking ordinary prototypes preserves the receiver at a proxy", () => {
+    const receiver = {};
+    const calls = [];
+    const proxy = new Proxy(
+        {
+            get value() {
+                return this;
+            },
+        },
+        {
+            get(target, key, actualReceiver) {
+                calls.push([key, actualReceiver]);
+                return Reflect.get(target, key, actualReceiver);
+            },
+        }
+    );
+    const holder = Object.create(proxy);
+    const object = Object.create(Object.create(holder));
+    function read() {
+        return Reflect.get(object, "value", receiver);
+    }
+    for (let i = 0; i < 10; ++i) {
+        expect(read()).toBe(receiver);
+        expect(calls[i][0]).toBe("value");
+        expect(calls[i][1]).toBe(receiver);
+    }
+    Object.defineProperty(holder, "value", { value: 1, configurable: true });
+    expect(read()).toBe(1);
+    expect(calls).toHaveLength(10);
+    delete holder.value;
+    expect(read()).toBe(receiver);
+    expect(calls).toHaveLength(11);
+});

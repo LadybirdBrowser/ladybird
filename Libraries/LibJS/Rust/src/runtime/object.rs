@@ -2643,17 +2643,22 @@ impl Object {
         property_key: &PropertyKey,
         receiver: Value,
         mut cacheable_metadata: Option<&mut CacheableGetPropertyMetadata>,
-        phase: PropertyLookupPhase,
+        mut phase: PropertyLookupPhase,
     ) -> ThrowCompletionOr<Value> {
         assert!(!receiver.is_empty());
 
-        // 1. Let desc be ? O.[[GetOwnProperty]](P).
-        let descriptor = self.internal_get_own_property_with_parts(vm, property_key, WantedAccessorParts::Getter)?;
+        let mut object = self.as_gc();
+        let descriptor = loop {
+            // 1. Let desc be ? O.[[GetOwnProperty]](P).
+            if let Some(descriptor) =
+                object.internal_get_own_property_with_parts(vm, property_key, WantedAccessorParts::Getter)?
+            {
+                break descriptor;
+            }
 
-        // 2. If desc is undefined, then
-        let Some(descriptor) = descriptor else {
+            // 2. If desc is undefined, then
             // a. Let parent be ? O.[[GetPrototypeOf]]().
-            let parent = self.internal_get_prototype_of(vm)?;
+            let parent = object.internal_get_prototype_of(vm)?;
 
             // b. If parent is null, return undefined.
             let Some(parent) = parent else {
@@ -2666,10 +2671,6 @@ impl Object {
             };
 
             // c. Return ? parent.[[Get]](P, Receiver).
-            // AD-HOC: Avoid a native stack overflow when walking a pathologically-deep prototype chain.
-            if vm.did_reach_stack_space_limit() {
-                return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
-            }
             if let Some(cacheable_metadata) = cacheable_metadata.as_deref_mut()
                 && !parent.is_cacheable_for_absence_of(vm, property_key)
             {
@@ -2677,16 +2678,20 @@ impl Object {
             }
             // NB: An object whose own lookup can start answering for a name at any time cannot vouch for a
             //     result found further up the prototype chain.
-            if cacheable_metadata.is_some() && !self.is_cacheable_for_inherited_property() {
+            if cacheable_metadata.is_some() && !object.is_cacheable_for_inherited_property() {
                 cacheable_metadata = None;
             }
-            return parent.internal_get(
-                vm,
-                property_key,
-                receiver,
-                cacheable_metadata,
-                PropertyLookupPhase::PrototypeChain,
-            );
+            phase = PropertyLookupPhase::PrototypeChain;
+            // Keep walking ordinary prototypes here. An exotic [[GetPrototypeOf]] can introduce a
+            // cycle, so leave the stack check in place at that boundary as well as for exotic [[Get]].
+            if is_ordinary_method!(parent.methods(), internal_get) && parent.has_ordinary_get_prototype_of() {
+                object = parent;
+                continue;
+            }
+            if vm.did_reach_stack_space_limit() {
+                return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
+            }
+            return parent.internal_get(vm, property_key, receiver, cacheable_metadata, phase);
         };
 
         let allow_cached_accessors = cacheable_metadata
@@ -2707,9 +2712,10 @@ impl Object {
                     };
                 }
                 PropertyLookupPhase::PrototypeChain => {
-                    assert!(self.shape().is_prototype_shape());
+                    assert!(object.shape().is_prototype_shape());
                     assert!(
-                        self.shape()
+                        object
+                            .shape()
                             .prototype_chain_validity()
                             .expect("a prototype shape has a validity")
                             .is_valid()
@@ -2717,7 +2723,7 @@ impl Object {
                     *cacheable_metadata = CacheableGetPropertyMetadata {
                         r#type: CacheableGetPropertyMetadataType::GetPropertyInPrototypeChain,
                         property_offset: Some(property_offset),
-                        prototype: Some(self.as_gc()),
+                        prototype: Some(object),
                         ..Default::default()
                     };
                 }
@@ -2750,19 +2756,19 @@ impl Object {
         let mut accessor = None;
         let mut cache_object = None;
         if let Some(property_offset) = descriptor.property_offset {
-            let value = self.get_direct(property_offset);
+            let value = object.get_direct(property_offset);
             if value.is_accessor() {
                 let holder_accessor = value.as_accessor();
                 accessor = Some(holder_accessor);
                 let can_cache = receiver.is_object()
                     && (holder_accessor.cache_on_receiver()
-                        || receiver.as_object() == self.as_gc()
-                        || receiver.as_object().prototype() == Some(self.as_gc()));
+                        || receiver.as_object() == object
+                        || receiver.as_object().prototype() == Some(object));
                 if can_cache {
                     cache_object = Some(if holder_accessor.cache_on_receiver() {
                         receiver.as_object()
                     } else {
-                        self.as_gc()
+                        object
                     });
                 }
                 if let Some(cached_value_key) = holder_accessor.cached_value_key()
@@ -2773,7 +2779,7 @@ impl Object {
                         return Ok(cached_value.value);
                     }
                     // NB: An inherited receiver cache keeps the accessor's offset in the prototype lookup cache.
-                    update_inline_cache(if cache_object == self.as_gc() {
+                    update_inline_cache(if cache_object == object {
                         cached_value
                             .property_offset
                             .expect("an engine private property is a named property")
@@ -2796,7 +2802,7 @@ impl Object {
             && let Some(cache_object) = cache_object
             && let Some(cached_value_key) = accessor.cached_value_key()
         {
-            let property = self.storage_get(vm, property_key);
+            let property = object.storage_get(vm, property_key);
             if property.is_some_and(|property| property.value.is_accessor() && property.value.as_accessor() == accessor)
             {
                 cache_object.set_engine_private_property(vm, cached_value_key, result);
