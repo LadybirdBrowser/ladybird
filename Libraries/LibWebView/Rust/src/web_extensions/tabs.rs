@@ -20,6 +20,7 @@ use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
 use serde_json::{Map, Value, json};
 
 use super::api::{self, MAX_ARGUMENTS_LENGTH};
+use super::cookies::DEFAULT_STORE_ID;
 use super::manifest::{ContentScriptWorld, Manifest, RunAt};
 use super::parse_url;
 use super::window_model::{Window, WindowState};
@@ -657,6 +658,8 @@ impl TabAccess {
         object.insert("successorTabId".to_owned(), json!(-1));
         object.insert("discarded".to_owned(), json!(false));
         object.insert("incognito".to_owned(), json!(false));
+        // NB: Every tab that extensions see uses the default cookie store, as only tabs outside private windows do.
+        object.insert("cookieStoreId".to_owned(), json!(DEFAULT_STORE_ID));
         object.insert(
             "status".to_owned(),
             json!(if tab.loading { "loading" } else { "complete" }),
