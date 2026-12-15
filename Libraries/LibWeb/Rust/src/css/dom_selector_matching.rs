@@ -1500,7 +1500,7 @@ fn next_element_in_subtree<'q>(
     while let Some(current) = next {
         if let Some(element) = current.as_element() {
             // No element of this subtree has every name, so skip past it.
-            if element.subtree_name_filter() & names != names {
+            if names != 0 && element.subtree_name_filter() & names != names {
                 next = current.next_after_subtree(root);
                 continue;
             }
@@ -1509,8 +1509,11 @@ fn next_element_in_subtree<'q>(
             {
                 return Some(element);
             }
+            next = current.next_in_subtree(root);
+        } else {
+            // Of a root's descendants only elements can themselves have children.
+            next = current.next_after_subtree(root);
         }
-        next = current.next_in_subtree(root);
     }
     None
 }
