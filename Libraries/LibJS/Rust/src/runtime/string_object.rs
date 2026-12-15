@@ -37,6 +37,12 @@ pub struct StringObject {
 pub static STRING_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     initialize: StringObject::initialize,
     internal_get_own_property: StringObject::internal_get_own_property,
+    // StringGetOwnProperty exposes one property per UTF-16 code unit. We don't need the
+    // substring to know it's there. Higher indices can still be ordinary properties.
+    has_own_index: Some(|object, key| {
+        (key.as_number() as usize) < as_string_object(object).string.length_in_utf16_code_units()
+            || object.storage_has(key)
+    }),
     is_cacheable_for_absence_of: |_, _, property_key| !property_key.is_number(),
     internal_define_own_property: StringObject::internal_define_own_property,
     internal_own_property_keys: StringObject::internal_own_property_keys,

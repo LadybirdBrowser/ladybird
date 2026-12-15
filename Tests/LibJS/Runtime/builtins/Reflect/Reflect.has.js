@@ -73,3 +73,35 @@ test("inherited property checks stop at stored properties and respect exotic pro
     expect(Reflect.has(object, 4)).toBeFalse();
     expect(seen).toEqual(["virtual", "4"]);
 });
+
+test("string objects expose code units and can have additional indexed properties", () => {
+    const string = new String("a\u{1f642}");
+    const seen = [];
+    Object.setPrototypeOf(
+        string,
+        new Proxy(
+            {},
+            {
+                has(target, key) {
+                    seen.push(key);
+                    return key === "3";
+                },
+            }
+        )
+    );
+    Object.defineProperty(string, 4, {
+        get() {
+            throw new Error("checking for a property must not read its value");
+        },
+    });
+    const child = Object.create(string);
+    for (const index of [0, "1", 2, 4]) {
+        expect(Object.hasOwn(string, index)).toBeTrue();
+        expect(index in child).toBeTrue();
+    }
+    expect(Object.hasOwn(string, 3)).toBeFalse();
+    expect(Reflect.has(child, 3)).toBeTrue();
+    expect(Reflect.has(child, "01")).toBeFalse();
+    expect(Reflect.has(child, "-0")).toBeFalse();
+    expect(seen).toEqual(["3", "01", "-0"]);
+});
