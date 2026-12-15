@@ -29,19 +29,27 @@ fn is_removable(op: &Op) -> bool {
     !properties.can_lazy_exit && !properties.allocates && properties.writes.is_empty() && !properties.runs_code
 }
 
-/// Returns whether folding branches may have exposed more branches to fold.
-pub fn run(graph: &mut Graph, work: &Zone) -> bool {
-    remove_dead_nodes(graph, work);
-    // NB: Branches whose edges did the same are left jumping where they go,
-    //     which leaves what only they used dead.
-    if edit::fold_branches_to_one_target(graph, work) {
-        remove_dead_nodes(graph, work);
-        return true;
-    }
-    false
+pub struct Sweep<'w> {
+    /// Folding branches may have exposed more branches to fold.
+    pub folded_branches: bool,
+    /// The frame states reachable from the nodes that survived.
+    pub live_frames: &'w [bool],
 }
 
-fn remove_dead_nodes(graph: &mut Graph, work: &Zone) {
+pub fn run<'w>(graph: &mut Graph, work: &'w Zone) -> Sweep<'w> {
+    let mut live_frames = remove_dead_nodes(graph, work);
+    let folded_branches = edit::fold_branches_to_one_target(graph, work);
+    if folded_branches {
+        // NB: What only the branches used is now dead.
+        live_frames = remove_dead_nodes(graph, work);
+    }
+    Sweep {
+        folded_branches,
+        live_frames,
+    }
+}
+
+fn remove_dead_nodes<'w>(graph: &mut Graph, work: &'w Zone) -> &'w [bool] {
     let count = graph.nodes.len();
     let live = work.alloc_slice_fill(count, false);
     let live_frames = work.alloc_slice_fill(graph.frame_states.len(), false);
@@ -87,6 +95,7 @@ fn remove_dead_nodes(graph: &mut Graph, work: &Zone) {
         block.body.retain(|node| live[node.index()]);
         block.phis.retain(|node| live[node.index()]);
     }
+    live_frames
 }
 
 #[cfg(test)]
@@ -122,6 +131,55 @@ mod tests {
     }
 
     #[test]
+    fn folding_a_branch_can_kill_the_only_use_of_a_frame_state() {
+        use crate::ir::{BranchCondition, Comparison};
+
+        let mut graph = Graph::default();
+        let entry = graph.add_block(Block::default());
+        let left = graph.add_block(Block::default());
+        let right = graph.add_block(Block::default());
+        let join = graph.add_block(Block::default());
+        let one = graph.add(Op::Constant(1), &[], Some(Repr::Int32), 0);
+        let add = graph.add(Op::Int32Binary { op: BinaryOp::Add }, &[one, one], Some(Repr::Int32), 0);
+        let frame = graph.add_frame_state(FrameState {
+            executable: 0,
+            pc: 0,
+            mode: ResumeMode::ResumeAt,
+            values: graph.list(&[]),
+            in_frame: graph.list(&[]),
+            parent: None,
+            passed_argument_count: None,
+            legacy_arguments: 0..0,
+        });
+        graph.nodes[add.index()].frame_state = Some(frame);
+        graph.blocks[entry.index()].body.push(add);
+        let branch = graph.add(
+            Op::Branch {
+                condition: BranchCondition::Int32(Comparison::LessThan),
+                if_true: left,
+                if_false: right,
+            },
+            &[add, one],
+            None,
+            0,
+        );
+        graph.blocks[entry.index()].control = Some(branch);
+        for block in [left, right] {
+            graph.blocks[block.index()].predecessors.push(entry);
+            let jump = graph.add(Op::Jump { target: join }, &[], None, 0);
+            graph.blocks[block.index()].control = Some(jump);
+            graph.blocks[join.index()].predecessors.push(block);
+        }
+        let returned = graph.add(Op::Return, &[one], None, 0);
+        graph.blocks[join.index()].control = Some(returned);
+
+        let sweep = run(&mut graph, crate::test_zone());
+        assert!(sweep.folded_branches);
+        assert!(graph.blocks[entry.index()].body.is_empty());
+        assert!(!sweep.live_frames[frame.index()]);
+    }
+
+    #[test]
     fn shared_frame_states_keep_nested_virtual_object_properties_alive() {
         let mut graph = Graph::default();
         graph.add_block(Block::default());
@@ -138,7 +196,7 @@ mod tests {
             Some(Repr::Tagged),
             0,
         );
-        let frame = graph.add_frame_state(FrameState {
+        let state = FrameState {
             executable: 0,
             pc: 0,
             mode: ResumeMode::ResumeAt,
@@ -147,6 +205,13 @@ mod tests {
             parent: None,
             passed_argument_count: None,
             legacy_arguments: 0..0,
+        };
+        let unused = graph.add_frame_state(state.clone());
+        let parent = graph.add_frame_state(state.clone());
+        let frame = graph.add_frame_state(FrameState {
+            parent: Some(parent),
+            values: graph.list(&[]),
+            ..state
         });
         graph.blocks[0].body.push(boxed);
         for _ in 0..2 {
@@ -156,7 +221,10 @@ mod tests {
         }
         let returned = graph.add(Op::Return, &[constant], None, 0);
         graph.blocks[0].control = Some(returned);
-        remove_dead_nodes(&mut graph, crate::test_zone());
+        let sweep = run(&mut graph, crate::test_zone());
+        assert!(!sweep.live_frames[unused.index()]);
+        assert!(sweep.live_frames[parent.index()]);
+        assert!(sweep.live_frames[frame.index()]);
         assert!(graph.blocks[0].body.contains(&boxed));
         assert_eq!(graph.blocks[0].body.len(), 3);
     }

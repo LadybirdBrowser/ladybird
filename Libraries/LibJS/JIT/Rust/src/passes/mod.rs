@@ -86,7 +86,7 @@ fn run_pass(
     // If the last sweep folded no branches, only a change to the graph can make
     // another sweep find dead code. Escape analysis often leaves the graph alone.
     *needs_dce = work.scope(|work| match run {
-        Run::DeadCodeElimination => *needs_dce && dce::run(graph, work),
+        Run::DeadCodeElimination => *needs_dce && dce::run(graph, work).folded_branches,
         Run::EscapeAnalysis => escape_analysis::run(graph, work, steps) || *needs_dce,
         Run::Once(run) => {
             run(graph, work);
@@ -262,12 +262,17 @@ fn run_passes(
     work.scope(|work| edit::remove_refinements(graph, work));
     run_pass(Run::Once(gvn::run), graph, work, steps, &mut needs_dce)?;
     // NB: Checks that merged took their frame states along, which may have been the last uses of what those refer to.
-    run_pass(Run::DeadCodeElimination, graph, work, steps, &mut needs_dce)?;
-    check(graph, layout, verify, work, "refinement removal");
-    observe(graph, "refinement removal");
-    work.scope(|work| frame_initialization::run(graph, layout, work));
-    check(graph, layout, verify, work, "frame initialization");
-    work.scope(|work| edit::remove_unused_frame_states(graph, work));
+    // Frame initialization only moves and inserts nodes without frame states.
+    // Keep the marks from the last sweep until we can discard unused frame states.
+    steps[0].scope(|step| {
+        let sweep = dce::run(graph, step);
+        check(graph, layout, verify, work, "refinement removal");
+        observe(graph, "refinement removal");
+        work.scope(|work| frame_initialization::run(graph, layout, work));
+        check(graph, layout, verify, work, "frame initialization");
+        work.scope(|work| edit::remove_unused_frame_states(graph, sweep.live_frames, work));
+    });
+    steps[0].trim(STEP_MEMORY_KEPT);
     // NB: Only the final block order puts the cold code last; passes see
     //     every block after its predecessors (except over back edges).
     //     On-stack replacement entries run once per entry, so they are cold
