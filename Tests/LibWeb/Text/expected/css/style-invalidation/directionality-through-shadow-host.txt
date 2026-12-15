@@ -1,0 +1,18 @@
+shadow: rtl ar
+div: rtl
+slot: rtl
+span: rtl
+bdi: ltr
+input: ltr
+shadow: ltr fr
+div: ltr
+slot: ltr
+span: ltr
+bdi: ltr
+input: ltr
+shadow: rtl ar
+div: rtl
+slot: ltr
+span: rtl
+bdi: ltr
+input: ltr

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="../../include.js"></script>
+<script>
+    test(() => {
+        const root = document.createElement("section");
+        root.dir = "rtl";
+        root.lang = "ar";
+        const host = document.createElement("div");
+        host.setAttributeNS("urn:example", "example:dir", "ltr");
+        host.setAttributeNS("urn:example", "example:lang", "fr");
+        host.innerHTML = "<span>hello</span><bdi>hello</bdi><input type=tel>";
+        const shadow = host.attachShadow({ mode: "open" });
+        shadow.innerHTML = `
+            <style>
+                span:dir(rtl) { --dir: rtl; }
+                span:dir(ltr) { --dir: ltr; }
+                span:lang(ar) { --lang: ar; }
+                span:lang(fr) { --lang: fr; }
+            </style>
+            <div><span></span><slot></slot></div>
+        `;
+        root.appendChild(host);
+        document.body.appendChild(root);
+
+        const span = shadow.querySelector("span");
+        const slot = shadow.querySelector("slot");
+        function printDirections() {
+            const style = getComputedStyle(span);
+            println(`shadow: ${style.getPropertyValue("--dir")} ${style.getPropertyValue("--lang")}`);
+            for (const element of [host, slot, ...host.children]) {
+                const direction = element.matches(":dir(rtl)") ? "rtl" : "ltr";
+                println(`${element.localName}: ${direction}`);
+            }
+        }
+
+        printDirections();
+        root.dir = "ltr";
+        root.lang = "fr";
+        printDirections();
+        host.dir = "rtl";
+        host.lang = "ar";
+        slot.dir = "auto";
+        printDirections();
+    });
+</script>
