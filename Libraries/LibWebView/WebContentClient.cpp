@@ -1095,7 +1095,7 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
             ExtensionTabs::play_ui_for_testing(*view, action, argument, move(answer));
             return;
         }
-        if (action.is_one_of("history-visit"sv, "history-remove"sv)) {
+        if (action.is_one_of("history-visit"sv, "history-remove"sv, "bookmarks-set"sv)) {
             answer(ExtensionPlaces::play_ui_for_testing(action, argument));
             return;
         }

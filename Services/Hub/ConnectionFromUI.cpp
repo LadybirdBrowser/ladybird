@@ -49,6 +49,9 @@ ConnectionFromUI::ConnectionFromUI(NonnullOwnPtr<IPC::Transport> transport)
     WebView::ExtensionPlaces::set_ui_history_search_handler([this](WebView::ExtensionHistorySearch const& search) {
         async_extension_history_search(search);
     });
+    WebView::ExtensionPlaces::set_ui_bookmarks_handler([this](u64 request_id) {
+        async_extension_bookmarks_read(request_id);
+    });
 
     // NB: The UI reads the gamepads.
     WebView::GamepadManager::the().set_source(make<GamepadSourceInUI>());
@@ -80,6 +83,7 @@ ConnectionFromUI::~ConnectionFromUI()
     browser_process.on_new_window = nullptr;
     WebView::ExtensionTabs::set_ui_window_request_handler({});
     WebView::ExtensionPlaces::set_ui_history_search_handler({});
+    WebView::ExtensionPlaces::set_ui_bookmarks_handler({});
     s_the = nullptr;
 }
 
@@ -221,6 +225,11 @@ void ConnectionFromUI::history_page_visited(WebView::ExtensionHistoryPage page)
 void ConnectionFromUI::history_pages_removed(bool all_history, Vector<String> urls)
 {
     WebView::ExtensionPlaces::history_pages_removed(all_history, urls);
+}
+
+void ConnectionFromUI::extension_bookmarks_read(u64 request_id, String items_json)
+{
+    WebView::ExtensionPlaces::bookmarks_read(request_id, items_json);
 }
 
 void ConnectionFromUI::answer_clipboard_text(u64 request_id, Utf16String text)

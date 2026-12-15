@@ -1,0 +1,48 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // An extension with the bookmarks permission reads the bookmarks, which are those of the toolbar folder.
+    promiseTest(async () => {
+        const items = [
+            { id: "b1", type: "bookmark", url: "https://one.example/", title: "First page", dateAdded: 10, lastModified: 10 },
+            { id: "f1", type: "folder", title: "Folder", dateAdded: 20, lastModified: 40, children: [
+                { id: "b2", type: "bookmark", url: "https://two.example/path", title: "Second", dateAdded: 30, lastModified: 30 },
+            ] },
+        ];
+        println(`set: ${await internals.changeHistoryForTesting("bookmarks-set", JSON.stringify(items))}`);
+        const own = JSON.parse(await internals.loadTestExtension("bookmarks"));
+        const messages = [];
+        let waiter = null;
+        addEventListener("message", event => {
+            messages.push(event.data);
+            waiter?.();
+        });
+        const nextMessage = async predicate => {
+            for (;;) {
+                const index = messages.findIndex(predicate);
+                if (index !== -1) return messages.splice(index, 1)[0];
+                await new Promise(resolve => (waiter = resolve));
+            }
+        };
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://${own.uuid}/bookmarks-page.html`;
+        document.body.appendChild(iframe);
+        await nextMessage(message => message.ready);
+        let nextId = 0;
+        const call = async (name, ...args) => {
+            const id = ++nextId;
+            iframe.contentWindow.postMessage({ id, call: name, args }, "*");
+            const message = await nextMessage(message => message.id === id);
+            return message.error !== undefined ? `error: ${message.error}` : JSON.stringify(message.result);
+        };
+        println(`getTree: ${await call("getTree")}`);
+        println(`getSubTree: ${await call("getSubTree", "f1")}`);
+        println(`getChildren: ${await call("getChildren", "toolbar_____")}`);
+        println(`get: ${await call("get", ["b2", "b1"])}`);
+        println(`get missing: ${await call("get", "missing")}`);
+        println(`search: ${await call("search", "two path")}`);
+        println(`search title: ${await call("search", { title: "Folder" })}`);
+        println(`getRecent: ${await call("getRecent", 1)}`);
+        println(`getRecent 0: ${await call("getRecent", 0)}`);
+    });
+</script>

@@ -424,6 +424,11 @@ public:
     static Optional<String> history_visited_event(StringView page_json);
     // The arguments of history.onVisitRemoved for the URLs, a JSON array, or for all history.
     static String history_visit_removed_event(bool all_history, StringView urls_json);
+    // The error of a call of the function of the bookmarks API with the arguments, if it has one before the bookmarks
+    // are read.
+    Optional<String> bookmarks_check(StringView function_name, StringView arguments_json) const;
+    // The answer to the call, on the bookmarks that the UI gave, as the JSON of its items.
+    static ExtensionAPIAnswer bookmarks_result(StringView function_name, StringView arguments_json, StringView items_json);
     // The JSON of the arguments of cookies.onChanged for a change of the cookie, if the extension sees it.
     // The arguments of the onChange event of the setting, "namespace.name", if the extension may read it.
     Optional<String> setting_change_event(StringView setting) const;

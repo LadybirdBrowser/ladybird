@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::action;
 use super::alarms::{self, ExtensionAlarms};
+use super::bookmarks;
 use super::browser_settings::{self, UserSettings};
 use super::dns;
 use super::history;
@@ -376,6 +377,11 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("dns", "resolve") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: JSON writes a character of the text in at most six bytes.
         ("history", "search") => Some(SMALL_ARGUMENTS_LENGTH + 6 * history::MAX_TEXT_LENGTH),
+        ("bookmarks", "getTree" | "getSubTree" | "getChildren" | "getRecent") => Some(SMALL_ARGUMENTS_LENGTH),
+        // NB: A query has a text, a URL and a title.
+        ("bookmarks", "search") => Some(SMALL_ARGUMENTS_LENGTH + 3 * 6 * bookmarks::MAX_QUERY_LENGTH),
+        // NB: The IDs of the bookmarks of the browser are short.
+        ("bookmarks", "get") => Some(MAX_TABS_REMOVE_ARGUMENTS_LENGTH),
         ("cookies", "get" | "getAll" | "set" | "remove") => Some(MAX_COOKIES_ARGUMENTS_LENGTH),
         ("cookies", "getAllCookieStores") => Some(SMALL_ARGUMENTS_LENGTH),
         ("i18n", "getPreferredSystemLanguages") => Some(SMALL_ARGUMENTS_LENGTH),

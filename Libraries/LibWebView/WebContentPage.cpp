@@ -2071,10 +2071,11 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
-    // NB: Private sessions keep no history, and a page in one never reads the history of the others.
-    if (namespace_name == "history"sv) {
+    // NB: Private sessions keep no history, and a page in one never reads the history of the others. The bookmarks are
+    //     read only outside them too, as they are what the user keeps.
+    if (namespace_name.is_one_of("history"sv, "bookmarks"sv)) {
         if (client().is_private() == IsPrivate::Yes)
-            async_deliver_extension_api_response(document_id, {}, request_id, "history is not available in private browsing"_string, {});
+            async_deliver_extension_api_response(document_id, {}, request_id, MUST(String::formatted("{} is not available in private browsing", namespace_name)), {});
         else
             ExtensionPlaces::handle_request(*this, *extension, document_id, request_id, namespace_name, function_name, arguments_json);
         return;
