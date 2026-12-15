@@ -92,7 +92,7 @@
         const held = await call(page, "download", { url: heldURL, filename: `${token}-held.txt` });
         await nextMessage(message => message.data.event === "onCreated" && message.data.argument.id === held);
         println(`erase in progress: ${JSON.stringify(await call(page, "erase", { id: held }))}`);
-        println(`search in progress: ${(await call(page, "search", { id: held })).map(item => item.state)}`);
+        println(`search in progress: ${(await call(page, "search", { id: held })).map(item => `${item.state}, exists ${item.exists}`)}`);
         await call(page, "cancel", held);
         const canceled = (await ended(held)).data.argument;
         println(`canceled: ${canceled.state.current}, ${canceled.error.current}`);

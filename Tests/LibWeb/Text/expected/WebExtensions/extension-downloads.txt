@@ -18,7 +18,7 @@ erase: true
 onErased: true
 search after erase: 0
 erase in progress: []
-search in progress: in_progress
+search in progress: in_progress, exists false
 canceled: interrupted, USER_CANCELED
 erase canceled: true
 open: error: downloads.open() is not supported
