@@ -614,10 +614,15 @@ impl Item {
             }
         } else {
             let shape = prepared_item.shape();
-            line_box_fragment::TrailingWhitespace {
-                length_in_code_units: shape.trailing_whitespace_length_in_code_units(),
-                inline_size: CssPixels::nearest_value_for_f32(shape.trailing_whitespace_advance()),
-                ascii_inline_size: CssPixels::nearest_value_for_f32(shape.trailing_ascii_whitespace_advance()),
+            let length_in_code_units = shape.trailing_whitespace_length_in_code_units();
+            if length_in_code_units == 0 {
+                line_box_fragment::TrailingWhitespace::default()
+            } else {
+                line_box_fragment::TrailingWhitespace {
+                    length_in_code_units,
+                    inline_size: CssPixels::nearest_value_for_f32(shape.trailing_whitespace_advance()),
+                    ascii_inline_size: CssPixels::nearest_value_for_f32(shape.trailing_ascii_whitespace_advance()),
+                }
             }
         };
         item.is_collapsible_whitespace = prepared_item.has(PreparedItem::COLLAPSIBLE_WHITESPACE);
@@ -676,6 +681,11 @@ impl Item {
 
     pub(crate) fn ends_in_ascii_space(&self, context: &inline_formatting_context::InlineFormattingContext<'_>) -> bool {
         assert_eq!(self.type_, ItemType::Text);
+        // A shape counts every ASCII space in its trailing whitespace. An item split off from it
+        // can end earlier, so check the text of such an item.
+        if self.owned_glyph_run.is_none() && self.trailing_whitespace.length_in_code_units == 0 {
+            return false;
+        }
         let text = &context.pass.text_content(self.node).text;
         text[self.offset_in_node..self.offset_in_node + self.length_in_node]
             .last()
