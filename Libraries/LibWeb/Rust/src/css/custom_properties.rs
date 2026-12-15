@@ -3926,21 +3926,15 @@ pub(crate) fn resolve_vars(
         attribute_names_are_ascii_case_insensitive,
         style_query_inputs,
     } = *inputs;
-    let root_custom_property_name = (!root_custom_property_name.is_empty()).then(|| root_custom_property_name.to_vec());
     assert_eq!(
-        root_custom_property_name.is_some(),
+        !root_custom_property_name.is_empty(),
         property_id == crate::css::property_metadata::property_id::CUSTOM,
         "substitution root must be either a named custom property or a non-custom property",
     );
-    let root_property_name = root_custom_property_name.unwrap_or_else(|| {
-        crate::css::property_metadata::property_name(property_id)
-            .encode_utf16()
-            .collect()
-    });
-    let substitution_context = Some(SubstitutionContextDependency::Property(
-        Utf16FlyString::from_utf16(&root_property_name),
-        None,
-    ));
+    // Only custom properties can be looked up again during substitution. An ordinary
+    // property cannot start a cycle, so it needs no context on the guard stack.
+    let substitution_context = (!root_custom_property_name.is_empty())
+        .then(|| SubstitutionContextDependency::Property(Utf16FlyString::from_utf16(root_custom_property_name), None));
     let VarResolutionEnvironment {
         attributes,
         custom_functions,
