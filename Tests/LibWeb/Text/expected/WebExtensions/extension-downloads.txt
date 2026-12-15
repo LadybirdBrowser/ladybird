@@ -1,0 +1,25 @@
+<token>-data.txt: created in_progress, in_progress -> complete, <token>-data.txt, exists true, saved the same bytes
+<token>-blob.txt: created in_progress, in_progress -> complete, <token>-blob.txt, exists true, saved the same bytes
+<token>-blob.txt: created in_progress, in_progress -> complete, <token>-blob (1).txt, exists true, saved the same bytes
+"a/b.txt": error: Directories are not supported
+"../x": error: filename must not contain back-references (..)
+"/abs": error: filename must not be an absolute path
+"a/../../b": error: filename must not contain back-references (..)
+"con.txt": error: filename must not contain illegal characters
+"a\u0001b": error: filename must not contain illegal characters
+".hidden": error: filename must not contain illegal characters
+"a:b": error: filename must not be an absolute path
+"ab:c": error: filename must not contain illegal characters
+"x\\y": error: Directories are not supported
+overwrite: error: conflictAction overwrite is not supported
+file URL: error: Access denied for URL file:///etc/passwd
+blob of the page: error: Access denied for URL
+erase: true
+onErased: true
+search after erase: 0
+erase in progress: []
+search in progress: in_progress
+canceled: interrupted, USER_CANCELED
+erase canceled: true
+open: error: downloads.open() is not supported
+without the permission: undefined
