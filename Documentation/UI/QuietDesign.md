@@ -351,28 +351,26 @@ Don't invent new shadows. Pick a level.
 
 - The mark is a 2:3 Lissajous figure (x = sin 2t, y = sin 3t), scaled 179 : 145, drawn as
   one continuous line on a 22 × 18.4 grid.
-- It is always one flat color. No gradients, no two-tone versions, no shadows inside the
-  window.
-- Line weight is 1.55 on the 22-unit grid wherever the mark is shown at 20 px or larger:
-  the Ladybird button, the app icon at 64 px and up, the Dock and taskbar. Don't let the
-  weights drift apart; they should look like the same drawing.
+- The artwork has a gradient along its strands, in a dark version for light surfaces and a
+  bright one for dark surfaces. No shadows inside the window.
+- Line weight is 1.55 on the 22-unit grid on the Ladybird button.
 - Shown large (the About page, about 170 px wide), the mark uses a lighter 0.95 line. At
   1.55 it would look much heavier than the page's bold title.
-- Very small renderings (app icon at 32 and 16 px) use a heavier line (2.1 and 2.4) so the
-  crossings don't break up. They keep the same breathing room as the big icon.
 - The mark appears in the window only on the Ladybird button. Ladybird pages may show it
   large (About, welcome).
 
 ### App icon
 
 - A soft lavender-grey tile (`#F5F2FB` to `#E9E5F2`, top to bottom) with a hairline edge,
-  and the mark in Ladybird purple `#6A39DB` at about 60% of the tile width.
+  and the artwork at about 68% of the tile width.
 - No shine, no shadow on the mark.
+- The strands are slightly heavier than the artwork's, and heavier still at 64 px and
+  smaller, so they don't fade.
 - macOS: Apple's rounded-square grid, built in Icon Composer so the system's Dark, Clear
   and Tinted icon styles apply automatically.
-- Windows: no tile. Just the mark in `#8A5CF0`, which reads on light and dark taskbars.
+- Windows: the same rounded-square tile as on macOS.
 - Linux: the tile with a thin, slightly darker bottom edge (GNOME style).
-- Private windows: a violet-dark tile (`#2F2347` to `#1D1430`) with the mark in `#C9B5FF`.
+- Private windows: a violet-dark tile (`#2F2347` to `#1D1430`) with the bright artwork.
 
 ---
 
