@@ -1142,39 +1142,32 @@ impl<'pass> FlexFormattingContext<'pass> {
             cells.padding_bottom = padding_bottom;
         }
 
-        let main_axis_is_horizontal = self.main_axis_is_horizontal();
-        let item = &mut self.flex_items[index];
-        if main_axis_is_horizontal {
-            item.borders_and_padding = DirectionAgnosticSides {
-                main_before: style.border_left_width() + padding_left,
-                main_after: style.border_right_width() + padding_right,
-                cross_before: style.border_top_width() + padding_top,
-                cross_after: style.border_bottom_width() + padding_bottom,
-            };
-            item.margins.main_before = style.margin_left().to_px(basis);
-            item.margins.main_after = style.margin_right().to_px(basis);
-            item.margins.cross_before = style.margin_top().to_px(basis);
-            item.margins.cross_after = style.margin_bottom().to_px(basis);
-            item.margins.main_before_is_auto = style.margin_left().is_auto();
-            item.margins.main_after_is_auto = style.margin_right().is_auto();
-            item.margins.cross_before_is_auto = style.margin_top().is_auto();
-            item.margins.cross_after_is_auto = style.margin_bottom().is_auto();
-        } else {
-            item.borders_and_padding = DirectionAgnosticSides {
-                main_before: style.border_top_width() + padding_top,
-                main_after: style.border_bottom_width() + padding_bottom,
-                cross_before: style.border_left_width() + padding_left,
-                cross_after: style.border_right_width() + padding_right,
-            };
-            item.margins.main_before = style.margin_top().to_px(basis);
-            item.margins.main_after = style.margin_bottom().to_px(basis);
-            item.margins.cross_before = style.margin_left().to_px(basis);
-            item.margins.cross_after = style.margin_right().to_px(basis);
-            item.margins.main_before_is_auto = style.margin_top().is_auto();
-            item.margins.main_after_is_auto = style.margin_bottom().is_auto();
-            item.margins.cross_before_is_auto = style.margin_left().is_auto();
-            item.margins.cross_after_is_auto = style.margin_right().is_auto();
-        }
+        let (main_before, cross_before) = self.main_and_cross(
+            style.border_left_width() + padding_left,
+            style.border_top_width() + padding_top,
+        );
+        let (main_after, cross_after) = self.main_and_cross(
+            style.border_right_width() + padding_right,
+            style.border_bottom_width() + padding_bottom,
+        );
+        self.flex_items[index].borders_and_padding = DirectionAgnosticSides {
+            main_before,
+            main_after,
+            cross_before,
+            cross_after,
+        };
+        let (main_before, cross_before) = self.main_and_cross(style.margin_left(), style.margin_top());
+        let (main_after, cross_after) = self.main_and_cross(style.margin_right(), style.margin_bottom());
+        self.flex_items[index].margins = DirectionAgnosticMargins {
+            main_before: main_before.to_px(basis),
+            main_after: main_after.to_px(basis),
+            cross_before: cross_before.to_px(basis),
+            cross_after: cross_after.to_px(basis),
+            main_before_is_auto: main_before.is_auto(),
+            main_after_is_auto: main_after.is_auto(),
+            cross_before_is_auto: cross_before.is_auto(),
+            cross_after_is_auto: cross_after.is_auto(),
+        };
     }
 
     fn resolve_item_inputs(&self, node: Node) -> (FlexItemInputs<'pass>, FlexItemAlignmentFacts) {
