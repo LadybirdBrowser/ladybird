@@ -185,11 +185,6 @@ fn custom_declared_by(
         .flat_map(|custom| custom.declared().iter().zip(custom.written_values()))
 }
 
-/// Whether `node` declares anything itself.
-pub(super) fn declares_own(state: &RetainedState, node: StyleNodeID) -> bool {
-    declared_by(state, node).next().is_some() || custom_declared_by(state, node).next().is_some()
-}
-
 impl<'a> MatchedKey<'a> {
     /// The key of `node`, which matched `matches`, under the parent whose record is `parent`.
     pub(super) fn new(
