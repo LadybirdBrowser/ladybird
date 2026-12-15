@@ -151,6 +151,8 @@ public:
     double zoom_level() const { return m_state.zoom_level; }
     double device_pixel_ratio() const { return m_device_pixel_ratio; }
     Optional<u64> display_id() const { return m_display_id; }
+    // The display the view is on started a refresh at this time, and starts one every interval from then on.
+    void did_refresh_display(MonotonicTime refresh_time, AK::Duration refresh_interval);
     void set_display_metadata(Optional<u64> display_id, double maximum_frames_per_second, Optional<float> high_dynamic_range_headroom)
     {
         m_display_id = display_id;

@@ -1497,6 +1497,10 @@ bool PageHost::create_page_surface()
     m_page_surface->on_ready_to_present = [this] {
         present_frame_of_shown_view();
     };
+    m_page_surface->on_display_refreshed = [this](auto refresh_time, auto refresh_interval) {
+        if (m_shown_view)
+            m_shown_view->did_refresh_display(refresh_time, refresh_interval);
+    };
     return true;
 }
 

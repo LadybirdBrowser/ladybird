@@ -1577,6 +1577,12 @@ VSyncScheduler& CompositorState::vsync_scheduler_for_display(Optional<u64> displ
     });
 }
 
+void CompositorState::did_refresh_display(u64 display_id, MonotonicTime refresh_time, AK::Duration refresh_interval)
+{
+    if (auto scheduler = m_vsync_schedulers_by_display.get(display_id); scheduler.has_value())
+        (*scheduler)->did_refresh_display(refresh_time, refresh_interval);
+}
+
 namespace {
 
 struct ImageForRust {

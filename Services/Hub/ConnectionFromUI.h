@@ -193,6 +193,7 @@ private:
     virtual void view_set_screen_rects(u64 view_id, WebView::ViewImplementation::ScreenRects screen_rects) override;
     virtual void view_set_page_background_color_to_system_canvas(u64 view_id, bool dark) override;
     virtual void release_backing_store(u64 page_id, i32 bitmap_id) override;
+    virtual void did_refresh_display(u64 display_id, MonotonicTime refresh_time, AK::Duration refresh_interval) override;
     virtual void view_enqueue_key_event(u64 view_id, u64 input_id, Web::KeyEvent event) override;
     virtual void view_enqueue_mouse_event(u64 view_id, u64 input_id, Web::MouseEvent event) override;
     virtual void view_enqueue_drag_event(u64 view_id, u64 input_id, Web::DragEvent event) override;
