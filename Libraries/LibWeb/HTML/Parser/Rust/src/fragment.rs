@@ -458,8 +458,11 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
                 {
                     break;
                 }
-                self.offset += length;
-                if !self.scan_attribute_value(tag, start, previous.known_name) {
+                // Keep the first occurrence of this name on the tape. A later comparison of
+                // the ranges can then see that the names match without reading them again.
+                let name = previous.name_start as usize;
+                self.offset += length + 1;
+                if !self.scan_attribute_value(tag, name..name + length, previous.known_name, true) {
                     return None;
                 }
                 self.skip_whitespace();
@@ -512,20 +515,29 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
             return false;
         }
 
-        self.scan_attribute_value(tag, name_start, known_attribute_name_identity(name))
+        let range = name_start..self.offset;
+        self.skip_whitespace();
+        let has_value = self.consume(b'=');
+        self.scan_attribute_value(tag, range, known_attribute_name_identity(name), has_value)
     }
 
     #[inline(always)]
-    fn scan_attribute_value(&mut self, tag: TagId, name_start: usize, known_name: usize) -> bool {
+    fn scan_attribute_value(
+        &mut self,
+        tag: TagId,
+        name_range: std::ops::Range<usize>,
+        known_name: usize,
+        has_value: bool,
+    ) -> bool {
         let input = self.input;
-        let name = &input[name_start..self.offset];
-        self.skip_whitespace();
+        let name_start = name_range.start;
+        let name = &input[name_range];
         let mut value = scan::Run {
             length: 0,
             is_ascii: true,
         };
         let mut value_start = self.offset;
-        if self.consume(b'=') {
+        if has_value {
             self.skip_whitespace();
             let quote = self.peek();
             if quote != u16::from(b'\'') && quote != u16::from(b'"') {

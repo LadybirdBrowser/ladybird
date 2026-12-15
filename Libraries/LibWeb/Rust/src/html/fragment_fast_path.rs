@@ -73,6 +73,10 @@ fn name_in(input: Utf16View<'_>, start: u32, length: u32) -> ak::Utf16FlyString 
 }
 
 fn names_are_equal(input: Utf16View<'_>, first: (u32, u32), second: (u32, u32)) -> bool {
+    // The scanner points repeated names at their first occurrence when it can.
+    if first == second {
+        return true;
+    }
     let range = |(start, length): (u32, u32)| start as usize..(start + length) as usize;
     match input {
         Utf16View::Latin1(units) => units[range(first)] == units[range(second)],
