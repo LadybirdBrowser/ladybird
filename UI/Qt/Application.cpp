@@ -109,6 +109,7 @@
 #if defined(AK_OS_WINDOWS)
 #    include <LibFileSystem/FileSystem.h>
 #    include <LibIPC/HandleBroker.h>
+#    include <LibWebView/MediaSessionPlatformBackendWindows.h>
 #    include <UI/Qt/DefaultBrowserWindows.h>
 #    include <UI/Qt/SpellCheckerWindows.h>
 #endif
@@ -2290,24 +2291,34 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
 
 OwnPtr<WebView::MediaSessionPlatformBackend> Application::create_media_session_platform_backend()
 {
+    OwnPtr<WebView::MediaSessionPlatformBackend> backend;
 #if defined(AK_OS_MACOS)
-    auto backend = make<WebView::MediaSessionPlatformBackendMacOS>();
+    backend = make<WebView::MediaSessionPlatformBackendMacOS>();
+#elif defined(AK_OS_WINDOWS)
+    auto windows_backend = WebView::MediaSessionPlatformBackendWindows::create();
+    if (windows_backend.is_error()) {
+        warnln("Unable to publish media sessions to the system media controls: {}", windows_backend.error());
+        return {};
+    }
+    backend = windows_backend.release_value();
+#endif
+    if (!backend)
+        return {};
     backend->on_action = [](Web::Bindings::MediaSessionAction action, Optional<double> seek_offset, Optional<double> seek_time, Optional<bool> fast_seek) {
         if (auto* hub = HubConnection::the_if_connected())
             hub->async_media_session_action(action, seek_offset, seek_time, fast_seek);
     };
     return backend;
-#else
-    return {};
-#endif
 }
 
 WebView::MediaSessionPlatformBackend* Application::media_session_platform_backend()
 {
     if (browser_options().headless_mode.has_value())
         return nullptr;
-    if (!m_media_session_platform_backend)
+    if (!m_media_session_platform_backend && !m_media_session_platform_backend_is_unavailable) {
         m_media_session_platform_backend = create_media_session_platform_backend();
+        m_media_session_platform_backend_is_unavailable = !m_media_session_platform_backend;
+    }
     return m_media_session_platform_backend.ptr();
 }
 
