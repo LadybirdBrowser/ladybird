@@ -1,0 +1,894 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The Hub's side of the downloads API. The Hub's file downloader fetches and writes the files; this reads the details
+//! of a call, decides what a file in the downloads directory may be named, and keeps the downloads that the extension
+//! started, which are the only ones it sees.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads
+
+use std::collections::BTreeMap;
+
+use serde_json::{Map, Value, json};
+
+use super::parse_url;
+use super::tabs::{details, optional_bool, optional_string};
+
+/// The most downloads of one extension that run at once. A call that would start one more rejects.
+pub const MAX_ACTIVE_DOWNLOADS: usize = 16;
+
+/// The most downloads that the Hub keeps for one extension. The oldest that ended go first.
+pub const MAX_KEPT_DOWNLOADS: usize = 1000;
+
+/// The bytes of text that the downloads which the Hub keeps for one extension may hold, and that search() answers
+/// with. The oldest that ended go first.
+const MAX_KEPT_BYTES: usize = 1024 * 1024;
+
+/// The longest URL that download() takes, in bytes.
+pub const MAX_URL_LENGTH: usize = 8 * 1024 * 1024;
+
+/// The longest part of a data: URL that the Hub keeps of a download.
+const MAX_KEPT_DATA_URL_LENGTH: usize = 1024;
+
+/// The longest name of a file, in bytes, as file systems take them.
+const MAX_FILE_NAME_LENGTH: usize = 255;
+
+/// The longest text that search() matches a URL or a file name with, in bytes.
+const MAX_QUERY_TEXT_LENGTH: usize = 8 * 1024;
+
+/// What download() asks the Hub to do.
+#[derive(Debug, PartialEq)]
+pub struct DownloadRequest {
+    pub url: String,
+    /// The name of the file in the downloads directory, or none to name it after the URL.
+    pub filename: Option<String>,
+    /// Whether the user picks where the file goes.
+    pub save_as: bool,
+}
+
+/// The state of a download, as the API names it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum State {
+    InProgress,
+    Interrupted,
+    Complete,
+}
+
+impl State {
+    fn name(self) -> &'static str {
+        match self {
+            State::InProgress => "in_progress",
+            State::Interrupted => "interrupted",
+            State::Complete => "complete",
+        }
+    }
+}
+
+/// A download that the extension started, as the Hub last told of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Item {
+    pub id: u64,
+    pub url: String,
+    pub filename: String,
+    pub state: State,
+    pub error: Option<String>,
+    pub bytes_received: u64,
+    pub total_bytes: Option<u64>,
+    pub start_time: String,
+    pub end_time: Option<String>,
+}
+
+/// What the Hub tells of a download now.
+pub struct Progress<'a> {
+    pub state: State,
+    pub error: Option<&'a str>,
+    pub filename: &'a str,
+    pub bytes_received: u64,
+    pub total_bytes: Option<u64>,
+}
+
+/// The downloads that one extension started.
+#[derive(Default)]
+pub struct ExtensionDownloads {
+    items: BTreeMap<u64, Item>,
+    /// Whether a save dialog of the extension is open. It counts as a download in progress.
+    save_as_pending: bool,
+}
+
+/// Why the name of a file that an extension gives is not one the Hub writes to, if it is not, else the name of the
+/// file in the downloads directory. The rules are those of other browsers, and stricter where a name could mean
+/// something else on another system or hide what it is.
+pub fn file_name(filename: &str) -> Result<String, String> {
+    if filename.is_empty() {
+        return Err("filename must not be empty".to_owned());
+    }
+    let bytes = filename.as_bytes();
+    if bytes[0] == b'/' || bytes[0] == b'\\' || (bytes.len() > 1 && bytes[1] == b':') {
+        return Err("filename must not be an absolute path".to_owned());
+    }
+    if filename.len() > MAX_FILE_NAME_LENGTH {
+        return Err("filename is too long".to_owned());
+    }
+    if filename.split(['/', '\\']).any(|component| component == "..") {
+        return Err("filename must not contain back-references (..)".to_owned());
+    }
+    // FIXME: Create the directories that a name may have, as other browsers do.
+    if filename.contains(['/', '\\']) {
+        return Err("Directories are not supported".to_owned());
+    }
+    // NB: Other browsers take '%' as '_', as it is common in names that extensions give.
+    let filename = filename.replace('%', "_");
+    if !is_valid_component(&filename) {
+        return Err("filename must not contain illegal characters".to_owned());
+    }
+    Ok(filename)
+}
+
+fn is_valid_component(component: &str) -> bool {
+    let Some(first) = component.chars().next() else {
+        return false;
+    };
+    let last = component.chars().next_back().unwrap_or(first);
+    // NB: A leading dot hides the file, and a trailing dot or space is dropped by some file systems.
+    if first == '.' || first.is_whitespace() || last == '.' || last.is_whitespace() {
+        return false;
+    }
+    if component.chars().any(is_illegal_character) {
+        return false;
+    }
+    !is_reserved_device_name(component)
+}
+
+fn is_illegal_character(character: char) -> bool {
+    // NB: Format characters, such as those that change the direction of text, can hide the real extension of a name.
+    matches!(character, '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+        || character.is_control()
+        || matches!(
+            character,
+            '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{FEFF}' | '\u{2028}' | '\u{2029}'
+        )
+        || ('\u{200B}'..='\u{200F}').contains(&character)
+        || ('\u{202A}'..='\u{202E}').contains(&character)
+        || ('\u{2060}'..='\u{206F}').contains(&character)
+        || ('\u{FFF9}'..='\u{FFFB}').contains(&character)
+}
+
+/// Whether the name is one that Windows takes as a device, with any extension, which no system gets from an extension.
+fn is_reserved_device_name(component: &str) -> bool {
+    let stem = component
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    match stem.as_str() {
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" => true,
+        _ => {
+            // NB: Windows takes the superscript digits as devices too.
+            let Some(number) = stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT")) else {
+                return false;
+            };
+            let mut characters = number.chars();
+            matches!(
+                (characters.next(), characters.next()),
+                (Some('1'..='9' | '\u{00B9}' | '\u{00B2}' | '\u{00B3}'), None)
+            )
+        }
+    }
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/download
+fn download_request(
+    options: &Map<String, Value>,
+    active_downloads: usize,
+    save_as_pending: bool,
+) -> Result<DownloadRequest, String> {
+    let url = optional_string(options, "url")?.ok_or("The url is missing")?;
+    if url.len() > MAX_URL_LENGTH {
+        return Err("The URL is too long".to_owned());
+    }
+    let parsed = parse_url(url).ok_or_else(|| format!("Invalid URL: {url}"))?;
+    // NB: Of the URLs that a page may save, an extension downloads those that need no page to load them, and blob URLs
+    //     of its own, which the Hub checks.
+    if !matches!(parsed.scheme(), "http" | "https" | "data" | "blob") {
+        return Err(format!("Access denied for URL {url}"));
+    }
+    let filename = match options.get("filename") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(filename)) => Some(file_name(filename)?),
+        Some(_) => return Err("The filename is not a string".to_owned()),
+    };
+    match optional_string(options, "conflictAction")? {
+        None | Some("uniquify") => {}
+        Some("prompt") => return Err("conflictAction prompt not yet implemented".to_owned()),
+        Some("overwrite") => return Err("conflictAction overwrite is not supported".to_owned()),
+        Some(other) => return Err(format!("Invalid enumeration value \"{other}\" for conflictAction")),
+    }
+    if optional_bool(options, "incognito")? == Some(true) {
+        return Err("private browsing access not allowed".to_owned());
+    }
+    match optional_string(options, "method")? {
+        None | Some("GET") => {}
+        Some(_) => return Err("method is not supported".to_owned()),
+    }
+    for key in ["headers", "body", "cookieStoreId"] {
+        if options.get(key).is_some_and(|value| !value.is_null()) {
+            return Err(format!("{key} is not supported"));
+        }
+    }
+    if optional_bool(options, "allowHttpErrors")? == Some(true) {
+        return Err("allowHttpErrors is not supported".to_owned());
+    }
+    if active_downloads >= MAX_ACTIVE_DOWNLOADS {
+        return Err("Too many downloads are in progress".to_owned());
+    }
+    let save_as = optional_bool(options, "saveAs")?.unwrap_or(false);
+    if save_as && save_as_pending {
+        return Err("A save dialog is already open".to_owned());
+    }
+    Ok(DownloadRequest {
+        url: url.to_owned(),
+        filename,
+        save_as,
+    })
+}
+
+/// What the Hub does for a call of the downloads API.
+#[derive(Debug, PartialEq)]
+pub enum Outcome {
+    /// The call resolves with the value.
+    Result(Value),
+    /// The Hub starts the download, and the call resolves with its ID.
+    Start(DownloadRequest),
+    /// The Hub cancels the download, and the call resolves.
+    Cancel(u64),
+    /// The Hub forgets the downloads, and the call resolves with their IDs.
+    Erase(Vec<u64>),
+}
+
+/// The ID that the call names.
+fn id_argument(arguments: &[Value]) -> Result<u64, String> {
+    match arguments {
+        [id] => id.as_u64().ok_or_else(|| "The download ID is not a number".to_owned()),
+        _ => Err("Wrong number of arguments".to_owned()),
+    }
+}
+
+/// What a query of search() and erase() matches.
+struct Query<'a> {
+    id: Option<u64>,
+    url: Option<&'a str>,
+    filename: Option<&'a str>,
+    state: Option<&'a str>,
+    exists: Option<bool>,
+    limit: Option<usize>,
+}
+
+fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
+    for (key, value) in details {
+        let supported = match key.as_str() {
+            "id" | "url" | "filename" | "state" | "exists" | "limit" => true,
+            // NB: The default order is the only one, which is the order the downloads started in.
+            "orderBy" => value.as_array().is_some_and(Vec::is_empty),
+            _ => value.is_null(),
+        };
+        if !supported {
+            return Err(format!("{key} is not supported"));
+        }
+    }
+    let text = |key| -> Result<Option<&str>, String> {
+        let text = optional_string(details, key)?;
+        if text.is_some_and(|text| text.len() > MAX_QUERY_TEXT_LENGTH) {
+            return Err(format!("The {key} is too long"));
+        }
+        Ok(text)
+    };
+    let number = |key| match details.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_u64()
+            .map(Some)
+            .ok_or_else(|| format!("The {key} is not a number")),
+    };
+    Ok(Query {
+        id: number("id")?,
+        url: text("url")?,
+        filename: text("filename")?,
+        state: text("state")?,
+        exists: optional_bool(details, "exists")?,
+        limit: number("limit")?.map(|limit| usize::try_from(limit).unwrap_or(usize::MAX)),
+    })
+}
+
+impl ExtensionDownloads {
+    pub fn active_count(&self) -> usize {
+        self.items
+            .values()
+            .filter(|item| item.state == State::InProgress)
+            .count()
+            + usize::from(self.save_as_pending)
+    }
+
+    /// The save dialog of the extension closed. Whether the download that the user chose a file for may start, as
+    /// others may have started while the dialog was open.
+    pub fn save_as_ended(&mut self) -> bool {
+        self.save_as_pending = false;
+        self.active_count() < MAX_ACTIVE_DOWNLOADS
+    }
+
+    /// Runs the function with the arguments. `exists` says whether the file of a download is still where it went.
+    pub fn handle(
+        &mut self,
+        function: &str,
+        arguments: &[Value],
+        exists: &dyn Fn(&Item) -> bool,
+    ) -> Result<Outcome, String> {
+        match function {
+            "download" => {
+                let request = download_request(details(arguments)?, self.active_count(), self.save_as_pending)?;
+                // NB: Only a call with saveAs opens a dialog, and only the end of that dialog clears this.
+                if request.save_as {
+                    self.save_as_pending = true;
+                }
+                Ok(Outcome::Start(request))
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/search
+            "search" => {
+                let found = self.find(&query_of(details(arguments)?)?, exists, Include::All);
+                Ok(Outcome::Result(Value::Array(
+                    found.into_iter().map(|(item, exists)| item.to_json(exists)).collect(),
+                )))
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/cancel
+            "cancel" => {
+                let id = id_argument(arguments)?;
+                match self.items.get(&id) {
+                    None => Err(format!("Invalid download id {id}")),
+                    Some(item) if item.state == State::InProgress => Ok(Outcome::Cancel(id)),
+                    Some(_) => Ok(Outcome::Result(Value::Null)),
+                }
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/erase
+            // NB: A download in progress is left alone, so that it stays counted and the extension can still cancel it.
+            "erase" => {
+                let found = self.find(&query_of(details(arguments)?)?, exists, Include::Ended);
+                Ok(Outcome::Erase(found.into_iter().map(|(item, _)| item.id).collect()))
+            }
+            _ => Err(format!("downloads.{function}() is not supported")),
+        }
+    }
+
+    /// The downloads that the query matches, up to its limit, and as many as MAX_KEPT_BYTES of text hold.
+    fn find(&self, query: &Query, exists: &dyn Fn(&Item) -> bool, include: Include) -> Vec<(&Item, bool)> {
+        let mut found = Vec::new();
+        let mut found_bytes = 0;
+        for item in self.items.values() {
+            if found.len() >= query.limit.unwrap_or(usize::MAX) {
+                break;
+            }
+            if (include == Include::Ended && item.state == State::InProgress)
+                || query.id.is_some_and(|id| id != item.id)
+                || query.url.is_some_and(|url| url != item.url)
+                || query.filename.is_some_and(|filename| filename != item.filename)
+                || query.state.is_some_and(|state| state != item.state.name())
+            {
+                continue;
+            }
+            let item_exists = exists(item);
+            if query.exists.is_some_and(|wanted| wanted != item_exists) {
+                continue;
+            }
+            found_bytes += item.text_length();
+            if found_bytes > MAX_KEPT_BYTES {
+                break;
+            }
+            found.push((item, item_exists));
+        }
+        found
+    }
+
+    /// Keeps a download that started, and gives the JSON of its item for downloads.onCreated, and the IDs of the
+    /// downloads it no longer keeps.
+    pub fn created(
+        &mut self,
+        id: u64,
+        url: &str,
+        filename: &str,
+        total_bytes: Option<u64>,
+        now_ms: f64,
+    ) -> (Value, Vec<u64>) {
+        // NB: Other browsers keep the whole URL. A data: URL can be megabytes, so the Hub keeps only its start.
+        let url = if url.starts_with("data:") && url.len() > MAX_KEPT_DATA_URL_LENGTH {
+            &url[..url.floor_char_boundary(MAX_KEPT_DATA_URL_LENGTH)]
+        } else {
+            url
+        };
+        let mut evicted = Vec::new();
+        let mut kept_bytes: usize = self.items.values().map(Item::text_length).sum();
+        while kept_bytes + url.len() + filename.len() > MAX_KEPT_BYTES {
+            let Some(oldest_ended) = self
+                .items
+                .values()
+                .find(|item| item.state != State::InProgress)
+                .map(|item| item.id)
+            else {
+                break;
+            };
+            if let Some(item) = self.items.remove(&oldest_ended) {
+                kept_bytes -= item.text_length();
+            }
+            evicted.push(oldest_ended);
+        }
+        while self.items.len() >= MAX_KEPT_DOWNLOADS {
+            let oldest_ended = self
+                .items
+                .values()
+                .find(|item| item.state != State::InProgress)
+                .map(|item| item.id);
+            let Some(oldest) = oldest_ended.or_else(|| self.items.keys().next().copied()) else {
+                break;
+            };
+            self.items.remove(&oldest);
+            evicted.push(oldest);
+        }
+        let item = Item {
+            id,
+            url: url.to_owned(),
+            filename: filename.to_owned(),
+            state: State::InProgress,
+            error: None,
+            bytes_received: 0,
+            total_bytes,
+            start_time: iso_time(now_ms),
+            end_time: None,
+        };
+        let json = item.to_json(false);
+        self.items.insert(id, item);
+        (json, evicted)
+    }
+
+    /// Takes what the Hub tells of a download now, and gives the delta for downloads.onChanged, if anything that the
+    /// event tells of changed.
+    pub fn changed(&mut self, id: u64, progress: &Progress, now_ms: f64) -> Option<Value> {
+        let Progress {
+            state,
+            error,
+            filename,
+            bytes_received,
+            total_bytes,
+        } = *progress;
+        let item = self.items.get_mut(&id)?;
+        let mut delta = Map::new();
+        let mut change = |key: &str, previous: Value, current: Value| {
+            if previous != current {
+                delta.insert(key.to_owned(), json!({ "previous": previous, "current": current }));
+            }
+        };
+        change("filename", json!(item.filename), json!(filename));
+        change("state", json!(item.state.name()), json!(state.name()));
+        change("error", json!(item.error), json!(error));
+        change(
+            "totalBytes",
+            json!(total_size_json(item.total_bytes)),
+            json!(total_size_json(total_bytes)),
+        );
+        let end_time = (state != State::InProgress).then(|| item.end_time.clone().unwrap_or_else(|| iso_time(now_ms)));
+        change("endTime", json!(item.end_time), json!(end_time));
+        if state == State::Complete && item.state != State::Complete {
+            change("exists", json!(false), json!(true));
+        }
+        item.filename = filename.to_owned();
+        item.state = state;
+        item.error = error.map(str::to_owned);
+        item.bytes_received = bytes_received;
+        item.total_bytes = total_bytes;
+        item.end_time = end_time;
+        if delta.is_empty() {
+            return None;
+        }
+        delta.insert("id".to_owned(), json!(id));
+        Some(Value::Object(delta))
+    }
+
+    /// Forgets the download, and whether the extension had it.
+    pub fn erase(&mut self, id: u64) -> bool {
+        self.items.remove(&id).is_some()
+    }
+
+    pub fn item(&self, id: u64) -> Option<&Item> {
+        self.items.get(&id)
+    }
+}
+
+fn total_size_json(total_bytes: Option<u64>) -> Value {
+    total_bytes.map_or(json!(-1), |total| json!(total))
+}
+
+/// Which downloads a query matches.
+#[derive(Clone, Copy, PartialEq)]
+enum Include {
+    All,
+    /// Only those that are not in progress.
+    Ended,
+}
+
+impl Item {
+    /// The bytes of text that the Hub keeps for the download.
+    fn text_length(&self) -> usize {
+        self.url.len() + self.filename.len()
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/DownloadItem
+    pub fn to_json(&self, exists: bool) -> Value {
+        let total = total_size_json(self.total_bytes);
+        let mut object = json!({
+            "id": self.id,
+            "url": self.url,
+            "filename": self.filename,
+            "incognito": false,
+            "danger": "safe",
+            "mime": "",
+            "startTime": self.start_time,
+            "state": self.state.name(),
+            "paused": false,
+            "canResume": false,
+            "bytesReceived": self.bytes_received,
+            "totalBytes": total,
+            "fileSize": if self.state == State::Complete { json!(self.bytes_received) } else { total },
+            "exists": exists,
+        });
+        if let Some(end_time) = &self.end_time {
+            object["endTime"] = json!(end_time);
+        }
+        if let Some(error) = &self.error {
+            object["error"] = json!(error);
+        }
+        object
+    }
+}
+
+/// The time, as milliseconds since the epoch, in the ISO 8601 form that the API gives, in UTC.
+fn iso_time(ms: f64) -> String {
+    let ms = if ms.is_finite() && ms > 0.0 { ms as i64 } else { 0 };
+    let (days, ms_of_day) = (ms.div_euclid(86_400_000), ms.rem_euclid(86_400_000));
+    // https://howardhinnant.github.io/date_algorithms.html#civil_from_days
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let day_of_era = z - era * 146_097;
+    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = if month_index < 10 {
+        month_index + 3
+    } else {
+        month_index - 9
+    };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        ms_of_day / 3_600_000,
+        ms_of_day / 60_000 % 60,
+        ms_of_day / 1000 % 60,
+        ms_of_day % 1000
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_names() {
+        let accepted: &[(&str, &str)] = &[
+            ("page.html", "page.html"),
+            ("100%.txt", "100_.txt"),
+            ("name with spaces.html", "name with spaces.html"),
+            ("Ünïcode ページ.html", "Ünïcode ページ.html"),
+            ("console.txt", "console.txt"),
+            ("com10.txt", "com10.txt"),
+            ("a.b.c", "a.b.c"),
+        ];
+        for (filename, expected) in accepted {
+            assert_eq!(file_name(filename), Ok((*expected).to_owned()), "{filename}");
+        }
+        let rejected: &[(&str, &str)] = &[
+            ("", "filename must not be empty"),
+            ("/abs", "filename must not be an absolute path"),
+            ("\\abs", "filename must not be an absolute path"),
+            ("C:\\x", "filename must not be an absolute path"),
+            ("c:x", "filename must not be an absolute path"),
+            ("..", "filename must not contain back-references (..)"),
+            ("../x", "filename must not contain back-references (..)"),
+            ("a/../../b", "filename must not contain back-references (..)"),
+            ("a\\..", "filename must not contain back-references (..)"),
+            ("folder/page.html", "Directories are not supported"),
+            ("a/b/c.txt", "Directories are not supported"),
+            ("a\\b", "Directories are not supported"),
+            ("a//b", "Directories are not supported"),
+            ("a/", "Directories are not supported"),
+            ("./a", "Directories are not supported"),
+            (".hidden", "filename must not contain illegal characters"),
+            ("trailing.", "filename must not contain illegal characters"),
+            ("trailing ", "filename must not contain illegal characters"),
+            (" leading", "filename must not contain illegal characters"),
+            ("ab:c", "filename must not contain illegal characters"),
+            ("a*b", "filename must not contain illegal characters"),
+            ("a?b", "filename must not contain illegal characters"),
+            ("a\"b", "filename must not contain illegal characters"),
+            ("a<b>", "filename must not contain illegal characters"),
+            ("a|b", "filename must not contain illegal characters"),
+            ("a\u{0}b", "filename must not contain illegal characters"),
+            ("a\nb", "filename must not contain illegal characters"),
+            ("a\u{7f}b", "filename must not contain illegal characters"),
+            ("a\u{85}b", "filename must not contain illegal characters"),
+            ("evil\u{202e}lmth.exe", "filename must not contain illegal characters"),
+            ("a\u{200b}b", "filename must not contain illegal characters"),
+            ("con", "filename must not contain illegal characters"),
+            ("CON.txt", "filename must not contain illegal characters"),
+            ("nul.tar.gz", "filename must not contain illegal characters"),
+            ("com1", "filename must not contain illegal characters"),
+            ("LPT9.log", "filename must not contain illegal characters"),
+            ("COM\u{00B9}.txt", "filename must not contain illegal characters"),
+            ("lpt\u{00B3}", "filename must not contain illegal characters"),
+        ];
+        for (filename, error) in rejected {
+            assert_eq!(file_name(filename), Err((*error).to_owned()), "{filename:?}");
+        }
+        assert!(file_name(&"a".repeat(MAX_FILE_NAME_LENGTH)).is_ok());
+        assert!(file_name("com10.txt").is_ok());
+        assert!(file_name("COM0.txt").is_ok());
+        assert_eq!(
+            file_name(&"a".repeat(MAX_FILE_NAME_LENGTH + 1)),
+            Err("filename is too long".to_owned())
+        );
+    }
+
+    fn progress(state: State, filename: &str, bytes_received: u64, total_bytes: Option<u64>) -> Progress<'_> {
+        Progress {
+            state,
+            error: None,
+            filename,
+            bytes_received,
+            total_bytes,
+        }
+    }
+
+    fn start(options: Value) -> Result<Outcome, String> {
+        ExtensionDownloads::default().handle("download", &[options], &|_| false)
+    }
+
+    #[test]
+    fn download_options() {
+        assert_eq!(
+            start(json!({ "url": "blob:moz-extension://x/y", "filename": "b.html", "saveAs": true })),
+            Ok(Outcome::Start(DownloadRequest {
+                url: "blob:moz-extension://x/y".to_owned(),
+                filename: Some("b.html".to_owned()),
+                save_as: true,
+            }))
+        );
+        assert!(matches!(
+            start(json!({ "url": "data:,x", "conflictAction": "uniquify" })),
+            Ok(Outcome::Start(_))
+        ));
+        assert!(matches!(
+            start(json!({ "url": "https://a.test/f", "method": "GET" })),
+            Ok(Outcome::Start(_))
+        ));
+        for (options, error) in [
+            (
+                json!({ "url": "file:///etc/passwd" }),
+                "Access denied for URL file:///etc/passwd",
+            ),
+            (json!({ "url": "about:blank" }), "Access denied for URL about:blank"),
+            (
+                json!({ "url": "moz-extension://other/x" }),
+                "Access denied for URL moz-extension://other/x",
+            ),
+            (json!({ "url": "not a url" }), "Invalid URL: not a url"),
+            (
+                json!({ "url": "data:,x", "conflictAction": "overwrite" }),
+                "conflictAction overwrite is not supported",
+            ),
+            (
+                json!({ "url": "data:,x", "conflictAction": "prompt" }),
+                "conflictAction prompt not yet implemented",
+            ),
+            (
+                json!({ "url": "data:,x", "incognito": true }),
+                "private browsing access not allowed",
+            ),
+            (json!({ "url": "data:,x", "method": "POST" }), "method is not supported"),
+            (json!({ "url": "data:,x", "headers": [] }), "headers is not supported"),
+            (
+                json!({ "url": "data:,x", "filename": "../x" }),
+                "filename must not contain back-references (..)",
+            ),
+            (
+                json!({ "url": "data:,x", "filename": "a/b" }),
+                "Directories are not supported",
+            ),
+            (json!({ "filename": "x" }), "The url is missing"),
+        ] {
+            assert_eq!(start(options), Err(error.to_owned()));
+        }
+    }
+
+    #[test]
+    fn active_downloads_are_bounded() {
+        let mut downloads = ExtensionDownloads::default();
+        for id in 0..MAX_ACTIVE_DOWNLOADS as u64 {
+            downloads.created(id, "data:,", "/d/f", None, 0.0);
+        }
+        let options = [json!({ "url": "data:,x" })];
+        assert_eq!(
+            downloads.handle("download", &options, &|_| false),
+            Err("Too many downloads are in progress".to_owned())
+        );
+        downloads.changed(0, &progress(State::Complete, "/d/f", 1, Some(1)), 0.0);
+        assert!(matches!(
+            downloads.handle("download", &options, &|_| false),
+            Ok(Outcome::Start(_))
+        ));
+    }
+
+    #[test]
+    fn one_save_dialog_at_a_time() {
+        let mut downloads = ExtensionDownloads::default();
+        let save_as = [json!({ "url": "data:,x", "saveAs": true })];
+        assert!(matches!(
+            downloads.handle("download", &save_as, &|_| false),
+            Ok(Outcome::Start(DownloadRequest { save_as: true, .. }))
+        ));
+        assert_eq!(
+            downloads.handle("download", &save_as, &|_| false),
+            Err("A save dialog is already open".to_owned())
+        );
+        assert_eq!(downloads.active_count(), 1);
+        // NB: A download without a dialog leaves the open dialog counted.
+        assert!(matches!(
+            downloads.handle("download", &[json!({ "url": "data:,x" })], &|_| false),
+            Ok(Outcome::Start(_))
+        ));
+        assert_eq!(
+            downloads.handle("download", &save_as, &|_| false),
+            Err("A save dialog is already open".to_owned())
+        );
+        assert!(downloads.save_as_ended());
+        assert_eq!(downloads.active_count(), 0);
+
+        // NB: The open dialog counts, and the limit holds again once it closes.
+        assert!(matches!(
+            downloads.handle("download", &save_as, &|_| false),
+            Ok(Outcome::Start(_))
+        ));
+        for id in 0..MAX_ACTIVE_DOWNLOADS as u64 - 1 {
+            downloads.created(id, "data:,", "/d/f", None, 0.0);
+        }
+        assert_eq!(
+            downloads.handle("download", &[json!({ "url": "data:,x" })], &|_| false),
+            Err("Too many downloads are in progress".to_owned())
+        );
+        downloads.created(99, "data:,", "/d/f", None, 0.0);
+        assert!(!downloads.save_as_ended());
+    }
+
+    #[test]
+    fn kept_downloads_are_bounded() {
+        let mut downloads = ExtensionDownloads::default();
+        for id in 0..(MAX_KEPT_DOWNLOADS as u64 + 5) {
+            downloads.created(id, "data:,", "/d/f", None, 0.0);
+        }
+        assert_eq!(downloads.items.len(), MAX_KEPT_DOWNLOADS);
+        assert!(downloads.item(0).is_none());
+        for id in 0..(MAX_KEPT_DOWNLOADS as u64) {
+            downloads.changed(id + 5, &progress(State::Complete, "/d/f", 1, Some(1)), 0.0);
+        }
+        let (_, evicted) = downloads.created(2000, "data:,", "/d/f", None, 0.0);
+        assert_eq!(evicted, [5]);
+    }
+
+    #[test]
+    fn kept_text_is_bounded() {
+        let mut downloads = ExtensionDownloads::default();
+        let long_data_url = format!("data:,{}", "x".repeat(MAX_KEPT_DATA_URL_LENGTH * 4));
+        let (json, _) = downloads.created(1, &long_data_url, "/d/f", None, 0.0);
+        assert_eq!(json["url"].as_str().unwrap().len(), MAX_KEPT_DATA_URL_LENGTH);
+        let long_url = format!("https://a.example/{}", "x".repeat(MAX_KEPT_BYTES / 4));
+        downloads.created(2, &long_url, "/d/f", None, 0.0);
+        downloads.changed(2, &progress(State::Complete, "/d/f", 1, Some(1)), 0.0);
+        downloads.created(3, &long_url, "/d/f", None, 0.0);
+        downloads.changed(3, &progress(State::Complete, "/d/f", 1, Some(1)), 0.0);
+        downloads.created(4, &long_url, "/d/f", None, 0.0);
+        // NB: Past the budget, the oldest download that ended goes, and the one in progress stays.
+        let (_, evicted) = downloads.created(5, &long_url, "/d/f", None, 0.0);
+        assert_eq!(evicted, [2]);
+        assert!(downloads.item(1).is_some());
+        let Ok(Outcome::Result(Value::Array(found))) = downloads.handle("search", &[json!({})], &|_| false) else {
+            panic!("search failed");
+        };
+        assert_eq!(found.len(), 4);
+        assert!(
+            found
+                .iter()
+                .map(|item| item["url"].as_str().unwrap().len())
+                .sum::<usize>()
+                <= MAX_KEPT_BYTES
+        );
+        assert_eq!(
+            start(json!({ "url": format!("data:,{}", "x".repeat(MAX_URL_LENGTH)) })),
+            Err("The URL is too long".to_owned())
+        );
+    }
+
+    #[test]
+    fn erase_limit_counts_ended_downloads() {
+        let mut downloads = ExtensionDownloads::default();
+        downloads.created(1, "data:,", "/d/f", None, 0.0);
+        downloads.created(2, "data:,", "/d/f", None, 0.0);
+        downloads.changed(2, &progress(State::Complete, "/d/f", 1, Some(1)), 0.0);
+        assert_eq!(
+            downloads.handle("erase", &[json!({ "limit": 1 })], &|_| false),
+            Ok(Outcome::Erase(vec![2]))
+        );
+    }
+
+    #[test]
+    fn events_and_search() {
+        let mut downloads = ExtensionDownloads::default();
+        let (created, _) = downloads.created(7, "data:,x", "/d/a.txt", None, 86_400_000.0 + 1.0);
+        assert_eq!(created["state"], "in_progress");
+        assert_eq!(created["startTime"], "1970-01-02T00:00:00.001Z");
+        assert_eq!(created["totalBytes"], -1);
+        assert_eq!(
+            downloads.changed(7, &progress(State::InProgress, "/d/a.txt", 0, None), 0.0),
+            None
+        );
+        let delta = downloads
+            .changed(7, &progress(State::Complete, "/d/a (1).txt", 1, Some(1)), 0.0)
+            .unwrap();
+        assert_eq!(delta["id"], 7);
+        assert_eq!(
+            delta["state"],
+            json!({ "previous": "in_progress", "current": "complete" })
+        );
+        assert_eq!(
+            delta["filename"],
+            json!({ "previous": "/d/a.txt", "current": "/d/a (1).txt" })
+        );
+        assert_eq!(delta["exists"], json!({ "previous": false, "current": true }));
+        assert_eq!(downloads.changed(8, &progress(State::Complete, "", 0, None), 0.0), None);
+
+        let mut search = |query: Value| match downloads.handle("search", &[query], &|item| item.id == 7) {
+            Ok(Outcome::Result(Value::Array(items))) => items.iter().map(|item| item["id"].clone()).collect::<Vec<_>>(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(search(json!({ "id": 7 })), [json!(7)]);
+        assert_eq!(search(json!({ "id": 8 })), Vec::<Value>::new());
+        assert_eq!(search(json!({ "state": "complete", "exists": true })), [json!(7)]);
+        assert_eq!(search(json!({ "exists": false })), Vec::<Value>::new());
+        assert_eq!(search(json!({ "filename": "/d/a (1).txt", "orderBy": [] })), [json!(7)]);
+        assert_eq!(
+            downloads.handle("search", &[json!({ "filenameRegex": "x" })], &|_| false),
+            Err("filenameRegex is not supported".to_owned())
+        );
+        assert_eq!(
+            downloads.handle("cancel", &[json!(9)], &|_| false),
+            Err("Invalid download id 9".to_owned())
+        );
+        assert_eq!(
+            downloads.handle("cancel", &[json!(7)], &|_| false),
+            Ok(Outcome::Result(Value::Null))
+        );
+        downloads.created(10, "data:,y", "/d/b.txt", None, 0.0);
+        assert_eq!(
+            downloads.handle("erase", &[json!({})], &|_| false),
+            Ok(Outcome::Erase(vec![7]))
+        );
+        assert!(downloads.erase(7));
+        assert!(!downloads.erase(7));
+    }
+}

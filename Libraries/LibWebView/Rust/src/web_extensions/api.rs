@@ -14,6 +14,7 @@ use super::alarms::{self, ExtensionAlarms};
 use super::bookmarks;
 use super::browser_settings::{self, UserSettings};
 use super::dns;
+use super::downloads;
 use super::history;
 use super::manifest::Permissions;
 use super::menus::{self, ExtensionMenus};
@@ -407,6 +408,11 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("bookmarks", "get") => Some(MAX_TABS_REMOVE_ARGUMENTS_LENGTH),
         ("cookies", "get" | "getAll" | "set" | "remove") => Some(MAX_COOKIES_ARGUMENTS_LENGTH),
         ("cookies", "getAllCookieStores") => Some(SMALL_ARGUMENTS_LENGTH),
+        // NB: The URL of a download may be a long data: URL, which downloads checks once parsed. JSON writes a byte
+        //     of a URL in at most two, as only quotes and backslashes need escaping in one.
+        ("downloads", "download") => Some(SMALL_ARGUMENTS_LENGTH + 2 * downloads::MAX_URL_LENGTH),
+        ("downloads", "search" | "erase") => Some(MAX_COOKIES_ARGUMENTS_LENGTH),
+        ("downloads", "cancel") => Some(SMALL_ARGUMENTS_LENGTH),
         ("i18n", "getPreferredSystemLanguages") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: An item may have many URL patterns.
         ("menus", "create" | "update") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
