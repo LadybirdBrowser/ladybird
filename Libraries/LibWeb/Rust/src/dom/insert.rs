@@ -404,6 +404,12 @@ fn document_allows_child(parent: NodeRef, node: NodeRef) -> bool {
     }
 }
 
+#[inline(always)]
+fn connecting_steps_do_nothing(node: NodeRef, facts: &ConnectingSubtreeFacts, is_subtree_root: bool) -> bool {
+    (!is_subtree_root && connecting_text_insertion_steps_do_nothing(node, facts))
+        || connecting_element_insertion_steps_do_nothing(node, facts, is_subtree_root)
+}
+
 /// Step 7.7 of inserting nodes: the walk over the shadow-including inclusive descendants of `node`, which has just
 /// joined its parent's children, inside the C++ scope that serves the insertion steps of the subtree where
 /// `in_subtree_insertion_scope` says so, see hooks::inserted_into_connected_children(). Inside the scope,
@@ -436,22 +442,38 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
     //     the tree's map of elements by ID, see id_map.rs. Both happen for all of its nodes before any insertion steps
     //     run, since those can ask about nodes that come later in the subtree.
     let connects = node.parent().is_some_and(|parent| parent.is_connected());
-    if connects {
-        let (old_root, root) = (node.pointer(), node.core().root());
-        for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
-            // NB: The nodes below node take its root here where linking left them their old one, see
-            //     subtree_roots_for_insertion().
-            links::settle_root(inclusive_descendant, old_root, root);
-            inclusive_descendant.core().set_connected_by_insertion();
-            id_map::element_connected(main_thread, inclusive_descendant);
-            note_connected_auto_directionality(main_thread, inclusive_descendant);
-        });
-    }
-    // OPTIMIZATION: What the tests for a subtree that connects inside the scope read that is the same for every node of
-    //               the subtree is read once, and again after each call into C++, which can change it.
+    // What the tests for nodes that connect inside the scope read in common, refreshed
+    // after each call into C++, which can change it.
     let in_scope = connects && in_subtree_insertion_scope;
     let mut facts = in_scope
         .then(|| ConnectingSubtreeFacts::of(node, content_blocker_has_cosmetic_rules, subtree_root_waits_to_arrive));
+    if connects {
+        let (old_root, root) = (node.pointer(), node.core().root());
+        for_each_shadow_including_inclusive_descendant(node, &mut |descendant| {
+            // NB: The nodes below node take its root here where linking left them their old one, see
+            //     subtree_roots_for_insertion().
+            links::settle_root(descendant, old_root, root);
+            // OPTIMIZATION: Until we encounter a node with steps to run, we can finish
+            //               connecting plain elements and text here. They have no IDs to
+            //               register and no auto directionality to note. An element with
+            //               dir=auto that comes later cannot be an ancestor of this text.
+            if let Some(prefix) = &facts {
+                if connecting_steps_do_nothing(descendant, prefix, descendant == node) {
+                    descendant.core().set_is_connected(true);
+                    return;
+                }
+                // The first node still awaiting its steps failed the test above. The
+                // walk below will refresh the facts after it runs those steps.
+                facts = None;
+            }
+            descendant.core().set_connected_by_insertion();
+            id_map::element_connected(main_thread, descendant);
+            note_connected_auto_directionality(main_thread, descendant);
+        });
+        if facts.is_some() {
+            return;
+        }
+    }
     for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
         let has_post_connection_steps =
             inclusive_descendant.class_id().steps() & NODE_CLASS_HAS_POST_CONNECTION_STEPS != 0;
@@ -482,8 +504,7 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
         //               node of the walk, so the facts say whether it waits to arrive before anything calls into C++.
         let is_subtree_root = inclusive_descendant == node;
         if let Some(facts) = &facts
-            && ((!is_subtree_root && connecting_text_insertion_steps_do_nothing(inclusive_descendant, facts))
-                || connecting_element_insertion_steps_do_nothing(inclusive_descendant, facts, is_subtree_root))
+            && connecting_steps_do_nothing(inclusive_descendant, facts, is_subtree_root)
         {
             return;
         }
