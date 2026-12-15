@@ -1134,6 +1134,8 @@ pub(crate) fn dispatch(
             false,
         );
         let first_invocation_target = target;
+        // Remember the last item with a shadow-adjusted target for clearTargets and the first capture.
+        let mut target_item_index = 0;
 
         // 4. Let isActivationEvent be true, if event is a MouseEvent object and event's type attribute is "click";
         //    otherwise false.
@@ -1231,6 +1233,7 @@ pub(crate) fn dispatch(
 
                 // 3. Append to an event path with event, parent, target, relatedTarget, touchTargets, and
                 //    slotInClosedTree.
+                target_item_index = event.core().path().items().len();
                 append_to_an_event_path(
                     event,
                     current_parent,
@@ -1254,19 +1257,13 @@ pub(crate) fn dispatch(
         //     in clearTargetsItem's touch target list is a node whose root is a shadow root: set clearTargets to true.
         {
             let path = event.core().path();
-            let (clear_targets_index, clear_targets_item) = path
-                .items()
-                .iter()
-                .enumerate()
-                .rev()
-                .find(|(_, item)| item.has_shadow_adjusted_target())
-                .expect("the first event path item has a shadow-adjusted target");
+            let clear_targets_item = &path.items()[target_item_index];
             // SAFETY: The event's path keeps the targets of its items alive.
             unsafe {
                 clear_targets = is_node_in_shadow_tree(clear_targets_item.shadow_adjusted_target())
                     || is_node_in_shadow_tree(clear_targets_item.related_target())
                     || path
-                        .touch_targets(clear_targets_index)
+                        .touch_targets(target_item_index)
                         .iter()
                         .any(|touch_target| is_node_in_shadow_tree(EventTargetRef::from_member(touch_target)));
             }
@@ -1286,7 +1283,6 @@ pub(crate) fn dispatch(
         //     which is never after the target item of a later item, so the loops find each by looking at every item
         //     at most once.
         let mut item_index = event.core().path().items().len();
-        let mut target_item_index: Option<usize> = None;
         while item_index > 0 {
             item_index -= 1;
             let Some(item) = event.core().path().item(item_index) else {
@@ -1300,18 +1296,18 @@ pub(crate) fn dispatch(
             });
 
             // 3. Invoke with item, event, "capturing", and legacyOutputDidListenersThrowFlag if given.
-            if target_item_index.is_none_or(|index| index > item_index) {
+            if target_item_index > item_index {
                 let items = event.core().path().items();
                 target_item_index = (0..=item_index)
                     .rev()
-                    .find(|&index| items[index].has_shadow_adjusted_target());
+                    .find(|&index| items[index].has_shadow_adjusted_target())
+                    .expect("the first event path item has a shadow-adjusted target");
             }
-            let target_item = target_item_index.expect("the first event path item has a shadow-adjusted target");
             invoke(
                 main_thread,
                 event,
                 item_index,
-                target_item,
+                target_item_index,
                 InvocationPhase::Capturing,
                 types,
                 flags,
