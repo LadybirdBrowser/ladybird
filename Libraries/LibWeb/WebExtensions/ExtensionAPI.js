@@ -2351,14 +2351,12 @@
             runtime.getBackgroundPage = stubFunction(takesCallbacks, getBackgroundPage);
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getBrowserInfo
-        // NB: Only the browser namespace of extension pages has it, as in the browsers that have it at all.
-        if (!takesCallbacks && !isContentScript) {
-            runtime.getBrowserInfo = () => {
+        // NB: Extension pages have it in both namespaces, as in the browser that has it. Content scripts do not.
+        if (!isContentScript) {
+            runtime.getBrowserInfo = stubFunction(takesCallbacks, () => {
                 const info = bootstrap.browserInfo;
-                return new PromiseConstructor(resolve =>
-                    resolve({ name: info.name, vendor: info.vendor, version: info.version })
-                );
-            };
+                return { name: info.name, vendor: info.vendor, version: info.version };
+            });
         }
         const acceptLanguages = () => {
             const languages = call(navigatorLanguagesGetter, navigatorObject);
