@@ -736,6 +736,19 @@ impl RetainedState {
         !self.tick_shown.shows_any(node) && self.computed_group_sets.has_no_pseudo_rows(node)
     }
 
+    /// Whether a highlight style is published, including one inherited from an ancestor.
+    /// A clock frame can temporarily show or hide a built-in pseudo-element's record.
+    #[must_use]
+    pub(crate) fn publishes_highlight_style(&self, node: StyleNodeID) -> bool {
+        if !self.tick_shown.shows_any(node) {
+            return self.computed_group_sets.has_highlight_style(node);
+        }
+        pipeline::HIGHLIGHT_KINDS
+            .iter()
+            .any(|&kind| self.published_pseudo_record(node, kind).is_some())
+            || self.computed_group_sets.custom_highlight_records(node).next().is_some()
+    }
+
     #[must_use]
     pub fn pseudo_published_custom_highlight_records(&self, node: StyleNodeID) -> SmallVec<[(StyleAtomID, u64); 2]> {
         self.computed_group_sets

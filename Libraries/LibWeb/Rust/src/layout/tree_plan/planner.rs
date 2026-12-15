@@ -3889,7 +3889,7 @@ impl<'a> Planner<'a> {
             .text_parent(text)
             .filter(|parent| parent.element_index().is_some())
             && !engine.publishes_no_pseudo_element_records(parent)
-            && self.holds_highlight_style(parent)
+            && self.engine.publishes_highlight_style(parent)
         {
             text_facts |= box_fact::PARENT_HOLDS_HIGHLIGHT_STYLE;
         }
@@ -4014,11 +4014,6 @@ impl<'a> Planner<'a> {
             return !kind_can_have_children(principal_box.kind, principal_box.flags) || style.display.is_table_column();
         }
         false
-    }
-
-    /// Whether the element published a record for a highlight pseudo-element.
-    fn holds_highlight_style(&self, element: StyleNodeID) -> bool {
-        element_holds_highlight_style(self.engine, element)
     }
 
     /// A text's contribution to what comes before later white space texts among its layout parent's boxes.
@@ -4172,17 +4167,6 @@ struct PseudoElementBoxShape {
     is_list_item_marker: bool,
     marker_position_is_inside: bool,
     decision: PseudoElementDecision,
-}
-
-pub(crate) fn element_holds_highlight_style(engine: &RetainedState, element: StyleNodeID) -> bool {
-    crate::painting::selection::HighlightPseudoElement::ALL
-        .iter()
-        .any(|highlight| {
-            engine
-                .pseudo_published_style_record(element, highlight.pseudo_kind())
-                .is_some()
-        })
-        || !engine.pseudo_published_custom_highlight_records(element).is_empty()
 }
 
 /// What the walk reads of an element to plan its box, before it places anything: what the style mirror published for
@@ -4354,7 +4338,7 @@ fn prepare_element(
         };
     };
     let publishes_no_pseudo_element_records = engine.publishes_no_pseudo_element_records(element);
-    let holds_highlight_style = !publishes_no_pseudo_element_records && element_holds_highlight_style(engine, element);
+    let holds_highlight_style = !publishes_no_pseudo_element_records && engine.publishes_highlight_style(element);
     let groups = published.payloads;
     let mut flags = node_facts::construction_flags(kind, false, construction_facts);
     // A media element renders the children of its shadow root, such as its controls.

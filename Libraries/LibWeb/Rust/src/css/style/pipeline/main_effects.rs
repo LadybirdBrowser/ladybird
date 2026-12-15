@@ -12,7 +12,7 @@ use super::super::bridge::{
     FfiStyleInvalidationField, LayoutTreeRebuildRoot, MainEffects, element_adjustment_fact, element_construction_fact,
 };
 use super::super::computed::StyleRecordView;
-use super::super::publication::pseudo_kind::{MARKER, SEARCH_TEXT, SEARCH_TEXT_CURRENT, SELECTION, SPELLING_ERROR};
+use super::super::publication::pseudo_kind::MARKER;
 use super::super::*;
 use crate::css::computed_value_types::AnimationValues;
 use crate::css::computed_value_views::ComputedValuesView;
@@ -321,8 +321,7 @@ impl RetainedState {
             )
             .with(
                 MainEffects::HIGHLIGHTS,
-                self.holds_pseudo_element_records_of(node, &HIGHLIGHT_PSEUDO_ELEMENTS)
-                    || self.computed_group_sets.custom_highlight_records(node).next().is_some(),
+                self.computed_group_sets.has_highlight_style(node),
             )
             .with(
                 MainEffects::ANIMATED,
@@ -410,18 +409,7 @@ impl RetainedState {
             cleared_descendants_end: 0,
         }
     }
-
-    /// Whether `node` holds a record for a pseudo-element of one of `kinds`.
-    fn holds_pseudo_element_records_of(&self, node: StyleNodeID, kinds: &[u8]) -> bool {
-        kinds
-            .iter()
-            .any(|&kind| self.computed_group_sets.pseudo_style_record(node, kind).is_some())
-    }
 }
-
-/// The highlight pseudo-elements, whose styles the host pushes to paint whenever the element's box
-/// takes a record.
-const HIGHLIGHT_PSEUDO_ELEMENTS: [u8; 4] = [SELECTION, SEARCH_TEXT, SEARCH_TEXT_CURRENT, SPELLING_ERROR];
 
 /// Whether a style move with `damage`, an `FfiStyleInvalidationField` word, has its box hit-tested again, as the host's
 /// `invalidates_hit_test_display_list()` decides for a record it installs: where the move says so of the properties it
