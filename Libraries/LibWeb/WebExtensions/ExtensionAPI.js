@@ -1270,24 +1270,12 @@
             return;
         }
         if (text === "permissions.onAdded" || text === "permissions.onRemoved") {
-            const permissions = JSONParse(json)[0];
-            // NB: What the page asks of its permissions follows the change. The namespaces of the API that the page
-            //     has stay as they were built.
-            const own = bootstrap.permissions;
-            if (text === "permissions.onAdded") {
-                // NB: A page that was made as the change came may have its permissions already.
-                own.api = without(own.api, permissions.permissions);
-                own.hosts = without(own.hosts, permissions.origins);
-                for (let i = 0; i < permissions.permissions.length; ++i)
-                    call(ArrayPrototypePush, own.api, permissions.permissions[i]);
-                for (let i = 0; i < permissions.origins.length; ++i)
-                    call(ArrayPrototypePush, own.hosts, permissions.origins[i]);
-                dispatchEvent(onPermissionsAdded, [permissions]);
-            } else {
-                own.api = without(own.api, permissions.permissions);
-                own.hosts = without(own.hosts, permissions.origins);
-                dispatchEvent(onPermissionsRemoved, [permissions]);
-            }
+            // NB: The Hub sends the change with what the API of a page that is made now is built from.
+            const changeAndBootstrap = JSONParse(json);
+            permissionsDidChange(changeAndBootstrap[1]);
+            dispatchEvent(text === "permissions.onAdded" ? onPermissionsAdded : onPermissionsRemoved, [
+                changeAndBootstrap[0],
+            ]);
             return;
         }
         if (text === "storage.onChanged") {
@@ -1668,14 +1656,6 @@
 
     // Whether the manifest asks for the API permission, as the Hub read it.
     // The names of the list that are not among the removed ones.
-    function without(names, removed) {
-        const result = [];
-        for (let i = 0; i < names.length; ++i) {
-            if (!call(ArrayPrototypeIncludes, removed, names[i])) call(ArrayPrototypePush, result, names[i]);
-        }
-        return result;
-    }
-
     function hasPermission(name) {
         const permissions = bootstrap.permissions.api;
         for (let i = 0; i < permissions.length; ++i) {
@@ -2872,17 +2852,41 @@
         },
     };
 
+    // The API objects that this page has, each with whether its functions take callbacks and the names of the
+    // namespaces that it was last built with.
+    const builtAPIs = [];
     const namespaces = [
         ["browser", false],
         ["chrome", true],
     ];
     for (let i = 0; i < namespaces.length; ++i) {
-        const name = namespaces[i][0];
         const takesCallbacks = namespaces[i][1];
-        ObjectDefineProperty(globalObject, name, {
-            value: buildAPI(takesCallbacks),
+        const api = buildAPI(takesCallbacks);
+        builtAPIs[i] = { api, takesCallbacks, names: ObjectKeys(api) };
+        ObjectDefineProperty(globalObject, namespaces[i][0], {
+            value: api,
             writable: true,
             configurable: true,
         });
+    }
+
+    // The permissions of the extension changed, and the API is now built from the bootstrap. A namespace that the page
+    // may now use appears, and one that it may no longer use goes away, as other browsers do. Namespaces that stay
+    // are kept as they are, with their listeners.
+    function permissionsDidChange(newBootstrap) {
+        const keys = ObjectKeys(newBootstrap);
+        for (let i = 0; i < keys.length; ++i) bootstrap[keys[i]] = newBootstrap[keys[i]];
+        for (let i = 0; i < builtAPIs.length; ++i) {
+            const built = builtAPIs[i];
+            const fresh = buildAPI(built.takesCallbacks);
+            const names = ObjectKeys(fresh);
+            for (let j = 0; j < built.names.length; ++j) {
+                if (!call(ArrayPrototypeIncludes, names, built.names[j])) delete built.api[built.names[j]];
+            }
+            for (let j = 0; j < names.length; ++j) {
+                if (!call(ArrayPrototypeIncludes, built.names, names[j])) built.api[names[j]] = fresh[names[j]];
+            }
+            built.names = names;
+        }
     }
 });
