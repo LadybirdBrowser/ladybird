@@ -911,16 +911,22 @@ impl ArrayPrototype {
     fn push(vm: &Vm) -> ThrowCompletionOr<Value> {
         let this_object = vm.this_value().to_object(vm)?;
 
-        // OPTIMIZATION: indexed_append() can also start packed storage for an empty array.
         if let Some(array) = this_object.downcast::<Array>()
             && is_simple_packed_or_empty_array(&array)
             && array.default_prototype_chain_intact()
             && array.extensible()
             && array.length_is_writable()
         {
-            let argument_count = vm.argument_count();
-            for i in 0..argument_count {
-                array.indexed_append(vm.argument(i), DEFAULT_ATTRIBUTES);
+            let arguments = vm.running_execution_context_ref().arguments();
+            // OPTIMIZATION: A first push of several values can allocate their storage in one go,
+            //               just like the Array constructor. For a single value indexed_append()
+            //               leaves room for the next one.
+            if array.indexed_storage_kind() == IndexedStorageKind::None && arguments.len() > 1 {
+                array.set_indexed_property_elements_from(arguments.iter().map(core::cell::Cell::get));
+            } else {
+                for argument in arguments {
+                    array.indexed_append(argument.get(), DEFAULT_ATTRIBUTES);
+                }
             }
             return Ok(Value::from_f64(f64::from(array.indexed_array_like_size())));
         }
