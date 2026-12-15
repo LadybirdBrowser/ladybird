@@ -1534,7 +1534,6 @@ void Application::create_history_store(ByteString const& data_directory, bool us
         m_should_remove_unreferenced_favicons = true;
         // NB: The omnibox reads the history on a thread of its own, with a connection of its own.
         create_autocomplete_service(data_directory);
-        m_autocomplete_service_reads_history = true;
         return;
     }
 
