@@ -228,9 +228,7 @@ impl Eq for RegexCacheKey {}
 
 impl Hash for RegexCacheKey {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        for code_unit in Utf16View::of_string(&self.pattern).code_units() {
-            state.write_u16(code_unit);
-        }
+        Utf16View::of_string(&self.pattern).hash(state);
         state.write_u8(self.flags.bits());
     }
 }

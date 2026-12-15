@@ -20,9 +20,7 @@ impl Hash for ValueTraitsKey {
         let value = self.0;
         assert!(!value.is_empty());
         if value.is_string() {
-            for code_unit in value.as_string().utf16_string_view().code_units() {
-                state.write_u16(code_unit);
-            }
+            value.as_string().utf16_string_view().hash(state);
             return;
         }
 

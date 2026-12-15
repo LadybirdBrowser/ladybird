@@ -143,3 +143,28 @@ test("an iterator finds its place again when the collection grows and shrinks", 
     expect(seen).toEqual(expected);
     expect([...set]).toEqual([30, 31, 32]);
 });
+
+test("a substring of a UTF-16 string and a Latin-1 key find the same entry", () => {
+    const map = new Map();
+    const set = new Set();
+    for (let i = 0; i < 32; ++i) {
+        map.set(i, i);
+        set.add(i);
+    }
+    for (const prefix of ["key", "café", "\0"]) {
+        for (const length of [1, 4, 7, 8, 9, 15, 16, 17, 64]) {
+            const key = prefix.padEnd(length + prefix.length, "x");
+            const substring = ("π" + key + "π").slice(1, -1);
+            map.set(key, 1);
+            set.add(substring);
+            expect(map.get(substring)).toBe(1);
+            expect(set.has(key)).toBeTrue();
+            map.set(substring, 2);
+            expect(map.get(key)).toBe(2);
+            expect(map.delete(key)).toBeTrue();
+            expect(set.delete(key)).toBeTrue();
+        }
+    }
+    expect(map.size).toBe(32);
+    expect(set.size).toBe(32);
+});
