@@ -1,5 +1,5 @@
 // https://html.spec.whatwg.org/multipage/worklets.html#worklet
-[Exposed=Window, SecureContext, RustBindings]
+[Exposed=Window, SecureContext, ImplementedIn=Rust]
 interface Worklet {
     [CreatesPromise, NewObject] Promise<undefined> addModule(USVString moduleURL, optional WorkletOptions options = {});
 };

@@ -41,7 +41,6 @@ public:
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-error-to-rethrow
     [[nodiscard]] bool has_error_to_rethrow() const;
-    void reject_promise_with_error_to_rethrow(WebIDL::Promise const&) const;
     [[nodiscard]] Utf16String error_to_rethrow_description() const;
 
     // NB: The script's record, parse error, error to rethrow and fetch options, which the Rust bindings create, keep and

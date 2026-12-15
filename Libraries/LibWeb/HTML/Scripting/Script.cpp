@@ -18,7 +18,6 @@ GC_DEFINE_ALLOCATOR(Script);
 extern "C" {
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs.
 bool web_html_script_has_error_to_rethrow(Script const&);
-void web_html_script_reject_promise_with_error_to_rethrow(Script const&, WebIDL::Promise const&);
 FlatPtr web_html_script_error_to_rethrow_description(Script const&);
 RawScriptFetchOptions web_html_script_fetch_options(Script const&);
 void web_html_script_set_fetch_options(Script const&, RawScriptFetchOptions);
@@ -61,11 +60,6 @@ EnvironmentSettingsObject& Script::settings_object()
 bool Script::has_error_to_rethrow() const
 {
     return web_html_script_has_error_to_rethrow(*this);
-}
-
-void Script::reject_promise_with_error_to_rethrow(WebIDL::Promise const& promise) const
-{
-    web_html_script_reject_promise_with_error_to_rethrow(*this, promise);
 }
 
 Utf16String Script::error_to_rethrow_description() const

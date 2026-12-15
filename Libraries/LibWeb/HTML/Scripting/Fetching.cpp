@@ -243,12 +243,6 @@ WebIDL::ExceptionOr<GC::Ref<ClassicScript>> fetch_a_classic_worker_imported_scri
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-module-worker-script-tree
 void fetch_module_worker_script_graph(URL::URL const& url, FetchClient const& fetch_client, Fetch::Infrastructure::Request::Destination destination, EnvironmentSettingsObject& settings_object, PerformTheFetchHook perform_fetch, OnFetchScriptComplete on_complete, Fetch::Infrastructure::Request::CredentialsMode credentials_mode)
 {
-    fetch_worklet_module_worker_script_graph(url, fetch_client, destination, settings_object, perform_fetch, on_complete, credentials_mode);
-}
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-worklet/module-worker-script-graph
-void fetch_worklet_module_worker_script_graph(URL::URL const& url, FetchClient const& fetch_client, Fetch::Infrastructure::Request::Destination destination, EnvironmentSettingsObject& settings_object, PerformTheFetchHook perform_fetch, OnFetchScriptComplete on_complete, Fetch::Infrastructure::Request::CredentialsMode credentials_mode)
-{
     web_html_fetch_a_worklet_module_worker_script_graph(url.to_rust(), raw_fetch_client(fetch_client), static_cast<u8>(destination), static_cast<u8>(credentials_mode), settings_object, perform_fetch.ptr(), on_complete);
 }
 

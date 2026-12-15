@@ -1,12 +1,12 @@
 // https://webaudio.github.io/web-audio-api/#AudioWorkletGlobalScope
-[Global=(Worklet,AudioWorklet), Exposed=AudioWorklet, RustBindings]
+[Global=(Worklet,AudioWorklet), Exposed=AudioWorklet]
 interface AudioWorkletGlobalScope : WorkletGlobalScope {
-    undefined registerProcessor(DOMString name, AudioWorkletProcessorConstructor processorCtor);
-    readonly attribute unsigned long long currentFrame;
-    readonly attribute double currentTime;
-    readonly attribute float sampleRate;
-    readonly attribute unsigned long renderQuantumSize;
-    readonly attribute MessagePort port;
+    [ImplementedIn=Rust] undefined registerProcessor(DOMString name, AudioWorkletProcessorConstructor processorCtor);
+    [ImplementedIn=Rust] readonly attribute unsigned long long currentFrame;
+    [ImplementedIn=Rust] readonly attribute double currentTime;
+    [ImplementedIn=Rust] readonly attribute float sampleRate;
+    [ImplementedIn=Rust] readonly attribute unsigned long renderQuantumSize;
+    [ImplementedIn=Rust] readonly attribute MessagePort port;
 };
 
 callback AudioWorkletProcessorConstructor = undefined (object options);
