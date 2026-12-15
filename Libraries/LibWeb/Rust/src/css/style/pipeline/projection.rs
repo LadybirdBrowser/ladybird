@@ -1394,6 +1394,16 @@ impl Projection {
         &self.changes
     }
 
+    /// The relation changes at the start of the transaction's changes, in element order.
+    pub(super) fn changed_relations(
+        &self,
+    ) -> impl Iterator<Item = (StyleNodeID, Option<TreeRelations>, Option<TreeRelations>)> + '_ {
+        self.changes.iter().map_while(|&(node, change)| match change {
+            ElementChange::Relations(old, new) => Some((node, old, new)),
+            _ => None,
+        })
+    }
+
     // -- Hover ---------------------------------------------------------------------------------
 
     /// Place the hover on `chain`, the hovered element first: each element entering or leaving it is written, as its
@@ -1640,11 +1650,15 @@ impl Projection {
     /// found it.
     #[must_use]
     pub(in crate::css::style) fn is_connected_on(&self, side: TransactionFactSide, node: StyleNodeID) -> bool {
-        let row = match side {
-            TransactionFactSide::Before => self.before.get(node.element_slot()),
-            TransactionFactSide::After => self.committed.get(node.element_slot()),
-        };
-        row.and_then(relations_of).is_some()
+        self.relations_on(side, node).is_some()
+    }
+
+    /// The element's relations on one side of the transaction, where it stood in a tree.
+    pub(super) fn relations_on(&self, side: TransactionFactSide, node: StyleNodeID) -> Option<TreeRelations> {
+        match side {
+            TransactionFactSide::Before => self.before.get(node.element_slot()).and_then(relations_of),
+            TransactionFactSide::After => self.committed_relations(node),
+        }
     }
 
     /// Whether the children of `parent` stood in a tree before the update: where it did, or for a shadow root, which

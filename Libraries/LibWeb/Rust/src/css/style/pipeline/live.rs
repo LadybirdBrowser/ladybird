@@ -14,7 +14,7 @@ use super::super::index::subtree_key_bits;
 use super::super::input_types::TransactionFactSide;
 use super::super::input_types::{
     STYLE_REACTION_FONT_INPUTS_CHANGED, STYLE_REACTION_PUBLISHED_STYLE, STYLE_REACTION_RECOMPUTE_DESCENDANT_STYLES,
-    StyleEnvironment, StyleUpdate, TreeRelations,
+    StyleEnvironment, StyleUpdate,
 };
 use super::super::selector_evaluation::StructuralRead;
 use super::super::*;
@@ -262,8 +262,6 @@ struct InvalidateScratch {
     moves: Vec<(StyleNodeID, bool, Option<StyleNodeID>)>,
     /// The elements whose previous sibling changed, with that sibling before and now.
     new_previous_siblings: Vec<(StyleNodeID, [Option<StyleNodeID>; 2])>,
-    /// The relations every element whose relations changed had before and has now.
-    relations_moved: HashMap<StyleNodeID, (Option<TreeRelations>, Option<TreeRelations>)>,
     /// The children of one parent, on one side.
     children: Vec<StyleNodeID>,
     /// Where each child of one parent stood before, sorted by child.
@@ -280,12 +278,11 @@ struct InvalidateScratch {
 
 impl InvalidateScratch {
     fn heap_size(&self) -> usize {
-        use crate::heap_size::{map_bytes, vec_bytes};
+        use crate::heap_size::vec_bytes;
         vec_bytes(&self.by_element)
             + vec_bytes(&self.sibling_parents)
             + vec_bytes(&self.moves)
             + vec_bytes(&self.new_previous_siblings)
-            + map_bytes(&self.relations_moved)
             + vec_bytes(&self.children)
             + vec_bytes(&self.positions_before)
             + vec_bytes(&self.positions)
@@ -299,10 +296,6 @@ impl InvalidateScratch {
         recycle(&mut self.sibling_parents);
         recycle(&mut self.moves);
         recycle(&mut self.new_previous_siblings);
-        self.relations_moved.clear();
-        if self.relations_moved.capacity() > KEPT_SCRATCH_CAPACITY {
-            self.relations_moved.shrink_to(KEPT_SCRATCH_CAPACITY);
-        }
         recycle(&mut self.children);
         recycle(&mut self.positions_before);
         recycle(&mut self.positions);
@@ -1189,7 +1182,6 @@ impl Live {
             sibling_parents,
             moves,
             new_previous_siblings,
-            relations_moved,
             children: children_scratch,
             positions_before,
             positions,
@@ -1214,7 +1206,6 @@ impl Live {
         for &(node, change) in element_changes {
             match change {
                 ElementChange::Relations(old, new) => {
-                    relations_moved.insert(node, (old, new));
                     let old_parent = old.and_then(|relations| relations.parent);
                     let new_parent = new.and_then(|relations| relations.parent);
                     match (old, new) {
@@ -1344,7 +1335,7 @@ impl Live {
 
         sibling_parents.sort_unstable();
         sibling_parents.dedup();
-        Self::note_moves_within_parents(&mut self.hints, projection, relations_moved, moves);
+        Self::note_moves_within_parents(&mut self.hints, projection, moves);
 
         // https://drafts.csswg.org/css-values-5/#tree-counting
         // An element arriving, leaving or moving among its siblings changes what `sibling-index()`
@@ -1520,7 +1511,7 @@ impl Live {
         // Where siblings stand is measured again where the tree moved since the memos measured it,
         // or the transaction moved an element, which the tree before it places elsewhere.
         let dom_order_version = tree.dom_order_version();
-        let moved_any = !relations_moved.is_empty();
+        let moved_any = projection.changed_relations().next().is_some();
         if moved_any || self.scratch.memos_dom_order_version != Some(dom_order_version) {
             for scratch in self.scratch.memos.made() {
                 let mut scratch = scratch.lock().expect("no invalidation panicked");
@@ -1540,9 +1531,9 @@ impl Live {
         // NB: An element leaving with the subtree of another names no parent it left, and the
         //     tree as it was holds no subtree of an element that left, which a `:has()` can only
         //     be answered for as it is now.
-        let subtrees_left = relations_moved
-            .values()
-            .any(|&(old, new)| new.is_none() && old.is_some_and(|old| old.parent.is_none()));
+        let subtrees_left = projection
+            .changed_relations()
+            .any(|(_, old, new)| new.is_none() && old.is_some_and(|old| old.parent.is_none()));
         let mut follower = Follower::new(state, map, index, &mut serial_memo);
         follower.subtrees_left = subtrees_left;
 
@@ -1566,7 +1557,7 @@ impl Live {
             // witness of is restyled, from the element whose subtree it was.
             let mut departed_within: SmallVec<[u32; 4]> = SmallVec::new();
             let mut departed_roots: SmallVec<[StyleNodeID; 4]> = SmallVec::new();
-            for (&node, &(old, new)) in relations_moved.iter() {
+            for (node, old, new) in projection.changed_relations() {
                 let (Some(old), None) = (old, new) else {
                     continue;
                 };
@@ -1588,7 +1579,7 @@ impl Live {
                     follower.reach_anchors(query, root, TransactionFactSide::Before, true, &mut anchors);
                 }
             }
-            for (&node, &(old, new)) in relations_moved.iter() {
+            for (node, old, new) in projection.changed_relations() {
                 let (old_parent, new_parent) = (old.and_then(|old| old.parent), new.and_then(|new| new.parent));
                 let previous_siblings = (
                     old.and_then(|old| old.previous_element_sibling),
@@ -1659,7 +1650,11 @@ impl Live {
             }
             let known = past_departed.get_or_init(|| {
                 let mut known = HashMap::default();
-                let next_before = |node| relations_moved.get(&node)?.0?.next_element_sibling;
+                let next_before = |node| {
+                    projection
+                        .relations_on(TransactionFactSide::Before, node)?
+                        .next_element_sibling
+                };
                 for &(sibling, left, _) in moves.iter() {
                     if left {
                         first_past_run(sibling, |node| !tree.is_live(node), next_before, &mut known);
@@ -1702,7 +1697,6 @@ impl Live {
         let by_element = &*by_element;
         let moves = &*moves;
         let new_previous_siblings = &*new_previous_siblings;
-        let relations_moved = &*relations_moved;
         const MOVES_PER_TASK: usize = 4;
         const CHANGES_PER_TASK: usize = 2;
         let pool = state.style_layout_pool.as_ref().and_then(|pool| pool.started());
@@ -1723,10 +1717,12 @@ impl Live {
             follower.subtrees_left = subtrees_left;
             let mut local_links = Vec::new();
             for &(node, left, first_later_sibling) in chunk {
-                let parent = relations_moved
-                    .get(&node)
-                    .and_then(|&(old, new)| if left { old } else { new })
-                    .and_then(|relations| relations.parent);
+                let side = if left {
+                    TransactionFactSide::Before
+                } else {
+                    TransactionFactSide::After
+                };
+                let parent = projection.parent_on(side, node);
                 if parent.is_some_and(|parent| {
                     !projection
                         .structural_flags(parent)
@@ -2050,50 +2046,41 @@ impl Live {
     /// Note the elements that moved among their siblings within a parent, which leave where they
     /// stood and arrive where they stand now: they restyle with their descendants, and what their
     /// facts change for the siblings after them is followed from both places, as for an element
-    /// leaving one parent and arriving under another. `relations_moved` has the relations each
-    /// element whose relations changed had before and has now, and `moves` takes what is followed.
+    /// leaving one parent and arriving under another.
     ///
     /// The siblings that kept their order are the longest run of them in the same order before and
     /// now, so the fewest elements count as moved.
     fn note_moves_within_parents(
         hints: &mut Hints,
         projection: &Projection,
-        relations_moved: &HashMap<StyleNodeID, (Option<TreeRelations>, Option<TreeRelations>)>,
         moves: &mut Vec<(StyleNodeID, bool, Option<StyleNodeID>)>,
     ) {
-        let arrived_under = |node: StyleNodeID, parent: StyleNodeID| {
-            relations_moved.get(&node).is_some_and(|(old, new)| {
-                new.is_some_and(|new| new.parent == Some(parent)) && old.is_none_or(|old| old.parent != Some(parent))
-            })
-        };
-        let left_from = |node: StyleNodeID, parent: StyleNodeID| {
-            relations_moved.get(&node).is_some_and(|(old, new)| {
-                old.is_some_and(|old| old.parent == Some(parent)) && new.is_none_or(|new| new.parent != Some(parent))
-            })
-        };
-        // The nearest previous sibling of an element that stood under the parent both before and
-        // now, on either side: past the siblings that arrived, or past those that left.
-        let staying_before = |mut node: Option<StyleNodeID>, parent: StyleNodeID, now: bool| {
+        // Skip siblings that arrived or left to find the nearest previous sibling that stayed
+        // under this parent on both sides of the transaction.
+        let staying_before = |mut node: Option<StyleNodeID>, parent: StyleNodeID, side: TransactionFactSide| {
+            let other = match side {
+                TransactionFactSide::Before => TransactionFactSide::After,
+                TransactionFactSide::After => TransactionFactSide::Before,
+            };
             while let Some(current) = node {
-                let passed = match now {
-                    true => arrived_under(current, parent),
-                    false => left_from(current, parent),
+                let Some(relations) = projection.relations_on(side, current) else {
+                    break;
                 };
-                if !passed {
+                if relations.parent != Some(parent)
+                    || projection
+                        .relations_on(other, current)
+                        .is_some_and(|other| other.parent == Some(parent))
+                {
                     break;
                 }
-                let (old, new) = relations_moved[&current];
-                node = match now {
-                    true => new.and_then(|new| new.previous_element_sibling),
-                    false => old.and_then(|old| old.previous_element_sibling),
-                };
+                node = relations.previous_element_sibling;
             }
             node
         };
         // The children staying under a parent keep their order where each one follows the one it
         // followed, and only an element whose previous sibling changed can follow another.
         let mut reordered: SmallVec<[StyleNodeID; 4]> = SmallVec::new();
-        for (old, new) in relations_moved.values() {
+        for (_, old, new) in projection.changed_relations() {
             let (Some(old), Some(new)) = (old, new) else {
                 continue;
             };
@@ -2101,8 +2088,8 @@ impl Live {
                 continue;
             };
             if old.previous_element_sibling != new.previous_element_sibling
-                && staying_before(old.previous_element_sibling, parent, false)
-                    != staying_before(new.previous_element_sibling, parent, true)
+                && staying_before(old.previous_element_sibling, parent, TransactionFactSide::Before)
+                    != staying_before(new.previous_element_sibling, parent, TransactionFactSide::After)
                 && !reordered.contains(&parent)
             {
                 reordered.push(parent);
