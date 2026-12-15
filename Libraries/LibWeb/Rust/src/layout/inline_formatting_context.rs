@@ -5315,16 +5315,27 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
             ));
             return;
         }
-        let margin_start = item.margin_start + std::mem::take(&mut self.pending_start_margin);
-        let border_start = item.border_start + std::mem::take(&mut self.pending_start_border);
-        let padding_start = item.padding_start + std::mem::take(&mut self.pending_start_padding);
-        let border_box_inline_size = line_box::inline_advance(
-            margin_start,
-            border_start + padding_start,
-            content_inline_size,
-            item.padding_end + item.border_end,
-            item.margin_end,
-        );
+
+        // Text can only have edges from an inline box. This includes any
+        // pending start edges carried over from collapsed whitespace.
+        let (margin_start, border_start, padding_start, border_box_inline_size) =
+            if prepared.box_events.is_empty() && item.type_ == inline_level_iterator::ItemType::Text {
+                let zero = CssPixels::default();
+                (zero, zero, zero, content_inline_size)
+            } else {
+                let margin_start = item.margin_start + std::mem::take(&mut self.pending_start_margin);
+                let border_start = item.border_start + std::mem::take(&mut self.pending_start_border);
+                let padding_start = item.padding_start + std::mem::take(&mut self.pending_start_padding);
+                let border_box_inline_size = line_box::inline_advance(
+                    margin_start,
+                    border_start + padding_start,
+                    content_inline_size,
+                    item.padding_end + item.border_end,
+                    item.margin_end,
+                );
+
+                (margin_start, border_start, padding_start, border_box_inline_size)
+            };
         match item.type_ {
             inline_level_iterator::ItemType::ForcedBreak => {
                 self.lines
