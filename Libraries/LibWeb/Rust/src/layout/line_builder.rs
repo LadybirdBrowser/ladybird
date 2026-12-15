@@ -766,10 +766,11 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         let border_end = box_cells.border_box_bottom(false);
         let margin_block_size = box_cells.margin_box_block_size(false);
         let line_index = self.ensure_last_line_index();
-        let fragment_index = self.line(line_index).fragments.len();
         let fragment_facts = self.fragment_facts(node);
         let bidi = self.bidi_for_position(item.bidi_position(prepared));
-        self.line_mut(line_index).add_fragment(
+        let mut line = self.line_mut(line_index);
+        let fragment_index = line.fragments.len();
+        line.add_fragment(
             node,
             0,
             0,
@@ -789,12 +790,10 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             item.bidi_start_edges_on_left + item.bidi_end_edges_on_left,
             item.bidi_inline_box_edges.take(),
         );
-        {
-            let mut line = self.line_mut(line_index);
-            let fragment = &mut line.fragments[fragment_index];
-            fragment.content_baselines = Some(item.content_baselines());
-            fragment.box_cells = Some(box_cells);
-        }
+        let fragment = &mut line.fragments[fragment_index];
+        fragment.content_baselines = Some(item.content_baselines());
+        fragment.box_cells = Some(box_cells);
+        drop(line);
         self.max_block_size_on_current_line = self.max_block_size_on_current_line.max(margin_block_size);
     }
 
@@ -968,7 +967,8 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         let line_index = self.ensure_last_line_index();
         let facts = self.fragment_facts(item.node);
         let bidi = self.bidi_for_position(item.bidi_position(prepared));
-        self.line_mut(line_index).add_fragment(
+        let mut line = self.line_mut(line_index);
+        line.add_fragment(
             item.node,
             item.offset_in_node,
             item.length_in_node,
@@ -988,18 +988,18 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             item.bidi_start_edges_on_left + item.bidi_end_edges_on_left,
             item.bidi_inline_box_edges.take(),
         );
-        let line_block_length = self.line(line_index).block_length;
-        self.max_block_size_on_current_line = self.max_block_size_on_current_line.max(line_block_length);
         // https://drafts.csswg.org/css-overflow-4/#block-ellipsis
         // AD-HOC: Block ellipses displace content at soft wraps. Legacy clamping preserves glyph-based truncation
         //         inside shaped runs, so only standard clamping keeps these internal opportunities.
         if self.context().parent.has_line_clamp() && !self.context().parent.clamped_content_is_scrollable_overflow() {
-            let mut line = self.line_mut(line_index);
             let fragment = line.fragments.last_mut().unwrap();
             let text = fragment.block_ellipsis_text.get_or_insert_default();
             text.runs.push((item.offset_in_node + item.length_in_node, text_type));
             text.soft_wrap_offsets.extend(item.soft_wrap_offsets(prepared));
         }
+        let line_block_length = line.block_length;
+        drop(line);
+        self.max_block_size_on_current_line = self.max_block_size_on_current_line.max(line_block_length);
     }
 
     fn bidi_for_position(&self, position: Option<bidi::Position>) -> Option<(bidi::Position, &bidi::Paragraph)> {
