@@ -333,6 +333,8 @@ static thread_local bool s_thread_data_was_destroyed;
 struct ThreadDataOwner {
     ~ThreadDataOwner()
     {
+        if (RtlDllShutdownInProgress())
+            return;
         ThreadEventQueue::destroy_current();
         s_thread_data_was_destroyed = true;
         delete exchange(s_thread_data, nullptr);

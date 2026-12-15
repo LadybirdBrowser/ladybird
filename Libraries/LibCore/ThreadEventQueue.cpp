@@ -15,7 +15,9 @@
 #include <LibCore/ThreadEventQueue.h>
 #include <errno.h>
 
-#if !defined(AK_OS_WINDOWS)
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Windows.h>
+#else
 #    include <pthread.h>
 #endif
 
@@ -62,6 +64,8 @@ static constinit thread_local ThreadEventQueue* s_current_thread_event_queue = n
 struct CurrentThreadEventQueueOwner {
     ~CurrentThreadEventQueueOwner()
     {
+        if (RtlDllShutdownInProgress())
+            return;
         ThreadEventQueue::destroy_current();
     }
 };
