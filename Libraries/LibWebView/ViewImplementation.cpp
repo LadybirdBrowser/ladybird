@@ -5128,9 +5128,9 @@ void ViewImplementation::finish_closing_browsing_context()
 
     auto window_handle = move(m_window_handle);
 
-    // Headless views retain their closed children. Remove the view from routing immediately so a command racing
-    // with the close cannot reach the closed page.
+    // Both a headless parent and the UI can retain a closed view. Stop routing commands to it immediately.
     all_views().remove(m_view_id);
+    did_unregister_view_id();
     traversable().discard_pending_host();
     traversable().discard_representing_pages();
 

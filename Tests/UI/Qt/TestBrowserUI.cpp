@@ -7,6 +7,7 @@
 #include "../../LibWebView/PageServer.h"
 #include <AK/AnyOf.h>
 #include <AK/TemporaryChange.h>
+#include <LibCore/Promise.h>
 #include <LibGfx/Bitmap.h>
 #include <LibMain/Main.h>
 #include <LibTest/TestSuite.h>
@@ -1461,6 +1462,28 @@ TEST_CASE(hub_answers_history_queries_relative_to_the_current_step)
     EXPECT_EQ(hub.view_history_step_at_delta(id, 0), previous);
     EXPECT_EQ(hub.view_history_step_at_delta(id, 1), current);
     EXPECT(hub.view_session_history_traversal_items(id, 0).is_empty());
+}
+
+TEST_CASE(hub_stops_routing_when_the_browsing_context_closes)
+{
+    bool closed = false;
+    BrowserWindow window({ URL::about_blank() });
+    auto& hub = HubConnection::the();
+    auto id = window.view().view_id();
+    EXPECT(hub.view_session_history_snapshot(id).has_value());
+
+    // NB: Hold the UI view open to test messages that race the UI's destroy_view.
+    window.view().on_close = [&] { closed = true; };
+    hub.async_view_request_close(id);
+    EXPECT(QTest::qWaitFor([&] { return closed; }));
+
+    EXPECT(!hub.view_session_history_snapshot(id).has_value());
+    EXPECT(!hub.view_history_step_at_delta(id, 0).has_value());
+    auto answer = Core::Promise<bool>::construct();
+    window.view().request_close_preflight([answer](bool may_close) { answer->resolve(may_close); });
+    EXPECT(QTest::qWaitFor([&] { return answer->is_resolved(); }));
+    if (answer->is_resolved())
+        EXPECT(MUST(answer->await()));
 }
 
 TEST_CASE(hub_ignores_late_commands_and_answers_queries_for_a_closed_view)

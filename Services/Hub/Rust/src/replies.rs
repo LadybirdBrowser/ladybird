@@ -121,7 +121,7 @@ pub unsafe extern "C" fn hub_expect_answer(service: &Service, id: u64, message_i
     abort_on_panic(|| {
         let view = service
             .browser
-            .find(id)
+            .owned_view(id)
             .expect("A view asking the UI must be registered");
         view.replies().register(message_id, callback, None)
     })
@@ -130,7 +130,7 @@ pub unsafe extern "C" fn hub_expect_answer(service: &Service, id: u64, message_i
 #[unsafe(no_mangle)]
 pub extern "C" fn hub_set_security_key_prompt(service: &Service, id: u64, answer_id: u64) {
     abort_on_panic(|| {
-        if let Some(view) = service.browser.find(id) {
+        if let Some(view) = service.browser.owned_view(id) {
             view.replies().set_security_key_prompt(Some(answer_id));
         }
     });
@@ -139,7 +139,7 @@ pub extern "C" fn hub_set_security_key_prompt(service: &Service, id: u64, answer
 #[unsafe(no_mangle)]
 pub extern "C" fn hub_dismiss_passkey_prompt(service: &Service, view_id: u64) {
     abort_on_panic(|| {
-        if let Some(view) = service.browser.find(view_id) {
+        if let Some(view) = service.browser.owned_view(view_id) {
             view.replies().set_security_key_prompt(None);
         }
         service.post(events::ViewDismissPasskeyPrompt { view_id });

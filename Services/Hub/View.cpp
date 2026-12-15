@@ -181,6 +181,11 @@ void View::set_screen_rects(ScreenRects screen_rects)
     update_screen_rects();
 }
 
+void View::did_unregister_view_id()
+{
+    FFI::hub_did_close_browsing_context(&Application::the().browser(), view_id());
+}
+
 // NB: The UI may keep the tab, such as when the user sees it after all. It then stays as it is.
 void View::did_request_discard()
 {
