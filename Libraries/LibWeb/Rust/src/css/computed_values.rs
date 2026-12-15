@@ -3014,10 +3014,54 @@ pub(crate) fn all_transition_longhands(writing_mode: u8, direction: u8) -> &'sta
     &TABLE.longhands[usize::from(writing_mode) * crate::css::style_compute::DIRECTION_COUNT + usize::from(direction)]
 }
 
+/// The longhands the drive's font resolution selects a font by, which its request carries.
+const fn font_resolution_selects_by(property: u16) -> bool {
+    use crate::css::property_metadata::property_id as prop;
+    matches!(
+        property,
+        prop::FONT_FAMILY
+            | prop::FONT_STYLE
+            | prop::FONT_WEIGHT
+            | prop::FONT_WIDTH
+            | prop::FONT_OPTICAL_SIZING
+            | prop::FONT_SIZE_ADJUST
+            | prop::FONT_SYNTHESIS_WEIGHT
+            | prop::FONT_SYNTHESIS_STYLE
+            | prop::FONT_SYNTHESIS_SMALL_CAPS
+    )
+}
+
+/// The font-phase longhands the font group carries without a group binding of their own.
+pub(crate) const fn font_group_carries_longhand(property: u16) -> bool {
+    use crate::css::property_metadata::property_id as prop;
+    font_resolution_selects_by(property)
+        || matches!(
+            property,
+            prop::FONT_FEATURE_SETTINGS
+                | prop::FONT_KERNING
+                | prop::FONT_LANGUAGE_OVERRIDE
+                | prop::FONT_PALETTE
+                | prop::FONT_VARIANT_ALTERNATES
+                | prop::FONT_VARIANT_CAPS
+                | prop::FONT_VARIANT_EAST_ASIAN
+                | prop::FONT_VARIANT_EMOJI
+                | prop::FONT_VARIANT_LIGATURES
+                | prop::FONT_VARIANT_NUMERIC
+                | prop::FONT_VARIANT_POSITION
+                | prop::FONT_VARIATION_SETTINGS
+                | prop::MATH_DEPTH
+                | prop::MATH_SHIFT
+                | prop::MATH_STYLE
+                | prop::TEXT_RENDERING
+        )
+}
+
 /// The computed style groups each longhand reaches, a table the compiler computes from the property metadata.
 pub(crate) struct StyleGroupMasks {
     /// Per longhand, the groups a change of its specified winner may change.
     masks: [u32; LONGHAND_COUNT],
+    /// The groups the cascade needs to compute when this longhand changes.
+    moved_masks: [u32; LONGHAND_COUNT],
     /// Per longhand, the group that owns its output.
     output_masks: [u32; LONGHAND_COUNT],
     /// The inherited longhands no group holds, which a child reads from its parent's table alone, in the first
@@ -3101,11 +3145,24 @@ impl StyleGroupMasks {
         //     anchor group's name.
         masks[index(POSITION_ANCHOR)] |= 1 << crate::css::table_group_builder::group_index::SURROUND;
 
+        let mut moved_masks = masks;
         let mut ungrouped_inherited = [0; LONGHAND_COUNT];
         let mut ungrouped_inherited_count = 0;
         let mut longhand = 0;
         while longhand < LONGHAND_COUNT {
             let property = FIRST_LONGHAND_PROPERTY_ID + longhand as u16;
+            // A longhand held in the bits is written there directly. Only the other groups
+            // that read it need computing. Longhands without a binding of their own reach
+            // the font group if it carries them, and otherwise require a full drive.
+            if StyleBitField::of(property).is_some() {
+                moved_masks[longhand] &= !output_masks[longhand];
+            } else if masks[longhand] == 0 {
+                moved_masks[longhand] = if font_group_carries_longhand(property) {
+                    1 << crate::css::table_group_builder::group_index::FONT
+                } else {
+                    (1 << crate::css::table_group_builder::group_index::COUNT) - 1
+                };
+            }
             if property >= FIRST_INHERITED_PROPERTY_ID
                 && property <= LAST_INHERITED_PROPERTY_ID
                 && !is_logical_alias(property)
@@ -3118,6 +3175,7 @@ impl StyleGroupMasks {
         }
         Self {
             masks,
+            moved_masks,
             output_masks,
             ungrouped_inherited,
             ungrouped_inherited_count,
@@ -3132,6 +3190,10 @@ impl StyleGroupMasks {
     fn longhand_index(property: u16) -> Option<usize> {
         use crate::css::property_metadata::FIRST_LONGHAND_PROPERTY_ID;
         property.checked_sub(FIRST_LONGHAND_PROPERTY_ID).map(usize::from)
+    }
+
+    pub(crate) fn moved_longhand_groups(&self, property: u16) -> u32 {
+        self.moved_masks[longhand_index_of(property)]
     }
 
     /// The computed style groups which may change when `property`'s specified winner changes; none
