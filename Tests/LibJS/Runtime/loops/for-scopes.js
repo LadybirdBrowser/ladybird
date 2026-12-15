@@ -77,3 +77,35 @@ test("the first iteration is separate from closures created in the initializer",
     }
     expect(before()).toBe(0);
 });
+
+test("captured loop bindings shadow the outer name while evaluating the RHS", () => {
+    function iterate(x) {
+        for (const x of x) return () => x;
+    }
+    function enumerate(x) {
+        for (let x in x) return () => x;
+    }
+    expect(() => iterate([1])).toThrow(ReferenceError);
+    expect(() => enumerate({ a: 1 })).toThrow(ReferenceError);
+
+    let read;
+    for (const x of [(read = () => x)]) {
+        expect(x).toBe(read);
+    }
+    expect(read).toThrow(ReferenceError);
+    for (let x in ((read = eval("() => x")), { a: 1 })) {
+        expect(x).toBe("a");
+    }
+    expect(read).toThrow(ReferenceError);
+});
+
+test("loop bindings captured in the body are fresh when the RHS is a local", () => {
+    function capture(array) {
+        const object = { a: 1, b: 2 };
+        const readers = [];
+        for (const x of array) readers.push(() => x);
+        for (let key in object) readers.push(() => key);
+        return readers.map(read => read());
+    }
+    expect(capture([1, 2])).toEqual([1, 2, "a", "b"]);
+});

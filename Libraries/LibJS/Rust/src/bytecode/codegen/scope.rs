@@ -337,6 +337,11 @@ impl CodeScope {
         self.initialized_bindings.get(id.0 as usize).copied().unwrap_or(false)
     }
 
+    pub(super) fn is_local(&mut self, name: Name) -> bool {
+        self.binding_of(name)
+            .is_some_and(|id| matches!(self.binding(id).location, Location::Local(_) | Location::Argument(_)))
+    }
+
     #[inline(always)]
     pub(super) fn is_local_lexical(&self, index: u32) -> bool {
         self.locals.get(index as usize).is_some_and(|local| local.is_lexical)
@@ -673,16 +678,22 @@ impl Generator<'_> {
         }
     }
 
-    /// A scope inside the function starts at `position`, and its environment if it needs one.
-    pub(super) fn begin_scope(&mut self, position: u32, is_catch: bool) -> Option<ScopeEnvironment> {
+    /// Open the scope and declare its names. Only captured bindings need an environment.
+    pub(super) fn begin_scope_bindings(&mut self, position: u32) -> Option<ScopeBindings> {
         let scope = &mut self.context.scope;
         scope.block_begin();
-        if scope.scope_bindings.is_empty() {
-            return None;
-        }
-        let bindings = self.scope_bindings_at(position)?;
+        let scopes = &scope.scope_bindings;
+        let index = scopes
+            .binary_search_by_key(&position, |bindings| bindings.position)
+            .ok()?;
+        let bindings = scopes[index];
         self.declare_scope_bindings(bindings);
-        (bindings.captured_count != 0).then(|| self.enter_scope_environment(bindings, is_catch))
+        (bindings.captured_count != 0).then_some(bindings)
+    }
+
+    pub(super) fn begin_scope(&mut self, position: u32, is_catch: bool) -> Option<ScopeEnvironment> {
+        self.begin_scope_bindings(position)
+            .map(|bindings| self.enter_scope_environment(bindings, is_catch))
     }
 
     pub(super) fn end_scope(&mut self, environment: Option<ScopeEnvironment>) {
@@ -690,14 +701,6 @@ impl Generator<'_> {
             self.leave_scope_environment(environment);
         }
         self.context.scope.block_end();
-    }
-
-    pub(super) fn scope_bindings_at(&self, position: u32) -> Option<ScopeBindings> {
-        let scopes = &self.context.scope.scope_bindings;
-        let index = scopes
-            .binary_search_by_key(&position, |bindings| bindings.position)
-            .ok()?;
-        Some(scopes[index])
     }
 
     /// Calls `callback` with what the summary says of each binding of a scope.
