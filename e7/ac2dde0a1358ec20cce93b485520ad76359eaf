@@ -1,0 +1,92 @@
+Ladybird anchors a native select menu to the control’s rectangle and
+keeps the menu within the visible part of the window. Blink passes
+the anchor rectangle to adjustWindowRect() in ListPicker’s method
+fixWindowSize_(). WebKit’s WebPopupMenuProxyGtk::showPopupMenu()
+sets the rectangle for GTK to position the popup against. Gecko’s
+SelectParentHelper.open() constrains the menu to the browser, and
+passes the rectangle to openPopupAtScreenRect().
+
+Ladybird uses the room above and below the control on every platform.
+Gecko aligns the selection on macOS. The comparison is from source,
+since the page has no access to the native popup geometry.
+
+Ladybird maps the whole select rectangle through each local frame
+so the menu clears the scaled control. At scale(2), the control grew
+from 80x20px to 160x40px in Chrome 159.0.8154.58 and Firefox 151.0,
+and from 80x18px to 160x36px in WebKit 26.5. The native popup geometry
+comes from source inspection. Blink maps the full rectangle through
+LocalFrameView::FrameToViewport() in ExternalPopupMenu::ShowInternal().
+Gecko does the same in nsDOMWindowUtils::ConvertTo(), which calls
+nsLayoutUtils::TransformRect(). WebKit maps only the origin in
+WebPopupMenu::show(). Keeping the original size would put the menu
+over the lower half of a control scaled up by a factor of two.
+
+Ladybird gives each select list item its full label as a tooltip so
+options that differ at the end stay distinguishable in a narrow
+window. Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 exposed
+both complete option labels in a 260px viewport. The headless runs
+couldn’t inspect native tooltips. In source, Blink sets the tooltip
+from the title in ExternalPopupMenu::GetPopupMenuInfo(), Gecko in
+buildOptionList() and WebKit in HTMLSelectElement::itemToolTip().
+Ladybird uses the label even without a title because it limits the
+width of the list to the window and disables horizontal scrolling.
+
+Ladybird shows the full option label literally in a narrow select
+list’s tooltip. Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5
+preserved the tags, ampersands and spaces in the selected option’s
+label. The headless runs couldn’t inspect native tooltips.
+
+In source, Blink’s ExternalPopupMenu::GetPopupMenuInfo() and Gecko’s
+buildOptionList() pass the label and title separately. WebKit’s
+HTMLSelectElement::itemText() returns the label and itemToolTip()
+returns the title. Ladybird uses the label for the tooltip because
+the list clips long labels and doesn’t scroll horizontally.
+
+Ladybird maps all four corners through the local frames before
+taking their bounds. With opposite 45-degree rotations, Chrome
+159.0.8154.58, Firefox 151.0 and WebKit 26.5 all showed an 80x20px
+control. The native anchor comparison comes from source. Gecko
+combines the transforms in TransformGfxRectToAncestor(). Blink
+rounds the bounding rectangle at each frame in LocalFrameView::
+ConvertToContainingEmbeddedContentView(). WebKit maps the origin
+in WebPopupMenu::show(). Keeping the corners avoids the gap that
+bounding the first rotation leaves after the second undoes it.
+
+Ladybird gives the plain-text tooltip the literal option label.
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 preserved the
+literal tags in the selected option label. The headless runs didn’t
+expose native tooltips. In source, Blink takes the tooltip text
+from the title in ExternalPopupMenu::GetPopupMenuInfo(), Gecko
+in buildOptionList() and WebKit in HTMLSelectElement::itemToolTip().
+Ladybird uses the full label so users can tell clipped options apart.
+
+Ladybird shows part of a row and scrolls by pixel when neither
+side of a select has room for a full row. The headless runs in
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 didn’t expose
+native menu geometry. In the macOS sources, Chromium explicitly
+passes the bounds and the selected index to WebMenuRunner in its
+RenderWidgetHostNSViewBridge::DisplayPopupMenu(). Gecko aligns
+the selection in SelectParentHelper.open(). WebKit passes that
+index to AppKit in WebPopupMenuProxyMac::showPopupMenu(). The Qt
+menu stays beside the control so the user can still see it.
+
+Ladybird maps the four corners into the root layout viewport, then
+applies the root pinch scale and offset once. In source, Blink does
+both conversions in LocalFrameView::FrameToViewport(). Gecko calls
+nsLayoutUtils::TransformRect() before applying the visual viewport
+transform in nsDOMWindowUtils::ConvertTo(). WebKit converts only the
+origin in WebPopupMenu::show(), so the size stays in frame units.
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 all reported an
+80x20px control after opposite rotations and 160x40px at scale(2).
+The headless runs didn’t expose the native menu rectangle.
+
+Ladybird truncates the bottom edge of the select in device pixels
+and maps that edge to screen coordinates in Qt. At y=20.75px with
+a height of 20.5px, the menu starts at 41px at unit scale. Chrome
+159.0.8154.59, Firefox 151.0 and WebKit 26.5 all reported a bottom
+edge of 41.25px. The native menu comparison comes from source.
+Blink encloses the border box in ExternalPopupMenu::ShowInternal().
+Gecko passes the screen rectangle to openPopupAtScreenRect() in
+SelectParentHelper.open(). WebKit rounds the origin separately in
+HTMLSelectElement::showPopup(). Ladybird keeps the same bottom edge
+as a menu positioned by the bottom left corner alone.
