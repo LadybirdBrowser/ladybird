@@ -22,7 +22,6 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodePointer;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::tree::for_each_shadow_including_inclusive_descendant;
 use crate::html::directionality::has_auto_directionality;
 use crate::layout::tree_update_marks::{FfiBoxMarks, render_state_mark_node_box};
 use crate::stage::MainThread;
@@ -33,35 +32,65 @@ unsafe extern "C" {
     fn web_css_mark_boxes_after_language_change(node: &NodeCell);
 }
 
+/// Visit a shadow-including subtree in tree order, passing the atom each element published to
+/// its children. Children of a shadow root inherit the value its host published. Where the style
+/// engine has not named an element, the child looks up the value through the DOM as usual.
+fn publish_inherited_atom(
+    node: NodeRef,
+    parent: Option<StyleAtomID>,
+    visit: &mut impl FnMut(NodeRef, Option<StyleAtomID>) -> Option<StyleAtomID>,
+) {
+    let value = visit(node, parent);
+    for child in node.shadow_root().into_iter().chain(node.children()) {
+        publish_inherited_atom(child, value, visit);
+    }
+}
+
 /// Publishes the language `element` now has, where its initial features are published.
-fn record_element_language(main_thread: &mut MainThread<'_>, element: NodeRef) {
+fn record_element_language(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    parent: Option<StyleAtomID>,
+) -> Option<StyleAtomID> {
     let host = match element.is_connected() {
         true => element.document_core().style_engine_host(),
         false => None,
     };
-    let published = element
-        .element_core()
-        .is_some_and(|core| core.flags() & ELEMENT_INITIAL_STYLE_FEATURES_PENDING == 0);
-    let (Some(host), Some(node), true) = (host, element.style_node_id(), published) else {
-        return;
+    let core = element.element_core()?;
+    let (Some(host), Some(node)) = (host, element.style_node_id()) else {
+        return None;
     };
+    if core.flags() & ELEMENT_INITIAL_STYLE_FEATURES_PENDING != 0 {
+        return None;
+    }
+    if let Some(parent) = parent
+        && !core.may_have_lang_attribute()
+    {
+        host_atoms::set_element_language(host, node.raw(), parent.0, FfiUtf16View::default());
+        return Some(parent);
+    }
 
     // A language range is not a name, so `:lang()` compares against the tag itself rather than against the atom. The
     // engine is given the tag once per language, not once per element.
-    match language::language(main_thread, element) {
+    let atom = match language::language(main_thread, element) {
         Some(language) => {
             let text = FfiUtf16View::from_units(language.units());
             let atom = intern_language_atom(host, text);
             host_atoms::set_element_language(host, node.raw(), atom.0, text);
+            atom
         }
-        None => host_atoms::set_element_language(host, node.raw(), 0, FfiUtf16View::default()),
-    }
+        None => {
+            host_atoms::set_element_language(host, node.raw(), 0, FfiUtf16View::default());
+            StyleAtomID(0)
+        }
+    };
 
     // Reading the tag caches it, and this can run while the element is still being built - an XML parser sets
     // attributes after insertion, so the tag read here may not be the one it ends up with. Drop the cache so the next
     // read computes it from the finished element. The published fact is not wrong for having been early: what a
     // `:lang()` rule is routed by is that the tag moved, and the move to its real value is published like any other.
     language::invalidate(main_thread, element);
+    Some(atom)
 }
 
 pub(crate) fn invalidate_style_after_language_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
@@ -77,10 +106,10 @@ pub(crate) fn invalidate_style_after_language_change(main_thread: &mut MainThrea
         .style_engine_host()
         .filter(|host| host.host_tables().has_layout_arena());
     let mut marked_text = false;
-    for_each_shadow_including_inclusive_descendant(element, &mut |node| {
+    publish_inherited_atom(element, None, &mut |node, parent| {
         if node.is_element() {
             language::invalidate(main_thread, node);
-            record_element_language(main_thread, node);
+            let language = record_element_language(main_thread, node, parent);
             if host.is_some()
                 && node
                     .element_core()
@@ -89,7 +118,9 @@ pub(crate) fn invalidate_style_after_language_change(main_thread: &mut MainThrea
                 // SAFETY: The element is live.
                 unsafe { web_css_mark_boxes_after_language_change(node.cell()) };
             }
-        } else if node.class_id().is_a(NodeClassId::Text) {
+            return language;
+        }
+        if node.class_id().is_a(NodeClassId::Text) {
             // NB: A node the style mirror has not named, or one of a document with no boxes, has no box to mark. It is
             //     marked whether or not the host knows of a box for it: a frame in flight may have built one.
             if let (Some(host), Some(style_node)) = (host, node.style_node_id()) {
@@ -97,6 +128,7 @@ pub(crate) fn invalidate_style_after_language_change(main_thread: &mut MainThrea
                 marked_text = true;
             }
         }
+        parent
     });
     if marked_text {
         // SAFETY: The document is live.
@@ -108,20 +140,17 @@ pub(crate) fn invalidate_style_after_language_change(main_thread: &mut MainThrea
 /// tag alone leaves the directionality of every element unchanged.
 pub(super) fn invalidate_style_after_parent_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
     invalidate_style_after_language_change(main_thread, element);
-    publish_directionality(main_thread, element, None);
+    publish_directionality(main_thread, element);
 }
 
-/// Pass each element's directionality on to its children, including the children of its shadow root.
-/// An element the style mirror has not named publishes nothing, so its children ask it as usual.
-fn publish_directionality(main_thread: &mut MainThread<'_>, node: NodeRef, parent: Option<StyleAtomID>) {
-    let direction = if node.is_element() {
-        record_element_directionality(main_thread, node, parent)
-    } else {
-        parent
-    };
-    for child in node.shadow_root().into_iter().chain(node.children()) {
-        publish_directionality(main_thread, child, direction);
-    }
+fn publish_directionality(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    publish_inherited_atom(element, None, &mut |node, parent| {
+        if node.is_element() {
+            record_element_directionality(main_thread, node, parent)
+        } else {
+            parent
+        }
+    });
 }
 
 fn parent_element(element: NodeRef) -> Option<NodeRef> {
@@ -140,7 +169,7 @@ fn publish_directionality_dependent_ancestors(
             continue;
         }
         if has_auto_directionality(main_thread, current) {
-            publish_directionality(main_thread, current, None);
+            publish_directionality(main_thread, current);
         }
 
         if let Some(assigned_slot) = current.assigned_slot() {
@@ -150,7 +179,7 @@ fn publish_directionality_dependent_ancestors(
 }
 
 pub(crate) fn invalidate_style_after_directionality_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    publish_directionality(main_thread, element, None);
+    publish_directionality(main_thread, element);
     let mut visited = HashSet::from([element.pointer()]);
     if let Some(parent) = parent_element(element) {
         publish_directionality_dependent_ancestors(main_thread, parent, &mut visited);
@@ -177,7 +206,7 @@ pub(super) fn invalidate_style_after_text_change_under(main_thread: &mut MainThr
         let mut ancestor = Some(parent_of_text);
         while let Some(current) = ancestor {
             if has_auto_directionality(main_thread, current) {
-                publish_directionality(main_thread, current, None);
+                publish_directionality(main_thread, current);
             }
             ancestor = parent_element(current);
         }
