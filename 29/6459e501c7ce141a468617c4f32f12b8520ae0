@@ -1,0 +1,21 @@
+Ladybird decides transitions from @starting-style again after layout
+sizes a query container, even when only the starting style changes.
+Chrome 159.0.8154.58 and WebKit 26.5 did the same on both resizes in
+the WPT and on reveals where a query started or stopped matching.
+
+In Blink, StyleEngine::RecalcStyleForSizeContainer() restyles the
+affected descendants. Element::StyleForLayoutObject() gets the old
+style from PostStyleUpdateScope::GetOldStyle() and resolves the
+starting style again. WebKit defers descendant resolution in its
+TreeResolver::updateStateForQueryContainer() until layout sizes the
+container, so resolveStartingStyle() gets the new matches.
+
+Firefox 151.0 used the old size on a simultaneous resize and reveal.
+Gecko’s valid_container_info() reads query_container_size() during
+matching. In process_transitions(), maybe_resolve_starting_style()
+requires a missing before-change style or a move from display:none.
+
+All three engines inherited the after-change color through a parent
+whose own parent was transitioning, with a size query that stayed
+true. Ladybird rechecks the starting style on container changes,
+so inheriting an animation alone leaves the starting value intact.
