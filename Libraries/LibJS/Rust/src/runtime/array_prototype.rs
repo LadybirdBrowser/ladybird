@@ -367,9 +367,7 @@ impl ArrayPrototype {
 
                 let mut k: u64 = 0;
                 while k < length {
-                    let k_exists = obj.has_property(vm, &property_key(k))?;
-                    if k_exists {
-                        let k_value = obj.get(vm, &property_key(k))?;
+                    if let Some(k_value) = obj.get_if_present(vm, &property_key(k))? {
                         new_array.create_data_property_or_throw(vm, &property_key(n), k_value)?;
                     }
                     n += 1;
@@ -447,10 +445,7 @@ impl ArrayPrototype {
         let mut count_i = count as u64;
 
         while count_i > 0 {
-            let from_present = this_object.has_property(vm, &property_key(from_i))?;
-
-            if from_present {
-                let from_value = this_object.get(vm, &property_key(from_i))?;
+            if let Some(from_value) = this_object.get_if_present(vm, &property_key(from_i))? {
                 this_object.set(vm, &property_key(to_i), from_value, ShouldThrowExceptions::Yes)?;
             } else {
                 this_object.delete_property_or_throw(vm, &property_key(to_i))?;
@@ -679,13 +674,9 @@ impl ArrayPrototype {
             let property_key = property_key(k);
 
             // a. Let kPresent be ? HasProperty(O, ! ToString(𝔽(k))).
-            let k_present = object.has_property(vm, &property_key)?;
-
             // b. If kPresent is true, then
-            if k_present {
-                // i. Let elementK be ? Get(O, ! ToString(𝔽(k))).
-                let element_k = object.get(vm, &property_key)?;
-
+            //    i. Let elementK be ? Get(O, ! ToString(𝔽(k))).
+            if let Some(element_k) = object.get_if_present(vm, &property_key)? {
                 // ii. Let same be IsStrictlyEqual(searchElement, elementK).
                 let same = is_strictly_equal(search_element, element_k);
 
@@ -852,13 +843,9 @@ impl ArrayPrototype {
             let property_key = property_key(k as u64);
 
             // a. Let kPresent be ? HasProperty(O, ! ToString(𝔽(k))).
-            let k_present = object.has_property(vm, &property_key)?;
-
             // b. If kPresent is true, then
-            if k_present {
-                // i. Let elementK be ? Get(O, ! ToString(𝔽(k))).
-                let element_k = object.get(vm, &property_key)?;
-
+            //    i. Let elementK be ? Get(O, ! ToString(𝔽(k))).
+            if let Some(element_k) = object.get_if_present(vm, &property_key)? {
                 // ii. Let same be IsStrictlyEqual(searchElement, elementK).
                 let same = is_strictly_equal(search_element, element_k);
 
@@ -959,27 +946,22 @@ impl ArrayPrototype {
         for lower in 0..middle {
             let upper = length - lower - 1;
 
-            let lower_exists = this_object.has_property(vm, &property_key(lower))?;
-            let mut lower_value = Value::UNDEFINED;
-            if lower_exists {
-                lower_value = this_object.get(vm, &property_key(lower))?;
-            }
-
-            let upper_exists = this_object.has_property(vm, &property_key(upper))?;
-            let mut upper_value = Value::UNDEFINED;
-            if upper_exists {
-                upper_value = this_object.get(vm, &property_key(upper))?;
-            }
-
-            if lower_exists && upper_exists {
-                this_object.set(vm, &property_key(lower), upper_value, ShouldThrowExceptions::Yes)?;
-                this_object.set(vm, &property_key(upper), lower_value, ShouldThrowExceptions::Yes)?;
-            } else if !lower_exists && upper_exists {
-                this_object.set(vm, &property_key(lower), upper_value, ShouldThrowExceptions::Yes)?;
-                this_object.delete_property_or_throw(vm, &property_key(upper))?;
-            } else if lower_exists && !upper_exists {
-                this_object.delete_property_or_throw(vm, &property_key(lower))?;
-                this_object.set(vm, &property_key(upper), lower_value, ShouldThrowExceptions::Yes)?;
+            let lower_value = this_object.get_if_present(vm, &property_key(lower))?;
+            let upper_value = this_object.get_if_present(vm, &property_key(upper))?;
+            match (lower_value, upper_value) {
+                (Some(lower_value), Some(upper_value)) => {
+                    this_object.set(vm, &property_key(lower), upper_value, ShouldThrowExceptions::Yes)?;
+                    this_object.set(vm, &property_key(upper), lower_value, ShouldThrowExceptions::Yes)?;
+                }
+                (None, Some(upper_value)) => {
+                    this_object.set(vm, &property_key(lower), upper_value, ShouldThrowExceptions::Yes)?;
+                    this_object.delete_property_or_throw(vm, &property_key(upper))?;
+                }
+                (Some(lower_value), None) => {
+                    this_object.delete_property_or_throw(vm, &property_key(lower))?;
+                    this_object.set(vm, &property_key(upper), lower_value, ShouldThrowExceptions::Yes)?;
+                }
+                (None, None) => {}
             }
         }
 
@@ -1002,9 +984,7 @@ impl ArrayPrototype {
         for k in 1..length {
             let from = k;
             let to = k - 1;
-            let from_present = this_object.has_property(vm, &property_key(from))?;
-            if from_present {
-                let from_value = this_object.get(vm, &property_key(from))?;
+            if let Some(from_value) = this_object.get_if_present(vm, &property_key(from))? {
                 this_object.set(vm, &property_key(to), from_value, ShouldThrowExceptions::Yes)?;
             } else {
                 this_object.delete_property_or_throw(vm, &property_key(to))?;
@@ -1072,9 +1052,7 @@ impl ArrayPrototype {
         let mut k = actual_start as u64;
 
         while (k as f64) < final_ {
-            let present = this_object.has_property(vm, &property_key(k))?;
-            if present {
-                let value = this_object.get(vm, &property_key(k))?;
+            if let Some(value) = this_object.get_if_present(vm, &property_key(k))? {
                 new_array.create_data_property_or_throw(vm, &property_key(index), value)?;
             }
 
@@ -1300,10 +1278,8 @@ impl ArrayPrototype {
             let from = property_key(actual_start + k);
 
             // b. If ? HasProperty(O, from) is true, then
-            if this_object.has_property(vm, &from)? {
-                // i. Let fromValue be ? Get(O, from).
-                let from_value = this_object.get(vm, &from)?;
-
+            //    i. Let fromValue be ? Get(O, from).
+            if let Some(from_value) = this_object.get_if_present(vm, &from)? {
                 // ii. Perform ? CreateDataPropertyOrThrow(A, ! ToString(𝔽(k)), fromValue).
                 removed_elements.create_data_property_or_throw(vm, &property_key(k), from_value)?;
             }
@@ -1331,10 +1307,8 @@ impl ArrayPrototype {
                 let to = property_key(k + item_count);
 
                 // iii. If ? HasProperty(O, from) is true, then
-                if this_object.has_property(vm, &from)? {
-                    // 1. Let fromValue be ? Get(O, from).
-                    let from_value = this_object.get(vm, &from)?;
-
+                //      1. Let fromValue be ? Get(O, from).
+                if let Some(from_value) = this_object.get_if_present(vm, &from)? {
                     // 2. Perform ? Set(O, to, fromValue, true).
                     this_object.set(vm, &to, from_value, ShouldThrowExceptions::Yes)?;
                 }
@@ -1371,10 +1345,8 @@ impl ArrayPrototype {
                 let to = property_key(k + item_count - 1);
 
                 // iii. If ? HasProperty(O, from) is true, then
-                if this_object.has_property(vm, &from)? {
-                    // 1. Let fromValue be ? Get(O, from).
-                    let from_value = this_object.get(vm, &from)?;
-
+                //      1. Let fromValue be ? Get(O, from).
+                if let Some(from_value) = this_object.get_if_present(vm, &from)? {
                     // 2. Perform ? Set(O, to, fromValue, true).
                     this_object.set(vm, &to, from_value, ShouldThrowExceptions::Yes)?;
                 }
@@ -1721,9 +1693,7 @@ impl ArrayPrototype {
                 let from = k - 1;
                 let to = k + arg_count - 1;
 
-                let from_present = this_object.has_property(vm, &property_key(from))?;
-                if from_present {
-                    let from_value = this_object.get(vm, &property_key(from))?;
+                if let Some(from_value) = this_object.get_if_present(vm, &property_key(from))? {
                     this_object.set(vm, &property_key(to), from_value, ShouldThrowExceptions::Yes)?;
                 } else {
                     this_object.delete_property_or_throw(vm, &property_key(to))?;
@@ -2018,12 +1988,9 @@ fn flatten_into_array(
     assert!(mapper_func.is_none() || (!this_arg.is_empty() && depth == 1.0));
 
     for j in 0..array_length {
-        let value_exists = array.has_property(vm, &property_key(j))?;
-
-        if !value_exists {
+        let Some(mut value) = array.get_if_present(vm, &property_key(j))? else {
             continue;
-        }
-        let mut value = array.get(vm, &property_key(j))?;
+        };
 
         if let Some(mapper_func) = mapper_func {
             value = call_function_object(

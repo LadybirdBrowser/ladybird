@@ -911,22 +911,52 @@ impl Object {
 
     /// HasProperty(O, P) followed by Get(O, P) if present, distinguishing an absent property from
     /// one whose value is undefined. An ordinary data property only needs one lookup for both.
+    #[inline]
     pub(super) fn get_if_present(&self, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<Option<Value>> {
+        // A proxy, a string object or a typed array needs its own internal methods for indices.
+        // Go straight to those methods without looking for an ordinary property in storage first.
+        if property_key.is_number() && self.may_interfere_with_indexed_property_access() {
+            return self.get_with_presence_check(vm, property_key, self);
+        }
+        self.get_if_present_in_storage(vm, property_key)
+    }
+
+    #[inline]
+    fn get_with_presence_check(
+        &self,
+        vm: &Vm,
+        property_key: &PropertyKey,
+        receiver: &Object,
+    ) -> ThrowCompletionOr<Option<Value>> {
+        if !self.has_property(vm, property_key)? {
+            return Ok(None);
+        }
+        // A trap may have changed the receiver or its prototype chain. Start Get at O again.
+        receiver.get(vm, property_key).map(Some)
+    }
+
+    fn get_if_present_in_storage(&self, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<Option<Value>> {
         let mut object = self.as_gc();
         loop {
             let methods = object.methods();
-            if !is_ordinary_method!(methods, internal_has_property)
-                || !is_ordinary_method!(methods, internal_get)
-                || !object.has_ordinary_get_prototype_of()
-                || !object.has_ordinary_get_own_property_for(vm, property_key)
-            {
-                if !object.has_property(vm, property_key)? {
-                    return Ok(None);
+            let property = if property_key.is_number() && object.is_array_exotic_object() {
+                // An array's [[HasProperty]] and [[GetOwnProperty]] both consult its indexed storage.
+                // Dictionary entries may be accessors and use OrdinaryGetOwnProperty.
+                if object.indexed_storage_kind() == IndexedStorageKind::Dictionary {
+                    object.storage_get(vm, property_key)
+                } else {
+                    object.indexed_get(property_key.as_number())
                 }
-                // A trap may have changed the receiver or its prototype chain. Start Get at O again.
-                return self.get(vm, property_key).map(Some);
-            }
-            if let Some(property) = object.storage_get(vm, property_key) {
+            } else if is_ordinary_method!(methods, internal_has_property)
+                && is_ordinary_method!(methods, internal_get)
+                && object.has_ordinary_get_prototype_of()
+                && object.has_ordinary_get_own_property_for(vm, property_key)
+            {
+                object.storage_get(vm, property_key)
+            } else {
+                return object.get_with_presence_check(vm, property_key, self);
+            };
+            if let Some(property) = property {
                 if property.value.is_accessor() {
                     return self.get(vm, property_key).map(Some);
                 }

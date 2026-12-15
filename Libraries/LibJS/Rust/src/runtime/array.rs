@@ -574,9 +574,11 @@ pub fn sort_indexed_properties<'vm>(
         let property_key = PropertyKey::from_number(k);
 
         // b. If holes is skip-holes, then
-        let k_read = if holes == Holes::SkipHoles {
+        let k_value = if holes == Holes::SkipHoles {
             // i. Let kRead be ? HasProperty(obj, Pk).
-            object.has_property(vm, &property_key)?
+            // d. If kRead is true, then
+            //    i. Let kValue be ? Get(obj, Pk).
+            object.get_if_present(vm, &property_key)?
         }
         // c. Else,
         else {
@@ -584,14 +586,12 @@ pub fn sort_indexed_properties<'vm>(
             assert!(holes == Holes::ReadThroughHoles);
 
             // ii. Let kRead be true.
-            true
+            // d. If kRead is true, then
+            //    i. Let kValue be ? Get(obj, Pk).
+            Some(object.get(vm, &property_key)?)
         };
 
-        // d. If kRead is true, then
-        if k_read {
-            // i. Let kValue be ? Get(obj, Pk).
-            let k_value = object.get(vm, &property_key)?;
-
+        if let Some(k_value) = k_value {
             // ii. Append kValue to items.
             items.push(k_value);
         }

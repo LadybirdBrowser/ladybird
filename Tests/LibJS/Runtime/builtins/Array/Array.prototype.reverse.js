@@ -21,3 +21,27 @@ describe("basic functionality", () => {
         expect(array).toEqual([]);
     });
 });
+
+test("reverse reads the lower value before checking the upper index", () => {
+    const log = [];
+    const object = new Proxy([undefined, ,], {
+        has(target, key) {
+            log.push("has " + key);
+            return Reflect.has(target, key);
+        },
+        get(target, key, receiver) {
+            log.push("get " + key);
+            if (key === "0" && !Object.hasOwn(target, 1)) target[1] = 42;
+            return Reflect.get(target, key, receiver);
+        },
+        set(target, key, value, receiver) {
+            log.push("set " + key);
+            return Reflect.set(target, key, value, receiver);
+        },
+    });
+    Array.prototype.reverse.call(object);
+    expect(log).toEqual(["get length", "has 0", "get 0", "has 1", "get 1", "set 0", "set 1"]);
+    expect(object[0]).toBe(42);
+    expect(Object.hasOwn(object, 1)).toBeTrue();
+    expect(object[1]).toBeUndefined();
+});
