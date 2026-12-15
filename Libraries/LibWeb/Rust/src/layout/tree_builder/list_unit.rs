@@ -735,6 +735,9 @@ fn last_kept_entry_showing_counter_value(
 ) -> Option<u32> {
     use crate::layout::counters::CounterOwner;
     let generated_content = arena.generated_content();
+    if !generated_content.any_content_shows_counter_value() {
+        return None;
+    }
     if generated_content.shows_counter_value(CounterOwner {
         element,
         generated_for: crate::layout::node_data::GENERATED_FOR_AFTER,
