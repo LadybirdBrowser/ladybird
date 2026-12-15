@@ -6,7 +6,7 @@
 
 use super::LayoutNodeArena;
 use super::node_data::NodeSlotId;
-use super::text_transform::{TextRenderingOptions, may_require_bidi_processing, render_text};
+use super::text_transform::{TextFeatures, TextRenderingOptions, render_text};
 use crate::css::css_enums::text_transform;
 use ak::character_types::is_ascii_space;
 use std::sync::Arc;
@@ -37,7 +37,7 @@ pub struct RenderedTextEdit {
 pub(crate) struct RenderedText {
     pub(crate) text: Vec<u16>,
     pub(crate) untransformed_text_is_ascii_whitespace: bool,
-    pub(crate) may_require_bidi_processing: bool,
+    pub(super) features: TextFeatures,
     dom_start_offset: usize,
     dom_length_in_code_units: usize,
     edits: Vec<RenderedTextEdit>,
@@ -279,6 +279,10 @@ impl TextContent {
         Self {
             rendered: Arc::new(RenderedText {
                 text: text.encode_utf16().collect(),
+                features: TextFeatures {
+                    has_soft_hyphen: text.contains('\u{ad}'),
+                    ..TextFeatures::default()
+                },
                 dom_start_offset: dom_start,
                 dom_length_in_code_units: dom_length,
                 edits,
@@ -456,7 +460,7 @@ impl RenderedText {
     pub(crate) fn has_same_content_as(&self, other: &Self) -> bool {
         self.text == other.text
             && self.untransformed_text_is_ascii_whitespace == other.untransformed_text_is_ascii_whitespace
-            && self.may_require_bidi_processing == other.may_require_bidi_processing
+            && self.features == other.features
             && self.dom_start_offset == other.dom_start_offset
             && self.dom_length_in_code_units == other.dom_length_in_code_units
             && self.edits == other.edits
@@ -670,7 +674,7 @@ fn sync_text_content(arena: &mut LayoutNodeArena, id: NodeSlotId) {
         let content = TextContent {
             rendered: Arc::new(RenderedText {
                 svg_source_text,
-                may_require_bidi_processing: may_require_bidi_processing(&rendered.text),
+                features: TextFeatures::of(&rendered.text),
                 text: rendered.text,
                 untransformed_text_is_ascii_whitespace,
                 dom_start_offset: source_range.start,

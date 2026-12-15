@@ -229,7 +229,7 @@ pub(crate) fn hyphen_inline_size_after(
     prepared: &PreparedInlineContent,
     item: &Item,
 ) -> CssPixels {
-    if item.type_ != ItemType::Text || item.length_in_node == 0 {
+    if !prepared.has_soft_hyphen || item.type_ != ItemType::Text || item.length_in_node == 0 {
         return CssPixels::default();
     }
     let text_content = context.pass.text_content(item.node);
@@ -1711,7 +1711,7 @@ impl<'pass> InlineContentPreparer<'pass> {
                 if style.direction() == direction::RTL || style.unicode_bidi() != unicode_bidi::NORMAL {
                     return false;
                 }
-            } else if self.pass.text_content(node).may_require_bidi_processing {
+            } else if self.pass.text_content(node).features.may_require_bidi_processing {
                 return false;
             }
 
@@ -1840,7 +1840,7 @@ impl<'pass> InlineContentPreparer<'pass> {
         self.walks_within_item = false;
     }
 
-    fn enter_text_node(&self, text_node: Node, facts: NodeFacts<'pass>) -> TextNodeContext<'pass> {
+    fn enter_text_node(&mut self, text_node: Node, facts: NodeFacts<'pass>) -> TextNodeContext<'pass> {
         let style = self.style(self.pass.parent(text_node));
         let should_wrap_lines = style.text_wrap_mode() == text_wrap_mode::WRAP;
         let should_respect_linebreaks = bidi::preserves_newlines(style.white_space_collapse());
@@ -1868,9 +1868,13 @@ impl<'pass> InlineContentPreparer<'pass> {
         } else {
             0
         };
+        let content = self.pass.text_content(text_node);
+        // Where no text node in the paragraph holds a soft hyphen, line breaking
+        // needn't look up the text again to check for one at the end of each word.
+        self.buffers.has_soft_hyphen |= content.features.has_soft_hyphen;
         TextNodeContext {
             chunks,
-            text: &self.pass.text_content(text_node).text,
+            text: &content.text,
             next_chunk_index: 0,
             space_shape: None,
             independent_chunks_until,
