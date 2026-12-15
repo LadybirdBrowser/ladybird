@@ -5,6 +5,7 @@
  */
 
 #include <AK/Array.h>
+#include <AK/Atomic.h>
 #include <AK/Debug.h>
 #include <AK/Math.h>
 #include <AK/NumericLimits.h>
@@ -1074,13 +1075,13 @@ static void warn_of_delete_failure(ErrorOr<void> result)
 }
 
 // NB: A database that cannot be written, as a read-only or full one, loses the change rather than stop the process. Only
-//     the first failure is told, so that every later change does not add to the log.
+//     the first failure is told, so that every later change does not add to the log. The flag is shared by the stores
+//     of the UI thread and of the autocomplete thread.
 static void warn_of_write_failure(ErrorOr<void> result)
 {
-    static bool has_warned = false;
-    if (!result.is_error() || has_warned)
+    static Atomic<bool> has_warned { false };
+    if (!result.is_error() || has_warned.exchange(true))
         return;
-    has_warned = true;
     warnln("Unable to write to the history database, which may be read-only or full: {}", result.error());
 }
 
