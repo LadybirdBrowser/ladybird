@@ -1036,6 +1036,30 @@ fn truthiness_of_a_wrapper_link_checks_the_osr_input_once() {
 }
 
 #[test]
+fn uses_in_the_body_and_control_share_a_box_of_an_unboxed_phi() {
+    let (mut graph, condition) = diamond();
+    let phi = graph.blocks[3].phis[0];
+    let one = graph.constant(crate::ir::value::int32(1));
+    let two = graph.constant(crate::ir::value::int32(2));
+    graph.nodes[phi.index()].inputs.assign(&[one, two]);
+    let check = graph.add(Op::CheckInt32, &[phi], Some(Repr::Int32), 0);
+    let same = graph.add(Op::SameValue, &[condition, phi], Some(Repr::Bool), 0);
+    graph.blocks[3].body.assign(&[check, same]);
+    let ret = graph.blocks[3].control.unwrap();
+
+    super::representation::run(&mut graph, crate::test_zone());
+
+    assert_eq!(graph.node(phi).repr, Some(Repr::Int32));
+    let boxed = graph.blocks[3].body[0];
+    assert_eq!(graph.blocks[3].body, [boxed, same]);
+    assert_eq!(graph.node(boxed).op, Op::BoxInt32);
+    assert_eq!(graph.node(boxed).inputs, [phi]);
+    assert_eq!(graph.node(same).inputs, [condition, boxed]);
+    assert_eq!(graph.node(ret).inputs, [boxed]);
+    verify(&graph).unwrap();
+}
+
+#[test]
 fn simplification_tests_the_truthiness_of_boxed_int32_values_unboxed() {
     // b0 branches on the truthiness of a boxed int32 to b1 and b2, with b3
     // as the fallback for other values.

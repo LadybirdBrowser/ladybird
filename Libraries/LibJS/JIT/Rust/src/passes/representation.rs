@@ -348,41 +348,37 @@ fn unbox_phis(graph: &mut Graph, unboxed: &Unboxed, phis: &[NodeId], users: &[No
     // need a tagged value get one boxing per phi.
     let mut replacements = Replacements::new(graph, work);
     let mut removed = ZoneBitSet::new_in(graph.nodes.len(), work);
-    let mut boxes = ZoneMap::new_in(work);
-    let mut nodes = ZoneVec::new_in(work);
-    for block in 0..graph.blocks.len() {
-        let block_data = &graph.blocks[block];
-        nodes.clear();
-        nodes.extend(
-            block_data
-                .phis
-                .iter()
-                .chain(&block_data.body)
-                .chain(&block_data.control)
-                .copied(),
-        );
-        for user in nodes.iter().copied() {
+    let mut uses = ZoneVec::new_in(work);
+    for block in &graph.blocks {
+        for &user in block.phis.iter().chain(&block.body).chain(&block.control) {
             let user_node = graph.node(user);
-            if unboxed.check_op.as_ref() == Some(&user_node.op) && is_candidate(&candidates, user_node.inputs[0]) {
-                replacements.replace(user, user_node.inputs[0]);
-                removed.insert(user.index());
-                continue;
-            }
-            if (user_node.op == Op::Phi && is_candidate(&candidates, user))
-                || user_node.op == unboxed.box_op
-                || matches!(user_node.op, Op::StoreSlot { .. })
-            {
-                continue;
-            }
-            for index in 0..graph.node(user).inputs.len() {
-                let input = graph.node(user).inputs[index];
+            for (index, &input) in user_node.inputs.iter().enumerate() {
                 if !is_candidate(&candidates, input) {
                     continue;
                 }
-                let boxed = *boxes.entry(input).or_insert_with(|| box_phi(graph, unboxed, input));
-                graph.nodes[user.index()].inputs[index] = boxed;
+                if unboxed.check_op.as_ref() == Some(&user_node.op) {
+                    debug_assert_eq!(user_node.inputs.len(), 1);
+                    replacements.replace(user, input);
+                    removed.insert(user.index());
+                    break;
+                }
+                if (user_node.op == Op::Phi && is_candidate(&candidates, user))
+                    || user_node.op == unboxed.box_op
+                    || matches!(user_node.op, Op::StoreSlot { .. })
+                {
+                    break;
+                }
+                uses.push((user, index, input));
             }
         }
+    }
+
+    // Adding a box inserts it at the start of the block holding the phi, which may be
+    // the block of the use itself. Wait until we are done walking the blocks.
+    let mut boxes = ZoneMap::new_in(work);
+    for &(user, index, input) in &uses {
+        let boxed = *boxes.entry(input).or_insert_with(|| box_phi(graph, unboxed, input));
+        graph.nodes[user.index()].inputs[index] = boxed;
     }
     replacements.apply(graph);
     edit::remove_body_nodes(graph, &removed);
