@@ -3566,8 +3566,14 @@ impl<'context> InlineFormattingContext<'context> {
                 })
             };
 
-            // Carry the leading edges past floats.
-            if item.type_ != inline_level_iterator::ItemType::FloatingElement {
+            // Carry the leading edges past floats. Usually no preceding item left any
+            // edges to transfer. Bidi edges can remain even when the start sides are zero.
+            if item.type_ != inline_level_iterator::ItemType::FloatingElement
+                && (has_leading_edges
+                    || item_state.leading_right_to_left_end_margin != CssPixels::default()
+                    || item_state.bidi_leading_edges_on_left != CssPixels::default()
+                    || !item_state.bidi_leading_box_edges.is_empty())
+            {
                 item.margin_start += std::mem::take(&mut item_state.leading_margin);
                 item.border_start += std::mem::take(&mut item_state.leading_border);
                 item.padding_start += std::mem::take(&mut item_state.leading_padding);
