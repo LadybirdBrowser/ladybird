@@ -1604,6 +1604,14 @@ impl ElementCore {
         &self.qualified_name
     }
 
+    pub(crate) fn has_bdi_local_name(&self) -> bool {
+        self.qualified_name().parts().local_name_facts() & qualified_name::LOCAL_NAME_IS_BDI != 0
+    }
+
+    pub(crate) fn may_have_dir_attribute(&self) -> bool {
+        self.data.attribute_name_facts() & qualified_name::LOCAL_NAME_IS_DIR != 0
+    }
+
     /// https://dom.spec.whatwg.org/#concept-id
     #[inline(always)]
     pub fn id(&self) -> Option<&FlyStringField> {
