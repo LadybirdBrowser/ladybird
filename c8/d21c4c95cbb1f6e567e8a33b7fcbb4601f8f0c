@@ -1,0 +1,22 @@
+Ladybird drops the search field’s clear button, select padding and
+range thumb rounding when the page sets “appearance: none” on the
+corresponding control or pseudo-element.
+
+For these form controls, Blink’s AutoAppearanceFor() and WebKit’s
+RenderTheme::autoAppearanceForElement() identify the native parts.
+Their html.css rules leave the thumb shape to the theme and the select
+without padding. Chrome 159.0.8154.58 and WebKit 26.5 both hid the
+clear button, left the thumb rectangular and reported zero padding
+for a menu and a list box.
+
+Ladybird also drops the native padding on a select when an author
+border or background disables native appearance or the page sets
+“appearance: menulist-button”. A drop-down box keeps its button, as in
+Blink’s LayoutTheme::AdjustAppearanceWithAuthorStyle() and WebKit’s
+RenderTheme::adjustStyle(). Chrome and WebKit reported zero padding
+for menus and list boxes in all three cases.
+
+Gecko’s forms.css styles the thumb and select directly. Firefox 151.0
+kept the thumb rounded and the menu’s 4px inline padding. It showed
+no clear button. Ladybird follows the two engines that support the
+prefixed pseudo-elements.
