@@ -52,7 +52,9 @@ add_library(ladybird_impl STATIC
     NativeWindowContainer.cpp
     NotificationBar.cpp
     PageCard.cpp
+    PageDialogs.cpp
     PerformanceMonitorWidget.cpp
+    PagePrompts.cpp
     PasskeyPopover.cpp
     PermissionPromptPopover.cpp
     PictureInPictureWindow.cpp
