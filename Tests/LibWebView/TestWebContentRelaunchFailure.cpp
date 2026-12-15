@@ -49,6 +49,7 @@ TEST_CASE(a_tab_whose_process_cannot_be_replaced_is_closed)
     bool closed = false;
     view->on_close = [&] { closed = true; };
 
+    app->clear_helper_executables_for_testing();
     WebView::set_helper_process_directory_for_testing("/nonexistent"sv);
     view->debug_request("crash-current-page"sv);
     Core::EventLoop::current().spin_until([&] { return closed; });

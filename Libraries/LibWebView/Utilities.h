@@ -21,6 +21,10 @@
 
 namespace WebView {
 
+#if defined(AK_OS_LINUX)
+WEBVIEW_API Core::Handle open_helper_executable(StringView path);
+#endif
+
 WEBVIEW_API ErrorOr<Web::HTML::SelectedFile> create_selected_file(ByteString const&);
 
 // Opens a local file a renderer asked for, read-only, once its symbolic links are resolved. Anything but a regular file

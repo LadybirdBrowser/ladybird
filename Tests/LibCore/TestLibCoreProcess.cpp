@@ -126,6 +126,18 @@ TEST_CASE(duplicated_descriptor_is_close_on_exec)
 }
 
 #if defined(AK_OS_LINUX)
+TEST_CASE(spawning_from_a_descriptor_preserves_argv_zero_and_closes_the_descriptor)
+{
+    auto shell = Core::Handle::adopt(TRY_OR_FAIL(Core::System::open("/bin/sh"sv, O_RDONLY | O_CLOEXEC)));
+    auto script = ByteString::formatted("test ! -e /proc/self/fd/{} && printf %s \"$0\"", shell.fd());
+    auto output = run_and_read_output({
+        .executable = "/nonexistent/shell"sv,
+        .executable_fd = shell.fd(),
+        .arguments = Vector<ByteString> { "-c"sv, script },
+    });
+    EXPECT_EQ(output, "/nonexistent/shell"sv);
+}
+
 #    if defined(__GLIBC__)
 TEST_CASE(spawned_shell_script_without_shebang_accepts_many_arguments)
 {

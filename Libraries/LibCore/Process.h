@@ -133,6 +133,10 @@ private:
 struct ProcessSpawnOptions {
     StringView name {};
     ByteString executable {};
+#if defined(AK_OS_LINUX)
+    // Execute this close-on-exec descriptor, keeping the executable path as argv[0].
+    Optional<int> executable_fd {};
+#endif
     bool search_for_executable_in_path { false };
     // On supported platforms, ask the kernel to terminate this process when its parent dies.
     bool die_with_parent { false };
