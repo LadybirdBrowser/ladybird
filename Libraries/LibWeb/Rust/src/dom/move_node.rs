@@ -30,6 +30,7 @@ use super::slots::assign_slots_after_unlinking;
 use super::steps::moving_steps_do_nothing;
 use super::traversal::run_node_iterator_pre_remove_steps;
 use super::tree::for_each_shadow_including_inclusive_descendant;
+use super::tree::shadow_including_inclusive_descendants;
 use super::tree_version::bump_dom_tree_version;
 use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_reaction;
 use crate::html::custom_element_registry::LifecycleCallback;
@@ -205,9 +206,9 @@ pub(crate) fn move_node(
     //     by ID of the trees it moves between, see id_map.rs.
     if node.is_connected() {
         let new_root = node.root();
-        for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
+        for inclusive_descendant in shadow_including_inclusive_descendants(node) {
             id_map::element_moved(main_thread, inclusive_descendant, old_parent_root, new_root);
-        });
+        }
     }
 
     crate::css::style::arrival_walk::record_node_moved(main_thread, node, old_parent, new_parent);
