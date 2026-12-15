@@ -340,10 +340,6 @@ private:
     void update_bookmark_icon(bool is_bookmarked);
     void update_translation_icon();
 
-#ifndef LADYBIRD_HUB_IN_OWN_PROCESS
-    Hub::View* m_view { nullptr };
-#endif
-
     QWidget& m_widget;
     QObject m_action_owner;
     QAction* m_navigate_back_action { nullptr };

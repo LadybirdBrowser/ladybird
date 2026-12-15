@@ -11,8 +11,6 @@
 #include <AK/Optional.h>
 #include <AK/Platform.h>
 #include <AK/String.h>
-#include <Hub/Application.h>
-#include <Hub/ConnectionFromUI.h>
 #include <LibCore/Forward.h>
 #include <LibCore/Platform/ProcessStatistics.h>
 #include <LibCore/Process.h>
@@ -64,8 +62,7 @@ enum class ShowWindow {
 };
 
 class Application final
-    : public Hub::ApplicationHost
-    , public WebView::AutocompleteHost
+    : public WebView::AutocompleteHost
     , public WebView::CrashReportOutboxObserver {
     friend class Bookmarks;
     friend class BookmarksPage;
@@ -85,13 +82,8 @@ public:
 
     static ErrorOr<NonnullOwnPtr<Application>> create(Main::Arguments const&, Optional<ByteString> ladybird_binary_path = {});
     static Application& the() { return *s_the; }
-#ifdef LADYBIRD_HUB_IN_OWN_PROCESS
     static ErrorOr<ByteString> hub_executable_path();
     static WebView::BrowserOptions const& browser_options() { return s_the->m_browser_options; }
-#else
-    static Hub::Application& hub() { return Hub::Application::the(); }
-    static WebView::BrowserOptions const& browser_options() { return WebView::Application::browser_options(); }
-#endif
 
     Optional<u16> devtools_port() const { return m_devtools_port; }
     URL::URL new_bug_report_url() const;
@@ -241,7 +233,7 @@ public:
 
     void set_clipboard_text(String, ClipboardType = ClipboardType::Text);
     void insert_clipboard_item(Web::Clipboard::SystemClipboardItem);
-    virtual bool supports_private_browsing_windows() const override { return true; }
+    bool supports_private_browsing_windows() const { return true; }
 
 private:
     class ActionSettingsObserver;
@@ -278,14 +270,13 @@ private:
     void finish_quit();
     void cancel_quit();
 
-    virtual void will_create_event_loop(Main::Arguments&) override;
-    virtual void did_create_event_loop(Core::EventLoop&) override;
-    virtual void create_platform_actions() override;
+    void will_create_event_loop(Main::Arguments&);
+    void did_create_event_loop(Core::EventLoop&);
 
-    virtual Optional<String> ui_font_family() const override;
-    virtual Web::CSS::PreferredColorScheme interface_color_scheme() const override;
+    Optional<String> ui_font_family() const;
+    Web::CSS::PreferredColorScheme interface_color_scheme() const;
     void show_bookmark_popover();
-    virtual Optional<String> system_font_family() const override;
+    Optional<String> system_font_family() const;
 
     OwnPtr<WebView::NotificationBackend> create_notification_backend();
     WebView::NotificationBackend& notification_backend();
@@ -297,7 +288,7 @@ private:
     void do_window_request(WebView::WindowRequest const&, Function<void(Optional<String> error, Optional<u64> window_key)> on_done);
     void open_url_in_new_tab_from_notification(URL::URL const&, Optional<u64> view_id, WebView::IsPrivate);
 
-    virtual bool supports_picture_in_picture() const override { return true; }
+    bool supports_picture_in_picture() const { return true; }
     void open_picture_in_picture_window(u64 view_id, u64 owner_view_id, Gfx::IntSize video_size);
     void hide_picture_in_picture_window(u64 view_id);
     void set_picture_in_picture_video_size(u64 view_id, Gfx::IntSize);
@@ -333,14 +324,14 @@ private:
 
     virtual void crash_reports_changed() override;
 
-    virtual bool supports_clipboard_type(ClipboardType) const override;
+    bool supports_clipboard_type(ClipboardType) const;
     Utf16String clipboard_text(ClipboardType) const;
 
     Web::Clipboard::SystemClipboardItem clipboard_item() const;
 
-    virtual bool supports_system_menu_bar() const override;
-    virtual bool supports_vertical_tabs() const override { return true; }
-    virtual bool supports_client_side_window_decorations() const override
+    bool supports_system_menu_bar() const;
+    bool supports_vertical_tabs() const { return true; }
+    bool supports_client_side_window_decorations() const
     {
 #if defined(AK_OS_MACOS)
         return false;
@@ -349,16 +340,16 @@ private:
 #endif
     }
 
-    virtual bool platform_reports_scroll_momentum() const override;
-    virtual bool platform_scrolls_elastically() const override;
-    virtual bool platform_scrollbar_track_press_jumps() const override;
-    virtual bool platform_scrollbars_always_shown() const override;
-    virtual bool platform_prefers_reduced_motion() const override;
-    virtual bool platform_prefers_more_contrast() const override;
-    virtual Vector<String> platform_preferred_languages() const override;
-    virtual Optional<Gfx::GpuDeviceIdentity> platform_presentation_gpu_device() const override;
-    virtual Optional<Gfx::DrmRenderNode> platform_presentation_render_node() const override;
-    virtual Vector<u64> platform_presentation_drm_format_modifiers() const override;
+    bool platform_reports_scroll_momentum() const;
+    bool platform_scrolls_elastically() const;
+    bool platform_scrollbar_track_press_jumps() const;
+    bool platform_scrollbars_always_shown() const;
+    bool platform_prefers_reduced_motion() const;
+    bool platform_prefers_more_contrast() const;
+    Vector<String> platform_preferred_languages() const;
+    Optional<Gfx::GpuDeviceIdentity> platform_presentation_gpu_device() const;
+    Optional<Gfx::DrmRenderNode> platform_presentation_render_node() const;
+    Vector<u64> platform_presentation_drm_format_modifiers() const;
 
     void update_tabs_display() const;
 
@@ -386,7 +377,6 @@ private:
     bool m_gpu_painting_enabled { true };
     bool m_cpu_painting_bar_dismissed { false };
 
-#ifdef LADYBIRD_HUB_IN_OWN_PROCESS
     ErrorOr<void> connect_to_hub(Main::Arguments const&);
     Hub::UIInfo current_ui_info() const;
     Vector<WebView::ProcessSnapshot> process_snapshots();
@@ -398,12 +388,8 @@ private:
     WebView::BrowserOptions m_browser_options;
     Optional<int> m_exit_status_if_done;
     Core::Platform::ProcessStatistics m_ui_process_statistics;
-#    if defined(AK_OS_MACOS)
+#if defined(AK_OS_MACOS)
     OwnPtr<Core::TimeZoneWatcher> m_time_zone_watcher;
-#    endif
-#else
-    OwnPtr<Hub::Application> m_hub;
-    RefPtr<Hub::ConnectionFromUI> m_connection_from_ui;
 #endif
     WebView::Translator* translator() { return m_translator.ptr(); }
     WebView::SpellChecker* spell_checker() { return m_spell_checker.ptr(); }

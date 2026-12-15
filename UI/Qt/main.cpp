@@ -115,18 +115,16 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
     AK::set_rich_debug_enabled(true);
 
-#ifdef LADYBIRD_HUB_IN_OWN_PROCESS
     // Headless mode has no use for a UI, so the Hub takes over this process.
     if (any_of(arguments.strings, [](auto argument) { return argument.starts_with("--headless"sv); })) {
         auto hub_path = TRY(Ladybird::Application::hub_executable_path());
-#    if defined(AK_OS_WINDOWS)
+#if defined(AK_OS_WINDOWS)
         return run_hub_in_place_of_this_process(hub_path, arguments);
-#    else
+#else
         execv(hub_path.characters(), arguments.argv);
         return Error::from_syscall("execv"sv, errno);
-#    endif
-    }
 #endif
+    }
 
 #ifdef LADYBIRD_QT_PLUGINS_PATH
     // Qt ignores the path when it is absent, so the build tree still uses vcpkg's plugins.

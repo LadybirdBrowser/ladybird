@@ -106,10 +106,8 @@ struct BrowserSession {
     void wait_for_exit()
     {
         EXPECT(QTest::qWaitFor([&] { return browser.state() == QProcess::NotRunning; }, 5'000));
-#ifdef LADYBIRD_HUB_IN_OWN_PROCESS
         // The Hub releases the profile after it learns the UI is gone.
         EXPECT(QTest::qWaitFor([&] { return !QFileInfo::exists(profile.filePath("runtime/Ladybird.pid")); }, 5'000));
-#endif
     }
 
     ~BrowserSession()

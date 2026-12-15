@@ -22,10 +22,6 @@
 #include <QActionGroup>
 #include <QMenu>
 
-#ifndef LADYBIRD_HUB_IN_OWN_PROCESS
-#    include <LibWebView/Application.h>
-#endif
-
 namespace Ladybird {
 
 Bookmarks::Bookmarks(BookmarkStore& store)

@@ -10,6 +10,7 @@
 #include <LibWebView/AutocompleteService.h>
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CrashReportOutbox.h>
+#include <LibWebView/NotificationBackend.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/ExtensionInstall.h>
@@ -67,11 +68,8 @@ void HubConnection::die()
 
 void HubConnection::crash_reports_changed()
 {
-#ifdef LADYBIRD_HUB_IN_OWN_PROCESS
-    // NB: The Hub has an outbox of its own, and it is that one that saw the change. In one process there is only the one,
-    //     which has told its observers already, and telling them again here would have the Hub send this once more.
+    // NB: The Hub has an outbox of its own, and it is that one that saw the change.
     WebView::CrashReportOutbox::the().reports_changed();
-#endif
 }
 
 u64 HubConnection::fetch_search_suggestions(String engine_name, String query, WebView::IsPrivate is_private, Function<void(RequestResponse)> on_response)
