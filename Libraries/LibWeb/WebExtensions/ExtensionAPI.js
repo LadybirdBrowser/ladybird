@@ -188,6 +188,9 @@
     const onStorageChanged = makeEvent();
     const onAlarm = makeEvent();
     const onCookieChanged = makeEvent();
+    const onDownloadCreated = makeEvent();
+    const onDownloadChanged = makeEvent();
+    const onDownloadErased = makeEvent();
     const onHistoryVisited = makeEvent();
     const onHistoryVisitRemoved = makeEvent();
     const onPermissionsAdded = makeEvent();
@@ -1253,6 +1256,18 @@
         }
         if (text === "history.onVisitRemoved") {
             dispatchEvent(onHistoryVisitRemoved, JSONParse(json));
+            return;
+        }
+        if (text === "downloads.onCreated") {
+            dispatchEvent(onDownloadCreated, JSONParse(json));
+            return;
+        }
+        if (text === "downloads.onChanged") {
+            dispatchEvent(onDownloadChanged, JSONParse(json));
+            return;
+        }
+        if (text === "downloads.onErased") {
+            dispatchEvent(onDownloadErased, JSONParse(json));
             return;
         }
         if (text === "cookies.onChanged") {
@@ -2503,6 +2518,27 @@
                 remove: cookiesFunction("remove"),
                 getAllCookieStores: cookiesFunction("getAllCookieStores", () => []),
                 onChanged: onCookieChanged.event,
+            };
+        }
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads
+        if (hasPermission("downloads")) {
+            const downloadsFunction = hubFunctions("downloads", takesCallbacks);
+            const downloadsNotSupported = name => notSupported(takesCallbacks, `downloads.${name}`);
+            api.downloads = {
+                download: downloadsFunction("download"),
+                search: downloadsFunction("search"),
+                cancel: downloadsFunction("cancel"),
+                erase: downloadsFunction("erase"),
+                pause: downloadsNotSupported("pause"),
+                resume: downloadsNotSupported("resume"),
+                open: downloadsNotSupported("open"),
+                show: downloadsNotSupported("show"),
+                showDefaultFolder: downloadsNotSupported("showDefaultFolder"),
+                removeFile: downloadsNotSupported("removeFile"),
+                getFileIcon: downloadsNotSupported("getFileIcon"),
+                onCreated: onDownloadCreated.event,
+                onChanged: onDownloadChanged.event,
+                onErased: onDownloadErased.event,
             };
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history

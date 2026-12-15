@@ -1,0 +1,106 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // An extension with the downloads permission saves data: and blob: URLs of its own to a file in the downloads
+    // directory, hears of their progress, and finds and erases those that ended. Names that name a directory, could
+    // leave the directory or mean something else are refused. Without the permission, the API is absent.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each saves to names of its own.
+        const own = JSON.parse(await internals.loadTestExtension("downloads"));
+        const none = JSON.parse(await internals.loadTestExtension("downloads-none"));
+        const server = await httpTestServer();
+        const token = `d${uniqueID()}`;
+        const messages = [];
+        let waiter = null;
+        addEventListener("message", event => {
+            messages.push({ source: event.source, data: event.data });
+            waiter?.();
+        });
+        const nextMessage = async predicate => {
+            for (;;) {
+                const index = messages.findIndex(predicate);
+                if (index !== -1) return messages.splice(index, 1)[0];
+                await new Promise(resolve => (waiter = resolve));
+            }
+        };
+        const frame = async uuid => {
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/downloads-page.html`;
+            document.body.appendChild(iframe);
+            await nextMessage(message => message.source === iframe.contentWindow && message.data.ready);
+            return iframe.contentWindow;
+        };
+        let nextId = 0;
+        const call = async (target, name, args) => {
+            const id = ++nextId;
+            target.postMessage({ id, call: name, args }, "*");
+            const { data } = await nextMessage(message => message.data.id === id);
+            return data.error !== undefined ? `error: ${data.error}` : data.result;
+        };
+        const ended = id =>
+            nextMessage(
+                message =>
+                    message.data.event === "onChanged" &&
+                    message.data.argument.id === id &&
+                    message.data.argument.state?.current !== "in_progress"
+            );
+        // NB: The name of the file is what follows the last separator of the path, of either kind.
+        const relative = filename =>
+            filename.slice(Math.max(filename.lastIndexOf("/"), filename.lastIndexOf("\\")) + 1).replace(token, "<token>");
+
+        const page = await frame(own.uuid);
+        const save = async (name, args, text) => {
+            const id = await call(page, name, args);
+            if (typeof id !== "number") {
+                println(`${args.filename.replace(token, "<token>")}: ${id}`);
+                return;
+            }
+            const created = await nextMessage(message => message.data.event === "onCreated" && message.data.argument.id === id);
+            const change = (await ended(id)).data.argument;
+            const [item] = await call(page, "search", { id });
+            const response = await fetch(`${server.baseURL}/downloads/${relative(item.filename).replace("<token>", token)}`);
+            const saved = response.status === 200 ? await response.text() : `status ${response.status}`;
+            println(
+                `${args.filename.replace(token, "<token>")}: created ${created.data.argument.state}, ${change.state.previous} -> ${change.state.current}, ` +
+                    `${relative(item.filename)}, exists ${item.exists}, saved ${saved === text ? "the same bytes" : saved}`
+            );
+            return id;
+        };
+
+        await save("download", { url: "data:text/plain,data%20bytes", filename: `${token}-data.txt` }, "data bytes");
+        const first = await save("downloadBlob", { text: "blob bytes", filename: `${token}-blob.txt` }, "blob bytes");
+        await save("downloadBlob", { text: "more bytes", filename: `${token}-blob.txt` }, "more bytes");
+
+        for (const filename of ["a/b.txt", "../x", "/abs", "a/../../b", "con.txt", "a\u0001b", ".hidden", "a:b", "ab:c", "x\\y"])
+            println(`${JSON.stringify(filename)}: ${await call(page, "download", { url: "data:,x", filename })}`);
+        println(`overwrite: ${await call(page, "download", { url: "data:,x", filename: `${token}-o.txt`, conflictAction: "overwrite" })}`);
+        println(`file URL: ${await call(page, "download", { url: "file:///etc/passwd" })}`);
+        const pageBlob = URL.createObjectURL(new Blob(["page bytes"]));
+        println(`blob of the page: ${await call(page, "download", { url: pageBlob, filename: `${token}-page.txt` })}`);
+
+        println(`erase: ${JSON.stringify(await call(page, "erase", { id: first })) === JSON.stringify([first])}`);
+        const erased = await nextMessage(message => message.data.event === "onErased");
+        println(`onErased: ${erased.data.argument === first}`);
+        println(`search after erase: ${(await call(page, "search", { id: first })).length}`);
+        // NB: A download in progress stays until it ends, so that it can still be canceled.
+        const holdToken = uniqueID();
+        const heldURL = await server.createEcho("GET", `/held-download-${token}`, {
+            status: 200,
+            body: "held",
+            wait_for_unblock: holdToken,
+        });
+        const held = await call(page, "download", { url: heldURL, filename: `${token}-held.txt` });
+        await nextMessage(message => message.data.event === "onCreated" && message.data.argument.id === held);
+        println(`erase in progress: ${JSON.stringify(await call(page, "erase", { id: held }))}`);
+        println(`search in progress: ${(await call(page, "search", { id: held })).map(item => item.state)}`);
+        await call(page, "cancel", held);
+        const canceled = (await ended(held)).data.argument;
+        println(`canceled: ${canceled.state.current}, ${canceled.error.current}`);
+        await fetch(`${server.baseURL}/unblock/${holdToken}`);
+        println(`erase canceled: ${JSON.stringify(await call(page, "erase", { id: held })) === JSON.stringify([held])}`);
+
+        println(`open: ${await call(page, "open", 1)}`);
+
+        println(`without the permission: ${await call(await frame(none.uuid), "namespace")}`);
+    });
+</script>
