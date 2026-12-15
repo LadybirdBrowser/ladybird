@@ -654,19 +654,20 @@ impl Item {
         prepared: &PreparedInlineContent,
     ) -> bool {
         assert_eq!(self.type_, ItemType::Text);
-        if self.is_collapsible_whitespace {
+        if self.is_collapsible_whitespace || self.length_in_node == 0 {
             return true;
         }
         // A split item owns its glyphs and can be all whitespace even if the whole item wasn't.
-        // The chunker includes vertical tabs, so only use its answer to rule out whitespace.
-        if self.owned_glyph_run.is_none()
-            && self.length_in_node != 0
-            && !self
+        if self.owned_glyph_run.is_none() {
+            return self
                 .prepared_item(prepared)
-                .has(PreparedItem::TRAILING_WHITESPACE_IS_WHOLE_ITEM)
-        {
-            return false;
+                .has(PreparedItem::PRESERVED_ASCII_WHITESPACE);
         }
+        self.text_is_ascii_whitespace(context)
+    }
+
+    #[cold]
+    fn text_is_ascii_whitespace(&self, context: &inline_formatting_context::InlineFormattingContext<'_>) -> bool {
         let text = &context.pass.text_content(self.node).text;
         text[self.offset_in_node..self.offset_in_node + self.length_in_node]
             .iter()
@@ -2125,9 +2126,12 @@ impl<'pass> InlineContentPreparer<'pass> {
             || (text_context.is_generated_for_pseudo_element && chunk.length == 0);
         if chunk.is_all_whitespace {
             flags |= PreparedItem::TRAILING_WHITESPACE_IS_WHOLE_ITEM;
-        }
-        if text_context.should_collapse_whitespace && chunk.is_all_whitespace && !generated_empty {
-            flags |= PreparedItem::COLLAPSIBLE_WHITESPACE;
+            if text_context.should_collapse_whitespace && !generated_empty {
+                flags |= PreparedItem::COLLAPSIBLE_WHITESPACE;
+            } else if !full_text[chunk.start()..chunk.start() + chunk.length()].contains(&0x0b) {
+                // The chunker's is_ascii_space() includes vertical tabs, unlike u8::is_ascii_whitespace().
+                flags |= PreparedItem::PRESERVED_ASCII_WHITESPACE;
+            }
         }
         let mut can_break_before = self.previous_chunk_can_break_after;
         // NB: Look for a soft wrap opportunity between the texts of two text nodes, which the chunker of either text

@@ -72,9 +72,9 @@ const _: () = {
 };
 
 impl PreparedItem {
-    // The three low bits store either the item type or, when the text tag is set, the glyph run's text type.
+    // The three low bits store either the item type or, when the item has a shape, the glyph run's text type.
     const TYPE_MASK: u16 = 0b111;
-    const TEXT_ITEM_TAG: u16 = 1 << 3;
+    pub(super) const PRESERVED_ASCII_WHITESPACE: u16 = 1 << 3;
     pub(super) const COLLAPSIBLE_WHITESPACE: u16 = 1 << 4;
     pub(super) const CAN_BREAK_BEFORE: u16 = 1 << 5;
     pub(super) const TRAILING_WHITESPACE_IS_WHOLE_ITEM: u16 = 1 << 6;
@@ -123,13 +123,13 @@ impl PreparedItem {
             node,
             offset_in_node: u32::try_from(text_range.start).expect("text offsets fit in 32 bits"),
             length_in_node: u32::try_from(text_range.len()).expect("text lengths fit in 32 bits"),
-            bits: Self::TEXT_ITEM_TAG | u16::from(text_type) | flags,
+            bits: u16::from(text_type) | flags,
             font_index,
         }
     }
 
     pub(super) fn type_(&self) -> ItemType {
-        if self.bits & Self::TEXT_ITEM_TAG != 0 {
+        if self.shape.is_some() {
             ItemType::Text
         } else {
             ITEM_TYPES_BY_DISCRIMINANT[usize::from(self.bits & Self::TYPE_MASK)]
@@ -154,7 +154,7 @@ impl PreparedItem {
     }
 
     pub(super) fn text_type(&self) -> u8 {
-        debug_assert!(self.bits & Self::TEXT_ITEM_TAG != 0);
+        debug_assert!(self.shape.is_some());
         (self.bits & Self::TYPE_MASK) as u8
     }
 
