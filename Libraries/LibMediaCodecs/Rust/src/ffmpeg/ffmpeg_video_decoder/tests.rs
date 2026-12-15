@@ -49,3 +49,62 @@ pub(crate) fn demux_preferred_track(path: &str, track_type: TrackType) -> Demuxe
         reader,
     }
 }
+
+// Rewrites a stream as one without a configuration record: its frames in the format of Annex B, with three-byte start
+// codes, and its keyframes led by the record's parameter sets, with four-byte start codes.
+#[cfg(all(feature = "platform-decoders", any(target_os = "macos", windows)))]
+pub(crate) fn annex_b_frames_of(demuxed: &mut DemuxedTrack) -> Vec<CodedFrame> {
+    use libmedia_rust::codec_id::CodecID;
+    use libmedia_rust::codecs::nal_unit::NALUnitIterator;
+    use libmedia_rust::codecs::{h264, h265};
+
+    let mut frames = Vec::new();
+    let mut parameter_sets: Vec<Vec<u8>> = Vec::new();
+    let mut nal_unit_length_size = 4;
+    while let Ok(sample) = demuxed.reader.get_next_sample_for_track() {
+        if let Some(configuration) = sample.new_codec_configuration() {
+            if sample.codec_id() == CodecID::H264 {
+                let sets = h264::parse_parameter_sets_from_configuration_record(configuration).unwrap();
+                parameter_sets = [sets.sequence, sets.picture]
+                    .concat()
+                    .iter()
+                    .map(|set| set.to_vec())
+                    .collect();
+                nal_unit_length_size = sets.nal_unit_length_size;
+            } else {
+                let sets = h265::parse_parameter_sets_from_configuration_record(configuration).unwrap();
+                parameter_sets = [sets.video, sets.sequence, sets.picture]
+                    .concat()
+                    .iter()
+                    .map(|set| set.to_vec())
+                    .collect();
+                nal_unit_length_size = sets.nal_unit_length_size;
+            }
+        }
+        let mut data = Vec::new();
+        if sample.is_keyframe() {
+            for parameter_set in &parameter_sets {
+                data.extend_from_slice(&[0, 0, 0, 1]);
+                data.extend_from_slice(parameter_set);
+            }
+        }
+        for nal_unit in NALUnitIterator::new(sample.data(), nal_unit_length_size) {
+            data.extend_from_slice(&[0, 0, 1]);
+            data.extend_from_slice(nal_unit);
+        }
+        let mut configuration = None;
+        if frames.is_empty() {
+            configuration = Some(Box::default());
+        }
+        frames.push(CodedFrame::new(
+            sample.codec_id(),
+            sample.presentation_timestamp(),
+            sample.decode_timestamp(),
+            sample.duration(),
+            sample.flags(),
+            data.into_boxed_slice(),
+            configuration,
+        ));
+    }
+    frames
+}

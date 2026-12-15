@@ -31,38 +31,6 @@ fn h264_configuration_record_rejects_invalid_wrapper() {
     assert!(parse_configuration_record(&record[..3]).is_none());
 }
 
-// The parameter sets of a 854x480 Constrained Baseline stream from x264.
-#[rustfmt::skip]
-const H264_SEQUENCE_PARAMETER_SET: [u8; 29] = [0x67, 0x42, 0xc0, 0x1f, 0xd9, 0x00, 0xd8, 0x3d, 0xe6, 0xff, 0xf0, 0x35, 0x50, 0x35, 0x61, 0x00, 0x00, 0x03, 0x00, 0x01, 0x00, 0x00, 0x03, 0x00, 0x3c, 0x0f, 0x18, 0x32, 0x48];
-const H264_PICTURE_PARAMETER_SET: [u8; 4] = [0x68, 0xcb, 0x8c, 0xb2];
-
-#[test]
-fn h264_configuration_record_is_made_from_stored_parameter_sets() {
-    let mut store = ParameterSetStore::new();
-    assert!(store.apply_nal_unit(&H264_SEQUENCE_PARAMETER_SET).unwrap());
-    // A PPS is needed too.
-    assert!(configuration_record_from_parameter_sets(&store).is_none());
-    assert!(store.apply_nal_unit(&H264_PICTURE_PARAMETER_SET).unwrap());
-
-    let record = configuration_record_from_parameter_sets(&store);
-    assert!(record.is_some());
-    let record = record.unwrap();
-    let parameters = parse_configuration_record(&record);
-    assert!(parameters.is_some());
-    let codec = parse_codec_parameters_string("avc1.42C01F");
-    assert!(codec.is_some());
-    assert_eq!(parameters.unwrap(), *codec.unwrap().h264_parameters().unwrap());
-
-    let sets = parse_parameter_sets_from_configuration_record(&record);
-    assert!(sets.is_some());
-    let sets = sets.unwrap();
-    assert_eq!(sets.nal_unit_length_size, 4);
-    assert_eq!(sets.sequence.len(), 1);
-    assert_eq!(sets.picture.len(), 1);
-    assert!(sets.sequence[0] == H264_SEQUENCE_PARAMETER_SET);
-    assert!(sets.picture[0] == H264_PICTURE_PARAMETER_SET);
-}
-
 #[test]
 fn h264_parameter_store_preserves_ids_and_replaces_sequence_definitions() {
     let mut store = ParameterSetStore::new();

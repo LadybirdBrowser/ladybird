@@ -8,7 +8,7 @@ use crate::codec_id::CodecID;
 use crate::codec_parameters::{
     ParsedCodec, codec_parameters_string, parse_configuration_record, parsed_codec_for_coded_frame,
 };
-use crate::codecs::nal_unit::{NALUnitFraming, NALUnitIterator};
+use crate::codecs::nal_unit::NALUnitIterator;
 use crate::codecs::stream_format_tracker::StreamFormatTracker;
 use crate::codecs::video_bitstream_metadata_tracker::VideoBitstreamMetadataTracker;
 use crate::codecs::{h264, h265, vp9};
@@ -69,8 +69,7 @@ fn an_in_band_sequence_header_describes_the_codec_like_the_configuration_record(
     let configured_codec = parse_configuration_record(frame.codec_id(), frame.new_codec_configuration().unwrap());
     assert!(configured_codec.is_some());
 
-    let mut tracker =
-        StreamFormatTracker::create(&ParsedCodec::new(frame.codec_id()), &[], NALUnitFraming::LengthPrefixed).unwrap();
+    let mut tracker = StreamFormatTracker::create(&ParsedCodec::new(frame.codec_id()), &[]).unwrap();
     assert!(!tracker.parsed_codec().has_parameters());
     let frame_without_configuration = copy_of_frame_with_data(&frame, frame.data());
     assert!(tracker.apply_coded_frame(&frame_without_configuration).unwrap());
@@ -114,12 +113,10 @@ fn check_in_band_sequence_parameter_set(
     assert!(parameter_sets.is_some() && !parameter_sets.as_ref().unwrap().sequence.is_empty());
     let parameter_sets = parameter_sets.unwrap();
 
-    // Without a configuration, the tracker reads NAL units with four-byte lengths.
+    // Without a configuration, the tracker reads NAL units that follow start codes.
     let mut data: Vec<u8> = Vec::new();
     let append_nal_unit = |data: &mut Vec<u8>, nal_unit: &[u8]| {
-        for shift in [24, 16, 8, 0] {
-            data.push((nal_unit.len() >> shift) as u8);
-        }
+        data.extend_from_slice(&[0, 0, 0, 1]);
         data.extend_from_slice(nal_unit);
     };
     let append_frame_nal_units = |data: &mut Vec<u8>| {
@@ -130,8 +127,7 @@ fn check_in_band_sequence_parameter_set(
         assert!(!iterator.has_error());
     };
 
-    let mut tracker =
-        StreamFormatTracker::create(&ParsedCodec::new(frame.codec_id()), &[], NALUnitFraming::LengthPrefixed).unwrap();
+    let mut tracker = StreamFormatTracker::create(&ParsedCodec::new(frame.codec_id()), &[]).unwrap();
     append_frame_nal_units(&mut data);
     assert!(
         !tracker
@@ -153,12 +149,7 @@ fn check_in_band_sequence_parameter_set(
         codec_parameters_string(configured_codec.as_ref().unwrap())
     );
 
-    let configured_tracker = StreamFormatTracker::create(
-        &ParsedCodec::new(frame.codec_id()),
-        configuration,
-        NALUnitFraming::LengthPrefixed,
-    )
-    .unwrap();
+    let configured_tracker = StreamFormatTracker::create(&ParsedCodec::new(frame.codec_id()), configuration).unwrap();
     assert_eq!(
         codec_parameters_string(configured_tracker.parsed_codec()),
         codec_parameters_string(configured_codec.as_ref().unwrap())
@@ -189,7 +180,7 @@ fn vp9_frame_headers_keep_the_configured_values_they_cannot_carry() {
             ),
         },
     });
-    let mut tracker = StreamFormatTracker::create(&configured_codec, &[], NALUnitFraming::LengthPrefixed).unwrap();
+    let mut tracker = StreamFormatTracker::create(&configured_codec, &[]).unwrap();
     assert!(tracker.apply_coded_frame(&frame).unwrap());
 
     let parameters = tracker.parsed_codec().vp9_parameters().unwrap();
@@ -311,12 +302,7 @@ fn a_format_tracker_follows_the_metadata_of_each_frame() {
         let mut metadata_tracker: Option<VideoBitstreamMetadataTracker> = None;
         while let Ok(sample) = reader.get_next_sample_for_track() {
             let format_tracker = format_tracker.get_or_insert_with(|| {
-                let mut tracker = StreamFormatTracker::create(
-                    &ParsedCodec::new(sample.codec_id()),
-                    &[],
-                    NALUnitFraming::LengthPrefixed,
-                )
-                .unwrap();
+                let mut tracker = StreamFormatTracker::create(&ParsedCodec::new(sample.codec_id()), &[]).unwrap();
                 tracker.follow_bitstream_metadata();
                 tracker
             });

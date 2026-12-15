@@ -5,8 +5,8 @@
  */
 
 use crate::codec_id::CodecID;
-use crate::codec_parameters::{ParsedCodec, parse_configuration_record};
-use crate::codecs::nal_unit::{AnnexBNALUnitIterator, NALUnitFraming, NALUnitIterator};
+use crate::codec_parameters::{ParsedCodec, parse_configuration_record, parsed_codec_of_sequence_parameter_set};
+use crate::codecs::nal_unit::{FrameNALUnitIterator, NALUnitFraming};
 use crate::codecs::video_bitstream_metadata_tracker::VideoBitstreamMetadataTracker;
 use crate::codecs::{av1, h264, h265, vp8, vp9};
 use crate::coded_frame::CodedFrame;
@@ -80,15 +80,10 @@ pub struct StreamFormatTracker {
 }
 
 impl StreamFormatTracker {
-    // The framing applies to H.264 and H.265 frames until a configuration record is applied.
-    pub fn create(
-        configured_codec: &ParsedCodec,
-        configuration: &[u8],
-        nal_unit_framing: NALUnitFraming,
-    ) -> DecoderErrorOr<Box<StreamFormatTracker>> {
+    pub fn create(configured_codec: &ParsedCodec, configuration: &[u8]) -> DecoderErrorOr<Box<StreamFormatTracker>> {
         let implementation = match configured_codec.codec_id() {
-            CodecID::H264 => StreamFormatTrackerImplementation::H264(H264StreamFormatTracker::new(nal_unit_framing)),
-            CodecID::H265 => StreamFormatTrackerImplementation::H265(H265StreamFormatTracker::new(nal_unit_framing)),
+            CodecID::H264 => StreamFormatTrackerImplementation::H264(H264StreamFormatTracker::new()),
+            CodecID::H265 => StreamFormatTrackerImplementation::H265(H265StreamFormatTracker::new()),
             CodecID::VP8 => StreamFormatTrackerImplementation::VP8(VP8StreamFormatTracker::new()),
             CodecID::VP9 => StreamFormatTrackerImplementation::VP9(VP9StreamFormatTracker::new()),
             CodecID::AV1 => StreamFormatTrackerImplementation::AV1(AV1StreamFormatTracker::new()),
@@ -130,6 +125,7 @@ impl StreamFormatTracker {
 
     fn start_configuration(&mut self, configuration: &[u8]) -> DecoderErrorOr<()> {
         if configuration.is_empty() {
+            self.start_without_configuration_record();
             return Ok(());
         }
         self.state.note_format_change();
@@ -188,15 +184,28 @@ impl StreamFormatTracker {
     }
 
     // The configuration record that a container would give for the frames applied, once their headers have said
-    // enough to fill one in. H.264 and H.265 records are for frames whose NAL units each follow a four-byte length.
+    // enough to fill one in. H.264 and H.265 frames carry their parameter sets in band, so they need none.
     pub fn configuration_record(&self) -> Option<Box<[u8]>> {
         match &self.implementation {
-            StreamFormatTrackerImplementation::Generic => None,
-            StreamFormatTrackerImplementation::H264(tracker) => tracker.configuration_record(),
-            StreamFormatTrackerImplementation::H265(tracker) => tracker.configuration_record(),
+            StreamFormatTrackerImplementation::Generic
+            | StreamFormatTrackerImplementation::H264(_)
+            | StreamFormatTrackerImplementation::H265(_) => None,
             StreamFormatTrackerImplementation::VP8(tracker) => tracker.configuration_record(),
             StreamFormatTrackerImplementation::VP9(tracker) => tracker.configuration_record(),
             StreamFormatTrackerImplementation::AV1(tracker) => tracker.configuration_record(),
+        }
+    }
+
+    // H.264 and H.265 frames without a configuration record carry start codes in place of lengths.
+    fn start_without_configuration_record(&mut self) {
+        let nal_unit_framing = match &mut self.implementation {
+            StreamFormatTrackerImplementation::H264(tracker) => &mut tracker.nal_unit_framing,
+            StreamFormatTrackerImplementation::H265(tracker) => &mut tracker.nal_unit_framing,
+            _ => return,
+        };
+        if *nal_unit_framing != NALUnitFraming::AnnexB {
+            *nal_unit_framing = NALUnitFraming::AnnexB;
+            self.state.note_format_change();
         }
     }
 
@@ -247,17 +256,10 @@ fn stored_parameter_set(result: ErrorOr<bool>) -> DecoderErrorOr<bool> {
 fn apply_nal_units(
     data: &[u8],
     framing: NALUnitFraming,
-    nal_unit_length_size: u8,
     codec_name: &str,
     mut apply_nal_unit: impl FnMut(&[u8]) -> DecoderErrorOr<()>,
 ) -> DecoderErrorOr<()> {
-    if framing == NALUnitFraming::AnnexB {
-        for nal_unit in AnnexBNALUnitIterator::new(data) {
-            apply_nal_unit(nal_unit)?;
-        }
-        return Ok(());
-    }
-    let mut iterator = NALUnitIterator::new(data, nal_unit_length_size);
+    let mut iterator = FrameNALUnitIterator::new(data, framing);
     for nal_unit in iterator.by_ref() {
         apply_nal_unit(nal_unit)?;
     }
@@ -273,16 +275,14 @@ fn apply_nal_units(
 pub struct H264StreamFormatTracker {
     parameter_sets: h264::ParameterSetStore,
     nal_unit_framing: NALUnitFraming,
-    nal_unit_length_size: u8,
     slice_picture_parameter_set_id: Option<u8>,
 }
 
 impl H264StreamFormatTracker {
-    fn new(nal_unit_framing: NALUnitFraming) -> Self {
+    fn new() -> Self {
         Self {
             parameter_sets: h264::ParameterSetStore::new(),
-            nal_unit_framing,
-            nal_unit_length_size: 4,
+            nal_unit_framing: NALUnitFraming::AnnexB,
             slice_picture_parameter_set_id: None,
         }
     }
@@ -291,12 +291,8 @@ impl H264StreamFormatTracker {
         &self.parameter_sets
     }
 
-    pub fn nal_unit_length_size(&self) -> u8 {
-        self.nal_unit_length_size
-    }
-
-    fn configuration_record(&self) -> Option<Box<[u8]>> {
-        h264::configuration_record_from_parameter_sets(&self.parameter_sets)
+    pub fn nal_unit_framing(&self) -> NALUnitFraming {
+        self.nal_unit_framing
     }
 
     fn start_from_configuration(
@@ -309,8 +305,7 @@ impl H264StreamFormatTracker {
         };
 
         self.parameter_sets = h264::ParameterSetStore::new();
-        self.nal_unit_framing = NALUnitFraming::LengthPrefixed;
-        self.nal_unit_length_size = sets.nal_unit_length_size;
+        self.nal_unit_framing = NALUnitFraming::LengthPrefixed(sets.nal_unit_length_size);
         self.slice_picture_parameter_set_id = None;
         state.set_bitstream_codec(None);
         for nal_unit in &sets.sequence {
@@ -325,9 +320,7 @@ impl H264StreamFormatTracker {
     fn apply_frame_headers(&mut self, state: &mut StreamFormatTrackerState, data: &[u8]) -> DecoderErrorOr<()> {
         let previous_picture_size = self.picture_size();
         let mut has_found_slice = false;
-        let nal_unit_framing = self.nal_unit_framing;
-        let nal_unit_length_size = self.nal_unit_length_size;
-        apply_nal_units(data, nal_unit_framing, nal_unit_length_size, "H.264", |nal_unit| {
+        apply_nal_units(data, self.nal_unit_framing, "H.264", |nal_unit| {
             state.apply_nal_unit_to_metadata(nal_unit);
             if !has_found_slice && let Some(id) = h264::picture_parameter_set_id_of_slice(nal_unit) {
                 self.slice_picture_parameter_set_id = Some(id);
@@ -363,12 +356,8 @@ impl H264StreamFormatTracker {
             return Ok(());
         }
         state.note_format_change();
-        if let Some(set) = h264::parse_sequence_parameter_set(nal_unit) {
-            state.set_bitstream_codec(Some(ParsedCodec::from_h264(h264::Parameters {
-                profile_idc: set.profile_idc,
-                constraint_set_flags: set.constraint_set_flags,
-                level_idc: set.level_idc,
-            })));
+        if let Some(codec) = parsed_codec_of_sequence_parameter_set(CodecID::H264, nal_unit) {
+            state.set_bitstream_codec(Some(codec));
         }
         Ok(())
     }
@@ -386,17 +375,15 @@ pub struct AccessUnit {
 pub struct H265StreamFormatTracker {
     parameter_sets: h265::ParameterSetStore,
     nal_unit_framing: NALUnitFraming,
-    nal_unit_length_size: u8,
     slice_picture_parameter_set_id: Option<u8>,
     access_unit: AccessUnit,
 }
 
 impl H265StreamFormatTracker {
-    fn new(nal_unit_framing: NALUnitFraming) -> Self {
+    fn new() -> Self {
         Self {
             parameter_sets: h265::ParameterSetStore::new(),
-            nal_unit_framing,
-            nal_unit_length_size: 4,
+            nal_unit_framing: NALUnitFraming::AnnexB,
             slice_picture_parameter_set_id: None,
             access_unit: AccessUnit::default(),
         }
@@ -406,12 +393,8 @@ impl H265StreamFormatTracker {
         &self.parameter_sets
     }
 
-    pub fn nal_unit_length_size(&self) -> u8 {
-        self.nal_unit_length_size
-    }
-
-    fn configuration_record(&self) -> Option<Box<[u8]>> {
-        h265::configuration_record_from_parameter_sets(&self.parameter_sets)
+    pub fn nal_unit_framing(&self) -> NALUnitFraming {
+        self.nal_unit_framing
     }
 
     pub fn access_unit(&self) -> &AccessUnit {
@@ -428,8 +411,7 @@ impl H265StreamFormatTracker {
         };
 
         self.parameter_sets = h265::ParameterSetStore::new();
-        self.nal_unit_framing = NALUnitFraming::LengthPrefixed;
-        self.nal_unit_length_size = sets.nal_unit_length_size;
+        self.nal_unit_framing = NALUnitFraming::LengthPrefixed(sets.nal_unit_length_size);
         self.slice_picture_parameter_set_id = None;
         state.set_bitstream_codec(None);
         for nal_unit in &sets.video {
@@ -467,9 +449,7 @@ impl H265StreamFormatTracker {
         self.access_unit = AccessUnit::default();
         let previous_picture_size = self.picture_size();
         let mut has_found_slice = false;
-        let nal_unit_framing = self.nal_unit_framing;
-        let nal_unit_length_size = self.nal_unit_length_size;
-        apply_nal_units(data, nal_unit_framing, nal_unit_length_size, "H.265", |nal_unit| {
+        apply_nal_units(data, self.nal_unit_framing, "H.265", |nal_unit| {
             state.apply_nal_unit_to_metadata(nal_unit);
             if let Some(header) = h265::parse_nal_unit_header(nal_unit)
                 && h265::is_coded_slice(&header)

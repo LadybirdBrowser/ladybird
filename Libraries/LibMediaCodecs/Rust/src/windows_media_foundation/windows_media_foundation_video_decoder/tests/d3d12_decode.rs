@@ -122,6 +122,19 @@ fn h264_input_given_while_the_most_outputs_wait_is_decoded_once_they_are_taken()
 }
 
 #[test]
+fn h265_without_a_configuration_record() {
+    if !create_process_device() {
+        return;
+    }
+    let Some(frame_count) =
+        decode_without_a_configuration_record("./hevc_10bit.mp4", Mode::Direct3D12, Size::new(560, 320))
+    else {
+        return;
+    };
+    assert_eq!(frame_count, 30);
+}
+
+#[test]
 fn h265_10_bit_frames_are_shared() {
     expect_every_frame_exported(
         "Media Foundation",

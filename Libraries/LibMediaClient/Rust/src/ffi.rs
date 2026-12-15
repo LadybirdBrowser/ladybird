@@ -27,7 +27,6 @@ use libmedia_rust::audio_block::AudioBlock;
 use libmedia_rust::audio_decoder::AudioDecoder;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::codec_parameters::ParsedCodec;
-use libmedia_rust::codecs::nal_unit::NALUnitFraming;
 use libmedia_rust::codecs::stream_format_tracker::StreamFormatTracker;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::container_id::{ContainerMimeType, container_mime_type_from_mime_type};
@@ -246,7 +245,7 @@ pub extern "C" fn media_client_stream_format_tracker_create(codec_id: u8) -> *mu
     let Some(codec_id) = codec_id_of(codec_id) else {
         return std::ptr::null_mut();
     };
-    match StreamFormatTracker::create(&ParsedCodec::new(codec_id), &[], NALUnitFraming::AnnexB) {
+    match StreamFormatTracker::create(&ParsedCodec::new(codec_id), &[]) {
         Ok(tracker) => Box::into_raw(tracker),
         Err(_) => std::ptr::null_mut(),
     }

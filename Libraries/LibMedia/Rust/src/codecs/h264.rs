@@ -6,7 +6,7 @@
 
 use crate::codecs::bit_reader::BitReader;
 use crate::codecs::codec_string::consume_two_digit_hexadecimal;
-use crate::codecs::nal_unit::{CONFIGURATION_RECORD_NAL_UNIT_LENGTH_SIZE, NALUnitIterator};
+use crate::codecs::nal_unit::{CONFIGURATION_RECORD_NAL_UNIT_LENGTH_SIZE, NALUnitFraming, NALUnitIterator};
 use crate::codecs::rbsp_bit_reader::RBSPBitReader;
 use crate::codecs::supplemental_enhancement_information::high_dynamic_range_metadata_of_sei_payload;
 use crate::color::coding_independent_code_points::{
@@ -150,6 +150,12 @@ impl Default for ParameterSets<'_> {
     }
 }
 
+impl ParameterSets<'_> {
+    pub fn nal_unit_framing(&self) -> NALUnitFraming {
+        NALUnitFraming::LengthPrefixed(self.nal_unit_length_size)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SequenceParameterSet {
     pub seq_parameter_set_id: u8,
@@ -159,7 +165,6 @@ pub struct SequenceParameterSet {
     pub level_idc: u8,
     pub chroma_format_idc: u8,
     pub bit_depth_luma: u8,
-    pub bit_depth_chroma: u8,
     pub cicp: CodingIndependentCodePoints,
     // The size of the decoded frames, after cropping.
     pub width: u32,
@@ -543,7 +548,6 @@ pub fn parse_sequence_parameter_set(nal_unit: &[u8]) -> Option<SequenceParameter
         level_idc,
         chroma_format_idc: chroma_format_idc as u8,
         bit_depth_luma: bit_depth_luma_minus8.wrapping_add(8) as u8,
-        bit_depth_chroma: bit_depth_chroma_minus8.wrapping_add(8) as u8,
         cicp: video_usability_information.cicp,
         width: if has_size {
             uncropped_width.wrapping_sub(crop_width) as u32
@@ -606,81 +610,6 @@ pub fn picture_parameter_set_id_of_slice(nal_unit: &[u8]) -> Option<u8> {
         return None;
     }
     Some(pic_parameter_set_id as u8)
-}
-
-// A configuration record holding the stored parameter sets, for frames whose NAL units each follow a four-byte
-// length. There is none until the store holds a PPS along with the SPS it refers to.
-// ISO/IEC 14496-15, 5.3.3.1.2: AVCDecoderConfigurationRecord.
-pub fn configuration_record_from_parameter_sets(store: &ParameterSetStore) -> Option<Box<[u8]>> {
-    // The record counts 31 SPSs and 255 PPSs at most, and gives each a 16-bit length.
-    let maximum_sequence_parameter_set_count: usize = 31;
-    let maximum_picture_parameter_set_count: usize = 255;
-    let fits = |nal_unit: &Vec<u8>| nal_unit.len() <= usize::from(u16::MAX);
-
-    let mut sequence_parameter_sets: Vec<&StoredSPS> = Vec::new();
-    let mut sequence_parameter_set_is_in_record = [false; 32];
-    for set in store.sequence_parameter_sets() {
-        if !fits(&set.nal_unit) || sequence_parameter_sets.len() == maximum_sequence_parameter_set_count {
-            continue;
-        }
-        sequence_parameter_sets.push(set);
-        sequence_parameter_set_is_in_record[usize::from(set.parameters.seq_parameter_set_id)] = true;
-    }
-    // A PPS is only of use alongside the SPS it refers to.
-    let mut picture_parameter_sets: Vec<&StoredPPS> = Vec::new();
-    for set in store.picture_parameter_sets() {
-        let sequence_id = set.parameters.seq_parameter_set_id;
-        if fits(&set.nal_unit)
-            && picture_parameter_sets.len() < maximum_picture_parameter_set_count
-            && sequence_parameter_set_is_in_record[usize::from(sequence_id)]
-        {
-            picture_parameter_sets.push(set);
-        }
-    }
-    if sequence_parameter_sets.is_empty() || picture_parameter_sets.is_empty() {
-        return None;
-    }
-    // ISO/IEC 14496-15, 5.3.3.1.2: The parameter sets are in ascending order of their IDs.
-    sequence_parameter_sets.sort_by_key(|set| set.parameters.seq_parameter_set_id);
-    picture_parameter_sets.sort_by_key(|set| set.parameters.pic_parameter_set_id);
-
-    // An SPS's header byte is followed by profile_idc, the constraint flags and level_idc. The record takes the first
-    // SPS's profile, the constraint flags that every SPS sets, and the highest level.
-    let first = sequence_parameter_sets[0];
-    let has_chroma_fields = [100, 110, 122, 144].contains(&first.parameters.profile_idc);
-    let mut constraint_flags: u8 = 0xff;
-    let mut level: u8 = 0;
-    for set in &sequence_parameter_sets {
-        constraint_flags &= set.nal_unit[2];
-        level = level.max(set.nal_unit[3]);
-    }
-    let mut record: Vec<u8> = vec![
-        1, // configurationVersion
-        first.nal_unit[1],
-        constraint_flags,
-        level,
-        0xfc | 3,                                   // reserved, lengthSizeMinusOne
-        0xe0 | sequence_parameter_sets.len() as u8, // reserved, numOfSequenceParameterSets
-    ];
-    let append_parameter_set = |record: &mut Vec<u8>, nal_unit: &[u8]| {
-        let size = (nal_unit.len() as u16).to_be_bytes();
-        record.extend_from_slice(&size);
-        record.extend_from_slice(nal_unit);
-    };
-    for set in &sequence_parameter_sets {
-        append_parameter_set(&mut record, &set.nal_unit);
-    }
-    record.push(picture_parameter_sets.len() as u8); // numOfPictureParameterSets
-    for set in &picture_parameter_sets {
-        append_parameter_set(&mut record, &set.nal_unit);
-    }
-    if has_chroma_fields {
-        record.push(0xfc | first.parameters.chroma_format_idc);
-        record.push(0xf8 | first.parameters.bit_depth_luma.wrapping_sub(8));
-        record.push(0xf8 | first.parameters.bit_depth_chroma.wrapping_sub(8));
-        record.push(0); // numOfSequenceParameterSetExt
-    }
-    Some(record.into_boxed_slice())
 }
 
 fn copy_bytes(bytes: &[u8]) -> ErrorOr<Vec<u8>> {

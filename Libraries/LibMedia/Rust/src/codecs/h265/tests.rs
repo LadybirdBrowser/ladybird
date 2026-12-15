@@ -199,49 +199,6 @@ pub(crate) const HEVC_CROPPED_SEQUENCE_PARAMETER_SET: [u8; 43] = [
     0x00, 0x00, 0x03, 0x00, 0x01, 0x00, 0x00, 0x03, 0x00, 0x1e, 0x08,
 ];
 
-// A record built from the parameter sets of a record that an encoder wrote holds the same sets and format.
-#[test]
-fn h265_configuration_record_holds_the_stored_parameter_sets() {
-    let original = representative_configuration_record_for_profile(Profile::Main);
-    let original_sets = parse_parameter_sets_from_configuration_record(original).unwrap();
-
-    let mut store = ParameterSetStore::new();
-    for nal_unit in &original_sets.picture {
-        store.apply_nal_unit(nal_unit).unwrap();
-    }
-    store.apply_nal_unit(original_sets.sequence[0]).unwrap();
-    // The PPS can't be used without its SPS, nor the SPS without its VPS.
-    assert!(configuration_record_from_parameter_sets(&store).is_none());
-    for nal_unit in &original_sets.video {
-        store.apply_nal_unit(nal_unit).unwrap();
-    }
-
-    let record = configuration_record_from_parameter_sets(&store).unwrap();
-    // configurationVersion through lengthSizeMinusOne describe the same format, and the NAL units have 4-byte lengths.
-    let fields_before_the_arrays: usize = 22;
-    assert_eq!(
-        &record[..fields_before_the_arrays],
-        &original[..fields_before_the_arrays]
-    );
-
-    let sets = parse_parameter_sets_from_configuration_record(&record).unwrap();
-    assert_eq!(sets.nal_unit_length_size, 4);
-    let have_the_same_contents = |sets: &Vec<&[u8]>, original_sets: &Vec<&[u8]>| {
-        if sets.len() != original_sets.len() {
-            return false;
-        }
-        for i in 0..sets.len() {
-            if sets[i] != original_sets[i] {
-                return false;
-            }
-        }
-        true
-    };
-    assert!(have_the_same_contents(&sets.video, &original_sets.video));
-    assert!(have_the_same_contents(&sets.sequence, &original_sets.sequence));
-    assert!(have_the_same_contents(&sets.picture, &original_sets.picture));
-}
-
 #[test]
 fn h265_video_and_picture_parameter_sets_return_their_ids() {
     let video_parameter_set = parse_video_parameter_set(&HEVC_VIDEO_PARAMETER_SET);

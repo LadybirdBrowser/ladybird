@@ -11,8 +11,7 @@ use libaudio_rust::sample_specification::SampleSpecification;
 use libcore_rust::event_loop_handle::EventLoopHandle;
 use libipc_rust::wire::Utf16String;
 use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
-use libmedia_rust::codec_parameters::ParsedCodec;
-use libmedia_rust::codecs::nal_unit::{NALUnitFraming, length_prefixed_frame_from_annex_b};
+use libmedia_rust::codec_parameters::{ParsedCodec, parsed_codec_of_annex_b_frame};
 use libmedia_rust::codecs::stream_format_tracker::StreamFormatTracker;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::color::coding_independent_code_points::{
@@ -427,7 +426,6 @@ impl LiveDemuxer {
     pub fn push_video_frame(&self, codec_id: CodecID, flags: FrameFlags, captured_at: MonotonicTime, data: Box<[u8]>) {
         assert!(self.track_type == TrackType::Video);
         assert!(track_type_from_codec_id(codec_id) == TrackType::Video);
-        let mut data = data;
         let mut state = self.lock();
         if state.ended {
             return;
@@ -439,9 +437,6 @@ impl LiveDemuxer {
             return;
         }
 
-        if matches!(codec_id, CodecID::H264 | CodecID::H265) {
-            data = length_prefixed_frame_from_annex_b(&data);
-        }
         Self::follow_video_format_while_locked(&mut state, codec_id, &data);
         let codec_configuration = state.video_codec_configuration.clone();
 
@@ -464,8 +459,13 @@ impl LiveDemuxer {
 
         if state.waiting_for_keyframe {
             // Decoding starts from a keyframe whose headers have said what the decoder needs to know, such as the
-            // parameter sets that it refers to.
-            if !is_keyframe || codec_configuration.is_none() {
+            // parameter sets that it refers to. An H.264 or H.265 decoder is chosen by the SPS in the keyframe itself.
+            let mut keyframe_describes_format = codec_configuration.is_some();
+            if matches!(codec_id, CodecID::H264 | CodecID::H265) {
+                keyframe_describes_format =
+                    keyframe_size.is_some() && parsed_codec_of_annex_b_frame(codec_id, &data).is_some();
+            }
+            if !is_keyframe || !keyframe_describes_format {
                 self.request_keyframe_again_while_locked(&mut state);
                 return;
             }
@@ -613,9 +613,7 @@ impl LiveDemuxer {
             .as_ref()
             .is_none_or(|tracker| tracker.codec_id() != codec_id)
         {
-            state.video_format_tracker = Some(
-                StreamFormatTracker::create(&ParsedCodec::new(codec_id), &[], NALUnitFraming::LengthPrefixed).unwrap(),
-            );
+            state.video_format_tracker = Some(StreamFormatTracker::create(&ParsedCodec::new(codec_id), &[]).unwrap());
             state.video_codec_configuration = None;
         }
         let video_format_tracker = state.video_format_tracker.as_mut().unwrap();
