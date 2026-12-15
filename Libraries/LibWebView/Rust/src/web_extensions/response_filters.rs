@@ -20,26 +20,24 @@ use std::ffi::c_void;
 use crate::ffi_bytes::FfiBytes;
 use crate::rust_panic::abort_on_panic;
 
-/// The most body bytes that go to an extension in one message.
-pub const CHUNK_SIZE: usize = 64 * 1024;
 /// The most body bytes that an extension was sent and did not take yet, over all of its filters.
-pub const MAX_IN_FLIGHT_PER_EXTENSION: usize = 8 * 1024 * 1024;
+const MAX_IN_FLIGHT_PER_EXTENSION: usize = 8 * 1024 * 1024;
 /// The longest write.
-pub const MAX_WRITE_SIZE: usize = 32 * 1024 * 1024;
-pub const MAX_FILTERS_PER_EXTENSION: usize = 512;
-pub const MAX_FILTERS: usize = 4096;
+const MAX_WRITE_SIZE: usize = 32 * 1024 * 1024;
+const MAX_FILTERS_PER_EXTENSION: usize = 512;
+const MAX_FILTERS: usize = 4096;
 
 /// The error of a filter that could not start or that failed.
-pub const INVALID_REQUEST_ID: &str = "Invalid request ID";
+const INVALID_REQUEST_ID: &str = "Invalid request ID";
 /// The error of a filter whose response is a redirect.
-pub const CHANNEL_REDIRECTED: &str = "Channel redirected";
+const CHANNEL_REDIRECTED: &str = "Channel redirected";
 /// The error of a filter that kept as much of the body as it may without having written. The rest of the body goes on
 /// unfiltered.
-pub const RESPONSE_TOO_LARGE: &str = "Response body too large to filter";
+const RESPONSE_TOO_LARGE: &str = "Response body too large to filter";
 /// The error of a filter that wrote more than the page may be made to wait for, so the response failed.
-pub const OUTPUT_TOO_LARGE: &str = "Filtered response body too large";
+const OUTPUT_TOO_LARGE: &str = "Filtered response body too large";
 /// The error of a filter whose extension stopped responding. The rest of the body goes on unfiltered.
-pub const NOT_RESPONDING: &str = "The extension did not respond";
+const NOT_RESPONDING: &str = "The extension did not respond";
 
 /// Why RequestServer ended a filter without the whole body, as response_body_filter_failed() of
 /// RequestServerControlClient.ipc numbers it.
@@ -56,7 +54,7 @@ struct StreamKey {
 
 /// What the Hub is to tell RequestServer of a filter, as RequestServerControl.ipc names it.
 #[derive(Debug, PartialEq, Eq)]
-pub enum ServerCommand {
+enum ServerCommand {
     Write(Vec<u8>),
     Acknowledge(u32),
     Close,
@@ -64,7 +62,7 @@ pub enum ServerCommand {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub enum Action {
+enum Action {
     /// More of the body, for the link's ondata.
     Deliver { link: u64, data: Vec<u8> },
     /// The link ends: onstop without an error, onerror with one.
@@ -80,7 +78,7 @@ pub enum Action {
 
 /// What a link asks for, as the renderer sends it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Command {
+enum Command {
     Write,
     Acknowledge,
     Close,
@@ -128,7 +126,7 @@ struct Stream {
 }
 
 #[derive(Default)]
-pub struct ResponseFilters {
+struct ResponseFilters {
     streams: HashMap<StreamKey, Stream>,
     links: HashMap<u64, StreamKey>,
     usage: HashMap<String, Usage>,
@@ -141,7 +139,7 @@ pub struct ResponseFilters {
 /// The outcome of an attach: the link, and the filter to ask RequestServer for with the decision of the event, if the
 /// link starts a stream.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Attached {
+struct Attached {
     pub link: u64,
     pub new_server_filter: Option<u64>,
 }
@@ -689,6 +687,8 @@ mod tests {
     use super::*;
 
     const SERVER: u64 = 1;
+    /// The most body bytes that RequestServer sends in one message.
+    const CHUNK_SIZE: usize = 64 * 1024;
 
     fn attach(filters: &mut ResponseFilters, request_id: u64, extension: &str) -> Attached {
         filters
