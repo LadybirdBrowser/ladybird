@@ -972,8 +972,8 @@ public:
                 row.on_cancel_download(row.m_download_id);
         });
         m_retry_button = make_action(ChromeIcon::Reload, "Retry", [](DownloadRow& row) {
-            if (row.on_resume_download)
-                row.on_resume_download(row.m_download_id);
+            if (row.on_retry_download)
+                row.on_retry_download(row.m_download_id);
         });
 #if defined(AK_OS_MACOS)
         auto show_in_folder_name = "Show in Finder";
@@ -1032,7 +1032,7 @@ public:
 
         set_visible(*m_pause_button, download.can_resume && is_active);
         set_visible(*m_cancel_button, is_active);
-        set_visible(*m_retry_button, failed && download.can_resume);
+        set_visible(*m_retry_button, download.can_retry);
         set_visible(*m_show_in_folder_button, download.status == WebView::FileDownloader::DownloadStatus::Completed);
 
         return geometry_changed;
@@ -1041,6 +1041,7 @@ public:
     Function<void(u64)> on_cancel_download;
     Function<void(u64)> on_pause_download;
     Function<void(u64)> on_resume_download;
+    Function<void(u64)> on_retry_download;
     Function<void(u64)> on_show_in_folder;
 
 private:
@@ -1196,6 +1197,7 @@ public:
     Function<void(u64)> on_cancel_download;
     Function<void(u64)> on_pause_download;
     Function<void(u64)> on_resume_download;
+    Function<void(u64)> on_retry_download;
     Function<void(u64)> on_show_in_folder;
     Function<void()> on_clear_finished;
     Function<void()> on_open_all_downloads;
@@ -1274,6 +1276,10 @@ private:
             row->on_resume_download = [this](u64 id) {
                 if (on_resume_download)
                     on_resume_download(id);
+            };
+            row->on_retry_download = [this](u64 id) {
+                if (on_retry_download)
+                    on_retry_download(id);
             };
             row->on_show_in_folder = [this](u64 id) {
                 if (on_show_in_folder)
@@ -2658,6 +2664,9 @@ void WindowToolbar::show_downloads_popover()
         m_downloads_popover->on_resume_download = [this](u64 id) {
             RemoteDownloads::the().resume_download(id);
             update_downloads_popover();
+        };
+        m_downloads_popover->on_retry_download = [](u64 id) {
+            RemoteDownloads::the().retry_download(id);
         };
         m_downloads_popover->on_show_in_folder = [](u64 id) {
             if (auto download = RemoteDownloads::the().download(id); download.has_value())

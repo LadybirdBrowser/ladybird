@@ -230,6 +230,7 @@ static DownloadState state_of_download(WebView::FileDownloader::Download const& 
     state.total_size = download.total_size;
     state.error = download.error;
     state.can_resume = download.can_resume;
+    state.can_retry = download.can_retry;
     state.connection_count = download.connection_count;
     state.bytes_per_second = download.bytes_per_second;
     state.is_waiting_to_retry = download.is_waiting_to_retry;
@@ -274,6 +275,11 @@ void ConnectionFromUI::pause_download(u64 id)
 void ConnectionFromUI::resume_download(u64 id)
 {
     Application::the().file_downloader().resume_download(id);
+}
+
+void ConnectionFromUI::retry_download(u64 id)
+{
+    Application::the().file_downloader().retry_download(id);
 }
 
 void ConnectionFromUI::remove_inactive_download(u64 id)

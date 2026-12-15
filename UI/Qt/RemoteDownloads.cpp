@@ -28,6 +28,7 @@ static RemoteDownloads::Download download_from(Hub::DownloadState const& state)
         .total_size = state.total_size,
         .error = state.error,
         .can_resume = state.can_resume,
+        .can_retry = state.can_retry,
         .connection_count = state.connection_count,
         .bytes_per_second = state.bytes_per_second,
         .is_waiting_to_retry = state.is_waiting_to_retry,
@@ -116,6 +117,11 @@ void RemoteDownloads::pause_download(u64 id)
 void RemoteDownloads::resume_download(u64 id)
 {
     HubConnection::the().async_resume_download(id);
+}
+
+void RemoteDownloads::retry_download(u64 id)
+{
+    HubConnection::the().async_retry_download(id);
 }
 
 void RemoteDownloads::open_path(ByteString const& path, StringView error_message)
