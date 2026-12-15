@@ -189,30 +189,36 @@ impl Tree {
         Value::Object(object)
     }
 
-    /// The most bytes of JSON of the node, with its children if `with_children`.
-    fn json_length(&self, position: usize, with_children: bool) -> usize {
+    /// Adds the most bytes of JSON of the node, with its children if `with_children`, to `length`. Stops once `length`
+    /// passes the limit, as many copies of one ID would scan a long title once per copy.
+    fn add_json_length(&self, position: usize, with_children: bool, length: &mut usize) {
         let node = &self.nodes[position];
-        let parent_id = node.parent.map_or(0, |parent| self.nodes[parent].id.len());
-        let own = NODE_OVERHEAD
-            + json_length(&node.id)
-            + json_length(&node.title)
-            + node.url.as_deref().map_or(0, json_length)
-            + parent_id;
-        if !with_children {
-            return own;
+        let parent_id = node.parent.map_or(0, |parent| json_length(&self.nodes[parent].id));
+        *length = length.saturating_add(NODE_OVERHEAD + json_length(&node.id) + parent_id);
+        for string in [Some(node.title.as_str()), node.url.as_deref()].into_iter().flatten() {
+            if *length > MAX_ANSWER_LENGTH {
+                return;
+            }
+            *length = length.saturating_add(json_length(string));
         }
-        node.children.iter().flatten().fold(own, |length, &child| {
-            length.saturating_add(self.json_length(child, true))
-        })
+        if with_children {
+            for &child in node.children.iter().flatten() {
+                if *length > MAX_ANSWER_LENGTH {
+                    return;
+                }
+                self.add_json_length(child, true, length);
+            }
+        }
     }
 
     /// The JSON array of the nodes, with their children if `with_children`, or an error if it would be too long.
     fn answer(&self, positions: &[usize], with_children: bool) -> Result<Value, String> {
-        let length = positions.iter().fold(0usize, |length, &position| {
-            length.saturating_add(self.json_length(position, with_children))
-        });
-        if length > MAX_ANSWER_LENGTH {
-            return Err("The bookmarks are too many to answer with".to_owned());
+        let mut length = 0;
+        for &position in positions {
+            self.add_json_length(position, with_children, &mut length);
+            if length > MAX_ANSWER_LENGTH {
+                return Err("The bookmarks are too many to answer with".to_owned());
+            }
         }
         Ok(Value::Array(
             positions
@@ -490,5 +496,12 @@ mod tests {
         let escaped = json!([{ "id": "e", "type": "bookmark", "url": "https://a.example/", "title": "\u{1}".repeat(3 * 1024 * 1024) }])
             .to_string();
         assert!(handle("getTree", &[], &escaped).is_err());
+
+        let parent_id = "\"".repeat(128 * 1024);
+        let children: Vec<Value> = (0..30)
+            .map(|index| json!({ "id": index.to_string(), "type": "bookmark", "url": "https://a.example/", "title": "" }))
+            .collect();
+        let quoted = json!([{ "id": parent_id, "type": "folder", "title": "", "children": children }]).to_string();
+        assert!(handle("getChildren", &[json!(parent_id)], &quoted).is_err());
     }
 }
