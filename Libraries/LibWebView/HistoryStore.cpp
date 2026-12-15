@@ -1066,6 +1066,24 @@ void HistoryStore::TransientStorage::remove_entries_accessed_since(UnixDateTime 
     });
 }
 
+// NB: A removal that the user asked for and that failed is told each time, as nothing else tells that the entries stay.
+static void warn_of_delete_failure(ErrorOr<void> result)
+{
+    if (result.is_error())
+        warnln("Unable to remove entries from the history database, which may be read-only or full: {}", result.error());
+}
+
+// NB: A database that cannot be written, as a read-only or full one, loses the change rather than stop the process. Only
+//     the first failure is told, so that every later change does not add to the log.
+static void warn_of_write_failure(ErrorOr<void> result)
+{
+    static bool has_warned = false;
+    if (!result.is_error() || has_warned)
+        return;
+    has_warned = true;
+    warnln("Unable to write to the history database, which may be read-only or full: {}", result.error());
+}
+
 HistoryStore::PersistedStorage::PersistedStorage(Database::Database& database, Statements&& statements)
     : m_database(database)
     , m_statements(move(statements))
@@ -1077,7 +1095,7 @@ HistoryStore::PersistedStorage::~PersistedStorage() = default;
 void HistoryStore::PersistedStorage::record_visit(String const& url, Optional<String> const& title, UnixDateTime visited_at, HistoryVisitTransition transition)
 {
     auto entry = entry_after_visit(entry_for_url(url), url, title, visited_at, transition);
-    m_database->execute_statement(
+    warn_of_write_failure(m_database->try_execute_statement(
         m_statements.upsert_entry,
         {},
         url,
@@ -1089,26 +1107,26 @@ void HistoryStore::PersistedStorage::record_visit(String const& url, Optional<St
         entry.last_direct_visit_time,
         entry.decayed_visit_score,
         entry.decayed_direct_score,
-        entry.score_updated_at);
+        entry.score_updated_at));
 }
 
 void HistoryStore::PersistedStorage::update_title(String const& url, String const& title)
 {
-    m_database->execute_statement(
+    warn_of_write_failure(m_database->try_execute_statement(
         m_statements.update_title,
         {},
         title,
-        url);
+        url));
 }
 
 void HistoryStore::PersistedStorage::update_favicon(String const& url, String const& favicon_hash, Optional<String> root_site)
 {
-    m_database->execute_statement(
+    warn_of_write_failure(m_database->try_execute_statement(
         m_statements.update_favicon,
         {},
         favicon_hash,
         root_site,
-        url);
+        url));
 }
 
 Optional<ByteBuffer> HistoryStore::PersistedStorage::root_favicon_for_site(String const& site)
@@ -1290,7 +1308,7 @@ void HistoryStore::PersistedStorage::record_omnibox_engagement(OmniboxEngagement
     if (normalized_input.is_empty() || destination.is_empty())
         return;
 
-    m_database->execute_statement(
+    warn_of_write_failure(m_database->try_execute_statement(
         m_statements.upsert_omnibox_engagement,
         {},
         normalized_input,
@@ -1299,7 +1317,7 @@ void HistoryStore::PersistedStorage::record_omnibox_engagement(OmniboxEngagement
         destination,
         engagement.was_explicit ? 1u : 0u,
         engagement.was_explicit ? 0u : 1u,
-        used_at);
+        used_at));
 }
 
 Vector<StoredOmniboxEngagement> HistoryStore::PersistedStorage::omnibox_engagements(StringView normalized_url_input, StringView normalized_search_input, size_t limit)
@@ -1333,9 +1351,9 @@ Vector<StoredOmniboxEngagement> HistoryStore::PersistedStorage::omnibox_engageme
 
 void HistoryStore::PersistedStorage::remove_entry_for_url(String const& url, RemoveHistoryEntryEngagements remove_engagements)
 {
-    m_database->execute_statement(m_statements.delete_entry, {}, url);
+    warn_of_delete_failure(m_database->try_execute_statement(m_statements.delete_entry, {}, url));
     if (remove_engagements == RemoveHistoryEntryEngagements::Yes)
-        m_database->execute_statement(m_statements.delete_omnibox_engagements_for_url, {}, url);
+        warn_of_delete_failure(m_database->try_execute_statement(m_statements.delete_omnibox_engagements_for_url, {}, url));
 }
 
 void HistoryStore::PersistedStorage::remove_entries_for_same_site(StringView site_key)
@@ -1357,8 +1375,8 @@ void HistoryStore::PersistedStorage::remove_entries_for_same_site(StringView sit
 
 void HistoryStore::PersistedStorage::remove_entries_accessed_since(UnixDateTime since)
 {
-    m_database->execute_statement(m_statements.delete_entries_accessed_since, {}, since);
-    m_database->execute_statement(m_statements.delete_omnibox_engagements_used_since, {}, since);
+    warn_of_delete_failure(m_database->try_execute_statement(m_statements.delete_entries_accessed_since, {}, since));
+    warn_of_delete_failure(m_database->try_execute_statement(m_statements.delete_omnibox_engagements_used_since, {}, since));
 }
 
 }
