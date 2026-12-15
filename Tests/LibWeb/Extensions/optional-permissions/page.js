@@ -83,4 +83,9 @@ addEventListener("message", async event => {
 });
 browser.permissions.onAdded.addListener(permissions => post({ event: "onAdded", permissions }));
 browser.permissions.onRemoved.addListener(permissions => post({ event: "onRemoved", permissions }));
+// NB: The events of the permissions still fire in a page that froze its browser namespace.
+if (from.endsWith("frozen")) {
+    Object.freeze(browser);
+    Object.freeze(browser.tabs);
+}
 post({ ready: true, hasCookies: browser.cookies !== undefined });

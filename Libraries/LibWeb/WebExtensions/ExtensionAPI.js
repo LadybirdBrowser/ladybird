@@ -57,6 +57,8 @@
     const RegExpConstructor = RegExp;
     const RegExpPrototypeExec = RegExp.prototype.exec;
     const ReflectApply = Reflect.apply;
+    const ReflectDeleteProperty = Reflect.deleteProperty;
+    const ReflectSet = Reflect.set;
     const StringConstructor = String;
     const StringPrototypeCharCodeAt = String.prototype.charCodeAt;
     const StringPrototypeSlice = String.prototype.slice;
@@ -1313,10 +1315,13 @@
         if (text === "permissions.onAdded" || text === "permissions.onRemoved") {
             // NB: The Hub sends the change with what the API of a page that is made now is built from.
             const changeAndBootstrap = JSONParse(json);
-            permissionsDidChange(changeAndBootstrap[1]);
-            dispatchEvent(text === "permissions.onAdded" ? onPermissionsAdded : onPermissionsRemoved, [
-                changeAndBootstrap[0],
-            ]);
+            try {
+                permissionsDidChange(changeAndBootstrap[1]);
+            } finally {
+                dispatchEvent(text === "permissions.onAdded" ? onPermissionsAdded : onPermissionsRemoved, [
+                    changeAndBootstrap[0],
+                ]);
+            }
             return;
         }
         if (text === "storage.onChanged") {
@@ -3005,41 +3010,48 @@
         for (let i = 0; i < builtAPIs.length; ++i) {
             const built = builtAPIs[i];
             const fresh = buildAPI(built.takesCallbacks);
-            const names = ObjectKeys(fresh);
-            for (let j = 0; j < built.names.length; ++j) {
-                if (!call(ArrayPrototypeIncludes, names, built.names[j])) delete built.api[built.names[j]];
-            }
-            for (let j = 0; j < names.length; ++j) {
-                if (!call(ArrayPrototypeIncludes, built.names, names[j])) {
-                    built.api[names[j]] = fresh[names[j]];
-                    continue;
+            // NB: The page may have frozen these objects or put accessors on them that throw. What cannot change is
+            //     left as it is, and the other object is still updated.
+            try {
+                const names = ObjectKeys(fresh);
+                for (let j = 0; j < built.names.length; ++j) {
+                    if (!call(ArrayPrototypeIncludes, names, built.names[j]))
+                        ReflectDeleteProperty(built.api, built.names[j]);
                 }
-                const oldMembers = call(MapPrototypeGet, built.members, names[j]);
-                const freshNamespace = fresh[names[j]];
-                const namespace = built.api[names[j]];
-                if (oldMembers === undefined || freshNamespace === null || typeof freshNamespace !== "object") continue;
-                if (namespace === null || typeof namespace !== "object") continue;
-                const freshMembers = ObjectKeys(freshNamespace);
-                for (let k = 0; k < oldMembers.length; ++k) {
-                    if (!call(ArrayPrototypeIncludes, freshMembers, oldMembers[k])) delete namespace[oldMembers[k]];
-                }
-                for (let k = 0; k < freshMembers.length; ++k) {
-                    const member = freshMembers[k];
-                    if (!call(ArrayPrototypeIncludes, oldMembers, member)) {
-                        namespace[member] = freshNamespace[member];
+                for (let j = 0; j < names.length; ++j) {
+                    if (!call(ArrayPrototypeIncludes, built.names, names[j])) {
+                        ReflectSet(built.api, names[j], fresh[names[j]]);
                         continue;
                     }
-                    const oldIsMissing = call(WeakSetPrototypeHas, missingPermissionFunctions, namespace[member]);
-                    const freshIsMissing = call(
-                        WeakSetPrototypeHas,
-                        missingPermissionFunctions,
-                        freshNamespace[member]
-                    );
-                    if (oldIsMissing !== freshIsMissing) namespace[member] = freshNamespace[member];
+                    const oldMembers = call(MapPrototypeGet, built.members, names[j]);
+                    const freshNamespace = fresh[names[j]];
+                    const namespace = built.api[names[j]];
+                    if (oldMembers === undefined || freshNamespace === null || typeof freshNamespace !== "object")
+                        continue;
+                    if (namespace === null || typeof namespace !== "object") continue;
+                    const freshMembers = ObjectKeys(freshNamespace);
+                    for (let k = 0; k < oldMembers.length; ++k) {
+                        if (!call(ArrayPrototypeIncludes, freshMembers, oldMembers[k]))
+                            ReflectDeleteProperty(namespace, oldMembers[k]);
+                    }
+                    for (let k = 0; k < freshMembers.length; ++k) {
+                        const member = freshMembers[k];
+                        if (!call(ArrayPrototypeIncludes, oldMembers, member)) {
+                            ReflectSet(namespace, member, freshNamespace[member]);
+                            continue;
+                        }
+                        const oldIsMissing = call(WeakSetPrototypeHas, missingPermissionFunctions, namespace[member]);
+                        const freshIsMissing = call(
+                            WeakSetPrototypeHas,
+                            missingPermissionFunctions,
+                            freshNamespace[member]
+                        );
+                        if (oldIsMissing !== freshIsMissing) ReflectSet(namespace, member, freshNamespace[member]);
+                    }
                 }
-            }
-            built.names = names;
-            built.members = memberNamesOf(fresh);
+                built.names = names;
+                built.members = memberNamesOf(fresh);
+            } catch {}
         }
     }
 });
