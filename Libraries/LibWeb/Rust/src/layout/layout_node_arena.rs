@@ -2759,13 +2759,11 @@ impl LayoutNodeArena {
         style_record: u64,
         payloads: Option<LayoutStyleRef>,
     ) -> bool {
-        self.write_shape(id).set_style(payloads);
+        self.write_shape(id).install_style_record(payloads);
         self.note_row_style(id);
         self.set_node_flag(id, NodeFlag::FollowsPrincipalStyle, false);
         self.invalidate_overflow_after_style_change(id);
         let previous = self.replace_style_record(id.slot_index() as usize, style_record);
-        self.shape_writes.note_style();
-        self.write_shape(id).mark();
         if std::mem::replace(
             &mut self.style_record_pins[id.slot_index() as usize],
             ArenaStylePin::None,
@@ -4958,10 +4956,7 @@ impl LayoutNodeArena {
         ) != ArenaStylePin::None;
         assert!(derived.record != 0);
         let previous_style_record = self.replace_style_record(slot.slot_index() as usize, derived.record);
-        self.shape_writes.note_style();
-        let mut shape = self.write_shape(slot);
-        shape.set_style(Some(derived.payloads));
-        shape.mark();
+        self.write_shape(slot).install_style_record(Some(derived.payloads));
         self.note_row_style(slot);
         self.refresh_style_flags(slot);
         self.invalidate_overflow_after_style_change(slot);
