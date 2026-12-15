@@ -3406,8 +3406,8 @@ impl InlineLevelIterator {
                     &self.prepared,
                     SequenceEnd::Other,
                     None,
-                    Some(item),
-                    starts_line_content(self.items().iter()),
+                    std::iter::once(item),
+                    self.items().iter(),
                 );
                 return item.inline_extent() + hyphen;
             }
@@ -3439,8 +3439,8 @@ impl InlineLevelIterator {
                 &self.prepared,
                 end,
                 first_grapheme_cluster.as_ref(),
-                None,
-                false,
+                std::iter::empty(),
+                std::iter::empty(),
             );
             return sequence_inline_extent(
                 context,
@@ -3456,8 +3456,8 @@ impl InlineLevelIterator {
             &self.prepared,
             end,
             None,
-            last_line_content(items.clone().take(length)),
-            starts_line_content(items.clone().skip(length)),
+            items.clone().take(length),
+            items.clone().skip(length),
         );
         sequence_inline_extent(context, &self.prepared, items.take(length), whitespace_after) + hyphen
     }
@@ -3478,8 +3478,8 @@ impl InlineLevelIterator {
                 &self.prepared,
                 end,
                 prefix.as_ref(),
-                last_line_content(items.clone().take(length)),
-                starts_line_content(items.clone().skip(length)),
+                items.clone().take(length),
+                items.clone().skip(length),
             )
         } else {
             CssPixels::default()
@@ -3638,8 +3638,8 @@ pub(crate) fn whitespace_and_sequence_inline_size(
         prepared,
         end,
         prefix.as_ref(),
-        last_line_content(items[..length].iter()),
-        starts_line_content(items[length..].iter()),
+        items[..length].iter(),
+        items[length..].iter(),
     );
     (size > whitespace.inline_extent()).then_some(size + hyphen)
 }
@@ -3665,8 +3665,8 @@ pub(crate) fn sequence_inline_size(
         prepared,
         end,
         first_grapheme_cluster.as_ref(),
-        last_line_content(items[..length].iter()),
-        starts_line_content(items[length..].iter()),
+        items[..length].iter(),
+        items[length..].iter(),
     );
     (end == SequenceEnd::ForcedBreak || size > CssPixels::default()).then_some(size + hyphen)
 }
@@ -3697,20 +3697,23 @@ pub(super) fn starts_line_content<'item>(mut items: impl Iterator<Item = &'item 
         })
 }
 
-/// The inline size of the hyphen that a measured run ends in, where a line can break at its end after a soft hyphen:
-/// a soft wrap inside a text item, which ends `segment`, or the start of content that can begin a line, which follows
-/// `last_item`.
-fn hyphen_ending_sequence(
+/// The width of a hyphen shown at a break inside a text item, at the end of `segment`, or after
+/// the last content of `sequence` when the following content can start a line.
+fn hyphen_ending_sequence<'item>(
     context: &inline_formatting_context::InlineFormattingContext<'_>,
     prepared: &PreparedInlineContent,
     end: SequenceEnd,
     segment: Option<&Item>,
-    last_item: Option<&Item>,
-    next_starts_line: bool,
+    sequence: impl Iterator<Item = &'item Item>,
+    following: impl Iterator<Item = &'item Item>,
 ) -> CssPixels {
+    // Only look for the content on either side of the break when a soft hyphen could end this sequence.
+    if !prepared.has_soft_hyphen {
+        return CssPixels::default();
+    }
     let item = match end {
         SequenceEnd::SoftWrapInText => segment,
-        SequenceEnd::Other if next_starts_line => last_item,
+        SequenceEnd::Other if starts_line_content(following) => last_line_content(sequence),
         _ => None,
     };
     item.map_or(CssPixels::default(), |item| {
