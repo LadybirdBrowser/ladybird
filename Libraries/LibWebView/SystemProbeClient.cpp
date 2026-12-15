@@ -4,13 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Enumerate.h>
 #include <LibCore/File.h>
 #include <LibCore/Notifier.h>
 #include <LibCore/Process.h>
 #include <LibCore/System.h>
 #include <LibCore/Timer.h>
 #include <LibFileSystem/FileSystem.h>
-#include <LibWebCommon/WebView/Utilities.h>
+#include <LibWebView/Application.h>
 #include <LibWebView/Process.h>
 #include <LibWebView/SystemProbeClient.h>
 
@@ -28,14 +29,23 @@ static ErrorOr<Core::Process> spawn_probe(Optional<Gfx::GpuDeviceIdentity> const
     options.arguments = arguments;
     options.standard_output = Core::StandardStream::handle(output);
 
-    for (auto const& path : TRY(get_paths_for_helper_process("ladybird-probe"sv))) {
-        if (!FileSystem::exists(path))
+    auto candidates = TRY(Application::the().helper_process_paths(options.name));
+    auto last_error = Error::from_string_literal("The SystemProbe helper was not found");
+    for (auto [i, path] : enumerate(candidates.paths)) {
+        auto executable_fd = candidates.executable_fd_for(i);
+        if (!executable_fd.has_value() && !FileSystem::exists(path))
             continue;
+#if defined(AK_OS_LINUX)
+        options.executable_fd = executable_fd;
+#endif
         options.executable = path;
         // The probe loads the driver as the Compositor will, so it sees the same environment.
-        return Process::spawn_without_transport(ProcessType::Compositor, options);
+        auto process = Process::spawn_without_transport(ProcessType::Compositor, options);
+        if (!process.is_error())
+            return process.release_value();
+        last_error = process.release_error();
     }
-    return Error::from_string_literal("The SystemProbe helper was not found");
+    return last_error;
 }
 
 NonnullOwnPtr<SystemProbeClient> SystemProbeClient::launch(Optional<Gfx::GpuDeviceIdentity> const& presentation_device, Function<void(PlatformFeatures::SystemFacts const&)> on_finish)

@@ -205,7 +205,7 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
     // A policy handed to the wrong helper would confine it as the other one.
     VERIFY(server_name == ByteString::formatted("ladybird-{}", sandbox_policy.name));
 
-    auto candidate_server_paths = TRY(get_paths_for_helper_process(server_name));
+    auto candidates = TRY(Application::the().helper_process_paths(server_name));
 
     if (browser_options.profile_helper_process == process_type && browser_options.profile_tool == ProfileTool::Callgrind) {
         arguments.prepend({
@@ -231,7 +231,7 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
         arguments.append(server.value());
     }
 
-    for (auto [i, path] : enumerate(candidate_server_paths)) {
+    for (auto [i, path] : enumerate(candidates.paths)) {
         auto process_arguments = arguments;
         Core::ProcessSpawnOptions options { .name = server_name };
         options.sandbox = launch_sandbox;
@@ -242,6 +242,9 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
             process_arguments[2] = path;
         } else {
             options.executable = path;
+#if defined(AK_OS_LINUX)
+            options.executable_fd = candidates.executable_fd_for(i);
+#endif
         }
 
         OwnPtr<CrashReport> crash_report;
@@ -328,8 +331,8 @@ static ErrorOr<ChildIdentity> launch_helper_process(StringView server_name, Vect
             return identity;
         }
 
-        if (i == candidate_server_paths.size() - 1) {
-            warnln("Could not launch any of {}: {}", candidate_server_paths, result.error());
+        if (i == candidates.paths.size() - 1) {
+            warnln("Could not launch any of {}: {}", candidates.paths, result.error());
             return result.release_error();
         }
     }
