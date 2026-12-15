@@ -333,6 +333,11 @@ static RefPtr<Extension> extension_of_process_of_client(int client_id)
     return extension;
 }
 
+RefPtr<Extension> extension_of_client(int client_id)
+{
+    return extension_of_process_of_client(client_id);
+}
+
 // NB: The Hub's own clients name the document that a request is for. A process of pages names it by the ID of a
 //     document that its page hosts, and by a URL, which the Hub takes only if it has the origin of that document: the
 //     URL may have changed since the document was created, but its origin did not.

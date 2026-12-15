@@ -2500,7 +2500,16 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
     load_request.set_allows_http_authentication(request->response_tainting() == Infrastructure::Request::ResponseTainting::Basic
         && include_credentials == HTTP::Cookie::IncludeCredentials::Yes
         && request->traversable_for_user_prompts().has<HTML::CrossProcessId>());
-    load_request.set_same_site_context(request->same_site_context());
+    auto same_site_context = request->same_site_context();
+    // AD-HOC: A request of script (no destination) to a URL that the embedder treats as same-origin for request's
+    //         origin is same-site. main_fetch() keeps its response tainting "basic" only while every URL of its redirect
+    //         chain is such a URL. The embedder checks this claim again.
+    if (!request->destination().has_value() && request->mode() == Infrastructure::Request::Mode::CORS
+        && request->response_tainting() == Infrastructure::Request::ResponseTainting::Basic
+        && request->origin().has<URL::Origin>()
+        && origin_may_read_url(request->origin().get<URL::Origin>(), request->current_url()))
+        same_site_context.status = HTTP::Cookie::SameSiteStatus::SameSite;
+    load_request.set_same_site_context(same_site_context);
     load_request.set_initiator_type(request->initiator_type());
     load_request.set_destination(request->destination());
     load_request.set_request_mode(request->mode());

@@ -3276,6 +3276,44 @@ ErrorOr<void> Application::launch_request_server()
     return {};
 }
 
+// A request of script of an extension's page or worker to a host that the extension has a host permission for uses the
+// cookies of that host as its own pages do, first-party. LibFetch claims same-site status only for a request of script
+// (fetch() or XMLHttpRequest) whose every URL so far its origin may read as its own. The Hub takes that claim only from
+// a process that runs a loaded extension, for a context whose top-level site is the extension's own and that has no
+// cross-site ancestor, and only for a URL that this extension has a host permission for.
+// INTEROP: Other browsers treat every load that an extension starts to such a host as not foreign, also those of
+//          subresources and those after a redirect through other hosts. Those keep the usual cross-site treatment here.
+static void use_cookies_as_extension_with_host_permission(int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext>& partition_context, HTTP::Cookie::SameSiteContext& same_site_context)
+{
+    if (same_site_context.status != HTTP::Cookie::SameSiteStatus::SameSite)
+        return;
+    if (url.scheme() != "http"sv && url.scheme() != "https"sv)
+        return;
+    auto extension = ExtensionWebRequests::extension_of_client(client_id);
+    if (!extension)
+        return;
+
+    auto accept = [&] {
+        if (!extension->is_loaded() || !partition_context.has_value() || partition_context->has_cross_site_ancestor)
+            return false;
+        if (partition_context->top_level_site != URL::Site::serialize_for_partitioning(extension->base_url().origin()))
+            return false;
+        if (!extension->has_host_permission(url))
+            return false;
+        auto site = URL::Site::serialize_for_partitioning(url.origin());
+        if (!site.has_value())
+            return false;
+        partition_context = HTTP::Cookie::PartitionContext { .top_level_site = site.release_value(), .has_cross_site_ancestor = false };
+        return true;
+    };
+    if (accept())
+        return;
+
+    // NB: An HTTP(S) URL is never same-site with the context of an extension's page or worker, so a same-site status
+    //     that the Hub did not take is LibFetch's claim, which then has no effect.
+    same_site_context.status = HTTP::Cookie::SameSiteStatus::CrossSite;
+}
+
 void Application::configure_request_server_control_client(Requests::RequestControlClient& control_client)
 {
     // NB: Each RequestServer counts the IDs of its webRequest decisions from its own start.
@@ -3289,12 +3327,14 @@ void Application::configure_request_server_control_client(Requests::RequestContr
             on_died();
     };
 
-    control_client.on_store_response_cookies_and_hsts_policy = [](int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, HTTP::Cookie::SameSiteContext same_site_context, Vector<HTTP::Cookie::ParsedCookie> const& cookies, Optional<HTTP::HSTS::ParsedHSTSPolicy> const& hsts_policy) {
+    control_client.on_store_response_cookies_and_hsts_policy = [](int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, Vector<HTTP::Cookie::ParsedCookie> const& cookies, Optional<HTTP::HSTS::ParsedHSTSPolicy> const& hsts_policy) {
         auto session = the().session_for_request_server_client(client_id);
         if (!session)
             return;
 
+        // NB: The client must be bound to the context that it names before the Hub may give it another one.
         if (the().request_server_client_may_use_cookies_in(client_id, partition_context)) {
+            use_cookies_as_extension_with_host_permission(client_id, url, partition_context, same_site_context);
             for (auto const& cookie : cookies)
                 session->cookie_jar->set_cookie(url, cookie, HTTP::Cookie::Source::Http, partition_context, same_site_context);
         }
@@ -3303,12 +3343,14 @@ void Application::configure_request_server_control_client(Requests::RequestContr
             session->hsts_store->store_policy(url.host()->get<String>(), *hsts_policy);
     };
 
-    control_client.on_retrieve_http_cookie = [](int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, HTTP::Cookie::SameSiteContext same_site_context) -> String {
+    control_client.on_retrieve_http_cookie = [](int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context) -> String {
         auto session = the().session_for_request_server_client(client_id);
         if (!session)
             return {};
+        // NB: The client must be bound to the context that it names before the Hub may give it another one.
         if (!the().request_server_client_may_use_cookies_in(client_id, partition_context))
             return {};
+        use_cookies_as_extension_with_host_permission(client_id, url, partition_context, same_site_context);
         auto& cookie_jar = *session->cookie_jar;
         if constexpr (!REQUESTSERVER_WIRE_DEBUG)
             return cookie_jar.get_cookie(url, HTTP::Cookie::Source::Http, partition_context, same_site_context);

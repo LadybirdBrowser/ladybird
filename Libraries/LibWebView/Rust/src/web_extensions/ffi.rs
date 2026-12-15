@@ -4314,3 +4314,16 @@ pub unsafe extern "C" fn web_extensions_bookmarks_result(
         unsafe { on_answer(ctx, is_error, FfiBytes::from_slice(string.as_bytes())) };
     });
 }
+
+/// Whether a host permission of the extension grants the host of the URL.
+///
+/// # Safety
+/// `url` must lend its bytes for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_has_host_permission(extension: &FfiExtension, url: FfiBytes) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let url = unsafe { url.to_string_lossy() };
+        parse_url(&url).is_some_and(|url| extension.tabs.has_host_access(&url, None))
+    })
+}
