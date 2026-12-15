@@ -10,7 +10,7 @@ use crate::video_toolbox::frameworks::*;
 use ak::time::Duration;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::codec_parameters::{ParsedCodec, normalize_parsed_codec_for_support_keying};
-use libmedia_rust::codecs::nal_unit::NALUnitFraming;
+use libmedia_rust::codecs::nal_unit::{NALUnitFraming, write_length_prefixed_frame_from_annex_b};
 use libmedia_rust::codecs::stream_format_tracker::{
     AV1StreamFormatTracker, H264StreamFormatTracker, H265StreamFormatTracker, StreamFormatTracker,
     StreamFormatTrackerImplementation, VP9StreamFormatTracker,
@@ -514,6 +514,14 @@ impl FormatState {
         Ok(())
     }
 
+    fn nal_unit_framing(&self) -> Option<NALUnitFraming> {
+        match self.tracker.implementation() {
+            StreamFormatTrackerImplementation::H264(tracker) => Some(tracker.nal_unit_framing()),
+            StreamFormatTrackerImplementation::H265(tracker) => Some(tracker.nal_unit_framing()),
+            _ => None,
+        }
+    }
+
     fn decoder_format(&self) -> Option<DecoderFormat> {
         match self.tracker.implementation() {
             StreamFormatTrackerImplementation::H264(tracker) => h264_decoder_format(tracker),
@@ -522,6 +530,14 @@ impl FormatState {
             StreamFormatTrackerImplementation::AV1(tracker) => av1_tracker_decoder_format(tracker),
             _ => None,
         }
+    }
+}
+
+// Frames in the format of Annex B are given to the session with four-byte lengths in place of their start codes.
+fn nal_unit_length_size_of_samples(framing: NALUnitFraming) -> u8 {
+    match framing {
+        NALUnitFraming::LengthPrefixed(length_size) => length_size,
+        NALUnitFraming::AnnexB => 4,
     }
 }
 
@@ -575,7 +591,7 @@ fn h264_decoder_format(tracker: &H264StreamFormatTracker) -> Option<DecoderForma
             set_pointers.len(),
             set_pointers.as_ptr(),
             set_sizes.as_ptr(),
-            i32::from(tracker.nal_unit_length_size()),
+            i32::from(nal_unit_length_size_of_samples(tracker.nal_unit_framing())),
             &raw mut description,
         )
     } != NO_ERR
@@ -682,7 +698,7 @@ fn h265_decoder_format(tracker: &H265StreamFormatTracker) -> Option<DecoderForma
             set_pointers.len(),
             set_pointers.as_ptr(),
             set_sizes.as_ptr(),
-            i32::from(tracker.nal_unit_length_size()),
+            i32::from(nal_unit_length_size_of_samples(tracker.nal_unit_framing())),
             std::ptr::null(),
             &raw mut description,
         )
@@ -827,11 +843,7 @@ fn av1_tracker_decoder_format(tracker: &AV1StreamFormatTracker) -> Option<Decode
 fn create_format_state(codec_id: CodecID, codec_initialization_data: &[u8]) -> DecoderErrorOr<FormatState> {
     match codec_id {
         CodecID::H264 | CodecID::H265 | CodecID::VP9 | CodecID::AV1 => {
-            let tracker = StreamFormatTracker::create(
-                &ParsedCodec::new(codec_id),
-                codec_initialization_data,
-                NALUnitFraming::LengthPrefixed,
-            )?;
+            let tracker = StreamFormatTracker::create(&ParsedCodec::new(codec_id), codec_initialization_data)?;
             Ok(FormatState::new(tracker))
         }
         _ => Err(DecoderError::format(
@@ -960,6 +972,8 @@ pub struct VideoToolboxVideoDecoder {
     format_state: FormatState,
     bitstream_analysis: VideoBitstreamAnalysis,
     session: Option<Session>,
+    // Kept between frames so that converting each one from the format of Annex B reuses its storage.
+    length_prefixed_frame: Vec<u8>,
     // ITU-T H.265 (07/2024), 8.1.3: the IRAP picture decoding starts at has NoRaslOutputFlag set, which gives the
     // RASL pictures associated with it PicOutputFlag equal to 0.
     awaiting_first_submitted_frame: bool,
@@ -1220,6 +1234,7 @@ impl VideoToolboxVideoDecoder {
             format_state,
             bitstream_analysis,
             session: None,
+            length_prefixed_frame: Vec::new(),
             awaiting_first_submitted_frame: true,
             discarding_open_gop_leading_pictures: false,
             shared: Arc::new(SharedState {
@@ -1408,7 +1423,11 @@ impl VideoDecoder for VideoToolboxVideoDecoder {
             return Ok(());
         }
 
-        let data = coded_frame.data();
+        let mut data = coded_frame.data();
+        if self.format_state.nal_unit_framing() == Some(NALUnitFraming::AnnexB) {
+            write_length_prefixed_frame_from_annex_b(data, &mut self.length_prefixed_frame);
+            data = &self.length_prefixed_frame;
+        }
 
         let mut block_was_released = false;
         unsafe extern "C" fn free_block(reference: *mut c_void, _: *mut c_void, _: usize) {

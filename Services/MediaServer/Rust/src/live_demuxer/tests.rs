@@ -7,8 +7,6 @@
 use super::*;
 use crate::tests::*;
 use libaudio_rust::channel_map::ChannelMap;
-use libmedia_rust::codecs::h264;
-use libmedia_rust::codecs::nal_unit::NALUnitIterator;
 use libmedia_rust::media_time::MediaTimeProgression;
 use std::sync::atomic::AtomicUsize;
 
@@ -352,18 +350,8 @@ fn h264_access_unit(is_keyframe: bool) -> Box<[u8]> {
     data.into_boxed_slice()
 }
 
-fn length_prefixed_nal_units(frame: &CodedFrame) -> Vec<&[u8]> {
-    let mut nal_units = Vec::new();
-    let mut iterator = NALUnitIterator::new(frame.data(), 4);
-    for nal_unit in iterator.by_ref() {
-        nal_units.push(nal_unit);
-    }
-    assert!(!iterator.has_error());
-    nal_units
-}
-
 #[test]
-fn h264_is_handed_out_length_prefixed_with_a_configuration_record() {
+fn h264_is_handed_out_as_given_without_a_configuration_record() {
     let event_loop = ManuallyPumpedEventLoop::create();
     let clock = advancing_clock_at(Duration::from_seconds(1));
     let demuxer = create_video_demuxer(&event_loop, &clock);
@@ -392,30 +380,55 @@ fn h264_is_handed_out_length_prefixed_with_a_configuration_record() {
     assert_eq!(tracks[0].video_data().pixel_height, 480);
 
     let keyframe = reader.get_next_sample_for_track().unwrap();
-    let configuration = keyframe.new_codec_configuration();
-    assert!(configuration.is_some());
-    let sets = h264::parse_parameter_sets_from_configuration_record(configuration.unwrap());
-    assert!(sets.is_some());
-    let sets = sets.unwrap();
-    assert_eq!(sets.nal_unit_length_size, 4);
-    assert_eq!(sets.sequence.len(), 1);
-    assert_eq!(sets.picture.len(), 1);
-    let nal_units = length_prefixed_nal_units(&keyframe);
-    assert_eq!(nal_units.len(), 4);
-    assert_eq!(nal_units[1][0] & 0x1f, 7);
-    assert!(nal_units[1] == sets.sequence[0]);
-    assert_eq!(nal_units[3][0] & 0x1f, 5);
+    assert_eq!(keyframe.new_codec_configuration(), Some(&[][..]));
+    assert_eq!(*keyframe.data(), *h264_access_unit(true));
 
-    // The same parameter sets don't configure the decoder again.
     let delta_frame = reader.get_next_sample_for_track().unwrap();
     assert!(delta_frame.new_codec_configuration().is_none());
-    assert_eq!(length_prefixed_nal_units(&delta_frame).len(), 2);
+    assert_eq!(*delta_frame.data(), *h264_access_unit(false));
     assert!(
         reader
             .get_next_sample_for_track()
             .unwrap()
             .new_codec_configuration()
             .is_none()
+    );
+}
+
+// The decoder is chosen by the SPS of the frame it starts from, so parameter sets that came earlier are not enough.
+#[test]
+fn an_h264_keyframe_needs_its_own_sequence_parameter_set_to_start_from() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let clock = advancing_clock_at(Duration::from_seconds(1));
+    let demuxer = create_video_demuxer(&event_loop, &clock);
+    let mut reader = create_reader(&demuxer);
+
+    let mut parameter_sets_alone = h264_access_unit(true).into_vec();
+    parameter_sets_alone.truncate(parameter_sets_alone.len() - 7);
+    demuxer.push_video_frame(
+        CodecID::H264,
+        FrameFlags::None,
+        clock.anchor,
+        parameter_sets_alone.into_boxed_slice(),
+    );
+    let idr_slice_alone: [u8; 8] = [0, 0, 0, 1, 0x65, 0x88, 0x84, 0x0e];
+    demuxer.push_video_frame(
+        CodecID::H264,
+        FrameFlags::Keyframe,
+        clock.anchor + milliseconds(33),
+        Box::new(idr_slice_alone),
+    );
+    demuxer.push_video_frame(
+        CodecID::H264,
+        FrameFlags::Keyframe,
+        clock.anchor + milliseconds(66),
+        h264_access_unit(true),
+    );
+    demuxer.end();
+    let keyframe = reader.get_next_sample_for_track().unwrap();
+    assert_eq!(
+        keyframe.presentation_timestamp(),
+        Duration::from_seconds(1) + milliseconds(66) + DELAY
     );
 }
 
@@ -449,7 +462,7 @@ fn an_h264_keyframe_needs_its_parameter_sets_to_start_from() {
         keyframe.presentation_timestamp(),
         Duration::from_seconds(1) + milliseconds(33) + DELAY
     );
-    assert!(keyframe.new_codec_configuration().is_some());
+    assert_eq!(keyframe.new_codec_configuration(), Some(&[][..]));
 }
 
 #[test]

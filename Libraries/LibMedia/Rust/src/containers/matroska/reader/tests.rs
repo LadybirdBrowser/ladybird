@@ -2071,3 +2071,98 @@ fn a_duration_parsed_from_the_packet_takes_precedence_over_the_default_duration(
         (Duration::zero(), Some(Duration::from_milliseconds(20)))
     );
 }
+
+// The parameter sets of an AVCDecoderConfigurationRecord, with the size of the lengths before NAL units.
+fn parameter_sets_and_length_size_of_avc_configuration_record(record: &[u8]) -> (Vec<&[u8]>, usize) {
+    let length_size = usize::from(record[4] & 0b11) + 1;
+    let mut parameter_sets = Vec::new();
+    let mut position = 5;
+    for count_mask in [0b1_1111u8, 0xff] {
+        let count = record[position] & count_mask;
+        position += 1;
+        for _ in 0..count {
+            let size = usize::from(u16::from_be_bytes([record[position], record[position + 1]]));
+            parameter_sets.push(&record[position + 2..position + 2 + size]);
+            position += 2 + size;
+        }
+    }
+    (parameter_sets, length_size)
+}
+
+fn annex_b_frame_from_length_prefixed(parameter_sets: &[&[u8]], frame: &[u8], length_size: usize) -> Vec<u8> {
+    let mut annex_b_frame = Vec::new();
+    for parameter_set in parameter_sets {
+        annex_b_frame.extend_from_slice(&[0, 0, 0, 1]);
+        annex_b_frame.extend_from_slice(parameter_set);
+    }
+    let mut position = 0;
+    while position < frame.len() {
+        let size = frame[position..position + length_size]
+            .iter()
+            .fold(0usize, |size, &byte| (size << 8) | usize::from(byte));
+        annex_b_frame.extend_from_slice(&[0, 0, 0, 1]);
+        annex_b_frame.extend_from_slice(&frame[position + length_size..position + length_size + size]);
+        position += length_size + size;
+    }
+    annex_b_frame
+}
+
+#[test]
+fn avc_frames_in_the_format_of_annex_b_without_a_configuration_record_are_handed_out_unchanged() {
+    let original_data = read_test_file("./avc_in_matroska.mkv");
+    let original_stream = IncrementallyPopulatedStream::create_from_data(&original_data);
+    let original_reader = reader_from_stream(&original_stream).unwrap();
+    let configuration_record = original_reader
+        .track_for_track_number(1)
+        .unwrap()
+        .codec_private_data()
+        .to_vec();
+    let (parameter_sets, length_size) =
+        parameter_sets_and_length_size_of_avc_configuration_record(&configuration_record);
+
+    let mut original_cursor = original_stream.create_cursor();
+    let mut iterator = original_reader.create_sample_iterator(Some(1)).unwrap();
+    let mut annex_b_frames = Vec::new();
+    for _ in 0..2 {
+        let block = iterator.next_block(&mut *original_cursor).unwrap();
+        let is_keyframe = block.only_keyframes();
+        let mut frames = iterator.get_frames(&mut *original_cursor, block).unwrap();
+        let in_band_parameter_sets = if is_keyframe { parameter_sets.as_slice() } else { &[] };
+        let annex_b_frame = annex_b_frame_from_length_prefixed(in_band_parameter_sets, &frames.remove(0), length_size);
+        annex_b_frames.push((is_keyframe, annex_b_frame));
+    }
+    assert!(annex_b_frames[0].0);
+    assert!(!annex_b_frames[1].0);
+
+    let append_cluster_contents = |data: &mut Vec<u8>| {
+        for (index, (is_keyframe, frame)) in annex_b_frames.iter().enumerate() {
+            let mut block = vec![0x81, 0, (index * 40) as u8, if *is_keyframe { 0x80 } else { 0x00 }];
+            block.extend_from_slice(frame);
+            append_ebml_id(data, SIMPLE_BLOCK_ID);
+            append_ebml_size(data, block.len() as u64, 4);
+            data.extend_from_slice(&block);
+        }
+    };
+    let avc_track_without_a_configuration_record = TestTrack {
+        number: 1,
+        track_type: 1,
+        codec_id: "V_MPEG4/ISO/AVC",
+        default_duration: Some(40_000_000),
+    };
+    let data = make_matroska_with_tracks(&[avc_track_without_a_configuration_record], &append_cluster_contents);
+    let stream = IncrementallyPopulatedStream::create_from_data(&data);
+    let demuxer = create_demuxer(&stream).unwrap();
+    let track = demuxer
+        .get_preferred_track_for_type(MediaTrackType::Video)
+        .unwrap()
+        .unwrap();
+    let mut context = demuxer.create_context_for_track(&track).unwrap();
+
+    let keyframe = context.get_next_sample_for_track().unwrap();
+    assert_eq!(*keyframe.data(), *annex_b_frames[0].1);
+    assert_eq!(keyframe.new_codec_configuration(), Some(&[][..]));
+
+    let inter_frame = context.get_next_sample_for_track().unwrap();
+    assert_eq!(*inter_frame.data(), *annex_b_frames[1].1);
+    assert!(inter_frame.new_codec_configuration().is_none());
+}

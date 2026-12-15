@@ -4,10 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::codec_id::CodecID;
 use crate::codecs::bit_reader::{BitReader, ReadBits};
 use crate::codecs::codec_string::next_is_any_of;
 use crate::codecs::dolby_vision::dolby_vision_maximum_scene_luminance;
-use crate::codecs::nal_unit::{CONFIGURATION_RECORD_NAL_UNIT_LENGTH_SIZE, NALUnitIterator};
+use crate::codecs::nal_unit::{
+    CONFIGURATION_RECORD_NAL_UNIT_LENGTH_SIZE, FrameNALUnitIterator, NALUnitFraming, NALUnitIterator,
+    configuration_is_annex_b,
+};
 use crate::codecs::rbsp_bit_reader::RBSPBitReader;
 use crate::codecs::supplemental_enhancement_information::{
     alpha_type_of_sei_payload, high_dynamic_range_metadata_of_sei_payload,
@@ -183,6 +187,12 @@ impl Default for ParameterSets<'_> {
     }
 }
 
+impl ParameterSets<'_> {
+    pub fn nal_unit_framing(&self) -> NALUnitFraming {
+        NALUnitFraming::LengthPrefixed(self.nal_unit_length_size)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NALUnitHeader {
     pub nal_unit_type: u8,
@@ -201,11 +211,9 @@ pub struct SequenceParameterSet {
     pub sps_seq_parameter_set_id: u8,
     pub sps_video_parameter_set_id: u8,
     pub sps_max_sub_layers_minus1: u8,
-    pub sps_temporal_id_nesting_flag: bool,
     pub sps_max_num_reorder_pics: u8,
     pub chroma_format_idc: u8,
     pub bit_depth_luma: u8,
-    pub bit_depth_chroma: u8,
     pub pic_width_in_luma_samples: u32,
     pub pic_height_in_luma_samples: u32,
     // The size within the conformance window, or zero when the window is out of range.
@@ -412,20 +420,20 @@ fn offset_within(nal_unit: &[u8], data: &[u8]) -> usize {
 }
 
 pub struct BaseLayerRestriction {
-    nal_unit_length_size: u8,
+    nal_unit_framing: NALUnitFraming,
 }
 
 impl Default for BaseLayerRestriction {
     fn default() -> Self {
         Self {
-            nal_unit_length_size: 4,
+            nal_unit_framing: NALUnitFraming::AnnexB,
         }
     }
 }
 
-fn restricted_frame_data(frame_data: &[u8], nal_unit_length_size: u8) -> ErrorOr<Option<Vec<u8>>> {
+fn restricted_frame_data(frame_data: &[u8], nal_unit_framing: NALUnitFraming) -> ErrorOr<Option<Vec<u8>>> {
     let mut restricted_data: Option<Vec<u8>> = None;
-    for nal_unit in NALUnitIterator::new(frame_data, nal_unit_length_size) {
+    for nal_unit in FrameNALUnitIterator::new(frame_data, nal_unit_framing) {
         if !video_parameter_set_declares_enhancement_layers(nal_unit) {
             continue;
         }
@@ -443,10 +451,14 @@ fn restricted_frame_data(frame_data: &[u8], nal_unit_length_size: u8) -> ErrorOr
 impl BaseLayerRestriction {
     // Empty if no video parameter set needs restricting.
     pub fn restricted_configuration(&mut self, configuration_record: &[u8]) -> ErrorOr<Option<Vec<u8>>> {
+        if configuration_is_annex_b(CodecID::H265, configuration_record) {
+            self.nal_unit_framing = NALUnitFraming::AnnexB;
+            return Ok(None);
+        }
         let Some(sets) = parse_parameter_sets_from_configuration_record(configuration_record) else {
             return Ok(None);
         };
-        self.nal_unit_length_size = sets.nal_unit_length_size;
+        self.nal_unit_framing = sets.nal_unit_framing();
         if !sets
             .video
             .iter()
@@ -471,7 +483,7 @@ impl BaseLayerRestriction {
         if let Some(configuration) = configuration {
             restricted_configuration = self.restricted_configuration(configuration)?;
         }
-        let restricted_data = restricted_frame_data(frame.data(), self.nal_unit_length_size)?;
+        let restricted_data = restricted_frame_data(frame.data(), self.nal_unit_framing)?;
         if restricted_configuration.is_none() && restricted_data.is_none() {
             return Ok(None);
         }
@@ -803,7 +815,7 @@ pub fn parse_sequence_parameter_set(nal_unit: &[u8]) -> Option<SequenceParameter
     let mut reader = RBSPBitReader::new(&nal_unit[NAL_UNIT_HEADER_SIZE..]);
     let sps_video_parameter_set_id = reader.read_bits::<u8>(4);
     let sps_max_sub_layers_minus1 = reader.read_bits::<u8>(3);
-    let sps_temporal_id_nesting_flag = reader.read_bit();
+    reader.skip_bits(1); // sps_temporal_id_nesting_flag
     // ITU-T H.265 (07/2024), 7.4.3.2.1: sps_max_sub_layers_minus1 is in the range 0 to 6.
     if reader.has_overrun() || sps_max_sub_layers_minus1 > 6 {
         return None;
@@ -890,11 +902,9 @@ pub fn parse_sequence_parameter_set(nal_unit: &[u8]) -> Option<SequenceParameter
         sps_seq_parameter_set_id: sps_seq_parameter_set_id as u8,
         sps_video_parameter_set_id,
         sps_max_sub_layers_minus1,
-        sps_temporal_id_nesting_flag,
         sps_max_num_reorder_pics: sps_max_num_reorder_pics.min(u32::from(MAXIMUM_REORDER_FRAME_COUNT)) as u8,
         chroma_format_idc: chroma_format_idc as u8,
         bit_depth_luma: bit_depth_luma_minus8.wrapping_add(8) as u8,
-        bit_depth_chroma: bit_depth_chroma_minus8.wrapping_add(8) as u8,
         pic_width_in_luma_samples,
         pic_height_in_luma_samples,
         width: if window_is_in_range {
@@ -1223,110 +1233,6 @@ pub fn parse_parameter_sets_from_configuration_record(record: &[u8]) -> Option<P
     }
 
     Some(parameter_sets)
-}
-
-// A configuration record holding the stored parameter sets, for frames whose NAL units each follow a four-byte
-// length. There is none until the store holds a PPS along with the SPS and VPS it refers to.
-// ISO/IEC 14496-15, 8.3.3.1.2: HEVCDecoderConfigurationRecord.
-pub fn configuration_record_from_parameter_sets(store: &ParameterSetStore) -> Option<Box<[u8]>> {
-    // Each array counts its parameter sets in 16 bits, and gives each a 16-bit length.
-    let fits = |nal_unit: &Vec<u8>| nal_unit.len() <= usize::from(u16::MAX);
-
-    // A parameter set is only of use alongside the sets it refers to.
-    let mut sequence_parameter_sets: Vec<&StoredSPS> = Vec::new();
-    for set in store.sequence_parameter_sets() {
-        let video_parameter_set = store.video_parameter_set(set.parameters.sps_video_parameter_set_id);
-        if fits(&set.nal_unit)
-            && video_parameter_set.is_some_and(|video_parameter_set| fits(&video_parameter_set.nal_unit))
-        {
-            sequence_parameter_sets.push(set);
-        }
-    }
-    let mut video_parameter_sets: Vec<&StoredVPS> = Vec::new();
-    for set in store.video_parameter_sets() {
-        let is_referenced = sequence_parameter_sets.iter().any(|sequence_parameter_set| {
-            sequence_parameter_set.parameters.sps_video_parameter_set_id == set.parameters.vps_video_parameter_set_id
-        });
-        if is_referenced {
-            video_parameter_sets.push(set);
-        }
-    }
-    let mut picture_parameter_sets: Vec<&StoredPPS> = Vec::new();
-    for set in store.picture_parameter_sets() {
-        let is_referenced = sequence_parameter_sets.iter().any(|sequence_parameter_set| {
-            sequence_parameter_set.parameters.sps_seq_parameter_set_id == set.parameters.pps_seq_parameter_set_id
-        });
-        if fits(&set.nal_unit) && is_referenced {
-            picture_parameter_sets.push(set);
-        }
-    }
-    if picture_parameter_sets.is_empty() {
-        return None;
-    }
-    video_parameter_sets.sort_by_key(|set| set.parameters.vps_video_parameter_set_id);
-    sequence_parameter_sets.sort_by_key(|set| set.parameters.sps_seq_parameter_set_id);
-    picture_parameter_sets.sort_by_key(|set| set.parameters.pps_pic_parameter_set_id);
-
-    // The record takes its format from the first SPS. Its general_profile_tier_level() is the 12 bytes after the
-    // first byte of the SPS.
-    let first = sequence_parameter_sets[0];
-    if first.parameters.bit_depth_luma > 15 || first.parameters.bit_depth_chroma > 15 {
-        return None;
-    }
-    const PROFILE_TIER_LEVEL_SIZE: usize = 12;
-    let mut profile_tier_level = [0u8; PROFILE_TIER_LEVEL_SIZE];
-    let mut reader = RBSPBitReader::new(&first.nal_unit[NAL_UNIT_HEADER_SIZE..]);
-    reader.skip_bits(8);
-    for byte in &mut profile_tier_level {
-        *byte = reader.read_bits::<u8>(8);
-    }
-    if reader.has_overrun() {
-        return None;
-    }
-
-    let mut record: Vec<u8> = Vec::new();
-    record.push(1); // configurationVersion
-    record.extend_from_slice(&profile_tier_level);
-    record.push(0xf0); // reserved, min_spatial_segmentation_idc
-    record.push(0x00);
-    record.push(0xfc); // reserved, parallelismType
-    record.push(0xfc | first.parameters.chroma_format_idc); // reserved, chromaFormat
-    record.push(0xf8 | first.parameters.bit_depth_luma.wrapping_sub(8)); // reserved, bitDepthLumaMinus8
-    record.push(0xf8 | first.parameters.bit_depth_chroma.wrapping_sub(8)); // reserved, bitDepthChromaMinus8
-    record.push(0x00); // avgFrameRate
-    record.push(0x00);
-    // constantFrameRate, numTemporalLayers, temporalIdNested, and a lengthSizeMinusOne of 3.
-    record.push(
-        (first.parameters.sps_max_sub_layers_minus1.wrapping_add(1) << 3)
-            | (if first.parameters.sps_temporal_id_nesting_flag {
-                0x04
-            } else {
-                0
-            })
-            | 3,
-    );
-    record.push(3); // numOfArrays
-    fn append_array<Parameters>(record: &mut Vec<u8>, nal_unit_type: u8, sets: &[&StoredParameterSet<Parameters>]) {
-        // array_completeness is 0, as the frames may carry parameter sets of their own.
-        record.push(nal_unit_type);
-        record.extend_from_slice(&(sets.len() as u16).to_be_bytes());
-        for set in sets {
-            record.extend_from_slice(&(set.nal_unit.len() as u16).to_be_bytes());
-            record.extend_from_slice(&set.nal_unit);
-        }
-    }
-    append_array(&mut record, VIDEO_PARAMETER_SET_NAL_UNIT_TYPE, &video_parameter_sets);
-    append_array(
-        &mut record,
-        SEQUENCE_PARAMETER_SET_NAL_UNIT_TYPE,
-        &sequence_parameter_sets,
-    );
-    append_array(
-        &mut record,
-        PICTURE_PARAMETER_SET_NAL_UNIT_TYPE,
-        &picture_parameter_sets,
-    );
-    Some(record.into_boxed_slice())
 }
 
 // general_profile_idc 1, Main.

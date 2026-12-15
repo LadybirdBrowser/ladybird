@@ -32,8 +32,7 @@ fn h264_picture_size_is_that_of_the_sequence_parameter_set_its_slices_use() {
     }
     assert_eq!(h264::picture_parameter_set_id_of_slice(&idr_slice), Some(0));
 
-    let mut tracker =
-        StreamFormatTracker::create(&ParsedCodec::new(CodecID::H264), &[], NALUnitFraming::AnnexB).unwrap();
+    let mut tracker = StreamFormatTracker::create(&ParsedCodec::new(CodecID::H264), &[]).unwrap();
     assert_eq!(tracker.picture_size(), None);
     assert!(tracker.apply_frame_data(&keyframe).unwrap());
     assert_eq!(tracker.picture_size(), Some(IntSize::new(1918, 1080)));
@@ -60,12 +59,7 @@ fn h265_picture_size_is_that_of_the_sequence_parameter_set_its_slices_use() {
         &HEVC_SEQUENCE_PARAMETER_SET,
         &HEVC_PICTURE_PARAMETER_SET,
     );
-    let mut tracker = StreamFormatTracker::create(
-        &ParsedCodec::new(CodecID::H265),
-        &configuration,
-        NALUnitFraming::LengthPrefixed,
-    )
-    .unwrap();
+    let mut tracker = StreamFormatTracker::create(&ParsedCodec::new(CodecID::H265), &configuration).unwrap();
     assert_eq!(tracker.picture_size(), None);
     let keyframe = frame_of(&[&idr_slice]);
     assert!(tracker.apply_frame_data(&keyframe).unwrap());
@@ -84,8 +78,7 @@ fn vp8_picture_size_is_that_of_the_last_keyframe() {
     // An interframe's tag has its lowest bit set, and has no size.
     let interframe: [u8; 10] = [0x11, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
 
-    let mut tracker =
-        StreamFormatTracker::create(&ParsedCodec::new(CodecID::VP8), &[], NALUnitFraming::LengthPrefixed).unwrap();
+    let mut tracker = StreamFormatTracker::create(&ParsedCodec::new(CodecID::VP8), &[]).unwrap();
     assert_eq!(tracker.picture_size(), None);
     assert!(tracker.apply_frame_data(&keyframe).unwrap());
     assert_eq!(tracker.picture_size(), Some(IntSize::new(320, 240)));

@@ -5,7 +5,7 @@
  */
 
 use super::*;
-use crate::ffmpeg::ffmpeg_video_decoder::tests::{DemuxedTrack, demux_preferred_track};
+use crate::ffmpeg::ffmpeg_video_decoder::tests::{DemuxedTrack, annex_b_frames_of, demux_preferred_track};
 use crate::tests::{
     HEVC_DOLBY_VISION_RPUS_SCENE_PEAKS, HEVC_HDR10_PLUS_IN_SEI_SCENE_PEAKS, ScenePeakChecker, assert_approximate,
 };
@@ -171,6 +171,69 @@ fn hevc_10bit() {
     for index in (0..luma.len().saturating_sub(1)).step_by(2) {
         assert!((luma[index + 1] & 0xFC) == 0);
     }
+}
+
+// Returns how many frames came out, or None if this machine has no decoder for the stream.
+fn decode_without_a_configuration_record(path: &str, mode: Mode, expected_size: Size<u32>) -> Option<usize> {
+    let mut demuxed = create_demuxer_and_video_track(path);
+    let frames = annex_b_frames_of(&mut demuxed);
+    let mut decoder = match WindowsMediaFoundationVideoDecoder::try_create(frames[0].codec_id(), &[], mode) {
+        Ok(decoder) => decoder,
+        Err(error) => {
+            assert_eq!(error.category(), DecoderErrorCategory::NotImplemented);
+            ak::warnln!("Media Foundation has no decoder for {}, skipping", frames[0].codec_id());
+            return None;
+        }
+    };
+
+    let mut frame_count = 0;
+    let mut check_frame = |frame: &VideoFrame| {
+        assert_eq!(frame.size(), expected_size);
+        frame_count += 1;
+    };
+    let mut taker = FrameTaker {
+        color_metadata: demuxed.track.video_data().color_metadata,
+        last_timestamp: Duration::min(),
+        result: DecodeResult {
+            frame_count: 0,
+            first_frame: None,
+        },
+        check_frame: &mut check_frame,
+    };
+    for frame in &frames {
+        if let Err(error) = decoder.receive_coded_data(frame, DecodeIntent::Output) {
+            assert_eq!(error.category(), DecoderErrorCategory::NotImplemented);
+            ak::warnln!(
+                "Media Foundation refused {}: {}, skipping",
+                frame.codec_id(),
+                error.description()
+            );
+            return None;
+        }
+        taker.take_decoded_frames(&mut decoder, DecoderErrorCategory::NeedsMoreInput);
+    }
+    decoder.signal_end_of_stream();
+    taker.take_decoded_frames(&mut decoder, DecoderErrorCategory::EndOfStream);
+    Some(taker.result.frame_count)
+}
+
+#[test]
+fn h264_without_a_configuration_record() {
+    let Some(frame_count) = decode_without_a_configuration_record("./avc.mp4", Mode::Software, Size::new(854, 480))
+    else {
+        return;
+    };
+    assert_eq!(frame_count, 50);
+}
+
+#[test]
+fn hevc_without_a_configuration_record() {
+    let Some(frame_count) =
+        decode_without_a_configuration_record("./hevc_10bit.mp4", Mode::Software, Size::new(560, 320))
+    else {
+        return;
+    };
+    assert_eq!(frame_count, 30);
 }
 
 #[test]

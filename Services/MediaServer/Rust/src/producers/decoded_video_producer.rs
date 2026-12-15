@@ -9,8 +9,7 @@ use crate::decoders::registry::create_video_decoder;
 use ak::time::{Duration, MonotonicTime};
 use libcore_rust::event_loop_handle::EventLoopHandle;
 use libmedia_rust::codec_id::CodecID;
-use libmedia_rust::codec_parameters::{ParsedCodec, parsed_codec_for_coded_frame};
-use libmedia_rust::codecs::nal_unit::NALUnitFraming;
+use libmedia_rust::codec_parameters::{ParsedCodec, coded_frame_describes_its_codec, parsed_codec_for_coded_frame};
 use libmedia_rust::codecs::non_reference_frame_detector::NonReferenceFrameDetector;
 use libmedia_rust::codecs::stream_format_tracker::StreamFormatTracker;
 use libmedia_rust::coded_frame::CodedFrame;
@@ -266,6 +265,8 @@ struct DecodeThreadState {
     // Only the decode thread uses this, and only while reporting.
     format_tracker: Option<Box<StreamFormatTracker>>,
     decoder: Option<Box<dyn VideoDecoder>>,
+    // Set while no decoder can be chosen until a frame of a stream without a configuration record carries an SPS.
+    awaiting_sequence_parameter_set: bool,
     non_reference_frame_detector: NonReferenceFrameDetector,
     decoder_needs_keyframe_next_seek: bool,
     decoder_is_draining_before_unavailable_data: bool,
@@ -287,6 +288,7 @@ impl DecodeThreadState {
             replacement_decoder: None,
             format_tracker: None,
             decoder: None,
+            awaiting_sequence_parameter_set: false,
             non_reference_frame_detector: NonReferenceFrameDetector::default(),
             decoder_needs_keyframe_next_seek: false,
             decoder_is_draining_before_unavailable_data: false,
@@ -710,8 +712,7 @@ impl ThreadData {
             if decode_thread.codec.codec_id() == frame.codec_id() {
                 configured_codec = decode_thread.codec;
             }
-            let Ok(tracker) = StreamFormatTracker::create(&configured_codec, &[], NALUnitFraming::LengthPrefixed)
-            else {
+            let Ok(tracker) = StreamFormatTracker::create(&configured_codec, &[]) else {
                 return;
             };
             decode_thread.format_tracker = Some(tracker);
@@ -780,6 +781,15 @@ impl ThreadData {
         intent: DecodeIntent,
     ) -> DecoderErrorOr<()> {
         assert!(decode_thread.frame_awaiting_decoder_replacement.is_none());
+        // The frames after one that was skipped for lacking an SPS start the decode sequence in its place.
+        let frame_with_configuration;
+        let mut frame = frame;
+        if decode_thread.awaiting_sequence_parameter_set && frame.new_codec_configuration().is_none() {
+            let mut copy = frame.clone();
+            copy.set_new_codec_configuration(Box::default());
+            frame_with_configuration = copy;
+            frame = &frame_with_configuration;
+        }
         if frame.new_codec_configuration().is_some() {
             decode_thread.codec = parsed_codec_for_coded_frame(frame, self.track.parsed_codec());
         }
@@ -790,6 +800,10 @@ impl ThreadData {
             || decode_thread.decoder_was_created_for_alpha_coded_beside_pictures
                 != has_flag(frame.flags(), FrameFlags::AlphaIsCodedBesidePictures);
         if decode_thread.decoder.is_none() {
+            decode_thread.awaiting_sequence_parameter_set = !coded_frame_describes_its_codec(frame);
+            if decode_thread.awaiting_sequence_parameter_set {
+                return Ok(());
+            }
             // A decoder that could not decode the stream is passed over for the next one. A stream of another kind is
             // offered every decoder again.
             let mut decoder_to_pass_over =

@@ -4,14 +4,20 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::codec_id::CodecID;
+
 // How the NAL units of an H.264 or H.265 frame are delimited. A container prefixes each with its length, and the byte
 // stream format of Annex B puts a start code before each.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NALUnitFraming {
-    #[default]
-    LengthPrefixed,
+    // The length before each NAL unit takes this many bytes.
+    LengthPrefixed(u8),
     AnnexB,
+}
+
+// ISO/IEC 14496-15: an H.264 or H.265 stream without a configuration record is in the byte stream format of Annex B.
+pub fn configuration_is_annex_b(codec_id: CodecID, configuration: &[u8]) -> bool {
+    matches!(codec_id, CodecID::H264 | CodecID::H265) && configuration.is_empty()
 }
 
 // H.264 and H.265 configuration records both prefix their stored parameter sets with a 16-bit length.
@@ -122,16 +128,51 @@ impl<'a> Iterator for AnnexBNALUnitIterator<'a> {
     }
 }
 
-// The frame's NAL units, each following a four-byte length in place of a start code.
-pub fn length_prefixed_frame_from_annex_b(annex_b_frame: &[u8]) -> Box<[u8]> {
-    const NAL_UNIT_LENGTH_SIZE: usize = 4;
-    let mut frame: Vec<u8> = Vec::with_capacity(annex_b_frame.len().wrapping_add(NAL_UNIT_LENGTH_SIZE));
-    for nal_unit in AnnexBNALUnitIterator::new(annex_b_frame) {
-        let size = (nal_unit.len() as u32).to_be_bytes();
-        frame.extend_from_slice(&size);
-        frame.extend_from_slice(nal_unit);
+// Walks the NAL units of a frame in either framing.
+#[derive(Clone)]
+pub enum FrameNALUnitIterator<'a> {
+    LengthPrefixed(NALUnitIterator<'a>),
+    AnnexB(AnnexBNALUnitIterator<'a>),
+}
+
+impl<'a> FrameNALUnitIterator<'a> {
+    pub fn new(data: &'a [u8], framing: NALUnitFraming) -> Self {
+        match framing {
+            NALUnitFraming::LengthPrefixed(length_size) => {
+                Self::LengthPrefixed(NALUnitIterator::new(data, length_size))
+            }
+            NALUnitFraming::AnnexB => Self::AnnexB(AnnexBNALUnitIterator::new(data)),
+        }
     }
-    frame.into_boxed_slice()
+
+    // A byte stream in the format of Annex B has no lengths that could be invalid.
+    pub fn has_error(&self) -> bool {
+        match self {
+            Self::LengthPrefixed(iterator) => iterator.has_error(),
+            Self::AnnexB(_) => false,
+        }
+    }
+}
+
+impl<'a> Iterator for FrameNALUnitIterator<'a> {
+    type Item = &'a [u8];
+
+    fn next(&mut self) -> Option<&'a [u8]> {
+        match self {
+            Self::LengthPrefixed(iterator) => iterator.next(),
+            Self::AnnexB(iterator) => iterator.next(),
+        }
+    }
+}
+
+// Replaces the contents of the buffer with the frame's NAL units, each following a four-byte length in place of its
+// start code.
+pub fn write_length_prefixed_frame_from_annex_b(annex_b_frame: &[u8], length_prefixed_frame: &mut Vec<u8>) {
+    length_prefixed_frame.clear();
+    for nal_unit in AnnexBNALUnitIterator::new(annex_b_frame) {
+        length_prefixed_frame.extend_from_slice(&(nal_unit.len() as u32).to_be_bytes());
+        length_prefixed_frame.extend_from_slice(nal_unit);
+    }
 }
 
 #[cfg(test)]

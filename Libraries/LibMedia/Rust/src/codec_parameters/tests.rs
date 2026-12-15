@@ -721,3 +721,77 @@ fn bitstream_values_are_adopted_and_the_rest_kept() {
     codec.adopt_specified_values(&ParsedCodec::new(CodecID::H264));
     assert_eq!(codec_parameters_string(&codec), "avc1.4d401e");
 }
+
+fn annex_b_coded_frame(codec_id: CodecID, nal_units: &[&[u8]], configuration: Option<&[u8]>) -> CodedFrame {
+    let mut data: Vec<u8> = Vec::new();
+    for nal_unit in nal_units {
+        data.extend_from_slice(&[0, 0, 1]);
+        data.extend_from_slice(nal_unit);
+    }
+    CodedFrame::new(
+        codec_id,
+        Duration::zero(),
+        Duration::zero(),
+        Duration::zero(),
+        FrameFlags::Keyframe,
+        data.into(),
+        configuration.map(Into::into),
+    )
+}
+
+#[test]
+fn an_h264_stream_without_a_record_is_described_by_the_sequence_parameter_set_in_its_frame() {
+    use crate::codecs::h264::tests::AVC_640X360_SEQUENCE_PARAMETER_SET;
+    let idr_slice: [u8; 4] = [0x65, 0x88, 0x84, 0x00];
+    let sequence_parameter_set = h264::parse_sequence_parameter_set(&AVC_640X360_SEQUENCE_PARAMETER_SET).unwrap();
+    let frame = annex_b_coded_frame(
+        CodecID::H264,
+        &[&AVC_640X360_SEQUENCE_PARAMETER_SET, &idr_slice],
+        Some(&[]),
+    );
+
+    // The bitstream's SPS takes precedence over what the container says.
+    let container_codec = parse_codec_parameters_string("avc1.640028").unwrap();
+    let parsed = parsed_codec_for_coded_frame(&frame, &container_codec);
+    let parameters = parsed.h264_parameters().unwrap();
+    assert_eq!(parameters.profile_idc, sequence_parameter_set.profile_idc);
+    assert_eq!(
+        parameters.constraint_set_flags,
+        sequence_parameter_set.constraint_set_flags
+    );
+    assert_eq!(parameters.level_idc, sequence_parameter_set.level_idc);
+    assert!(coded_frame_describes_its_codec(&frame));
+
+    let frame_without_parameter_sets = annex_b_coded_frame(CodecID::H264, &[&idr_slice], Some(&[]));
+    assert!(!coded_frame_describes_its_codec(&frame_without_parameter_sets));
+    let continuing_frame = annex_b_coded_frame(CodecID::H264, &[&idr_slice], None);
+    assert!(coded_frame_describes_its_codec(&continuing_frame));
+}
+
+#[test]
+fn an_h265_stream_without_a_record_is_described_by_the_sequence_parameter_set_in_its_frame() {
+    use crate::codecs::h265::tests::{
+        HEVC_PICTURE_PARAMETER_SET, HEVC_SEQUENCE_PARAMETER_SET, HEVC_VIDEO_PARAMETER_SET,
+    };
+    let sequence_parameter_set = h265::parse_sequence_parameter_set(&HEVC_SEQUENCE_PARAMETER_SET).unwrap();
+    let frame = annex_b_coded_frame(
+        CodecID::H265,
+        &[
+            &HEVC_VIDEO_PARAMETER_SET,
+            &HEVC_SEQUENCE_PARAMETER_SET,
+            &HEVC_PICTURE_PARAMETER_SET,
+        ],
+        Some(&[]),
+    );
+
+    let parsed = parsed_codec_for_coded_frame(&frame, &ParsedCodec::new(CodecID::H265));
+    assert_eq!(*parsed.h265_parameters().unwrap(), sequence_parameter_set.parameters);
+    assert!(coded_frame_describes_its_codec(&frame));
+
+    let frame_without_sequence_parameter_set = annex_b_coded_frame(
+        CodecID::H265,
+        &[&HEVC_VIDEO_PARAMETER_SET, &HEVC_PICTURE_PARAMETER_SET],
+        Some(&[]),
+    );
+    assert!(!coded_frame_describes_its_codec(&frame_without_sequence_parameter_set));
+}

@@ -5,6 +5,7 @@
  */
 
 use crate::codec_id::CodecID;
+use crate::codecs::nal_unit::{AnnexBNALUnitIterator, configuration_is_annex_b};
 use crate::codecs::{aac, av1, h264, h265, mpeg4_audio, vp9};
 use crate::coded_frame::CodedFrame;
 use crate::color::coding_independent_code_points::{
@@ -486,13 +487,55 @@ fn parse_codec_config_from_frame_data(codec_id: CodecID, coded_data: &[u8]) -> O
     }
 }
 
+// The codec that an H.264 or H.265 sequence parameter set of the base layer describes. Empty for any other NAL unit.
+pub fn parsed_codec_of_sequence_parameter_set(codec_id: CodecID, nal_unit: &[u8]) -> Option<ParsedCodec> {
+    match codec_id {
+        CodecID::H264 => {
+            let set = h264::parse_sequence_parameter_set(nal_unit)?;
+            Some(ParsedCodec::from_h264(h264::Parameters {
+                profile_idc: set.profile_idc,
+                constraint_set_flags: set.constraint_set_flags,
+                level_idc: set.level_idc,
+            }))
+        }
+        CodecID::H265 => {
+            if h265::parse_nal_unit_header(nal_unit)?.nuh_layer_id != 0 {
+                return None;
+            }
+            let set = h265::parse_sequence_parameter_set(nal_unit)?;
+            Some(ParsedCodec::from_h265(set.parameters))
+        }
+        _ => None,
+    }
+}
+
+// The codec that the first sequence parameter set of an H.264 or H.265 frame in the format of Annex B describes.
+pub fn parsed_codec_of_annex_b_frame(codec_id: CodecID, data: &[u8]) -> Option<ParsedCodec> {
+    AnnexBNALUnitIterator::new(data).find_map(|nal_unit| parsed_codec_of_sequence_parameter_set(codec_id, nal_unit))
+}
+
+// Whether a frame that starts a decode sequence says enough about its codec to choose a decoder by. An H.264 or H.265
+// frame without a configuration record needs a sequence parameter set.
+pub fn coded_frame_describes_its_codec(coded_frame: &CodedFrame) -> bool {
+    let Some(configuration) = coded_frame.new_codec_configuration() else {
+        return true;
+    };
+    !configuration_is_annex_b(coded_frame.codec_id(), configuration)
+        || parsed_codec_of_annex_b_frame(coded_frame.codec_id(), coded_frame.data()).is_some()
+}
+
 pub fn parsed_codec_for_coded_frame(coded_frame: &CodedFrame, container_codec: &ParsedCodec) -> ParsedCodec {
     let codec_id = coded_frame.codec_id();
 
-    if let Some(frame_config) = coded_frame.new_codec_configuration()
-        && let Some(parsed_frame_config) = parse_configuration_record(codec_id, frame_config)
-    {
-        return parsed_frame_config;
+    if let Some(frame_config) = coded_frame.new_codec_configuration() {
+        if let Some(parsed_frame_config) = parse_configuration_record(codec_id, frame_config) {
+            return parsed_frame_config;
+        }
+        if configuration_is_annex_b(codec_id, frame_config)
+            && let Some(parsed_bitstream_config) = parsed_codec_of_annex_b_frame(codec_id, coded_frame.data())
+        {
+            return parsed_bitstream_config;
+        }
     }
 
     if container_codec.codec_id() == codec_id && container_codec.has_parameters() {

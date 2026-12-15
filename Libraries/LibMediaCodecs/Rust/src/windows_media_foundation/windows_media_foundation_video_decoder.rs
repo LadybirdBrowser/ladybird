@@ -19,7 +19,7 @@ use ak::ScopeGuard;
 use ak::time::Duration;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::codec_parameters::{ParsedCodec, parse_configuration_record};
-use libmedia_rust::codecs::nal_unit::{NALUnitFraming, NALUnitIterator};
+use libmedia_rust::codecs::nal_unit::{NALUnitFraming, NALUnitIterator, configuration_is_annex_b};
 use libmedia_rust::codecs::stream_format_tracker::StreamFormatTracker;
 use libmedia_rust::codecs::{h264, h265};
 use libmedia_rust::coded_frame::CodedFrame;
@@ -122,7 +122,7 @@ struct CachedTexture {
 }
 
 struct Transform {
-    transform: IMFTransform,
+    transform: Option<IMFTransform>,
     output_format: OutputFormat,
     // Absent until the transform has accepted an output type.
     output_stream_info: Option<OutputStreamInfo>,
@@ -142,13 +142,9 @@ struct Transform {
 }
 
 impl Transform {
-    fn new(
-        transform: IMFTransform,
-        ready_event: Option<ReadyEvent>,
-        decoder_thread_ready_event: Option<ReadyEvent>,
-    ) -> Self {
+    fn new(ready_event: Option<ReadyEvent>, decoder_thread_ready_event: Option<ReadyEvent>) -> Self {
         Self {
-            transform,
+            transform: None,
             output_format: OutputFormat::default(),
             output_stream_info: None,
             _ready_event: ready_event,
@@ -158,6 +154,10 @@ impl Transform {
             pending_input: None,
             pending_input_awaits_drain: false,
         }
+    }
+
+    fn created_transform(&self) -> &IMFTransform {
+        self.transform.as_ref().unwrap()
     }
 }
 
@@ -365,6 +365,42 @@ fn create_transform(
     )
 }
 
+// Whatever keeps a stream from being decoded into textures leaves it to the decoders tried after this one.
+fn cannot_decode_into_textures(codec_id: CodecID, error: &DecoderError) -> DecoderError {
+    DecoderError::format(
+        DecoderErrorCategory::NotImplemented,
+        format_args!(
+            "Media Foundation cannot decode {codec_id} into textures: {}",
+            error.description()
+        ),
+    )
+}
+
+fn create_texture_transform(
+    codec_id: CodecID,
+    coded_size: Option<Size<u32>>,
+    codec: &ParsedCodec,
+) -> DecoderErrorOr<IMFTransform> {
+    if !can_decode_into_textures(codec) {
+        return Err(DecoderError::with_description(
+            DecoderErrorCategory::NotImplemented,
+            "The Direct3D 12 device does not decode the stream",
+        ));
+    }
+    if codec_id == CodecID::H265 && coded_size.is_none() {
+        return Err(DecoderError::with_description(
+            DecoderErrorCategory::NotImplemented,
+            "The configuration names no HEVC picture size",
+        ));
+    }
+    if let Some(coded_size) = coded_size {
+        refuse_size_that_cannot_be_decoded_into_textures(codec_id, coded_size)?;
+    }
+    // The transform keeps a reference to the device manager.
+    let device_manager = create_device_manager()?;
+    create_transform(codec_id, coded_size, Some(&device_manager))
+}
+
 fn profile_is_decodable(codec: &ParsedCodec) -> bool {
     match codec.codec_id() {
         CodecID::H264 => {
@@ -475,7 +511,7 @@ pub struct WindowsMediaFoundationVideoDecoder {
     // Only present when the transform decodes into textures, which are handed out instead of being copied.
     surface_budget: Option<Arc<VideoSurfaceBudget>>,
 
-    nal_unit_length_size: u8,
+    nal_unit_framing: NALUnitFraming,
     // The transform never sees the configuration record, so its parameter sets are sent ahead of each keyframe.
     annex_b_parameter_sets: Vec<u8>,
     // Also follows the stream's HDR metadata.
@@ -529,53 +565,21 @@ impl WindowsMediaFoundationVideoDecoder {
         let mut ready_event = None;
         let mut decoder_thread_ready_event = None;
         let mut surface_budget = None;
-        let transform;
         if mode == Mode::Direct3D12 {
-            let mut create_texture_transform = || -> DecoderErrorOr<IMFTransform> {
-                if !can_decode_into_textures(&configured_codec) {
-                    return Err(DecoderError::with_description(
-                        DecoderErrorCategory::NotImplemented,
-                        "The Direct3D 12 device does not decode the stream",
-                    ));
-                }
-                if codec_id == CodecID::H265 && coded_size.is_none() {
-                    return Err(DecoderError::with_description(
-                        DecoderErrorCategory::NotImplemented,
-                        "The configuration names no HEVC picture size",
-                    ));
-                }
-                if let Some(coded_size) = coded_size {
-                    refuse_size_that_cannot_be_decoded_into_textures(codec_id, coded_size)?;
-                }
-                // SAFETY: The event has no attributes or name, and is returned for this to own.
-                let event = unsafe { CreateEventW(None, false, false, PCWSTR::null()) };
-                ready_event = event.ok().filter(|event| !event.is_invalid()).map(ReadyEvent);
-                // SAFETY: The event has no attributes or name, and is returned for this to own.
-                let event = unsafe { CreateEventW(None, false, false, PCWSTR::null()) };
-                decoder_thread_ready_event = event.ok().filter(|event| !event.is_invalid()).map(ReadyEvent);
-                if ready_event.is_none() || decoder_thread_ready_event.is_none() {
-                    return Err(DecoderError::with_description(
-                        DecoderErrorCategory::Unknown,
-                        "Could not create an event to wait for decoding with",
-                    ));
-                }
-                // The transform keeps a reference to the device manager.
-                let device_manager = create_device_manager()?;
-                create_transform(codec_id, coded_size, Some(&device_manager))
-            };
-            // Whatever keeps a stream from being decoded into textures leaves it to the decoders tried after this one.
-            transform = create_texture_transform().map_err(|error| {
-                DecoderError::format(
-                    DecoderErrorCategory::NotImplemented,
-                    format_args!(
-                        "Media Foundation cannot decode {codec_id} into textures: {}",
-                        error.description()
-                    ),
-                )
-            })?;
+            // SAFETY: The event has no attributes or name, and is returned for this to own.
+            let event = unsafe { CreateEventW(None, false, false, PCWSTR::null()) };
+            ready_event = event.ok().filter(|event| !event.is_invalid()).map(ReadyEvent);
+            // SAFETY: The event has no attributes or name, and is returned for this to own.
+            let event = unsafe { CreateEventW(None, false, false, PCWSTR::null()) };
+            decoder_thread_ready_event = event.ok().filter(|event| !event.is_invalid()).map(ReadyEvent);
+            if ready_event.is_none() || decoder_thread_ready_event.is_none() {
+                let error = DecoderError::with_description(
+                    DecoderErrorCategory::Unknown,
+                    "Could not create an event to wait for decoding with",
+                );
+                return Err(cannot_decode_into_textures(codec_id, &error));
+            }
             surface_budget = Some(VideoSurfaceBudget::new());
-        } else {
-            transform = create_transform(codec_id, coded_size, None)?;
         }
         let completion_queue = CompletionQueue::new();
 
@@ -586,18 +590,17 @@ impl WindowsMediaFoundationVideoDecoder {
             )
         })?;
 
-        let mut format_tracker = StreamFormatTracker::create(&configured_codec, &[], NALUnitFraming::LengthPrefixed)?;
-        format_tracker.apply_configuration(codec_initialization_data)?;
+        let format_tracker = StreamFormatTracker::create(&configured_codec, codec_initialization_data)?;
         let bitstream_analysis = VideoBitstreamAnalysis::new(codec_id, codec_initialization_data, false)?;
 
         let event_to_wait_on = EventToWaitOn(ready_event.as_ref().map_or(HANDLE::default(), |event| event.0));
         let mut decoder = WindowsMediaFoundationVideoDecoder {
             codec_id,
-            transform: Transform::new(transform, ready_event, decoder_thread_ready_event),
+            transform: Transform::new(ready_event, decoder_thread_ready_event),
             completion_queue,
             frame_pool,
             surface_budget,
-            nal_unit_length_size: 4,
+            nal_unit_framing: NALUnitFraming::AnnexB,
             annex_b_parameter_sets: Vec::new(),
             format_tracker,
             bitstream_analysis,
@@ -607,8 +610,10 @@ impl WindowsMediaFoundationVideoDecoder {
             next_input_is_discontinuous: false,
         };
         decoder.apply_codec_configuration(codec_initialization_data)?;
-        // Some decoders refuse every output format until they have seen input, so this is retried when they ask.
-        let _ = decoder.negotiate_output_format();
+        // The HEVC decoder has to be told the picture size, which only the frames give without a configuration record.
+        if codec_id != CodecID::H265 || !configuration_is_annex_b(codec_id, codec_initialization_data) {
+            decoder.set_up_transform(coded_size, &configured_codec)?;
+        }
 
         decoder.completion_queue.start(
             "MFDecode",
@@ -621,12 +626,27 @@ impl WindowsMediaFoundationVideoDecoder {
         Ok(decoder)
     }
 
+    fn set_up_transform(&mut self, coded_size: Option<Size<u32>>, codec: &ParsedCodec) -> DecoderErrorOr<()> {
+        if self.surface_budget.is_some() {
+            let transform = create_texture_transform(self.codec_id, coded_size, codec)
+                .map_err(|error| cannot_decode_into_textures(self.codec_id, &error))?;
+            self.transform.transform = Some(transform);
+        } else {
+            self.transform.transform = Some(create_transform(self.codec_id, coded_size, None)?);
+        }
+        // Some decoders refuse every output format until they have seen input, so this is retried when they ask.
+        let _ = self.negotiate_output_format();
+        Ok(())
+    }
+
     fn apply_codec_configuration(&mut self, configuration: &[u8]) -> DecoderErrorOr<()> {
+        self.annex_b_parameter_sets.clear();
+        // Frames without a configuration record are already in the format of Annex B, with their parameter sets.
         if configuration.is_empty() {
+            self.nal_unit_framing = NALUnitFraming::AnnexB;
             return Ok(());
         }
 
-        self.annex_b_parameter_sets.clear();
         let mut append_all = |nal_units: &[&[u8]]| -> DecoderErrorOr<()> {
             for nal_unit in nal_units {
                 append_annex_b_nal_unit(&mut self.annex_b_parameter_sets, nal_unit)?;
@@ -639,7 +659,7 @@ impl WindowsMediaFoundationVideoDecoder {
                 let Some(sets) = h264::parse_parameter_sets_from_configuration_record(configuration) else {
                     return Err(DecoderError::corrupted("Invalid H.264 configuration record"));
                 };
-                self.nal_unit_length_size = sets.nal_unit_length_size;
+                self.nal_unit_framing = NALUnitFraming::LengthPrefixed(sets.nal_unit_length_size);
                 append_all(&sets.sequence)?;
                 append_all(&sets.picture)?;
                 Ok(())
@@ -648,7 +668,7 @@ impl WindowsMediaFoundationVideoDecoder {
                 let Some(sets) = h265::parse_parameter_sets_from_configuration_record(configuration) else {
                     return Err(DecoderError::corrupted("Invalid H.265 configuration record"));
                 };
-                self.nal_unit_length_size = sets.nal_unit_length_size;
+                self.nal_unit_framing = NALUnitFraming::LengthPrefixed(sets.nal_unit_length_size);
                 append_all(&sets.video)?;
                 append_all(&sets.sequence)?;
                 append_all(&sets.picture)?;
@@ -686,7 +706,7 @@ impl WindowsMediaFoundationVideoDecoder {
         refuse_size_that_cannot_be_decoded_into_textures(self.codec_id, size.to_type())
     }
 
-    fn annex_b_access_unit_for(&self, coded_frame: &CodedFrame) -> DecoderErrorOr<Vec<u8>> {
+    fn annex_b_access_unit_for(&self, coded_frame: &CodedFrame, nal_unit_length_size: u8) -> DecoderErrorOr<Vec<u8>> {
         let mut access_unit = Vec::new();
         if coded_frame.is_keyframe() {
             libmedia_rust::decoder_try_alloc!(access_unit.try_reserve(self.annex_b_parameter_sets.len()));
@@ -694,7 +714,7 @@ impl WindowsMediaFoundationVideoDecoder {
         }
         libmedia_rust::decoder_try_alloc!(access_unit.try_reserve(coded_frame.data().len()));
 
-        let mut iterator = NALUnitIterator::new(coded_frame.data(), self.nal_unit_length_size);
+        let mut iterator = NALUnitIterator::new(coded_frame.data(), nal_unit_length_size);
         for nal_unit in iterator.by_ref() {
             append_annex_b_nal_unit(&mut access_unit, nal_unit)?;
         }
@@ -714,12 +734,12 @@ impl WindowsMediaFoundationVideoDecoder {
 
         let sample = self.transform.pending_input.clone().unwrap();
         // SAFETY: `self.transform` and `sample` hold references, and the transform takes another to the sample.
-        let mut result = unsafe { self.transform.transform.ProcessInput(0, &sample, 0) };
+        let mut result = unsafe { self.transform.created_transform().ProcessInput(0, &sample, 0) };
         if result.as_ref().is_err_and(|error| error.code() == MF_E_NOTACCEPTING) {
             // The transform takes no more input until the output it is holding has been taken.
             self.collect_available_outputs()?;
             // SAFETY: `self.transform` and `sample` hold references, and the transform takes another to the sample.
-            result = unsafe { self.transform.transform.ProcessInput(0, &sample, 0) };
+            result = unsafe { self.transform.created_transform().ProcessInput(0, &sample, 0) };
             if result.as_ref().is_err_and(|error| error.code() == MF_E_NOTACCEPTING)
                 && self.surface_budget.is_some()
                 && self.completion_queue.uncollected_count() >= MAXIMUM_WAITING_TEXTURES as usize
@@ -754,7 +774,7 @@ impl WindowsMediaFoundationVideoDecoder {
     fn negotiate_output_format(&mut self) -> DecoderErrorOr<()> {
         let decodes_into_textures = self.surface_budget.is_some();
         let output_type = set_first_acceptable_output_type(
-            &self.transform.transform,
+            self.transform.created_transform(),
             &output_subtype_is_usable,
             Some(&|output_type: &IMFMediaType| {
                 if decodes_into_textures {
@@ -816,14 +836,14 @@ impl WindowsMediaFoundationVideoDecoder {
             format.default_stride = default_stride as i32;
         }
 
-        let stream_info = output_stream_info(&self.transform.transform)?;
+        let stream_info = output_stream_info(self.transform.created_transform())?;
         self.transform.output_format = format;
 
         // The HEVC decoder crashes if told that streaming begins before it has an output format.
         let was_streaming = self.transform.output_stream_info.is_some();
         self.transform.output_stream_info = Some(stream_info);
         if !was_streaming {
-            let transform = &self.transform.transform;
+            let transform = self.transform.created_transform();
             // SAFETY: `transform` holds a reference to the transform, and the messages take no parameter.
             let started = unsafe {
                 transform.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0).is_ok()
@@ -840,14 +860,19 @@ impl WindowsMediaFoundationVideoDecoder {
     }
 
     fn collect_available_outputs(&mut self) -> DecoderErrorOr<()> {
+        if self.transform.transform.is_none() {
+            return Ok(());
+        }
         loop {
             if self.surface_budget.is_some()
                 && self.completion_queue.uncollected_count() >= MAXIMUM_WAITING_TEXTURES as usize
             {
                 return Ok(());
             }
-            let processed_output =
-                process_output(&self.transform.transform, self.transform.output_stream_info.as_ref());
+            let processed_output = process_output(
+                self.transform.created_transform(),
+                self.transform.output_stream_info.as_ref(),
+            );
             if processed_output.is_err()
                 && self.surface_budget.is_some()
                 && let Some(device) = D3D12VideoDevice::the()
@@ -1207,8 +1232,10 @@ impl WindowsMediaFoundationVideoDecoder {
     }
 
     fn flush_transform(&mut self) {
-        // SAFETY: `self.transform` holds a reference to the transform, and the message takes no parameter.
-        let _ = unsafe { self.transform.transform.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0) };
+        if let Some(transform) = &self.transform.transform {
+            // SAFETY: `transform` holds a reference to the transform, and the message takes no parameter.
+            let _ = unsafe { transform.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0) };
+        }
         // The transform may replace its textures after a flush, and the old ones are not decoded into again.
         self.transform.surface_cache.clear();
         self.transform.textures_in_surface_cache.clear();
@@ -1234,14 +1261,16 @@ impl WindowsMediaFoundationVideoDecoder {
             return;
         }
 
-        let transform = &self.transform.transform;
+        let transform = self.transform.created_transform();
         // SAFETY: `transform` holds a reference to the transform, and the messages take no parameter.
         let _ = unsafe { transform.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0) };
         // SAFETY: `transform` holds a reference to the transform, and the messages take no parameter.
         let _ = unsafe { transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) };
         loop {
-            let processed_output =
-                process_output(&self.transform.transform, self.transform.output_stream_info.as_ref());
+            let processed_output = process_output(
+                self.transform.created_transform(),
+                self.transform.output_stream_info.as_ref(),
+            );
             let Ok(output) = processed_output else {
                 return;
             };
@@ -1280,7 +1309,7 @@ impl Drop for WindowsMediaFoundationVideoDecoder {
             // SAFETY: `self.transform` holds a reference to the transform, and the message takes no parameter.
             let _ = unsafe {
                 self.transform
-                    .transform
+                    .created_transform()
                     .ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0)
             };
         }
@@ -1328,11 +1357,21 @@ impl VideoDecoder for WindowsMediaFoundationVideoDecoder {
             self.apply_codec_configuration(configuration)?;
         }
 
-        let access_unit = self.annex_b_access_unit_for(coded_frame)?;
+        let converted_access_unit;
+        let mut access_unit = coded_frame.data();
+        if let NALUnitFraming::LengthPrefixed(nal_unit_length_size) = self.nal_unit_framing {
+            converted_access_unit = self.annex_b_access_unit_for(coded_frame, nal_unit_length_size)?;
+            access_unit = &converted_access_unit;
+        }
         // In software, a frame whose headers cannot all be read still goes to the transform.
         let format_tracking = self.format_tracker.apply_coded_frame(coded_frame);
         if self.surface_budget.is_some() {
             self.refuse_sizes_that_cannot_be_decoded_into_textures(&format_tracking)?;
+        }
+        if self.transform.transform.is_none() {
+            let coded_size = self.format_tracker.picture_size().map(|size| size.to_type());
+            let codec = *self.format_tracker.parsed_codec();
+            self.set_up_transform(coded_size, &codec)?;
         }
         let high_dynamic_range_metadata = bitstream_metadata.high_dynamic_range_metadata;
 
@@ -1341,7 +1380,7 @@ impl VideoDecoder for WindowsMediaFoundationVideoDecoder {
         let transform_holds_frames = !self.submitted_frames.is_empty();
 
         let sample = create_input_sample(
-            &access_unit,
+            access_unit,
             coded_frame.presentation_timestamp(),
             coded_frame.duration(),
         )?;
@@ -1377,7 +1416,7 @@ impl VideoDecoder for WindowsMediaFoundationVideoDecoder {
 
         self.transform.pending_input = Some(sample);
         if changes_format && transform_holds_frames {
-            let transform = &self.transform.transform;
+            let transform = self.transform.created_transform();
             // SAFETY: `transform` holds a reference to the transform, and the messages take no parameter.
             let _ = unsafe { transform.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0) };
             // SAFETY: `transform` holds a reference to the transform, and the messages take no parameter.
@@ -1394,12 +1433,16 @@ impl VideoDecoder for WindowsMediaFoundationVideoDecoder {
     fn signal_end_of_stream(&mut self) {
         // Input is only left pending while outputs wait, and those are taken before the caller can run out of input.
         assert!(self.transform.pending_input.is_none());
-        let transform = &self.transform.transform;
+        self.draining = true;
+        let Some(transform) = &self.transform.transform else {
+            self.drained = true;
+            self.completion_queue.enqueue_end_of_stream();
+            return;
+        };
         // SAFETY: `transform` holds a reference to the transform, and the messages take no parameter.
         let _ = unsafe { transform.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0) };
         // SAFETY: `transform` holds a reference to the transform, and the messages take no parameter.
         let _ = unsafe { transform.ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0) };
-        self.draining = true;
 
         if let Err(error) = self.collect_available_outputs() {
             self.completion_queue.record_failure(error);

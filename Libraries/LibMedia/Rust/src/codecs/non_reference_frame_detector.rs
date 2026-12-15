@@ -5,7 +5,7 @@
  */
 
 use crate::codec_id::CodecID;
-use crate::codecs::nal_unit::NALUnitIterator;
+use crate::codecs::nal_unit::{FrameNALUnitIterator, NALUnitFraming, configuration_is_annex_b};
 use crate::codecs::{h264, h265};
 use crate::coded_frame::CodedFrame;
 
@@ -15,17 +15,17 @@ use crate::coded_frame::CodedFrame;
 pub struct NonReferenceFrameDetector {
     codec_id: CodecID,
     // Empty while the frames cannot be split into NAL units, so that none of them is reported.
-    nal_unit_length_size: Option<u8>,
+    nal_unit_framing: Option<NALUnitFraming>,
     // Taken over every H.265 SPS since the last configuration, since overestimating it only leaves frames unreported.
-    highest_temporal_id: u8,
+    highest_temporal_id: Option<u8>,
 }
 
 impl Default for NonReferenceFrameDetector {
     fn default() -> Self {
         Self {
             codec_id: CodecID::Unknown,
-            nal_unit_length_size: None,
-            highest_temporal_id: 0,
+            nal_unit_framing: None,
+            highest_temporal_id: None,
         }
     }
 }
@@ -37,7 +37,7 @@ impl NonReferenceFrameDetector {
             self.apply_codec_configuration(configuration);
         } else if frame.codec_id() != self.codec_id {
             self.codec_id = frame.codec_id();
-            self.nal_unit_length_size = None;
+            self.nal_unit_framing = None;
         }
 
         match self.codec_id {
@@ -48,15 +48,17 @@ impl NonReferenceFrameDetector {
     }
 
     fn apply_codec_configuration(&mut self, configuration: &[u8]) {
-        self.nal_unit_length_size = None;
-        self.highest_temporal_id = 0;
+        self.nal_unit_framing = None;
+        self.highest_temporal_id = None;
 
+        if configuration_is_annex_b(self.codec_id, configuration) {
+            self.nal_unit_framing = Some(NALUnitFraming::AnnexB);
+            return;
+        }
         match self.codec_id {
             CodecID::H264 => {
                 let sets = h264::parse_parameter_sets_from_configuration_record(configuration);
-                if let Some(sets) = sets {
-                    self.nal_unit_length_size = Some(sets.nal_unit_length_size);
-                }
+                self.nal_unit_framing = sets.map(|sets| sets.nal_unit_framing());
             }
             CodecID::H265 => {
                 let Some(sets) = h265::parse_parameter_sets_from_configuration_record(configuration) else {
@@ -66,22 +68,24 @@ impl NonReferenceFrameDetector {
                     let Some(sequence_set) = h265::parse_sequence_parameter_set(nal_unit) else {
                         return;
                     };
-                    self.highest_temporal_id = self.highest_temporal_id.max(sequence_set.sps_max_sub_layers_minus1);
+                    self.highest_temporal_id = self
+                        .highest_temporal_id
+                        .max(Some(sequence_set.sps_max_sub_layers_minus1));
                 }
-                self.nal_unit_length_size = Some(sets.nal_unit_length_size);
+                self.nal_unit_framing = Some(sets.nal_unit_framing());
             }
             _ => {}
         }
     }
 
     fn h264_frame_is_non_reference(&self, data: &[u8]) -> bool {
-        let Some(nal_unit_length_size) = self.nal_unit_length_size else {
+        let Some(nal_unit_framing) = self.nal_unit_framing else {
             return false;
         };
 
         // A parameter set must reach the decoder, whichever picture it travels with.
         let mut saw_coded_slice = false;
-        let mut iterator = NALUnitIterator::new(data, nal_unit_length_size);
+        let mut iterator = FrameNALUnitIterator::new(data, nal_unit_framing);
         for nal_unit in iterator.by_ref() {
             let header = nal_unit[0];
             if h264::is_parameter_set(header) {
@@ -99,7 +103,7 @@ impl NonReferenceFrameDetector {
     }
 
     fn h265_frame_is_non_reference(&mut self, data: &[u8]) -> bool {
-        let Some(nal_unit_length_size) = self.nal_unit_length_size else {
+        let Some(nal_unit_framing) = self.nal_unit_framing else {
             return false;
         };
 
@@ -109,7 +113,7 @@ impl NonReferenceFrameDetector {
         let mut saw_coded_slice = false;
         let mut every_coded_slice_is_sub_layer_non_reference = true;
         let mut slice_temporal_id: u8 = 0;
-        let mut iterator = NALUnitIterator::new(data, nal_unit_length_size);
+        let mut iterator = FrameNALUnitIterator::new(data, nal_unit_framing);
         for nal_unit in iterator.by_ref() {
             let Some(header) = h265::parse_nal_unit_header(nal_unit) else {
                 continue;
@@ -120,7 +124,9 @@ impl NonReferenceFrameDetector {
                     continue;
                 }
                 if let Some(sequence_set) = h265::parse_sequence_parameter_set(nal_unit) {
-                    self.highest_temporal_id = self.highest_temporal_id.max(sequence_set.sps_max_sub_layers_minus1);
+                    self.highest_temporal_id = self
+                        .highest_temporal_id
+                        .max(Some(sequence_set.sps_max_sub_layers_minus1));
                 }
                 continue;
             }
@@ -137,7 +143,7 @@ impl NonReferenceFrameDetector {
             return false;
         }
         // ITU-T H.265 (07/2024), 7.4.2.2: an SLNR picture is only discardable for pictures at its own TemporalId.
-        every_coded_slice_is_sub_layer_non_reference && slice_temporal_id == self.highest_temporal_id
+        every_coded_slice_is_sub_layer_non_reference && Some(slice_temporal_id) == self.highest_temporal_id
     }
 }
 

@@ -5,12 +5,12 @@
  */
 
 use super::*;
-use crate::ffmpeg::ffmpeg_video_decoder::tests::{DemuxedTrack, demux_preferred_track};
+use crate::ffmpeg::ffmpeg_video_decoder::tests::{DemuxedTrack, annex_b_frames_of, demux_preferred_track};
 use crate::tests::{
     HEVC_DOLBY_VISION_RPUS_SCENE_PEAKS, HEVC_HDR10_PLUS_IN_SEI_SCENE_PEAKS, ScenePeakChecker, assert_approximate,
     assert_approximate_with_error,
 };
-use libmedia_rust::codec_parameters::parse_codec_parameters_string;
+use libmedia_rust::codec_parameters::{parse_codec_parameters_string, parsed_codec_for_coded_frame};
 use libmedia_rust::codecs::vp9::ColorParameters;
 use libmedia_rust::demuxer::{DemuxerSeekOptions, DemuxerSeekResult};
 use libmedia_rust::track_type::TrackType;
@@ -328,6 +328,59 @@ fn decodes_h265_onto_surfaces_in_display_order() {
         return;
     };
 
+    assert_eq!(frame_count, 30);
+}
+
+// Returns how many frames came out, or None if this Mac has no decoder for the stream.
+fn check_annex_b_decoding(path: &str, codec_id: CodecID, expected_size: Size<u32>) -> Option<usize> {
+    let mut decoding = open_decoding(path, codec_id);
+    let frames = annex_b_frames_of(&mut decoding.demuxed);
+    let codec = parsed_codec_for_coded_frame(&frames[0], &ParsedCodec::new(codec_id));
+    assert!(codec.has_parameters());
+    VideoToolboxVideoDecoder::capabilities(&codec)?;
+
+    let mut decoder = VideoToolboxVideoDecoder::try_create(codec_id, &[]).unwrap();
+    let mut frames = frames.into_iter();
+    let mut frame_count = 0;
+    let mut last_timestamp = Duration::min();
+    loop {
+        let error = match decoder.take_next_output(&decoding.color_metadata(), None) {
+            Ok(frame) => {
+                assert!(frame.surface().is_some());
+                assert_eq!(frame.size(), expected_size);
+                assert!(last_timestamp <= frame.timestamp());
+                last_timestamp = frame.timestamp();
+                frame_count += 1;
+                continue;
+            }
+            Err(error) => error,
+        };
+        if error.category() == DecoderErrorCategory::EndOfStream {
+            break;
+        }
+        assert_eq!(error.category(), DecoderErrorCategory::NeedsMoreInput);
+        let Some(frame) = frames.next() else {
+            decoder.signal_end_of_stream();
+            continue;
+        };
+        decoder.receive_coded_data(&frame, DecodeIntent::Output).unwrap();
+    }
+    Some(frame_count)
+}
+
+#[test]
+fn decodes_h264_without_a_configuration_record() {
+    let Some(frame_count) = check_annex_b_decoding("./avc.mp4", CodecID::H264, Size::new(854, 480)) else {
+        return;
+    };
+    assert_eq!(frame_count, 50);
+}
+
+#[test]
+fn decodes_h265_without_a_configuration_record() {
+    let Some(frame_count) = check_annex_b_decoding("./hevc_10bit.mp4", CodecID::H265, Size::new(560, 320)) else {
+        return;
+    };
     assert_eq!(frame_count, 30);
 }
 
