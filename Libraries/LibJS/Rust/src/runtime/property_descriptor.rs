@@ -26,9 +26,40 @@ pub fn from_property_descriptor(vm: &Vm, property_descriptor: &Option<PropertyDe
     let realm = vm
         .current_realm()
         .expect("there is a current realm to create the descriptor object in");
-    let object = Object::create(vm, realm, Some(realm.object_prototype()));
     let function_or_undefined =
         |function: Option<Gc<FunctionObject>>| function.map_or(Value::UNDEFINED, Value::from_object);
+
+    // OPTIMIZATION: A complete descriptor always defines the same four properties in the same order.
+    //               Use the shape of that object in the current realm and fill the four slots directly.
+    //               A partial descriptor, such as a proxy trap can receive, must omit absent fields.
+    let desc = property_descriptor;
+    if let (Some(enumerable), Some(configurable)) = (desc.enumerable, desc.configurable) {
+        let complete = match (desc.value, desc.writable, desc.get, desc.set) {
+            (Some(value), Some(writable), None, None) => Some((
+                realm.intrinsics().data_property_descriptor_shape(vm),
+                value,
+                Value::from_bool(writable),
+            )),
+            (None, None, Some(get), Some(set)) => Some((
+                realm.intrinsics().accessor_property_descriptor_shape(vm),
+                function_or_undefined(get),
+                function_or_undefined(set),
+            )),
+            _ => None,
+        };
+        if let Some((shape, first, second)) = complete {
+            let object = Object::create_with_premade_shape(vm, shape);
+            object.initialize_direct_values(&[
+                first,
+                second,
+                Value::from_bool(enumerable),
+                Value::from_bool(configurable),
+            ]);
+            return Value::from_object(object);
+        }
+    }
+
+    let object = Object::create(vm, realm, Some(realm.object_prototype()));
     if let Some(value) = property_descriptor.value {
         object.create_data_property_or_throw(vm, &vm.names.value, value).must();
     }

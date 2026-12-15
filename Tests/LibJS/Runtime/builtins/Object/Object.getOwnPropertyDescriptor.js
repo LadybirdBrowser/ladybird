@@ -95,3 +95,47 @@ test("String object indexed properties", () => {
 
     expect("foo").toHaveValueProperty(1, "o");
 });
+
+test("complete descriptors create fresh objects with ordinary properties in order", () => {
+    const object = {
+        data: undefined,
+        get accessor() {
+            return 7;
+        },
+    };
+    for (const [name, keys] of [
+        ["data", ["value", "writable", "enumerable", "configurable"]],
+        ["accessor", ["get", "set", "enumerable", "configurable"]],
+    ]) {
+        const first = Object.getOwnPropertyDescriptor(object, name);
+        const second = Reflect.getOwnPropertyDescriptor(object, name);
+        expect(first).not.toBe(second);
+        expect(Object.getPrototypeOf(first)).toBe(Object.prototype);
+        expect(Reflect.ownKeys(first)).toEqual(keys);
+        for (const key of keys) {
+            expect(first).toHaveWritableProperty(key);
+            expect(first).toHaveEnumerableProperty(key);
+            expect(first).toHaveConfigurableProperty(key);
+            expect(first[key]).toBe(second[key]);
+        }
+        delete first[keys[0]];
+        expect(Object.keys(second)).toEqual(keys);
+    }
+});
+
+test("a proxy's defineProperty trap sees only the fields supplied", () => {
+    const seen = [];
+    const proxy = new Proxy(
+        {},
+        {
+            defineProperty(target, key, descriptor) {
+                seen.push(Object.keys(descriptor));
+                return true;
+            },
+        }
+    );
+    Object.defineProperty(proxy, "x", { value: undefined });
+    Object.defineProperty(proxy, "y", { set: undefined, enumerable: true });
+    Object.defineProperty(proxy, "z", {});
+    expect(seen).toEqual([["value"], ["set", "enumerable"], []]);
+});
