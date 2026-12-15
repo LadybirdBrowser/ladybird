@@ -2677,6 +2677,16 @@ impl Object {
     ) -> ThrowCompletionOr<Value> {
         assert!(!receiver.is_empty());
 
+        // OPTIMIZATION: An indexed data property has no offset to cache. For ordinary objects and
+        //               arrays we can return its value without making a property descriptor.
+        if property_key.is_number()
+            && (self.is_array_exotic_object() || self.has_ordinary_get_own_property_for(vm, property_key))
+            && let Some(entry) = self.indexed_get(property_key.as_number())
+            && !entry.value.is_accessor()
+        {
+            return Ok(entry.value);
+        }
+
         let mut object = self.as_gc();
         let descriptor = loop {
             // 1. Let desc be ? O.[[GetOwnProperty]](P).
