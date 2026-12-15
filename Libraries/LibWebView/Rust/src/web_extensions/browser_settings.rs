@@ -315,6 +315,18 @@ pub fn did_unload(extension_id: &str) {
     });
 }
 
+/// Forgets the values that the extension with the ID gave settings it may no longer control with its permissions.
+pub fn permissions_did_change(extension_id: &str, permissions: &Permissions) {
+    CONTROLLED.with_borrow_mut(|controlled| {
+        controlled.values.retain(|(id, namespace, _, _)| {
+            id != extension_id
+                || NAMESPACES
+                    .iter()
+                    .any(|(name, permission, _)| name == namespace && permissions.has(permission))
+        });
+    });
+}
+
 /// How far the extension with the ID controls the setting.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/types/BrowserSetting/get
 fn level_of_control(extension_id: &str, namespace: &str, name: &str) -> &'static str {
@@ -514,6 +526,14 @@ mod tests {
         );
         did_unload("second");
         assert!(!network_prediction_enabled());
+        permissions_did_change("first", &privacy);
+        assert!(!network_prediction_enabled());
+        permissions_did_change("first", &permissions(&["browserSettings"]));
+        assert!(network_prediction_enabled());
+        assert_eq!(
+            call("first", "set", "networkPredictionEnabled", json!({ "value": false })),
+            Ok(json!(true))
+        );
         assert!(
             call(
                 "first",

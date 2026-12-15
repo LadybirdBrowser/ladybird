@@ -1236,6 +1236,8 @@ bool Application::extension_permissions_did_change(Extension& extension, String 
     });
     ExtensionWebRequests::extension_permissions_did_change(extension);
     extension.schedule_alarms();
+    // NB: Settings that the extension controlled through a permission it gave up go back.
+    extension_settings_may_have_changed();
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/onAdded
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/onRemoved
     // NB: The pages rebuild their API from the bootstrap, so that their namespaces follow the change.
