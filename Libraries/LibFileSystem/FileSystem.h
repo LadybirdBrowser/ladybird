@@ -57,8 +57,14 @@ ErrorOr<void> remove(StringView path, RecursionMode);
 // Calls back for each entry below a directory, children before their directory, with what lstat() tells of the entry.
 // Each directory is opened relative to its parent with O_NOFOLLOW and no path is resolved again, so a symbolic link is
 // passed on as a link and never entered, even one swapped in for a directory during the walk.
+// With UnreadableEntries::Skip, an entry below the directory that cannot be examined or opened is left out and the walk
+// goes on; errors from the callback still end it.
 using EntryCallback = Function<ErrorOr<void>(int parent_fd, StringView name, struct stat const&)>;
-ErrorOr<void> for_each_entry_without_following_links(StringView directory_path, EntryCallback const&);
+enum class UnreadableEntries {
+    Fail,
+    Skip,
+};
+ErrorOr<void> for_each_entry_without_following_links(StringView directory_path, EntryCallback const&, UnreadableEntries = UnreadableEntries::Fail);
 #endif
 ErrorOr<void> remove_directory(StringView path);
 ErrorOr<u64> size_from_stat(StringView path);
