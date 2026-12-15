@@ -401,6 +401,23 @@ if (LADYBIRD_PGO_GENERATE OR LADYBIRD_PGO_PROFILE)
             "${clang_major_version}, which writes and reads the same profiles, but rustc is built on LLVM "
             "${rust_llvm_version}")
     endif()
+    # rustc names Rust functions after its own release, so a profile only matches Rust code that the same release
+    # compiles.
+    file(READ "${CMAKE_SOURCE_DIR}/rust-toolchain.toml" rust_toolchain)
+    if (rust_toolchain MATCHES "channel = \"([0-9]+\\.[0-9]+\\.[0-9]+)\"")
+        set(pinned_rust_version "${CMAKE_MATCH_1}")
+        execute_process(
+            COMMAND "${RUST_RUSTC}" --version
+            OUTPUT_VARIABLE rustc_version
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
+        )
+        string(REGEX REPLACE "^rustc ([^ ]+).*" "\\1" rustc_version "${rustc_version}")
+        if (NOT rustc_version STREQUAL pinned_rust_version)
+            message(FATAL_ERROR "Profile-guided optimization needs rustc ${pinned_rust_version}, which "
+                "rust-toolchain.toml pins, but ${RUST_RUSTC} is rustc ${rustc_version}")
+        endif()
+    endif()
 endif()
 if (LADYBIRD_PGO_GENERATE)
     if (BUILD_SHARED_LIBS)
