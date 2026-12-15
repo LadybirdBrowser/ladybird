@@ -47,6 +47,12 @@ public:
         return HeadlessWebView::system_theme();
     }
 
+    // NB: The page reads the clipboard of the browser, which its writes reach too, rather than a copy in this view.
+    virtual void read_clipboard_item(Function<void(Web::Clipboard::SystemClipboardItem)> on_read) const override
+    {
+        Application::the().read_clipboard_item(move(on_read));
+    }
+
 private:
     explicit BackgroundPageView(Core::AnonymousBuffer theme)
         : HeadlessWebView(move(theme), { 800, 600 })
