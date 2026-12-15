@@ -4279,13 +4279,28 @@ impl GroupValueFacts {
         self.current_color_groups
     }
 
+    /// The specified values that may resolve differently when inherited.
+    fn recorded_values(&self) -> &[InheritanceDependentValue] {
+        self.inheritance_dependent_values.as_deref().unwrap_or_default()
+    }
+
+    /// Whether both records hold the same specified values in the same order.
+    /// The group builder can read a value in place in one record and not the other,
+    /// which doesn't affect how children inherit it.
+    pub(crate) fn has_identical_inheritance_sources(&self, other: &Self) -> bool {
+        let (old, new) = (self.recorded_values(), other.recorded_values());
+        std::ptr::eq(old, new)
+            || (old.len() == new.len()
+                && old
+                    .iter()
+                    .zip(new)
+                    .all(|(a, b)| a.property == b.property && a.value.pointer() == b.value.pointer()))
+    }
+
     /// The recorded specified values of the longhands whose computed values depend on what the
     /// element inherits.
     pub(crate) fn inheritance_dependent_values(&self) -> impl Iterator<Item = (u16, &RetainedStyleValueData)> + Clone {
-        self.inheritance_dependent_values
-            .iter()
-            .flat_map(|values| values.iter())
-            .map(|held| (held.property, &held.value))
+        self.recorded_values().iter().map(|held| (held.property, &held.value))
     }
 
     /// The recorded value a group build reads for `property` in place of its computed value: its
@@ -4342,10 +4357,7 @@ impl GroupValueFacts {
     /// and color scheme.
     pub(crate) fn publication_equals(&self, other: &Self) -> bool {
         use crate::css::style_value::retained_style_values_equal;
-        let (mine, theirs) = (
-            self.inheritance_dependent_values.as_deref().unwrap_or_default(),
-            other.inheritance_dependent_values.as_deref().unwrap_or_default(),
-        );
+        let (mine, theirs) = (self.recorded_values(), other.recorded_values());
         let same_recorded_values = std::ptr::eq(mine, theirs);
         self.same_uncoordinated_background_values(other)
             && self.effective_zoom.to_bits() == other.effective_zoom.to_bits()

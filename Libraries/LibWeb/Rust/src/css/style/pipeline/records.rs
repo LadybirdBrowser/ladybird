@@ -658,11 +658,16 @@ impl ChildImpact {
             || new.facts().publication_dependency_flags() != old.facts().publication_dependency_flags()
             || new.facts().display != old.facts().display
             || ungrouped_inherited_moved()
-            // https://drafts.csswg.org/css-color-4/#resolving-other-colors
-            // A child inheriting a value that reads `currentcolor` resolves it against its own
-            // color, so the specified values the record retains reach the children where the
-            // colors they resolve to here did not move.
-            || crate::css::computed_longhand_table::inherited_inheritance_dependent_value_moved(
+        {
+            return ChildImpact::All;
+        }
+        let same_sources = old.has_identical_inheritance_sources(new);
+        // https://drafts.csswg.org/css-color-4/#resolving-other-colors
+        // A child inheriting a value that reads `currentcolor` resolves it against its own
+        // color, so the specified values the record retains reach the children where the
+        // colors they resolve to here did not move.
+        if !same_sources
+            && crate::css::computed_longhand_table::inherited_inheritance_dependent_value_moved(
                 old.inheritance_dependent_values(),
                 new.inheritance_dependent_values(),
             )
@@ -671,10 +676,11 @@ impl ChildImpact {
         }
         let impact = match ChildImpact::of_groups(&new.payloads, inherited) {
             ChildImpact::None
-                if crate::css::computed_longhand_table::non_inherited_inheritance_changes(
-                    old.inheritance_dependent_values(),
-                    new.inheritance_dependent_values(),
-                ) != 0 =>
+                if !same_sources
+                    && crate::css::computed_longhand_table::non_inherited_inheritance_changes(
+                        old.inheritance_dependent_values(),
+                        new.inheritance_dependent_values(),
+                    ) != 0 =>
             {
                 Self::ResetReaders
             }
@@ -810,6 +816,12 @@ impl Record {
             .value_facts
             .value_read_in_place(property)
             .unwrap_or_else(|| self.longhand(LonghandID::new(property)))
+    }
+
+    pub(in super::super) fn has_identical_inheritance_sources(&self, other: &Self) -> bool {
+        self.rare()
+            .value_facts
+            .has_identical_inheritance_sources(&other.rare().value_facts)
     }
 
     /// The recorded specified values of the longhands whose computed values depend on what the

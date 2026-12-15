@@ -1301,28 +1301,30 @@ fn record_move_damage(
         }
         // Equal resolved values can still inherit differently: currentcolor and an RGB color
         // may paint the same here, but resolve to different colors in an inheriting child.
-        for (property, _) in old_table
-            .inheritance_dependent_values()
-            .chain(new_table.inheritance_dependent_values())
-        {
-            let (old, new) = (
-                old_table.inheritance_dependent_value(property),
-                new_table.inheritance_dependent_value(property),
-            );
-            // NB: Equal resolved colors can retain specified values that inherit differently.
-            if old.map(RetainedStyleValueData::pointer) == new.map(RetainedStyleValueData::pointer)
-                || old.map(RetainedStyleValueData::data) == new.map(RetainedStyleValueData::data)
+        if !old_record.record.has_identical_inheritance_sources(new_record.record) {
+            for (property, _) in old_table
+                .inheritance_dependent_values()
+                .chain(new_table.inheritance_dependent_values())
             {
-                continue;
-            }
-            result.any_computed_value_changed = true;
-            if property_metadata::property_is_inherited(property) {
-                match property_metadata::property_style_group_index(property) {
-                    Some(group) if group < 7 => result.inherited_groups |= 1 << group,
-                    _ => result.inherited_groups = ALL_INHERITED_STYLE_GROUPS,
+                let (old, new) = (
+                    old_table.inheritance_dependent_value(property),
+                    new_table.inheritance_dependent_value(property),
+                );
+                // NB: Equal resolved colors can retain specified values that inherit differently.
+                if old.map(RetainedStyleValueData::pointer) == new.map(RetainedStyleValueData::pointer)
+                    || old.map(RetainedStyleValueData::data) == new.map(RetainedStyleValueData::data)
+                {
+                    continue;
                 }
-            } else {
-                result.non_inherited_inheritance_source = true;
+                result.any_computed_value_changed = true;
+                if property_metadata::property_is_inherited(property) {
+                    match property_metadata::property_style_group_index(property) {
+                        Some(group) if group < 7 => result.inherited_groups |= 1 << group,
+                        _ => result.inherited_groups = ALL_INHERITED_STYLE_GROUPS,
+                    }
+                } else {
+                    result.non_inherited_inheritance_source = true;
+                }
             }
         }
         let old_writing_mode = old_values.writing_mode();
