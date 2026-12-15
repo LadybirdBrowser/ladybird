@@ -650,10 +650,12 @@ impl GraphemeSegmenter {
             };
         }
         let mut latin_code_units = vec![0u64; text.len().div_ceil(64)].into_boxed_slice();
-        for (index, code_unit) in text.iter().enumerate() {
-            if is_latin_code_unit_outside_clusters(*code_unit) {
-                latin_code_units[index / 64] |= 1 << (index % 64);
+        for (chunk, bits) in text.chunks(64).zip(&mut latin_code_units) {
+            let mut word = 0u64;
+            for (shift, &unit) in chunk.iter().enumerate() {
+                word |= u64::from(is_latin_code_unit_outside_clusters(unit)) << shift;
             }
+            *bits = word;
         }
         // SAFETY: The chunker borrows the text for its whole lifetime and the
         // segmenter handle is dropped with the chunker, so the ICU segmenter
