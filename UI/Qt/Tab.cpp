@@ -712,6 +712,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
         m_color_picker_dialog = new QColorDialog(QColor(current_color.red(), current_color.green(), current_color.blue()), &view());
 
         auto& dialog = *m_color_picker_dialog;
+        dialog.setAttribute(Qt::WA_DeleteOnClose);
         dialog.setWindowTitle(BROWSER_NAME);
         dialog.setOption(QColorDialog::ShowAlphaChannel, false);
         QObject::connect(&dialog, &QColorDialog::currentColorChanged, this, [this](QColor const& color) {
