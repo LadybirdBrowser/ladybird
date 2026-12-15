@@ -179,3 +179,28 @@ test("strict arguments objects", () => {
         expect(args.extra).toBe(i);
     });
 });
+
+test("growing a partly filled array keeps its holes and leaves the new slots empty", () => {
+    const arrays = [];
+    for (const size of [1, 3, 5, 23, 127, 511, 1023, 1025, 2049]) {
+        const array = Array.from({ length: size }, (_, i) => ({ i }));
+        const end = size * 2 + 1;
+        delete array[size >> 1];
+        array[end] = { i: end };
+        arrays.push({ array, size, end });
+    }
+
+    gc();
+    for (const { array, size, end } of arrays) {
+        expect(array).toHaveLength(end + 1);
+        for (let i = 0; i <= end; ++i) {
+            if (i === size >> 1 || (i >= size && i < end)) expect(i in array).toBeFalse();
+            else expect(array[i].i).toBe(i);
+        }
+        array.length = size;
+        array.length = end + 1;
+        expect(end in array).toBeFalse();
+        array.push({ i: end + 1 });
+        expect(array[end + 1].i).toBe(end + 1);
+    }
+});
