@@ -3873,7 +3873,9 @@ impl<'context> InlineFormattingContext<'context> {
                                 line_builder.set_end_edges_of_whitespace_at_break(
                                     item.margin_end + item.border_end + item.padding_end,
                                 );
-                                let broke_line = if iterator.next_non_whitespace_text_allows_overflow_break(self) {
+                                let broke_line = if iterator
+                                    .next_non_whitespace_text_allows_overflow_break(self, item.node, style)
+                                {
                                     line_builder.break_if_needed_before_overflow_breakable_item(sequence_inline_size)
                                 } else {
                                     // NB: The white space stays at the end of this line, so a line past floats has to

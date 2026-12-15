@@ -701,16 +701,6 @@ impl Item {
             .is_some_and(|unit| is_ascii_space(*unit))
     }
 
-    fn allows_overflow_break(
-        &self,
-        context: &inline_formatting_context::InlineFormattingContext<'_>,
-        prepared: &PreparedInlineContent,
-    ) -> bool {
-        self.type_ == ItemType::Text
-            && !self.is_whitespace(context, prepared)
-            && context.overflow_break_applies(self.node)
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn split_for_overflow_break(
         &mut self,
@@ -3548,11 +3538,18 @@ impl InlineLevelIterator {
     pub(crate) fn next_non_whitespace_text_allows_overflow_break(
         &self,
         context: &inline_formatting_context::InlineFormattingContext<'_>,
+        node: Node,
+        style: StyleValues,
     ) -> bool {
-        self.items
-            .as_slice()
-            .first()
-            .is_some_and(|item| item.allows_overflow_break(context, &self.prepared))
+        self.items().first().is_some_and(|item| {
+            item.type_ == ItemType::Text
+                && !item.is_whitespace(context, &self.prepared)
+                && if item.node == node {
+                    context.overflow_break_applies_to_style(style)
+                } else {
+                    context.overflow_break_applies(item.node)
+                }
+        })
     }
 
     pub(crate) fn fragmented_inlines_in_pre_order(
