@@ -2471,6 +2471,8 @@ Vector<RecentlyClosedSessionUnit> SessionStore::recently_closed_units(size_t lim
             .was_window = unit.kind == UnitKind::ClosedWindow,
             .from_startup_recovery = unit.origin == ClosedSessionUnit::Origin::StartupRecovery,
             .closed_at = unit.closed_time,
+            .source_tab_index = unit.source_tab_index,
+            .pinned = unit.tabs[active_tab_index].pinned,
         });
     }
     return units;

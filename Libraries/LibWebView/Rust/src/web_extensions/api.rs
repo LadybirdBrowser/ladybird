@@ -421,6 +421,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("permissions", "contains" | "request" | "remove") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
         ("permissions", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("dns", "resolve") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("sessions", "getRecentlyClosed" | "restore") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: JSON writes a character of the text in at most six bytes.
         ("history", "search") => Some(SMALL_ARGUMENTS_LENGTH + 6 * history::MAX_TEXT_LENGTH),
         ("bookmarks", "getTree" | "getSubTree" | "getChildren" | "getRecent") => Some(SMALL_ARGUMENTS_LENGTH),

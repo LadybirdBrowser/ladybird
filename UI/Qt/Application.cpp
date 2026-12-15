@@ -1917,17 +1917,17 @@ void Application::focus_location_editor()
         tab->focus_location_editor();
 }
 
-void Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optional<SessionWindowId> unit_id, ReopenClosedWindow reopen_closed_window)
+Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optional<SessionWindowId> unit_id, ReopenClosedWindow reopen_closed_window)
 {
     auto is_private = target_window ? target_window->is_private() : WebView::IsPrivate::No;
     auto& session = target_window ? target_window->session() : session_store(WebView::IsPrivate::No);
     auto closed_unit = unit_id.has_value() ? session.take_closed_unit(*unit_id) : session.take_most_recently_closed();
     if (closed_unit.is_error()) {
         dbgln("Unable to reopen the most recently closed session unit: {}", closed_unit.error());
-        return;
+        return nullptr;
     }
     if (!closed_unit.value().has_value())
-        return;
+        return nullptr;
 
     auto unit = closed_unit.value().release_value();
 
@@ -1986,6 +1986,9 @@ void Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
     }
 
     update_reopen_recently_closed_actions();
+    if (auto* hub = HubConnection::the_if_connected(); hub && is_private == WebView::IsPrivate::No)
+        hub->async_closed_tabs_changed();
+    return tab_to_activate;
 }
 
 void Application::crash_reports_changed()
@@ -3430,6 +3433,10 @@ void Application::update_cpu_painting_bars() const
 void Application::on_recently_closed_entries_changed() const
 {
     update_reopen_recently_closed_actions();
+    // NB: Only the closed tabs outside private windows are told of, as only those are given to extensions.
+    // NB: The Hub may be gone by the time a window or tab closes during shutdown.
+    if (auto* hub = HubConnection::the_if_connected())
+        hub->async_closed_tabs_changed();
 }
 
 }

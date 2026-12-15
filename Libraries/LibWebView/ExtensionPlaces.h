@@ -59,6 +59,17 @@ WEBVIEW_API void set_ui_bookmarks_handler(Function<void(u64 request_id)>);
 // The UI gave its bookmarks for the request with the ID, as the JSON of its items, see Rust/src/web_extensions/bookmarks.rs.
 WEBVIEW_API void bookmarks_read(u64 request_id, String const& items_json);
 
+// Sends the calls of extensions of the sessions API to the UI, as for set_ui_history_search_handler(): to read the tabs
+// that were closed outside private windows, which the UI answers with closed_tabs_read(), or to reopen the one with the
+// ID, or else the most recently closed tab, which the UI answers with closed_tab_restored().
+WEBVIEW_API void set_ui_sessions_handler(Function<void(u64 request_id, bool restore, Optional<u64> closed_tab_id)>);
+// The most closed tabs that the UI tells of, most recently closed first, as a JSON array of {id, url, closedAt}.
+WEBVIEW_API void closed_tabs_read(u64 request_id, String const& closed_tabs_json);
+// The UI reopened the closed tab in the tab with the ID, or failed to.
+WEBVIEW_API void closed_tab_restored(u64 request_id, Optional<String> const& error, u64 tab_id);
+// The tabs that were closed outside private windows changed, which fires sessions.onChanged.
+WEBVIEW_API void closed_tabs_changed();
+
 // The UI recorded a visit of the page, which fires history.onVisited.
 WEBVIEW_API void history_page_visited(ExtensionHistoryPage const&);
 // The most URLs of removed pages that the UI tells of at once. For more, it tells that all history was removed, which
@@ -70,7 +81,8 @@ WEBVIEW_API void history_pages_removed(bool all_history, Vector<String> const& u
 // Plays the part of the UI for tests, which have none, with a history of its own that only tests reach. With
 // "history-visit", it records a visit of the page of the JSON {url, title, time}, as the UI records the visits of
 // pages; with "history-remove", it removes the page with the URL of the JSON {url}; with "bookmarks-set", the
-// bookmarks become the items of the JSON. It answers with an empty string, or an error.
+// bookmarks become the items of the JSON; with "sessions-close", it records a closed tab of the JSON {extension, url,
+// time} for the extension with that ID, which it cannot reopen. It answers with an empty string, or an error.
 String play_ui_for_testing(StringView action, StringView json);
 
 }
