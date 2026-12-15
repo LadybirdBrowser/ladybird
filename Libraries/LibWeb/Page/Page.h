@@ -410,10 +410,11 @@ public:
     void close_select_dropdown_of(HTML::HTMLSelectElement const&);
     Vector<HTML::SelectItem> const& select_dropdown_items() const { return m_select_dropdown_items; }
 
-    using ClipboardRequest = GC::Ref<GC::Function<void(Vector<Clipboard::SystemClipboardItem>)>>;
+    // NB: The data is missing if the page may not read the system clipboard.
+    using ClipboardRequest = GC::Ref<GC::Function<void(Optional<Vector<Clipboard::SystemClipboardItem>>)>>;
     void request_clipboard_entries_for_paste(ClipboardRequest);
     void request_clipboard_entries(ClipboardRequest, HTML::CrossProcessId reading_document_id);
-    void retrieved_clipboard_entries(u64 request_id, Vector<Clipboard::SystemClipboardItem>);
+    void retrieved_clipboard_entries(u64 request_id, Optional<Vector<Clipboard::SystemClipboardItem>>);
 
     using SpellCheckRequest = GC::Ref<GC::Function<void(Vector<SpellingError>)>>;
     bool spell_checking_available() const { return m_spell_checking_available; }

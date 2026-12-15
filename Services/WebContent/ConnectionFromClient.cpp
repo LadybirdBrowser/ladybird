@@ -4013,7 +4013,7 @@ void ConnectionFromClient::select_dropdown_closed(Web::PageId page_id, u64 reque
         page->page().select_dropdown_closed(request_id, selected_item_id);
 }
 
-void ConnectionFromClient::retrieved_clipboard_entries(Web::PageId page_id, u64 request_id, Vector<Web::Clipboard::SystemClipboardItem> items)
+void ConnectionFromClient::retrieved_clipboard_entries(Web::PageId page_id, u64 request_id, Optional<Vector<Web::Clipboard::SystemClipboardItem>> items)
 {
     if (auto page = this->page(page_id); page.has_value())
         page->page().retrieved_clipboard_entries(request_id, move(items));
