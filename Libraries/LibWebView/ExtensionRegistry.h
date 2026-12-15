@@ -105,6 +105,9 @@ public:
     // in the user's locale, such as "en-US", as far as they have it.
     ExtensionRegistry(Optional<ByteString> uuids_path, StringView ui_locale);
     ~ExtensionRegistry();
+    // Stops each extension as the browser exits, while the registry can still be reached: the requests that wait for
+    // their listeners go on, and may reach the next listeners.
+    void unload_all_for_exit();
 
     // Forgets the UUID of the extension with the ID and the directory that the ID is bound to, as the user asked with
     // --forget-extension.
