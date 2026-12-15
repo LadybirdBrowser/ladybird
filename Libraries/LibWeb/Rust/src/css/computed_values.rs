@@ -3553,6 +3553,11 @@ impl LonghandPlace {
         handle: 0,
     };
 
+    /// The sentinels for the inherited bits and for logical aliases are both outside the groups.
+    fn is_in_group(self) -> bool {
+        usize::from(self.group) < group_index::COUNT
+    }
+
     /// Whether a build reading `reads` reads the value at this place, a place of a group.
     #[inline]
     fn is_read_by(self, reads: &GroupReads) -> bool {
@@ -4220,7 +4225,7 @@ impl GroupValueLayout {
     /// Whether `longhand` holds a value of its own, which a logical alias mapping to a physical
     /// longhand in every flow does not.
     pub(crate) fn holds_value(&self, longhand: LonghandID) -> bool {
-        self.places[longhand.index()] != LonghandPlace::NONE
+        self.places[longhand.index()].group != LonghandPlace::NONE.group
     }
 
     /// A logical alias that holds no value of its own reads the physical longhand it maps to
@@ -4258,12 +4263,7 @@ impl GroupValueLayout {
 
     /// Whether a build reading `reads` reads the value at `place`.
     pub(crate) fn reads(reads: &GroupReads, place: LonghandPlace) -> bool {
-        place != LonghandPlace::NONE
-            && place.bit_field().is_none()
-            && match place.handle_offset() {
-                Some(_) => reads[place.group()] & READS_PAYLOAD_HANDLES != 0,
-                None => reads[place.group()] & (1 << place.index) != 0,
-            }
+        place.is_in_group() && place.is_read_by(reads)
     }
 
     /// The places of the payload handles holding values of `group`.
@@ -4338,9 +4338,9 @@ fn read_in_place_bits_of(groups: u32) -> u16 {
 /// its group, or one beyond the groups for the longhands no group holds.
 fn read_in_place_bit(property: u16) -> u16 {
     let place = GROUP_VALUE_LAYOUT.place_of(property);
-    read_in_place_bits_of(match place == LonghandPlace::NONE || place.bit_field().is_some() {
-        true => 1 << group_index::COUNT,
-        false => 1 << place.group(),
+    read_in_place_bits_of(match place.is_in_group() {
+        true => 1 << place.group(),
+        false => 1 << group_index::COUNT,
     })
 }
 
