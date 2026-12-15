@@ -42,6 +42,7 @@ use super::registry::{
     ResourceAccess, ResourceSource, UndeclaredId, new_undeclared_id,
 };
 use super::resource_path::{self, ResourcePathError};
+use super::sessions::{self, SessionIds};
 use super::storage::{self, ExtensionStorage};
 use super::tabs::{self, TabAccess, web_origin};
 use super::toolbar;
@@ -79,6 +80,8 @@ pub struct FfiExtension {
     pending_dns_lookups: usize,
     /// The URL that opens once the user removes the extension, which runtime.setUninstallURL() sets.
     uninstall_url: Option<String>,
+    /// The session IDs of closed tabs that sessions.getRecentlyClosed() gave the extension.
+    session_ids: SessionIds,
 }
 
 /// Text that an extension controls, as the browser prints it to the terminal: on one line, without control characters.
@@ -261,6 +264,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         cookies: None,
         downloads: ExtensionDownloads::default(),
         pending_dns_lookups: 0,
+        session_ids: SessionIds::default(),
         uninstall_url: None,
     };
     permissions_did_change(registry, &mut extension);
@@ -359,6 +363,10 @@ fn permissions_did_change(registry: &ExtensionRegistry, ffi_extension: &mut FfiE
     // NB: An extension that loses the downloads permission forgets its downloads, which keep running for the user.
     if !permissions.has("downloads") {
         ffi_extension.downloads = ExtensionDownloads::default();
+    }
+    // NB: An extension that loses the sessions permission loses the session IDs that it was given.
+    if !permissions.has("sessions") {
+        ffi_extension.session_ids = SessionIds::default();
     }
 }
 
@@ -4326,4 +4334,77 @@ pub unsafe extern "C" fn web_extensions_extension_has_host_permission(extension:
         let url = unsafe { url.to_string_lossy() };
         parse_url(&url).is_some_and(|url| extension.tabs.has_host_access(&url, None))
     })
+}
+
+/// Checks a call of the sessions API with the arguments, a JSON array, and calls `on_request` with what the UI is asked
+/// for: with `restore` false, the closed tabs, at most `value`; with `restore` true, to reopen the closed tab with the
+/// ID `value` of the UI if `has_closed_tab_id`, or else the most recently closed tab. Calls `on_error` if the call fails.
+///
+/// # Safety
+/// The strings must lend their bytes for the call, and the callbacks must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_sessions_request(
+    extension: &FfiExtension,
+    function: FfiBytes,
+    arguments_json: FfiBytes,
+    ctx: *mut c_void,
+    on_request: unsafe extern "C" fn(ctx: *mut c_void, restore: bool, value: u64, has_closed_tab_id: bool),
+    on_error: OnString,
+) {
+    abort_on_panic(|| {
+        if !extension.extension.manifest.permissions.has("sessions") {
+            report(ctx, on_error, "The extension does not have the sessions permission");
+            return;
+        }
+        // SAFETY: The caller lends the bytes.
+        let (function, arguments_json) = unsafe { (function.to_string_lossy(), arguments_json.to_string_lossy()) };
+        let request = arguments_of(&arguments_json)
+            .and_then(|arguments| sessions::request(&function, &arguments, &extension.session_ids));
+        let (restore, value, has_closed_tab_id) = match request {
+            Ok(sessions::Request::GetRecentlyClosed { max_results }) => (false, max_results, false),
+            Ok(sessions::Request::Restore { closed_tab_id }) => {
+                (true, closed_tab_id.unwrap_or(0), closed_tab_id.is_some())
+            }
+            Err(error) => {
+                report(ctx, on_error, &error);
+                return;
+            }
+        };
+        // SAFETY: The caller passes a callback that is safe to call with `ctx`.
+        unsafe { on_request(ctx, restore, value, has_closed_tab_id) };
+    });
+}
+
+/// Calls `on_answer` with the answer of sessions.getRecentlyClosed() from the JSON of the closed tabs that the UI gave,
+/// see sessions::recently_closed_result(), or with its error.
+///
+/// # Safety
+/// The strings must lend their bytes for the call, and `on_answer` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_sessions_recently_closed_result(
+    extension: &mut FfiExtension,
+    closed_tabs_json: FfiBytes,
+    max_results: u64,
+    ctx: *mut c_void,
+    on_answer: unsafe extern "C" fn(ctx: *mut c_void, is_error: bool, string: FfiBytes),
+) {
+    abort_on_panic(|| {
+        let answer = if closed_tabs_json.length > sessions::MAX_CLOSED_TABS_JSON_LENGTH {
+            Err("The closed tabs are not available".to_owned())
+        } else {
+            // SAFETY: The caller lends the bytes.
+            let closed_tabs_json = unsafe { closed_tabs_json.to_string_lossy() };
+            let FfiExtension { tabs, session_ids, .. } = extension;
+            sessions::recently_closed_result(&closed_tabs_json, max_results, session_ids, |url| {
+                tabs.sees_closed_tab_url(url)
+            })
+            .map(|result| result.to_string())
+        };
+        let (is_error, string) = match &answer {
+            Ok(json) => (false, json),
+            Err(error) => (true, error),
+        };
+        // SAFETY: The caller passes a callback that is safe to call with `ctx`, and the string outlives the call.
+        unsafe { on_answer(ctx, is_error, FfiBytes::from_slice(string.as_bytes())) };
+    });
 }

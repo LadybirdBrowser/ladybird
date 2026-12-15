@@ -2083,8 +2083,8 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     }
 
     // NB: Private sessions keep no history, and a page in one never reads the history of the others. The bookmarks are
-    //     read only outside them too, as they are what the user keeps.
-    if (namespace_name.is_one_of("history"sv, "bookmarks"sv)) {
+    //     read only outside them too, as they are what the user keeps, and so are the tabs closed outside them.
+    if (namespace_name.is_one_of("history"sv, "bookmarks"sv, "sessions"sv)) {
         if (client().is_private() == IsPrivate::Yes)
             async_deliver_extension_api_response(document_id, {}, request_id, MUST(String::formatted("{} is not available in private browsing", namespace_name)), {});
         else
