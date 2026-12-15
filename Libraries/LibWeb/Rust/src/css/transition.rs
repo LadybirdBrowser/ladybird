@@ -763,7 +763,7 @@ impl TransitionDecision {
                     });
                 !holds_the_same_value
             })
-            .map(|(property_id, entry, existing)| {
+            .filter_map(|(property_id, entry, existing)| {
                 let mut property = TransitionProperty::new(property_id, entry, existing);
                 let inherited_animation = element
                     .filter(|&element| {
@@ -781,23 +781,22 @@ impl TransitionDecision {
                     inherited_animation,
                     &mut property,
                 );
-                // OPTIMIZATION: The values originating from currentColor only matters where they differ, and finding out
-                //               reads both tables. A shared value differs from nothing; values compared equal leave the
-                //               decision alone anyway.
+                // Without a transition to update, the only possible action is to start one, which
+                // requires different before- and after-change values.
+                let same_value = std::ptr::eq(property.before_change_value, property.after_change_value);
+                if same_value && existing.is_none() {
+                    return None;
+                }
                 let values_originate_from_current_color =
                     overlay_values_originate_from_current_color.unwrap_or_else(|| {
-                        !std::ptr::eq(property.before_change_value, property.after_change_value)
+                        !same_value
                             && originates_from_current_color(before_longhands, property_id)
                             && originates_from_current_color(after_longhands, property_id)
                     });
-                decide_transition(&context, &property, values_originate_from_current_color)
-            })
-            // A property the step leaves alone that holds no transition is one every consumer of the step leaves alone
-            // where the step names no action for it.
-            .filter(|action| {
-                action.kind != FfiTransitionActionKind::None
-                    || !action.start_value.is_null()
-                    || existing_for(action.property_id).is_some()
+                let action = decide_transition(&context, &property, values_originate_from_current_color);
+                // Keep no-op actions only for existing transitions.
+                (existing.is_some() || action.kind != FfiTransitionActionKind::None || !action.start_value.is_null())
+                    .then_some(action)
             })
             .collect()
     }
