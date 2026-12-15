@@ -107,6 +107,8 @@
 #endif
 
 #if defined(AK_OS_WINDOWS)
+#    include <LibFileSystem/FileSystem.h>
+#    include <LibIPC/HandleBroker.h>
 #    include <UI/Qt/DefaultBrowserWindows.h>
 #    include <UI/Qt/SpellCheckerWindows.h>
 #endif
@@ -145,7 +147,7 @@
 #    include <QUtiMimeConverter>
 #endif
 
-#if defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
+#if defined(AK_OS_MACOS)
 #    include <LibCore/TimeZoneWatcher.h>
 #endif
 
@@ -274,24 +276,16 @@ static void install_orca_scripts()
 #if defined(AK_OS_WINDOWS)
 class NativeWindowsTimeChangeEventFilter : public QAbstractNativeEventFilter {
 public:
-    NativeWindowsTimeChangeEventFilter(Core::TimeZoneWatcher& time_zone_watcher)
-        : m_time_zone_watcher(time_zone_watcher)
-    {
-    }
-
     bool nativeEventFilter(QByteArray const& event_type, void* message, qintptr*) override
     {
-        if (event_type == QByteArrayLiteral("windows_generic_MSG")) {
-            auto msg = static_cast<MSG*>(message);
-            if (msg->message == WM_TIMECHANGE) {
-                m_time_zone_watcher.on_time_zone_changed();
-            }
-        }
+        if (event_type != QByteArrayLiteral("windows_generic_MSG"))
+            return false;
+        if (static_cast<MSG const*>(message)->message != WM_TIMECHANGE)
+            return false;
+        if (auto* hub = HubConnection::the_if_connected())
+            hub->async_system_time_zone_changed();
         return false;
     }
-
-private:
-    Core::TimeZoneWatcher& m_time_zone_watcher;
 };
 
 // While a window is resized or moved, or a menu or a native dialog is open, Windows runs a message loop of its own. Qt's
@@ -365,6 +359,8 @@ public:
 #if defined(AK_OS_WINDOWS)
         installNativeEventFilter(&m_dispatcher_event_filter);
         installNativeEventFilter(&m_accessibility_request_event_filter);
+        if (!Core::Environment::has("TZ"sv))
+            installNativeEventFilter(&m_time_change_event_filter);
 #endif
 
         // Suppress some warnings that end up flooding the console when Orca is in use. QSpiAccessibleBridge logs both
@@ -391,14 +387,6 @@ public:
 
         auto& application = Application::the();
         auto const event_type = event->type();
-
-#if defined(AK_OS_WINDOWS)
-        static Optional<NativeWindowsTimeChangeEventFilter> time_change_event_filter {};
-        if (auto time_zone_watcher = Application::hub().time_zone_watcher(); !time_change_event_filter.has_value() && time_zone_watcher.has_value()) {
-            time_change_event_filter.emplace(time_zone_watcher.value());
-            installNativeEventFilter(&time_change_event_filter.value());
-        }
-#endif
 
         switch (event_type) {
         case QEvent::FileOpen: {
@@ -479,6 +467,7 @@ public:
 #if defined(AK_OS_WINDOWS)
     NativeWindowsDispatcherEventFilter m_dispatcher_event_filter;
     NativeWindowsAccessibilityRequestEventFilter m_accessibility_request_event_filter;
+    NativeWindowsTimeChangeEventFilter m_time_change_event_filter;
 #endif
 
 #if defined(AK_OS_MACOS)
@@ -558,9 +547,6 @@ ErrorOr<NonnullOwnPtr<Application>> Application::create(Main::Arguments const& a
     auto transports = TRY(IPC::TransportHandle::create_pair());
     application->m_connection_from_ui = Hub::ConnectionFromUI::construct(TRY(transports.first.create_transport()));
     application->m_hub_connection = adopt_ref(*new HubConnection(TRY(transports.second.create_transport())));
-#    if defined(AK_OS_WINDOWS)
-    hub().set_spell_checker(create_platform_spell_checker());
-#    endif
 
     // The Hub reads the platform's preferences from us when it needs them, but open pages only learn of a change once
     // the Hub sends the preference again.
@@ -586,8 +572,13 @@ struct HubBootstrap : public AtomicRefCounted<HubBootstrap> {
 ErrorOr<ByteString> Application::hub_executable_path()
 {
     for (auto const& path : TRY(WebView::get_paths_for_helper_process("ladybird-hub"sv))) {
+#    if defined(AK_OS_WINDOWS)
+        if (FileSystem::exists(path))
+            return path;
+#    else
         if (!Core::System::access(path, X_OK).is_error())
             return path;
+#    endif
     }
     return Error::from_string_literal("Unable to find the Hub");
 }
@@ -671,6 +662,9 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
 #    elif defined(AK_OS_LINUX)
     auto desktop_id = ByteString::formatted("{}.desktop", ak_byte_string_from_qstring(QGuiApplication::desktopFileName()));
     m_default_browser = make<DefaultBrowserLinux>(move(desktop_id));
+#    elif defined(AK_OS_WINDOWS)
+    m_spell_checker = create_platform_spell_checker();
+    m_default_browser = make<DefaultBrowserWindows>();
 #    endif
 
     IPC::MessageBuffer ui_info_buffer;
@@ -742,6 +736,25 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
             hub_bootstrap->server.register_child_transport(spawned_process->pid(), IPC::TransportBootstrapMachPorts { move(port_b_recv), move(port_a_send) });
         }
         auto process = spawned_process.release_value();
+#    elif defined(AK_OS_WINDOWS)
+        auto channel = TRY(Core::System::duplex_pipe());
+        auto broker_channel = TRY(Core::System::duplex_pipe());
+
+        spawn_options.inherited_handles.append({ "ipc"sv, channel[1] });
+        spawn_options.inherited_handles.append({ "ui-handle-broker"sv, broker_channel[0] });
+        spawn_options.new_process_group = true;
+        spawn_options.without_console = GetConsoleWindow() == nullptr;
+        auto process = TRY(Core::Process::spawn(spawn_options));
+        channel[1].close();
+        broker_channel[0].close();
+
+        IPC::HandleBroker::install(TRY(IPC::HandleBrokerClient::create(move(broker_channel[1]))));
+        auto transport_or_error = IPC::Transport::adopt_pipe(move(channel[0]));
+        if (transport_or_error.is_error()) {
+            m_exit_status_if_done = TRY(process.wait_for_termination());
+            return {};
+        }
+        auto transport = transport_or_error.release_value();
 #    else
         auto sockets = TRY(Core::System::socketpair(AF_LOCAL, SOCK_STREAM | SOCK_CLOEXEC, 0));
 
@@ -1236,15 +1249,6 @@ void Application::initialize_platform_actions(PageOptions const& options)
         qapplication.create_dock_menu();
 #endif
     }
-}
-
-OwnPtr<WebView::DefaultBrowser> Application::create_default_browser()
-{
-#if defined(AK_OS_WINDOWS)
-    return make<DefaultBrowserWindows>();
-#else
-    return {};
-#endif
 }
 
 void Application::will_create_event_loop(Main::Arguments& arguments)
@@ -2917,6 +2921,9 @@ ErrorOr<void> Application::RestartCommand::run()
             usleep(10'000);
         }
 #else
+        static constexpr DWORD milliseconds_for_hub_to_end = 10'000;
+        if (WaitForSingleObject(hub->handle().native(), milliseconds_for_hub_to_end) == WAIT_TIMEOUT)
+            (void)hub->terminate(Core::Process::TerminationMode::Forceful);
         TRY(hub->wait_for_termination());
 #endif
     }
