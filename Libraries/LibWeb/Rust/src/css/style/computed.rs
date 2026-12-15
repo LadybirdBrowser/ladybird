@@ -238,6 +238,40 @@ impl<'a> ViewLonghands<'a> {
             .map(crate::css::animated_overlay::FfiAnimatedOverlayEntry::value_handle)
     }
 
+    /// The packed values a group build reads, with the winning entries of the overlay applied.
+    pub(crate) fn style_bits(
+        self,
+        overlay: Option<&crate::css::animated_overlay::AnimatedOverlay>,
+    ) -> crate::css::computed_value_types::StyleBits {
+        use crate::css::computed_value_types::StyleBits;
+        use crate::css::computed_values::StyleBitField;
+
+        // A derived record keeps its source's longhands but has its own effective zoom.
+        let mut bits = self.0.value_groups().style_bits();
+        bits.inherited.effective_zoom_bits = self.effective_zoom().to_bits();
+        if let Some(overlay) = overlay {
+            for entry in overlay.entries() {
+                if let Some(field) = StyleBitField::of(entry.property)
+                    && crate::css::animated_overlay::overlay_wins(entry, self.is_important(entry.property))
+                {
+                    let value = entry.value_handle();
+                    bits = match value.optional_data() {
+                        Some(_) => bits.with_value(field, value),
+                        None => bits.with(field, StyleBits::INITIAL.get(field)),
+                    };
+                }
+            }
+        }
+        debug_assert_eq!(
+            bits,
+            StyleBits::of_values(
+                |property| self.effective_value(overlay, property),
+                self.effective_zoom()
+            )
+        );
+        bits
+    }
+
     /// The value of `property` as specified: its recorded specified value where the computation did
     /// not evaluate it, else its computed value.
     pub(crate) fn specified_value(self, property: u16) -> Option<&'a RetainedStyleValueData> {
@@ -1998,6 +2032,34 @@ mod tests {
         std::sync::Arc::new(super::super::pipeline::Record::of_test_values(|property| {
             crate::css::style_compute::initial_value_handle(property).clone()
         }))
+    }
+
+    #[test]
+    fn overlay_bits_use_the_source_longhands_and_the_derived_zoom() {
+        use crate::css::animated_overlay::AnimatedOverlay;
+        use crate::css::computed_values::StyleBitField;
+        use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID};
+
+        let original = initial_record();
+        let base = original.payloads.style_bits();
+        let mut adjusted = base.with(StyleBitField::Visibility, 1);
+        adjusted.inherited.effective_zoom_bits = 1.5_f32.to_bits();
+        let payloads = original.payloads.clone().with_style_bits(adjusted);
+        let derived = super::super::pipeline::Record::derived(&original, &payloads);
+        let values = ViewLonghands::of_record(&derived);
+        let mut expected = base;
+        expected.inherited.effective_zoom_bits = adjusted.inherited.effective_zoom_bits;
+        assert_eq!(values.style_bits(None), expected);
+
+        let mut overlay = AnimatedOverlay::default();
+        for property in FIRST_LONGHAND_PROPERTY_ID..=LAST_LONGHAND_PROPERTY_ID {
+            let Some(field) = StyleBitField::of(property) else {
+                continue;
+            };
+            expected = expected.with(field, u8::from(base.get(field) == 0));
+            overlay.set_owned(property, expected.value(field).clone(), false, false);
+            assert_eq!(values.style_bits(Some(&overlay)), expected);
+        }
     }
 
     #[test]
