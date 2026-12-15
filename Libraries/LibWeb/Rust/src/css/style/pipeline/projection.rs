@@ -128,16 +128,47 @@ impl WrittenRows {
         //               walk the words directly, leaving shared chunks of zeros alone. For a
         //               few writes to a large document, visit only the words they touched.
         if self.bits.len() < nodes.len() {
-            for word in 0..self.bits.len() {
-                if self.bits[word] != 0 {
-                    self.bits[word] = 0;
-                }
-            }
+            self.drain_words(|_, _| {});
         } else {
             for node in &nodes {
                 self.bits[node.element_slot() / 64] = 0;
             }
         }
+        nodes
+    }
+
+    fn drain_words(&mut self, mut visit: impl FnMut(usize, u64)) {
+        for word in 0..self.bits.len() {
+            let bits = self.bits[word];
+            if bits != 0 {
+                self.bits[word] = 0;
+                visit(word, bits);
+            }
+        }
+    }
+
+    /// Take the elements out in element order.
+    fn take_sorted(&mut self) -> Vec<StyleNodeID> {
+        if self.bits.len() >= self.nodes.len() {
+            let mut nodes = self.take();
+            nodes.sort_unstable();
+            return nodes;
+        }
+        if self.nodes.is_sorted() {
+            return self.take();
+        }
+
+        // OPTIMIZATION: For dense writes we visit every word anyway. Each set bit gives
+        //               the element's index, so collect them in order as we clear them.
+        let mut nodes = std::mem::take(&mut self.nodes);
+        nodes.clear();
+        self.drain_words(|word, mut bits| {
+            while bits != 0 {
+                let index = word * 64 + bits.trailing_zeros() as usize;
+                nodes.push(StyleNodeID::element(index as u32));
+                bits &= bits - 1;
+            }
+        });
         nodes
     }
 
@@ -1049,11 +1080,13 @@ impl Projection {
         };
         let hovered = HoveredFacts::of(chain, &self.committed);
         self.hover.before = std::mem::replace(&mut self.hover.committed, hovered);
-        let mut written = self.written.take();
+        let written = match note_changes {
+            NoteChanges::Yes => self.written.take_sorted(),
+            NoteChanges::No => self.written.take(),
+        };
         self.pending_change_scan.clear();
         self.changes.clear();
         if note_changes == NoteChanges::Yes {
-            written.sort_unstable();
             for pass in ChangePass::ALL {
                 for &node in &written {
                     let slot = node.element_slot();
@@ -3057,6 +3090,34 @@ mod tests {
         assert_eq!(rows.take(), [element(1), element(2), element(8192)]);
         for index in [1, 2, 8192] {
             assert!(!rows.contains(index));
+        }
+    }
+
+    #[test]
+    fn taking_writes_in_element_order_clears_exactly_the_written_rows() {
+        let mut rows = WrittenRows::default();
+        for indices in [
+            &[192, 65, 64, 1, 63, 193, 65][..],
+            &[1, 2, 3, 4, 5, 6],
+            &[8192, 1, 8191, 1],
+            &[],
+        ] {
+            let mut expected = Vec::new();
+            for &index in indices {
+                let node = element(index);
+                rows.insert(node, node.element_slot());
+                expected.push(node);
+            }
+            expected.sort_unstable();
+            expected.dedup();
+            let fork = rows.clone();
+            let written = rows.take_sorted();
+            assert_eq!(written, expected);
+            for &node in &written {
+                assert!(fork.contains(node.element_slot()));
+                assert!(!rows.contains(node.element_slot()));
+            }
+            rows.reuse(written);
         }
     }
 
