@@ -870,9 +870,12 @@ fn activate_the_hyperlink(
         return;
     }
 
-    // AD-HOC: Do not activate the element for clicks with the ctrl/cmd modifier present. This lets the browser process
-    //         open the link in a new tab.
-    if facts.is_mouse_event && facts.platform_ctrl_key {
+    // AD-HOC: Do not activate the element for clicks of the user with the ctrl/cmd modifier present. This lets the
+    //         browser process open the link in a new tab.
+    // INTEROP: Other browsers open the link in a new tab for such a click that script dispatched, as a popup that
+    //          script opens, so it is followed as if it had target="_blank" and rel="noopener".
+    let in_new_top_level_traversable = facts.is_mouse_event && facts.platform_ctrl_key;
+    if in_new_top_level_traversable && event.is_trusted() {
         return;
     }
 
@@ -923,7 +926,13 @@ fn activate_the_hyperlink(
 
     // 7. Otherwise, follow the hyperlink created by element with hyperlinkSuffix set to hyperlinkSuffix and
     //    userInvolvement set to userInvolvement.
-    hooks::follow_the_hyperlink(main_thread, element, hyperlink_suffix.as_ref(), user_involvement);
+    hooks::follow_the_hyperlink(
+        main_thread,
+        element,
+        hyperlink_suffix.as_ref(),
+        user_involvement,
+        in_new_top_level_traversable,
+    );
 }
 
 /// The states of the shape attribute of an area element, in the order painting::image_map_areas::AreaShape::from_raw()
