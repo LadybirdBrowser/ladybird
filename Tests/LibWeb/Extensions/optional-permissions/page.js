@@ -24,6 +24,14 @@ const run = async command => {
                     "blocking",
                 ]);
                 return { result: "listening" };
+            case "requestThenCookies": {
+                // NB: The namespace of a permission comes as it is granted, in the page that asked for it too.
+                const granted = await browser.permissions.request(command.permissions);
+                const cookies = await browser.cookies.getAll({});
+                return { result: [granted, Array.isArray(cookies), typeof chrome.cookies] };
+            }
+            case "cookies":
+                return { result: [typeof browser.cookies, typeof chrome.cookies] };
             default:
                 return { result: await browser.permissions[command.call](command.permissions) };
         }
