@@ -318,7 +318,8 @@ impl ExtensionDownloads {
         self.active_count() < MAX_ACTIVE_DOWNLOADS
     }
 
-    /// Runs the function with the arguments. `exists` says whether the file of a download is still where it went.
+    /// Runs the function with the arguments. `exists` says whether the file of a download that completed is still where
+    /// it went.
     pub fn handle(
         &mut self,
         function: &str,
@@ -376,7 +377,9 @@ impl ExtensionDownloads {
             {
                 continue;
             }
-            let item_exists = exists(item);
+            // NB: As in other browsers, `exists` tells of the download's own file, which is only in place once the
+            //     download completed, whatever was at its destination before. The events tell of it the same way.
+            let item_exists = item.state == State::Complete && exists(item);
             if query.exists.is_some_and(|wanted| wanted != item_exists) {
                 continue;
             }
@@ -792,6 +795,36 @@ mod tests {
     }
 
     #[test]
+    fn exists_is_of_the_downloads_own_file() {
+        // NB: The destination that the user chose in the save dialog holds a file already.
+        let mut downloads = ExtensionDownloads::default();
+        let exists_of =
+            |downloads: &mut ExtensionDownloads| match downloads.handle("search", &[json!({ "id": 1 })], &|_| true) {
+                Ok(Outcome::Result(Value::Array(items))) => items[0]["exists"].clone(),
+                other => panic!("{other:?}"),
+            };
+        let (created, _) = downloads.created(1, "data:,x", "/d/existing.txt", None, 0.0);
+        assert_eq!(created["exists"], false);
+        assert_eq!(exists_of(&mut downloads), false);
+        downloads.changed(1, &progress(State::Interrupted, "/d/existing.txt", 0, None), 0.0);
+        assert_eq!(exists_of(&mut downloads), false);
+
+        // NB: The destination is free, and the file is in place once the download completed.
+        let mut downloads = ExtensionDownloads::default();
+        downloads.created(1, "data:,x", "/d/free.txt", None, 0.0);
+        assert_eq!(exists_of(&mut downloads), false);
+        let delta = downloads
+            .changed(1, &progress(State::Complete, "/d/free.txt", 1, Some(1)), 0.0)
+            .unwrap();
+        assert_eq!(delta["exists"], json!({ "previous": false, "current": true }));
+        assert_eq!(exists_of(&mut downloads), true);
+        assert_eq!(
+            downloads.changed(1, &progress(State::Complete, "/d/free.txt", 1, Some(1)), 0.0),
+            None
+        );
+    }
+
+    #[test]
     fn kept_text_is_bounded() {
         let mut downloads = ExtensionDownloads::default();
         let long_data_url = format!("data:,{}", "x".repeat(MAX_KEPT_DATA_URL_LENGTH * 4));
@@ -871,6 +904,12 @@ mod tests {
         assert_eq!(search(json!({ "state": "complete", "exists": true })), [json!(7)]);
         assert_eq!(search(json!({ "exists": false })), Vec::<Value>::new());
         assert_eq!(search(json!({ "filename": "/d/a (1).txt", "orderBy": [] })), [json!(7)]);
+        // NB: A file that the user removed since is gone.
+        let Ok(Outcome::Result(Value::Array(removed))) = downloads.handle("search", &[json!({ "id": 7 })], &|_| false)
+        else {
+            panic!("search failed");
+        };
+        assert_eq!(removed[0]["exists"], false);
         assert_eq!(
             downloads.handle("search", &[json!({ "filenameRegex": "x" })], &|_| false),
             Err("filenameRegex is not supported".to_owned())
