@@ -3388,10 +3388,15 @@ impl InlineLevelIterator {
                 {
                     // The word has no trailing whitespace, so only the following space
                     // can hang. There's no need to find the last non-space in the run.
-                    return match whitespace_at_end_of_sequence(context, next) {
-                        None => item.inline_extent(),
-                        Some(space) => inline_extent_without_removed_whitespace([(item, CssPixels::default()), space]),
+                    let Some((space, hanging)) = whitespace_at_end_of_sequence(context, next) else {
+                        return item.inline_extent();
                     };
+                    if !item.carries_inline_box_edges() && !space.carries_inline_box_edges() {
+                        // With negative spacing the end of the word can be farther along than
+                        // the end of the space. A hanging space without edges was omitted above.
+                        return item.inline_size.max(item.inline_size + space.inline_size);
+                    }
+                    return inline_extent_without_removed_whitespace([(item, CssPixels::default()), (space, hanging)]);
                 }
             } else {
                 let hyphen = hyphen_ending_sequence(
