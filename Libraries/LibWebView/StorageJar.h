@@ -80,18 +80,21 @@ public:
     Function<void(StorageChange const&)> on_change;
 
     Optional<Utf16String> get_item(StorageEndpointType storage_endpoint, String const& storage_key, Utf16String const& bottle_key);
-    Vector<StorageItem> get_all_items(StorageEndpointType storage_endpoint, String const& storage_key);
+    // NB: An error is never taken for an empty bottle, as a mirror that took it for one would lose what is kept.
+    ErrorOr<Vector<StorageItem>> get_all_items(StorageEndpointType storage_endpoint, String const& storage_key);
     StorageSetResult set_item(StorageEndpointType storage_endpoint, String const& storage_key, Utf16String const& bottle_key, Utf16String const& bottle_value);
-    void remove_item(StorageEndpointType storage_endpoint, String const& storage_key, Utf16String const& key);
+    // Returns false if the item could not be removed from the database, which then keeps it.
+    bool remove_item(StorageEndpointType storage_endpoint, String const& storage_key, Utf16String const& key);
     void remove_items_accessed_since(UnixDateTime);
-    void clear_storage_key(StorageEndpointType storage_endpoint, String const& storage_key);
+    // Returns false if the items could not be removed from the database, which then keeps them.
+    bool clear_storage_key(StorageEndpointType storage_endpoint, String const& storage_key);
     // The storage keys from the first up to the end, but not the end, that have local storage items kept on disk.
     Vector<String> storage_keys_in_range(String const& first, String const& end) const;
     Vector<Utf16String> get_all_keys(StorageEndpointType storage_endpoint, String const& storage_key);
     // Reads don't reach the jar once a process mirrors a bottle, so a mirror marks the bottle accessed when it loads it.
     void mark_accessed(StorageEndpointType storage_endpoint, String const& storage_key);
     u64 usage(String const& storage_key);
-    u64 bottle_usage(StorageEndpointType storage_endpoint, String const& storage_key);
+    ErrorOr<u64> bottle_usage(StorageEndpointType storage_endpoint, String const& storage_key);
     Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
 
     void clone_from(StorageJar const&);
@@ -146,23 +149,29 @@ private:
         HashMap<StorageBottleLocation, Bottle> m_bottles;
     };
 
+    // NB: A database that cannot be written, as a read-only or full one, makes the operations fail rather than stop
+    //     the process. Reads give what is there.
     struct PersistedStorage {
-        Optional<Utf16String> get_item(StorageLocation const& key);
-        Vector<StorageItem> get_items(StorageEndpointType storage_endpoint, String const& storage_key);
+        ErrorOr<Optional<Utf16String>> get_item(StorageLocation const& key);
+        ErrorOr<Vector<StorageItem>> get_items(StorageEndpointType storage_endpoint, String const& storage_key);
         StorageSetResult set_item(StorageLocation const& key, Utf16String const& value);
-        void delete_item(StorageLocation const& key);
+        ErrorOr<void> delete_item(StorageLocation const& key);
         // Returns the bottles that lost at least one item.
-        Vector<StorageBottleLocation> delete_items_accessed_since(UnixDateTime);
-        void clear(StorageEndpointType storage_endpoint, String const& storage_key);
-        Vector<Utf16String> get_keys(StorageEndpointType storage_endpoint, String const& storage_key);
-        void mark_accessed(StorageEndpointType storage_endpoint, String const& storage_key);
-        u64 usage(String const& storage_key);
-        u64 bottle_usage(StorageEndpointType storage_endpoint, String const& storage_key);
-        Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
+        ErrorOr<Vector<StorageBottleLocation>> delete_items_accessed_since(UnixDateTime);
+        ErrorOr<void> clear(StorageEndpointType storage_endpoint, String const& storage_key);
+        ErrorOr<Vector<Utf16String>> get_keys(StorageEndpointType storage_endpoint, String const& storage_key);
+        ErrorOr<void> mark_accessed(StorageEndpointType storage_endpoint, String const& storage_key);
+        ErrorOr<u64> usage(String const& storage_key);
+        ErrorOr<u64> bottle_usage(StorageEndpointType storage_endpoint, String const& storage_key);
+        ErrorOr<Requests::CacheSizes> estimate_storage_size_accessed_since(UnixDateTime since) const;
         Vector<String> storage_keys_in_range(String const& first, String const& end) const;
+
+        // Warns of the first failure only, so that a page that keeps writing does not flood the log.
+        void warn_of_failure(StringView operation, Error const&) const;
 
         NonnullRefPtr<Database::Database> database;
         Statements statements;
+        mutable bool has_warned_of_failure { false };
     };
 
     explicit StorageJar(Optional<PersistedStorage>);

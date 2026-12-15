@@ -253,9 +253,9 @@ static void bottle_usage_is_per_endpoint_in(WebView::StorageJar& jar)
     jar.set_item(WebView::StorageEndpointType::LocalStorage, "https://example.com"_string, "key"_utf16, "value"_utf16);
     jar.set_item(WebView::StorageEndpointType::SessionStorage, "https://example.com"_string, "k"_utf16, "\u00e9"_utf16);
 
-    EXPECT_EQ(jar.bottle_usage(WebView::StorageEndpointType::LocalStorage, "https://example.com"_string), 8u);
-    EXPECT_EQ(jar.bottle_usage(WebView::StorageEndpointType::SessionStorage, "https://example.com"_string), 3u);
-    EXPECT_EQ(jar.bottle_usage(WebView::StorageEndpointType::LocalStorage, "https://other.example"_string), 0u);
+    EXPECT_EQ(jar.bottle_usage(WebView::StorageEndpointType::LocalStorage, "https://example.com"_string).value(), 8u);
+    EXPECT_EQ(jar.bottle_usage(WebView::StorageEndpointType::SessionStorage, "https://example.com"_string).value(), 3u);
+    EXPECT_EQ(jar.bottle_usage(WebView::StorageEndpointType::LocalStorage, "https://other.example"_string).value(), 0u);
     EXPECT_EQ(jar.usage("https://example.com"_string), 11u);
 }
 
@@ -279,14 +279,14 @@ static void get_all_items_returns_every_pair_in(WebView::StorageJar& jar)
     jar.set_item(WebView::StorageEndpointType::LocalStorage, "https://example.com"_string, "b"_utf16, "2"_utf16);
     jar.set_item(WebView::StorageEndpointType::SessionStorage, "https://example.com"_string, "c"_utf16, "3"_utf16);
 
-    auto items = jar.get_all_items(WebView::StorageEndpointType::LocalStorage, "https://example.com"_string);
+    auto items = jar.get_all_items(WebView::StorageEndpointType::LocalStorage, "https://example.com"_string).release_value();
     EXPECT_EQ(items.size(), 2u);
     HashMap<Utf16String, Utf16String> by_key;
     for (auto const& item : items)
         by_key.set(item.key, item.value);
     EXPECT_EQ(by_key.get("a"_utf16), Optional<Utf16String> { "1"_utf16 });
     EXPECT_EQ(by_key.get("b"_utf16), Optional<Utf16String> { "2"_utf16 });
-    EXPECT(jar.get_all_items(WebView::StorageEndpointType::LocalStorage, "https://other.example"_string).is_empty());
+    EXPECT(jar.get_all_items(WebView::StorageEndpointType::LocalStorage, "https://other.example"_string).value().is_empty());
 }
 
 TEST_CASE(get_all_items_returns_every_pair_transient)

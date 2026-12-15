@@ -2411,7 +2411,8 @@ static void notify_devtools_of_storage_change(StorageJar& jar, StorageChange con
     // A reset says only that the bottle changed, not how; DevTools can't be told that, so it hears the bottle emptied
     // and then every item still in it added back.
     if (change.type == StorageChange::Type::Reset) {
-        for (auto const& item : jar.get_all_items(change.storage_endpoint, change.storage_key)) {
+        auto items = jar.get_all_items(change.storage_endpoint, change.storage_key);
+        for (auto const& item : items.is_error() ? Vector<StorageItem> {} : items.release_value()) {
             devtools_changes.append({
                 .storage_endpoint = change.storage_endpoint,
                 .host = {},
