@@ -22,6 +22,10 @@ public:
     virtual void rtc_transform_init(u64 transform_id, SerializedTransferRecord options_record) = 0;
     virtual void rtc_transform_teardown(u64 transform_id) = 0;
     virtual void rtc_transform_encoded_frame(u64 transform_id, WebRTC::EncodedFrame) = 0;
+
+    // Called on the render clock's thread.
+    virtual void display_ticked() = 0;
+    virtual void display_tick_was_refused() = 0;
 };
 
 }

@@ -15,6 +15,7 @@
 #include <LibThreading/Thread.h>
 #include <LibWeb/Compositor/RenderClock.h>
 #include <LibWeb/Compositor/RenderClockRustFFI.h>
+#include <LibWeb/HTML/DedicatedWorkerThreadLink.h>
 
 namespace Web::Compositor {
 
@@ -42,13 +43,16 @@ private:
     {
         if (m_detached)
             return nullptr;
+        RustFFI::FfiWorkerDisplayTickAnswer worker_display_tick_answer { RustFFI::FfiWorkerDisplayTickAnswerKind::NotForWorkers, 0 };
         auto outcome = message.hand_to_rust([&](IPC::FfiRawMessage raw_message) {
-            RustFFI::render_clock_lanes_handle_message(&m_clock.m_lanes, raw_message, m_clock.is_manual_for_testing());
+            worker_display_tick_answer = RustFFI::render_clock_lanes_handle_message(&m_clock.m_lanes, raw_message, m_clock.is_manual_for_testing());
         });
         if (outcome.misbehavior.has_value()) {
             dbgln("RenderClock: Disconnecting the Compositor after {}: {}", message.message_name(), *outcome.misbehavior);
             shutdown();
+            return nullptr;
         }
+        m_clock.answer_workers_waiting_for_display_tick(worker_display_tick_answer);
         return nullptr;
     }
 
@@ -152,6 +156,7 @@ ErrorOr<void> RenderClock::replace_channel(IPC::TransportHandle handle)
 
 void RenderClock::drop_channel()
 {
+    refuse_every_worker_waiting_for_display_tick();
     RustFFI::render_clock_lanes_drop_channel(&m_lanes);
     if (auto poster = move(m_poster_of_channel))
         poster->detach_from_transport();
@@ -178,7 +183,65 @@ void RenderClock::forget_context(Web::CompositorContextId context_id)
 {
     (void)invoke_on_clock_thread([this, context_id] {
         RustFFI::render_clock_lanes_forget_context(&m_lanes, context_id.value());
+        refuse_workers_waiting_for_display_tick(context_id);
     });
+}
+
+void RenderClock::wait_for_display_tick(Web::CompositorContextId context_id, HTML::DedicatedWorkerThreadLink& link)
+{
+    auto invoked = invoke_on_clock_thread([this, context_id, link = NonnullRefPtr { link }]() mutable {
+        auto& waiting_workers = m_workers_waiting_for_display_tick.ensure(context_id);
+        bool const tick_is_already_requested = !waiting_workers.is_empty();
+        if (!tick_is_already_requested && !RustFFI::render_clock_lanes_request_worker_display_tick(&m_lanes, context_id.value())) {
+            m_workers_waiting_for_display_tick.remove(context_id);
+            link->display_tick_was_refused();
+            return;
+        }
+        waiting_workers.append(move(link));
+    });
+    if (!invoked)
+        link.display_tick_was_refused();
+}
+
+void RenderClock::stop_waiting_for_display_tick(HTML::DedicatedWorkerThreadLink& link)
+{
+    (void)invoke_on_clock_thread([this, link = NonnullRefPtr { link }] {
+        m_workers_waiting_for_display_tick.remove_all_matching([&](auto const&, auto& waiting_workers) {
+            waiting_workers.remove_all_matching([&](auto const& waiting_worker) { return waiting_worker.ptr() == link.ptr(); });
+            return waiting_workers.is_empty();
+        });
+    });
+}
+
+void RenderClock::answer_workers_waiting_for_display_tick(RustFFI::FfiWorkerDisplayTickAnswer const& answer)
+{
+    auto context_id = Web::CompositorContextId { answer.context_id };
+    switch (answer.kind) {
+    case RustFFI::FfiWorkerDisplayTickAnswerKind::NotForWorkers:
+        return;
+    case RustFFI::FfiWorkerDisplayTickAnswerKind::Ticked:
+        for (auto& link : m_workers_waiting_for_display_tick.take(context_id).value_or({}))
+            link->display_ticked();
+        return;
+    case RustFFI::FfiWorkerDisplayTickAnswerKind::Refused:
+        refuse_workers_waiting_for_display_tick(context_id);
+        return;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+void RenderClock::refuse_workers_waiting_for_display_tick(Web::CompositorContextId context_id)
+{
+    for (auto& link : m_workers_waiting_for_display_tick.take(context_id).value_or({}))
+        link->display_tick_was_refused();
+}
+
+void RenderClock::refuse_every_worker_waiting_for_display_tick()
+{
+    for (auto& waiting_workers : exchange(m_workers_waiting_for_display_tick, {})) {
+        for (auto& link : waiting_workers.value)
+            link->display_tick_was_refused();
+    }
 }
 
 // Runs `job` on the clock thread, and waits for it. The clock thread never waits for the caller's, and goes away only with
@@ -219,6 +282,7 @@ void RenderClock::hand_pointer_move(Web::CompositorContextId context_id, Optiona
 
 void RenderClock::did_lose_channel()
 {
+    refuse_every_worker_waiting_for_display_tick();
     RustFFI::render_clock_lanes_drop_channel(&m_lanes);
     if (auto poster = move(m_poster_of_channel))
         poster->detach_from_transport();

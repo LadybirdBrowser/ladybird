@@ -319,6 +319,7 @@ pub struct ContextPresenting {
     pub size_laid_out_by_page: IntSize,
     pub rendering_opportunity_request: PacedTickRequest,
     pub clock_tick_request: PacedTickRequest,
+    pub worker_display_tick_request: PacedTickRequest,
 
     viewport_size: IntSize,
     device_pixel_ratio: f64,
@@ -380,6 +381,7 @@ impl ContextPresenting {
             size_laid_out_by_page: IntSize::default(),
             rendering_opportunity_request: PacedTickRequest::default(),
             clock_tick_request: PacedTickRequest::default(),
+            worker_display_tick_request: PacedTickRequest::default(),
             viewport_size: IntSize::default(),
             device_pixel_ratio: 1.0,
             window_resize_in_progress: false,

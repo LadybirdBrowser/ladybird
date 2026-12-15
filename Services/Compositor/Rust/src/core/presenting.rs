@@ -1165,7 +1165,9 @@ impl CompositorCore {
             self.schedule_animation_frames_if_needed(id, now);
             let wants_ticks = self.presenting_of(id).is_some_and(|presenting| {
                 let presenting = presenting.borrow();
-                presenting.rendering_opportunity_request.is_requested() || presenting.clock_tick_request.is_requested()
+                presenting.rendering_opportunity_request.is_requested()
+                    || presenting.clock_tick_request.is_requested()
+                    || presenting.worker_display_tick_request.is_requested()
             });
             if wants_ticks && self.context_is_effectively_visible_inner(id) {
                 self.request_vsync_for(id);
@@ -1319,6 +1321,37 @@ impl CompositorCore {
         self.raster.request_vsync(display_id, display_refresh_rate);
     }
 
+    // Answers whether the context can have a display tick. A request that comes just after a tick takes that tick.
+    pub fn request_worker_display_tick(&self, context_id: CompositorContextId, now: MonotonicTime) -> bool {
+        let _entered = self.enter();
+
+        let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
+        else {
+            return false;
+        };
+        let (display_id, refresh_rate) = self.display_of(context_id);
+        if !presenting
+            .borrow_mut()
+            .worker_display_tick_request
+            .request(refresh_rate)
+            || !self.context_is_effectively_visible_inner(context_id)
+        {
+            return true;
+        }
+        if let Some(frame_time) = self.raster.most_recent_tick_time(display_id, now, refresh_rate)
+            && presenting
+                .borrow_mut()
+                .worker_display_tick_request
+                .deliver_if_due(frame_time, refresh_rate)
+                .is_some()
+        {
+            context.borrow().post_worker_display_tick();
+            return true;
+        }
+        self.raster.request_vsync(display_id, refresh_rate);
+        true
+    }
+
     // Delivers the rendering opportunity a context requested now rather than at the next display tick: a viewport
     // change that arrived while an animation's opportunity was outstanding starts its update at once.
     pub fn hurry_rendering_opportunity(&self, context_id: CompositorContextId, now: MonotonicTime) {
@@ -1405,6 +1438,9 @@ impl CompositorCore {
                     display_refresh_rate,
                     RenderingOpportunityFrameTime::DisplayTick,
                 );
+            }
+            if deliver_requested_tick(&mut presenting.borrow_mut().worker_display_tick_request).is_some() {
+                context.borrow().post_worker_display_tick();
             }
 
             let present_is_scheduled_on_tick_display = {

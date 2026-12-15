@@ -118,27 +118,48 @@ bool DedicatedWorkerGlobalScope::has_animation_frame_callbacks() const
 // https://html.spec.whatwg.org/multipage/webappapis.html#event-loop-processing-model
 // The processing model only updates a dedicated worker's rendering when "the user agent
 // believes that it would benefit from having its rendering updated at this time", and notes
-// that "a user agent can determine the rate of rendering in the dedicated worker". Worker
-// event loops have no document-driven rendering, so a single-shot timer paced at the
-// rendering rate of the spawning page (communicated when the worker was started) provides
-// the rendering opportunities while animation frame callbacks or uncommitted
-// OffscreenCanvas frames are pending.
-// FIXME: The rate is fixed at worker start; propagate display rate changes to running workers.
+// that "a user agent can determine the rate of rendering in the dedicated worker". That is
+// each tick of the display that shows the worker's owner while animation frame callbacks or
+// uncommitted OffscreenCanvas frames are pending, and a timer where no such tick comes.
 void DedicatedWorkerGlobalScope::schedule_rendering_update()
+{
+    if (m_rendering_update_is_scheduled)
+        return;
+    m_rendering_update_is_scheduled = true;
+    if (page()->client().wait_for_display_tick())
+        return;
+    start_rendering_update_timer();
+}
+
+void DedicatedWorkerGlobalScope::display_ticked()
+{
+    run_scheduled_rendering_update();
+}
+
+void DedicatedWorkerGlobalScope::display_tick_was_refused()
+{
+    start_rendering_update_timer();
+}
+
+void DedicatedWorkerGlobalScope::start_rendering_update_timer()
 {
     if (!m_rendering_update_timer) {
         m_rendering_update_timer = Platform::Timer::create_single_shot(heap(), AK::Duration::from_milliseconds(0), GC::create_function(heap(), GC::captures(*this), [](auto& self) {
-            if (relevant_settings_object(self).responsible_event_loop().execution_paused()) {
-                self.schedule_rendering_update();
-                return;
-            }
-            self.run_rendering_update();
+            self.run_scheduled_rendering_update();
         }));
     }
-    if (m_rendering_update_timer->is_active())
-        return;
     auto interval_ms = static_cast<int>(AK::ceil(1000.0 / max(1.0, page()->client().maximum_frames_per_second())));
     m_rendering_update_timer->start(AK::Duration::from_milliseconds(interval_ms));
+}
+
+void DedicatedWorkerGlobalScope::run_scheduled_rendering_update()
+{
+    m_rendering_update_is_scheduled = false;
+    if (relevant_settings_object(*this).responsible_event_loop().execution_paused()) {
+        schedule_rendering_update();
+        return;
+    }
+    run_rendering_update();
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#event-loop-processing-model
