@@ -477,6 +477,25 @@ mod tests {
     }
 
     #[test]
+    fn a_change_in_scrollable_overflow_also_keeps_the_rows_other_paint_changes() {
+        let mut arena = LayoutNodeArena::new();
+        let root = populated_child(&mut arena, NodeSlotId::INVALID);
+        let scroller = populated_child(&mut arena, root);
+        let child = populated_child(&mut arena, scroller);
+
+        for (had, has) in [(false, true), (true, true), (true, false)] {
+            let as_of = arena.take_paint_generation();
+            arena.note_scrollable_overflow_change(scroller, had, has, RowPaintChange::ORDER);
+            let changes = arena.paint_change_stamps(scroller).changes_since(as_of);
+            assert!(changes.order && changes.inputs && changes.scroll_metadata);
+            assert!(arena.paint_change_stamps(root).changes_since(as_of).below);
+            let child_changes = arena.paint_change_stamps(child).changes_since(as_of);
+            assert_eq!(child_changes.scroll_metadata, had != has);
+            assert!(!child_changes.inputs);
+        }
+    }
+
+    #[test]
     fn what_changes_only_scroll_metadata_leaves_what_the_row_draws_as_it_was() {
         let mut arena = LayoutNodeArena::new();
         let root = populated_child(&mut arena, NodeSlotId::INVALID);

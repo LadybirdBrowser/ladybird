@@ -18,6 +18,7 @@ use crate::layout::svg_formatting_context::SvgGeometry;
 use crate::layout::used_transform::TransformGeometry;
 use crate::layout::used_values::FfiCssPixelSize;
 use crate::painting::paint_read::{GeometryRead, PaintRead, PaintRow};
+use crate::painting::record::change_ticks::RowPaintChange;
 use crate::painting::scrollable_overflow::physical_overflow_directions_of_style;
 use crate::painting::visual_context::node_values;
 use crate::painting::{node_painting, scroll_snap, style_queries};
@@ -874,7 +875,13 @@ impl LayoutNodeArena {
         }
         if changed {
             let has_scrollable_overflow = self.has_scrollable_overflow_in_any_fragment(node);
-            self.note_scrollable_overflow_change(node, had_scrollable_overflow, has_scrollable_overflow, true);
+            self.scrollable_overflow.geometry_changed = true;
+            self.note_scrollable_overflow_change(
+                node,
+                had_scrollable_overflow,
+                has_scrollable_overflow,
+                RowPaintChange::NONE,
+            );
             self.note_scroll_offset_may_leave_range(node);
         }
         changed
