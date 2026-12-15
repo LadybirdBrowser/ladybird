@@ -503,9 +503,12 @@ pub struct Request {
 
     content_decoding_disabled: bool,
     address_selection_hint: Option<u32>,
-    /// The credentials that the UI process supplied for a 401 response, which the request was sent with once more. A
+    /// The credentials that the UI process supplied for a 401 response, which the request is sent with once more. A
     /// request is sent with supplied credentials at most once.
     supplied_credentials: Option<SuppliedCredentials>,
+    /// Whether the UI process answered a 401 response with credentials. It stays set when the credentials are dropped,
+    /// so that no other answer is taken and no response is stored in the cache.
+    was_answered_with_supplied_credentials: bool,
 
     transfer_lease: Option<TransferLeaseKey>,
     /// Keeps the client whose multi handle runs the transfer alive after the request moved to another client.
@@ -1140,6 +1143,7 @@ impl Request {
                 content_decoding_disabled: false,
                 address_selection_hint: parameters.address_selection_hint,
                 supplied_credentials: None,
+                was_answered_with_supplied_credentials: false,
                 transfer_lease: parameters.transfer_lease,
                 network_connection_keep_alive: None,
                 response_body_prefix: Vec::new(),
@@ -1273,7 +1277,7 @@ impl Request {
             may_rely_on_certificate_exception: self.may_rely_on_certificate_exception(),
             is_changed_by_extension: self.web_request_sent_headers.is_some()
                 || self.web_request_client_headers.is_some()
-                || self.supplied_credentials.is_some(),
+                || self.was_answered_with_supplied_credentials,
             body,
         };
 
@@ -1668,7 +1672,7 @@ impl Request {
         };
         // NB: A response to supplied credentials is for those who have them only.
         if self.web_request_sent_headers.is_some()
-            || self.supplied_credentials.is_some()
+            || self.was_answered_with_supplied_credentials
             || self
                 .import
                 .as_ref()
@@ -2054,6 +2058,10 @@ impl Request {
                 return;
             }
 
+            // NB: A 401 to the supplied credentials is fetched again without them, so that they are sent once only.
+            if self.status_code.unwrap_or_else(|| self.acquire_status_code()) == 401 {
+                self.supplied_credentials = None;
+            }
             self.free_curl_structs();
             self.content_decoding_disabled = true;
             self.reset_for_retry();
@@ -2982,6 +2990,7 @@ impl Request {
             && self.may_retry_with_supplied_credentials(continuation)
         {
             self.supplied_credentials = Some(credentials);
+            self.was_answered_with_supplied_credentials = true;
             // NB: The cookies and the HSTS policy of the 401 are stored first, as other browsers do, as a server may
             //     expect a cookie that it set with the 401 on the request with the credentials.
             if !self.defer_until_response_cookies_and_hsts_policy_are_stored(
@@ -3012,7 +3021,7 @@ impl Request {
     //     includes credentials before, and the value can only narrow what the UI process may answer.
     // FIXME: Answer a 407 of a proxy too.
     fn may_retry_with_supplied_credentials(&self, continuation: ResponseStorageContinuation) -> bool {
-        self.supplied_credentials.is_none()
+        !self.was_answered_with_supplied_credentials
             && self
                 .web_request
                 .as_ref()

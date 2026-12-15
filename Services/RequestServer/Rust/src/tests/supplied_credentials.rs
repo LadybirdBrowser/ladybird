@@ -198,3 +198,23 @@ fn credentials_answer_basic_challenges_of_401_responses_only() {
         assert_eq!(proxy.request_heads().len(), 1);
     });
 }
+
+// A 401 to the supplied credentials whose content coding libcurl cannot decode is fetched again without decoding, but
+// also without the credentials, which a request is sent with once only.
+#[test]
+fn a_restart_for_an_unknown_content_coding_does_not_send_credentials_again() {
+    run_test(default_options(), async |mut service| {
+        let server = TestHttpServer::start(
+            "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"test\"\r\nContent-Encoding: base64\r\n\
+             Content-Length: 4\r\nConnection: close\r\n\r\naGk=",
+        )
+        .await;
+        let (status, body, _) = fetch_with_credentials(&mut service, &server.url("/coding"), get()).await;
+        assert_eq!((status, body.as_slice()), (401, b"aGk=".as_slice()));
+        let heads = server.request_heads();
+        assert_eq!(heads.len(), 3);
+        assert!(!heads[0].contains(AUTHORIZATION), "{}", heads[0]);
+        assert!(heads[1].contains(AUTHORIZATION), "{}", heads[1]);
+        assert!(!heads[2].contains(AUTHORIZATION), "{}", heads[2]);
+    });
+}
