@@ -36,6 +36,8 @@ pub const CHANNEL_REDIRECTED: &str = "Channel redirected";
 /// The error of a filter that kept as much of the body as it may without having written. The rest of the body goes on
 /// unfiltered.
 pub const RESPONSE_TOO_LARGE: &str = "Response body too large to filter";
+/// The error of a filter that wrote more than the page may be made to wait for, so the response failed.
+pub const OUTPUT_TOO_LARGE: &str = "Filtered response body too large";
 /// The error of a filter whose extension stopped responding. The rest of the body goes on unfiltered.
 pub const NOT_RESPONDING: &str = "The extension did not respond";
 
@@ -43,6 +45,7 @@ pub const NOT_RESPONDING: &str = "The extension did not respond";
 /// RequestServerControlClient.ipc numbers it.
 const SERVER_FAILURE_REDIRECTED: u8 = 1;
 const SERVER_FAILURE_BODY_TOO_LARGE: u8 = 2;
+const SERVER_FAILURE_OUTPUT_TOO_LARGE: u8 = 3;
 
 /// A filter of RequestServer, which names a stream.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -281,6 +284,9 @@ impl ResponseFilters {
             Some(CHANNEL_REDIRECTED)
         } else if reason == SERVER_FAILURE_BODY_TOO_LARGE {
             Some(RESPONSE_TOO_LARGE)
+        } else if reason == SERVER_FAILURE_OUTPUT_TOO_LARGE {
+            // NB: The filter may have had onstop already, and it must learn that its output was dropped.
+            Some(OUTPUT_TOO_LARGE)
         } else if self
             .streams
             .get(&key)
@@ -959,6 +965,27 @@ mod tests {
             ));
             assert!(filters.is_empty());
         }
+    }
+
+    #[test]
+    fn a_filter_whose_output_overflows_ends_with_an_error_even_after_its_input_ended() {
+        let mut filters = ResponseFilters::default();
+        let only = attach(&mut filters, 7, "a");
+        let filter = only.new_server_filter.expect("a stream");
+        filters.server_data(SERVER, filter, b"abc".to_vec());
+        filters.server_finished(SERVER, filter);
+        filters.command(only.link, Command::Acknowledge, 3, Vec::new());
+        filters.command(only.link, Command::Write, 0, b"ABC".to_vec());
+        filters.take_actions();
+        filters.server_failed(SERVER, filter, SERVER_FAILURE_OUTPUT_TOO_LARGE);
+        assert!(has(
+            &filters.take_actions(),
+            &Action::End {
+                link: only.link,
+                error: Some(OUTPUT_TOO_LARGE)
+            }
+        ));
+        assert!(filters.is_empty());
     }
 
     #[test]
