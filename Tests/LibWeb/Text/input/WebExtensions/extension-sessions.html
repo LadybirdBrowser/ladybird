@@ -1,0 +1,58 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // An extension with the sessions permission lists the 25 most recently closed tabs and hears of each change. It sees
+    // the URL of a closed tab only with host access to it. Nothing reopens a tab in the test runner.
+    promiseTest(async () => {
+        // NB: Each copy of this test loads an extension of its own, which sees only the tabs closed for it.
+        const { id: extension, uuid } = JSON.parse(await internals.loadTestExtension("sessions"));
+        const token = uniqueID();
+        const messages = [];
+        let waiter = null;
+        addEventListener("message", event => {
+            messages.push(event.data);
+            waiter?.();
+        });
+        const nextMessage = async predicate => {
+            for (;;) {
+                const index = messages.findIndex(predicate);
+                if (index !== -1) return messages.splice(index, 1)[0];
+                await new Promise(resolve => (waiter = resolve));
+            }
+        };
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://${uuid}/sessions-page.html`;
+        document.body.appendChild(iframe);
+        await nextMessage(message => message.ready);
+        let nextId = 0;
+        const call = async (name, ...args) => {
+            const id = ++nextId;
+            iframe.contentWindow.postMessage({ id, name, args }, "*");
+            const message = await nextMessage(message => message.id === id);
+            return message.error !== undefined ? { error: message.error } : { result: message.result };
+        };
+
+        const close = async (url, time) => {
+            const answer = await internals.changeHistoryForTesting(
+                "sessions-close",
+                JSON.stringify({ extension, url, time })
+            );
+            if (answer !== "") println(`close: ${answer}`);
+            await nextMessage(message => message.changed);
+        };
+        for (let i = 0; i < 26; ++i) await close(`https://t${token}.seen.sessions.test/${i}`, 1000 + i);
+        await close(`https://t${token}.hidden.test/page`, 2000);
+
+        const { result } = await call("getRecentlyClosed");
+        println(`count: ${result.length}`);
+        for (const { lastModified, tab } of result.slice(0, 2)) {
+            const url = tab.url?.replace(token, "<token>") ?? "(no url)";
+            println(`${lastModified}: ${url} id=${typeof tab.sessionId} active=${tab.active}`);
+        }
+        println(`none: ${JSON.stringify((await call("getRecentlyClosed", { maxResults: 0 })).result)}`);
+        println(`too many: ${(await call("getRecentlyClosed", { maxResults: 26 })).error}`);
+        println(`unknown id: ${(await call("restore", "1")).error}`);
+        println(`empty id: ${(await call("restore", "")).error}`);
+        println(`restore: ${(await call("restore", result[0].tab.sessionId)).error}`);
+    });
+</script>
