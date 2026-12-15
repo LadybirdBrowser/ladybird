@@ -565,6 +565,10 @@ impl Row {
     fn connected(&self) -> bool {
         self.facts.flag(ElementFacts::CONNECTED)
     }
+
+    fn has_relations(&self) -> bool {
+        self.live() && self.connected()
+    }
 }
 
 /// What a document's atoms spell, for the tests and substitutions that compare text.
@@ -1092,7 +1096,10 @@ impl Projection {
                     let slot = node.element_slot();
                     let before = self.before.get(slot);
                     let after = self.committed.get(slot);
-                    let hovered = (self.hover.before.contains(node), self.hover.committed.contains(node));
+                    let hovered = match pass {
+                        ChangePass::States => (self.hover.before.contains(node), self.hover.committed.contains(node)),
+                        _ => (false, false),
+                    };
                     self::note_changes(pass, node, (before, after), hovered, &mut self.changes);
                 }
             }
@@ -2144,7 +2151,7 @@ writes_for_test! {
 }
 
 fn relations_of(row: &Row) -> Option<TreeRelations> {
-    (row.live() && row.connected()).then_some(TreeRelations {
+    row.has_relations().then_some(TreeRelations {
         parent: row.links.parent,
         previous_element_sibling: row.links.previous_element_sibling,
         next_element_sibling: row.links.next_element_sibling,
@@ -2224,7 +2231,10 @@ fn note_changes(
     (was_hovered, is_hovered): (bool, bool),
     changes: &mut Vec<(StyleNodeID, ElementChange)>,
 ) {
-    let (old, new) = (before.and_then(relations_of), after.and_then(relations_of));
+    let (was_connected, is_connected) = (
+        before.is_some_and(Row::has_relations),
+        after.is_some_and(Row::has_relations),
+    );
     let empty = ElementFacts::default();
     let (was, is) = (
         before.map_or(&empty, |row| &row.facts),
@@ -2233,14 +2243,15 @@ fn note_changes(
     let mut note = |change| changes.push((node, change));
     match pass {
         ChangePass::Relations => {
+            let (old, new) = (before.and_then(relations_of), after.and_then(relations_of));
             if old != new {
                 note(ElementChange::Relations(old, new));
             }
         }
         // NB: An element that leaves says every fact it had by leaving, and the host forgets them as it publishes that.
-        ChangePass::Facts | ChangePass::States if old.is_some() && new.is_none() => {}
+        ChangePass::Facts | ChangePass::States if was_connected && !is_connected => {}
         // NB: Every fact of an element arriving is said by its arrival.
-        ChangePass::Facts if old.is_none() && new.is_some() => {
+        ChangePass::Facts if !was_connected && is_connected => {
             if !was.says_the_same_as(is) {
                 note(ElementChange::ArrivingFacts);
             }
@@ -2289,7 +2300,7 @@ fn note_changes(
             }
         }
         ChangePass::States => {
-            if old.is_none() && new.is_some() {
+            if !was_connected && is_connected {
                 return;
             }
             let hovered = |hovered: bool| match hovered {
@@ -2297,7 +2308,7 @@ fn note_changes(
                 false => 0,
             };
             // NB: An element that leaves the tree leaves the hover chain with it, which is no change of its state.
-            let hover_moved = new.is_some() && was_hovered != is_hovered;
+            let hover_moved = is_connected && was_hovered != is_hovered;
             let (was_states, is_states) = (
                 was.states.0 | hovered(was_hovered && hover_moved),
                 is.states.0 | hovered(is_hovered && hover_moved),
