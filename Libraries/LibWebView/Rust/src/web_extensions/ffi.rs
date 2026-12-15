@@ -2885,6 +2885,7 @@ pub enum FfiTabsActionKind {
     OpenWindow,
     ChangeWindow,
     RemoveWindow,
+    Search,
 }
 
 /// A move of a tab that the UI does, see tabs::TabMove.
@@ -2916,8 +2917,11 @@ pub struct FfiTabsAction {
     /// The tabs that Remove closes, or that an Error names as ones that the Hub does not know.
     pub tab_ids: *const u64,
     pub tab_id_count: usize,
-    /// The JSON of a Result, the message of an Error, or the JSON of the message that DeliverMessage sends.
+    /// The JSON of a Result, the message of an Error, the JSON of the message that DeliverMessage sends, or the text
+    /// that Search searches for.
     pub string: FfiBytes,
+    /// The name of the search engine that Search uses, or empty for the default one.
+    pub search_engine: FfiBytes,
     /// The scripts or the style sheets of ExecuteScript, InsertCss and RemoveCss, and the frames that they go into,
     /// see tabs::Injection.
     pub files: *const FfiInjectionFile,
@@ -3116,6 +3120,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             tab_ids: std::ptr::null(),
             tab_id_count: 0,
             string: FfiBytes::from_slice(&[]),
+            search_engine: FfiBytes::from_slice(&[]),
             files: std::ptr::null(),
             file_count: 0,
             frame_ids: std::ptr::null(),
@@ -3231,6 +3236,12 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                     action.pinned = i8::from(*pinned);
                     action.window_key = *key;
                 }
+            }
+            Ok(tabs::Action::Search { text, engine, tab_id }) => {
+                action.kind = FfiTabsActionKind::Search;
+                action.string = FfiBytes::from_slice(text.as_bytes());
+                action.search_engine = FfiBytes::from_slice(engine.as_deref().unwrap_or_default().as_bytes());
+                action.tab_id = tab_id.unwrap_or(0);
             }
             Ok(tabs::Action::Ui(request)) => match request {
                 tabs::UiRequest::MoveTabs(_) => {

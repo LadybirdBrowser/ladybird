@@ -1,0 +1,6 @@
+search({"query":"TOKEN a b&c/é","engine":"Mojeek"}): resolved undefined, loads https://www.mojeek.com/search?q=TOKEN%20a%20b%26c%2F%C3%A9
+search({"query":"a","engine":"No such engine"}): rejected No such engine was not found
+search({"engine":"Mojeek"}): rejected query is not a string
+query({"text":"a","tabId":1,"disposition":"NEW_TAB"}): rejected Cannot set both 'disposition' and 'tabId'
+query({"text":"a","disposition":"NEW_WINDOW"}): rejected A search cannot open a new window
+query({"text":"a","disposition":"SOMEWHERE"}): rejected disposition is not CURRENT_TAB, NEW_TAB or NEW_WINDOW
