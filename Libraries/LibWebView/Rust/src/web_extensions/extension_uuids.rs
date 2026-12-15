@@ -107,6 +107,14 @@ fn display_of(directory: &[u8]) -> String {
 }
 
 /// The UUIDs of the extensions of a profile, by extension ID, with the directory each ID is bound to.
+/// An ID that was forgotten, with the UUID it had. What was kept for the UUID is deleted, unless another entry of the
+/// file still holds the UUID, as a hand edit can make it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Forgotten {
+    pub uuid: String,
+    pub kept_for_another_entry: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct ExtensionUuids {
     // The file that keeps them, or none to keep them in memory only.
@@ -176,6 +184,15 @@ impl ExtensionUuids {
     /// tells of every UUID that it binds.
     pub fn knows_every_uuid(&self) -> bool {
         self.file_exists && self.unknown_entries.is_empty()
+    }
+
+    // The UUID that an entry of the file holds, whether or not the rest of the entry is understood.
+    fn uuid_of(value: &Value) -> Option<&str> {
+        match value {
+            Value::String(uuid) => Some(uuid),
+            Value::Object(object) => object.get("uuid").and_then(Value::as_str),
+            _ => None,
+        }
     }
 
     fn entry_of(value: &Value) -> Option<Entry> {
@@ -433,14 +450,14 @@ impl ExtensionUuids {
     }
 
     /// Forgets the UUID of the extension with the ID, and the directory the ID is bound to, so that the extension is
-    /// new to the profile the next time that it loads, from whatever directory. Returns the UUID it had, if there was
+    /// new to the profile the next time that it loads, from whatever directory. Returns what was forgotten, if there was
     /// anything to forget. Under the lock of the file, so that no other process of the profile binds the ID meanwhile,
     /// what was kept for the UUID is deleted first, and a failure to delete it leaves the UUID for the next attempt.
     pub fn forget(
         &mut self,
         id: &str,
         delete_what_was_kept: impl FnOnce(&str) -> Result<(), String>,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<Forgotten>, String> {
         self.forget_if(id, |_| true, delete_what_was_kept)
     }
 
@@ -467,7 +484,7 @@ impl ExtensionUuids {
         id: &str,
         directory: &Path,
         delete_what_was_kept: impl FnOnce(&str) -> Result<(), String>,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<Forgotten>, String> {
         let directory = directory.as_os_str().as_encoded_bytes();
         self.forget_if(
             id,
@@ -484,7 +501,7 @@ impl ExtensionUuids {
         uuid: &str,
         directory: Option<&[u8]>,
         delete_what_was_kept: impl FnOnce(&str) -> Result<(), String>,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<Forgotten>, String> {
         self.forget_if(
             id,
             |entry| entry.uuid == uuid && entry.directory.as_deref() == directory,
@@ -497,7 +514,7 @@ impl ExtensionUuids {
         id: &str,
         condition: impl Fn(&Entry) -> bool,
         delete_what_was_kept: impl FnOnce(&str) -> Result<(), String>,
-    ) -> Result<Option<String>, String> {
+    ) -> Result<Option<Forgotten>, String> {
         let Some(path) = self.path.clone() else {
             let Some(entry) = self.entries.get(id).filter(|entry| condition(entry)) else {
                 return Ok(None);
@@ -505,7 +522,10 @@ impl ExtensionUuids {
             let uuid = entry.uuid.clone();
             delete_what_was_kept(&uuid)?;
             self.entries.remove(id);
-            return Ok(Some(uuid));
+            return Ok(Some(Forgotten {
+                uuid,
+                kept_for_another_entry: false,
+            }));
         };
         // NB: A file that holds nothing to forget is not locked, so that forgetting writes nothing to a new profile.
         self.read_file(&path)?;
@@ -523,10 +543,21 @@ impl ExtensionUuids {
         let Some(entry) = entries.remove(id) else {
             return Ok(None);
         };
-        delete_what_was_kept(&entry.uuid)?;
+        // NB: An entry that is not understood, as a hand edit that gives the UUID to a second ID, binds the UUID once it
+        //     is understood, so what was kept for the UUID stays while one holds it.
+        let kept_for_another_entry = self
+            .unknown_entries
+            .values()
+            .any(|value| Self::uuid_of(value) == Some(entry.uuid.as_str()));
+        if !kept_for_another_entry {
+            delete_what_was_kept(&entry.uuid)?;
+        }
         Self::save(Some(&path), &entries, &self.unknown_entries)?;
         self.entries = entries;
-        Ok(Some(entry.uuid))
+        Ok(Some(Forgotten {
+            uuid: entry.uuid,
+            kept_for_another_entry,
+        }))
     }
 
     /// Changes the entries as the file holds them right then, and keeps what it then holds only if writing it worked,
@@ -614,6 +645,13 @@ impl ExtensionUuids {
 mod tests {
     use super::super::resource_path::tests::TemporaryDirectory;
     use super::*;
+
+    fn forgotten_with_data_deleted(uuid: &str) -> Forgotten {
+        Forgotten {
+            uuid: uuid.to_owned(),
+            kept_for_another_entry: false,
+        }
+    }
 
     #[test]
     fn generated_uuids_are_valid_and_differ() {
@@ -817,7 +855,10 @@ mod tests {
         assert_eq!(uuids.uuid_for("a@example.com", installed).unwrap(), uuid);
 
         // Forgetting the ID makes the extension new, wherever it loads from next, and so it gets a new UUID.
-        assert_eq!(uuids.forget("a@example.com", |_| Ok(())), Ok(Some(uuid.clone())));
+        assert_eq!(
+            uuids.forget("a@example.com", |_| Ok(())),
+            Ok(Some(forgotten_with_data_deleted(&uuid)))
+        );
         assert_eq!(uuids.forget("a@example.com", |_| Ok(())), Ok(None));
         let mut uuids = ExtensionUuids::load(Some(&path)).unwrap();
         let new_uuid = uuids.uuid_for("a@example.com", impostor).unwrap();
@@ -853,7 +894,7 @@ mod tests {
             deleted = Some(uuid.to_owned());
             Ok(())
         });
-        assert_eq!(forgotten, Ok(Some(b.clone())));
+        assert_eq!(forgotten, Ok(Some(forgotten_with_data_deleted(&b))));
         assert_eq!(deleted, Some(b.clone()));
         let mut uuids = ExtensionUuids::load(Some(&path)).unwrap();
         assert_ne!(uuids.uuid_for("b@example.com", Path::new("/other")).unwrap(), b);
@@ -866,7 +907,10 @@ mod tests {
         let mut first = ExtensionUuids::load(Some(&path)).unwrap();
         let uuid = first.uuid_for("a@example.com", Path::new("/a")).unwrap();
         let mut second = ExtensionUuids::load(Some(&path)).unwrap();
-        assert_eq!(second.forget("a@example.com", |_| Ok(())), Ok(Some(uuid.clone())));
+        assert_eq!(
+            second.forget("a@example.com", |_| Ok(())),
+            Ok(Some(forgotten_with_data_deleted(&uuid)))
+        );
         assert_ne!(second.uuid_for("a@example.com", Path::new("/b")).unwrap(), uuid);
 
         assert!(matches!(
@@ -986,7 +1030,10 @@ mod tests {
 
         // The first process still has the binding in memory when the second one forgets it.
         let mut second = ExtensionUuids::load(Some(&path)).unwrap();
-        assert_eq!(second.forget("a@example.com", |_| Ok(())), Ok(Some(uuid.clone())));
+        assert_eq!(
+            second.forget("a@example.com", |_| Ok(())),
+            Ok(Some(forgotten_with_data_deleted(&uuid)))
+        );
         assert_eq!(first.lookup("a@example.com", Path::new("/a")), Ok(uuid.clone()));
         assert!(matches!(
             first.bind("a@example.com", Path::new("/a"), &uuid),
@@ -1057,5 +1104,50 @@ mod tests {
             uuids.reread().unwrap();
             assert!(!uuids.knows_every_uuid());
         }
+    }
+
+    #[test]
+    fn a_uuid_that_another_entry_holds_keeps_what_was_kept_for_it() {
+        let directory = TemporaryDirectory::new("extension-uuids-shared-uuid");
+        let path = directory.path.join("uuids.json");
+        let uuid = "0b4e6b7a-6c1e-4f43-a8cf-7a5e2f2c8a51";
+        std::fs::write(
+            &path,
+            format!(r#"{{ "a@example.com": "{uuid}", "b@example.com": "{uuid}" }}"#),
+        )
+        .unwrap();
+        let mut uuids = ExtensionUuids::load(Some(&path)).unwrap();
+        let (forgotten_id, other_id) = if uuids.is_bound("a@example.com") {
+            ("a@example.com", "b@example.com")
+        } else {
+            ("b@example.com", "a@example.com")
+        };
+
+        // The ID is forgotten, but what was kept for the UUID stays for the other entry, which binds it from now on.
+        let mut deleted = false;
+        let result = uuids.forget(forgotten_id, |_| {
+            deleted = true;
+            Ok(())
+        });
+        assert_eq!(
+            result,
+            Ok(Some(Forgotten {
+                uuid: uuid.to_owned(),
+                kept_for_another_entry: true,
+            }))
+        );
+        assert!(!deleted);
+        let stored: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(stored.get(forgotten_id).is_none());
+        assert_eq!(stored[other_id], Value::String(uuid.to_owned()));
+        uuids.reread().unwrap();
+        assert!(uuids.is_bound(other_id));
+        assert!(uuids.knows_every_uuid());
+
+        // Forgetting the other ID now deletes what was kept.
+        assert_eq!(
+            uuids.forget(other_id, |_| Ok(())),
+            Ok(Some(forgotten_with_data_deleted(uuid)))
+        );
     }
 }
