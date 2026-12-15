@@ -1,4 +1,6 @@
 navigated
+blocking onBeforeRequest: Error: Using webRequest.addListener with the blocking option requires the 'webRequestBlocking' permission.
+blocking onAuthRequired: Error: Using webRequest.onAuthRequired.addListener with the blocking option requires either the 'webRequestBlocking' or 'webRequestAuthProvider' permission.
 page: GET main_frame: none; without the option: none
 urlencoded: POST xmlhttprequest: formData {"a":["1","é"],"b":["x y!"],"c":[""]}; without the option: none
 multipart: POST xmlhttprequest: formData {"first":["Ada"],"upload":["big.bin"],"last":["Lovelace"]}; without the option: none
