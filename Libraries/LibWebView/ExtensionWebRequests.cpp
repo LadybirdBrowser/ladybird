@@ -519,8 +519,8 @@ static void decide(u64 token)
     // NB: A cancel overrides the rest.
     if (pending.decision.cancel)
         pending.decision = Decision { .cancel = true, .redirect_url = {}, .response_body = {}, .response_content_type = {}, .headers = {}, .extension_request_id = 0, .response_body_filter_id = {} };
-    // NB: RequestServer learns of the filter whatever the decision, so that it ends the filter of a request that does not
-    //     get a response, which frees the filters of the extensions.
+    // NB: RequestServer learns of the filter whatever the decision, so that it ends the filter of a request that does
+    //     not get a response, which frees the filters of the extensions.
     pending.decision.response_body_filter_id = pending.response_body_filter_id;
     pending.on_decided(move(pending.decision));
 }

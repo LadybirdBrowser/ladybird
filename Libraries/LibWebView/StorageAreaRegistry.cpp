@@ -111,7 +111,8 @@ StorageAreaRegistry::Area* StorageAreaRegistry::connected_area(StorageAreaListen
     return area_for(*live->jar, live->location);
 }
 
-// NB: When the bottle cannot be read either, the writer takes back the one write rather than be told the bottle is empty.
+// NB: When the bottle cannot be read either, the writer takes back the one write rather than be told the bottle is
+//     empty.
 void StorageAreaRegistry::refuse_write(StorageAreaListener& listener, Web::StorageAPI::StorageAreaId id, Area const& area)
 {
     auto items = area.jar->get_all_items(area.storage_endpoint, area.storage_key);
