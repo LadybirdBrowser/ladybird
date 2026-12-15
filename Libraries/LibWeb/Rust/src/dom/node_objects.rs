@@ -771,7 +771,9 @@ fn text_prefix(
 /// A new Text node with the node document `document` and the data `data`.
 pub(crate) fn create_text(main_thread: &mut MainThread<'_>, document: NodeRef, data: ak::Utf16String) -> NodeRef {
     let objects = node_objects();
-    let document_pointer = document.pointer();
+    // OPTIMIZATION: The node document is already a compressed pointer, even for
+    //               the document itself. Use it as is when initializing a new node.
+    let document_pointer = document.core().document();
     allocate(main_thread, document, &objects.text, |node| TextObject {
         text: text_prefix(
             objects.words(objects.hooks.text_vtable),
@@ -791,7 +793,7 @@ pub(crate) fn create_cdata_section(
     data: ak::Utf16String,
 ) -> NodeRef {
     let objects = node_objects();
-    let document_pointer = document.pointer();
+    let document_pointer = document.core().document();
     allocate(main_thread, document, &objects.cdata_section, |node| {
         CDATASectionObject {
             text: text_prefix(
@@ -810,7 +812,7 @@ pub(crate) fn create_cdata_section(
 pub(crate) fn create_comment(main_thread: &mut MainThread<'_>, document: NodeRef, data: ak::Utf16String) -> NodeRef {
     let objects = node_objects();
     let words = objects.words(objects.hooks.comment_vtable);
-    let document_pointer = document.pointer();
+    let document_pointer = document.core().document();
     allocate(main_thread, document, &objects.comment, |node| CommentObject {
         character_data: CharacterDataPrefix {
             node: NodePrefix::new(
@@ -834,7 +836,7 @@ pub(crate) fn create_processing_instruction(
 ) -> NodeRef {
     let objects = node_objects();
     let words = objects.words(objects.hooks.processing_instruction_vtable);
-    let document_pointer = document.pointer();
+    let document_pointer = document.core().document();
     allocate(main_thread, document, &objects.processing_instruction, |node| {
         ProcessingInstructionObject {
             character_data: CharacterDataPrefix {
@@ -862,7 +864,7 @@ pub(crate) fn create_document_type(
 ) -> NodeRef {
     let objects = node_objects();
     let words = objects.words(objects.hooks.document_type_vtable);
-    let document_pointer = document.pointer();
+    let document_pointer = document.core().document();
     allocate(main_thread, document, &objects.document_type, |node| {
         DocumentTypeObject {
             node: NodePrefix::new(
@@ -888,7 +890,7 @@ pub(super) fn create_attr(
 ) -> NodeRef {
     let objects = node_objects();
     let words = objects.words(objects.hooks.attr_vtable);
-    let document_pointer = document.pointer();
+    let document_pointer = document.core().document();
     allocate(main_thread, document, &objects.attr, |node| AttrObject {
         attr: AttrPrefix {
             node: NodePrefix::new(
@@ -907,7 +909,7 @@ pub(super) fn create_attr(
 pub(crate) fn create_document_fragment(main_thread: &mut MainThread<'_>, document: NodeRef) -> NodeRef {
     let objects = node_objects();
     let words = objects.words(objects.hooks.document_fragment_vtable);
-    let document_pointer = document.pointer();
+    let document_pointer = document.core().document();
     allocate(main_thread, document, &objects.document_fragment, |node| {
         DocumentFragmentObject {
             document_fragment: DocumentFragmentPrefix {
@@ -936,7 +938,7 @@ pub(super) fn create_shadow_root(
     let objects = node_objects();
     // NB: The constructor of DOM::ShadowRoot writes the vtable pointer.
     let words = objects.words(core::ptr::null());
-    let document_pointer = document.pointer();
+    let document_pointer = document.core().document();
     let host_pointer = host.pointer();
     allocate(main_thread, document, &objects.shadow_root, |node| {
         let node_prefix = NodePrefix::new(
