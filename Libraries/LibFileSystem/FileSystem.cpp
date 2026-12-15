@@ -17,6 +17,8 @@
 
 #    include <AK/Windows.h>
 #else
+#    include <dirent.h>
+#    include <fcntl.h>
 #    include <sys/statvfs.h>
 
 #    if !defined(AK_OS_IOS) && defined(AK_OS_BSD_GENERIC)
@@ -60,19 +62,18 @@ static ErrorOr<struct stat> stat_fd(int fd)
 #ifdef AK_OS_WINDOWS
 static ErrorOr<void> remove_file(StringView path)
 {
-    ByteString path_string = path;
-    if (::_unlink(path_string.characters()) == 0)
+    auto wide_path = TRY(to_wide_string(path));
+    if (::_wunlink(wide_path.data()) == 0)
         return {};
     auto error = errno;
     if (error != EACCES)
         return Error::from_syscall("unlink"sv, error);
 
-    auto wide_path = TRY(to_wide_string(path));
     auto attributes = GetFileAttributesW(wide_path.data());
     if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_READONLY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)
         || !SetFileAttributesW(wide_path.data(), attributes & ~FILE_ATTRIBUTE_READONLY))
         return Error::from_syscall("unlink"sv, error);
-    if (::_unlink(path_string.characters()) == 0)
+    if (::_wunlink(wide_path.data()) == 0)
         return {};
     error = errno;
     SetFileAttributesW(wide_path.data(), attributes);
@@ -81,8 +82,8 @@ static ErrorOr<void> remove_file(StringView path)
 
 ErrorOr<void> remove_directory(StringView path)
 {
-    ByteString path_string = path;
-    if (::_rmdir(path_string.characters()) < 0)
+    auto wide_path = TRY(to_wide_string(path));
+    if (::_wrmdir(wide_path.data()) < 0)
         return Error::from_syscall("rmdir"sv, errno);
     return {};
 }
@@ -192,8 +193,10 @@ bool is_directory(int fd)
 #ifdef AK_OS_WINDOWS
 bool is_link(StringView path)
 {
-    ByteString string_path = path;
-    auto attr = GetFileAttributes(string_path.characters());
+    auto wide_path = to_wide_string(path);
+    if (wide_path.is_error())
+        return false;
+    auto attr = GetFileAttributesW(wide_path.value().data());
     if (attr == INVALID_FILE_ATTRIBUTES)
         return false;
     return attr & FILE_ATTRIBUTE_REPARSE_POINT;
@@ -409,15 +412,20 @@ ErrorOr<void> rename_without_replacing(StringView destination_path, StringView s
 }
 #endif
 
+#ifdef AK_OS_WINDOWS
 ErrorOr<void> remove(StringView path, RecursionMode mode)
 {
     if (mode == RecursionMode::Allowed && is_directory(path)) {
-        auto di = Core::DirIterator(path, Core::DirIterator::SkipParentAndBaseDir);
-        if (di.has_error())
-            return di.error();
+        // NB: Removing a reparse point (a directory link or junction) removes only the link, so never descend into one.
+        // FIXME: Walk with directory handles so that a directory swapped for a reparse point mid-walk is not followed.
+        if (!is_link(path)) {
+            auto di = Core::DirIterator(path, Core::DirIterator::SkipParentAndBaseDir);
+            if (di.has_error())
+                return di.error();
 
-        while (di.has_next())
-            TRY(remove(di.next_full_path(), RecursionMode::Allowed));
+            while (di.has_next())
+                TRY(remove(di.next_full_path(), RecursionMode::Allowed));
+        }
 
         TRY(remove_directory(path));
     } else {
@@ -426,6 +434,93 @@ ErrorOr<void> remove(StringView path, RecursionMode mode)
 
     return {};
 }
+#else
+// NB: A trailing slash makes lstat() and open() resolve a final symbolic link, so it is dropped. "/" stays as it is.
+static StringView without_trailing_slashes(StringView path)
+{
+    while (path.length() > 1 && path.ends_with('/'))
+        path = path.substring_view(0, path.length() - 1);
+    return path;
+}
+
+static ErrorOr<void> for_each_entry_at(int directory_fd, EntryCallback const& callback)
+{
+    Vector<ByteString> names;
+    {
+        auto listing_fd = TRY(Core::System::dup(directory_fd));
+        auto* directory = ::fdopendir(listing_fd);
+        if (!directory) {
+            auto error = errno;
+            (void)Core::System::close(listing_fd);
+            return Error::from_syscall("fdopendir"sv, error);
+        }
+        ScopeGuard close_directory = [&] { ::closedir(directory); };
+
+        while (true) {
+            errno = 0;
+            auto* entry = ::readdir(directory);
+            if (!entry) {
+                if (errno != 0)
+                    return Error::from_syscall("readdir"sv, errno);
+                break;
+            }
+            StringView name { entry->d_name, strlen(entry->d_name) };
+            if (name == "."sv || name == ".."sv)
+                continue;
+            names.append(name);
+        }
+    }
+
+    for (auto const& name : names) {
+        auto st = TRY(Core::System::fstatat(directory_fd, name, AT_SYMLINK_NOFOLLOW));
+        if (S_ISDIR(st.st_mode)) {
+            auto child_fd = ::openat(directory_fd, name.characters(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            if (child_fd < 0)
+                return Error::from_syscall("openat"sv, errno);
+            ScopeGuard close_child = [&] { (void)Core::System::close(child_fd); };
+            TRY(for_each_entry_at(child_fd, callback));
+        }
+        TRY(callback(directory_fd, name, st));
+    }
+    return {};
+}
+
+ErrorOr<void> for_each_entry_without_following_links(StringView path, EntryCallback const& callback)
+{
+    path = without_trailing_slashes(path);
+    auto st = TRY(Core::System::lstat(path));
+    if (!S_ISDIR(st.st_mode))
+        return Error::from_errno(ENOTDIR);
+
+    auto directory_fd = TRY(Core::System::open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+    ScopeGuard close_directory = [&] { (void)Core::System::close(directory_fd); };
+    auto opened_st = TRY(Core::System::fstat(directory_fd));
+    if (opened_st.st_dev != st.st_dev || opened_st.st_ino != st.st_ino)
+        return Error::from_errno(ENOTDIR);
+
+    return for_each_entry_at(directory_fd, callback);
+}
+
+// Symbolic links are removed as links and never followed, neither at the top-level path nor anywhere below it.
+ErrorOr<void> remove(StringView path, RecursionMode mode)
+{
+    path = without_trailing_slashes(path);
+    if (mode == RecursionMode::Allowed) {
+        auto st = Core::System::lstat(path);
+        if (!st.is_error() && S_ISDIR(st.value().st_mode)) {
+            TRY(for_each_entry_without_following_links(path, [](int parent_fd, StringView name, struct stat const& st) -> ErrorOr<void> {
+                ByteString name_string = name;
+                if (::unlinkat(parent_fd, name_string.characters(), S_ISDIR(st.st_mode) ? AT_REMOVEDIR : 0) < 0)
+                    return Error::from_syscall("unlinkat"sv, errno);
+                return {};
+            }));
+            return remove_directory(path);
+        }
+    }
+
+    return remove_file(path);
+}
+#endif
 
 #ifdef AK_OS_WINDOWS
 ErrorOr<u64> size_from_stat(StringView path)
@@ -485,7 +580,8 @@ ErrorOr<DiskSpace> compute_disk_space(LexicalPath const& path)
     ULARGE_INTEGER free_bytes;
     ULARGE_INTEGER total_bytes;
 
-    if (!GetDiskFreeSpaceExA(path.string().characters(), &free_bytes, &total_bytes, nullptr))
+    auto wide_path = TRY(to_wide_string(path.string()));
+    if (!GetDiskFreeSpaceExW(wide_path.data(), &free_bytes, &total_bytes, nullptr))
         return Error::from_windows_error();
 
     return DiskSpace {
