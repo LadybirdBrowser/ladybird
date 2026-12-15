@@ -1137,7 +1137,7 @@ impl RetainedState {
         let mut assembled: smallvec::SmallVec<[GroupLookup<'_>; 4]> = smallvec::SmallVec::new();
         let group_inputs = GroupCache::inputs(&values, color_inputs.0, &length);
         // The groups the cache had, which hold the element's values.
-        let mut found_holding = 0_u32;
+        let mut holding = 0_u32;
         let mut payloads = [std::ptr::null(); group_index::COUNT];
         let mut borrowed = crate::css::computed_values::BorrowedGroups::default();
         for (group, payload) in payloads.iter_mut().enumerate() {
@@ -1181,7 +1181,7 @@ impl RetainedState {
                     },
                     Some(payload) => {
                         crate::css::computed_values::retain_group_payload(group, payload);
-                        found_holding |= 1 << group;
+                        holding |= 1 << group;
                         payload
                     }
                     None => {
@@ -1217,16 +1217,20 @@ impl RetainedState {
                     true => parent_payload,
                     false => initial_payloads[group],
                 };
-                match values.hold_the_seed(group, shared) && borrowed.note_if_of_a_set(group) {
-                    true => {}
-                    false => crate::css::computed_values::retain_group_payload(group, shared),
+                // A shared group that holds its own seed already has the values that put_into would put in it.
+                let holds_seed = values.hold_the_seed(group, shared);
+                if holds_seed {
+                    holding |= 1 << group;
+                }
+                if !holds_seed || !borrowed.note_if_of_a_set(group) {
+                    crate::css::computed_values::retain_group_payload(group, shared);
                 }
                 shared
             };
         }
         // SAFETY: Each payload is a live payload of its group holding a reference for the element,
         //         but the borrowed ones, whose values are the very values the element holds.
-        unsafe { values.put_into(&mut payloads, found_holding) };
+        unsafe { values.put_into(&mut payloads, holding) };
         if self.process_style.verifies_reads {
             Self::verify_value_built_groups(
                 &values,

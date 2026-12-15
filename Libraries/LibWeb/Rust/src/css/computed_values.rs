@@ -4925,11 +4925,12 @@ impl GroupValues<'_> {
     /// # Safety
     /// `groups` must hold one live payload of each group, each with a reference the caller holds.
     pub(crate) unsafe fn put_into(&self, groups: &mut [*const c_void; group_index::COUNT], holding: u32) {
-        for (group, payload) in groups.iter_mut().enumerate() {
-            let seed = self.seeds.pointers[group];
-            if holding & (1 << group) != 0 || (*payload == seed && self.write_ranges[group].is_empty()) {
+        for group in groups_in(!holding & ((1 << group_index::COUNT) - 1)) {
+            let payload = &mut groups[group];
+            if self.hold_the_seed(group, *payload) {
                 continue;
             }
+            let seed = self.seeds.pointers[group];
             let writes = self.writes_of(group);
             // SAFETY: The caller passes live payloads, and the seeds are live while these are.
             *payload = unsafe {
