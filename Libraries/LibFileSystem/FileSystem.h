@@ -9,6 +9,7 @@
 
 #include <AK/ByteString.h>
 #include <AK/Error.h>
+#include <AK/Function.h>
 #include <AK/LexicalPath.h>
 #include <AK/StringView.h>
 #include <AK/Time.h>
@@ -52,6 +53,13 @@ ErrorOr<void> move_file(StringView destination_path, StringView source_path, Pre
 // destination when this succeeds, even if a source the copy could not remove is left behind.
 ErrorOr<void> rename_without_replacing(StringView destination_path, StringView source_path);
 ErrorOr<void> remove(StringView path, RecursionMode);
+#if !defined(AK_OS_WINDOWS)
+// Calls back for each entry below a directory, children before their directory, with what lstat() tells of the entry.
+// Each directory is opened relative to its parent with O_NOFOLLOW and no path is resolved again, so a symbolic link is
+// passed on as a link and never entered, even one swapped in for a directory during the walk.
+using EntryCallback = Function<ErrorOr<void>(int parent_fd, StringView name, struct stat const&)>;
+ErrorOr<void> for_each_entry_without_following_links(StringView directory_path, EntryCallback const&);
+#endif
 ErrorOr<void> remove_directory(StringView path);
 ErrorOr<u64> size_from_stat(StringView path);
 ErrorOr<void> set_modification_time(StringView path, UnixDateTime);
