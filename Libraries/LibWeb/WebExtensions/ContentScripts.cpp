@@ -119,8 +119,8 @@ void document_has_content_scripts(DOM::Document& document, Vector<ContentScripts
     documents().set(document.id(), { document, move(scripts), Ran::Nothing });
 }
 
-// Makes the script of the extension with the file, to run in the extension's wrapper world of the document, or in the
-// page's own world, or nothing if the document is no longer fully active.
+// Makes the script of the extension with the file, to run in the extension's wrapper world of the document, in the
+// page's own world, or in the world of a user script, or nothing if the document is no longer fully active.
 static GC::Ptr<HTML::ClassicScript> create_script(DOM::Document& document, String const& extension_uuid, u64 extension_load_serial, String const& api_bootstrap_json, ContentScriptFile const& file)
 {
     auto window = document.window();
@@ -137,6 +137,16 @@ static GC::Ptr<HTML::ClassicScript> create_script(DOM::Document& document, Strin
         if (!content_script_load_is_current(document, extension_uuid, extension_load_serial))
             return {};
         return HTML::ClassicScript::create(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, move(base_url), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No);
+    }
+    if (file.world == ContentScriptWorld::UserScript) {
+        // NB: Each user script has a world of its own, so that it shares no object with the content scripts of its
+        //     extension, which have the API of the extension, or with another user script.
+        if (!content_script_load_is_current(document, extension_uuid, extension_load_serial))
+            return {};
+        auto world_name = Utf16String::formatted("{}/{}/user/{}", extension_uuid, extension_load_serial, file.user_script_number);
+        auto& world = HTML::relevant_agent(document).extension_world(world_name);
+        auto* world_realm = web_bindings_realm_of_wrapper_world_for_window(window.ptr(), &world);
+        return HTML::ClassicScript::create(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, move(base_url), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No, world_realm);
     }
     // NB: Each load of the extension has a world of its own, so that the scripts of a load that was replaced share no
     //     object with those of the load that replaced it.
@@ -392,6 +402,7 @@ static void run_declared_content_scripts_whose_time_came(DOM::Document& document
                 .document_start_scripts = take_if(ran == Ran::Nothing, scripts.document_start_scripts),
                 .document_end_scripts = take_if(ran == Ran::DocumentStart, scripts.document_end_scripts),
                 .document_idle_scripts = take_if(ran == Ran::DocumentEnd, scripts.document_idle_scripts),
+                .user_script_api_script = scripts.user_script_api_script,
             });
         }
         if (ran == Ran::DocumentEnd)

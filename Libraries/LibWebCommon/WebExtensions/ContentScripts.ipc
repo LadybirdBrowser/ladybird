@@ -8,6 +8,7 @@
 enum Web::WebExtensions::ContentScriptWorld : u8 {
     Isolated,
     Main,
+    UserScript,
 }
 
 [ExistingCpp]
@@ -15,6 +16,8 @@ struct Web::WebExtensions::ContentScriptFile {
     String url;
     String source;
     Web::WebExtensions::ContentScriptWorld world;
+    u64 user_script_number;
+    String user_script_metadata_json;
 }
 
 [ExistingCpp]
@@ -27,6 +30,7 @@ struct Web::WebExtensions::ContentScriptsOfExtension {
     Vector<Web::WebExtensions::ContentScriptFile> document_start_scripts;
     Vector<Web::WebExtensions::ContentScriptFile> document_end_scripts;
     Vector<Web::WebExtensions::ContentScriptFile> document_idle_scripts;
+    Optional<Web::WebExtensions::ContentScriptFile> user_script_api_script;
 }
 
 [ExistingCpp]

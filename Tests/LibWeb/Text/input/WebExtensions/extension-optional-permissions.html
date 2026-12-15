@@ -19,7 +19,8 @@
                 return { iframe, from, hasCookies: ready.hasCookies };
             };
             let page = await openPage();
-            const answerOf = async page => (await nextMessage(message => message.answer && message.from === page.from)).answer;
+            const answerOf = async page =>
+                (await nextMessage(message => message.answer && message.from === page.from)).answer;
             const call = async command => {
                 page.iframe.contentWindow.postMessage({ command }, "*");
                 return await answerOf(page);
@@ -58,7 +59,10 @@
             // NB: The content scripts that this copy of the test registers run only in its own frames.
             const access = async () => {
                 const url = await echo("text/plain", "data");
-                show("fetch", await call({ call: "fetch", url: url.href }).then(answer => answer.result ?? answer.error));
+                show(
+                    "fetch",
+                    await call({ call: "fetch", url: url.href }).then(answer => answer.result ?? answer.error)
+                );
                 const register = await call({ call: "register", match: `*://other.localhost/*${uuid}*` });
                 show("register", register.result ?? "refused");
             };
@@ -73,15 +77,25 @@
                 document.body.appendChild(frame);
                 await nextMessage(message => message.visited === url.pathname);
                 frame.remove();
+                show(
+                    "user script injected",
+                    messages.some(message => message.injectedUserScript === url.pathname)
+                );
                 return messages.some(message => message.injected === url.pathname);
             };
 
             show("cookies API", page.hasCookies);
             show("request without a click", await call({ call: "request", permissions: wanted }));
-            show("request of what is not optional", await click({ call: "request", permissions: { permissions: ["history"] } }));
+            show(
+                "request of what is not optional",
+                await click({ call: "request", permissions: { permissions: ["history"] } })
+            );
             show(
                 "request of what is required",
-                await click({ call: "request", permissions: { permissions: ["storage"], origins: ["*://required.localhost/*"] } })
+                await click({
+                    call: "request",
+                    permissions: { permissions: ["storage"], origins: ["*://required.localhost/*"] },
+                })
             );
             await access();
 
@@ -102,6 +116,10 @@
                 "register for good",
                 await call({ call: "register", match: `*://other.localhost/*${uuid}*`, keep: true })
             );
+            show(
+                "register a user script for good",
+                await call({ call: "register", match: `*://other.localhost/*${uuid}*`, keep: true, userScript: true })
+            );
             show("injected", await injectedInFrame());
 
             // NB: A blocking listener stops blocking as soon as the permission to block goes.
@@ -113,11 +131,17 @@
             };
             await internals.answerNextExtensionPermissionPrompt(id, "allow");
             show("allowed to block", await click({ call: "request", permissions: blocking }));
-            show("onAdded", (await nextMessage(message => message.event === "onAdded" && message.from === page.from)).permissions);
+            show(
+                "onAdded",
+                (await nextMessage(message => message.event === "onAdded" && message.from === page.from)).permissions
+            );
             show("listen", await call({ call: "block", match: `*://other.localhost/*${uuid}*` }));
             show("fetch while blocking", await loads());
             show("remove blocking", await call({ call: "remove", permissions: blocking }));
-            show("onRemoved", (await nextMessage(message => message.event === "onRemoved" && message.from === page.from)).permissions);
+            show(
+                "onRemoved",
+                (await nextMessage(message => message.event === "onRemoved" && message.from === page.from)).permissions
+            );
             show("fetch after remove", await loads());
 
             show("remove", await call({ call: "remove", permissions: wanted }));

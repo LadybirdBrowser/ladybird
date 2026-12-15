@@ -36,7 +36,7 @@ use super::parse_url;
 use super::permission_text;
 use super::permissions;
 use super::popup;
-use super::registered_content_scripts::{self, ExtensionFileSource, RegisteredContentScripts};
+use super::registered_content_scripts::{self, ExtensionFileSource, RegisteredContentScripts, UserScript};
 use super::registry::{
     self, ContentScriptFile, Extension, ExtensionRegistry, InstallError, InstalledChange, ProfileOwnership,
     ResourceAccess, ResourceSource, UndeclaredId, new_undeclared_id,
@@ -1949,6 +1949,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
                 .as_mut()
                 .map(|scripts| (scripts, &files as &dyn ExtensionFileSource)),
             manifest_version: extension.extension.manifest.manifest_version,
+            has_user_scripts_key: extension.extension.manifest.user_scripts.is_some(),
             permissions: &extension.extension.manifest.permissions,
             optional_permissions: &extension.extension.manifest.optional_permissions,
             granted_optional_permissions: &extension.extension.granted_optional_permissions,
@@ -3762,7 +3763,8 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
     });
 }
 
-/// An empty `principal_url` is none.
+/// An empty `principal_url` is none. A file of a user script has the number of its registration, which is not 0, and the
+/// JSON of its metadata, and the API script of the user scripts, if any go into the document, comes last.
 ///
 /// # Safety
 /// `extension` must be live, the strings must lend their bytes for the call, and `on_file` must be safe to call with
@@ -3778,6 +3780,8 @@ pub unsafe extern "C" fn web_extensions_extension_content_scripts_of_document(
         ctx: *mut c_void,
         injection: ContentScriptInjection,
         is_in_main_world: bool,
+        user_script_number: u64,
+        user_script_metadata_json: FfiBytes,
         path: FfiBytes,
         contents: FfiBytes,
     ),
@@ -3786,21 +3790,49 @@ pub unsafe extern "C" fn web_extensions_extension_content_scripts_of_document(
         // SAFETY: The caller lends the bytes.
         let (url, principal_url) = unsafe { (url.to_string_lossy(), principal_url.to_string_lossy()) };
         let principal_url = (!principal_url.is_empty()).then_some(principal_url.as_str());
-        let mut report_file =
-            |injection: ContentScriptInjection, world: ContentScriptWorld, file: &ContentScriptFile| {
-                let (path, contents) = (
-                    FfiBytes::from_slice(file.path.as_bytes()),
-                    FfiBytes::from_slice(file.contents.as_bytes()),
+        let has_user_scripts = core::cell::Cell::new(false);
+        // NB: The files of a user script come one after another, and only the first one has its metadata, so that it
+        //     is sent once.
+        let last_user_script_number = core::cell::Cell::new(0);
+        let mut report_file = |injection: ContentScriptInjection,
+                               world: ContentScriptWorld,
+                               user_script: Option<&UserScript>,
+                               file: &ContentScriptFile| {
+            if user_script.is_some() {
+                has_user_scripts.set(true);
+            }
+            let (path, contents) = (
+                FfiBytes::from_slice(file.path.as_bytes()),
+                FfiBytes::from_slice(file.contents.as_bytes()),
+            );
+            let (number, metadata_json) = user_script.map_or((0, FfiBytes::from_slice(&[])), |user_script| {
+                let is_first_file = last_user_script_number.replace(user_script.number) != user_script.number;
+                let metadata_json = if is_first_file {
+                    user_script.metadata_json.as_bytes()
+                } else {
+                    &[]
+                };
+                (user_script.number, FfiBytes::from_slice(metadata_json))
+            });
+            // SAFETY: The caller passes a callback for `ctx`.
+            unsafe {
+                on_file(
+                    ctx,
+                    injection,
+                    world == ContentScriptWorld::Main,
+                    number,
+                    metadata_json,
+                    path,
+                    contents,
                 );
-                // SAFETY: The caller passes a callback for `ctx`.
-                unsafe { on_file(ctx, injection, world == ContentScriptWorld::Main, path, contents) };
             };
+        };
         extension.content_scripts.for_each_file_of_document(
             &extension.extension.content_scripts,
             &url,
             principal_url,
             is_top_level,
-            &mut report_file,
+            |injection, world, file| report_file(injection, world, None, file),
         );
         if let Some(registered) = &extension.registered_content_scripts {
             registered.for_each_file_of_document(
@@ -3813,6 +3845,16 @@ pub unsafe extern "C" fn web_extensions_extension_content_scripts_of_document(
                         .may_inject_into(&url, principal_url, match_about_blank, None)
                 },
                 &mut report_file,
+            );
+        }
+        if has_user_scripts.get()
+            && let Some(api_script) = &extension.extension.user_script_api_script
+        {
+            report_file(
+                ContentScriptInjection::UserScriptApiScript,
+                ContentScriptWorld::Isolated,
+                None,
+                api_script,
             );
         }
     });
