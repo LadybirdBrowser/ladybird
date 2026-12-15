@@ -537,7 +537,7 @@ jobs:
             profile: 'pgo-profile-Linux-x86_64'
 
     container: &flatpak_container
-      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.10
+      image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11
       options: --privileged
 
     permissions: *release_permissions
