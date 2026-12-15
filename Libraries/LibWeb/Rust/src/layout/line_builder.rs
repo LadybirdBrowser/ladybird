@@ -527,6 +527,17 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 self.current_block_offset,
                 self.current_block_offset + current_line_block_size,
             );
+            // Only floats can force us past this line. Otherwise the next item goes
+            // here even if it overflows, and its size at the new position does not matter.
+            if !floats_intrude {
+                break;
+            }
+            if !self
+                .context()
+                .can_fit_new_line_at_block_offset(self.current_block_offset, current_line_block_size)
+            {
+                continue;
+            }
             let available = self.available_inline_size_for_current_line;
             let indent = self.line(self.line_count() - 1).indent;
             let next_size_on_line = match size_at.as_mut() {
@@ -536,13 +547,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 }
                 None => next_size.unwrap_or_default(),
             };
-            let next_too_wide = available.pixels_greater_than(next_size_on_line + indent);
-            if !floats_intrude
-                || (self
-                    .context()
-                    .can_fit_new_line_at_block_offset(self.current_block_offset, current_line_block_size)
-                    && !next_too_wide)
-            {
+            if !available.pixels_greater_than(next_size_on_line + indent) {
                 break;
             }
         }
