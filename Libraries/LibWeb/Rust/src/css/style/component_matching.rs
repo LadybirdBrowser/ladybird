@@ -1343,24 +1343,16 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
                 ));
             }
         }
-        if let Some(of) = position.of
-            && !self.matches_any(of, node, context)?
-        {
-            return Ok(false);
-        }
-        // An index among the siblings `of S` matches is remembered by the list, as each sibling is counted once.
-        let of_key = position
-            .of
-            .filter(|_| !self.bindings.matching_host_argument && self.subject.remembers_of_indices(&self.bindings))
-            .and_then(SelectorListView::identity);
-        if let Some(key) = of_key
-            && let Some(index) = self.of_index(key, position, node, context)?
-        {
-            return Ok(super::selector::matches_an_plus_b(
-                position.step,
-                position.offset,
-                index,
-            ));
+        if let Some(of) = position.of {
+            if !self.bindings.matching_host_argument
+                && self.subject.remembers_of_indices(&self.bindings)
+                && let Some(key) = of.identity()
+            {
+                return self.matches_filtered_position(position, of, key, node, context);
+            }
+            if !self.matches_any(of, node, context)? {
+                return Ok(false);
+            }
         }
         let subject_row = match position.of_type {
             true => Some(self.subject.row(node)?),
@@ -1381,14 +1373,6 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
                 (None, Some(of)) => self.matches_any(of, sibling, context)?,
                 (None, None) => true,
             };
-            // A matching sibling with its index remembered counts every matching sibling beyond it.
-            if counts
-                && let Some(key) = of_key
-                && let Some(remembered) = self.subject.of_index_of(key, position.from_end, sibling)
-            {
-                index += remembered;
-                break;
-            }
             index += i64::from(counts);
             // A test with no step names one position, which no sibling further away can bring the count back to.
             if position.step == 0 && index > i64::from(position.offset) {
@@ -1406,9 +1390,6 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
         if position.of_type {
             self.subject.row(node)?;
         }
-        if let Some(key) = of_key {
-            self.subject.record_of_index(key, position.from_end, node, index);
-        }
         Ok(super::selector::matches_an_plus_b(
             position.step,
             position.offset,
@@ -1416,32 +1397,47 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
         ))
     }
 
-    /// The index of `node`, which matches the `of S` list `key` names, among its inclusive siblings that match it,
-    /// counted from the end: one less than that of the nearest earlier sibling matching it, when that is remembered.
-    /// None for a count from the start, which the walk back finds.
-    fn of_index(
+    /// Siblings can be tested in either order. Remember the positions of all the
+    /// matches on the way to an edge or a position we already know.
+    fn matches_filtered_position(
         &mut self,
-        key: super::selector_evaluation::SelectorListKey,
         position: Position<'_>,
+        of: SelectorListView<'_>,
+        key: super::selector_evaluation::SelectorListKey,
         node: S::Node,
         context: MatchContext<'_>,
-    ) -> Result<Option<i64>, S::Incomplete> {
-        let Some(of) = position.of.filter(|_| position.from_end) else {
-            return Ok(None);
-        };
+    ) -> Answer<S> {
         let tree = self.subject.tree();
-        let mut sibling = tree.previous_sibling(node);
-        while let Some(current) = sibling {
-            if self.matches_any(of, current, context)? {
-                let index = self.subject.of_index_of(key, true, current).map(|later| later - 1);
-                if let Some(index) = index {
-                    self.subject.record_of_index(key, true, node, index);
-                }
-                return Ok(index);
+        let mut pending = SmallVec::<[S::Node; 8]>::new();
+        let mut current = Some(node);
+        let mut index = 0;
+        while let Some(sibling) = current {
+            if let Some(known) = self.subject.of_index_of(key, position.from_end, sibling) {
+                index = known;
+                break;
             }
-            sibling = tree.previous_sibling(current);
+            if self.matches_any(of, sibling, context)? {
+                pending.push(sibling);
+                if position.step == 0 && pending.len() as i64 > i64::from(position.offset) {
+                    return Ok(false);
+                }
+            } else if sibling == node {
+                return Ok(false);
+            }
+            current = match position.from_end {
+                true => tree.next_sibling(sibling),
+                false => tree.previous_sibling(sibling),
+            };
         }
-        Ok(None)
+        for &sibling in pending.iter().rev() {
+            index += 1;
+            self.subject.record_of_index(key, position.from_end, sibling, index);
+        }
+        Ok(super::selector::matches_an_plus_b(
+            position.step,
+            position.offset,
+            index,
+        ))
     }
 }
 
