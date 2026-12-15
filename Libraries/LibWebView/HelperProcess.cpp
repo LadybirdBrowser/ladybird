@@ -594,6 +594,10 @@ ErrorOr<NonnullRefPtr<WebView::CompositorClient>> launch_compositor_process(Byte
         arguments.append("--gpu-device"sv);
         arguments.append(gpu_device->to_byte_string());
     }
+    if (auto render_node = WebView::Application::the().platform_presentation_render_node(); render_node.has_value()) {
+        arguments.append("--presentation-render-node"sv);
+        arguments.append(render_node->to_byte_string());
+    }
     if (auto modifiers = WebView::Application::the().platform_presentation_drm_format_modifiers(); !modifiers.is_empty()) {
         StringBuilder builder;
         for (auto modifier : modifiers) {

@@ -4,6 +4,7 @@ set(TEST_SOURCES
     TestBitmapExport.cpp
     TestCanvas2DCommandPlayer.cpp
     TestCanvasSurfaceRegistry.cpp
+    TestOpenGLContext.cpp
     TestVideoFrameHolds.cpp
     TestVSyncScheduler.cpp
 )

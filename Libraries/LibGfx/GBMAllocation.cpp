@@ -16,7 +16,6 @@ namespace {
 
 // NB: libgbm is loaded at runtime, so that a system without it falls back to the allocations that need none. These
 //     are the parts of its stable ABI that we use, from <gbm.h>.
-struct GBMDevice;
 struct GBMBufferObject;
 
 constexpr u32 GBM_BO_USE_SCANOUT = 1 << 0;
@@ -53,7 +52,7 @@ static ErrorOr<GBMFunctions> load_gbm_functions()
     if (!functions.name)                                                                \
         return Error::from_string_literal("libgbm lacks " #name);
     RESOLVE_FUNCTION(gbm_create_device)
-    RESOLVE_FUNCTION(gbm_bo_create_with_modifiers2)
+    functions.gbm_bo_create_with_modifiers2 = reinterpret_cast<decltype(functions.gbm_bo_create_with_modifiers2)>(dlsym(library, "gbm_bo_create_with_modifiers2"));
     RESOLVE_FUNCTION(gbm_bo_destroy)
     RESOLVE_FUNCTION(gbm_bo_get_plane_count)
     RESOLVE_FUNCTION(gbm_bo_get_fd)
@@ -81,7 +80,7 @@ static ErrorOr<OpenGBMDevice> open_gbm_device(DrmRenderNode render_node)
     return OpenGBMDevice { .functions = functions.value(), .render_node = render_node, .device = device };
 }
 
-ErrorOr<LinuxDmaBufHandle> allocate_scanout_capable_linux_dmabuf(DrmRenderNode render_node, IntSize size, u32 drm_format, ReadonlySpan<u64> modifiers)
+static ErrorOr<OpenGBMDevice> shared_gbm_device(DrmRenderNode render_node)
 {
     // NB: A process allocates from the one GPU it renders on.
     static auto const gbm = open_gbm_device(render_node);
@@ -89,9 +88,22 @@ ErrorOr<LinuxDmaBufHandle> allocate_scanout_capable_linux_dmabuf(DrmRenderNode r
         return Error::copy(gbm.error());
     if (gbm.value().render_node != render_node)
         return Error::from_string_literal("GBM is open on another render node");
-    auto const& functions = gbm.value().functions;
+    return gbm.value();
+}
 
-    auto* buffer_object = functions.gbm_bo_create_with_modifiers2(gbm.value().device, size.width(), size.height(), drm_format,
+ErrorOr<GBMDevice*> gbm_device_for_render_node(DrmRenderNode render_node)
+{
+    return TRY(shared_gbm_device(render_node)).device;
+}
+
+ErrorOr<LinuxDmaBufHandle> allocate_scanout_capable_linux_dmabuf(DrmRenderNode render_node, IntSize size, u32 drm_format, ReadonlySpan<u64> modifiers)
+{
+    auto gbm = TRY(shared_gbm_device(render_node));
+    auto const& functions = gbm.functions;
+    if (!functions.gbm_bo_create_with_modifiers2)
+        return Error::from_string_literal("libgbm lacks gbm_bo_create_with_modifiers2");
+
+    auto* buffer_object = functions.gbm_bo_create_with_modifiers2(gbm.device, size.width(), size.height(), drm_format,
         modifiers.data(), modifiers.size(), GBM_BO_USE_RENDERING | GBM_BO_USE_SCANOUT);
     if (!buffer_object)
         return Error::from_string_literal("GBM cannot allocate a scanout buffer in any of the layouts");

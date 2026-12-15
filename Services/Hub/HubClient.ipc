@@ -4,6 +4,7 @@
 #include <LibCore/GeolocationAuthorization.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/Cursor.h>
+#include <LibGfx/DrmRenderNode.h>
 #include <LibGfx/GpuDeviceIdentity.h>
 #include <LibGfx/Point.h>
 #include <LibGfx/ShareableBitmap.h>
@@ -256,6 +257,7 @@ struct Hub::UIInfo {
     bool prefers_more_contrast;
     Vector<String> preferred_languages;
     Optional<Gfx::GpuDeviceIdentity> presentation_gpu_device;
+    Optional<Gfx::DrmRenderNode> presentation_render_node;
     Vector<u64> presentation_drm_format_modifiers;
 }
 

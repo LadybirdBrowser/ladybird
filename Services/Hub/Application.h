@@ -45,6 +45,7 @@ public:
     virtual bool platform_prefers_more_contrast() const = 0;
     virtual Vector<String> platform_preferred_languages() const = 0;
     virtual Optional<Gfx::GpuDeviceIdentity> platform_presentation_gpu_device() const = 0;
+    virtual Optional<Gfx::DrmRenderNode> platform_presentation_render_node() const = 0;
     virtual Vector<u64> platform_presentation_drm_format_modifiers() const = 0;
 };
 
@@ -152,6 +153,7 @@ private:
     virtual bool platform_prefers_more_contrast() const override;
     virtual Vector<String> platform_preferred_languages() const override;
     virtual Optional<Gfx::GpuDeviceIdentity> platform_presentation_gpu_device() const override;
+    virtual Optional<Gfx::DrmRenderNode> platform_presentation_render_node() const override;
     virtual Vector<u64> platform_presentation_drm_format_modifiers() const override;
 
     ApplicationHost* m_host { nullptr };
