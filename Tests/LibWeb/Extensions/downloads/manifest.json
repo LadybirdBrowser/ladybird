@@ -1,0 +1,7 @@
+{
+    "manifest_version": 2,
+    "name": "Downloads test extension",
+    "version": "1.0",
+    "permissions": ["downloads"],
+    "web_accessible_resources": ["downloads-page.html", "downloads-page.js"]
+}
