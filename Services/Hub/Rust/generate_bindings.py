@@ -83,8 +83,49 @@ RUST_ONLY = {
     "view_prepare_for_immediate_close",
 }
 
-# The rest of the asynchronous view operations have the same name and parameters on View. An adapter for
-# one of these operations is a direct call, with all routing and input policy in the Rust handler.
+# Direct bindings have the same arguments as the corresponding LibWebView method. The Rust handler
+# selects the view and decides whether to accept the operation and when to publish the resulting state.
+APPLICATION_METHODS = {
+    "set_preferred_contrast",
+    "set_preferred_motion",
+    "set_user_agent_string",
+    "set_navigator_compatibility_mode",
+    "set_scripting_enabled",
+    "set_blocks_pop_ups",
+    "set_shows_line_box_borders",
+    "set_shows_caret_hit_test_debug_overlay",
+    "set_shows_compositor_layers",
+    "dump_cookies",
+    "crash_compositor_process",
+    "reset_private_browsing_session",
+    "set_extension_pinned",
+    "extension_sidebar_opened",
+    "answer_extension_install",
+    "answer_extension_permission_prompt",
+    "destroy_view",
+}
+
+DOWNLOAD_METHODS = {
+    "cancel_download",
+    "pause_download",
+    "resume_download",
+    "retry_download",
+    "remove_inactive_download",
+    "prune_inactive_downloads",
+    "pause_active_downloads",
+    "cancel_unresumable_downloads",
+}
+
+EXTENSION_PLACES_METHODS = {
+    "extension_history_search_done",
+    "history_page_visited",
+    "history_pages_removed",
+    "extension_bookmarks_read",
+    "extension_closed_tabs_read",
+    "extension_closed_tab_restored",
+    "closed_tabs_changed",
+}
+
 CUSTOM_VIEW_CALLS = {
     "enqueue_key_event",
     "enqueue_mouse_event",
@@ -251,9 +292,19 @@ def write_operation(rust, cpp, message, prefix, fields):
     signature = f'extern "C" {cpp_result} {function}({", ".join(cpp_parameters)})'
     cpp.write(signature + ";\n")
     method = message.name.removeprefix("view_")
+    target = None
     if view and not message.is_synchronous and method not in CUSTOM_VIEW_CALLS:
+        target = f"view->{method}"
+    elif message.name in APPLICATION_METHODS:
+        target = f"Application::the().{method}"
+    elif message.name in DOWNLOAD_METHODS:
+        target = f"Application::the().file_downloader().{method}"
+    elif message.name in EXTENSION_PLACES_METHODS:
+        target = f"WebView::ExtensionPlaces::{method.removeprefix('extension_')}"
+    if target:
+        assert not message.is_synchronous
         values = [field.name for field in prefix] + [f"move(arguments.{field.name})" for field in fields]
-        cpp.write(f"{signature}\n{{\n    view->{method}({', '.join(values)});\n}}\n\n")
+        cpp.write(f"{signature}\n{{\n    {target}({', '.join(values)});\n}}\n\n")
 
     rust.write(f"impl hub_server::messages::{name} {{\n    pub(crate) fn apply({receiver}){result} {{\n")
     rust.write(f'        unsafe extern "C" {{ fn {function}({", ".join(rust_parameters)}){rust_result}; }}\n')
