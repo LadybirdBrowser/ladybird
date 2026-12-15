@@ -16,7 +16,7 @@ text: 2 rows, 0 layout nodes per element
   paintableRows: within 292
   committedLinks: within 84
   fragments: within 220
-  inlineContent: within 904
+  inlineContent: within 912
   visualContexts: within 4
-  memos: within 1008
+  memos: within 1012
   layoutNodeTable: within 0

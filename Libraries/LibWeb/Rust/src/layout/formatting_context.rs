@@ -788,6 +788,40 @@ pub(crate) fn resolve_pending_abspos_containing_block(
         .continue_containing_block_search(&mut entry.containing_block_search, limit);
 }
 
+/// Whether `baseline_set` of a box comes from its content baselines, where it has them, rather than from its block-end
+/// margin edge.
+fn baseline_set_derives_from_content(facts: &NodeFacts<'_>, style: StyleValues<'_>, baseline_set: BaselineSet) -> bool {
+    let display = facts.display();
+    let is_flex_or_grid_container = display.is_flex_inside() || display.is_grid_inside();
+
+    // https://drafts.csswg.org/css2/#propdef-vertical-align
+    // The baseline of an 'inline-block' is the baseline of its last line box in the normal flow, unless it has either
+    // no in-flow line boxes or if its 'overflow' property has a computed value other than 'visible', in which case the
+    // baseline is the bottom margin edge.
+    // https://drafts.csswg.org/css-align-3/#baseline-rules
+    // CSS Align restates this overflow exception as only applying to the last baseline set: "for legacy reasons if its
+    // baseline-source is auto (the initial value) a block-level or inline-level block container that is a scroll
+    // container always has a last baseline set, whose baselines all correspond to its block-end margin edge". First
+    // baseline sets always derive from content; so do flex and grid containers, which are not block containers.
+    // FIXME: Per CSS Align, a scroll container's content-derived baseline position should be clamped to its border
+    //        edge.
+    // AD-HOC: A box with button layout derives its baselines from its content even when its overflow makes it a
+    //         scroll container, rather than taking its block-end margin edge, so that a button with overflow: hidden
+    //         sits on the line by the text it shows, as pages expect.
+    //         https://html.spec.whatwg.org/multipage/rendering.html#button-layout
+    let derive_baseline_from_content = baseline_set == BaselineSet::First
+        || style.baseline_source() != crate::css::css_enums::baseline_source::AUTO
+        || is_flex_or_grid_container
+        || facts.uses_button_layout()
+        || !facts.is_scroll_container();
+
+    // AD-HOC: We also use the content-derived baseline for <input> elements with block children, even when their
+    //         overflow makes them scroll containers. The internal shadow tree baseline should determine the control's
+    //         baseline for proper alignment with adjacent text.
+    //         https://html.spec.whatwg.org/multipage/rendering.html#form-controls
+    derive_baseline_from_content || (facts.is_html_input_element() && !facts.children_are_inline())
+}
+
 pub(crate) fn box_baseline_with_content_baselines(
     pass: &LayoutPass<'_>,
     box_: Node,
@@ -851,42 +885,14 @@ pub(crate) fn box_baseline_with_content_baselines(
         return metrics.margin_box_top(collapsed) + metrics.content_block_size() + metrics.border_box_bottom(collapsed);
     }
 
-    let display = facts.display();
-    let is_flex_or_grid_container = display.is_flex_inside() || display.is_grid_inside();
-
-    // https://drafts.csswg.org/css2/#propdef-vertical-align
-    // The baseline of an 'inline-block' is the baseline of its last line box in the normal flow, unless it has either
-    // no in-flow line boxes or if its 'overflow' property has a computed value other than 'visible', in which case the
-    // baseline is the bottom margin edge.
-    // https://drafts.csswg.org/css-align-3/#baseline-rules
-    // CSS Align restates this overflow exception as only applying to the last baseline set: "for legacy reasons if its
-    // baseline-source is auto (the initial value) a block-level or inline-level block container that is a scroll
-    // container always has a last baseline set, whose baselines all correspond to its block-end margin edge". First
-    // baseline sets always derive from content; so do flex and grid containers, which are not block containers.
-    // FIXME: Per CSS Align, a scroll container's content-derived baseline position should be clamped to its border
-    //        edge.
-    // AD-HOC: A box with button layout derives its baselines from its content even when its overflow makes it a
-    //         scroll container, rather than taking its block-end margin edge, so that a button with overflow: hidden
-    //         sits on the line by the text it shows, as pages expect.
-    //         https://html.spec.whatwg.org/multipage/rendering.html#button-layout
-    let derive_baseline_from_content = baseline_set == BaselineSet::First
-        || style.baseline_source() != crate::css::css_enums::baseline_source::AUTO
-        || is_flex_or_grid_container
-        || facts.uses_button_layout()
-        || !facts.is_scroll_container();
-
-    // AD-HOC: We also use the content-derived baseline for <input> elements with block children, even when their
-    //         overflow makes them scroll containers. The internal shadow tree baseline should determine the control's
-    //         baseline for proper alignment with adjacent text.
-    //         https://html.spec.whatwg.org/multipage/rendering.html#form-controls
-    let input_derives_from_children = facts.is_html_input_element() && !facts.children_are_inline();
+    let derive_baseline_from_content = baseline_set_derives_from_content(&facts, style, baseline_set);
 
     let content_baseline = match baseline_set {
         BaselineSet::First => content_baselines.first,
         BaselineSet::Last => content_baselines.last,
     };
     if let Some(content_baseline) = content_baseline
-        && (derive_baseline_from_content || input_derives_from_children)
+        && derive_baseline_from_content
     {
         let baseline = metrics.margin_box_top(collapsed) + content_baseline;
         // https://drafts.csswg.org/css-align-3/#baseline-export
@@ -903,7 +909,7 @@ pub(crate) fn box_baseline_with_content_baselines(
 
     // AD-HOC: Inline buttons without a content baseline synthesize one from their content-box bottom edge in
     //         Chromium and Firefox, rather than the margin-box edge used by ordinary inline-blocks.
-    if facts.uses_button_layout() && display.is_inline_outside() && content_baseline.is_none() {
+    if facts.uses_button_layout() && facts.display().is_inline_outside() && content_baseline.is_none() {
         return metrics.margin_box_top(collapsed) + metrics.content_block_size();
     }
 
@@ -987,10 +993,20 @@ pub(crate) struct DerivedBaselines {
     // NB: Inline alignment can export a descendant flex/grid first baseline through block containers while
     //     ordinary container derivation must retain the distinct last baseline set.
     pub(crate) inline_alignment: Option<CssPixels>,
+    /// How far the first and last baselines move where the lines that give them are mirrored within themselves, as
+    /// vertical-lr lines are where they are placed, since their line-over side is their block-end side. A parent that
+    /// lays the box out in its own flow takes the baselines as they are, and one in an orthogonal flow, which reads
+    /// them across that flow, moves them by this.
+    pub(crate) first_mirror_shift: CssPixels,
+    pub(crate) last_mirror_shift: CssPixels,
 }
 
-/// The baselines of `lines`, relative to the content box of the block container that holds them.
-pub(crate) fn derive_baselines_from_lines(lines: &[line_box::LineBoxData]) -> DerivedBaselines {
+/// The baselines of a block container whose lines are `lines`, where `lines_are_flipped` says whether its line-over side
+/// is its block-end side, as in vertical-lr.
+pub(crate) fn derive_baselines_from_lines(
+    lines: &[line_box::LineBoxData],
+    lines_are_flipped: bool,
+) -> DerivedBaselines {
     // https://drafts.csswg.org/css-align-3/#baseline-export
     // The first/last baseline set of a block container is taken from the first/last in-flow line box in the block
     // container or the first/last in-flow block-level child in the block container that contributes a set of first/last
@@ -999,27 +1015,66 @@ pub(crate) fn derive_baselines_from_lines(lines: &[line_box::LineBoxData]) -> De
         if let Some(block) = &line.block_level_box {
             return block.baselines;
         }
-        let baseline = Some(line.physical_vertical_end() - line.block_length + line.baseline);
+        let baseline = line.physical_vertical_end() - line.block_length + line.baseline;
+        // https://drafts.csswg.org/css-writing-modes-4/#line-orientation
+        // NB: The line-over side of a vertical-lr line is its block-end side, where its glyphs face, so its content is
+        //     mirrored within the line as it is placed, and so is its baseline.
+        let mirror_shift = if lines_are_flipped {
+            line.mirrored_block_offset(baseline, CssPixels::default()) - baseline
+        } else {
+            CssPixels::default()
+        };
         DerivedBaselines {
-            first: baseline,
-            last: baseline,
-            inline_alignment: baseline,
+            first: Some(baseline),
+            last: Some(baseline),
+            inline_alignment: Some(baseline),
+            first_mirror_shift: mirror_shift,
+            last_mirror_shift: mirror_shift,
         }
     });
+    let first = baselines.clone().find(|line| line.first.is_some());
+    let last = baselines.clone().rev().find(|line| line.last.is_some());
     DerivedBaselines {
-        first: baselines.clone().find_map(|line| line.first),
-        last: baselines.clone().rev().find_map(|line| line.last),
+        first: first.and_then(|line| line.first),
+        last: last.and_then(|line| line.last),
         inline_alignment: baselines.rev().find_map(|line| line.inline_alignment),
+        first_mirror_shift: first.map_or_else(CssPixels::default, |line| line.first_mirror_shift),
+        last_mirror_shift: last.map_or_else(CssPixels::default, |line| line.last_mirror_shift),
     }
 }
 
 impl DerivedBaselines {
+    /// These baselines, relative to the content box of a box with `metrics`, clamped to its border edge. The mirror
+    /// shifts are clamped along with them, so the baselines stay within that edge where the box's lines are mirrored.
+    pub(crate) fn clamped_to_border_edge(self, metrics: &impl BoxMetricCells) -> Self {
+        let collapsed = metrics.uses_collapsing_borders_model();
+        let border_box_top = metrics.margin_top() - metrics.margin_box_top(collapsed);
+        let border_box_bottom = border_box_top + metrics.border_box_block_size(collapsed);
+        let clamp = |baseline: CssPixels| baseline.max(border_box_top).min(border_box_bottom);
+        let clamped_shift = |baseline: Option<CssPixels>, shift: CssPixels| {
+            baseline.map_or(shift, |baseline| clamp(baseline + shift) - clamp(baseline))
+        };
+        Self {
+            first: self.first.map(clamp),
+            last: self.last.map(clamp),
+            inline_alignment: self.inline_alignment.map(clamp),
+            first_mirror_shift: clamped_shift(self.first, self.first_mirror_shift),
+            last_mirror_shift: clamped_shift(self.last, self.last_mirror_shift),
+        }
+    }
+
     /// Folds in the baselines a child laid out after the children folded in so far gives its container. A block
     /// container with block-level children takes its first baseline from the first in-flow child that has one, and its
     /// last baselines from the last.
     pub(crate) fn fold_in_later_child(&mut self, child: DerivedBaselines) {
-        self.first = self.first.or(child.first);
-        self.last = child.last.or(self.last);
+        if self.first.is_none() && child.first.is_some() {
+            self.first = child.first;
+            self.first_mirror_shift = child.first_mirror_shift;
+        }
+        if child.last.is_some() {
+            self.last = child.last;
+            self.last_mirror_shift = child.last_mirror_shift;
+        }
         self.inline_alignment = child.inline_alignment.or(self.inline_alignment);
     }
 
@@ -1029,6 +1084,7 @@ impl DerivedBaselines {
             first: self.first.map(|baseline| offset + baseline),
             last: self.last.map(|baseline| offset + baseline),
             inline_alignment: self.inline_alignment.map(|baseline| offset + baseline),
+            ..self
         }
     }
 }
@@ -1065,6 +1121,14 @@ pub(crate) fn baselines_laid_out_child_gives_container(
     };
     let mut baselines = DerivedBaselines {
         first: baseline(BaselineSet::First, BaselinePurpose::Container),
+        first_mirror_shift: mirror_shift_of_child_baseline(
+            pass,
+            child.node,
+            child.metrics,
+            child.content_baselines,
+            BaselineSet::First,
+            ChildBaselineSource::Own,
+        ),
         ..Default::default()
     };
     if child.content_baselines.last.is_none() {
@@ -1087,6 +1151,14 @@ pub(crate) fn baselines_laid_out_child_gives_container(
     }
 
     baselines.last = baseline(BaselineSet::Last, BaselinePurpose::Container);
+    baselines.last_mirror_shift = mirror_shift_of_child_baseline(
+        pass,
+        child.node,
+        child.metrics,
+        child.content_baselines,
+        BaselineSet::Last,
+        ChildBaselineSource::Own,
+    );
     if pass.node_data(child.node).kind.get() == NodeKind::TableWrapper {
         return baselines;
     }
@@ -1159,6 +1231,34 @@ pub(crate) fn baseline_of_laid_out_child_for_purpose(
         child_offset_from_margin_edge
             + box_baseline_for_purpose(pass, node, child_metrics, baseline_set, content_baselines, purpose),
     )
+}
+
+/// The mirror shift of the baseline that a laid-out child gives its container, as baseline_of_laid_out_child_for_purpose
+/// takes it from `content_baselines`, where it is the child's own rather than synthesized.
+pub(crate) fn mirror_shift_of_child_baseline(
+    pass: &LayoutPass<'_>,
+    child: Node,
+    metrics: &impl BoxMetricCells,
+    mut content_baselines: DerivedBaselines,
+    baseline_set: BaselineSet,
+    source: ChildBaselineSource,
+) -> CssPixels {
+    let facts = NodeFacts::new(pass, child);
+    // NB: A baseline taken from the block-end margin edge comes from no line.
+    if source == ChildBaselineSource::Synthesized
+        || !baseline_set_derives_from_content(&facts, StyleValues::for_node(pass, child), baseline_set)
+    {
+        return CssPixels::default();
+    }
+    // NB: box_baseline_with_content_baselines clamps the baselines of a scroll container with button layout.
+    if facts.uses_button_layout() && facts.is_scroll_container() {
+        content_baselines = content_baselines.clamped_to_border_edge(metrics);
+    }
+    match baseline_set {
+        BaselineSet::First if content_baselines.first.is_some() => content_baselines.first_mirror_shift,
+        BaselineSet::Last if content_baselines.last.is_some() => content_baselines.last_mirror_shift,
+        _ => CssPixels::default(),
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2897,6 +2997,7 @@ fn lay_out_run_root_and_contents<'pass>(
             first: shift(baselines_in_own_frame.first),
             last: shift(baselines_in_own_frame.last),
             inline_alignment: shift(baselines_in_own_frame.inline_alignment),
+            ..baselines_in_own_frame
         };
         if parent_frame.is_orthogonal_to(own_frame) {
             result.orthogonal_flow_baselines = orthogonal_flow_baselines(
@@ -3243,13 +3344,21 @@ fn orthogonal_flow_baselines(
     // NB: Only lines in a vertical typographic mode have a dominant baseline other than the alphabetic one, so only
     //     then is the block whose lines give the baseline looked for.
     let distance_to_dominant_baseline = if dominant_baseline_is_central(StyleValues::for_node(pass, root)) {
-        distance_from_alphabetic_to_dominant_baseline(style_of_first_baseline_line_root(pass, root))
+        let line_root_style = style_of_first_baseline_line_root(pass, root);
+        let distance = distance_from_alphabetic_to_dominant_baseline(line_root_style);
+        // NB: The dominant baseline lies toward the line-over side of the alphabetic one, which is the block-end side
+        //     of the lines of vertical-lr.
+        if line_root_style.writing_mode() == crate::css::css_enums::writing_mode::VERTICAL_LR {
+            CssPixels::default() - distance
+        } else {
+            distance
+        }
     } else {
         CssPixels::default()
     };
-    let along_parent_horizontal_axis = |baseline: Option<CssPixels>| {
+    let along_parent_horizontal_axis = |baseline: Option<CssPixels>, mirror_shift: CssPixels| {
         baseline.map(|baseline| {
-            let baseline = baseline - distance_to_dominant_baseline;
+            let baseline = baseline + mirror_shift - distance_to_dominant_baseline;
             if block_start_is_left {
                 baseline
             } else {
@@ -3259,8 +3368,9 @@ fn orthogonal_flow_baselines(
     };
     let orthogonal_flow_baselines = DerivedBaselines {
         inline_alignment: None,
-        first: along_parent_horizontal_axis(baselines.first),
-        last: along_parent_horizontal_axis(baselines.last),
+        first: along_parent_horizontal_axis(baselines.first, baselines.first_mirror_shift),
+        last: along_parent_horizontal_axis(baselines.last, baselines.last_mirror_shift),
+        ..Default::default()
     };
     (orthogonal_flow_baselines != DerivedBaselines::default()).then_some(orthogonal_flow_baselines)
 }
@@ -4564,6 +4674,7 @@ mod baseline_tests {
                         first: Some(CssPixels::from_integer(10)),
                         last: Some(CssPixels::from_integer(30)),
                         inline_alignment: None,
+                        ..Default::default()
                     },
                     content_offset: FfiCssPixelPoint::default(),
                 },

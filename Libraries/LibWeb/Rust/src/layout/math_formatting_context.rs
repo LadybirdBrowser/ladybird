@@ -1462,6 +1462,7 @@ pub(super) fn layout_operator(
         inline_alignment: None,
         first: Some(ascent),
         last: Some(ascent),
+        ..Default::default()
     };
     run.fragments.is_some().then(|| {
         let content = MathContent {
@@ -2413,6 +2414,7 @@ impl<'pass> MathFormattingContext<'pass> {
             inline_alignment: None,
             first: Some(content.ascent),
             last: Some(content.ascent),
+            ..Default::default()
         };
         self.content = content;
     }
