@@ -2488,6 +2488,16 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
     load_request.set_method(request->method());
     load_request.set_cache_mode(request->cache_mode());
     load_request.set_include_credentials(include_credentials);
+    // https://fetch.spec.whatwg.org/#http-network-or-cache-fetch
+    // 15. If response’s status is 401, httpRequest’s response tainting is not "cors", includeCredentials is true,
+    //     and request’s traversable for user prompts is a traversable navigable:
+    // INTEROP: A cross-origin "no-cors" request, whose response tainting is "opaque", is not answered either, as other
+    //          browsers refuse to prompt for at least cross-origin images. So only navigations and same-origin
+    //          requests, whose response tainting is "basic", may be answered.
+    // NB: The value only narrows what RequestServer does, so it is fine that it comes from this process.
+    load_request.set_allows_http_authentication(request->response_tainting() == Infrastructure::Request::ResponseTainting::Basic
+        && include_credentials == HTTP::Cookie::IncludeCredentials::Yes
+        && request->traversable_for_user_prompts().has<HTML::CrossProcessId>());
     load_request.set_same_site_context(request->same_site_context());
     load_request.set_initiator_type(request->initiator_type());
     load_request.set_destination(request->destination());

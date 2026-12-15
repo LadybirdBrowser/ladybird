@@ -49,6 +49,10 @@ public:
     HTTP::Cookie::IncludeCredentials include_credentials() const { return m_include_credentials; }
     void set_include_credentials(HTTP::Cookie::IncludeCredentials include_credentials) { m_include_credentials = include_credentials; }
 
+    // Whether a 401 response to the request may be answered with credentials, by the rules of Fetch.
+    bool allows_http_authentication() const { return m_allows_http_authentication; }
+    void set_allows_http_authentication(bool allows_http_authentication) { m_allows_http_authentication = allows_http_authentication; }
+
     Optional<Fetch::Infrastructure::Request::InitiatorType> const& initiator_type() const { return m_initiator_type; }
     void set_initiator_type(Optional<Fetch::Infrastructure::Request::InitiatorType> initiator_type) { m_initiator_type = move(initiator_type); }
 
@@ -113,6 +117,7 @@ private:
     Optional<PageId> m_originating_page_id;
     HTTP::CacheMode m_cache_mode { HTTP::CacheMode::Default };
     HTTP::Cookie::IncludeCredentials m_include_credentials { HTTP::Cookie::IncludeCredentials::Yes };
+    bool m_allows_http_authentication { false };
     Optional<Fetch::Infrastructure::Request::InitiatorType> m_initiator_type;
     Optional<Fetch::Infrastructure::Request::Destination> m_destination;
     Fetch::Infrastructure::Request::Mode m_request_mode { Fetch::Infrastructure::Request::Mode::NoCORS };

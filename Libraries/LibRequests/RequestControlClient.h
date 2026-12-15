@@ -66,13 +66,17 @@ public:
         u64 extension_request_id { 0 };
         // The filter that the response body is to go through, see filter_response_body() of the endpoint.
         Optional<u64> response_body_filter_id {};
+        // The credentials to send the request with once more, in answer to a 401 response, see decided_web_request()
+        // of the endpoint. They are secrets: never logged, nor sent to a process of pages.
+        Optional<ByteString> supplied_username {};
+        ByteString supplied_password {};
     };
     using DecideWebRequest = Function<void(WebRequestDecision)>;
     // A request that the webRequest listeners of extensions may see is about to start, or the headers of its response
     // arrived. The request waits until the callback is called once with what the listeners decided.
     Function<void(int client_id, Optional<u64> page_id, u64 web_request_id, u64 web_request_chain_id, URL::URL const&, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Optional<Vector<ByteString>> request_body_form_data, Optional<ByteBuffer> request_body_bytes, u64 request_body_size, Optional<ByteString> request_body_error, DecideWebRequest)> on_web_request_will_start;
     Function<void(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL const&, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Vector<HTTP::Header> const& request_headers, DecideWebRequest)> on_web_request_will_send_headers;
-    Function<void(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL const&, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, Vector<HTTP::Header> const& response_headers, bool from_cache, DecideWebRequest)> on_web_request_headers_received;
+    Function<void(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL const&, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, Vector<HTTP::Header> const& response_headers, bool from_cache, bool takes_supplied_credentials, DecideWebRequest)> on_web_request_headers_received;
     // A request whose start the webRequest listeners of extensions saw finished, with the error it failed with, if any.
     Function<void(int client_id, Optional<u64> page_id, u64 extension_request_id, URL::URL const&, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, Vector<HTTP::Header> const& response_headers, Optional<NetworkError>, bool was_stopped, u64 awaited_web_request_id, bool from_cache)> on_web_request_finished;
     // The body of a response that the UI process filters, see filter_response_body() of the endpoint.
@@ -90,7 +94,7 @@ private:
     virtual void look_up_known_hsts_host(int client_id, u64 lookup_id, String host) override;
     virtual void web_request_will_start(int client_id, Optional<u64> page_id, u64 web_request_id, u64 web_request_chain_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Optional<Vector<ByteString>> request_body_form_data, Optional<ByteBuffer> request_body_bytes, u64 request_body_size, Optional<ByteString> request_body_error) override;
     virtual void web_request_will_send_headers(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Vector<HTTP::Header> request_headers) override;
-    virtual void web_request_headers_received(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, Vector<HTTP::Header> response_headers, bool from_cache) override;
+    virtual void web_request_headers_received(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, Vector<HTTP::Header> response_headers, bool from_cache, bool takes_supplied_credentials) override;
     virtual void web_request_finished(int client_id, Optional<u64> page_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, Vector<HTTP::Header> response_headers, Optional<NetworkError> network_error, bool was_stopped, u64 awaited_web_request_id, bool from_cache) override;
     DecideWebRequest decide_web_request(u64 web_request_id);
     virtual void response_body_filter_data(u64 filter_id, ByteBuffer data) override;

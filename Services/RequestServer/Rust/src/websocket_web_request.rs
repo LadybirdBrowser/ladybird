@@ -150,6 +150,7 @@ impl WebSocketWebRequest {
                 status_code: SWITCHING_PROTOCOLS,
                 response_headers: to_wire_headers(headers),
                 from_cache: false,
+                takes_supplied_credentials: false,
             }),
         };
         if !is_sent {
