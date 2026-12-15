@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const outer = document.createElement("div");
+        const host = outer.appendChild(document.createElement("article"));
+        const shadow = host.attachShadow({ mode: "closed" });
+        const section = shadow.appendChild(document.createElement("section"));
+        const button = section.appendChild(document.createElement("button"));
+
+        function report(event) {
+            println([event.currentTarget.localName, event.target.localName, event.eventPhase].join(" "));
+        }
+
+        // Dispatch has already built the path, but it hasn't reached section yet.
+        outer.addEventListener(
+            "test",
+            event => {
+                report(event);
+                section.addEventListener("test", report, true);
+            },
+            true
+        );
+        button.addEventListener("test", report);
+
+        const event = new Event("test", { composed: true });
+        button.dispatchEvent(event);
+        println(event.target.localName);
+    });
+</script>

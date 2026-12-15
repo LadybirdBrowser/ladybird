@@ -1282,12 +1282,26 @@ pub(crate) fn dispatch(
         // NB: The target item of an item is the last item at or before it whose shadow-adjusted target is non-null,
         //     which is never after the target item of a later item, so the loops find each by looking at every item
         //     at most once.
+        // OPTIMIZATION: An invocation that runs no listener only updates the event's state. The next invocation
+        //               sets it all again, and the target always gets a bubbling invocation, even for an event
+        //               that doesn't bubble. Leave touch and trusted pointer events to invoke(), since they can
+        //               also retarget touches and coalesced events.
+        let can_skip_empty_captures = !had_touch_targets && flags & DISPATCH_IS_TRUSTED_POINTER_EVENT == 0;
         let mut item_index = event.core().path().items().len();
         while item_index > 0 {
             item_index -= 1;
             let Some(item) = event.core().path().item(item_index) else {
                 break;
             };
+            if can_skip_empty_captures {
+                // NB: An earlier listener may have added a capturing listener, so check each target as we reach it.
+                // SAFETY: The event's path keeps the targets of its items alive.
+                let invocation_target = unsafe { item.invocation_target() };
+                if !invocation_target.core().may_have_listeners(types.bits, true) {
+                    continue;
+                }
+            }
+
             // 1. If item's shadow-adjusted target is non-null, then set event's eventPhase attribute to AT_TARGET.
             // 2. Otherwise, set event's eventPhase attribute to CAPTURING_PHASE.
             event.core().set_event_phase(match item.has_shadow_adjusted_target() {
