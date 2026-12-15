@@ -106,19 +106,15 @@ impl<'w> Liveness<'w> {
         // Iterate to a fixed point, visiting blocks in post order so that most
         // successors are processed before their predecessors.
         let mut block_live_in = ZoneVec::from_elem_in(always_live.clone(), cfg.blocks.len(), work);
-        let post_order = ZoneVec::from_iter_in(
-            cfg.reverse_post_order
-                .iter()
-                .rev()
-                .copied()
-                .chain((0..cfg.blocks.len()).filter(|block| cfg.blocks[*block].rpo_number.is_none())),
-            work,
-        );
+        let mut unreachable = ZoneVec::new_in(work);
+        if cfg.reverse_post_order.len() != cfg.blocks.len() {
+            unreachable.extend((0..cfg.blocks.len()).filter(|&block| cfg.blocks[block].rpo_number.is_none()));
+        }
         let mut live_in = ZoneBitSet::new_in(slot_count, work);
         let mut changed = true;
         while changed {
             changed = false;
-            for &block_index in &post_order {
+            for &block_index in cfg.reverse_post_order.iter().rev().chain(unreachable.iter()) {
                 let block = &cfg.blocks[block_index];
                 block_live_out(block, &block_live_in, &always_live, &mut live_in);
                 live_in.subtract(&block_definitions[block_index]);
@@ -127,7 +123,14 @@ impl<'w> Liveness<'w> {
                     live_in.union_with(&block_live_in[handler]);
                 }
                 live_in.union_with(&always_live);
-                changed |= block_live_in[block_index].union_with(&live_in);
+                // In postorder a successor comes before its predecessors except at
+                // a back edge. Only a change at the head of one can make us
+                // revisit a block. Unreachable blocks have no such order.
+                if block_live_in[block_index].union_with(&live_in)
+                    && (block.is_loop_header() || block.rpo_number.is_none())
+                {
+                    changed = true;
+                }
             }
         }
 
@@ -413,6 +416,26 @@ mod tests {
         assert_eq!(analysis.live_in(3), [r(7), l(1)]);
         assert_eq!(analysis.live_in(4), [l(0), l(1)]);
         assert_eq!(analysis.live_out(4), [r(5)]);
+    }
+
+    #[test]
+    fn liveness_propagates_through_unreachable_blocks() {
+        let program = assemble(|label| {
+            vec![
+                Instruction::Jump { target: label(4) },
+                Instruction::Jump { target: label(2) },
+                Instruction::Jump { target: label(3) },
+                Instruction::Return { value: r(5) },
+                Instruction::Return { value: r(6) },
+            ]
+        });
+        let analysis = Analysis::new(&program);
+        assert_eq!(analysis.live_in(0), [r(6)]);
+        assert_eq!(analysis.live_in(1), [r(5)]);
+        assert_eq!(analysis.live_out(1), [r(5)]);
+        assert_eq!(analysis.live_in(2), [r(5)]);
+        assert_eq!(analysis.live_in(3), [r(5)]);
+        assert_eq!(analysis.live_in(4), [r(6)]);
     }
 
     #[test]
