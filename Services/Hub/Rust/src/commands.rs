@@ -7,7 +7,8 @@
 use crate::connection::{PreparedClose, Service};
 use crate::ipc_types::hub_client::messages as events;
 use crate::ipc_types::hub_server::{Handler, messages};
-use crate::view::CppView;
+use crate::view::{CppView, View};
+use crate::windows;
 use libipc_rust::Misbehavior;
 use std::rc::Rc;
 
@@ -68,6 +69,76 @@ impl Handler for Rc<Service> {
 
     fn ui_did_start(&mut self, _: messages::UiDidStart) -> Result<(), Misbehavior> {
         Service::ui_did_start(self);
+        Ok(())
+    }
+
+    fn pip_did_resize(&mut self, message: messages::PipDidResize) -> Result<(), Misbehavior> {
+        if let Some(view) = self.browser.find(message.view_id)
+            && let Some(window) = view.picture_in_picture_window()
+        {
+            // SAFETY: The window unregisters before its destruction on this thread.
+            unsafe { windows::hub_pip_did_resize(window.as_ptr(), message.size.width, message.size.height) };
+        }
+        Ok(())
+    }
+
+    fn pip_did_close(&mut self, message: messages::PipDidClose) -> Result<(), Misbehavior> {
+        if let Some(view) = self.browser.find(message.view_id)
+            && let Some(window) = view.picture_in_picture_window()
+        {
+            // SAFETY: The callback may destroy the window. We do not access it again.
+            unsafe { windows::hub_pip_did_close(window.as_ptr(), message.video_keeps_playing) };
+        }
+        Ok(())
+    }
+
+    fn page_host_show_view(&mut self, message: messages::PageHostShowView) -> Result<(), Misbehavior> {
+        let view = message.view_id.and_then(|id| self.browser.find(id));
+        let target = view.as_ref().map_or(std::ptr::null_mut(), View::as_ptr);
+        // SAFETY: A null view clears the page host. Otherwise we retain the view for this call.
+        unsafe { windows::hub_page_host_show_view(message.page_host_id, target) };
+        Ok(())
+    }
+
+    fn view_set_page_host(&mut self, message: messages::ViewSetPageHost) -> Result<(), Misbehavior> {
+        if let Some(view) = self.browser.find(message.view_id) {
+            let id = message
+                .page_host_id
+                .as_ref()
+                .map_or(std::ptr::null(), std::ptr::from_ref);
+            // SAFETY: The optional host ID and the view are lent only for this call.
+            unsafe { windows::hub_view_set_page_host(view.as_ptr(), id) };
+        }
+        Ok(())
+    }
+
+    fn page_host_await_synchronized_resize_frame(
+        &mut self,
+        message: messages::PageHostAwaitSynchronizedResizeFrame,
+    ) -> Result<(), Misbehavior> {
+        let messages::PageHostAwaitSynchronizedResizeFrame {
+            page_host_id,
+            token,
+            size,
+        } = message;
+        // SAFETY: Page hosts are accessed only on the browser thread.
+        if !unsafe {
+            windows::hub_page_host_await_synchronized_resize_frame(page_host_id, token, size.width, size.height)
+        } {
+            windows::hub_resize_frame_held(self, page_host_id, token);
+        }
+        Ok(())
+    }
+
+    fn page_host_commit_synchronized_resize(
+        &mut self,
+        message: messages::PageHostCommitSynchronizedResize,
+    ) -> Result<(), Misbehavior> {
+        let messages::PageHostCommitSynchronizedResize { page_host_id, token } = message;
+        // SAFETY: Page hosts are accessed only on the browser thread.
+        if !unsafe { windows::hub_page_host_commit_synchronized_resize(page_host_id, token) } {
+            windows::hub_resize_committed(self, page_host_id, token);
+        }
         Ok(())
     }
 
@@ -368,11 +439,36 @@ impl Handler for Rc<Service> {
         Ok(message.apply(view))
     }
 
+    // Extension commands and toolbar actions belong to tabs, never popups or picture-in-picture windows.
+    view_commands! { tab {
+        extension_command_activated => ExtensionCommandActivated,
+    } }
+
+    fn extension_action_clicked(&mut self, message: messages::ExtensionActionClicked) -> Result<(), Misbehavior> {
+        if let Some(view) = self.browser.tab(message.owner_view_id) {
+            message.apply(view);
+        } else {
+            ak::dbgln!(
+                "Hub: Cannot run an extension action for non-tab view {}",
+                message.owner_view_id
+            );
+        }
+        Ok(())
+    }
+
+    fn open_extension_options_page(&mut self, message: messages::OpenExtensionOptionsPage) -> Result<(), Misbehavior> {
+        if let Some(view) = self.browser.tab(message.owner_view_id) {
+            message.apply(view);
+        }
+        Ok(())
+    }
+
     fn extension_button_menu_items(
         &mut self,
         message: messages::ExtensionButtonMenuItems,
     ) -> Result<messages::ExtensionButtonMenuItemsResponse, Misbehavior> {
-        Ok(message.apply())
+        let view = self.browser.tab(message.owner_view_id);
+        Ok(message.apply(view))
     }
 
     replies! {
@@ -413,12 +509,7 @@ impl Handler for Rc<Service> {
         forget_state_of_discarded_tab => ForgetStateOfDiscardedTab,
         release_held_source_of_navigation => ReleaseHeldSourceOfNavigation,
         request_platform_features_description => RequestPlatformFeaturesDescription,
-        pip_did_resize => PipDidResize,
-        pip_did_close => PipDidClose,
         extension_sidebar_opened => ExtensionSidebarOpened,
-        extension_command_activated => ExtensionCommandActivated,
-        extension_action_clicked => ExtensionActionClicked,
-        open_extension_options_page => OpenExtensionOptionsPage,
         set_extension_pinned => SetExtensionPinned,
         extension_popup_did_show => ExtensionPopupDidShow,
         extension_popup_dismissed => ExtensionPopupDismissed,
@@ -461,10 +552,7 @@ impl Handler for Rc<Service> {
         did_refresh_display => DidRefreshDisplay,
         page_host_create => PageHostCreate,
         page_host_destroy => PageHostDestroy,
-        page_host_show_view => PageHostShowView,
         page_host_begin_synchronized_resize => PageHostBeginSynchronizedResize,
-        page_host_await_synchronized_resize_frame => PageHostAwaitSynchronizedResizeFrame,
-        page_host_commit_synchronized_resize => PageHostCommitSynchronizedResize,
     }
 
     view_commands! { find {
@@ -496,7 +584,6 @@ impl Handler for Rc<Service> {
         view_set_screen_rects => ViewSetScreenRects,
         view_set_pinned => ViewSetPinned,
         view_set_current_tab_of_window => ViewSetCurrentTabOfWindow,
-        view_set_page_host => ViewSetPageHost,
         view_get_source => ViewGetSource,
         view_debug_request => ViewDebugRequest,
         view_dump_gc_graph => ViewDumpGcGraph,

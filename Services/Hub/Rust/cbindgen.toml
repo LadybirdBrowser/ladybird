@@ -15,7 +15,7 @@ includes = ["AK/Span.h", "LibIPC/RawAttachment.h", "LibIPC/TransportHandleFFI.h"
 after_includes = """
 namespace Requests { class Request; }
 namespace WebView { class CanonicalTraversable; enum class CaptureAuthorization : uint8_t; enum class CaptureDevice : uint8_t; }
-namespace Hub { class View; }
+namespace Hub { class View; class PictureInPictureWindowInUI; }
 namespace Hub::FFI { struct Process; }
 """
 usize_is_size_t = true
@@ -26,6 +26,7 @@ parse_deps = false
 [export.rename]
 "Span" = "AK::ReadonlySpan"
 "CppRequest" = "Requests::Request"
+"PictureInPictureWindow" = "Hub::PictureInPictureWindowInUI"
 "CppView" = "Hub::View"
 "CaptureDevice" = "WebView::CaptureDevice"
 "CaptureAuthorization" = "WebView::CaptureAuthorization"

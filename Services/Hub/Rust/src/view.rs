@@ -7,9 +7,11 @@
 use crate::connection::Service;
 use crate::replies::Replies;
 use crate::rust_panic::abort_on_panic;
+use crate::windows::PictureInPictureWindow;
 use ak::Span;
 use libipc_rust::cpp_connection::RawAttachment;
 use std::cell::{Cell, RefCell};
+use std::ptr::NonNull;
 use std::rc::Rc;
 
 /// cbindgen:ignore
@@ -35,6 +37,8 @@ unsafe extern "C" {
 pub struct NativeView {
     object: *mut CppView,
     destroy: unsafe extern "C" fn(*mut CppView),
+    is_tab: bool,
+    is_private: bool,
 }
 
 impl Drop for NativeView {
@@ -51,6 +55,7 @@ pub(crate) struct View(Rc<ViewState>);
 struct ViewState {
     replies: Replies,
     native: NativeView,
+    picture_in_picture_window: Cell<Option<NonNull<PictureInPictureWindow>>>,
     last_state: RefCell<Vec<u8>>,
     awaiting_first_frame: Cell<bool>,
     wants_frame_notifications: Cell<bool>,
@@ -61,10 +66,27 @@ impl View {
         Self(Rc::new(ViewState {
             replies: Replies::default(),
             native,
+            picture_in_picture_window: Cell::new(None),
             last_state: RefCell::default(),
             awaiting_first_frame: Cell::new(false),
             wants_frame_notifications: Cell::new(false),
         }))
+    }
+
+    pub(crate) fn set_picture_in_picture_window(&self, window: *mut PictureInPictureWindow) {
+        self.0.picture_in_picture_window.set(NonNull::new(window));
+    }
+
+    pub(crate) fn picture_in_picture_window(&self) -> Option<NonNull<PictureInPictureWindow>> {
+        self.0.picture_in_picture_window.get()
+    }
+
+    pub(crate) fn is_tab(&self) -> bool {
+        self.0.native.is_tab
+    }
+
+    pub(crate) fn is_private(&self) -> bool {
+        self.0.native.is_private
     }
 
     pub(crate) fn replies(&self) -> &Replies {
@@ -151,6 +173,12 @@ pub unsafe extern "C" fn hub_send_view_state(
 
 #[cfg(test)]
 impl View {
+    pub(crate) fn private_tab_for_testing() -> Self {
+        let mut view = Self::for_testing(|| {});
+        Rc::get_mut(&mut view.0).unwrap().native.is_private = true;
+        view
+    }
+
     pub(crate) fn for_testing<F: FnOnce() + 'static>(on_destroy: F) -> Self {
         unsafe extern "C" fn destroy<F: FnOnce()>(object: *mut CppView) {
             // SAFETY: for_testing stores a box of this exact type for this destructor.
@@ -159,6 +187,8 @@ impl View {
         Self::new(NativeView {
             object: Box::into_raw(Box::new(on_destroy)).cast(),
             destroy: destroy::<F>,
+            is_tab: true,
+            is_private: false,
         })
     }
 }

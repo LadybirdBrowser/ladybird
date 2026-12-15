@@ -15,6 +15,7 @@ crate-type = ["staticlib", "rlib"]
 ak = { path = "../../../AK/Rust" }
 ladybird_allocator = { path = "../../../Libraries/RustAllocator", optional = true }
 libcore_rust = { path = "../../../Libraries/LibCore/Rust" }
+libgfx_rust = { path = "../../../Libraries/LibGfx/Rust", default-features = false }
 libipc_rust = { path = "../../../Libraries/LibIPC/Rust" }
 rustc-demangle = "0.1"
 
@@ -30,6 +31,9 @@ allocator = ["dep:ladybird_allocator"]
 
 [build-dependencies]
 ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
+
+[dev-dependencies]
+libgfx_rust = { path = "../../../Libraries/LibGfx/Rust", default-features = false, features = ["link-harfbuzz"] }
 
 [lints]
 workspace = true

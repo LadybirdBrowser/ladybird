@@ -127,7 +127,13 @@ View* Application::create_view_for_new_tab(View::InitialState initial_state)
 View* Application::create_view(View::InitialState initial_state, WebView::CanonicalTraversable* traversable)
 {
     auto* view = new View(move(initial_state));
-    if (!FFI::hub_register_view(m_browser, view->view_id(), { view, [](View* view) { delete view; } }, traversable))
+    FFI::NativeView native {
+        .object = view,
+        .destroy = [](View* view) { delete view; },
+        .is_tab = view->is_tab(),
+        .is_private = view->is_private() == WebView::IsPrivate::Yes,
+    };
+    if (!FFI::hub_register_view(m_browser, view->view_id(), native, traversable))
         return nullptr;
     return view;
 }
@@ -367,23 +373,22 @@ Optional<WebView::ViewImplementation&> Application::open_blank_new_tab(Web::HTML
     if (!ui)
         return WebView::Application::open_blank_new_tab(activate_tab, related_view, may_be_private);
 
-    // NB: A tab opened for a page starts out like that page's view, with its privacy, whichever view is active by now.
-    View::InitialState initial_state;
-    if (related_view)
-        initial_state = static_cast<View const&>(*related_view).initial_state_for_related_view();
-    else if (auto active_view = active_web_view(); active_view.has_value())
-        initial_state = static_cast<View&>(*active_view).initial_state_for_related_view();
-    // NB: The UI puts a tab that is not private in a window that is not private, opening one if it has to.
-    if (may_be_private == MayBePrivate::No)
-        initial_state.is_private = WebView::IsPrivate::No;
-    auto* view = const_cast<Application&>(*this).create_view_for_new_tab(move(initial_state));
+    auto* view = FFI::hub_open_blank_new_tab(&ui->service(), related_view ? related_view->view_id() : 0, activate_tab == Web::HTML::ActivateTab::Yes, may_be_private == MayBePrivate::Yes);
     if (!view)
         return {};
-    Optional<u64> source_view_id;
-    if (related_view)
-        source_view_id = related_view->view_id();
-    ui->send<Messages::HubClient::AppOpenViewInNewTab>(view->view_id(), source_view_id, view->is_private(), activate_tab);
     return *view;
+}
+
+// The Rust endpoint encodes these values in AppOpenViewInNewTab.
+static_assert(to_underlying(WebView::IsPrivate::No) == 0 && to_underlying(WebView::IsPrivate::Yes) == 1);
+static_assert(sizeof(Web::HTML::ActivateTab) == sizeof(i32) && to_underlying(Web::HTML::ActivateTab::Yes) == 0 && to_underlying(Web::HTML::ActivateTab::No) == 1);
+
+u64 FFI::hub_create_blank_view(View const* source, bool is_private)
+{
+    auto initial_state = source ? source->initial_state_for_related_view() : View::InitialState {};
+    initial_state.is_private = is_private ? WebView::IsPrivate::Yes : WebView::IsPrivate::No;
+    auto* view = Application::the().create_view_for_new_tab(move(initial_state));
+    return view ? view->view_id() : 0;
 }
 
 // NB: Which window a tab goes to must not depend on what is active once the UI reads the message. A tab must stay in
