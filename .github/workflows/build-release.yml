@@ -63,36 +63,23 @@ jobs:
           archive: false
           if-no-files-found: error
 
-  Profile:
+  Profile-macOS-arm64:
     if: github.repository == 'LadybirdBrowser/ladybird'
     name: Profile, ${{ matrix.os_name }}, ${{ matrix.arch }}
     needs: Source
     runs-on: ${{ fromJSON(matrix.runner_labels) }}
-    container: ${{ fromJSON(matrix.container) }}
 
     strategy:
-      fail-fast: false
       matrix:
         include:
           - os_name: 'macOS'
             arch: 'arm64'
             runner_labels: '["blacksmith-12vcpu-macos-26"]'
-            container: 'null'
-
-          - os_name: 'Linux'
-            arch: 'x86_64'
-            runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
-            container: '{"image":"ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01","options":"--ulimit core=1"}'
-
-          - os_name: 'Linux'
-            arch: 'arm64'
-            runner_labels: '["blacksmith-16vcpu-ubuntu-2404-arm"]'
-            container: '{"image":"ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01","options":"--ulimit core=1"}'
 
     permissions:
       contents: read
 
-    steps:
+    steps: &profile_steps
       - name: Download the source
         uses: actions/download-artifact@v8.0.2
         with:
@@ -146,83 +133,73 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  Build:
+  Profile-Linux-x86_64:
     if: github.repository == 'LadybirdBrowser/ladybird'
-    name: ${{ matrix.system }}, ${{ matrix.arch }}, Distribution, Clang
-    needs: [Source, Profile]
+    name: Profile, ${{ matrix.os_name }}, ${{ matrix.arch }}
+    needs: Source
     runs-on: ${{ fromJSON(matrix.runner_labels) }}
     container: ${{ fromJSON(matrix.container) }}
 
     strategy:
-      fail-fast: false
+      matrix:
+        include:
+          - os_name: 'Linux'
+            arch: 'x86_64'
+            runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
+            container: '{"image":"ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01","options":"--ulimit core=1"}'
+
+    permissions:
+      contents: read
+
+    steps: *profile_steps
+
+  Profile-Linux-arm64:
+    if: github.repository == 'LadybirdBrowser/ladybird'
+    name: Profile, ${{ matrix.os_name }}, ${{ matrix.arch }}
+    needs: Source
+    runs-on: ${{ fromJSON(matrix.runner_labels) }}
+    container: ${{ fromJSON(matrix.container) }}
+
+    strategy:
+      matrix:
+        include:
+          - os_name: 'Linux'
+            arch: 'arm64'
+            runner_labels: '["blacksmith-16vcpu-ubuntu-2404-arm"]'
+            container: '{"image":"ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01","options":"--ulimit core=1"}'
+
+    permissions:
+      contents: read
+
+    steps: *profile_steps
+
+  Build-macOS-arm64:
+    if: github.repository == 'LadybirdBrowser/ladybird'
+    name: ${{ matrix.system }}, ${{ matrix.arch }}, Distribution, Clang
+    needs: [Source, Profile-macOS-arm64]
+    runs-on: ${{ fromJSON(matrix.runner_labels) }}
+
+    strategy:
       matrix:
         include:
           - system: 'macOS'
             os_name: 'macOS'
             arch: 'arm64'
+            toolchain: 'Clang'
             runner_labels: '["blacksmith-12vcpu-macos-26"]'
-            container: 'null'
+            container: ''
             archives: true
+            windows_archives: false
+            packages: ''
+            appimage: false
 
-          - system: 'Ubuntu 24.04'
-            os_name: 'Linux'
-            arch: 'x86_64'
-            runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
-            container: &noble_container '{"image":"docker.io/library/ubuntu:24.04","options":"--ulimit core=1"}'
-            packages: 'DEB'
-            appimage: true
-
-          - system: 'Ubuntu 24.04'
-            os_name: 'Linux'
-            arch: 'arm64'
-            runner_labels: '["blacksmith-16vcpu-ubuntu-2404-arm"]'
-            container: *noble_container
-            packages: 'DEB'
-            appimage: true
-
-          - system: 'Ubuntu 26.04'
-            os_name: 'Linux'
-            arch: 'x86_64'
-            runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
-            container: &ci_container '{"image":"ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01","options":"--ulimit core=1"}'
-            packages: 'DEB'
-
-          - system: 'Ubuntu 26.04'
-            os_name: 'Linux'
-            arch: 'arm64'
-            runner_labels: '["blacksmith-16vcpu-ubuntu-2404-arm"]'
-            container: *ci_container
-            packages: 'DEB'
-
-          - system: 'Fedora 44'
-            os_name: 'Linux'
-            arch: 'x86_64'
-            runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
-            container: '{"image":"docker.io/library/fedora:44","options":"--ulimit core=1"}'
-            packages: 'RPM'
-
-          - system: 'Fedora 44'
-            os_name: 'Linux'
-            arch: 'arm64'
-            runner_labels: '["blacksmith-16vcpu-ubuntu-2404-arm"]'
-            container: '{"image":"docker.io/library/fedora:44","options":"--ulimit core=1"}'
-            packages: 'RPM'
-
-          - system: 'Windows'
-            os_name: 'Windows'
-            arch: 'x86_64'
-            toolchain: 'ClangCL'
-            runner_labels: '["blacksmith-16vcpu-windows-2025"]'
-            container: 'null'
-            windows_archives: true
-
-    permissions:
+    permissions: &release_permissions
       contents: read
       id-token: write
       attestations: write
       artifact-metadata: write
 
-    steps:
+    steps: &build_steps
       - name: Download the source
         uses: actions/download-artifact@v8.0.2
         with:
@@ -256,7 +233,7 @@ jobs:
         with:
           os: ${{ matrix.os_name }}
           arch: ${{ matrix.arch }}
-          toolchain: ${{ matrix.toolchain || 'Clang' }}
+          toolchain: ${{ matrix.toolchain }}
           build_preset: 'Distribution'
           version: ${{ inputs.version }}
           use_caches: false
@@ -426,39 +403,151 @@ jobs:
           retention-days: 0
           if-no-files-found: ignore
 
-  Flatpak:
+  Build-Linux-x86_64:
     if: github.repository == 'LadybirdBrowser/ladybird'
-    name: Flatpak, ${{ matrix.arch }}
-    needs: [Source, Profile]
+    name: ${{ matrix.system }}, ${{ matrix.arch }}, Distribution, Clang
+    needs: [Source, Profile-Linux-x86_64]
     runs-on: ${{ fromJSON(matrix.runner_labels) }}
+    container: ${{ fromJSON(matrix.container) }}
 
     strategy:
       fail-fast: false
       matrix:
         include:
+          - system: 'Ubuntu 24.04'
+            os_name: 'Linux'
+            arch: 'x86_64'
+            toolchain: 'Clang'
+            runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
+            container: &noble_container '{"image":"docker.io/library/ubuntu:24.04","options":"--ulimit core=1"}'
+            archives: false
+            windows_archives: false
+            packages: 'DEB'
+            appimage: true
+
+          - system: 'Ubuntu 26.04'
+            os_name: 'Linux'
+            arch: 'x86_64'
+            toolchain: 'Clang'
+            runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
+            container: &ci_container '{"image":"ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01","options":"--ulimit core=1"}'
+            archives: false
+            windows_archives: false
+            packages: 'DEB'
+            appimage: false
+
+          - system: 'Fedora 44'
+            os_name: 'Linux'
+            arch: 'x86_64'
+            toolchain: 'Clang'
+            runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
+            container: '{"image":"docker.io/library/fedora:44","options":"--ulimit core=1"}'
+            archives: false
+            windows_archives: false
+            packages: 'RPM'
+            appimage: false
+
+    permissions: *release_permissions
+
+    steps: *build_steps
+
+  Build-Linux-arm64:
+    if: github.repository == 'LadybirdBrowser/ladybird'
+    name: ${{ matrix.system }}, ${{ matrix.arch }}, Distribution, Clang
+    needs: [Source, Profile-Linux-arm64]
+    runs-on: ${{ fromJSON(matrix.runner_labels) }}
+    container: ${{ fromJSON(matrix.container) }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: 'Ubuntu 24.04'
+            os_name: 'Linux'
+            arch: 'arm64'
+            toolchain: 'Clang'
+            runner_labels: '["blacksmith-16vcpu-ubuntu-2404-arm"]'
+            container: *noble_container
+            archives: false
+            windows_archives: false
+            packages: 'DEB'
+            appimage: true
+
+          - system: 'Ubuntu 26.04'
+            os_name: 'Linux'
+            arch: 'arm64'
+            toolchain: 'Clang'
+            runner_labels: '["blacksmith-16vcpu-ubuntu-2404-arm"]'
+            container: *ci_container
+            archives: false
+            windows_archives: false
+            packages: 'DEB'
+            appimage: false
+
+          - system: 'Fedora 44'
+            os_name: 'Linux'
+            arch: 'arm64'
+            toolchain: 'Clang'
+            runner_labels: '["blacksmith-16vcpu-ubuntu-2404-arm"]'
+            container: '{"image":"docker.io/library/fedora:44","options":"--ulimit core=1"}'
+            archives: false
+            windows_archives: false
+            packages: 'RPM'
+            appimage: false
+
+    permissions: *release_permissions
+
+    steps: *build_steps
+
+  Build-Windows-x86_64:
+    if: github.repository == 'LadybirdBrowser/ladybird'
+    name: ${{ matrix.system }}, ${{ matrix.arch }}, Distribution, Clang
+    needs: Source
+    runs-on: ${{ fromJSON(matrix.runner_labels) }}
+
+    strategy:
+      matrix:
+        include:
+          - system: 'Windows'
+            os_name: 'Windows'
+            arch: 'x86_64'
+            toolchain: 'ClangCL'
+            runner_labels: '["blacksmith-16vcpu-windows-2025"]'
+            container: ''
+            archives: false
+            windows_archives: true
+            packages: ''
+            appimage: false
+
+    permissions: *release_permissions
+
+    steps: *build_steps
+
+  Flatpak-x86_64:
+    if: github.repository == 'LadybirdBrowser/ladybird'
+    name: Flatpak, ${{ matrix.arch }}
+    needs: [Source, Profile-Linux-x86_64]
+    runs-on: ${{ fromJSON(matrix.runner_labels) }}
+
+    strategy:
+      matrix:
+        include:
           - arch: 'x86_64'
             runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
             profile: 'pgo-profile-Linux-x86_64'
-          - arch: 'aarch64'
-            runner_labels: '["blacksmith-16vcpu-ubuntu-2404-arm"]'
-            profile: 'pgo-profile-Linux-arm64'
 
-    container:
+    container: &flatpak_container
       image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.10
       options: --privileged
 
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-      artifact-metadata: write
+    permissions: *release_permissions
 
-    env:
+    env: &flatpak_env
       BUNDLE: ladybird-${{ inputs.version && format('{0}-', inputs.version) }}Linux-${{ matrix.arch }}.flatpak
       DEBUG_BUNDLE: ladybird-${{ inputs.version && format('{0}-', inputs.version) }}Linux-${{ matrix.arch }}-debug.flatpak
       THIRD_PARTY_SOURCES: ladybird-${{ inputs.version }}-Flatpak-${{ matrix.arch }}-third-party-sources.tar
 
-    steps:
+    steps: &flatpak_steps
       - name: Download the source
         uses: actions/download-artifact@v8.0.2
         with:
@@ -578,3 +667,24 @@ jobs:
           path: ${{ env.THIRD_PARTY_SOURCES }}
           archive: false
           if-no-files-found: error
+
+  Flatpak-aarch64:
+    if: github.repository == 'LadybirdBrowser/ladybird'
+    name: Flatpak, ${{ matrix.arch }}
+    needs: [Source, Profile-Linux-arm64]
+    runs-on: ${{ fromJSON(matrix.runner_labels) }}
+
+    strategy:
+      matrix:
+        include:
+          - arch: 'aarch64'
+            runner_labels: '["blacksmith-16vcpu-ubuntu-2404-arm"]'
+            profile: 'pgo-profile-Linux-arm64'
+
+    container: *flatpak_container
+
+    permissions: *release_permissions
+
+    env: *flatpak_env
+
+    steps: *flatpak_steps
