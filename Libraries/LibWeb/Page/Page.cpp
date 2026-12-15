@@ -317,6 +317,14 @@ void Page::navigable_document_destroyed(Badge<DOM::Document>, HTML::LocalNavigab
     // NB: The tab's focused navigable outlives the documents it shows, and is cleared when it is itself destroyed.
     if (GC::Ref { navigable } == m_mouse_event_tracking_navigable.ptr())
         m_mouse_event_tracking_navigable = nullptr;
+
+    if (m_pending_non_blocking_dialog == PendingNonBlockingDialog::Select) {
+        auto target = m_pending_non_blocking_dialog_target.ptr();
+        if (!target || target->document().has_been_destroyed()) {
+            select_dropdown_closed(m_select_dropdown_request_id, {});
+            m_client->page_did_close_select_dropdown();
+        }
+    }
 }
 
 void Page::queue_screenshot_task(Compositing::ScreenshotRequestId request_id, Optional<UniqueNodeID> node_id, ScreenshotOrigin origin)
