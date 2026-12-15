@@ -210,6 +210,9 @@ struct ExtensionWebRequest {
     ByteString status_line {};
     ByteString ip {};
     Vector<HTTP::Header> response_headers;
+    // The headers that the server sent with a response that asks for authentication, if listeners of onHeadersReceived
+    // changed them, for onAuthRequired to name the challenge of the server.
+    Optional<Vector<HTTP::Header>> challenge_headers {};
     // Whether the response is one that the HTTP cache stored.
     bool from_cache { false };
     // The tab that the request is for, if any.

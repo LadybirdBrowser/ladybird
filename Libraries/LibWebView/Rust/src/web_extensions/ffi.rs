@@ -2396,6 +2396,11 @@ pub struct FfiWebRequest {
     /// The headers of the response, for onHeadersReceived, as `response_header_count` names and values each.
     pub response_headers: *const FfiHeader,
     pub response_header_count: usize,
+    /// The headers that the server sent with a response that asks for authentication, as `challenge_header_count`
+    /// names and values each, if listeners of onHeadersReceived changed them.
+    pub has_challenge_headers: bool,
+    pub challenge_headers: *const FfiHeader,
+    pub challenge_header_count: usize,
     /// Whether the response is one that the HTTP cache stored.
     pub from_cache: bool,
     /// The ID of the tab that the request is for, or -1.
@@ -2769,10 +2774,11 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
             .collect();
         web_requests.retain_documents(&documents);
         // SAFETY: The caller lends the headers.
-        let (request_headers, response_headers) = unsafe {
+        let (request_headers, response_headers, challenge_headers) = unsafe {
             (
                 headers_of(request.request_headers, request.request_header_count),
                 headers_of(request.response_headers, request.response_header_count),
+                headers_of(request.challenge_headers, request.challenge_header_count),
             )
         };
         // SAFETY: The caller lends the bytes.
@@ -2793,6 +2799,7 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
             ip: &ip,
             from_cache: request.from_cache,
             response_headers: &response_headers,
+            challenge_headers: request.has_challenge_headers.then_some(challenge_headers.as_slice()),
             tab_id: request.tab_id,
             window_id: request.window_id,
             frame_id: request.frame_id,

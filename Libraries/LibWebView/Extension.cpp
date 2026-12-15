@@ -1038,6 +1038,7 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
     };
     auto request_headers = headers_of(request.request_headers);
     auto response_headers = headers_of(request.response_headers);
+    auto challenge_headers = headers_of(request.challenge_headers.value_or({}));
     Vector<FFI::FfiBytes> request_body_form_data;
     if (request.request_body.has_value() && request.request_body->form_data.has_value()) {
         request_body_form_data.ensure_capacity(request.request_body->form_data->size());
@@ -1061,6 +1062,9 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
         .ip = bytes_of(request.ip),
         .response_headers = response_headers.data(),
         .response_header_count = response_headers.size(),
+        .has_challenge_headers = request.challenge_headers.has_value(),
+        .challenge_headers = challenge_headers.data(),
+        .challenge_header_count = challenge_headers.size(),
         .from_cache = request.from_cache,
         .tab_id = request.tab_id.has_value() ? static_cast<i64>(*request.tab_id) : -1,
         .window_id = window_id.has_value() ? static_cast<i64>(*window_id) : -1,
