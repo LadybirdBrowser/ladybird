@@ -389,6 +389,8 @@ pub struct Manifest {
     // What `content_security_policy()` gives.
     extension_pages_content_security_policy: String,
     pub sidebar_action: Option<Value>,
+    /// The legacy user scripts of Manifest V2.
+    pub user_scripts: Option<UserScripts>,
     /// The keys of the manifest that are not modeled above, as the manifest has them.
     pub other_keys: Map<String, Value>,
     /// What the manifest has that is not used, such as a host permission that is not a valid match pattern.
@@ -421,6 +423,7 @@ const MODELED_KEYS: &[&str] = &[
     "applications",
     "content_security_policy",
     "sidebar_action",
+    "user_scripts",
 ];
 
 /// Parses the text of a manifest.json into its JSON object, which is to be localized before it is read.
@@ -655,7 +658,7 @@ impl Manifest {
         // INTEROP: A key of the other manifest version is not used, with a warning, rather than make the manifest
         //          invalid.
         let keys_of_other_version: &[&str] = if manifest_version >= 3 {
-            &["browser_action", "page_action", "applications"]
+            &["browser_action", "page_action", "applications", "user_scripts"]
         } else {
             &["action", "host_permissions", "optional_host_permissions"]
         };
@@ -706,6 +709,11 @@ impl Manifest {
             content_security_policy_error: None,
             extension_pages_content_security_policy: String::new(),
             sidebar_action: None,
+            user_scripts: if manifest_version >= 3 {
+                None
+            } else {
+                read_user_scripts(&reader)?
+            },
             other_keys: Map::new(),
             warnings,
         };
@@ -1063,6 +1071,23 @@ fn read_content_scripts(reader: &Reader<'_>, warnings: &mut Vec<String>) -> Resu
 
 // NB: options_page names the page only if options_ui does not. The Hub checks that the page is a file of the extension
 //     as it loads it, as it does for the popup.
+/// The user_scripts key of Manifest V2, whose api_script is a file of the extension that runs as a content script
+/// before the user scripts that the extension registers in a document.
+/// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/user_scripts
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct UserScripts {
+    pub api_script: Option<String>,
+}
+
+fn read_user_scripts(reader: &Reader<'_>) -> Result<Option<UserScripts>> {
+    let Some(user_scripts) = reader.object("user_scripts")? else {
+        return Ok(None);
+    };
+    Ok(Some(UserScripts {
+        api_script: user_scripts.string("api_script")?,
+    }))
+}
+
 fn read_options_ui(reader: &Reader<'_>) -> Result<Option<OptionsUi>> {
     let options_page = reader.string("options_page")?;
     let Some(options) = reader.object("options_ui")? else {
@@ -1852,6 +1877,26 @@ mod tests {
                 .key,
             "content_scripts[0].world"
         );
+    }
+
+    #[test]
+    fn user_scripts_are_of_manifest_v2_only() {
+        let manifest = parse(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1", "user_scripts": { "api_script": "a.js" } }"#,
+        )
+        .unwrap();
+        assert_eq!(manifest.user_scripts.unwrap().api_script.as_deref(), Some("a.js"));
+        let manifest = parse(r#"{ "manifest_version": 2, "name": "T", "version": "1", "user_scripts": {} }"#).unwrap();
+        assert_eq!(manifest.user_scripts, Some(UserScripts { api_script: None }));
+        assert_eq!(
+            parse(r#"{ "manifest_version": 2, "name": "T", "version": "1", "user_scripts": { "api_script": 1 } }"#)
+                .unwrap_err()
+                .key,
+            "user_scripts.api_script"
+        );
+        let manifest = manifest_v3(r#""user_scripts": { "api_script": "a.js" }"#).unwrap();
+        assert_eq!(manifest.user_scripts, None);
+        assert_eq!(manifest.warnings, ["user_scripts: Is not used in Manifest V3"]);
     }
 
     #[test]
