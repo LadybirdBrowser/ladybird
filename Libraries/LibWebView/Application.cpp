@@ -1132,7 +1132,7 @@ void Application::request_extension_permissions(Extension& extension, WebContent
     }
     // NB: A prompt whose page closed or whose extension stopped since is answered no first, so that it stops no other.
     deny_extension_permission_prompts_if([](auto const& pending) {
-        return !pending.page->is_open() || !pending.extension->is_loaded();
+        return (!pending.page->is_open() && !pending.outlives_its_page()) || !pending.extension->is_loaded();
     });
     auto answer_for_testing = m_next_extension_permission_answers_for_testing.take(extension.id());
     auto is_shown = !answer_for_testing.has_value();
@@ -1146,6 +1146,7 @@ void Application::request_extension_permissions(Extension& extension, WebContent
         return;
     }
     prompt->request_id = m_next_extension_permission_prompt_id++;
+    auto* view = page.view_if_exists();
     m_pending_extension_permission_prompts.append({
         .prompt_id = prompt->request_id,
         .extension = extension,
@@ -1154,6 +1155,7 @@ void Application::request_extension_permissions(Extension& extension, WebContent
         .request_id = request_id,
         .permissions_json = permissions_json,
         .is_shown = is_shown,
+        .is_of_popup = view && extension_popup_with_view(view->view_id()),
     });
     if (answer_for_testing == ExtensionPermissionAnswerForTesting::Hold)
         return;
@@ -1170,18 +1172,24 @@ void Application::answer_extension_permission_prompt(u64 request_id, bool accept
     if (!index.has_value())
         return;
     auto pending = m_pending_extension_permission_prompts.take(*index);
-    if (!pending.page->is_open())
+    // NB: A popup closes as its prompt takes the focus, and the dialog keeps the user from closing it otherwise, so
+    //     the user's answer still applies, as in other browsers. There is no page left to tell.
+    if (!pending.page->is_open() && !pending.outlives_its_page())
         return;
+    auto respond = [&](Optional<String> error, Optional<String> result) {
+        if (pending.page->is_open())
+            pending.page->async_deliver_extension_api_response(pending.document_id, {}, pending.request_id, move(error), move(result));
+    };
     // NB: An extension that stopped meanwhile gets nothing, as one that loads again is another one.
     if (!accepted || !pending.extension->is_loaded()) {
-        pending.page->async_deliver_extension_api_response(pending.document_id, {}, pending.request_id, {}, "false"_string);
+        respond({}, "false"_string);
         return;
     }
     if (!extension_permissions_did_change(*pending.extension, pending.permissions_json, "permissions.onAdded"sv)) {
-        pending.page->async_deliver_extension_api_response(pending.document_id, {}, pending.request_id, "The permissions could not be granted"_string, {});
+        respond("The permissions could not be granted"_string, {});
         return;
     }
-    pending.page->async_deliver_extension_api_response(pending.document_id, {}, pending.request_id, {}, "true"_string);
+    respond({}, "true"_string);
 }
 
 void Application::deny_extension_permission_prompts_if(Function<bool(PendingExtensionPermissionPrompt const&)> const& condition)
