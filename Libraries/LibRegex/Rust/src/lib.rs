@@ -16,6 +16,7 @@ mod rust_panic;
 pub mod bytecode;
 mod copy_out;
 pub mod ffi;
+mod literal_alternatives;
 pub mod regex;
 pub mod vm;
 mod work_zone;

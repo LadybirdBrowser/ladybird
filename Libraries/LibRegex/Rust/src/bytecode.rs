@@ -18,6 +18,7 @@
 //! - A set of registers for capture group positions
 //! - A backtrack stack for saving/restoring state
 
+pub use crate::literal_alternatives::LiteralAlternatives;
 pub use libunicode_rust::character_types::PropertyKind;
 pub use libunicode_rust::character_types::ResolvedProperty;
 
@@ -77,6 +78,8 @@ pub struct Program {
     pub register_lists: Vec<u32>,
     /// The data of `GreedyLoop` and `LazyLoop` instructions.
     pub loops: Vec<SimpleLoop>,
+    /// The data of `LiteralAlternatives` instructions.
+    pub literal_alternatives: Vec<LiteralAlternatives>,
 }
 
 /// A single bytecode instruction in Ladybird's concrete implementation of the
@@ -121,6 +124,9 @@ pub enum Instruction {
     /// Split execution: try `prefer` first, backtrack to `other`.
     /// This is the fundamental backtracking primitive.
     Split { prefer: u32, other: u32 },
+
+    /// Try the alternatives of `Program::literal_alternatives[index]` that can start with the current character.
+    LiteralAlternatives(u32),
 
     /// Save current input position to register `reg`.
     Save(u32),
@@ -474,6 +480,7 @@ impl Program {
             string_properties: Vec::new(),
             register_lists: Vec::new(),
             loops: Vec::new(),
+            literal_alternatives: Vec::new(),
         }
     }
 

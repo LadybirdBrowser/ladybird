@@ -535,3 +535,49 @@ test("character classes match one character with escapes and astral characters",
     expect(/[^\s😃]/i.exec("😃")).toBeNull();
     expect(/^[\w\p{L}]+$/u.exec("a".repeat(100) + "-")).toBeNull();
 });
+
+test("alternations of many literals keep the order of the alternatives", () => {
+    const words = "cat|category|dog|doge|élan|kiwi|Kite|snake|2nd|-|a|ab";
+    for (const flags of ["", "u", "y"]) {
+        const exec = text => new RegExp(`(${words})(?![a-z])`, flags).exec(text);
+        expect(exec("category").slice()).toEqual(["category", "category"]);
+        expect(exec("doge!")[1]).toBe("doge");
+        expect(exec("élan")[1]).toBe("élan");
+        expect(exec("2nd")[1]).toBe("2nd");
+        expect(exec("-")[1]).toBe("-");
+        expect(exec("ab")[1]).toBe("ab");
+        expect(exec("CAT")).toBeNull();
+        expect(exec("zoo")).toBeNull();
+        expect(exec("")).toBeNull();
+    }
+    expect("a category, two dogs and a doge".match(new RegExp(`\\b(${words})\\b`, "g"))).toEqual([
+        "a",
+        "category",
+        "a",
+        "doge",
+    ]);
+});
+
+test("alternations of many literals ignore case", () => {
+    const words = "cat|category|dog|doge|élan|kiwi|Kite|snake|2nd|-|a|ab";
+    const kelvinSign = "\u212A";
+    const longS = "\u017F";
+
+    const unicode = new RegExp(`(^|[^\\p{L}])(${words})(?![\\p{L}])`, "iu");
+    expect(unicode.exec("the CATEGORY")[2]).toBe("CATEGORY");
+    expect(unicode.exec("the ÉLAN")[2]).toBe("ÉLAN");
+    expect(unicode.exec(`the ${kelvinSign}ITE`)[2]).toBe(`${kelvinSign}ITE`);
+    expect(unicode.exec(`the ${longS}nake`)[2]).toBe(`${longS}nake`);
+    expect(unicode.exec("kite").slice()).toEqual(["kite", "", "kite"]);
+    expect(unicode.exec("theKite")).toBeNull();
+
+    const legacy = new RegExp(`(?:${words})$`, "i");
+    expect(legacy.exec("KITE")[0]).toBe("KITE");
+    expect(legacy.exec(`${kelvinSign}ITE`)).toBeNull();
+
+    const lookbehind = new RegExp(`(?<=${words})!`, "i");
+    expect(lookbehind.exec("xx! DOGE!").index).toBe(8);
+
+    const ignoreCaseGroup = new RegExp(`(?i:${words}) (?:${words})`);
+    expect(ignoreCaseGroup.exec("DOG DOG dog").index).toBe(4);
+});
