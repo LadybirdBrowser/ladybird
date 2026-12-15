@@ -139,3 +139,22 @@ test("a proxy's defineProperty trap sees only the fields supplied", () => {
     Object.defineProperty(proxy, "z", {});
     expect(seen).toEqual([["value"], ["set", "enumerable"], []]);
 });
+
+test("boxed string indices cannot be replaced by ordinary properties", () => {
+    const string = new String("a\u{1f642}");
+    const descriptor = { value: "\ud83d", writable: false, configurable: false, enumerable: true };
+    expect(Reflect.defineProperty(string, 1, descriptor)).toBeTrue();
+    expect(Reflect.defineProperty(string, 1, { value: "b" })).toBeFalse();
+    expect(Reflect.defineProperty(string, 1, { get() {} })).toBeFalse();
+    expect(Object.getOwnPropertyDescriptor(string, "1")).toEqual(descriptor);
+    expect(Reflect.get(string, 1, {})).toBe("\ud83d");
+
+    const getter = function () {
+        return this.value;
+    };
+    Object.defineProperty(string, 3, { get: getter });
+    expect(Object.getOwnPropertyDescriptor(string, 3).get).toBe(getter);
+    expect(Reflect.get(string, 3, { value: 42 })).toBe(42);
+    string["01"] = "ordinary";
+    expect(string["01"]).toBe("ordinary");
+});
