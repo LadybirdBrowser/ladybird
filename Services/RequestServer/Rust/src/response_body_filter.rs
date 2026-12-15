@@ -46,9 +46,8 @@ pub struct ResponseBodyFilter {
     budget: OriginalBodyCopyBudget,
     /// The body as it arrived, until the filter first writes. It is what the client gets if the filter goes away
     /// without having written, so that the client gets the response as if it had never been filtered. None once the
-    /// filter wrote, or if the body grew past what may be kept.
+    /// filter wrote.
     original_body: Option<Vec<u8>>,
-    has_written: bool,
     /// What arrived and has yet to go to the UI process.
     pending_input: ByteQueue,
     /// What the UI process was sent and has yet to say it took. It goes to the client if the filter disconnects first.
@@ -67,7 +66,6 @@ impl ResponseBodyFilter {
             id,
             budget,
             original_body: Some(Vec::new()),
-            has_written: false,
             pending_input: ByteQueue::default(),
             unacknowledged_input: ByteQueue::default(),
             input_ended: false,
@@ -141,7 +139,6 @@ impl ResponseBodyFilter {
 
     /// The filter wrote, so what it writes is what the client gets from here on.
     pub fn did_write(&mut self) {
-        self.has_written = true;
         self.drop_original_body();
     }
 
@@ -149,9 +146,7 @@ impl ResponseBodyFilter {
     /// away: the original body if the filter never wrote, and otherwise what the UI process did not say it took, which
     /// it passes on itself, and what had yet to go to it.
     pub fn disconnect(mut self) -> Vec<u8> {
-        if !self.has_written
-            && let Some(original_body) = self.original_body.take()
-        {
+        if let Some(original_body) = self.original_body.take() {
             self.budget.set(self.budget.get() - original_body.len());
             return original_body;
         }
