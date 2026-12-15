@@ -397,8 +397,9 @@ impl Path {
     /// text on a path: Each glyph is centered on the point at the distance of the middle of its advance (its x position
     /// plus the offset, plus half its advance), turned to the direction of the path there, and moved off the path, at
     /// a right angle to it, by as much as its baseline is shifted. A glyph whose middle is off either end isn't drawn.
+    /// The x positions and the glyphs are scaled along the path by `x_scale` first.
     /// https://svgwg.org/svg2-draft/text.html#TextLayoutPath
-    pub fn place_glyph_runs_along(&self, runs: &[GlyphRun], offset: f32) -> Path {
+    pub fn place_glyph_runs_along(&self, runs: &[GlyphRun], offset: f32, x_scale: f32) -> Path {
         let mut geometry = PathGeometry::new();
         let Some(contour) = measure::ContourMeasure::contours_of(&self.geometry).next() else {
             return Self::from_geometry(geometry);
@@ -412,8 +413,8 @@ impl Path {
             let mut glyphs = Vec::with_capacity(run.glyphs.len());
             let mut transforms = Vec::with_capacity(run.glyphs.len());
             for placed in run.glyphs.placed() {
-                let half_advance = placed.glyph.advance / 2.0;
-                let midpoint_distance = offset + placed.x + half_advance;
+                let half_advance = placed.glyph.advance * x_scale / 2.0;
+                let midpoint_distance = offset + placed.x * x_scale + half_advance;
                 // "Glyphs whose midpoint-on-the-path are off the path are not rendered."
                 if !(0.0..=path_length).contains(&midpoint_distance) {
                     continue;
@@ -426,8 +427,8 @@ impl Path {
                 let normal = (-tangent.y, tangent.x);
                 transforms.push(AffineTransform {
                     values: [
-                        tangent.x,
-                        tangent.y,
+                        tangent.x * x_scale,
+                        tangent.y * x_scale,
                         normal.0,
                         normal.1,
                         midpoint.x - tangent.x * half_advance + normal.0 * baseline_shift,

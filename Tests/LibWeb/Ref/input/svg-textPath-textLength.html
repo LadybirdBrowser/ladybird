@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/svg-textPath-textLength-ref.html">
+<style>
+@font-face {
+    font-family: Ahem;
+    src: url("../data/fonts/Ahem.ttf");
+}
+</style>
+<svg width="340" height="240" viewBox="0 0 340 240" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+        <path id="spacing-line" d="M 10 40 h 200"/>
+        <path id="glyphs-line" d="M 10 90 h 200"/>
+        <path id="glyphs-down" d="M 300 20 v 200"/>
+    </defs>
+    <!-- The space after each glyph isn't part of its advance, so the middle of the last glyph stays on the path. -->
+    <text font-family="Ahem" font-size="20">
+        <textPath href="#spacing-line" textLength="200">XXXX</textPath>
+    </text>
+    <text font-family="Ahem" font-size="20">
+        <textPath href="#glyphs-line" textLength="160" lengthAdjust="spacingAndGlyphs">XXXX</textPath>
+    </text>
+    <text font-family="Ahem" font-size="20">
+        <textPath href="#glyphs-down" textLength="160" lengthAdjust="spacingAndGlyphs">XXXX</textPath>
+    </text>
+</svg>
