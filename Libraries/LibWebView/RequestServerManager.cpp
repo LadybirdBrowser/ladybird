@@ -502,11 +502,14 @@ static void for_each_file_under(ByteString const& directory, Function<void(struc
             callback(stat.value());
     }
 #else
-    (void)FileSystem::for_each_entry_without_following_links(directory, [&](int, StringView, struct stat const& stat) -> ErrorOr<void> {
+    // NB: The totals are kept and used again without another walk, so one entry that cannot be read must not cut them
+    //     short.
+    FileSystem::EntryCallback visit = [&](int, StringView, struct stat const& stat) -> ErrorOr<void> {
         if (S_ISREG(stat.st_mode))
             callback(stat);
         return {};
-    });
+    };
+    (void)FileSystem::for_each_entry_without_following_links(directory, visit, FileSystem::UnreadableEntries::Skip);
 #endif
 }
 
