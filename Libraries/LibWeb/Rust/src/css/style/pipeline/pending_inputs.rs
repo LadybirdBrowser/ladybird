@@ -163,7 +163,7 @@ impl StyleEngine {
             }
             LocalFeatureKey::CustomState(state) => moves(Trigger::CustomState(state)),
             LocalFeatureKey::Emptiness => moves(Trigger::Emptiness),
-            LocalFeatureKey::Language => moves(Trigger::Language),
+            LocalFeatureKey::Language => cfg!(target_os = "macos") || moves(Trigger::Language),
             LocalFeatureKey::Directionality => moves(Trigger::Directionality),
             LocalFeatureKey::HeadingLevel => moves(Trigger::Heading),
             LocalFeatureKey::Part(part) => moves(Trigger::Part(part)),

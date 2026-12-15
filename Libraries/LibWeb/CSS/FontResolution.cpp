@@ -55,6 +55,41 @@ static unsigned font_width_bucket_from_percentage(double percentage)
 }
 
 #ifdef AK_OS_MACOS
+static Optional<Utf16FlyString> macos_generic_font_name(Keyword family, StyleEngineFFI::GenericFontLanguage language)
+{
+    if (family != Keyword::Serif && family != Keyword::SansSerif)
+        return {};
+    bool serif = family == Keyword::Serif;
+    switch (language) {
+    case StyleEngineFFI::GenericFontLanguage::SimplifiedChinese:
+        return serif ? "Songti SC"_utf16_fly_string : "PingFang SC"_utf16_fly_string;
+    case StyleEngineFFI::GenericFontLanguage::TraditionalChinese:
+        return serif ? "Songti TC"_utf16_fly_string : "PingFang TC"_utf16_fly_string;
+    case StyleEngineFFI::GenericFontLanguage::Japanese:
+        return serif ? "Hiragino Mincho ProN"_utf16_fly_string : "Hiragino Sans"_utf16_fly_string;
+    case StyleEngineFFI::GenericFontLanguage::Korean:
+        return serif ? "AppleMyungjo"_utf16_fly_string : "Apple SD Gothic Neo"_utf16_fly_string;
+    case StyleEngineFFI::GenericFontLanguage::Default:
+        return {};
+    }
+    VERIFY_NOT_REACHED();
+}
+
+bool generic_font_uses_feature_values_for_family(ComputedFontCacheKey const& key, Utf16FlyString const& family_name)
+{
+    if (key.generic_font_language == StyleEngineFFI::GenericFontLanguage::Default || Platform::FontPlugin::the().is_layout_test_mode())
+        return false;
+    if (!key.feature_values[to_underlying(FontResolutionFeatureInput::FontVariantAlternates)]
+        && !key.feature_values[to_underlying(FontResolutionFeatureInput::FontPalette)])
+        return false;
+    return any_of(key.font_families, [&](ComputedFontFamily const& family) {
+        if (!family.has<GenericFontFamily>())
+            return false;
+        auto name = macos_generic_font_name(to_keyword(family.get<GenericFontFamily>()), key.generic_font_language);
+        return name.has_value() && name->equals_ignoring_ascii_case(family_name);
+    });
+}
+
 static Optional<Gfx::SystemUIFontKind> macos_system_ui_font_kind_from_family_name(Utf16FlyString const& family)
 {
     if (family.is_one_of("-apple-system"sv, "-apple-system-font"sv, "-webkit-system-font"sv, "system-ui"sv, "ui-sans-serif"sv))
@@ -606,10 +641,16 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
     auto find_generic_font = [&](GenericFontFamily family) -> RefPtr<Gfx::FontCascadeListBuilder> {
         auto font_id = to_keyword(family);
 #ifdef AK_OS_MACOS
-        auto family_name = utf16_fly_string_from_keyword(font_id);
-        if (auto system_ui_font_kind = macos_system_ui_font_kind_from_family_name(family_name); system_ui_font_kind.has_value() && !Platform::FontPlugin::the().is_layout_test_mode()) {
-            if (auto system_font = find_macos_system_ui_font(system_ui_font_kind.value(), family_name))
-                return system_font;
+        if (!Platform::FontPlugin::the().is_layout_test_mode()) {
+            if (auto name = macos_generic_font_name(font_id, key.generic_font_language); name.has_value()) {
+                if (auto font = find_font(*name, FontFamilySource::SystemOnly))
+                    return font;
+            }
+            auto family_name = utf16_fly_string_from_keyword(font_id);
+            if (auto kind = macos_system_ui_font_kind_from_family_name(family_name); kind.has_value()) {
+                if (auto system_font = find_macos_system_ui_font(*kind, family_name))
+                    return system_font;
+            }
         }
 #endif
 
@@ -845,6 +886,7 @@ static StyleEngineFFI::FfiResolvedFont resolve_font_for_style_engine(void const*
     ComputedFontCacheKey key {
         .font_families = computed_font_families_from_style_value(*font_family),
         .font_optical_sizing = static_cast<FontOpticalSizing>(request.font_optical_sizing),
+        .generic_font_language = request.generic_font_language,
         .font_size = CSSPixels::from_raw(request.font_size_raw),
         .font_slope = request.font_slope,
         .font_weight = request.font_weight,

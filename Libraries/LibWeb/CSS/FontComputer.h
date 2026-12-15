@@ -33,6 +33,12 @@ enum class FontPaletteValuesBasePalette : uint8_t;
 
 }
 
+namespace Web::CSS::StyleEngineFFI {
+
+enum class GenericFontLanguage : uint8_t;
+
+}
+
 namespace Web::CSS {
 
 enum class FontSizeAdjustMetric : u8;
@@ -110,6 +116,7 @@ struct FontSizeAdjust {
 struct ComputedFontCacheKey {
     Vector<ComputedFontFamily> font_families;
     FontOpticalSizing font_optical_sizing;
+    StyleEngineFFI::GenericFontLanguage generic_font_language {};
     CSSPixels font_size;
     // NB: Empty for none, and for the lookup that measures the first available font for from-font.
     Optional<FontSizeAdjust> font_size_adjust {};

@@ -895,6 +895,14 @@ impl RetainedState {
         self.projection.language_tag_of(node)
     }
 
+    pub(super) fn generic_font_language(&self, node: StyleNodeID) -> bridge::GenericFontLanguage {
+        if cfg!(target_os = "macos") {
+            bridge::GenericFontLanguage::from_tag(self.element_language_tag(node))
+        } else {
+            bridge::GenericFontLanguage::Default
+        }
+    }
+
     /// The language tag a text node's transform reads: the one its DOM parent element resolves to.
     /// A text node under a shadow root or the document has no element above it and reads none.
     pub(crate) fn text_language_tag(&self, node: StyleNodeID) -> &[u16] {

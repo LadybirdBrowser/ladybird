@@ -207,6 +207,10 @@ impl RetainedState {
                 };
             let request = bridge::FfiFontResolutionRequest {
                 font_family: bridge::FfiHostHandle::from_pointer(parent_font_family),
+                generic_font_language: parent_font.map_or(bridge::GenericFontLanguage::Default, |font| {
+                    self.generic_font_language(views[index - 1].0)
+                        .for_family(font.font_family.data())
+                }),
                 font_feature_values: [bridge::FfiHostHandle::default(); bridge::FONT_RESOLUTION_FEATURE_INPUT_COUNT],
                 font_size_raw: CssPixels::nearest_value_for(inherited_size).raw_value(),
                 font_slope: parent_font_slope,
@@ -431,7 +435,12 @@ impl RetainedState {
         use crate::css::table_group_builder::group_index;
         use bridge::element_adjustment_fact as fact;
 
-        let DriveSubject { target, parent, facts } = subject;
+        let DriveSubject {
+            target,
+            parent,
+            facts,
+            font_language,
+        } = subject;
         let has = |bit: u32| facts & bit != 0;
         let is_document_element = has(fact::IS_DOCUMENT_ELEMENT);
         // HACK: Where an element's font-family is just `monospace`, a keyword font size means 13px
@@ -710,6 +719,7 @@ impl RetainedState {
         let request = engine_sample::font_resolution_request(
             |property| Some(writer.effective_value(property)),
             inputs,
+            font_language,
             || self.font_feature_values_scope(target.node()),
         );
         let font_size = request.font_size_for_lengths(writer.get(prop::FONT_SIZE).map(|value| value.data()));

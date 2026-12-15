@@ -7,6 +7,7 @@
 use super::HashMap;
 use super::bridge::{
     FONT_RESOLUTION_FEATURE_INPUT_COUNT, FfiFontResolutionRequest, FfiHostHandle, FfiResolvedFont, FontSizeAdjustKind,
+    GenericFontLanguage,
 };
 use super::tree::TreeScopeID;
 use crate::css::host_shared::HostShared;
@@ -38,6 +39,61 @@ unsafe extern "C" {
     fn web_css_font_cascade_memo_unreference(memo: *const c_void);
 }
 
+impl GenericFontLanguage {
+    pub(super) fn from_tag(tag: &[u16]) -> Self {
+        use ak::Utf16View;
+
+        let mut subtags = tag.split(|&unit| unit == u16::from(b'-'));
+        let language = Utf16View::Utf16(subtags.next().unwrap_or_default());
+        if language.eq_ignore_ascii_case("ja") {
+            return Self::Japanese;
+        }
+        if language.eq_ignore_ascii_case("ko") {
+            return Self::Korean;
+        }
+        if !language.eq_ignore_ascii_case("zh") {
+            return Self::Default;
+        }
+
+        let script_or_region = subtags
+            .find(|part| {
+                part.len() != 3
+                    || !part
+                        .iter()
+                        .all(|&unit| u8::try_from(unit).is_ok_and(|c| c.is_ascii_alphabetic()))
+            })
+            .unwrap_or_default();
+        if ["Hant", "TW", "HK", "MO"]
+            .iter()
+            .any(|tag| Utf16View::Utf16(script_or_region).eq_ignore_ascii_case(tag))
+        {
+            Self::TraditionalChinese
+        } else {
+            Self::SimplifiedChinese
+        }
+    }
+
+    pub(super) fn for_family(self, family: Option<&crate::css::style_value::StyleValueData>) -> Self {
+        use crate::css::style_compute::keyword;
+        use crate::css::style_value::StyleValueData;
+
+        if self != Self::Default
+            && let Some(StyleValueData::ValueList { values, .. }) = family
+            && values.as_slice().iter().any(|value| {
+                matches!(
+                    value.data(),
+                    StyleValueData::Keyword {
+                        keyword: keyword::SERIF | keyword::SANS_SERIF
+                    }
+                )
+            })
+        {
+            return self;
+        }
+        Self::Default
+    }
+}
+
 /// The scalars of a request, as bits: a request answers another exactly where both name the same
 /// values and these are equal.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -49,11 +105,11 @@ struct FontRequestScalars {
     font_feature_values_scope: u32,
     // NB: An f32's bits, which keep the request within its size.
     font_oblique_angle: u32,
-    font_optical_sizing: u8,
+    generic_font_language: GenericFontLanguage,
     /// The slope in the low two bits, and the synthesis bits above them, which keeps the request within its size.
     font_slope_and_synthesis: u8,
     font_size_adjust: FontSizeAdjustKind,
-    font_size_adjust_metric: u8,
+    metric_and_optical_sizing: u8,
 }
 
 impl FontRequestScalars {
@@ -65,10 +121,10 @@ impl FontRequestScalars {
             font_size_adjust_value: request.font_size_adjust_value.to_bits(),
             font_oblique_angle: (request.font_oblique_angle as f32).to_bits(),
             font_feature_values_scope: request.font_feature_values_scope,
-            font_optical_sizing: request.font_optical_sizing,
+            generic_font_language: request.generic_font_language,
             font_slope_and_synthesis: (request.font_slope as u8 & 3) | (request.font_synthesis << 2),
             font_size_adjust: request.font_size_adjust,
-            font_size_adjust_metric: request.font_size_adjust_metric,
+            metric_and_optical_sizing: (request.font_size_adjust_metric << 1) | request.font_optical_sizing,
         }
     }
 }
@@ -101,7 +157,7 @@ fn request_content_hash(request: &FfiFontResolutionRequest) -> u64 {
         hash = hash.rotate_left(7)
             ^ requested_value(value).map_or(0, crate::css::style_value::StyleValueData::content_hash);
     }
-    hash
+    hash ^ request.generic_font_language as u64
 }
 
 /// A request for a font, which holds the values it names alive for their identities, with its
@@ -164,11 +220,12 @@ impl FontRequest {
             font_slope: i32::from(scalars.font_slope_and_synthesis & 3),
             font_weight: f64::from_bits(scalars.font_weight),
             font_width: f64::from_bits(scalars.font_width),
-            font_optical_sizing: scalars.font_optical_sizing,
+            generic_font_language: scalars.generic_font_language,
+            font_optical_sizing: scalars.metric_and_optical_sizing & 1,
             font_oblique_angle: f64::from(f32::from_bits(scalars.font_oblique_angle)),
             font_synthesis: scalars.font_slope_and_synthesis >> 2,
             font_size_adjust: scalars.font_size_adjust,
-            font_size_adjust_metric: scalars.font_size_adjust_metric,
+            font_size_adjust_metric: scalars.metric_and_optical_sizing >> 1,
             font_size_adjust_value: f64::from_bits(scalars.font_size_adjust_value),
             font_feature_values_scope: scalars.font_feature_values_scope,
             font_environment_generation: self.generation,
@@ -703,6 +760,7 @@ mod tests {
             font_weight: 400.0,
             font_width: 100.0,
             font_optical_sizing: 0,
+            generic_font_language: GenericFontLanguage::Default,
             font_oblique_angle: 14.0,
             font_synthesis: 0,
             font_size_adjust: FontSizeAdjustKind::None,
@@ -770,6 +828,7 @@ mod tests {
             font_weight: 700.0,
             font_width: 100.0,
             font_optical_sizing: 0,
+            generic_font_language: GenericFontLanguage::Default,
             font_oblique_angle: 14.0,
             font_synthesis: 0,
             font_size_adjust: FontSizeAdjustKind::None,

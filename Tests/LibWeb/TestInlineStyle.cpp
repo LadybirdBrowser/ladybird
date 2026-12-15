@@ -19,7 +19,7 @@
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
 
-TEST_CASE(replacing_custom_property_only_inline_blocks_updates_dependent_style)
+static GC::Ref<Web::DOM::Document> create_document()
 {
     install_font_plugin();
     (void)Web::Bindings::create_a_window_for_testing();
@@ -31,6 +31,12 @@ TEST_CASE(replacing_custom_property_only_inline_blocks_updates_dependent_style)
     auto document = GC::Ref { *traversable->active_document() };
     if (!document->body())
         document->populate_with_html_head_and_body();
+    return document;
+}
+
+TEST_CASE(replacing_custom_property_only_inline_blocks_updates_dependent_style)
+{
+    auto document = create_document();
     auto parent = MUST(Web::DOM::create_element(*document, "div"_utf16_fly_string, Web::Namespace::HTML));
     auto child = MUST(Web::DOM::create_element(*document, "div"_utf16_fly_string, Web::Namespace::HTML));
     MUST(document->body()->append_child(parent));
@@ -100,3 +106,73 @@ TEST_CASE(content_blocking_policy_isolated_between_pages)
     EXPECT(!first_document.content_blocker_style_sheet().is_empty());
     MUST(blocker.set_patterns({}));
 }
+
+#ifdef AK_OS_MACOS
+TEST_CASE(generic_font_families_follow_the_content_language)
+{
+    auto document = create_document();
+    auto parent = GC::Ref { *document->body() };
+    auto child = MUST(Web::DOM::create_element(*document, "span"_utf16_fly_string, Web::Namespace::HTML));
+    auto grandchild = MUST(Web::DOM::create_element(*document, "span"_utf16_fly_string, Web::Namespace::HTML));
+    MUST(parent->append_child(child));
+    MUST(child->append_child(grandchild));
+    auto check = [&](Utf16View language, Utf16FlyString const& expected) {
+        child->set_attribute_value(Web::HTML::AttributeNames::lang, language);
+        document->update_style();
+        bool installed = false;
+        Gfx::FontDatabase::the().for_each_typeface_with_family_name(expected, [&](auto const&) { installed = true; });
+        auto const& actual = grandchild->computed_style()->font_list().first_available_font().family();
+        EXPECT_EQ(actual, installed ? expected : parent->computed_style()->font_list().first_available_font().family());
+    };
+
+    MUST(parent->style()->set_property(Web::CSS::PropertyID::FontFamily, "sans-serif, 'Songti SC'"_utf16));
+    check("zh"_utf16, "PingFang SC"_utf16_fly_string);
+    check("zh-Hant-CN"_utf16, "PingFang TC"_utf16_fly_string);
+    check("JA-jp"_utf16, "Hiragino Sans"_utf16_fly_string);
+    check("ko"_utf16, "Apple SD Gothic Neo"_utf16_fly_string);
+    MUST(parent->style()->set_property(Web::CSS::PropertyID::FontFamily, "serif, 'Heiti SC'"_utf16));
+    check("zh-Hans-TW"_utf16, "Songti SC"_utf16_fly_string);
+    check("zh-TW"_utf16, "Songti TC"_utf16_fly_string);
+    check("zh-HK"_utf16, "Songti TC"_utf16_fly_string);
+    check("ja"_utf16, "Hiragino Mincho ProN"_utf16_fly_string);
+    check("ko"_utf16, "AppleMyungjo"_utf16_fly_string);
+}
+
+TEST_CASE(generic_fonts_follow_font_feature_values_changes)
+{
+    auto document = create_document();
+    auto target = MUST(Web::DOM::create_element(*document, "span"_utf16_fly_string, Web::Namespace::HTML));
+    MUST(document->body()->append_child(target));
+    MUST(target->style()->set_property(Web::CSS::PropertyID::FontVariantAlternates, "styleset(foo)"_utf16));
+    auto has_styleset = [&] {
+        document->update_style();
+        auto const& font = target->computed_style()->font_list().first_available_font();
+        return font.features().contains_slow(Gfx::ShapeFeature { { 's', 's', '0', '1' }, 1 });
+    };
+    auto check = [&](Utf16View language, Utf16View generic, Utf16FlyString const& family) {
+        bool installed = false;
+        Gfx::FontDatabase::the().for_each_typeface_with_family_name(family, [&](auto const&) { installed = true; });
+        if (!installed)
+            return;
+        target->set_attribute_value(Web::HTML::AttributeNames::lang, language);
+        MUST(target->style()->set_property(Web::CSS::PropertyID::FontFamily, generic));
+        auto style = MUST(Web::DOM::create_element(*document, "style"_utf16_fly_string, Web::Namespace::HTML));
+        MUST(style->set_text_content(Utf16String::formatted("@font-feature-values '{}' {{ @styleset {{ foo: 1; }} }}", family)));
+        MUST(document->body()->append_child(style));
+        EXPECT(has_styleset());
+        style->remove();
+        EXPECT(!has_styleset());
+        MUST(document->body()->append_child(style));
+        EXPECT(has_styleset());
+        style->remove();
+    };
+    check("ja"_utf16, "serif"_utf16, "Hiragino Mincho ProN"_utf16_fly_string);
+    check("ja"_utf16, "sans-serif"_utf16, "Hiragino Sans"_utf16_fly_string);
+    check("zh"_utf16, "serif"_utf16, "Songti SC"_utf16_fly_string);
+    check("zh"_utf16, "sans-serif"_utf16, "PingFang SC"_utf16_fly_string);
+    check("zh-Hant"_utf16, "serif"_utf16, "Songti TC"_utf16_fly_string);
+    check("zh-Hant"_utf16, "sans-serif"_utf16, "PingFang TC"_utf16_fly_string);
+    check("ko"_utf16, "serif"_utf16, "AppleMyungjo"_utf16_fly_string);
+    check("ko"_utf16, "sans-serif"_utf16, "Apple SD Gothic Neo"_utf16_fly_string);
+}
+#endif

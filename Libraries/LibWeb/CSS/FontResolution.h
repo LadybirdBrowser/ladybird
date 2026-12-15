@@ -30,6 +30,7 @@ struct AK::Traits<Web::CSS::ComputedFontCacheKey> : public AK::DefaultTraits<Web
         }
 
         hash = pair_int_hash(hash, to_underlying(key.font_optical_sizing));
+        hash = pair_int_hash(hash, to_underlying(key.generic_font_language));
         hash = pair_int_hash(hash, Traits<Web::CSSPixels>::hash(key.font_size));
         if (key.font_size_adjust.has_value())
             hash = pair_int_hash(hash, pair_int_hash(to_underlying(key.font_size_adjust->metric), Traits<double>::hash(key.font_size_adjust->value)));
@@ -51,6 +52,10 @@ namespace Web::CSS {
 
 // The @font-feature-values a resolution reads for a family, in the tree scope the request comes from.
 using FontFeatureValuesProvider = Function<FontFeatureValues const&(Utf16FlyString const&)>;
+
+#ifdef AK_OS_MACOS
+[[nodiscard]] bool generic_font_uses_feature_values_for_family(ComputedFontCacheKey const&, Utf16FlyString const&);
+#endif
 
 // Resolve a font cascade from the @font-face snapshot and the process-wide font services alone. It starts no load: a web
 // face it selects waits in the cascade until a rendered code point or a font-relative length wants it.
