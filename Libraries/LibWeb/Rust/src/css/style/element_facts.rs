@@ -113,10 +113,6 @@ pub(crate) fn has_replaced_content(element: NodeRef) -> bool {
 }
 
 /// Whether `element` resolves its directionality on its own even without a dir attribute.
-pub(crate) fn has_own_directionality(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
-    element.class_id().is_a(NodeClassId::HTMLInputElement) || has_local_name(main_thread, element, "bdi")
-}
-
 fn is_svg_resource_element(element: NodeRef) -> bool {
     let class = element.class_id();
     class.is_a(NodeClassId::SVGGradientElement)
