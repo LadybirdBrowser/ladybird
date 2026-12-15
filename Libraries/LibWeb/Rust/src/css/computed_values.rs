@@ -5027,11 +5027,9 @@ pub(crate) struct GroupValuesWriter<'a> {
     /// `effective_zoom`'s.
     bits: StyleBits,
     /// The recorded specified values of the longhands whose computed values depend on what the
-    /// element inherits, as the initial style records them.
-    seeded_inheritance_dependent_values: Option<std::sync::Arc<[InheritanceDependentValue]>>,
-    /// The recorded specified values of the longhands whose computed values depend on what the
-    /// element inherits, once the computation records others than the seeded ones.
-    inheritance_dependent_values: Option<Vec<(u16, RetainedStyleValueData)>>,
+    /// element inherits. Borrow the initial style's until a record changes. Only the finished
+    /// values have `read_by_groups` set for this element.
+    inheritance_dependent_values: std::borrow::Cow<'a, [InheritanceDependentValue]>,
     uncoordinated_background_values: Option<std::sync::Arc<Vec<(u16, RetainedStyleValueData)>>>,
     effective_zoom: f32,
     display_before_box_type_transformation: u32,
@@ -5103,8 +5101,13 @@ impl<'a> GroupValuesWriter<'a> {
                 inherited: parent.style_bits().inherited,
                 reset: initial.style_bits().reset,
             },
-            seeded_inheritance_dependent_values: initial.facts.inheritance_dependent_values.clone(),
-            inheritance_dependent_values: None,
+            inheritance_dependent_values: std::borrow::Cow::Borrowed(
+                initial
+                    .facts
+                    .inheritance_dependent_values
+                    .as_deref()
+                    .unwrap_or_default(),
+            ),
             uncoordinated_background_values: initial.facts.uncoordinated_background_values.clone(),
             effective_zoom: parent.facts.effective_zoom,
             display_before_box_type_transformation: initial.facts.display_before_box_type_transformation,
@@ -5149,12 +5152,6 @@ impl<'a> GroupValuesWriter<'a> {
 
     fn was_written(&self, property: u16) -> bool {
         self.flags.is_evaluated(property)
-    }
-
-    /// The recorded specified values the initial style holds of the longhands whose computed
-    /// values depend on what the element inherits.
-    fn seeded_inheritance_dependent_values(&self) -> &[InheritanceDependentValue] {
-        self.seeded_inheritance_dependent_values.as_deref().unwrap_or_default()
     }
 
     /// The write of `property`, whose place is `place`, if there is one.
@@ -5204,23 +5201,14 @@ impl<'a> GroupValuesWriter<'a> {
     /// The value a group build reads for `property`: its recorded currentcolor-dependent specified
     /// value where the computation did not evaluate it, else its computed value.
     pub(crate) fn effective_value(&self, property: u16) -> &RetainedStyleValueData {
-        if !self.was_written(property) {
-            let recorded = match &self.inheritance_dependent_values {
-                Some(values) => values
-                    .iter()
-                    .find(|(held, _)| *held == property)
-                    .map(|(_, value)| value),
-                None => self
-                    .seeded_inheritance_dependent_values()
-                    .iter()
-                    .find(|held| held.property == property)
-                    .map(|held| &held.value),
-            };
-            if let Some(recorded) = recorded
-                && crate::css::style_value::retained_value_depends_on_current_color(recorded)
-            {
-                return recorded;
-            }
+        if !self.was_written(property)
+            && let Some(recorded) = self
+                .inheritance_dependent_values
+                .iter()
+                .find(|held| held.property == property)
+            && crate::css::style_value::retained_value_depends_on_current_color(&recorded.value)
+        {
+            return &recorded.value;
         }
         self.value(property)
     }
@@ -5301,31 +5289,22 @@ impl<'a> GroupValuesWriter<'a> {
     /// Records `value` as the specified value of `property` where its computed value depends on
     /// what the element inherits, or that it does not depend on it for none.
     pub(crate) fn set_inheritance_dependent_value(&mut self, property: u16, value: Option<RetainedStyleValueData>) {
-        if self.inheritance_dependent_values.is_none() {
-            let seeded = self.seeded_inheritance_dependent_values();
-            match (seeded.iter().find(|held| held.property == property), &value) {
-                (None, None) => return,
-                (Some(held), Some(value)) if held.value.pointer() == value.pointer() => return,
-                _ => {}
-            }
-            self.inheritance_dependent_values =
-                Some(seeded.iter().map(|held| (held.property, held.value.clone())).collect());
-        }
-        let values = self
-            .inheritance_dependent_values
-            .as_mut()
-            .expect("the seeded values were just copied");
-        let existing = values.iter().position(|(held, _)| *held == property);
+        let values = &mut self.inheritance_dependent_values;
+        let existing = values.iter().position(|held| held.property == property);
         match (existing, value) {
             (Some(index), Some(value)) => {
-                if values[index].1.pointer() != value.pointer() {
-                    values[index].1 = value;
+                if values[index].value.pointer() != value.pointer() {
+                    values.to_mut()[index].value = value;
                 }
             }
             (Some(index), None) => {
-                values.swap_remove(index);
+                values.to_mut().swap_remove(index);
             }
-            (None, Some(value)) => values.push((property, value)),
+            (None, Some(value)) => values.to_mut().push(InheritanceDependentValue {
+                property,
+                value,
+                read_by_groups: false,
+            }),
             (None, None) => {}
         }
     }
@@ -5340,23 +5319,16 @@ impl<'a> GroupValuesWriter<'a> {
         let read_by_groups = |property: u16, value: &RetainedStyleValueData| {
             !self.was_written(property) && crate::css::style_value::retained_value_depends_on_current_color(value)
         };
-        let seeded = self.seeded_inheritance_dependent_values();
-        let edited = self.inheritance_dependent_values.as_deref();
-        let length = edited.map_or(seeded.len(), <[_]>::len);
-        if length == 0 {
+        let values = self.inheritance_dependent_values.as_ref();
+        if values.is_empty() {
             return None;
         }
-        let entry = |index: usize| match edited {
-            Some(values) => (values[index].0, &values[index].1),
-            None => (seeded[index].property, &seeded[index].value),
-        };
         let same = |held: &[InheritanceDependentValue]| {
-            held.len() == length
-                && held.iter().enumerate().all(|(index, held)| {
-                    let (property, value) = entry(index);
-                    held.property == property
-                        && held.value.pointer() == value.pointer()
-                        && held.read_by_groups == read_by_groups(property, value)
+            held.len() == values.len()
+                && held.iter().zip(values).all(|(held, entry)| {
+                    held.property == entry.property
+                        && held.value.pointer() == entry.value.pointer()
+                        && held.read_by_groups == read_by_groups(entry.property, &entry.value)
                 })
         };
         if let Some(shared) = seeds
@@ -5367,14 +5339,12 @@ impl<'a> GroupValuesWriter<'a> {
             return Some(shared.clone());
         }
         Some(
-            (0..length)
-                .map(|index| {
-                    let (property, value) = entry(index);
-                    InheritanceDependentValue {
-                        property,
-                        value: value.clone(),
-                        read_by_groups: read_by_groups(property, value),
-                    }
+            values
+                .iter()
+                .map(|entry| InheritanceDependentValue {
+                    property: entry.property,
+                    value: entry.value.clone(),
+                    read_by_groups: read_by_groups(entry.property, &entry.value),
                 })
                 .collect(),
         )
