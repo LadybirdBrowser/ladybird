@@ -1,0 +1,2 @@
+allow-scripts: window.open() returned null
+allow-scripts allow-popups: popup origin: null

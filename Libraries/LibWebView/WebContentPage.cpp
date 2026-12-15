@@ -5330,6 +5330,11 @@ Messages::WebContentClient::DidRequestNewWebViewResponse WebContentPage::did_req
         //     activation of the input it delivered to the page.
         if (Application::the().blocks_pop_ups() && !has_transient_user_activation())
             return { {}, {}, {}, {}, {}, {}, {}, Web::HTML::VisibilityState::Hidden, {} };
+
+        // --> If sandboxingFlagSet has the sandboxed auxiliary navigation browsing context flag set
+        // NB: The renderer checks this too. The Hub checks its own record of the active document's sandboxing.
+        if (has_flag(current_navigable->active_document().active_sandboxing_flag_set(), Web::HTML::SandboxingFlagSet::SandboxedAuxiliaryNavigation))
+            return { {}, {}, {}, {}, {}, {}, {}, Web::HTML::VisibilityState::Hidden, {} };
     }
 
     auto root_navigable_id = Application::the().allocate_ui_process_cross_process_id();
