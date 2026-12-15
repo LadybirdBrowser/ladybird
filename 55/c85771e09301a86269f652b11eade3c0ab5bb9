@@ -1,0 +1,159 @@
+Ladybird matches both the label and value of a datalist option and
+puts value prefixes first. WebKit 26.5 picked Coconut for “co” ahead
+of Chocolate, “L” for “lar” in the label “Large”, and “code” for “cod”
+with the label “Small”. TextFieldInputType::suggestions() checks
+labels when the client can show them, and prefers value prefixes.
+
+Firefox 151.0 chose Chocolate for “co” and “L” for “lar”, and left “cod”
+unchanged. In Gecko, FormHistoryChild.getDataListSuggestions()
+searches the label, falling back to text and then to the value.
+
+Chrome 159.0.8154.58 left every query unchanged on Down and Enter
+in both headed and headless runs. The comparison with Blink comes
+from source only. HTMLInputElement::FilteredDataListOptions() looks
+for each word in the value or label and keeps tree order. Ladybird
+matches the whole query and gives value prefixes priority.
+
+Ladybird offers suggestions from a datalist with a hidden or disabled
+attribute. Firefox 151.0 and WebKit 26.5 both offered Apple for ap in
+each case. Gecko reads the options in FormHistoryChild.sys.mjs, in
+getDataListSuggestions(). WebKit checks each option in the loop in
+TextFieldInputType::suggestions().
+
+Chrome 159.0.8154.58 showed no verifiable popup under automation. In
+the Blink source, HTMLInputElement::FilteredDataListOptions() uses
+the options without either check on the datalist.
+
+Ladybird leaves the marked text alone on Return during composition.
+Gecko closes the popup at the start of composition, in the method
+HandleStartComposition() on nsAutoCompleteController. On macOS,
+Chromium sends a process key for marked text in the key handler on
+RenderWidgetHostViewCocoa. In WebKit, EventHandler::internalKeyEvent()
+skips default handling for keys the input method handled.
+
+These comparisons come from source inspection. The automated runs
+used ordinary Return without a native input method.
+
+Ladybird replaces the address at the caret in a multiple-email input
+even when only the label matches. Firefox 151.0 and WebKit 26.5 both
+replaced Alice with Bob for a label match on a complete address.
+Neither replaced it after a comma. Gecko filters on the whole field
+value in FormHistoryChild.getDataListSuggestions(), as does WebKit
+in TextFieldInputType::suggestions().
+
+Chrome 159.0.8154.58 left the value alone on Down and Enter under
+automation. In source, Blink filters on the last nonempty address
+in HTMLInputElement::FilteredDataListOptions(). Chromium replaces
+the last entry in AutofillAgent::AcceptDataListSuggestion(). Ladybird
+also lets the user complete an earlier address in place.
+
+Ladybird fires a cancelable beforeinput before a chosen suggestion
+replaces the value, as the Input Events spec has it, and checks the
+input again after the listeners run. Firefox 151.0 fired a beforeinput
+that couldn’t be canceled, and WebKit 26.5 fired none. Chrome
+159.0.8154.58 didn’t accept suggestions under automation.
+
+Ladybird looks up the address at the caret in the editor text.
+It maps the start of that address into the sanitized value, so
+spaces before a comma don’t change which address gets replaced.
+
+Blink’s HTMLInputElement::FilteredDataListOptions() also reads
+the editor text. It filters on the last nonempty address, and
+AutofillAgent::AcceptDataListSuggestion() replaces the last entry.
+Ladybird lets the user complete an earlier address in place.
+
+Gecko’s FormHistoryChild.getDataListSuggestions() and WebKit’s
+TextFieldInputType::suggestions() filter on the whole value. With
+the caret just before the second comma in “a@b, c@d,e@f”, Down and
+Enter left all three addresses alone in Firefox 151.0 and WebKit
+26.5. Chrome 159.0.8154.58 didn’t accept a suggestion headlessly,
+so the comparison with Blink comes from source inspection.
+
+Ladybird refreshes an open list when a script changes the value.
+That keeps the highlighted option in sync with the check that
+Ladybird makes again when the user chooses an option.
+
+After a script changed “a” to “b”, Firefox 151.0 and WebKit 26.5
+both filled in “alice” on Down and Enter. Ladybird checks the
+choice against the current query, so a stale row would leave the
+input at “b”. Gecko filters on the input’s value when it calls
+FormHistoryChild.getDataListSuggestions(). WebKit caches matches
+by value in TextFieldInputType::suggestions(). Blink reads the
+editor in HTMLInputElement::FilteredDataListOptions(). Chrome
+159.0.8154.58 didn’t accept a suggestion in the headless run.
+
+Ladybird keeps the accepted value on Undo. When a suggestion
+changes the input, Ladybird forgets the edits for that input.
+
+After typing “a” and choosing “alice”, Command-Z left “alice” in
+Chrome 158.0.8127.108 and WebKit 26.5. Both produced “aliceaa” on
+Redo. Ladybird discards the stale edit, so Redo can’t insert the
+typed prefix again. Chrome moved the caret to the start on Undo.
+Ladybird leaves it at the end of the accepted value.
+
+Chromium’s AutofillAgent::AcceptDataListSuggestion() fills the
+input through TextControlElement::SetAutofillValue(). WebKit’s
+TextFieldInputType::didSelectDataListOption() calls setValue().
+Gecko’s nsFormFillController::SetTextValue() uses SetUserInput().
+Firefox 151.0 restored “a” on Undo and “alice” on Redo.
+
+Ladybird checks that the view still has focus when it opens a
+datalist popup. Chromium’s AutofillPopupControllerImpl::Show()
+also checks the focus of the view that requested the popup.
+
+Gecko’s nsFormFillController::StopControllingInput() closes the
+popup on blur. WebKit’s TextFieldInputType::elementDidBlur() calls
+closeSuggestions(). After focus moved to another field, Down and
+Enter left the first field alone in Firefox 151.0, WebKit 26.5 and
+Chrome 159.0.8154.58. The late request after a move to the address
+bar was tested separately in Ladybird’s offscreen Qt popup.
+
+Ladybird puts the caret at the end of the sanitized replacement in a
+multiple-email input. Picking “ b@x ” for the first address in “b,c@d”
+and typing “z” gives “b@xz,c@d”, just as picking “b@x” does.
+
+Chrome 158.0.8127.108, Firefox 151.0 and WebKit 26.5 accepted neither
+suggestion. In Chromium, AutofillAgent::AcceptDataListSuggestion()
+replaces only the last address. Gecko filters on the whole value in
+FormHistoryChild.getDataListSuggestions(), and WebKit does the same in
+TextFieldInputType::suggestions(). Ladybird lets the user complete any
+address at the caret, so the next edit has to stay in that address.
+
+Ladybird filters an open datalist again when an email input gains or
+loses the multiple attribute. Removing it from a field containing
+“a@b,bo” closes the list so Enter submits the form. Ladybird checks that
+the chosen value still matches, so a stale row would consume Enter
+without filling the field.
+
+Chrome 158.0.8127.108 replaced the whole field with “bob@example.test”
+after the switch. Blink filters on the last address in a multiple-
+email input in HTMLInputElement::FilteredDataListOptions(). When the
+user accepts a row, AutofillAgent::AcceptDataListSuggestion() checks
+if the field still takes multiple addresses.
+
+Firefox 151.0 and WebKit 26.5 left “a@b,bo” alone with or without the
+switch. Both filter on the whole field. Gecko does that in its method
+FormHistoryChild.getDataListSuggestions(), and WebKit does the same
+in TextFieldInputType::suggestions(). So neither offered the match
+on “bo” that Ladybird needs to discard.
+
+Ladybird opens datalist suggestions below the input if they fit,
+and above it otherwise. If neither side has room, the list scrolls
+on the side with more room. Gecko’s nsMenuPopupFrame::FlipOrResize()
+makes the same choice. Chromium’s GetOptimalArrowSide() can also try
+either side. On macOS, WebKit’s WKDataListSuggestionsController
+clamps the list to the screen in “dropdownRectForElementRect:” so
+it can cover the input. Ladybird keeps the typed text visible.
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 didn’t expose
+the native popup in headless screenshots, so the comparison comes
+from reading the three engines’ sources.
+
+Ladybird scrolls to the caret after a datalist choice, as it does
+when the user types. Firefox 151.0 scrolled to the end of the alphabet
+in a 60px input. Gecko scrolls in EditorBase::ReplaceTextAsAction().
+WebKit 26.5 left the start visible. TextFieldInputType::setValue()
+sets the selection with the default of SelectionRevealMode::DoNotReveal.
+Chrome 159.0.8154.59 left the typed prefix alone under automation.
+In Blink, TextControlElement::SetAutofillValue() requests a caret at
+the end. All three scrolled on typing and none scrolled when a script
+set the same text in an empty field.
