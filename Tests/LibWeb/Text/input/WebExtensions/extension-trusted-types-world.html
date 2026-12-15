@@ -6,7 +6,8 @@
     // elements run, whether their text is a text node in a closed shadow root or comes from a setter. The same sinks
     // still require Trusted Types for the page's own script, also for a script element of the extension's world whose
     // text the page changes, and for the scripts of the page that the extension's world copies, imports, adopts or
-    // moves with a range.
+    // moves with a range. A default policy of the page whose createParserOptions throws governs the page's innerHTML,
+    // not the extension's.
     promiseTest(async () => {
         // NB: Other copies of this test may run at the same time, so each loads an extension of its own, which acts
         //     only on the navigations that name its ID.
@@ -73,6 +74,18 @@
                     root.appendChild(pageScripts);
                     document.dispatchEvent(new Event("copy-page-scripts"));
                     lines.push("page sinks: " + pageSinks.join(", "));
+                    trustedTypes.createPolicy("default", {
+                        createParserOptions: () => {
+                            throw new Error("page parser options");
+                        },
+                    });
+                    document.dispatchEvent(new Event("page-default-policy"));
+                    lines.push("extension innerHTML with a page default policy: " + root.dataset.parserOptions);
+                    lines.push(
+                        attempt("page innerHTML with a page default policy", () => {
+                            document.createElement("div").innerHTML = "<b>bold</b>";
+                        })
+                    );
                     lines.push("after the page: " + root.dataset.ran);
                     // NB: The blob script of the extension delays the load event of the page.
                     addEventListener("load", () => {
