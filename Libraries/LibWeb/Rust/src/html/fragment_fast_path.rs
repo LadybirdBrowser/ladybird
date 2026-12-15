@@ -229,11 +229,9 @@ fn build(
     //               the steps of linking it that can do nothing for a tree no one has seen. Inserting the top-level
     //               nodes runs the insertion steps for every node.
     // NB: Each parent was appended to a top-level node that the list keeps alive, or to one of its descendants.
-    let mut parents: Vec<NodeRef> = Vec::with_capacity(32);
-    let mut append = |parents: &[NodeRef], node: NodeRef| match parents.last() {
-        None => top_level_nodes.push(node),
-        Some(&parent) => append_new_child_for_parser(parent, node),
-    };
+    // The parent links we set as we go are also the stack of open elements.
+    // The top-level nodes have no parent until after the fragment has been built.
+    let mut parent = None;
 
     let mut recent_long_strings = RecentLongStrings::default();
     let mut find_or_make_string = |start: u32, length: u32, is_ascii: bool| match input {
@@ -383,13 +381,16 @@ fn build(
                 if is_form_associated_element(element) && is_resettable(element) {
                     run_reset_algorithm_of_new_element(main_thread, element);
                 }
-                append(&parents, element);
+                match parent {
+                    None => top_level_nodes.push(element),
+                    Some(parent) => append_new_child_for_parser(parent, element),
+                }
                 if operation.kind == RustFfiHtmlFragmentOperationKind::OpenElement {
-                    parents.push(element);
+                    parent = Some(element);
                 }
             }
             RustFfiHtmlFragmentOperationKind::CloseElement => {
-                parents.pop();
+                parent = parent.expect("the scanner matched every end tag").parent();
             }
             RustFfiHtmlFragmentOperationKind::AppendText => {
                 // NB: The scanner marks a run of a newline followed by spaces, so the text is not compared with one here.
@@ -402,12 +403,9 @@ fn build(
                     find_or_make_string(operation.start, operation.length, operation.is_ascii)
                 };
                 // OPTIMIZATION: Text in an element is made and appended to it in one step.
-                match parents.last() {
-                    None => {
-                        let text = create_text(main_thread, document, data);
-                        append(&parents, text);
-                    }
-                    Some(&parent) => append_new_text_for_parser(main_thread, parent, data),
+                match parent {
+                    None => top_level_nodes.push(create_text(main_thread, document, data)),
+                    Some(parent) => append_new_text_for_parser(main_thread, parent, data),
                 }
             }
         }
