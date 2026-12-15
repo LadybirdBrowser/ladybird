@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.createElement("div");
+        const shadowRoot = container.attachShadow({ mode: "closed" });
+        document.head.appendChild(container);
+        const script = document.createElement("script");
+        script.appendChild(document.createTextNode("self.ranInShadowRoot = true;"));
+        shadowRoot.append(script);
+        println(`ran: ${self.ranInShadowRoot === true}`);
+        container.remove();
+    });
+</script>
