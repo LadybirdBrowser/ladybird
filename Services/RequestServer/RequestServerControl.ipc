@@ -68,6 +68,19 @@ endpoint RequestServerControl
     // response.
     decided_web_request(u64 web_request_id, bool cancel, Optional<URL::URL> redirect_url, Optional<ByteBuffer> response_body, ByteString response_content_type, bool replaces_headers, Vector<HTTP::Header> headers, u64 extension_request_id) =|
 
+    // Has the response to the request that waits for the decision of web_request_id go through a filter in the UI
+    // process: its body goes to the UI process, and the client gets what the UI process writes in its place. Sent
+    // before decided_web_request(), at most once per request.
+    filter_response_body(u64 web_request_id, u64 filter_id) =|
+    // What the client gets in place of the body.
+    write_filtered_response_body(u64 filter_id, ByteBuffer data) =|
+    // The UI process took this many bytes of what response_body_filter_data() sent it, and may be sent more.
+    acknowledge_response_body_filter_data(u64 filter_id, u32 byte_count) =|
+    // Ends the body that the client gets, whatever is left of the response.
+    close_response_body_filter(u64 filter_id) =|
+    // Ends the filter: the rest of the body goes to the client unchanged, and all of it if the filter never wrote.
+    disconnect_response_body_filter(u64 filter_id) =|
+
     retrieved_http_cookie(int client_id, u64 request_id, ::RequestServer::RequestType request_type, u64 cookie_request_id, String cookie) =|
     looked_up_known_hsts_host(int client_id, u64 lookup_id, bool is_known) =|
     stored_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id) =|
