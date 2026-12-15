@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<input type="date" id="date">
+<script>
+    promiseTest(async () => {
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.onload = resolve);
+        frame.srcdoc = "<select><option>A</option></select>";
+        document.body.append(frame);
+        await loaded;
+
+        const select = frame.contentDocument.querySelector("select");
+        internals.sendKey(select, "Space");
+        println(`select open: ${select.matches(":open")}`);
+        const navigated = new Promise(resolve => frame.onload = resolve);
+        frame.srcdoc = "<p>replacement</p>";
+        await navigated;
+        const date = document.querySelector("input");
+        internals.sendText(date, " ");
+        println(`date open: ${date.matches(":open")}`);
+    });
+</script>
