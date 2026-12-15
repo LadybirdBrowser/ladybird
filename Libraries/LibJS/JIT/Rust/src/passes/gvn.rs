@@ -39,7 +39,11 @@ fn is_numbered(op: &Op) -> bool {
 }
 
 pub fn run(graph: &mut Graph, work: &Zone) {
-    run_with_hash(graph, work, |node, replacements| {
+    run_with_dominators(graph, work, &mut Dominators::new_in(work));
+}
+
+pub(super) fn run_with_dominators(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
+    run_with_hash(graph, work, dominators, |node, replacements| {
         let mut hash = FastHasher::default();
         discriminant(&node.op).hash(&mut hash);
         // Most numbered operations have just one input. We check the input counts on a hit.
@@ -54,7 +58,12 @@ pub fn run(graph: &mut Graph, work: &Zone) {
     });
 }
 
-fn run_with_hash(graph: &mut Graph, work: &Zone, hash: impl Fn(&Node, &Replacements) -> u64) {
+fn run_with_hash(
+    graph: &mut Graph,
+    work: &Zone,
+    dominators: &mut Dominators,
+    hash: impl Fn(&Node, &Replacements) -> u64,
+) {
     if graph
         .blocks
         .iter()
@@ -66,7 +75,7 @@ fn run_with_hash(graph: &mut Graph, work: &Zone, hash: impl Fn(&Node, &Replaceme
     {
         return;
     }
-    let dominators = Dominators::for_walk(graph, work);
+    dominators.ensure_tree(graph);
     let mut replacements = Replacements::new(graph, work);
     let mut removed = ZoneBitSet::new_in(graph.nodes.len(), work);
     // Entries leave in reverse insertion order, so the stack doubles as
@@ -143,6 +152,11 @@ mod tests {
     use crate::code::Repr;
     use crate::ir::Block;
 
+    fn run_with_collisions(graph: &mut Graph) {
+        let work = crate::test_zone();
+        run_with_hash(graph, work, &mut Dominators::new_in(work), |_, _| 0);
+    }
+
     #[test]
     fn hash_collisions_do_not_make_different_nodes_equivalent() {
         let mut graph = Graph::default();
@@ -158,7 +172,7 @@ mod tests {
             .body
             .assign(&[first, different_input, different_operation, duplicate]);
         graph.blocks[0].control = Some(returned);
-        run_with_hash(&mut graph, crate::test_zone(), |_, _| 0);
+        run_with_collisions(&mut graph);
         assert_eq!(graph.blocks[0].body, [first, different_input, different_operation]);
         assert_eq!(graph.node(returned).inputs, [first]);
     }
@@ -192,7 +206,7 @@ mod tests {
             graph.blocks[block.index()].body.assign(&[local, duplicate]);
             graph.blocks[block.index()].control = Some(returned);
         }
-        run_with_hash(&mut graph, crate::test_zone(), |_, _| 0);
+        run_with_collisions(&mut graph);
         for block in [left, right] {
             assert_eq!(graph.block(block).body.len(), 1);
             assert_eq!(graph.node(graph.block(block).body[0]).inputs, [b]);

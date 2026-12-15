@@ -526,7 +526,7 @@ fn entering_counters<'w>(
     entering
 }
 
-pub fn run(graph: &mut Graph, work: &Zone) {
+pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
     let mut phi_blocks = ZoneMap::new_in(work);
     let mut checks = ZoneVec::new_in(work);
     let mut shifts = ZoneVec::new_in(work);
@@ -581,7 +581,7 @@ pub fn run(graph: &mut Graph, work: &Zone) {
     if checks.is_empty() && shifts.is_empty() && arithmetic.is_empty() {
         return;
     }
-    let dominators = &Dominators::of(graph, work);
+    dominators.ensure_numbered(graph);
     let entering = entering_counters(graph, dominators, &phi_blocks, work);
     let mut ranges = Ranges {
         graph,

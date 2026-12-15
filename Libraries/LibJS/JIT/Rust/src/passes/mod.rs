@@ -118,8 +118,8 @@ fn fits(graph: &Graph) -> Result<(), CompileFailure> {
     Ok(())
 }
 
-/// The passes, in the order they run.
-const PASSES: &[Pass] = &[
+/// The passes before the ones that share a dominator tree.
+const EARLY_PASSES: &[Pass] = &[
     Pass {
         name: "loop rotation",
         run: Run::Steps(loop_rotation::run),
@@ -160,22 +160,20 @@ const PASSES: &[Pass] = &[
         name: "simplification",
         run: Run::Once(simplify::run_after_check_elimination),
     },
-    Pass {
-        name: "global value numbering",
-        run: Run::Once(gvn::run),
-    },
-    Pass {
-        name: "loop invariant code motion",
-        run: Run::Once(licm::run),
-    },
-    Pass {
-        name: "bounds check elimination",
-        run: Run::Once(bounds_check_elimination::run),
-    },
-    Pass {
-        name: "interrupt check elimination",
-        run: Run::Once(interrupt_check_elimination::run),
-    },
+];
+
+type DominatorPass = fn(&mut Graph, &Zone, &mut Dominators);
+
+/// These passes keep the control flow intact, except when LICM adds preheaders
+/// and recomputes the dominators. Keep that tree across the passes.
+const DOMINATOR_PASSES: &[(&str, DominatorPass)] = &[
+    ("global value numbering", gvn::run_with_dominators),
+    ("loop invariant code motion", licm::run),
+    ("bounds check elimination", bounds_check_elimination::run),
+    ("interrupt check elimination", interrupt_check_elimination::run),
+];
+
+const LATE_PASSES: &[Pass] = &[
     Pass {
         name: "exit unboxing",
         run: Run::Once(exit_unboxing::run),
@@ -252,7 +250,26 @@ fn run_passes(
     check(graph, layout, verify, work, "graph building");
     observe(graph, "graph building");
     let mut needs_dce = true;
-    for pass in PASSES {
+    for pass in EARLY_PASSES {
+        run_pass(pass.run, graph, work, steps, &mut needs_dce)?;
+        check(graph, layout, verify, work, pass.name);
+        observe(graph, pass.name);
+    }
+    // Each pass can still reclaim its work zone. The tree in the step
+    // zone lasts until the last pass that can use it.
+    steps[0].scope(|step| -> Result<(), CompileFailure> {
+        let mut dominators = Dominators::new_in(step);
+        for &(name, run) in DOMINATOR_PASSES {
+            fits(graph)?;
+            work.scope(|work| run(graph, work, &mut dominators));
+            check(graph, layout, verify, work, name);
+            observe(graph, name);
+        }
+        Ok(())
+    })?;
+    steps[0].trim(STEP_MEMORY_KEPT);
+    needs_dce = true;
+    for pass in LATE_PASSES {
         run_pass(pass.run, graph, work, steps, &mut needs_dce)?;
         check(graph, layout, verify, work, pass.name);
         observe(graph, pass.name);

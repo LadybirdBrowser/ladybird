@@ -80,6 +80,24 @@ impl<'w> Dominators<'w> {
         }
     }
 
+    /// Compute the tree the first time a pass asks for it. Passes sharing
+    /// the tree must call `compute()` again if they change the CFG.
+    pub(super) fn ensure_tree(&mut self, graph: &Graph) {
+        if self.links.is_empty() {
+            self.compute_tree(graph);
+        }
+        debug_assert_eq!(self.links.len(), graph.blocks.len() + 1);
+    }
+
+    /// The first pass may only need the tree for a walk. Number the tree
+    /// when a later pass needs to ask dominance questions.
+    pub(super) fn ensure_numbered(&mut self, graph: &Graph) {
+        self.ensure_tree(graph);
+        if self.tree_intervals.is_empty() {
+            self.compute_tree_intervals();
+        }
+    }
+
     /// The dominators of `graph` as it is now, in `work`.
     pub fn of(graph: &Graph, work: &'w Zone) -> Self {
         let mut dominators = Self::new_in(work);
@@ -464,7 +482,7 @@ mod tests {
             }
             // NB: The tables of one graph serve the next one.
             dominators.compute(&graph);
-            let tree = Dominators::for_walk(&graph, &work);
+            let mut tree = Dominators::for_walk(&graph, &work);
             let mut reachable = vec![false; count];
             let mut pending = graph.entries().collect::<Vec<_>>();
             while let Some(block) = pending.pop() {
@@ -479,6 +497,8 @@ mod tests {
             assert_eq!(&*dominators.reachable, &reachable[..]);
             assert_eq!(&*tree.reachable, &reachable[..]);
             assert_eq!(&*tree.idom, &*dominators.idom);
+            tree.ensure_numbered(&graph);
+            assert_eq!(&*tree.tree_intervals, &*dominators.tree_intervals);
             // NB: Independently solve the defining set equations: each
             //     block dominates itself and inherits the intersection of
             //     its predecessors' dominators.

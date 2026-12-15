@@ -231,11 +231,11 @@ fn has_loop_around(graph: &Graph, loop_: &Loop, visited: &mut ZoneBitSet, workli
     false
 }
 
-pub fn run(graph: &mut Graph, work: &Zone) {
+pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
     if !graph.nodes.iter().any(|node| matches!(node.op, Op::CheckInterrupt)) {
         return;
     }
-    let dominators = &Dominators::of(graph, work);
+    dominators.ensure_numbered(graph);
     let mut loops = ZoneVec::new_in(work);
     for index in 0..graph.blocks.len() {
         let header = BlockId::from_index(index);
