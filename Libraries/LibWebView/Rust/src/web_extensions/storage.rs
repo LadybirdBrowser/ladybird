@@ -626,6 +626,16 @@ fn try_read_access_levels(file: &Path) -> Result<([Option<AccessLevel>; 3], Opti
 
 impl ExtensionStorage {
     /// Storage whose local and sync areas are files in the directory, or only in memory if there is none.
+    /// Gives storage.local the quota of an extension with or without the unlimitedStorage permission, as after the user
+    /// granted or took it away.
+    pub fn set_has_unlimited_storage(&mut self, has_unlimited_storage: bool) {
+        self.local.quotas.bytes = if has_unlimited_storage {
+            UNLIMITED_STORAGE_BYTES
+        } else {
+            AreaName::Local.quotas().bytes
+        };
+    }
+
     pub fn new(directory: Option<PathBuf>, has_unlimited_storage: bool) -> Self {
         // NB: An area whose directory cannot be made fails each call.
         if let Some(directory) = &directory {

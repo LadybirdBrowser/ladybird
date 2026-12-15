@@ -138,6 +138,7 @@ mod tests {
                 first_load_pending: false,
                 previous_version: None,
                 approved_hosts: None,
+                granted_permissions: Default::default(),
             },
             is_loaded: false,
             is_update_pending: false,

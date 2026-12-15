@@ -139,6 +139,11 @@ pub enum Answer {
     Reload,
     /// dns.resolve(): the browser looks up the hostname, and the call resolves with dns::record() of what it finds.
     ResolveHost(String),
+    /// permissions.request(): the browser asks the user for the permissions, as JSON, unless permissions::needs_prompt()
+    /// says it need not, and the call resolves with whether they were granted.
+    RequestPermissions(String),
+    /// permissions.remove(): the browser takes the permissions, as JSON, away, and the call resolves with true.
+    RemovePermissions(String),
 }
 
 /// The error of a message that nothing receives.
@@ -164,6 +169,8 @@ pub struct Context<'a> {
     /// The permissions that the extension has, and those that its manifest names as optional.
     pub permissions: &'a Permissions,
     pub optional_permissions: &'a Permissions,
+    /// The optional permissions that the extension was granted, which are among `permissions`.
+    pub granted_optional_permissions: &'a Permissions,
     /// The settings of the browser, for a request of the privacy or browserSettings API.
     pub user_settings: Option<&'a UserSettings<'a>>,
     /// The languages of the operating system, most preferred first, separated by commas, for a request of the i18n
@@ -287,8 +294,23 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
         };
     }
     if namespace == "permissions" {
-        return match permissions::handle(context.permissions, context.optional_permissions, function, &arguments) {
-            Ok(result) => Answer::Result(result.to_string()),
+        if context.is_content_script {
+            return Answer::Error("permissions is not available to content scripts".to_owned());
+        }
+        return match permissions::handle(
+            context.permissions,
+            context.optional_permissions,
+            context.granted_optional_permissions,
+            function,
+            &arguments,
+        ) {
+            Ok(permissions::Outcome::Answer(result)) => Answer::Result(result.to_string()),
+            Ok(permissions::Outcome::Request(asked)) => {
+                Answer::RequestPermissions(permissions::to_json(&asked).to_string())
+            }
+            Ok(permissions::Outcome::Remove(removed)) => {
+                Answer::RemovePermissions(permissions::to_json(&removed).to_string())
+            }
             Err(error) => Answer::Error(error),
         };
     }
@@ -652,6 +674,7 @@ mod tests {
             manifest_version: 2,
             permissions: &NO_PERMISSIONS,
             optional_permissions: &NO_PERMISSIONS,
+            granted_optional_permissions: &NO_PERMISSIONS,
             user_settings: None,
             system_languages: "",
             uninstall_url: None,

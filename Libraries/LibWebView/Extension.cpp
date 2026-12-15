@@ -70,8 +70,6 @@ Extension::Extension(FFI::FfiExtension* extension)
         m_action_icon_url_path = string_of(info.action_icon_url_path);
     if (info.options_url_path.length != 0)
         m_options_url_path = string_of(info.options_url_path);
-    m_uses_web_requests = info.uses_web_requests;
-    m_uses_web_navigation = info.uses_web_navigation;
     m_is_new_to_profile = info.is_new_to_profile;
     if (info.was_updated)
         m_previous_version = string_of(info.previous_version);
@@ -79,12 +77,25 @@ Extension::Extension(FFI::FfiExtension* extension)
     if (info.has_background)
         m_background_page_url = URL::Parser::basic_parse(ByteString::formatted("{}://{}{}", m_base_url.scheme(), m_uuid, string_view_of(info.background_page_url_path)));
 
-    FFI::web_extensions_extension_api_bootstrap(m_extension, bytes_of(BROWSER_NAME ""sv), bytes_of(BROWSER_VERSION ""sv), &m_api_bootstrap_json, [](void* context, FFI::FfiBytes json) {
-        *static_cast<String*>(context) = string_of(json);
-    });
+    read_permission_state();
 
     FFI::web_extensions_extension_for_each_warning(m_extension, &m_id, [](void* context, FFI::FfiBytes warning) {
         warnln("Extension {}: {}", *static_cast<String const*>(context), string_view_of(warning));
+    });
+}
+
+void Extension::permissions_did_change(Badge<ExtensionRegistry>)
+{
+    read_permission_state();
+}
+
+void Extension::read_permission_state()
+{
+    auto info = FFI::web_extensions_extension_info(m_extension);
+    m_uses_web_requests = info.uses_web_requests;
+    m_uses_web_navigation = info.uses_web_navigation;
+    FFI::web_extensions_extension_api_bootstrap(m_extension, bytes_of(BROWSER_NAME ""sv), bytes_of(BROWSER_VERSION ""sv), &m_api_bootstrap_json, [](void* context, FFI::FfiBytes json) {
+        *static_cast<String*>(context) = string_of(json);
     });
 }
 
@@ -485,6 +496,12 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
         case FFI::FfiAnswerKind::ResolveHost:
             answer.kind = ExtensionAPIAnswer::Kind::ResolveHost;
             break;
+        case FFI::FfiAnswerKind::RequestPermissions:
+            answer.kind = ExtensionAPIAnswer::Kind::RequestPermissions;
+            break;
+        case FFI::FfiAnswerKind::RemovePermissions:
+            answer.kind = ExtensionAPIAnswer::Kind::RemovePermissions;
+            break;
         }
         answer.port_id = port_id;
         answer.value = string_of(string);
@@ -683,6 +700,11 @@ bool Extension::may_filter_response(URL::URL const& url) const
 {
     auto serialized_url = url.serialize();
     return m_extension && FFI::web_extensions_extension_may_filter_response(m_extension, bytes_of(serialized_url.bytes_as_string_view()));
+}
+
+bool Extension::web_request_may_block(StringView event_name) const
+{
+    return m_extension && FFI::web_extensions_extension_web_request_may_block(m_extension, bytes_of(event_name));
 }
 
 bool Extension::web_request_holds_at_start(StringView event_name, URL::URL const& url, StringView resource_type) const

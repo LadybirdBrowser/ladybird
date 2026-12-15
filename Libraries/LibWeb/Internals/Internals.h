@@ -335,6 +335,7 @@ public:
     String extension_popup_state();
     GC::Ref<WebIDL::Promise> extension_popup_state_change(Utf16String const& state);
     GC::Ref<WebIDL::Promise> load_test_extension(Utf16String const& name);
+    GC::Ref<WebIDL::Promise> answer_next_extension_permission_prompt(Utf16String const& id, Utf16String const& answer);
     GC::Ref<WebIDL::Promise> unload_extension(Utf16String const& id);
     GC::Ref<WebIDL::Promise> forget_extension_and_load_again(Utf16String const& id);
     GC::Ref<WebIDL::Promise> extension_uninstall_url(Utf16String const& id);

@@ -98,6 +98,12 @@ public:
         static u64 s_next_request_id = 1;
         auto request_id = s_next_request_id++;
         m_pending_requests.set(request_id);
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/request
+        // NB: A request takes the activation of the input that led to it, as the Hub takes its own.
+        if (namespace_name == "permissions"sv && function_name == "request"sv && !m_content_script_extension_uuid.has_value()) {
+            if (auto window = m_document->window())
+                window->consume_user_activation();
+        }
         m_document->page().client().page_did_send_extension_api_request(m_document->id(), m_content_script_extension_uuid, request_id, move(namespace_name), move(function_name), move(arguments_json));
         return request_id;
     }

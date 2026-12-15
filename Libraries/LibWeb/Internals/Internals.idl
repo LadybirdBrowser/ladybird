@@ -437,6 +437,10 @@ interface Internals {
     Promise<DOMString> unloadExtension(DOMString id);
     // Resolves with the URL that opens once the user removes the loaded extension with the ID, or the empty string.
     Promise<DOMString> extensionUninstallURL(DOMString id);
+    // The next prompt that asks the user whether the loaded extension with the ID gets optional permissions is answered
+    // with the answer, "allow" or "deny", rather than shown, or with "hold" waits for no answer without being shown.
+    // Resolves with the empty string.
+    Promise<DOMString> answerNextExtensionPermissionPrompt(DOMString id, DOMString answer);
     // Unloads the extension with the ID and forgets its UUID, as removing it would, then loads it again with the same
     // UUID, as an extension with a fixed UUID would load. Resolves with the empty string once its background page has
     // loaded, or with why it could not.

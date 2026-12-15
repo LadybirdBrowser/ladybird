@@ -1140,6 +1140,11 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
             });
             return;
         }
+        if (action.is_one_of("permission-allow"sv, "permission-deny"sv, "permission-hold"sv)) {
+            Application::the().answer_next_extension_permission_prompt_for_testing(argument, action.bytes_as_string_view().substring_view("permission-"sv.length()));
+            answer(String {});
+            return;
+        }
         if (action == "uninstall-url"sv) {
             auto extension = Application::extension_registry().find_by_id(argument);
             answer(extension ? extension->uninstall_url().value_or({}) : "No loaded extension has the ID"_string);

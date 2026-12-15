@@ -16,8 +16,9 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 use super::extension_uuids::{generate_uuid, is_valid_uuid};
-use super::manifest::{MAX_MATCH_PATTERNS, MAX_VERSION_LENGTH, Manifest, is_valid_extension_id};
+use super::manifest::{MAX_MATCH_PATTERNS, MAX_VERSION_LENGTH, Manifest, Permissions, is_valid_extension_id};
 use super::permission_text::{Grants, PermissionGroup, describe_permissions, describe_update, has_all_websites};
+use super::permissions;
 use super::profile_files::{self, MissingDirectory};
 use super::ui_text::{MAX_NAME_LENGTH, sanitize_ui_text};
 
@@ -52,6 +53,9 @@ pub struct InstalledExtension {
     pub previous_version: Option<String>,
     /// The host permissions that the user approved as the extension was last installed, if the install recorded them.
     pub approved_hosts: Option<Vec<String>>,
+    /// The optional permissions that the user granted the extension since, which an update keeps while the new
+    /// version names them as optional.
+    pub granted_permissions: Permissions,
 }
 
 impl InstalledExtension {
@@ -68,6 +72,7 @@ impl InstalledExtension {
             "firstLoadPending": self.first_load_pending,
             "previousVersion": self.previous_version,
             "approvedHosts": self.approved_hosts,
+            "grantedPermissions": permissions::to_json(&self.granted_permissions),
         })
     }
 
@@ -131,6 +136,11 @@ impl InstalledExtension {
             first_load_pending: field(object, &id, "firstLoadPending", Value::as_bool, false)?,
             previous_version: field(object, &id, "previousVersion", optional_text, None)?.filter(is_version),
             approved_hosts: field(object, &id, "approvedHosts", hosts, None)?,
+            // NB: Grants that cannot be read are none, rather than the reason that the extension does not load.
+            granted_permissions: object
+                .get("grantedPermissions")
+                .and_then(permissions::from_json)
+                .unwrap_or_default(),
             id,
             uuid,
         })
@@ -547,6 +557,7 @@ impl InstalledExtensions {
                         first_load_pending: true,
                         previous_version: None,
                         approved_hosts: None,
+                        granted_permissions: Permissions::default(),
                     });
                     entries.last_mut().expect("an entry was just added")
                 }
@@ -556,6 +567,7 @@ impl InstalledExtensions {
                 //     even if a removal that is not done yet leaves it its data.
                 entry.first_load_pending = true;
                 entry.previous_version = None;
+                entry.granted_permissions = Permissions::default();
             } else if !entry.first_load_pending && entry.previous_version.is_none() {
                 // NB: An update that has not loaded yet is still an update of the version that ran before it.
                 entry.previous_version = Some(entry.version.clone());
@@ -610,6 +622,18 @@ impl InstalledExtensions {
                 .find(|entry| entry.id == id && !entry.removed)
                 .ok_or_else(|| format!("No extension with the ID {id} is installed"))?;
             entry.enabled = enabled;
+            Ok(())
+        })
+    }
+
+    /// Keeps the optional permissions that the user granted the installed extension.
+    pub fn set_granted_permissions(&mut self, id: &str, granted: &Permissions) -> Result<(), String> {
+        self.update(|entries| {
+            let entry = entries
+                .iter_mut()
+                .find(|entry| entry.id == id && !entry.removed)
+                .ok_or_else(|| format!("No extension with the ID {id} is installed"))?;
+            entry.granted_permissions = granted.clone();
             Ok(())
         })
     }
@@ -744,6 +768,7 @@ pub(crate) mod tests {
             first_load_pending: false,
             previous_version: None,
             approved_hosts: None,
+            granted_permissions: Permissions::default(),
         };
         let installed_grants = Grants::of_manifest(&manifest_of(
             r#"{ "manifest_version": 2, "name": "T", "version": "1", "permissions": ["storage"] }"#,
@@ -903,6 +928,32 @@ pub(crate) mod tests {
         assert_eq!(InstalledExtension::from_json(&entry).unwrap().approved_hosts, None);
         let entry = json!({ "id": "t@example.com", "uuid": generate_uuid(), "approvedHosts": [1] });
         assert!(InstalledExtension::from_json(&entry).is_err());
+    }
+
+    #[test]
+    fn granted_permissions_that_cannot_be_read_are_none() {
+        let entry = json!({ "id": "t@example.com", "uuid": generate_uuid() });
+        assert_eq!(
+            InstalledExtension::from_json(&entry).unwrap().granted_permissions,
+            Permissions::default()
+        );
+        let mut extension = InstalledExtension::from_json(&entry).unwrap();
+        extension.granted_permissions = Permissions {
+            api: vec!["cookies".to_owned()],
+            hosts: vec!["https://a.example/*".to_owned()],
+        };
+        assert_eq!(InstalledExtension::from_json(&extension.to_json()).unwrap(), extension);
+        for damaged in [
+            json!(1),
+            json!({ "permissions": [1], "origins": [] }),
+            json!({ "permissions": [] }),
+        ] {
+            let entry = json!({ "id": "t@example.com", "uuid": generate_uuid(), "grantedPermissions": damaged });
+            assert_eq!(
+                InstalledExtension::from_json(&entry).unwrap().granted_permissions,
+                Permissions::default()
+            );
+        }
     }
 
     #[test]

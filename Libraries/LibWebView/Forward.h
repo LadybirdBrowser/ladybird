@@ -46,6 +46,7 @@ class ExtensionBackgroundPage;
 class ExtensionPopup;
 class ExtensionRegistry;
 struct ExtensionInstallPrompt;
+struct ExtensionPermissionPrompt;
 class ExternalURLHandler;
 class FaviconStore;
 class FetchController;
