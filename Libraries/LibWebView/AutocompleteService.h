@@ -20,6 +20,8 @@
 #include <LibThreading/Thread.h>
 #include <LibWebView/Autocomplete.h>
 #include <LibWebView/Export.h>
+#include <LibWebView/ExtensionPlaces.h>
+#include <LibWebView/HistoryStore.h>
 
 namespace WebView {
 
@@ -44,6 +46,10 @@ public:
     void query(ClientID, AutocompleteQueryID, String, size_t max_suggestions, Vector<AutocompleteSuggestion> additional_suggestions = {});
     void cancel(ClientID);
     void record_engagement(OmniboxEngagement);
+
+    // Finds the pages of the history that extensions search for, see ExtensionPlaces.h, and calls on_complete with them
+    // on the main thread.
+    void search_history(ExtensionHistorySearch, Function<void(Vector<HistoryEntry>)> on_complete);
 
 private:
     struct Client final : public RefCounted<Client> {
@@ -77,6 +83,14 @@ private:
     HashMap<ClientID, Query> m_active_queries;
     Vector<Query> m_pending_queries;
     Vector<OmniboxEngagement> m_pending_engagements;
+    struct HistorySearch {
+        ExtensionHistorySearch search;
+        Function<void(Vector<HistoryEntry>)> on_complete;
+        bool was_interrupted { false };
+    };
+    Vector<HistorySearch> m_pending_history_searches;
+    bool m_running_interruptible_history_search { false };
+    bool m_history_search_was_interrupted { false };
     Optional<ClientID> m_running_query_client_id;
     Database::Database* m_interruptible_database { nullptr };
     bool m_stopping { false };

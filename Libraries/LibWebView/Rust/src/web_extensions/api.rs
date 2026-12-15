@@ -13,6 +13,7 @@ use super::action;
 use super::alarms::{self, ExtensionAlarms};
 use super::browser_settings::{self, UserSettings};
 use super::dns;
+use super::history;
 use super::manifest::Permissions;
 use super::menus::{self, ExtensionMenus};
 use super::permissions;
@@ -373,6 +374,8 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("permissions", "contains" | "request" | "remove") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
         ("permissions", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("dns", "resolve") => Some(SMALL_ARGUMENTS_LENGTH),
+        // NB: JSON writes a character of the text in at most six bytes.
+        ("history", "search") => Some(SMALL_ARGUMENTS_LENGTH + 6 * history::MAX_TEXT_LENGTH),
         ("cookies", "get" | "getAll" | "set" | "remove") => Some(MAX_COOKIES_ARGUMENTS_LENGTH),
         ("cookies", "getAllCookieStores") => Some(SMALL_ARGUMENTS_LENGTH),
         ("i18n", "getPreferredSystemLanguages") => Some(SMALL_ARGUMENTS_LENGTH),

@@ -39,6 +39,7 @@
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionMenus.h>
+#include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
@@ -1094,6 +1095,10 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
                 return;
             }
             ExtensionTabs::play_ui_for_testing(*view, action, argument, move(answer));
+            return;
+        }
+        if (action.is_one_of("history-visit"sv, "history-remove"sv)) {
+            answer(ExtensionPlaces::play_ui_for_testing(action, argument));
             return;
         }
         if (action == "restart-at-start"sv) {

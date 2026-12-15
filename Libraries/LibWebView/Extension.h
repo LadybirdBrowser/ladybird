@@ -23,6 +23,7 @@
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/WebExtensions/ContentScripts.h>
 #include <LibWebView/Export.h>
+#include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/Forward.h>
 
@@ -413,6 +414,16 @@ public:
     ExtensionCookiesAnswer handle_cookies_request(StringView function_name, StringView arguments_json, StringView cookies_json, ReadonlySpan<u64> tab_ids) const;
     ExtensionAPIAnswer cookies_set_result(StringView cookie_json, StringView stored_cookie_json) const;
     bool has_cookie_access() const;
+
+    bool has_api_permission(StringView name) const;
+    // What a call of history.search() with the arguments asks the UI for, see ExtensionPlaces.h, or the error of the call.
+    ErrorOr<ExtensionHistorySearch, String> history_search(StringView arguments_json) const;
+    // The result of history.search(), from the JSON array of the pages that the UI found.
+    static String history_search_result(StringView pages_json, u32 max_results);
+    // The arguments of history.onVisited for the page, as JSON, if it is one that the event tells of.
+    static Optional<String> history_visited_event(StringView page_json);
+    // The arguments of history.onVisitRemoved for the URLs, a JSON array, or for all history.
+    static String history_visit_removed_event(bool all_history, StringView urls_json);
     // The JSON of the arguments of cookies.onChanged for a change of the cookie, if the extension sees it.
     // The arguments of the onChange event of the setting, "namespace.name", if the extension may read it.
     Optional<String> setting_change_event(StringView setting) const;

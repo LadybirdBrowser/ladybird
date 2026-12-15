@@ -20,6 +20,7 @@
 #include <LibWebView/DefaultBrowser.h>
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionMenus.h>
+#include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/GamepadManager.h>
@@ -45,6 +46,9 @@ ConnectionFromUI::ConnectionFromUI(NonnullOwnPtr<IPC::Transport> transport)
 
     WebView::ExtensionTabs::set_ui_window_request_handler([this](WebView::WindowRequest const& request) {
         async_window_request(request);
+    });
+    WebView::ExtensionPlaces::set_ui_history_search_handler([this](WebView::ExtensionHistorySearch const& search) {
+        async_extension_history_search(search);
     });
 
     // NB: The UI reads the gamepads.
@@ -76,6 +80,7 @@ ConnectionFromUI::~ConnectionFromUI()
     browser_process.on_new_tab = nullptr;
     browser_process.on_new_window = nullptr;
     WebView::ExtensionTabs::set_ui_window_request_handler({});
+    WebView::ExtensionPlaces::set_ui_history_search_handler({});
     s_the = nullptr;
 }
 
@@ -202,6 +207,21 @@ void ConnectionFromUI::window_did_report(WebView::WindowReport report)
 void ConnectionFromUI::window_request_done(u64 request_id, Optional<String> error, Optional<u64> window_key)
 {
     WebView::ExtensionTabs::window_request_done(request_id, move(error), window_key);
+}
+
+void ConnectionFromUI::extension_history_search_done(u64 search_id, Vector<WebView::ExtensionHistoryPage> pages)
+{
+    WebView::ExtensionPlaces::history_search_done(search_id, pages);
+}
+
+void ConnectionFromUI::history_page_visited(WebView::ExtensionHistoryPage page)
+{
+    WebView::ExtensionPlaces::history_page_visited(page);
+}
+
+void ConnectionFromUI::history_pages_removed(bool all_history, Vector<String> urls)
+{
+    WebView::ExtensionPlaces::history_pages_removed(all_history, urls);
 }
 
 void ConnectionFromUI::answer_clipboard_text(u64 request_id, Utf16String text)
