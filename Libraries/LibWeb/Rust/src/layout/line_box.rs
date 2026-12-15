@@ -14,6 +14,12 @@ pub(crate) fn inline_advance(
     trailing_size: CssPixels,
     trailing_margin: CssPixels,
 ) -> CssPixels {
+    // Most text items are inside a run. Their advance is just the width of
+    // the text, without any margins, padding or borders to add at either end.
+    let zero = CssPixels::default();
+    if leading_margin == zero && leading_size == zero && trailing_size == zero && trailing_margin == zero {
+        return content_inline_size;
+    }
     leading_margin + leading_size + content_inline_size + trailing_size + trailing_margin
 }
 
