@@ -89,6 +89,8 @@ RequestControlClient::DecideWebRequest RequestControlClient::decide_web_request(
         auto self = weak_this.strong_ref();
         if (!self)
             return;
+        if (decision.response_body_filter_id.has_value())
+            self->async_filter_response_body(web_request_id, *decision.response_body_filter_id);
         auto replaces_headers = decision.headers.has_value();
         auto headers = move(decision.headers).value_or({});
         self->async_decided_web_request(web_request_id, decision.cancel, move(decision.redirect_url), move(decision.response_body), move(decision.response_content_type), replaces_headers, move(headers), decision.extension_request_id);

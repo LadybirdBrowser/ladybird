@@ -1,0 +1,28 @@
+from the network: ORIGINAL cache+
+from the cache: ORIGINAL cache+
+    append sub_frame: uninitialized
+    start: transferringdata
+    end
+    append sub_frame from the cache: uninitialized
+    start: transferringdata
+    end
+integrity of the original body: blocked
+    replace script: uninitialized
+    start: transferringdata
+    stop: finishedtransferringdata
+    closed: closed
+    end
+integrity of the filtered body: FILTERED
+    replace script: uninitialized
+    start: transferringdata
+    stop: finishedtransferringdata
+    closed: closed
+    end
+late: ORIGINAL late
+    late: failed Invalid request ID
+    end
+unknown request IDs:
+    "123456789012": failed Invalid request ID
+    "abc": failed Invalid request ID
+    "": failed Invalid request ID
+    end

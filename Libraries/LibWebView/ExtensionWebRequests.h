@@ -116,6 +116,16 @@ void requester_did_close(ResourceRequesterID);
 // answered no longer counts. listeners_may_have_changed() is for once it is gone.
 void extension_did_unload(Extension const&);
 
+// A command of a filter of webRequest.filterResponseData() of the document of the page, with the ID that the document
+// gave it, see web_extensions/response_filters.rs: 0 attaches it to the request with the ID that the argument is, for
+// which the document has a blocking delivery that it did not answer yet.
+void did_control_response_filter(WebContentPage&, Web::HTML::CrossProcessId document_id, u64 filter_id, u8 command, u64 argument, ReadonlyBytes data);
+
+// The RequestServer with the ID started, whose response body filters the Hub reaches through its control client, or
+// went away.
+void request_server_did_start(u64 server_id, Requests::RequestControlClient&);
+void request_server_went_away(u64 server_id);
+
 // The document of the page answered an event with the token. Returns false if the token is not that of a webRequest
 // event.
 

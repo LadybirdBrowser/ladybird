@@ -216,6 +216,9 @@ pub struct WebRequestListeners {
     /// The patterns of `host_permissions`, as the manifest gave them.
     host_permission_patterns: Vec<String>,
     may_block: bool,
+    /// Whether webRequest.filterResponseData() may filter the responses that the host permissions grant: with
+    /// webRequestBlocking, and from manifest version 3 on also with webRequestFilterResponse, as in other browsers.
+    may_filter_responses: bool,
     uuid: String,
     own_origin: String,
     listeners: BTreeMap<DocumentKey, BTreeMap<u64, Listener>>,
@@ -243,6 +246,8 @@ impl WebRequestListeners {
             host_permissions,
             host_permission_patterns: manifest.permissions.hosts.clone(),
             may_block: manifest.permissions.has("webRequestBlocking"),
+            may_filter_responses: manifest.permissions.has("webRequestBlocking")
+                && (manifest.manifest_version < 3 || manifest.permissions.has("webRequestFilterResponse")),
             uuid: uuid.to_owned(),
             own_origin: format!("{}://{uuid}", flavor.scheme()),
             listeners: BTreeMap::new(),
@@ -519,6 +524,11 @@ impl WebRequestListeners {
             && document_url
                 .and_then(parse_url)
                 .is_some_and(|document_url| self.may_see_document(&document_url))
+    }
+
+    /// Whether webRequest.filterResponseData() may filter the response to a request to the URL.
+    pub fn may_filter_response(&self, url: &str) -> bool {
+        self.may_filter_responses && parse_url(url).is_some_and(|url| self.host_permissions.grants_host_of(&url))
     }
 
     /// Stops holding requests for the listeners of the last session. Returns whether it held any.
@@ -1037,6 +1047,24 @@ mod tests {
             }
         }
         WebRequestListeners::new(&manifest, ExtensionFlavor::Firefox, UUID).unwrap()
+    }
+
+    #[test]
+    fn response_filters_need_blocking_and_the_host_permission() {
+        let url = "https://a.org/x.js";
+        assert!(listeners(&["webRequest", "webRequestBlocking", "*://a.org/*"]).may_filter_response(url));
+        assert!(!listeners(&["webRequest", "*://a.org/*"]).may_filter_response(url));
+        assert!(!listeners(&["webRequest", "webRequestBlocking", "*://b.org/*"]).may_filter_response(url));
+
+        let mv3 = |permissions: &[&str]| {
+            let mut manifest = Manifest::default();
+            manifest.manifest_version = 3;
+            manifest.permissions.api = permissions.iter().map(|&permission| permission.to_owned()).collect();
+            manifest.permissions.hosts.push("<all_urls>".to_owned());
+            WebRequestListeners::new(&manifest, ExtensionFlavor::Firefox, UUID).unwrap()
+        };
+        assert!(!mv3(&["webRequest", "webRequestBlocking"]).may_filter_response(url));
+        assert!(mv3(&["webRequest", "webRequestBlocking", "webRequestFilterResponse"]).may_filter_response(url));
     }
 
     fn add(listeners: &mut WebRequestListeners, arguments: &str) -> Result<(), String> {

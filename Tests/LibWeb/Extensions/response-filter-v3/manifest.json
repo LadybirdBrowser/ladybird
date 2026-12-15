@@ -1,0 +1,11 @@
+{
+    "manifest_version": 3,
+    "name": "Manifest V3 response filter test extension",
+    "version": "1.0",
+    "permissions": ["webRequest", "webRequestBlocking"],
+    "host_permissions": ["*://*.responsefilter.localhost/*"],
+    "background": {
+        "scripts": ["background.js"]
+    },
+    "web_accessible_resources": [{ "resources": ["war/*"], "matches": ["<all_urls>"] }]
+}

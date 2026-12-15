@@ -12,10 +12,23 @@
 // For content scripts, it runs in the realm of the extension's wrapper world instead, and builds only the API of
 // content scripts.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Content_scripts#webextension_apis
-(function (send, reply, setHandler, bootstrapJSON, globalObject, isContentScript, publicSuffix, views, nextMenuItemId) {
+(function (
+    send,
+    reply,
+    setHandler,
+    bootstrapJSON,
+    globalObject,
+    isContentScript,
+    publicSuffix,
+    views,
+    nextMenuItemId,
+    controlFilter
+) {
     "use strict";
 
+    const ArrayBufferPrototypeGetByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength").get;
     const ArrayIsArray = Array.isArray;
+    const ArrayPrototypeShift = Array.prototype.shift;
     const ArrayPrototypePush = Array.prototype.push;
     const ArrayPrototypeIncludes = Array.prototype.includes;
     const ErrorConstructor = Error;
@@ -920,9 +933,202 @@
         }
     }
 
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/StreamFilter
+    // The filters of webRequest.filterResponseData() of this document, by the ID that it gives each, until they end.
+    // The Hub checks each command, so a filter that the extension changed only breaks itself.
+    const responseFilters = new MapConstructor();
+    let lastResponseFilterId = 0;
+    // The commands of controlFilter(), see Bindings/Rust/src/web_extensions/extension_api.rs.
+    const filterAttach = 0;
+    const filterWrite = 1;
+    const filterAcknowledge = 2;
+    const filterClose = 3;
+    const filterDisconnect = 4;
+
+    const filterEventTypes = ["data", "start", "stop", "error"];
+
+    // NB: The listeners of addEventListener() run after the on* handler, as for an EventTarget.
+    function dispatchFilterEvent(state, handlerName, event) {
+        const responseFilter = state.filter;
+        let handler = null;
+        try {
+            handler = responseFilter[handlerName];
+        } catch (exception) {
+            report(exception);
+        }
+        const listeners = state.listeners[event.type];
+        const callbacks = typeof handler === "function" ? [handler] : [];
+        for (let i = 0; i < listeners.length; ++i) call(ArrayPrototypePush, callbacks, listeners[i]);
+        for (let i = 0; i < callbacks.length; ++i) {
+            const callback = callbacks[i];
+            try {
+                if (typeof callback === "function") call(callback, responseFilter, event);
+                else call(callback.handleEvent, callback, event);
+            } catch (exception) {
+                report(exception);
+            }
+        }
+    }
+
+    function startFilter(state) {
+        if (state.status !== "uninitialized") return;
+        state.status = "transferringdata";
+        dispatchFilterEvent(state, "onstart", { type: "start" });
+    }
+
+    // NB: Each chunk is acknowledged as it is given to ondata, so what the Hub was not told of is what ondata was not
+    //     given, which goes on unchanged if the filter goes away. The Hub sends more once it learns of it, which a
+    //     suspended filter does once it resumes.
+    function deliverFilterData(state, data) {
+        controlFilter(filterAcknowledge, state.id, call(ArrayBufferPrototypeGetByteLength, data));
+        dispatchFilterEvent(state, "ondata", { type: "data", data });
+    }
+
+    function deliverFilterEnd(state) {
+        state.status = "finishedtransferringdata";
+        dispatchFilterEvent(state, "onstop", { type: "stop" });
+    }
+
+    function didReceiveFilterData(state, data) {
+        startFilter(state);
+        if (state.status === "suspended") {
+            call(ArrayPrototypePush, state.held, data);
+            return;
+        }
+        if (state.status === "transferringdata") deliverFilterData(state, data);
+    }
+
+    function didReceiveFilterEnd(state, error) {
+        if (error !== null) {
+            call(MapPrototypeDelete, responseFilters, state.id);
+            state.status = "failed";
+            state.error = error;
+            dispatchFilterEvent(state, "onerror", { type: "error" });
+            return;
+        }
+        startFilter(state);
+        if (state.status === "suspended") {
+            state.heldEnd = true;
+            return;
+        }
+        if (state.status === "transferringdata") deliverFilterEnd(state);
+    }
+
+    function canTransfer(state) {
+        return (
+            state.status === "transferringdata" ||
+            state.status === "finishedtransferringdata" ||
+            state.status === "suspended"
+        );
+    }
+
+    function throwFilterState(state) {
+        throw new ErrorConstructor(`The filter is ${state.status}`);
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/filterResponseData
+    function filterResponseData(requestId) {
+        const id = ++lastResponseFilterId;
+        const state = {
+            id,
+            status: "uninitialized",
+            error: "",
+            held: [],
+            heldEnd: false,
+            filter: null,
+            listeners: { data: [], start: [], stop: [], error: [] },
+        };
+        const responseFilter = {
+            ondata: null,
+            onstart: null,
+            onstop: null,
+            onerror: null,
+            get status() {
+                return state.status;
+            },
+            get error() {
+                return state.error;
+            },
+            addEventListener(type, callback) {
+                if (
+                    !call(ArrayPrototypeIncludes, filterEventTypes, type) ||
+                    callback === null ||
+                    callback === undefined
+                )
+                    return;
+                const listeners = state.listeners[type];
+                if (!call(ArrayPrototypeIncludes, listeners, callback)) call(ArrayPrototypePush, listeners, callback);
+            },
+            removeEventListener(type, callback) {
+                if (!call(ArrayPrototypeIncludes, filterEventTypes, type)) return;
+                const listeners = state.listeners[type];
+                const kept = [];
+                for (let i = 0; i < listeners.length; ++i) {
+                    if (listeners[i] !== callback) call(ArrayPrototypePush, kept, listeners[i]);
+                }
+                state.listeners[type] = kept;
+            },
+            write(data) {
+                if (!canTransfer(state)) throwFilterState(state);
+                controlFilter(filterWrite, id, data);
+            },
+            close() {
+                if (!canTransfer(state)) throwFilterState(state);
+                call(MapPrototypeDelete, responseFilters, id);
+                state.status = "closed";
+                controlFilter(filterClose, id, 0);
+            },
+            disconnect() {
+                if (state.status === "disconnected") return;
+                if (!canTransfer(state)) throwFilterState(state);
+                // NB: As in other browsers, what ondata was not given, such as what a suspended filter held, goes on
+                //     unchanged, which the Hub passes on.
+                state.held = [];
+                call(MapPrototypeDelete, responseFilters, id);
+                state.status = "disconnected";
+                controlFilter(filterDisconnect, id, 0);
+            },
+            suspend() {
+                if (state.status === "suspended") return;
+                if (state.status !== "transferringdata") throwFilterState(state);
+                state.status = "suspended";
+            },
+            resume() {
+                if (state.status === "transferringdata") return;
+                if (state.status !== "suspended") throwFilterState(state);
+                state.status = "transferringdata";
+                while (state.held.length > 0 && state.status === "transferringdata")
+                    deliverFilterData(state, call(ArrayPrototypeShift, state.held));
+                if (state.heldEnd && state.status === "transferringdata") {
+                    state.heldEnd = false;
+                    deliverFilterEnd(state);
+                }
+            },
+        };
+        state.filter = responseFilter;
+        call(MapPrototypeSet, responseFilters, id, state);
+        // NB: The Hub refuses an ID that names no request, as it refuses any request that the filter may not attach to.
+        const text = StringConstructor(requestId);
+        const number = NumberParseInt(text, 10);
+        const isRequestId =
+            NumberIsInteger(number) &&
+            number > 0 &&
+            number <= NumberMaxSafeInteger &&
+            StringConstructor(number) === text;
+        controlFilter(filterAttach, id, isRequestId ? number : 0);
+        return responseFilter;
+    }
+
     setHandler((kind, id, text, json) => {
         if (kind === "response") {
             settleRequest(id, text, json);
+            return;
+        }
+        if (kind === "filterData" || kind === "filterEnd") {
+            const state = call(MapPrototypeGet, responseFilters, id);
+            if (state === undefined) return;
+            if (kind === "filterData") didReceiveFilterData(state, json);
+            else didReceiveFilterEnd(state, text);
             return;
         }
         if (kind !== "event") return;
@@ -2213,6 +2419,14 @@
             };
             for (let i = 0; i < webRequestEventNames.length; ++i)
                 webRequest[webRequestEventNames[i]] = webRequestEvents[webRequestEventNames[i]];
+            // NB: As in other browsers, from manifest version 3 on, filters need the webRequestFilterResponse permission.
+            if (bootstrap.manifest.manifest_version < 3 || hasPermission("webRequestFilterResponse")) {
+                webRequest.filterResponseData = filterResponseData;
+            } else {
+                webRequest.filterResponseData = () => {
+                    throw new ErrorConstructor('Missing required "webRequestFilterResponse" permission');
+                };
+            }
             api.webRequest = webRequest;
         }
         // NB: Only an extension with a toolbar button has the API of the button.
