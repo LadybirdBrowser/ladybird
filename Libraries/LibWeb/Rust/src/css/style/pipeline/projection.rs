@@ -1314,6 +1314,27 @@ impl Projection {
         self.links_written.nodes.iter().copied()
     }
 
+    /// The subtrees whose depths may have increased since the last transaction.
+    pub(in crate::css::style) fn depth_recompute_roots(&self) -> impl Iterator<Item = StyleNodeID> + '_ {
+        // Only arrivals and changes of parent can increase depth. A sibling change can write
+        // the parent's links without moving it.
+        let moved = |node| {
+            self.written_relations(node).filter(|relations| {
+                self.committed_relations(node)
+                    .is_none_or(|committed| committed.parent != relations.parent)
+            })
+        };
+        // A moved parent's walk covers its children, even if they were written before it.
+        self.links_written().filter(move |&node| {
+            let Some(relations) = moved(node) else {
+                return false;
+            };
+            relations
+                .parent
+                .is_none_or(|parent| !self.links_written.contains(parent.element_slot()) || moved(parent).is_none())
+        })
+    }
+
     /// The elements whose relations were written since the last transaction was released, each
     /// once, in the order they were first written.
     pub(in crate::css::style) fn relations_written(&self) -> impl Iterator<Item = StyleNodeID> + '_ {

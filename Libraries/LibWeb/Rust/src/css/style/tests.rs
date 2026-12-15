@@ -174,6 +174,7 @@ fn wrapping_existing_children_recomputes_depth_from_the_arriving_parent() {
     engine.record_tree_delta(nodes[2], None, Some(relations(Some(raw[0]), Some(raw[1]), None)));
     engine.record_tree_delta(nodes[3], None, Some(relations(Some(raw[1]), None, None)));
     discard_transaction(&mut engine);
+    engine.tree.take_depth_recompute_visits();
 
     let mut wrapper_raw = [0_u32; 1];
     engine.allocate_style_nodes(&mut wrapper_raw);
@@ -191,6 +192,8 @@ fn wrapping_existing_children_recomputes_depth_from_the_arriving_parent() {
     engine.record_tree_delta(wrapper, None, Some(relations(Some(raw[0]), None, None)));
     engine.settle_tree_at_barrier();
 
+    assert_eq!(engine.tree.take_depth_recompute_visits(), 4);
+    assert_eq!(engine.retained.deepest_element_depth(), 3);
     assert_eq!(engine.element_depth(wrapper), 1);
     assert_eq!(engine.element_depth(nodes[1]), 2);
     assert_eq!(engine.element_depth(nodes[2]), 2);
