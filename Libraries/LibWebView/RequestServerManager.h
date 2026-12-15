@@ -141,6 +141,8 @@ public:
 
     NonnullRefPtr<Core::Promise<Requests::CacheSizes>> estimate_cache_size_accessed_since(UnixDateTime since);
     NonnullRefPtr<Core::Promise<Empty>> clear_cache(UnixDateTime since);
+    // Clears what the disk cache keeps of the documents whose top-level site is the one given.
+    void clear_cache_of_site(Utf16String const& site);
 
     bool uses_site_request_servers() const { return m_maximum_site_instances > 0; }
 
@@ -173,6 +175,7 @@ private:
         u64 size { 0 };
     };
     HashMap<ByteString, DormantSiteCache>& dormant_site_caches();
+    static DormantSiteCache measure_site_cache(ByteString const& path);
 
     Vector<NonnullRefPtr<RequestServerInstance>> m_instances;
     size_t m_maximum_site_instances { 0 };
