@@ -3563,6 +3563,19 @@ impl InlineLevelIterator {
     }
 }
 
+/// How far the first item after a space extends, if it reaches past the space.
+fn extent_past_whitespace(prepared: &PreparedInlineContent, whitespace: &Item, item: &Item) -> Option<CssPixels> {
+    // With no inline boxes a text item has no edges or margins to include. The
+    // second item contributes only if it advances past the end of the first.
+    if prepared.box_events.is_empty() && item.type_ == ItemType::Text {
+        debug_assert!(!whitespace.carries_inline_box_edges() && !item.carries_inline_box_edges());
+        let end = whitespace.inline_size + item.inline_size;
+        return (end > whitespace.inline_size).then_some(end);
+    }
+    let extent = inline_extent([whitespace, item]);
+    (extent > whitespace.inline_extent()).then_some(extent)
+}
+
 /// Min-content sizing only needs to know if a line can end at this white space.
 /// The sequence's extent is the furthest edge of any of its items. If the first
 /// word already extends past the space, later items cannot change the answer.
@@ -3579,7 +3592,7 @@ pub(super) fn can_break_before_whitespace(
         && !word.has_soft_wraps(prepared)
         && !word.collapses_into_preceding_space(prepared)
         && !whitespace.collapses_into_preceding_space(prepared)
-        && inline_extent([whitespace, word]) > whitespace.inline_extent()
+        && extent_past_whitespace(prepared, whitespace, word).is_some()
     {
         debug_assert!(whitespace_and_sequence_inline_size(context, prepared, whitespace, items).is_some());
         return true;
@@ -3615,8 +3628,7 @@ pub(crate) fn whitespace_and_sequence_inline_size(
         && !whitespace.collapses_into_preceding_space(prepared)
         && !items[0].collapses_into_preceding_space(prepared)
     {
-        let size = inline_extent([whitespace, &items[0]]);
-        return (size > whitespace.inline_extent()).then_some(size);
+        return extent_past_whitespace(prepared, whitespace, &items[0]);
     }
 
     let prefix =
