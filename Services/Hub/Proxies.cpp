@@ -217,107 +217,51 @@ void GeolocationProviderInUI::did_change_authorization(Core::GeolocationAuthoriz
         on_authorization_change();
 }
 
-static CaptureAuthorizerInUI* s_capture_authorizer = nullptr;
+// These discriminants are shared with the Rust IPC types.
+static_assert(to_underlying(WebView::CaptureDevice::Microphone) == 0 && to_underlying(WebView::CaptureDevice::Camera) == 1);
+static_assert(to_underlying(WebView::CaptureAuthorization::NotDetermined) == 0 && to_underlying(WebView::CaptureAuthorization::Authorized) == 1 && to_underlying(WebView::CaptureAuthorization::Denied) == 2);
 
-CaptureAuthorizerInUI::CaptureAuthorizerInUI(WebView::CaptureAuthorization microphone, WebView::CaptureAuthorization camera)
-    : m_microphone({ .authorization = microphone })
-    , m_camera({ .authorization = camera })
+void FFI::hub_ensure_capture_authorizer()
 {
-    s_capture_authorizer = this;
+    Application::the().capture_authorizer();
 }
 
-CaptureAuthorizerInUI::~CaptureAuthorizerInUI()
+WebView::CaptureAuthorization CaptureAuthorizerInUI::authorization(WebView::CaptureDevice device) const
 {
-    s_capture_authorizer = nullptr;
+    return FFI::hub_capture_authorization(&Application::the().browser(), device);
 }
 
-CaptureAuthorizerInUI* CaptureAuthorizerInUI::the()
-{
-    return s_capture_authorizer;
-}
+using CaptureCompletion = Function<void(WebView::CaptureAuthorization)>;
 
-CaptureAuthorizerInUI::Device& CaptureAuthorizerInUI::device(WebView::CaptureDevice device)
+void CaptureAuthorizerInUI::request_authorization(WebView::CaptureDevice device, CaptureCompletion on_complete)
 {
-    return const_cast<Device&>(const_cast<CaptureAuthorizerInUI const&>(*this).device(device));
-}
-
-CaptureAuthorizerInUI::Device const& CaptureAuthorizerInUI::device(WebView::CaptureDevice device) const
-{
-    switch (device) {
-    case WebView::CaptureDevice::Microphone:
-        return m_microphone;
-    case WebView::CaptureDevice::Camera:
-        return m_camera;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-void CaptureAuthorizerInUI::request_authorization(WebView::CaptureDevice device, Function<void(WebView::CaptureAuthorization)> on_complete)
-{
-    // NB: With no UI to ask, nothing would ever answer, and every later request would wait behind this one.
-    auto* ui = ConnectionFromUI::the();
-    if (!ui) {
+    if (auto* ui = ConnectionFromUI::the())
+        FFI::hub_request_capture_authorization(&ui->service(), device, Replies::take(move(on_complete)));
+    else
         on_complete(authorization(device));
-        return;
-    }
-
-    // Requests made while the system is asking share its answer.
-    auto& pending_requests = this->device(device).pending_requests;
-    pending_requests.append(move(on_complete));
-    if (pending_requests.size() > 1)
-        return;
-    ui->send<Messages::HubClient::CaptureRequestAuthorization>(device);
 }
 
-void CaptureAuthorizerInUI::did_change_authorization(WebView::CaptureDevice device, WebView::CaptureAuthorization authorization)
+void FFI::hub_complete_capture_request(void* callback, WebView::CaptureAuthorization authorization)
 {
-    auto& changed = this->device(device);
-    changed.authorization = authorization;
-    if (authorization == WebView::CaptureAuthorization::NotDetermined)
-        return;
-    auto pending_requests = move(changed.pending_requests);
-    for (auto& on_complete : pending_requests)
-        on_complete(authorization);
+    (*static_cast<CaptureCompletion*>(callback))(authorization);
 }
 
-static DefaultBrowserInUI* s_default_browser = nullptr;
+using DefaultBrowserCompletion = Function<void(WebView::MakeDefaultBrowserResult const&)>;
 
-DefaultBrowserInUI::DefaultBrowserInUI()
+void DefaultBrowserInUI::make_default(DefaultBrowserCompletion on_complete)
 {
-    s_default_browser = this;
-}
-
-DefaultBrowserInUI::~DefaultBrowserInUI()
-{
-    s_default_browser = nullptr;
-}
-
-DefaultBrowserInUI* DefaultBrowserInUI::the()
-{
-    return s_default_browser;
-}
-
-void DefaultBrowserInUI::make_default(Function<void(WebView::MakeDefaultBrowserResult const&)> on_complete)
-{
-    // With no UI to ask, nothing would ever answer, and every later request would wait behind this one.
-    auto* ui = ConnectionFromUI::the();
-    if (!ui) {
+    if (auto* ui = ConnectionFromUI::the())
+        FFI::hub_make_default_browser(&ui->service(), Replies::take(move(on_complete)));
+    else
         on_complete({ .failed = true, .system_message = {} });
-        return;
-    }
-
-    // Requests made while the system is asking share its answer.
-    m_pending_requests.append(move(on_complete));
-    if (m_pending_requests.size() > 1)
-        return;
-    ui->send<Messages::HubClient::DefaultBrowserMakeDefault>();
 }
 
-void DefaultBrowserInUI::did_make_default(WebView::MakeDefaultBrowserResult const& result)
+void FFI::hub_complete_default_browser_request(void* callback, bool failed, bool has_message, ReadonlyBytes message)
 {
-    auto pending_requests = move(m_pending_requests);
-    for (auto& on_complete : pending_requests)
-        on_complete(result);
+    Optional<String> system_message;
+    if (has_message)
+        system_message = String::from_utf8_without_validation(message);
+    (*static_cast<DefaultBrowserCompletion*>(callback))({ .failed = failed, .system_message = move(system_message) });
 }
 
 static GamepadSourceInUI* s_gamepad_source = nullptr;

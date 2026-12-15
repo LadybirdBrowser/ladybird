@@ -19,7 +19,6 @@
 #include <LibRequests/RequestClient.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/BrowsingSession.h>
-#include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CrashReportStore.h>
 #include <LibWebView/DefaultBrowser.h>
 #include <LibWebView/ExtensionActions.h>
@@ -765,26 +764,10 @@ void hub_geolocation_authorization_changed(Arguments::GeolocationAuthorizationCh
         provider->did_change_authorization(authorization);
 }
 
-void hub_capture_authorization_changed(Arguments::CaptureAuthorizationChanged& arguments)
-{
-    auto& [device, authorization] = arguments;
-    // The authorizer starts from what the UI reported when it connected, so it has to exist to take a change.
-    Application::the().capture_authorizer();
-    if (auto* authorizer = CaptureAuthorizerInUI::the())
-        authorizer->did_change_authorization(device, authorization);
-}
-
 void hub_default_browser_status_changed(Arguments::DefaultBrowserStatusChanged& arguments)
 {
     auto& status = arguments.status;
     Application::the().default_browser().did_read_status(status);
-}
-
-void hub_default_browser_make_default_finished(bool failed, Arguments::DefaultBrowserMakeDefaultFinished& arguments)
-{
-    auto& system_message = arguments.system_message;
-    if (auto* default_browser = DefaultBrowserInUI::the())
-        default_browser->did_make_default({ .failed = failed, .system_message = move(system_message) });
 }
 
 void hub_gamepad_connected(Arguments::GamepadConnected& arguments)

@@ -4,9 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::prompts::CaptureAuthorizer;
 use crate::rust_panic::abort_on_panic;
 use crate::view::{CanonicalTraversable, CppView, View};
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -15,6 +16,7 @@ use std::rc::Rc;
 pub struct Browser {
     views: RefCell<HashMap<u64, View>>,
     pub(crate) active_view: Cell<Option<u64>>,
+    pub(crate) capture: OnceCell<CaptureAuthorizer>,
 }
 
 impl Browser {

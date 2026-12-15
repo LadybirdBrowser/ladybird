@@ -586,8 +586,11 @@ NonnullOwnPtr<WebView::DefaultBrowser> Application::create_default_browser()
 NonnullOwnPtr<WebView::CaptureAuthorizer> Application::create_capture_authorizer()
 {
     // NB: The UI tells of no authorization where the system has no say over capture devices.
-    if (auto const* info = ui_info(); info && info->microphone_authorization.has_value() && info->camera_authorization.has_value())
-        return make<CaptureAuthorizerInUI>(*info->microphone_authorization, *info->camera_authorization);
+    if (auto const* info = ui_info(); info && info->microphone_authorization.has_value() && info->camera_authorization.has_value()
+        && *info->microphone_authorization <= WebView::CaptureAuthorization::Denied && *info->camera_authorization <= WebView::CaptureAuthorization::Denied) {
+        FFI::hub_initialize_capture_authorizer(m_browser, *info->microphone_authorization, *info->camera_authorization);
+        return make<CaptureAuthorizerInUI>();
+    }
     return WebView::Application::create_capture_authorizer();
 }
 

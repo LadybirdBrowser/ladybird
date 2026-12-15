@@ -14,6 +14,10 @@ use libipc_rust::{Attachment, Decode, DecodeError, Decoder, Encode, EncodeError,
 use std::ffi::c_void;
 use std::mem::MaybeUninit;
 
+pub use crate::prompts::{
+    CaptureAuthorization as WebView_CaptureAuthorization, CaptureDevice as WebView_CaptureDevice,
+};
+
 #[allow(non_camel_case_types)]
 #[derive(Encode, Decode)]
 pub struct HTTP_Header {

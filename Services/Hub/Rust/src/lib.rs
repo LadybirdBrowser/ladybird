@@ -18,6 +18,7 @@ mod commands;
 mod connection;
 mod ipc_types;
 mod process;
+mod prompts;
 mod replies;
 mod requests;
 mod ui;

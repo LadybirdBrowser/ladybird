@@ -71,6 +71,22 @@ impl Handler for Rc<Service> {
         Ok(())
     }
 
+    fn capture_authorization_changed(
+        &mut self,
+        message: messages::CaptureAuthorizationChanged,
+    ) -> Result<(), Misbehavior> {
+        self.update_capture_authorization(message.device, message.authorization);
+        Ok(())
+    }
+
+    fn default_browser_make_default_finished(
+        &mut self,
+        message: messages::DefaultBrowserMakeDefaultFinished,
+    ) -> Result<(), Misbehavior> {
+        self.finish_making_default(message);
+        Ok(())
+    }
+
     fn fetch_search_suggestions(&mut self, message: messages::FetchSearchSuggestions) -> Result<(), Misbehavior> {
         self.start_request(
             message.request_id,
@@ -403,9 +419,7 @@ impl Handler for Rc<Service> {
         geolocation_position => GeolocationPosition,
         geolocation_error => GeolocationError,
         geolocation_authorization_changed => GeolocationAuthorizationChanged,
-        capture_authorization_changed => CaptureAuthorizationChanged,
         default_browser_status_changed => DefaultBrowserStatusChanged,
-        default_browser_make_default_finished => DefaultBrowserMakeDefaultFinished,
         gamepad_connected => GamepadConnected,
         gamepad_disconnected => GamepadDisconnected,
         gamepad_states_changed => GamepadStatesChanged,
