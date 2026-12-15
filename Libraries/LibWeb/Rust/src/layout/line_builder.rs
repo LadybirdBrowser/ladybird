@@ -185,6 +185,7 @@ pub(crate) struct LineBuilder<'builder, 'context> {
     lines_known_to_hold_no_content: Option<usize>,
     text_indentation: inline_formatting_context::TextIndentation,
     direction: u8,
+    may_justify_lines: bool,
     /// The direction of the paragraph containing the next tab, for sizing it before it joins a line.
     plaintext_direction_of_next_content: Option<u8>,
     ruby_columns: Vec<ruby::LineColumn>,
@@ -286,6 +287,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             lines_known_to_hold_no_content: Some(0),
             text_indentation: inline_formatting_context::TextIndentation::of(style, containing_inline_size),
             direction: style.direction(),
+            may_justify_lines: may_justify_lines(style),
             plaintext_direction_of_next_content: None,
             ruby_columns: Vec::new(),
             last_line_needs_update: false,
@@ -760,7 +762,6 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         let line_index = self.ensure_last_line_index();
         let fragment_index = self.line(line_index).fragments.len();
         let fragment_facts = self.fragment_facts(node);
-        let text_align_is_justify = may_justify_lines(self.containing_style());
         let bidi = self.bidi_for_position(item.bidi_position(prepared));
         self.line_mut(line_index).add_fragment(
             node,
@@ -776,7 +777,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             border_end,
             None,
             fragment_facts,
-            text_align_is_justify,
+            self.may_justify_lines,
             line_box_fragment::TrailingWhitespace::default(),
             bidi,
             item.bidi_start_edges_on_left + item.bidi_end_edges_on_left,
@@ -960,7 +961,6 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         self.prepare_to_append_inline_content();
         let line_index = self.ensure_last_line_index();
         let facts = self.fragment_facts(item.node);
-        let text_align_is_justify = may_justify_lines(self.containing_style());
         let bidi = self.bidi_for_position(item.bidi_position(prepared));
         self.line_mut(line_index).add_fragment(
             item.node,
@@ -976,7 +976,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             CssPixels::default(),
             Some(glyphs),
             facts,
-            text_align_is_justify,
+            self.may_justify_lines,
             item.trailing_whitespace,
             bidi,
             item.bidi_start_edges_on_left + item.bidi_end_edges_on_left,
