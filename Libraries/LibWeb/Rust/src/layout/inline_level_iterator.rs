@@ -3181,14 +3181,16 @@ impl InlineLevelIterator {
             .resolve_items_for_run(context, atomic_sizing)
     }
 
-    /// The next item and its index among the original `item_count` items, including
-    /// any that a previous line already consumed.
-    pub(crate) fn next_with_index(&mut self, item_count: usize) -> Option<(usize, Item)> {
+    /// The next index among the original `item_count` items, unless all that remains
+    /// is for lookahead.
+    pub(super) fn next_item_index(&self, item_count: usize) -> Option<usize> {
         let left = self.items.as_slice().len();
-        if left <= self.items_kept_for_looking_ahead {
-            return None;
-        }
-        Some((item_count - left, self.items.take_next()))
+        (left > self.items_kept_for_looking_ahead).then(|| item_count - left)
+    }
+
+    pub(super) fn take_next_item(&mut self) -> Item {
+        debug_assert!(self.items.as_slice().len() > self.items_kept_for_looking_ahead);
+        self.items.take_next()
     }
 
     pub(crate) fn entered_inline_boxes(&self) -> &[Node] {
