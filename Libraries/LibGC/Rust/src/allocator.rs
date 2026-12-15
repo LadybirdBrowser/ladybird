@@ -519,7 +519,8 @@ impl Allocator {
             (*descriptor).pending_sweep = false;
             (*descriptor).being_swept = true;
         }
-        let kept = self.lists.borrow().kept_by_pins.get(&block).copied();
+        // SAFETY: Only the thread that owns the block changes which of its cells are pinned.
+        let kept = unsafe { (*descriptor).kept_by_pins }.then(|| self.lists.borrow().kept_by_pins[&block]);
         let mut kept_cell_died = false;
         // SAFETY: As above.
         let cell_size = unsafe { (*descriptor).cell_size } as usize;
@@ -542,7 +543,7 @@ impl Allocator {
                 if dead == 0 {
                     continue;
                 }
-                kept_cell_died |= kept.is_some_and(|kept| kept[word] & dead != 0);
+                kept_cell_died |= kept.as_ref().is_some_and(|kept| kept[word] & dead != 0);
                 // SAFETY: Only this thread writes the allocated bits of its block.
                 unsafe { (*descriptor).allocated[word] &= !dead };
                 stats.collected_cells += dead.count_ones() as usize;
@@ -556,7 +557,7 @@ impl Allocator {
                         break;
                     }
                     let index = word * 64 + dead.trailing_zeros() as usize;
-                    kept_cell_died |= kept.is_some_and(|kept| bitmap::get(&kept, index));
+                    kept_cell_died |= kept.as_ref().is_some_and(|kept| bitmap::get(kept, index));
                     let cell = self.cell_address(block, index);
                     // SAFETY: The cell is allocated.
                     let moved_since_hashed = unsafe { has_moved_since_hashed(cell) };
