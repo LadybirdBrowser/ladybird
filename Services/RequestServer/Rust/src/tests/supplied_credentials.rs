@@ -201,6 +201,22 @@ fn credentials_answer_basic_challenges_of_401_responses_only() {
     });
 }
 
+// Credentials answer a Basic challenge that follows another challenge, in the same field or in a field of its own.
+#[test]
+fn credentials_answer_a_basic_challenge_among_others() {
+    run_test(default_options(), async |mut service| {
+        for challenges in [
+            "Negotiate, Basic realm=\"test\"",
+            "Negotiate\r\nWWW-Authenticate: Basic realm=\"test\"",
+        ] {
+            let server = TestHttpServer::start(unauthorized(challenges)).await;
+            let (status, _, log) = fetch_with_credentials(&mut service, &server.url("/among"), get()).await;
+            assert_eq!((status, log[1].as_str()), (401, "headers true"), "{challenges}");
+            assert_eq!(server.request_heads().len(), 2, "{challenges}");
+        }
+    });
+}
+
 /// Fetches the URL and answers its 401 with the credentials "user" and "secret". The Hub process has stored
 /// credentials for each lookup, wanted or not. Those of the first lookup are sent and rejected, and those of the second
 /// would replace the supplied ones. The listeners of onHeadersReceived give the client the replaced challenge, if there

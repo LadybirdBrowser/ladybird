@@ -3,10 +3,11 @@
 <script src="auth-required-helpers.js"></script>
 <script>
     // Another extension does not see the credentials in the headers of the request. A challenge that is not Basic, and
-    // a 407, are not answered.
+    // a 407, are not answered. A Basic challenge after others is answered, and named.
     promiseTest(async () => {
         await runAuthRequiredTest(["auth-required", "auth-required-observer"], {
             right: {},
+            "right-mixed": { options: { challenge: 'Negotiate, Digest realm="other", nonce="1", Basic realm="test"' } },
             digest: { options: { challenge: 'Digest realm="test", nonce="1"' } },
             proxy: {
                 options: {
