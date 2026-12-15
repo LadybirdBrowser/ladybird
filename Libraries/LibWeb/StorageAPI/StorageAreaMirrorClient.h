@@ -47,6 +47,7 @@ WEB_API void set_storage_area_mirror_client(StorageAreaMirrorClient*);
 WEB_API void storage_area_did_change(StorageAreaId, Optional<Utf16String> const& key, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value, String const& url);
 WEB_API void storage_area_did_acknowledge_write(StorageAreaId);
 WEB_API void storage_area_did_refuse_write(StorageAreaId, Vector<Utf16String> keys, Vector<Utf16String> values);
+WEB_API void storage_area_did_fail_write(StorageAreaId);
 WEB_API void storage_area_did_reset(StorageAreaId, Vector<Utf16String> keys, Vector<Utf16String> values);
 
 }
