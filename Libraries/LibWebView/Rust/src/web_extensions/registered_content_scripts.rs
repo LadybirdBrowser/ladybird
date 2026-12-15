@@ -788,9 +788,11 @@ impl RegisteredContentScripts {
         };
         let mut entries = loaded.entries;
         entries.extend(self.entries.iter().filter(|entry| entry.owner.is_some()).cloned());
-        self.file = loaded.file;
-        // NB: Those kept in the file are left out if they do not fit with those of the pages, as those are in use.
+        // NB: Those kept in the file are left out if they do not fit with those of the pages, as those are in use. They
+        //     are as the file has them, so they come back without a write, which could fail.
+        self.file = None;
         let _ = self.replace(entries);
+        self.file = loaded.file;
     }
 
     /// Whether a page of the extension registered a script with contentScripts.register() that is still there.
