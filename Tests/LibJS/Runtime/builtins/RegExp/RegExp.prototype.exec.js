@@ -527,3 +527,11 @@ test("Unicode properties in character classes ignore case", () => {
     expect("kKsSaA1".match(/[\P{ASCII}_]/giu).join("")).toBe("kKsS");
     expect("kKsSaA1".match(/\P{ASCII}/giv)).toBeNull();
 });
+
+test("character classes match one character with escapes and astral characters", () => {
+    expect(/[^\p{L}\s]$/u.exec("a😃").index).toBe(1);
+    expect(/(?<=[^\p{L}\s])a/u.exec("ba 😃a").index).toBe(5);
+    expect(/[\s😃]/i.exec("😃")[0]).toBe("\ud83d");
+    expect(/[^\s😃]/i.exec("😃")).toBeNull();
+    expect(/^[\w\p{L}]+$/u.exec("a".repeat(100) + "-")).toBeNull();
+});

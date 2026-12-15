@@ -69,6 +69,9 @@ pub enum ZoneInstruction<'z> {
     /// Match a Unicode property (by reference to keep the instruction small).
     UnicodeProperty(&'z UnicodeProperty<'z>),
 
+    /// Match a character of a class that no other instruction matches (by reference to keep the instruction small).
+    SimpleMatch(&'z ZoneSimpleMatch<'z>),
+
     /// Unconditional jump to target instruction.
     Jump(u32),
 
@@ -180,6 +183,8 @@ pub enum ZoneSimpleMatch<'z> {
     UnicodeProperty(&'z UnicodeProperty<'z>),
     /// Union of two matchers: matches if either alternative matches.
     Union(&'z ZoneSimpleMatch<'z>, &'z ZoneSimpleMatch<'z>),
+    /// Matches any character that the matcher does not.
+    Not(&'z ZoneSimpleMatch<'z>),
 }
 
 /// A range of code points of a character class, both ends included.

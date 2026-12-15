@@ -17,6 +17,7 @@ use core::cell::Cell;
 
 use ak::Zone;
 use ak::ZoneVec;
+use ak::unicode_utils::encode_utf16_surrogate_pair;
 use libunicode_rust::character_types::ResolvedProperty;
 
 use crate::ast::*;
@@ -742,7 +743,7 @@ impl<'z> Compiler<'z> {
             }
             Atom::BuiltinCharacterClass(class) => Some(ZoneSimpleMatch::BuiltinClass(*class)),
             Atom::CharacterClass(cc) => match &cc.body {
-                CharacterClassBody::Ranges(ranges_vec) => self.try_simple_match_for_ranges(ranges_vec, cc.negated),
+                CharacterClassBody::Ranges(ranges) => Some(self.simple_match_for_ranges(ranges, cc.negated)),
                 CharacterClassBody::UnicodeSet(expr) => self.try_simple_match_for_unicode_set(expr, cc.negated),
             },
             Atom::UnicodeProperty(up) => {
@@ -1181,108 +1182,16 @@ impl<'z> Compiler<'z> {
     fn compile_character_class(&mut self, cc: &CharacterClass<'z>) {
         match &cc.body {
             CharacterClassBody::Ranges(ranges) => {
-                let mut char_ranges = ZoneVec::new_in(self.zone);
-                let mut has_builtin = false;
-
-                let split_surrogates = !self.unicode && !self.unicode_sets;
-                for r in *ranges {
-                    match r {
-                        CharacterClassRange::Single(cp) => {
-                            if split_surrogates && *cp > 0xFFFF {
-                                let hi = ((*cp - 0x10000) >> 10) + 0xD800;
-                                let lo = ((*cp - 0x10000) & 0x3FF) + 0xDC00;
-                                char_ranges.push(CodePointRange { start: hi, end: hi });
-                                char_ranges.push(CodePointRange { start: lo, end: lo });
-                            } else {
-                                char_ranges.push(CodePointRange { start: *cp, end: *cp });
-                            }
-                        }
-                        CharacterClassRange::Range(lo, hi) => {
-                            char_ranges.push(CodePointRange { start: *lo, end: *hi });
-                        }
-                        CharacterClassRange::BuiltinClass(class)
-                            if let Some(builtin_ranges) = self.legacy_builtin_class_ranges(*class, cc.negated) =>
-                        {
-                            char_ranges.extend_from_slice(builtin_ranges);
-                        }
-                        CharacterClassRange::BuiltinClass(_) | CharacterClassRange::UnicodeProperty(_) => {
-                            has_builtin = true;
-                        }
-                    }
-                }
-
-                if has_builtin {
-                    // Complex class with builtins: emit as disjunction of
-                    // individual matchers.
-                    self.compile_complex_class(ranges, cc.negated);
-                } else {
-                    // Sort and merge ranges for binary search in the VM.
-                    normalize_char_ranges(&mut char_ranges);
-                    self.emit(ZoneInstruction::CharClass {
-                        ranges: char_ranges.into_slice(),
-                        negated: cc.negated,
-                    });
-                }
+                let instruction = match self.simple_match_for_ranges(ranges, cc.negated) {
+                    ZoneSimpleMatch::CharClass { ranges, negated } => ZoneInstruction::CharClass { ranges, negated },
+                    ZoneSimpleMatch::BuiltinClass(class) => ZoneInstruction::BuiltinClass(class),
+                    ZoneSimpleMatch::UnicodeProperty(property) => ZoneInstruction::UnicodeProperty(property),
+                    matcher => ZoneInstruction::SimpleMatch(self.zone.alloc(matcher)),
+                };
+                self.emit(instruction);
             }
             CharacterClassBody::UnicodeSet(expr) => {
                 self.compile_unicode_set_class(expr, cc.negated);
-            }
-        }
-    }
-
-    fn compile_complex_class(&mut self, ranges: &[CharacterClassRange<'z>], negated: bool) {
-        // For classes containing builtin escapes like [\d\w], we emit
-        // a split-based disjunction of each component.
-        // For negated classes with a single builtin, emit the negated builtin directly.
-        if negated {
-            // Optimization: [^\s] → \S, [^\d] → \D, [^\w] → \W
-            if ranges.len() == 1
-                && let CharacterClassRange::BuiltinClass(bc) = &ranges[0]
-            {
-                self.emit(ZoneInstruction::BuiltinClass(bc.negated()));
-                return;
-            }
-            // General case: [^\d\w] = (?!\d|\w).
-            let forward = !self.backward;
-            let look_start = self.emit(ZoneInstruction::LookStart {
-                positive: false,
-                forward,
-                end: u32::MAX,
-            });
-            self.compile_class_components_as_disjunction(ranges);
-            self.emit(ZoneInstruction::LookEnd);
-            let end = self.current_offset();
-            self.instructions[look_start as usize] = ZoneInstruction::LookStart {
-                positive: false,
-                forward,
-                end,
-            };
-            self.emit(ZoneInstruction::AnyChar { dot_all: true });
-        } else {
-            self.compile_class_components_as_disjunction(ranges);
-        }
-    }
-
-    fn compile_class_components_as_disjunction(&mut self, ranges: &[CharacterClassRange<'z>]) {
-        self.emit_split_chain(ranges, |s, r| s.compile_class_component(r));
-    }
-
-    fn compile_class_component(&mut self, range: &CharacterClassRange<'z>) {
-        match range {
-            CharacterClassRange::Single(cp) => {
-                self.emit_char_maybe_case_fold(*cp);
-            }
-            CharacterClassRange::Range(lo, hi) => {
-                self.emit(ZoneInstruction::CharClass {
-                    ranges: self.zone.alloc_slice_copy(&[CodePointRange { start: *lo, end: *hi }]),
-                    negated: false,
-                });
-            }
-            CharacterClassRange::BuiltinClass(bc) => {
-                self.emit(ZoneInstruction::BuiltinClass(*bc));
-            }
-            CharacterClassRange::UnicodeProperty(up) => {
-                self.emit_unicode_property(up.negated, up.name, up.value);
             }
         }
     }
@@ -1380,89 +1289,68 @@ impl<'z> Compiler<'z> {
         }
     }
 
-    /// Try to build a `ZoneSimpleMatch` for a `CharacterClassBody::Ranges`.
+    /// The matcher of a `CharacterClassBody::Ranges`, which always matches a single character.
     ///
-    /// If all elements are plain chars/ranges, returns a single `CharClass`.
-    /// If the class is non-negated and contains builtins or Unicode properties,
-    /// collects plain ranges into one `CharClass` and each builtin/property into its
-    /// own `ZoneSimpleMatch`, then folds them into a `Union`.
-    fn try_simple_match_for_ranges(
-        &self,
-        ranges_vec: &[CharacterClassRange<'z>],
-        negated: bool,
-    ) -> Option<ZoneSimpleMatch<'z>> {
-        let has_complex = ranges_vec.iter().any(|r| match r {
-            CharacterClassRange::BuiltinClass(class) => self.legacy_builtin_class_ranges(*class, negated).is_none(),
-            CharacterClassRange::UnicodeProperty(_) => true,
-            CharacterClassRange::Single(_) | CharacterClassRange::Range(..) => false,
-        });
-
-        if !has_complex {
-            let mut ranges = ZoneVec::new_in(self.zone);
-            for r in ranges_vec {
-                match r {
-                    CharacterClassRange::Single(c) => {
-                        if *c > 0xFFFF && !self.unicode && !self.unicode_sets {
-                            return None;
-                        }
-                        ranges.push(CodePointRange { start: *c, end: *c });
-                    }
-                    CharacterClassRange::Range(lo, hi) => {
-                        ranges.push(CodePointRange { start: *lo, end: *hi });
-                    }
-                    CharacterClassRange::BuiltinClass(class) => {
-                        ranges.extend_from_slice(self.legacy_builtin_class_ranges(*class, negated)?);
-                    }
-                    CharacterClassRange::UnicodeProperty(_) => return None,
-                }
-            }
-            normalize_char_ranges(&mut ranges);
-            return Some(ZoneSimpleMatch::CharClass {
-                ranges: ranges.into_slice(),
-                negated,
-            });
-        }
-
-        if negated {
-            return None;
-        }
-
+    /// If all elements are plain chars/ranges, this is a single `CharClass`. Otherwise, the plain chars and ranges are
+    /// one `CharClass` of a `Union` with each builtin and Unicode property.
+    fn simple_match_for_ranges(&self, ranges: &[CharacterClassRange<'z>], negated: bool) -> ZoneSimpleMatch<'z> {
         let mut plain_ranges = ZoneVec::new_in(self.zone);
         let mut union = None;
 
-        for r in ranges_vec {
-            match r {
-                CharacterClassRange::Single(c) => {
-                    if *c > 0xFFFF && !self.unicode && !self.unicode_sets {
-                        return None;
-                    }
-                    plain_ranges.push(CodePointRange { start: *c, end: *c });
+        for range in ranges {
+            match range {
+                CharacterClassRange::Single(cp) if *cp > 0xFFFF && !self.unicode => {
+                    // Without the u and v flags, the class has the surrogates of the pair as members of their own.
+                    let (high, low) = encode_utf16_surrogate_pair(*cp);
+                    plain_ranges.push(CodePointRange {
+                        start: high.into(),
+                        end: high.into(),
+                    });
+                    plain_ranges.push(CodePointRange {
+                        start: low.into(),
+                        end: low.into(),
+                    });
+                }
+                CharacterClassRange::Single(cp) => {
+                    plain_ranges.push(CodePointRange { start: *cp, end: *cp });
                 }
                 CharacterClassRange::Range(lo, hi) => {
                     plain_ranges.push(CodePointRange { start: *lo, end: *hi });
                 }
-                CharacterClassRange::BuiltinClass(bc) => {
-                    union = Some(self.add_to_union(union, ZoneSimpleMatch::BuiltinClass(*bc)));
-                }
-                CharacterClassRange::UnicodeProperty(up) => {
-                    if libunicode_rust::character_types::is_string_property(up.name) {
-                        return None;
+                CharacterClassRange::BuiltinClass(class) => {
+                    if let Some(builtin_ranges) = self.legacy_builtin_class_ranges(*class, negated) {
+                        plain_ranges.extend_from_slice(builtin_ranges);
+                    } else {
+                        union = Some(self.add_to_union(union, ZoneSimpleMatch::BuiltinClass(*class)));
                     }
-                    union = Some(self.add_to_union(union, ZoneSimpleMatch::UnicodeProperty(self.zone.alloc(*up))));
+                }
+                CharacterClassRange::UnicodeProperty(property) => {
+                    let property = ZoneSimpleMatch::UnicodeProperty(self.zone.alloc(*property));
+                    union = Some(self.add_to_union(union, property));
                 }
             }
         }
 
+        // Sort and merge ranges for binary search in the VM.
+        normalize_char_ranges(&mut plain_ranges);
+        let Some(mut union) = union else {
+            return ZoneSimpleMatch::CharClass {
+                ranges: plain_ranges.into_slice(),
+                negated,
+            };
+        };
         if !plain_ranges.is_empty() {
-            normalize_char_ranges(&mut plain_ranges);
             let plain = ZoneSimpleMatch::CharClass {
                 ranges: plain_ranges.into_slice(),
                 negated: false,
             };
-            union = Some(self.add_to_union(union, plain));
+            union = self.add_to_union(Some(union), plain);
         }
-
-        union
+        match union {
+            union if !negated => union,
+            ZoneSimpleMatch::BuiltinClass(class) => ZoneSimpleMatch::BuiltinClass(class.negated()),
+            union => ZoneSimpleMatch::Not(self.zone.alloc(union)),
+        }
     }
 
     /// Try to build a `ZoneSimpleMatch` for a `/v`-mode character class `UnicodeSet` body.

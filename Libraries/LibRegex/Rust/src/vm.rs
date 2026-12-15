@@ -597,6 +597,7 @@ fn first_filter_matches<I: Input>(program: &Program, input: I, pos: usize, filte
         SimpleMatch::Union(lhs, rhs) => {
             first_filter_matches(program, input, pos, lhs) || first_filter_matches(program, input, pos, rhs)
         }
+        SimpleMatch::Not(matcher) => !first_filter_matches(program, input, pos, matcher),
     }
 }
 
@@ -1038,6 +1039,7 @@ fn match_simple_with_modifiers(matcher: &SimpleMatch, cp: u32, modifiers: &Activ
         SimpleMatch::Union(lhs, rhs) => {
             match_simple_with_modifiers(lhs, cp, modifiers) || match_simple_with_modifiers(rhs, cp, modifiers)
         }
+        SimpleMatch::Not(matcher) => !match_simple_with_modifiers(matcher, cp, modifiers),
     }
 }
 
@@ -1052,6 +1054,7 @@ fn match_simple_match(matcher: &SimpleMatch, cp: u32) -> bool {
         SimpleMatch::BuiltinClass(class) => match_builtin_class(cp, *class, false),
         SimpleMatch::UnicodeProperty(data) => data.matches(cp, false),
         SimpleMatch::Union(lhs, rhs) => match_simple_match(lhs, cp) || match_simple_match(rhs, cp),
+        SimpleMatch::Not(matcher) => !match_simple_match(matcher, cp),
     }
 }
 
@@ -1948,6 +1951,11 @@ impl<'a, I: Input> Vm<'a, I> {
                 Instruction::UnicodeProperty(index) => {
                     let data = program.unicode_property(*index);
                     self.consume_char_if::<FAST>(|vm, cp| data.matches(cp, vm.modifiers.ignore_case && unicode))
+                }
+
+                Instruction::SimpleMatch(index) => {
+                    let matcher = program.matcher(*index);
+                    self.consume_char_if::<FAST>(|vm, cp| vm.match_simple(cp, matcher))
                 }
 
                 Instruction::Jump(target) => {
@@ -3083,6 +3091,7 @@ impl<'a, I: Input> Vm<'a, I> {
             }
             SimpleMatch::UnicodeProperty(data) => data.matches(cp, self.modifiers.ignore_case && self.program.unicode),
             SimpleMatch::Union(lhs, rhs) => self.match_simple(cp, lhs) || self.match_simple(cp, rhs),
+            SimpleMatch::Not(matcher) => !self.match_simple(cp, matcher),
         }
     }
 
@@ -3223,12 +3232,9 @@ impl<'a, I: Input> Vm<'a, I> {
                     count += 1;
                 }
             }
-            SimpleMatch::Union(lhs, rhs) => {
+            SimpleMatch::Union(..) | SimpleMatch::Not(_) => {
                 while *pos < len && count < limit {
-                    let cp = input.code_unit(*pos) as u32;
-                    if !match_simple_with_modifiers(lhs, cp, modifiers)
-                        && !match_simple_with_modifiers(rhs, cp, modifiers)
-                    {
+                    if !match_simple_with_modifiers(matcher, input.code_unit(*pos) as u32, modifiers) {
                         break;
                     }
                     *pos += 1;
