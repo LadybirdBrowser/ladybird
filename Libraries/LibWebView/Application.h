@@ -804,6 +804,9 @@ private:
         String permissions_json;
         // Whether the UI shows it, rather than a test answering it.
         bool is_shown { false };
+        // Whether the page is a toolbar popup, which closes as the shown prompt takes the focus.
+        bool is_of_popup { false };
+        bool outlives_its_page() const { return is_shown && is_of_popup; }
     };
     Vector<PendingExtensionPermissionPrompt> m_pending_extension_permission_prompts;
     u64 m_next_extension_permission_prompt_id { 1 };
