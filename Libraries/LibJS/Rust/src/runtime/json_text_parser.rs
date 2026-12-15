@@ -617,7 +617,6 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
     }
 
     fn parse_text(mut self) -> ThrowCompletionOr<Value> {
-        self.skip_whitespace();
         let value = self.parse_value()?;
         self.skip_whitespace();
         if self.position != self.units.len() {
@@ -627,6 +626,7 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
     }
 
     fn parse_value(&mut self) -> ThrowCompletionOr<Value> {
+        self.skip_whitespace();
         match self.peek() {
             Some(0x7B) => self.parse_object(),
             Some(0x5B) => self.parse_array(),
@@ -710,7 +710,6 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
                     break;
                 }
                 self.position += prefix.len();
-                self.skip_whitespace();
                 let value = self.parse_value()?;
                 self.values.borrow_mut().push(value);
                 matched_count = index + 1;
@@ -774,7 +773,6 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             };
             self.skip_whitespace();
             self.consume(b':')?;
-            self.skip_whitespace();
 
             if can_predict {
                 if prefix_count < PredictedObjectShape::MAX_PROPERTIES
@@ -850,7 +848,6 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             match self.peek() {
                 Some(0x2C) => {
                     self.position += 1;
-                    self.skip_whitespace();
                 }
                 Some(0x5D) => {
                     self.position += 1;
