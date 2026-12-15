@@ -32,8 +32,19 @@ browser.webRequest.onBeforeRequest.addListener(
     { urls: ["*://*.requestbody.localhost/*"] }
 );
 
+// NB: The extension has no webRequestBlocking permission, so a blocking listener throws.
+const blockingListeners = [];
+for (const eventName of ["onBeforeRequest", "onAuthRequired"]) {
+    try {
+        browser.webRequest[eventName].addListener(() => {}, { urls: ["*://*.requestbody.localhost/*"] }, ["blocking"]);
+        blockingListeners.push(`blocking ${eventName}: added`);
+    } catch (error) {
+        blockingListeners.push(`blocking ${eventName}: ${error.constructor.name}: ${error.message}`);
+    }
+}
+
 browser.runtime.onMessage.addListener(token => {
-    const lines = [];
+    const lines = [...blockingListeners];
     for (const [name, events] of seen) {
         if (name.endsWith(token)) lines.push(`${name.slice(0, -token.length - 1)}: ${events.join("; ")}`);
     }
