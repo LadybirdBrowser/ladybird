@@ -1,0 +1,318 @@
+diff --git a/src/gpu/ganesh/mtl/GrMtlAttachment.mm b/src/gpu/ganesh/mtl/GrMtlAttachment.mm
+index d2efb45..5974e8e 100644
+--- a/src/gpu/ganesh/mtl/GrMtlAttachment.mm
++++ b/src/gpu/ganesh/mtl/GrMtlAttachment.mm
+@@ -103,6 +103,9 @@
+             textureUsage |= MTLTextureUsageRenderTarget;
+         }
+     }
++    if (mipLevels == 1 && gpu->drawsUploadsToFormat(format)) {
++        textureUsage |= MTLTextureUsageRenderTarget;
++    }
+ 
+     return GrMtlAttachment::Make(gpu, dimensions, usageFlags, numSamples, format, mipLevels,
+                                  textureUsage, storageMode, budgeted);
+diff --git a/src/gpu/ganesh/mtl/GrMtlBuffer.h b/src/gpu/ganesh/mtl/GrMtlBuffer.h
+index 978a95b..a3efcdd 100644
+--- a/src/gpu/ganesh/mtl/GrMtlBuffer.h
++++ b/src/gpu/ganesh/mtl/GrMtlBuffer.h
+@@ -55,6 +55,8 @@ private:
+     void onSetLabel() override;
+ 
+     bool fIsDynamic;
++    // Ladybird: Whether the CPU writes the first content of a static buffer.
++    bool fIsStaticAndShared;
+     id<MTLBuffer> fMtlBuffer;
+ 
+     using INHERITED = GrGpuBuffer;
+diff --git a/src/gpu/ganesh/mtl/GrMtlBuffer.mm b/src/gpu/ganesh/mtl/GrMtlBuffer.mm
+index 00a3c74..b455fcf 100644
+--- a/src/gpu/ganesh/mtl/GrMtlBuffer.mm
++++ b/src/gpu/ganesh/mtl/GrMtlBuffer.mm
+@@ -49,7 +49,8 @@
+ GrMtlBuffer::GrMtlBuffer(GrMtlGpu* gpu, size_t size, GrGpuBufferType intendedType,
+                          GrAccessPattern accessPattern, std::string_view label)
+         : INHERITED(gpu, size, intendedType, accessPattern, label)
+-        , fIsDynamic(accessPattern != kStatic_GrAccessPattern) {
++        , fIsDynamic(accessPattern != kStatic_GrAccessPattern)
++        , fIsStaticAndShared(!fIsDynamic && !gpu->mtlCaps().isMac()) {
+     NSUInteger options = 0;
+     if (@available(macOS 10.11, iOS 9.0, tvOS 9.0, *)) {
+         if (fIsDynamic) {
+@@ -63,7 +64,8 @@
+             options |= MTLResourceStorageModeShared;
+ #endif
+         } else {
+-            options |= MTLResourceStorageModePrivate;
++            options |= fIsStaticAndShared ? MTLResourceStorageModeShared
++                                          : MTLResourceStorageModePrivate;
+         }
+     }
+ 
+@@ -93,6 +95,12 @@
+         this->internalUnmap(offset, size);
+         return true;
+     }
++    // Ladybird: Static buffers are only updated without preserving their content to fill them once
++    // they are made, before the GPU reads them.
++    if (fIsStaticAndShared && !preserve) {
++        memcpy(SkTAddOffset<void>(fMtlBuffer.contents, offset), src, size);
++        return true;
++    }
+     // Update via transfer buffer.
+ 
+     // We have to respect the transfer alignment. So we may transfer some extra bytes before and
+diff --git a/src/gpu/ganesh/mtl/GrMtlCommandBuffer.h b/src/gpu/ganesh/mtl/GrMtlCommandBuffer.h
+index d5e4946..67fa4a0 100644
+--- a/src/gpu/ganesh/mtl/GrMtlCommandBuffer.h
++++ b/src/gpu/ganesh/mtl/GrMtlCommandBuffer.h
+@@ -42,6 +42,9 @@ public:
+     }
+ 
+     id<MTLBlitCommandEncoder> getBlitCommandEncoder();
++    // Ladybird: GrMtlOpsRenderPass never draws with this encoder, as it relies on state that is not
++    // set here.
++    id<MTLRenderCommandEncoder> getUploadCommandEncoder(id<MTLTexture>, bool overwritesTexture);
+     // Tries to reuse current renderCommandEncoder if possible
+     GrMtlRenderCommandEncoder* getRenderCommandEncoder(MTLRenderPassDescriptor*,
+                                                        const GrMtlPipelineState*,
+@@ -96,6 +99,8 @@ private:
+     GrMtlCommandBuffer(id<MTLCommandBuffer> cmdBuffer)
+         : fCmdBuffer(cmdBuffer)
+         , fActiveBlitCommandEncoder(nil)
++        , fActiveUploadCommandEncoder(nil)
++        , fActiveUploadTexture(nil)
+         , fActiveRenderCommandEncoder(nil)
+         , fPreviousRenderPassDescriptor(nil)
+         , fHasWork(false) {}
+@@ -111,6 +116,8 @@ private:
+ 
+     id<MTLCommandBuffer>        fCmdBuffer;
+     id<MTLBlitCommandEncoder>   fActiveBlitCommandEncoder;
++    id<MTLRenderCommandEncoder> fActiveUploadCommandEncoder;
++    id<MTLTexture>              fActiveUploadTexture;
+     std::unique_ptr<GrMtlRenderCommandEncoder> fActiveRenderCommandEncoder;
+     MTLRenderPassDescriptor*    fPreviousRenderPassDescriptor;
+     bool                        fHasWork;
+diff --git a/src/gpu/ganesh/mtl/GrMtlCommandBuffer.mm b/src/gpu/ganesh/mtl/GrMtlCommandBuffer.mm
+index 11f5049..fefee4c 100644
+--- a/src/gpu/ganesh/mtl/GrMtlCommandBuffer.mm
++++ b/src/gpu/ganesh/mtl/GrMtlCommandBuffer.mm
+@@ -77,6 +77,29 @@
+     return fActiveBlitCommandEncoder;
+ }
+ 
++id<MTLRenderCommandEncoder> GrMtlCommandBuffer::getUploadCommandEncoder(id<MTLTexture> texture,
++                                                                        bool overwritesTexture) {
++    if (fActiveUploadCommandEncoder && fActiveUploadTexture == texture) {
++        return fActiveUploadCommandEncoder;
++    }
++
++    this->endAllEncoding();
++    if (fCmdBuffer.status != MTLCommandBufferStatusNotEnqueued) {
++        NSLog(@"GrMtlCommandBuffer: tried to create an upload encoder while in invalid state.");
++        return nil;
++    }
++    MTLRenderPassDescriptor* descriptor = [MTLRenderPassDescriptor renderPassDescriptor];
++    descriptor.colorAttachments[0].texture = texture;
++    descriptor.colorAttachments[0].loadAction =
++            overwritesTexture ? MTLLoadActionDontCare : MTLLoadActionLoad;
++    descriptor.colorAttachments[0].storeAction = MTLStoreActionStore;
++    fActiveUploadCommandEncoder = [fCmdBuffer renderCommandEncoderWithDescriptor:descriptor];
++    fActiveUploadTexture = texture;
++    fHasWork = true;
++
++    return fActiveUploadCommandEncoder;
++}
++
+ static bool compatible(const MTLRenderPassAttachmentDescriptor* first,
+                        const MTLRenderPassAttachmentDescriptor* second,
+                        const GrMtlPipelineState* pipelineState) {
+@@ -215,6 +238,11 @@ static bool compatible(const MTLRenderPassAttachmentDescriptor* first,
+         [fActiveBlitCommandEncoder endEncoding];
+         fActiveBlitCommandEncoder = nil;
+     }
++    if (fActiveUploadCommandEncoder) {
++        [fActiveUploadCommandEncoder endEncoding];
++        fActiveUploadCommandEncoder = nil;
++        fActiveUploadTexture = nil;
++    }
+ }
+ 
+ void GrMtlCommandBuffer::encodeSignalEvent(sk_sp<GrMtlEvent> event, uint64_t eventValue) {
+diff --git a/src/gpu/ganesh/mtl/GrMtlGpu.h b/src/gpu/ganesh/mtl/GrMtlGpu.h
+index c440d97..b2a4cd2 100644
+--- a/src/gpu/ganesh/mtl/GrMtlGpu.h
++++ b/src/gpu/ganesh/mtl/GrMtlGpu.h
+@@ -52,6 +52,10 @@ public:
+ 
+     GrStagingBufferManager* stagingBufferManager() override { return &fStagingBufferManager; }
+ 
++    // Ladybird: On Apple GPUs, the driver holds well over 100 MB for seconds after any blit command,
++    // so textures of the common formats are uploaded by drawing into them.
++    bool drawsUploadsToFormat(MTLPixelFormat) const;
++
+     GrMtlCommandBuffer* commandBuffer();
+ 
+     enum SyncQueue {
+@@ -259,6 +263,8 @@ private:
+                          const GrMipLevel texels[],
+                          int mipLevels);
+ 
++    id<MTLRenderPipelineState> uploadPipelineState(MTLPixelFormat);
++
+     // Function that fills texture levels with transparent black based on levelMask.
+     bool clearTexture(GrMtlTexture*, size_t bbp, uint32_t levelMask);
+ 
+@@ -313,6 +319,7 @@ private:
+     GrMtlResourceProvider fResourceProvider;
+     GrStagingBufferManager fStagingBufferManager;
+     GrRingBuffer fUniformsRingBuffer;
++    NSMutableDictionary<NSNumber*, id<MTLRenderPipelineState>>* fUploadPipelineStates;
+ 
+     bool fDisconnected;
+ 
+diff --git a/src/gpu/ganesh/mtl/GrMtlGpu.mm b/src/gpu/ganesh/mtl/GrMtlGpu.mm
+index 34e2cc2..70eafd6 100644
+--- a/src/gpu/ganesh/mtl/GrMtlGpu.mm
++++ b/src/gpu/ganesh/mtl/GrMtlGpu.mm
+@@ -95,6 +95,7 @@
+         , fResourceProvider(this)
+         , fStagingBufferManager(this)
+         , fUniformsRingBuffer(this, 128 * 1024, 256, GrGpuBufferType::kUniform)
++        , fUploadPipelineStates([[NSMutableDictionary alloc] init])
+         , fDisconnected(false) {
+     fMtlCaps.reset(new GrMtlCaps(options, fDevice));
+     this->initCaps(fMtlCaps);
+@@ -145,6 +146,7 @@
+     fStagingBufferManager.reset();
+ 
+     fResourceProvider.destroyResources();
++    fUploadPipelineStates = nil;
+ 
+     fQueue = nil;
+     fDevice = nil;
+@@ -310,6 +312,75 @@ static bool check_max_blit_width(int widthInPixels) {
+     return true;
+ }
+ 
++bool GrMtlGpu::drawsUploadsToFormat(MTLPixelFormat format) const {
++    if (this->mtlCaps().isMac()) {
++        return false;
++    }
++    return format == MTLPixelFormatR8Unorm || format == MTLPixelFormatRGBA8Unorm ||
++           format == MTLPixelFormatBGRA8Unorm;
++}
++
++id<MTLRenderPipelineState> GrMtlGpu::uploadPipelineState(MTLPixelFormat format) {
++    SkASSERT(this->drawsUploadsToFormat(format));
++    if (id<MTLRenderPipelineState> pipelineState = fUploadPipelineStates[@(format)]) {
++        return pipelineState;
++    }
++
++    static const char* const kShaders = R"(
++#include <metal_stdlib>
++using namespace metal;
++
++vertex float4 coverEverything(uint vertexID [[vertex_id]]) {
++    return float4(vertexID == 1 ? 3.0 : -1.0, vertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
++}
++
++static uint texelIndex(float4 position, packed_uint3 leftTopWidth) {
++    uint2 texel = uint2(position.xy) - uint2(leftTopWidth[0], leftTopWidth[1]);
++    return texel.y * leftTopWidth[2] + texel.x;
++}
++
++fragment float4 uploadR8(float4 position [[position]],
++                         constant packed_uint3& leftTopWidth [[buffer(0)]],
++                         const device uchar* texels [[buffer(1)]]) {
++    return float4(float(texels[texelIndex(position, leftTopWidth)]) / 255.0, 0.0, 0.0, 1.0);
++}
++
++fragment float4 uploadRGBA8(float4 position [[position]],
++                            constant packed_uint3& leftTopWidth [[buffer(0)]],
++                            const device uchar4* texels [[buffer(1)]]) {
++    return float4(texels[texelIndex(position, leftTopWidth)]) / 255.0;
++}
++
++fragment float4 uploadBGRA8(float4 position [[position]],
++                            constant packed_uint3& leftTopWidth [[buffer(0)]],
++                            const device uchar4* texels [[buffer(1)]]) {
++    return float4(texels[texelIndex(position, leftTopWidth)]).bgra / 255.0;
++}
++)";
++    auto errorHandler = this->getContext()->priv().getShaderErrorHandler();
++    id<MTLLibrary> library = GrCompileMtlShaderLibrary(this, {kShaders}, errorHandler);
++    if (!library) {
++        return nil;
++    }
++
++    auto descriptor = [[MTLRenderPipelineDescriptor alloc] init];
++    descriptor.vertexFunction = [library newFunctionWithName:@"coverEverything"];
++    descriptor.fragmentFunction =
++            [library newFunctionWithName:format == MTLPixelFormatR8Unorm      ? @"uploadR8"
++                                         : format == MTLPixelFormatRGBA8Unorm ? @"uploadRGBA8"
++                                                                              : @"uploadBGRA8"];
++    descriptor.colorAttachments[0].pixelFormat = format;
++    NSError* error = nil;
++    id<MTLRenderPipelineState> pipelineState =
++            [fDevice newRenderPipelineStateWithDescriptor:descriptor error:&error];
++    if (!pipelineState) {
++        NSLog(@"Unable to create the pipeline that uploads textures: %@", error);
++        return nil;
++    }
++    fUploadPipelineStates[@(format)] = pipelineState;
++    return pipelineState;
++}
++
+ bool GrMtlGpu::uploadToTexture(GrMtlTexture* tex,
+                                SkIRect rect,
+                                GrColorType dataColorType,
+@@ -359,8 +430,17 @@ static bool check_max_blit_width(int widthInPixels) {
+     SkASSERT(combinedBufferSize);
+ 
+ 
++    id<MTLRenderPipelineState> uploadPipelineState = nil;
++    if (mtlTexture.mipmapLevelCount == 1 && (mtlTexture.usage & MTLTextureUsageRenderTarget) &&
++        this->drawsUploadsToFormat(mtlTexture.pixelFormat)) {
++        uploadPipelineState = this->uploadPipelineState(mtlTexture.pixelFormat);
++    }
++
+     // offset value must be a multiple of the destination texture's pixel size in bytes
+     size_t alignment = std::max(bpp, this->mtlCaps().getMinBufferAlignment());
++    if (uploadPipelineState) {
++        alignment = std::max(alignment, sizeof(uint32_t));
++    }
+     GrStagingBufferManager::Slice slice = fStagingBufferManager.allocateStagingBufferSlice(
+             combinedBufferSize, alignment);
+     if (!slice.fBuffer) {
+@@ -369,6 +449,29 @@ static bool check_max_blit_width(int widthInPixels) {
+     char* bufferData = (char*)slice.fOffsetMapPtr;
+     GrMtlBuffer* mtlBuffer = static_cast<GrMtlBuffer*>(slice.fBuffer);
+ 
++    if (uploadPipelineState) {
++        const size_t trimRowBytes = rect.width() * bpp;
++        SkRectMemcpy(bufferData, trimRowBytes, texels[0].fPixels, texels[0].fRowBytes, trimRowBytes,
++                     rect.height());
++
++        const bool overwritesTexture = rect == SkIRect::MakeSize(tex->dimensions());
++        id<MTLRenderCommandEncoder> encoder =
++                this->commandBuffer()->getUploadCommandEncoder(mtlTexture, overwritesTexture);
++        if (!encoder) {
++            return false;
++        }
++        const uint32_t leftTopWidth[3] = {(uint32_t)rect.left(), (uint32_t)rect.top(),
++                                          (uint32_t)rect.width()};
++        [encoder setRenderPipelineState:uploadPipelineState];
++        [encoder setScissorRect:MTLScissorRect{(NSUInteger)rect.left(), (NSUInteger)rect.top(),
++                                               (NSUInteger)rect.width(),
++                                               (NSUInteger)rect.height()}];
++        [encoder setFragmentBytes:leftTopWidth length:sizeof(leftTopWidth) atIndex:0];
++        [encoder setFragmentBuffer:mtlBuffer->mtlBuffer() offset:slice.fOffset atIndex:1];
++        [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
++        return true;
++    }
++
+     int currentWidth = rect.width();
+     int currentHeight = rect.height();
+     SkDEBUGCODE(int layerHeight = tex->height());
