@@ -259,11 +259,13 @@ pub enum Action {
     },
     /// search.query() and search.search(): searches for the text with the search engine with the name, or the default
     /// one, in the tab with the ID, or in a new window opened from the window with the key, or in a new tab, and
-    /// resolves with nothing.
+    /// resolves with nothing. With `opens_window`, as windows.create() does from a window that no UI knows, the
+    /// search in a new tab is refused where a UI places tabs in windows.
     Search {
         text: String,
         engine: Option<String>,
         tab_id: Option<u64>,
+        opens_window: bool,
         window_key: Option<u64>,
     },
     /// search.get(): resolves with the search engines of the browser.
@@ -1084,14 +1086,17 @@ impl TabAccess {
                 };
                 // NB: As windows.create() does, a new window opens from the window that the caller acts from. Where no UI
                 //     places tabs in windows, a new tab is a window of its own.
-                let window_key = match disposition {
-                    Some("NEW_WINDOW") => current_window.and_then(|id| windows::key_of(id, windows)),
-                    _ => None,
+                let opens_window = disposition == Some("NEW_WINDOW");
+                let window_key = if opens_window {
+                    current_window.and_then(|id| windows::key_of(id, windows))
+                } else {
+                    None
                 };
                 Ok(Action::Search {
                     text: text.to_owned(),
                     engine,
                     tab_id,
+                    opens_window,
                     window_key,
                 })
             }
