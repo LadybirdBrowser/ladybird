@@ -8,6 +8,7 @@
 #include <AK/Array.h>
 #include <Hub/Application.h>
 #include <Hub/ConnectionFromUI.h>
+#include <Hub/HubReplies.h>
 #include <Hub/HubRustFFI.h>
 #include <Hub/HubServerEndpoint.h>
 #include <Hub/Proxies.h>
@@ -796,70 +797,10 @@ void hub_system_time_zone_changed()
     });
 }
 
-void hub_translator_language_detected(u64 request_id, Arguments::TranslatorLanguageDetected& arguments)
-{
-    auto& language = arguments.language;
-    if (auto* translator = TranslatorInUI::the())
-        translator->did_detect_language(request_id, move(language));
-}
-
-void hub_translator_target_languages_ready(u64 request_id, Arguments::TranslatorTargetLanguagesReady& arguments)
-{
-    auto& target_languages = arguments.target_languages;
-    if (auto* translator = TranslatorInUI::the())
-        translator->did_get_target_languages(request_id, move(target_languages));
-}
-
-void hub_translator_translation_finished(u64 request_id, Arguments::TranslatorTranslationFinished& arguments)
-{
-    auto& runs = arguments.runs;
-    if (auto* translator = TranslatorInUI::the())
-        translator->did_translate(request_id, move(runs));
-}
-
 void hub_translator_languages_changed()
 {
     if (auto* translator = TranslatorInUI::the(); translator && translator->on_languages_changed)
         translator->on_languages_changed();
-}
-
-void hub_spell_checker_checked(u64 request_id, Arguments::SpellCheckerChecked& arguments)
-{
-    auto& errors = arguments.errors;
-    if (auto* spell_checker = SpellCheckerInUI::the())
-        spell_checker->did_check(request_id, move(errors));
-}
-
-void hub_spell_checker_guessed(u64 request_id, Arguments::SpellCheckerGuessed& arguments)
-{
-    auto& guesses = arguments.guesses;
-    if (auto* spell_checker = SpellCheckerInUI::the())
-        spell_checker->did_guess(request_id, move(guesses));
-}
-
-void hub_spell_checker_suggested(u64 request_id, Arguments::SpellCheckerSuggested& arguments)
-{
-    auto& suggestion = arguments.suggestion;
-    if (auto* spell_checker = SpellCheckerInUI::the())
-        spell_checker->did_suggest(request_id, move(suggestion));
-}
-
-void hub_spell_checker_found_text_replacement(u64 request_id, Arguments::SpellCheckerFoundTextReplacement& arguments)
-{
-    auto& replacement = arguments.replacement;
-    if (auto* spell_checker = SpellCheckerInUI::the())
-        spell_checker->did_find_text_replacement(request_id, move(replacement));
-}
-
-void hub_external_url_handler_resolved(u64 request_id, Arguments::ExternalUrlHandlerResolved& arguments)
-{
-    auto& [handler_id, application_name, is_ladybird] = arguments;
-    Application::the().did_resolve_external_url_handler(request_id, handler_id, move(application_name), is_ladybird);
-}
-
-void hub_external_url_launched(u64 request_id, bool launched)
-{
-    Application::the().did_launch_external_url(request_id, launched);
 }
 
 void hub_cancel_download(u64 id)
@@ -950,24 +891,6 @@ void hub_closed_tabs_changed()
     WebView::ExtensionPlaces::closed_tabs_changed();
 }
 
-void hub_answer_clipboard_text(u64 request_id, Arguments::AnswerClipboardText& arguments)
-{
-    auto& text = arguments.text;
-    Application::the().did_read_clipboard_text(request_id, move(text));
-}
-
-void hub_answer_clipboard_item(u64 request_id, Arguments::AnswerClipboardItem& arguments)
-{
-    auto& item = arguments.item;
-    Application::the().did_read_clipboard_item(request_id, move(item));
-}
-
-void hub_answer_download_path(u64 request_id, Arguments::AnswerDownloadPath& arguments)
-{
-    auto& path = arguments.path;
-    Application::the().did_get_download_path(request_id, move(path));
-}
-
 void hub_update_settings(u64 change_id, Arguments::UpdateSettings& arguments)
 {
     auto& changes_json = arguments.changes_json;
@@ -981,29 +904,6 @@ void hub_set_private_force_dark_for_host(Arguments::SetPrivateForceDarkForHost& 
         Application::settings().set_force_dark_for_host(host, *enabled, WebView::IsPrivate::Yes);
     else
         Application::settings().reset_private_force_dark_for_host(host);
-}
-
-void hub_view_answer(View* view, u64 answer_id, bool answer)
-{
-    view->did_get_answer(answer_id, answer);
-}
-
-void hub_view_answer_permission_request(View* view, u64 answer_id, Arguments::ViewAnswerPermissionRequest& arguments)
-{
-    auto& outcome = arguments.outcome;
-    view->did_get_permission_answer(answer_id, outcome);
-}
-
-void hub_view_answer_passkey_choice(View* view, u64 answer_id, Arguments::ViewAnswerPasskeyChoice& arguments)
-{
-    auto& index = arguments.index;
-    view->did_get_passkey_choice(answer_id, index);
-}
-
-void hub_view_answer_pin(View* view, u64 answer_id, Arguments::ViewAnswerPin& arguments)
-{
-    auto& pin = arguments.pin;
-    view->did_get_pin(answer_id, move(pin));
 }
 
 void hub_destroy_view(u64 view_id)

@@ -28,6 +28,17 @@ macro_rules! application_commands {
     };
 }
 
+macro_rules! replies {
+    ($($method:ident => $message:ident),* $(,)?) => {
+        $(
+            fn $method(&mut self, message: messages::$message) -> Result<(), Misbehavior> {
+                message.apply(&self.replies);
+                Ok(())
+            }
+        )*
+    };
+}
+
 macro_rules! view_commands {
     ($lookup:ident $(, $after:ident)? { $($method:ident => $message:ident),* $(,)? }) => {
         view_commands!(@each [$lookup $(, $after)?] $($method => $message),*);
@@ -306,6 +317,21 @@ impl Handler for Rc<Service> {
         Ok(message.apply())
     }
 
+    replies! {
+        answer_download_path => AnswerDownloadPath,
+        answer_clipboard_text => AnswerClipboardText,
+        answer_clipboard_item => AnswerClipboardItem,
+        external_url_handler_resolved => ExternalUrlHandlerResolved,
+        external_url_launched => ExternalUrlLaunched,
+        translator_language_detected => TranslatorLanguageDetected,
+        translator_target_languages_ready => TranslatorTargetLanguagesReady,
+        translator_translation_finished => TranslatorTranslationFinished,
+        spell_checker_checked => SpellCheckerChecked,
+        spell_checker_guessed => SpellCheckerGuessed,
+        spell_checker_suggested => SpellCheckerSuggested,
+        spell_checker_found_text_replacement => SpellCheckerFoundTextReplacement,
+    }
+
     application_commands! {
         ui_did_start => UiDidStart,
         add_web_ui_page => AddWebUiPage,
@@ -360,16 +386,7 @@ impl Handler for Rc<Service> {
         gamepad_disconnected => GamepadDisconnected,
         gamepad_states_changed => GamepadStatesChanged,
         system_time_zone_changed => SystemTimeZoneChanged,
-        translator_language_detected => TranslatorLanguageDetected,
-        translator_target_languages_ready => TranslatorTargetLanguagesReady,
-        translator_translation_finished => TranslatorTranslationFinished,
         translator_languages_changed => TranslatorLanguagesChanged,
-        spell_checker_checked => SpellCheckerChecked,
-        spell_checker_guessed => SpellCheckerGuessed,
-        spell_checker_suggested => SpellCheckerSuggested,
-        spell_checker_found_text_replacement => SpellCheckerFoundTextReplacement,
-        external_url_handler_resolved => ExternalUrlHandlerResolved,
-        external_url_launched => ExternalUrlLaunched,
         cancel_download => CancelDownload,
         pause_download => PauseDownload,
         resume_download => ResumeDownload,
@@ -387,9 +404,6 @@ impl Handler for Rc<Service> {
         extension_closed_tabs_read => ExtensionClosedTabsRead,
         extension_closed_tab_restored => ExtensionClosedTabRestored,
         closed_tabs_changed => ClosedTabsChanged,
-        answer_clipboard_text => AnswerClipboardText,
-        answer_clipboard_item => AnswerClipboardItem,
-        answer_download_path => AnswerDownloadPath,
         update_settings => UpdateSettings,
         set_private_force_dark_for_host => SetPrivateForceDarkForHost,
         destroy_view => DestroyView,

@@ -192,16 +192,7 @@ public:
 
     static TranslatorInUI* the();
 
-    void did_detect_language(u64 request_id, Optional<String> language);
-    void did_get_target_languages(u64 request_id, Vector<TargetLanguage>);
-    void did_translate(u64 request_id, Optional<Vector<Web::TranslationRun>>);
-
 private:
-    struct PendingTranslation {
-        SessionId session_id { 0 };
-        Function<void(Optional<Vector<Web::TranslationRun>>)> on_complete;
-    };
-
     virtual void detect_language(Web::TranslationLanguageSample const&, Function<void(Optional<String>)> on_complete) override;
     virtual void target_languages(String const& source_language, Vector<String> const& candidates, Function<void(Vector<TargetLanguage>)> on_complete) override;
     virtual SessionId create_session(String const& source_language, String const& target_language, bool prefer_higher_quality) override;
@@ -210,24 +201,12 @@ private:
     virtual void translate(SessionId, Web::TranslationUnit, Function<void(Optional<Vector<Web::TranslationRun>>)> on_complete) override;
     virtual void open_language_download_settings() override;
 
-    HashMap<u64, Function<void(Optional<String>)>> m_pending_detections;
-    HashMap<u64, Function<void(Vector<TargetLanguage>)>> m_pending_target_languages;
-    HashMap<u64, PendingTranslation> m_pending_translations;
-    u64 m_next_request_id { 1 };
     SessionId m_next_session_id { 1 };
 };
 
 class SpellCheckerInUI final : public WebView::SpellChecker {
 public:
     SpellCheckerInUI(bool learns_for_every_tag, bool can_suggest);
-    virtual ~SpellCheckerInUI() override;
-
-    static SpellCheckerInUI* the();
-
-    void did_check(u64 request_id, Vector<Web::SpellingError>);
-    void did_guess(u64 request_id, Vector<Utf16String>);
-    void did_suggest(u64 request_id, Optional<Web::WritingSuggestion>);
-    void did_find_text_replacement(u64 request_id, Optional<Web::TextReplacement>);
 
 private:
     virtual DocumentTag create_document_tag() override;
@@ -241,11 +220,6 @@ private:
     virtual void suggest(DocumentTag, Utf16String const& text, u32 caret_offset, Function<void(Optional<Web::WritingSuggestion>)> on_complete) override;
     virtual void find_text_replacement(DocumentTag, Utf16String const& text, Function<void(Optional<Web::TextReplacement>)> on_complete) override;
 
-    HashMap<u64, Function<void(Vector<Web::SpellingError>)>> m_pending_checks;
-    HashMap<u64, Function<void(Vector<Utf16String>)>> m_pending_guesses;
-    HashMap<u64, Function<void(Optional<Web::WritingSuggestion>)>> m_pending_suggestions;
-    HashMap<u64, Function<void(Optional<Web::TextReplacement>)>> m_pending_text_replacements;
-    u64 m_next_request_id { 1 };
     DocumentTag m_next_document_tag { 1 };
     bool m_learns_for_every_tag { true };
     bool m_can_suggest { false };

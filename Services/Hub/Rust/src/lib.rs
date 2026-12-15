@@ -18,5 +18,6 @@ mod commands;
 mod connection;
 mod ipc_types;
 mod process;
+mod replies;
 mod ui_exit;
 mod view;

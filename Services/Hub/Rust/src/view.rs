@@ -5,6 +5,7 @@
  */
 
 use crate::connection::Service;
+use crate::replies::Replies;
 use crate::rust_panic::abort_on_panic;
 use ak::Span;
 use libipc_rust::cpp_connection::RawAttachment;
@@ -48,6 +49,7 @@ impl Drop for NativeView {
 pub(crate) struct View(Rc<ViewState>);
 
 struct ViewState {
+    replies: Replies,
     native: NativeView,
     last_state: RefCell<Vec<u8>>,
     awaiting_first_frame: Cell<bool>,
@@ -57,11 +59,16 @@ struct ViewState {
 impl View {
     pub(crate) fn new(native: NativeView) -> Self {
         Self(Rc::new(ViewState {
+            replies: Replies::default(),
             native,
             last_state: RefCell::default(),
             awaiting_first_frame: Cell::new(false),
             wants_frame_notifications: Cell::new(false),
         }))
+    }
+
+    pub(crate) fn replies(&self) -> &Replies {
+        &self.0.replies
     }
 
     pub(crate) fn as_ptr(&self) -> *mut CppView {
