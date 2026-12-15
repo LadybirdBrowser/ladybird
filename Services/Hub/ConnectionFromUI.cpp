@@ -19,15 +19,6 @@ namespace Hub {
 
 static ConnectionFromUI* s_the;
 
-ErrorOr<NonnullOwnPtr<ConnectionFromUI>> ConnectionFromUI::create(IPC::TransportHandle handle)
-{
-    FFI::Service const* service = nullptr;
-    TRY(handle.hand_over_to_rust([&](auto transport) { service = FFI::hub_connect(&Application::the().browser(), transport); }));
-    if (!service)
-        return Error::from_string_literal("Could not connect to the UI");
-    return adopt_own(*new ConnectionFromUI(*service));
-}
-
 ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
     : m_service(service)
 {
@@ -80,7 +71,6 @@ ConnectionFromUI::~ConnectionFromUI()
     WebView::ExtensionPlaces::set_ui_bookmarks_handler({});
     WebView::ExtensionPlaces::set_ui_sessions_handler({});
     s_the = nullptr;
-    FFI::hub_disconnect(&m_service);
 }
 
 ConnectionFromUI* ConnectionFromUI::the()
