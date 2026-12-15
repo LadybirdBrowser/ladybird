@@ -56,11 +56,8 @@ pub(crate) enum MarkerContent<'a> {
 pub(crate) struct GeneratedContent {
     /// The text each pseudo-element's content resolved to, the way accessibility reads it.
     accessible_texts: crate::cow_map::CowMap<CounterOwner, Vec<u16>>,
-    /// The counter styles the box built for a pseudo-element was rendered from, one per
-    /// `counter()` or `counters()` the content names and one for the counter style a normal
-    /// marker shows. A later style change compares what the pseudo-element's record names now
-    /// against this to decide whether the box has to be rebuilt.
-    content_counter_styles_in_use: crate::cow_map::CowMap<CounterOwner, Vec<Option<Arc<CounterStyle>>>>,
+    /// Owners whose generated content can change when a counter value changes.
+    owners_showing_counter_values: crate::cow_map::CowSet<CounterOwner>,
 }
 
 impl GeneratedContent {
@@ -74,18 +71,13 @@ impl GeneratedContent {
     /// changes: a `counter()` or `counters()` of its content, or the counter style its marker shows, that represents
     /// some values differently.
     pub(crate) fn shows_counter_value(&self, owner: CounterOwner) -> bool {
-        self.content_counter_styles_in_use.get(&owner).is_some_and(|styles| {
-            styles
-                .iter()
-                .any(|style| style.as_deref().is_none_or(|style| !style.representation_is_constant()))
-        })
+        self.owners_showing_counter_values.contains(&owner)
     }
 
-    /// Records what the content of `owner`, which a build just made the box of, resolved to: the counter styles its box
-    /// renders from, and its accessible text.
+    /// Records whether the content of `owner` depends on a counter value, and its accessible text.
     pub(crate) fn note_content(&mut self, owner: CounterOwner, record: ContentRecord) {
         let ContentRecord {
-            counter_styles,
+            shows_counter_value,
             accessible_text,
         } = record;
         match accessible_text {
@@ -98,7 +90,11 @@ impl GeneratedContent {
             }
             AccessibleText::Pending => unreachable!("a content is recorded once its accessible text is known"),
         }
-        self.content_counter_styles_in_use.insert(owner, counter_styles);
+        if shows_counter_value {
+            self.owners_showing_counter_values.insert(owner);
+        } else {
+            self.owners_showing_counter_values.remove(&owner);
+        }
     }
 
     /// Drops everything kept for an element's pseudo-elements, once its identity is retired.
@@ -107,7 +103,7 @@ impl GeneratedContent {
         //     subtree retires its identities one at a time.
         for owner in CounterOwner::every_owner_of(element) {
             self.accessible_texts.remove(&owner);
-            self.content_counter_styles_in_use.remove(&owner);
+            self.owners_showing_counter_values.remove(&owner);
         }
     }
 }
@@ -116,7 +112,7 @@ impl GeneratedContent {
 /// [`GeneratedContent`].
 #[derive(Clone)]
 pub(crate) struct ContentRecord {
-    pub(crate) counter_styles: Vec<Option<Arc<CounterStyle>>>,
+    pub(crate) shows_counter_value: bool,
     pub(crate) accessible_text: AccessibleText,
 }
 
@@ -146,7 +142,7 @@ pub(crate) struct ResolvedContent {
     pub(crate) items: Vec<ContentItem>,
     /// Whether the content is a list of items, as opposed to `normal` or `none`.
     pub(crate) is_list: bool,
-    pub(crate) counter_styles: Vec<Option<Arc<CounterStyle>>>,
+    pub(crate) shows_counter_value: bool,
     pub(crate) accessible_text: AccessibleText,
     /// Whether the content shows the value of the `list-item` counter, which the document tracks to
     /// know when renumbering a list changed what is rendered.
@@ -237,12 +233,12 @@ pub(crate) fn marker_counter_text(
     [&*counter_style.prefix, &counter_representation, &*counter_style.suffix].concat()
 }
 
-/// The counter style a normal marker renders from, as the list its box records for a later style
-/// change to compare against. A marker showing an image or a string renders from none.
-pub(crate) fn marker_counter_styles_in_use(content: &MarkerContent<'_>) -> Vec<Option<Arc<CounterStyle>>> {
-    match content {
-        MarkerContent::CounterStyle(counter_style) => vec![counter_style.clone()],
-        MarkerContent::Image | MarkerContent::String(_) => Vec::new(),
+impl MarkerContent<'_> {
+    pub(crate) fn shows_counter_value(&self) -> bool {
+        match self {
+            Self::CounterStyle(style) => style.as_deref().is_none_or(|style| !style.representation_is_constant()),
+            Self::Image | Self::String(_) => false,
+        }
     }
 }
 
@@ -356,39 +352,6 @@ fn counter_text(
     result
 }
 
-/// The counter styles a `content` value names, in the order they appear in the content list and
-/// then in its alt text; `None` for a name no scope in the chain registers, which reads as
-/// `decimal`.
-fn content_counter_styles(
-    arena: &LayoutNodeArena,
-    content: Option<&StyleValueData>,
-    tree_scope: u32,
-) -> Vec<Option<Arc<CounterStyle>>> {
-    let Some(StyleValueData::Content(content_payload)) = content else {
-        return Vec::new();
-    };
-    let ContentPayload {
-        content: content_list,
-        alt_text,
-    } = &**content_payload;
-    let mut styles = Vec::new();
-    arena.with_counter_style_registry(|registry| {
-        for list in [content_list.optional_data(), alt_text.optional_data()] {
-            for item in value_list(list) {
-                if let Some(StyleValueData::Counter(counter_payload)) = item.optional_data() {
-                    let CounterPayload { counter_style, .. } = &**counter_payload;
-                    styles.push(resolve_counter_style_value(
-                        registry,
-                        tree_scope,
-                        counter_style.optional_data(),
-                    ));
-                }
-            }
-        }
-    });
-    styles
-}
-
 /// Calls `visit` with the name of every counter a `counter()` or `counters()` of the content `style` gives a
 /// pseudo-element uses, in its content list and then in its alt text, as resolving the content uses them. A list marker
 /// whose content is `normal` uses the `list-item` counter instead, unless it shows an image.
@@ -495,12 +458,11 @@ pub(crate) fn resolve_content(
     mut values: Option<&mut dyn CounterValues>,
 ) -> ResolvedContent {
     let content = style.content_value();
-    let counter_styles = content_counter_styles(arena, content, tree_scope);
     let Some(StyleValueData::Content(content_payload)) = content else {
         return ResolvedContent {
             items: Vec::new(),
             is_list: false,
-            counter_styles,
+            shows_counter_value: false,
             accessible_text: AccessibleText::Remove,
             renders_list_item_counter_value: false,
         };
@@ -511,7 +473,7 @@ pub(crate) fn resolve_content(
     } = &**content_payload;
     let quotes = quotes_data(style.quotes_value());
     let mut quote_nesting_level = quote_depth;
-    let mut next_counter_style = 0;
+    let mut shows_counter_value = false;
     let mut renders_list_item_counter_value = false;
 
     let mut items = Vec::new();
@@ -533,8 +495,11 @@ pub(crate) fn resolve_content(
         if counter_payload.counter_name.units() == LIST_ITEM_COUNTER_NAME {
             renders_list_item_counter_value = true;
         }
-        let counter_style = counter_styles[next_counter_style].as_deref();
-        next_counter_style += 1;
+        let counter_style = arena.with_counter_style_registry(|registry| {
+            resolve_counter_style_value(registry, tree_scope, counter_payload.counter_style.optional_data())
+        });
+        let counter_style = counter_style.as_deref();
+        shows_counter_value |= counter_style.is_none_or(|style| !style.representation_is_constant());
         values
             .as_deref_mut()
             .map(|values| counter_text(arena, tree_scope, values, counter_style, counter_payload))
@@ -636,12 +601,51 @@ pub(crate) fn resolve_content(
     ResolvedContent {
         items,
         is_list: true,
-        counter_styles,
+        shows_counter_value,
         accessible_text: if accessible_text_is_known {
             AccessibleText::Set(accessible_text)
         } else {
             AccessibleText::Pending
         },
         renders_list_item_counter_value,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replacing_generated_content_updates_its_counter_dependency() {
+        let element = StyleNodeID::element(1);
+        let owner = CounterOwner {
+            element,
+            generated_for: crate::layout::node_data::GENERATED_FOR_MARKER,
+        };
+        let mut generated_content = GeneratedContent::default();
+        let mut record = ContentRecord {
+            shows_counter_value: true,
+            accessible_text: AccessibleText::Set(vec![42]),
+        };
+        generated_content.note_content(owner, record.clone());
+        assert!(generated_content.shows_counter_value(owner));
+        let snapshot = generated_content.clone();
+
+        record.shows_counter_value = false;
+        record.accessible_text = AccessibleText::Unchanged;
+        generated_content.note_content(owner, record.clone());
+        assert!(!generated_content.shows_counter_value(owner));
+        assert_eq!(generated_content.accessible_text(owner), &[42]);
+
+        record.shows_counter_value = true;
+        record.accessible_text = AccessibleText::Set(Vec::new());
+        generated_content.note_content(owner, record);
+        assert!(generated_content.shows_counter_value(owner));
+        assert!(generated_content.accessible_text(owner).is_empty());
+
+        generated_content.forget(element);
+        assert!(!generated_content.shows_counter_value(owner));
+        assert!(snapshot.shows_counter_value(owner));
+        assert_eq!(snapshot.accessible_text(owner), &[42]);
     }
 }

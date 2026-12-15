@@ -3374,7 +3374,7 @@ impl<'a> Planner<'a> {
     ) -> Option<u32> {
         use crate::layout::generated_content::{
             AccessibleText, ContentItem, ContentRecord, MarkerContent, content_is_normal, marker_content,
-            marker_counter_styles_in_use, resolve_content,
+            resolve_content,
         };
         let engine = self.engine;
         let arena = self.arena;
@@ -3390,11 +3390,11 @@ impl<'a> Planner<'a> {
         if shape.is_list_item_marker && content_is_normal(view.content_value()) {
             let list_item_style = list_item_style.expect("a list marker belongs to a list item box with a style");
             let content = marker_content(arena, tree_scope, view, list_item_style);
-            let counter_styles = marker_counter_styles_in_use(&content);
+            let shows_counter_value = content.shows_counter_value();
             self.content.records.push((
                 owner,
                 ContentRecord {
-                    counter_styles,
+                    shows_counter_value,
                     accessible_text: AccessibleText::Unchanged,
                 },
             ));
@@ -3419,11 +3419,7 @@ impl<'a> Planner<'a> {
                     None
                 }
                 MarkerContent::CounterStyle(counter_style) => {
-                    if !counter_style
-                        .as_deref()
-                        .unwrap_or(crate::css::counter_representation::decimal())
-                        .representation_is_constant()
-                    {
+                    if shows_counter_value {
                         self.report_list_item_counter_rendering(element);
                     }
                     let row = self.push_generated_text_row(element, generated_for);
@@ -3496,7 +3492,7 @@ impl<'a> Planner<'a> {
             self.content.records.push((
                 owner,
                 ContentRecord {
-                    counter_styles: resolved.counter_styles,
+                    shows_counter_value: resolved.shows_counter_value,
                     accessible_text: resolved.accessible_text,
                 },
             ));

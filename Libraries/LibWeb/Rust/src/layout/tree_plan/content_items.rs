@@ -265,7 +265,7 @@ pub(crate) fn fill_pending_content(
                 }
             }
             record = Some(ContentRecord {
-                counter_styles: resolved.counter_styles,
+                shows_counter_value: resolved.shows_counter_value,
                 accessible_text: resolved.accessible_text,
             });
         }
