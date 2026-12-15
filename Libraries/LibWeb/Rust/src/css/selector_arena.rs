@@ -880,6 +880,22 @@ pub struct CompoundRef<'a> {
     pub simple_selectors: SimpleSelectors<'a>,
 }
 
+impl<'a> CompoundRef<'a> {
+    /// Components are stored in matching order. Unless this is the leftmost compound, the next
+    /// selector starts just past the last simple selector we tested.
+    #[must_use]
+    #[inline]
+    pub(crate) fn left(self) -> Option<(Combinator, Selector<'a>)> {
+        (self.combinator != Combinator::None).then_some((
+            self.combinator,
+            Selector {
+                arena: self.simple_selectors.arena,
+                at: ComponentOffset(self.simple_selectors.end),
+            },
+        ))
+    }
+}
+
 /// The simple selectors of a compound, decoded from their components as they are read.
 #[derive(Clone, Copy, Debug)]
 pub struct SimpleSelectors<'a> {
@@ -1108,25 +1124,17 @@ impl<'a> Selector<'a> {
     #[must_use]
     #[inline]
     pub(crate) fn first_compound(self) -> CompoundRef<'a> {
-        self.split_first_compound().0
-    }
-
-    /// The first compound and, if it has a neighbor, the combinator and selector to its left.
-    #[must_use]
-    #[inline]
-    pub(crate) fn split_first_compound(self) -> (CompoundRef<'a>, Option<(Combinator, Self)>) {
         let start = self.at.0 as usize;
         let (end, relation) = self.first_compound_end();
         let first = self.arena.components[start];
-        let compound = CompoundRef {
+        CompoundRef {
             combinator: relation.combinator(),
             is_implicit_universal_anchor: first.bits.kind() == ComponentKind::Universal && first.bits.has(IMPLICIT),
             simple_selectors: match first.bits.kind() {
                 ComponentKind::RelativeAnchor => SimpleSelectors::new(self.arena, start, start),
                 _ => SimpleSelectors::new(self.arena, start, end),
             },
-        };
-        (compound, self.left_of_compound(end, relation))
+        }
     }
 
     /// The number of the first compound among those of the arena, as the arena noted it as it froze.
@@ -1213,11 +1221,6 @@ impl<'a> Selector<'a> {
     #[must_use]
     pub(crate) fn left(self) -> Option<(Combinator, Self)> {
         let (end, relation) = self.first_compound_end();
-        self.left_of_compound(end, relation)
-    }
-
-    #[inline]
-    fn left_of_compound(self, end: usize, relation: Relation) -> Option<(Combinator, Self)> {
         (relation != Relation::Leftmost)
             .then(|| (relation.combinator(), self.at_compound(ComponentOffset(index_u32(end)))))
     }
