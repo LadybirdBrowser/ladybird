@@ -204,7 +204,7 @@ impl LineBoxData {
         border_box_block_start: CssPixels,
         border_box_block_end: CssPixels,
         glyphs: Option<line_box_fragment::ItemGlyphRun<'_>>,
-        facts: line_box_fragment::FragmentBuildFacts,
+        facts: impl FnOnce() -> line_box_fragment::FragmentBuildFacts,
         text_align_is_justify: bool,
         trailing_whitespace: line_box_fragment::TrailingWhitespace,
         bidi: Option<(bidi::Position, &bidi::Paragraph)>,
@@ -274,7 +274,7 @@ impl LineBoxData {
                 self.direction,
                 self.writing_mode,
                 glyphs.map(line_box_fragment::ItemGlyphRun::into_glyph_data),
-                facts,
+                facts(),
             );
             fragment.trailing_whitespace = trailing_whitespace;
             fragment.bidi_position = bidi_position;
