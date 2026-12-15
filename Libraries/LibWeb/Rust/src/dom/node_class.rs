@@ -148,6 +148,10 @@ pub const NODE_CLASS_HAS_ADOPTING_STEPS: u16 = 1 << 9;
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset-control
 pub const NODE_CLASS_HAS_RESET_ALGORITHM: u16 = 1 << 10;
 
+/// Whether the class has attribute change steps of its own for id or class in no namespace.
+/// The form-associated element steps act only on form and disabled.
+pub(super) const NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS: u16 = 1 << 11;
+
 #[cfg(not(test))]
 unsafe extern "C" {
     /// The NODE_CLASS_HAS_* bits of each class of nodes, by class id, which DOM/NodeClassSteps.cpp defines.
@@ -180,6 +184,16 @@ unsafe extern "C" {
 static ladybird_dom_node_class_attribute_change_name_masks: [u64; NODE_CLASS_ID_COUNT] =
     [u64::MAX; NODE_CLASS_ID_COUNT];
 
+// A C++ class that lists the names it acts on cannot list id or class, see
+// lists_neither_id_nor_class() in DOM/NodeClassSteps.cpp.
+const fn cxx_class_steps(steps: u16, attribute_names: u64) -> u16 {
+    if steps & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS != 0 && attribute_names == u64::MAX {
+        steps | NODE_CLASS_HAS_ID_OR_CLASS_CHANGE_STEPS
+    } else {
+        steps
+    }
+}
+
 /// The NODE_CLASS_HAS_* bits of each class of nodes, by class id, for the steps it has in C++ or in Rust: those of the
 /// steps Rust runs for it, to which add_cxx_class_steps() adds those of its C++ class as C++ registers its hooks,
 /// before any node exists, and which never change after that.
@@ -198,7 +212,10 @@ static CLASS_STEPS: ClassSteps = ClassSteps(UnsafeCell::new({
     let mut steps = element_steps::RUST_CLASS_STEPS;
     let mut index = 0;
     while index < NODE_CLASS_ID_COUNT {
-        steps[index] |= ladybird_dom_node_class_steps[index];
+        steps[index] |= cxx_class_steps(
+            ladybird_dom_node_class_steps[index],
+            ladybird_dom_node_class_attribute_change_name_masks[index],
+        );
         index += 1;
     }
     steps
@@ -215,7 +232,10 @@ pub(super) unsafe fn add_cxx_class_steps() {
     // SAFETY: Guaranteed by the caller.
     let steps = unsafe { &mut *CLASS_STEPS.0.get() };
     for (index, steps) in steps.iter_mut().enumerate() {
-        *steps |= ladybird_dom_node_class_steps[index];
+        *steps |= cxx_class_steps(
+            ladybird_dom_node_class_steps[index],
+            ladybird_dom_node_class_attribute_change_name_masks[index],
+        );
         if ladybird_html_element_categories[index] & HTML_ELEMENT_IS_FORM_ASSOCIATED != 0 {
             *steps |= NODE_CLASS_HAS_INSERTION_STEPS
                 | NODE_CLASS_HAS_REMOVING_STEPS
