@@ -3071,9 +3071,10 @@ impl Request {
     // https://fetch.spec.whatwg.org/#http-network-or-cache-fetch
     // 15. If response’s status is 401, httpRequest’s response tainting is not "cors", includeCredentials is true,
     //     and request’s traversable for user prompts is a traversable navigable:
-    // NB: Only the client knows the response tainting and the traversable for user prompts, so it decides whether the
-    //     request allows HTTP authentication. That is no new trust in the client, which decided whether the request
-    //     includes credentials before, and the value can only narrow what the UI process may answer.
+    // NB: Only the client knows what the request is for and whether it has a traversable for user prompts, so it
+    //     decides whether the request allows HTTP authentication. That is no new trust in the client, which decided
+    //     whether the request includes credentials before, and the value can only narrow what the UI process may
+    //     answer.
     // FIXME: Answer a 407 of a proxy too.
     fn may_retry_with_supplied_credentials(&self, continuation: ResponseStorageContinuation) -> bool {
         !self.was_answered_with_supplied_credentials

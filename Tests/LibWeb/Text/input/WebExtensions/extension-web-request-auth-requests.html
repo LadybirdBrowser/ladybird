@@ -2,8 +2,9 @@
 <script src="../include.js"></script>
 <script src="auth-required-helpers.js"></script>
 <script>
-    // Credentials answer only a navigation or a same-origin request that includes credentials, as Fetch does HTTP
-    // authentication for no CORS request and other browsers for no cross-origin image.
+    // Credentials answer a request that includes credentials and that the user could be asked to sign in for, also a
+    // cross-origin one. They answer no image of another origin than that of the page, no keepalive request, and no
+    // request whose body cannot be sent again.
     promiseTest(async () => {
         await runAuthRequiredTest(["auth-required"], {
             omitted: { init: { credentials: "omit" } },
@@ -20,6 +21,9 @@
             frame: { kind: "frame" },
             crossframe: { host: "other", kind: "frame" },
             crossimage: { host: "other", kind: "image" },
+            crossnocors: { host: "other", init: { mode: "no-cors", credentials: "include" } },
+            "right-keepalive": { init: { keepalive: true } },
+            "right-stream": { method: "POST", kind: "stream" },
         });
     });
 </script>
