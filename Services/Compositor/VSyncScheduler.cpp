@@ -522,23 +522,6 @@ OwnPtr<VSyncScheduler> create_vsync_scheduler(Optional<u64> display_id, Function
 
 static constexpr auto vsync_thread_idle_stop_delay = AK::Duration::from_milliseconds(250);
 static constexpr auto shortest_vsync_wait = AK::Duration::from_milliseconds(1);
-static constexpr DWORD compositor_clock_timeout_ms = 100;
-
-using WaitForCompositorClockFunction = DWORD(WINAPI*)(UINT, HANDLE const*, DWORD);
-
-static WaitForCompositorClockFunction wait_for_compositor_clock_function()
-{
-    static WaitForCompositorClockFunction const function = []() -> WaitForCompositorClockFunction {
-        auto* dcomp = LoadLibraryExW(L"dcomp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if (!dcomp)
-            return nullptr;
-#    pragma clang diagnostic push
-#    pragma clang diagnostic ignored "-Wcast-function-type-mismatch"
-        return reinterpret_cast<WaitForCompositorClockFunction>(GetProcAddress(dcomp, "DCompositionWaitForCompositorClock"));
-#    pragma clang diagnostic pop
-    }();
-    return function;
-}
 
 static i64 frame_interval_nanoseconds(double refresh_rate)
 {
@@ -549,9 +532,9 @@ class VSyncThreadState final : public AtomicRefCounted<VSyncThreadState> {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    static RefPtr<VSyncThreadState> create(Function<void(MonotonicTime)>&& tick_callback)
+    static RefPtr<VSyncThreadState> create(HMONITOR monitor, Function<void(MonotonicTime)>&& tick_callback)
     {
-        auto state = adopt_ref(*new VSyncThreadState(Core::EventLoop::current_weak()));
+        auto state = adopt_ref(*new VSyncThreadState(monitor, Core::EventLoop::current_weak()));
         state->m_stop_event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         state->m_wake_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         state->m_timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
@@ -610,14 +593,11 @@ public:
                 break;
 
             auto wait_began = MonotonicTime::now();
-            auto result = wait_for_vertical_blank();
-            if (result == WaitResult::Stopped)
-                break;
-
+            auto reached_vertical_blank = wait_for_vertical_blank_of_monitor();
             auto frame_time = MonotonicTime::now();
             auto returned_early = frame_time - wait_began < shortest_vsync_wait;
             consecutive_early_returns = returned_early ? consecutive_early_returns + 1 : 0;
-            if (result == WaitResult::Failed || consecutive_early_returns > 1) {
+            if (!reached_vertical_blank || consecutive_early_returns > 1) {
                 auto interval = AK::Duration::from_nanoseconds(m_frame_interval_nanoseconds.load());
                 if (fallback_tick_time.has_value() && *fallback_tick_time + interval > wait_began)
                     fallback_tick_time = *fallback_tick_time + interval;
@@ -638,14 +618,9 @@ public:
     }
 
 private:
-    enum class WaitResult : u8 {
-        VerticalBlank,
-        Failed,
-        Stopped,
-    };
-
-    explicit VSyncThreadState(NonnullRefPtr<Core::WeakEventLoopReference> event_loop)
+    VSyncThreadState(HMONITOR monitor, NonnullRefPtr<Core::WeakEventLoopReference> event_loop)
         : m_event_loop(move(event_loop))
+        , m_monitor(monitor)
     {
     }
 
@@ -670,51 +645,33 @@ private:
         }
     }
 
-    WaitResult wait_for_vertical_blank()
-    {
-        if (auto wait_for_compositor_clock = wait_for_compositor_clock_function())
-            return wait_for_compositor_clock_tick(wait_for_compositor_clock);
-        return wait_for_primary_output_vertical_blank();
-    }
-
-    WaitResult wait_for_compositor_clock_tick(WaitForCompositorClockFunction wait_for_compositor_clock)
-    {
-        auto result = wait_for_compositor_clock(1, &m_stop_event, compositor_clock_timeout_ms);
-        if (result == WAIT_OBJECT_0)
-            return WaitResult::Stopped;
-        if (result == WAIT_OBJECT_0 + 1)
-            return WaitResult::VerticalBlank;
-        if (!m_reported_compositor_clock_failure) {
-            m_reported_compositor_clock_failure = true;
-            dbgln("Compositor: Waiting for the compositor clock returned {:#x}, so vsync falls back to the refresh interval while it does", result);
-        }
-        return WaitResult::Failed;
-    }
-
-    WaitResult wait_for_primary_output_vertical_blank()
+    bool wait_for_vertical_blank_of_monitor()
     {
         if (!m_dxgi_factory || !m_dxgi_factory->IsCurrent())
-            find_primary_output();
-        if (!m_primary_output || FAILED(m_primary_output->WaitForVBlank()))
-            return WaitResult::Failed;
-        return WaitResult::VerticalBlank;
+            find_output_of_monitor();
+        if (m_output_of_monitor && SUCCEEDED(m_output_of_monitor->WaitForVBlank()))
+            return true;
+        if (!m_reported_vertical_blank_wait_failure) {
+            m_reported_vertical_blank_wait_failure = true;
+            dbgln("Compositor: Unable to wait for the vertical blank of monitor {:p}, so its vsync follows the refresh interval while that lasts", m_monitor);
+        }
+        return false;
     }
 
-    void find_primary_output()
+    void find_output_of_monitor()
     {
-        m_primary_output.Reset();
+        m_output_of_monitor.Reset();
         m_dxgi_factory.Reset();
         if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&m_dxgi_factory))))
             return;
 
-        auto* primary_monitor = MonitorFromPoint({ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
         Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
         for (UINT adapter_index = 0; SUCCEEDED(m_dxgi_factory->EnumAdapters1(adapter_index, &adapter)); ++adapter_index) {
             Microsoft::WRL::ComPtr<IDXGIOutput> output;
             for (UINT output_index = 0; SUCCEEDED(adapter->EnumOutputs(output_index, &output)); ++output_index) {
                 DXGI_OUTPUT_DESC description {};
-                if (SUCCEEDED(output->GetDesc(&description)) && description.Monitor == primary_monitor) {
-                    m_primary_output = move(output);
+                if (SUCCEEDED(output->GetDesc(&description)) && description.Monitor == m_monitor) {
+                    m_output_of_monitor = move(output);
                     return;
                 }
             }
@@ -760,18 +717,19 @@ private:
     HANDLE m_wake_event { nullptr };
     HANDLE m_timer { nullptr };
 
-    bool m_reported_compositor_clock_failure { false };
+    HMONITOR m_monitor { nullptr };
+    bool m_reported_vertical_blank_wait_failure { false };
     Microsoft::WRL::ComPtr<IDXGIFactory1> m_dxgi_factory;
-    Microsoft::WRL::ComPtr<IDXGIOutput> m_primary_output;
+    Microsoft::WRL::ComPtr<IDXGIOutput> m_output_of_monitor;
 };
 
 class WindowsVSyncScheduler final : public VSyncScheduler {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    static OwnPtr<WindowsVSyncScheduler> try_create(Function<void(MonotonicTime)>&& tick_callback)
+    static OwnPtr<WindowsVSyncScheduler> try_create(HMONITOR monitor, Function<void(MonotonicTime)>&& tick_callback)
     {
-        auto state = VSyncThreadState::create(move(tick_callback));
+        auto state = VSyncThreadState::create(monitor, move(tick_callback));
         if (!state)
             return nullptr;
 
@@ -810,7 +768,8 @@ private:
 OwnPtr<VSyncScheduler> create_vsync_scheduler(Optional<u64> display_id, Function<void(MonotonicTime)>&& tick_callback)
 {
     if (display_id.has_value()) {
-        if (auto scheduler = WindowsVSyncScheduler::try_create(move(tick_callback)); scheduler)
+        auto monitor = reinterpret_cast<HMONITOR>(static_cast<FlatPtr>(*display_id));
+        if (auto scheduler = WindowsVSyncScheduler::try_create(monitor, move(tick_callback)); scheduler)
             return scheduler;
     }
 
