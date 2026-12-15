@@ -14,6 +14,7 @@ use std::collections::HashSet;
 use super::arrival_walk::intern_language_atom;
 use super::dom_inputs::record_element_directionality;
 use super::host_atoms;
+use super::index::StyleAtomID;
 use crate::css::ffi_support::FfiUtf16View;
 use crate::dom::element_core::{ELEMENT_INITIAL_STYLE_FEATURES_PENDING, ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS};
 use crate::dom::language;
@@ -56,7 +57,7 @@ fn record_element_language_and_directionality(main_thread: &mut MainThread<'_>, 
         None => host_atoms::set_element_language(host, node.raw(), 0, FfiUtf16View::default()),
     }
 
-    record_element_directionality(main_thread, element);
+    record_element_directionality(main_thread, element, None);
 
     // Reading the tag caches it, and this can run while the element is still being built - an XML parser sets
     // attributes after insertion, so the tag read here may not be the one it ends up with. Drop the cache so the next
@@ -65,11 +66,7 @@ fn record_element_language_and_directionality(main_thread: &mut MainThread<'_>, 
     language::invalidate(main_thread, element);
 }
 
-fn publish_language_and_directionality(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    is_directionality_change: bool,
-) {
+pub(crate) fn invalidate_style_after_language_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // Language is a DOM input outside the computed style groups, so the boxes of the text under the element, its
     // generated content's included, are marked: the render state checks the styles of every slice and refreshes their
     // text without rebuilding the source ranges, which depend on the untransformed text.
@@ -84,10 +81,6 @@ fn publish_language_and_directionality(
     let mut marked_text = false;
     for_each_shadow_including_inclusive_descendant(element, &mut |node| {
         if node.is_element() {
-            if is_directionality_change {
-                record_element_directionality(main_thread, node);
-                return;
-            }
             language::invalidate(main_thread, node);
             record_element_language_and_directionality(main_thread, node);
             if host.is_some()
@@ -98,7 +91,7 @@ fn publish_language_and_directionality(
                 // SAFETY: The element is live.
                 unsafe { web_css_mark_boxes_after_language_change(node.cell()) };
             }
-        } else if !is_directionality_change && node.class_id().is_a(NodeClassId::Text) {
+        } else if node.class_id().is_a(NodeClassId::Text) {
             // NB: A node the style mirror has not named, or one of a document with no boxes, has no box to mark. It is
             //     marked whether or not the host knows of a box for it: a frame in flight may have built one.
             if let (Some(host), Some(style_node)) = (host, node.style_node_id()) {
@@ -113,8 +106,17 @@ fn publish_language_and_directionality(
     }
 }
 
-pub(crate) fn invalidate_style_after_language_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    publish_language_and_directionality(main_thread, element, false);
+/// Pass each element's directionality on to its children, including the children of its shadow root.
+/// An element the style mirror has not named publishes nothing, so its children ask it as usual.
+fn publish_directionality(main_thread: &mut MainThread<'_>, node: NodeRef, parent: Option<StyleAtomID>) {
+    let direction = if node.is_element() {
+        record_element_directionality(main_thread, node, parent)
+    } else {
+        parent
+    };
+    for child in node.shadow_root().into_iter().chain(node.children()) {
+        publish_directionality(main_thread, child, direction);
+    }
 }
 
 fn parent_element(element: NodeRef) -> Option<NodeRef> {
@@ -133,7 +135,7 @@ fn publish_directionality_dependent_ancestors(
             continue;
         }
         if has_auto_directionality(main_thread, current) {
-            publish_language_and_directionality(main_thread, current, true);
+            publish_directionality(main_thread, current, None);
         }
 
         if let Some(assigned_slot) = current.assigned_slot() {
@@ -143,7 +145,7 @@ fn publish_directionality_dependent_ancestors(
 }
 
 pub(crate) fn invalidate_style_after_directionality_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    publish_language_and_directionality(main_thread, element, true);
+    publish_directionality(main_thread, element, None);
     let mut visited = HashSet::from([element.pointer()]);
     if let Some(parent) = parent_element(element) {
         publish_directionality_dependent_ancestors(main_thread, parent, &mut visited);
@@ -170,7 +172,7 @@ pub(super) fn invalidate_style_after_text_change_under(main_thread: &mut MainThr
         let mut ancestor = Some(parent_of_text);
         while let Some(current) = ancestor {
             if has_auto_directionality(main_thread, current) {
-                publish_language_and_directionality(main_thread, current, true);
+                publish_directionality(main_thread, current, None);
             }
             ancestor = parent_element(current);
         }

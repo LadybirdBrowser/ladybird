@@ -433,8 +433,13 @@ pub(crate) fn record_element_emptiness(element: NodeRef, is_empty: bool) {
         });
 }
 
-/// Publishes the directionality `element` now has, where its initial features are published.
-pub(crate) fn record_element_directionality(main_thread: &mut MainThread<'_>, element: NodeRef) {
+/// Publishes and returns the directionality of an element whose initial features are published.
+/// Where the caller just published its parent's directionality, inherit that atom directly.
+pub(super) fn record_element_directionality(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    parent: Option<StyleAtomID>,
+) -> Option<StyleAtomID> {
     let host = match element.is_connected() {
         true => element.document_core().style_engine_host(),
         false => None,
@@ -443,20 +448,27 @@ pub(crate) fn record_element_directionality(main_thread: &mut MainThread<'_>, el
         .element_core()
         .is_some_and(|core| core.flags() & ELEMENT_INITIAL_STYLE_FEATURES_PENDING == 0);
     let (Some(host), Some(node), true) = (host, element.style_node_id(), published) else {
-        return;
+        return None;
     };
-    let name = match directionality::directionality(main_thread, element) {
-        DIRECTIONALITY_RTL => "rtl",
-        _ => "ltr",
+    let intern = |direction| {
+        let name = match direction {
+            DIRECTIONALITY_RTL => "rtl",
+            _ => "ltr",
+        };
+        let name = ak::Utf16FlyString::from_utf8(name);
+        // SAFETY: The name is live for the call.
+        unsafe { host_atoms::intern(host, name.raw_identity()) }
     };
-    let name = ak::Utf16FlyString::from_utf8(name);
-    // SAFETY: The name is live for the call.
-    let atom = unsafe { host_atoms::intern(host, name.raw_identity()) };
+    let atom = match parent {
+        Some(parent) => directionality::directionality_unless_from_parent(main_thread, element).map_or(parent, intern),
+        None => intern(directionality::directionality(main_thread, element)),
+    };
     host.engine_memo()
         .projection
         .borrow_mut()
         .writes()
         .set_element_directionality(node, atom);
+    Some(atom)
 }
 
 /// Publishes the custom states `element` is now in, where its initial features are published.
