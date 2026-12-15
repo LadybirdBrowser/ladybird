@@ -3336,12 +3336,12 @@ public:
         return facts;
     }
 
-    static void follow_the_hyperlink(Node* element, size_t hyperlink_suffix, u8 user_involvement)
+    static void follow_the_hyperlink(Node* element, size_t hyperlink_suffix, u8 user_involvement, bool in_new_top_level_traversable)
     {
         Optional<Utf16String> suffix;
         if (hyperlink_suffix)
             suffix = Utf16String::from_raw(hyperlink_suffix);
-        as<Element>(*element).follow_the_hyperlink(move(suffix), static_cast<HTML::UserNavigationInvolvement>(user_involvement));
+        as<Element>(*element).follow_the_hyperlink(move(suffix), static_cast<HTML::UserNavigationInvolvement>(user_involvement), in_new_top_level_traversable ? Element::InNewTopLevelTraversable::Yes : Element::InNewTopLevelTraversable::No);
     }
 
     static void download_the_hyperlink(Node* element, size_t hyperlink_suffix, u8 user_involvement)

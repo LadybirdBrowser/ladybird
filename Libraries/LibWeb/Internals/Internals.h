@@ -112,6 +112,7 @@ public:
     void send_text_through_ui_process(Utf16String const&);
     void send_key_through_ui_process(Utf16String const& key_name, WebIDL::UnsignedShort modifiers);
     void grant_transient_activation();
+    void set_blocks_pop_ups(bool);
     void click_through_ui_process(double x, double y, GC::Ref<WebIDL::Promise>);
     void perform_actions(Utf16String const&, GC::Ref<WebIDL::Promise>);
     String web_element_reference(DOM::Element&);

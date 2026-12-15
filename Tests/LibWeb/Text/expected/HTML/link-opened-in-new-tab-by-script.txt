@@ -1,0 +1,12 @@
+sandboxed: activation kept
+sandboxed-allow-popups: activation used up
+invalid href: activation kept
+javascript: href: activation kept, title ""
+without-activation: not opened
+activation-used-up: not opened
+sandboxed: not opened
+with-activation: opened
+sandboxed-allow-popups: opened
+tab opened with activation: no opener
+tab opened from the sandboxed frame: sandboxed
+this page still at link-opened-in-new-tab-by-script.html
