@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 use liburl_rust::Url;
 use liburl_rust::url::{ExcludeFragment, ExtensionFlavor, default_port_for_scheme, is_extension_scheme};
+use libwebcommon_rust::fetch::authentication::first_challenge;
 use libwebcommon_rust::fetch::request_body::RequestBody;
 use libwebcommon_rust::web_extensions::match_pattern::{MatchPattern, MatchPatternSet};
 use serde_json::{Map, Value, json};
@@ -796,64 +797,16 @@ impl WebRequestListeners {
 }
 
 /// The scheme, in lowercase, and the realm of the first challenge of a response that asks for authentication.
-// https://httpwg.org/specs/rfc9110.html#field.www-authenticate
 fn challenge_of(headers: &[Header], is_proxy: bool) -> (String, Option<String>) {
     let header_name: &[u8] = if is_proxy {
         b"proxy-authenticate"
     } else {
         b"www-authenticate"
     };
-    let Some(challenge) = headers
+    headers
         .iter()
         .find(|(name, _)| name.eq_ignore_ascii_case(header_name))
-        .map(|(_, value)| String::from_utf8_lossy(value))
-    else {
-        return (String::new(), None);
-    };
-    let challenge = challenge.trim_start();
-    let (scheme, parameters) = challenge
-        .split_once(|character: char| character.is_ascii_whitespace())
-        .unwrap_or((challenge, ""));
-    (scheme.to_ascii_lowercase(), realm_of(parameters))
-}
-
-/// The realm among the parameters of a challenge, as `name=token` or `name="quoted string"` each, separated by commas.
-// https://httpwg.org/specs/rfc9110.html#auth.params
-fn realm_of(parameters: &str) -> Option<String> {
-    let mut rest = parameters;
-    loop {
-        rest = rest.trim_start_matches(|character: char| character == ',' || character.is_ascii_whitespace());
-        let (name, after_name) = rest.split_once('=')?;
-        let after_name = after_name.trim_start();
-        let (value, after_value) = if let Some(quoted) = after_name.strip_prefix('"') {
-            let mut value = String::new();
-            let mut characters = quoted.char_indices();
-            let mut end = quoted.len();
-            while let Some((index, character)) = characters.next() {
-                match character {
-                    '"' => {
-                        end = index + 1;
-                        break;
-                    }
-                    '\\' => value.extend(characters.next().map(|(_, escaped)| escaped)),
-                    _ => value.push(character),
-                }
-            }
-            (value, &quoted[end..])
-        } else {
-            let end = after_name.find(',').unwrap_or(after_name.len());
-            (after_name[..end].trim_end().to_owned(), &after_name[end..])
-        };
-        // NB: A challenge after the first starts with its scheme, which ends this one.
-        let name = name.trim();
-        if name.contains(|character: char| character.is_ascii_whitespace()) {
-            return None;
-        }
-        if name.eq_ignore_ascii_case("realm") {
-            return Some(value);
-        }
-        rest = after_value;
-    }
+        .map_or((String::new(), None), |(_, value)| first_challenge(value))
 }
 
 /// The requestBody of the details of onBeforeRequest, with the bytes of a body that is not a form in base64, which the
@@ -1645,8 +1598,6 @@ mod tests {
         assert_eq!(arguments[1]["scheme"], "");
         assert!(arguments[1].get("realm").is_none());
         assert_eq!(arguments[1]["isProxy"], true);
-        assert_eq!(realm_of("charset=UTF-8, realm=token").as_deref(), Some("token"));
-        assert_eq!(realm_of("charset=UTF-8, Bearer realm=other"), None);
         assert_eq!(arguments[1]["challenger"]["port"], 443);
     }
 
