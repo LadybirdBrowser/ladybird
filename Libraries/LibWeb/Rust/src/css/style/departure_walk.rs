@@ -487,7 +487,7 @@ pub unsafe extern "C" fn style_engine_record_element_moved(
     if previous.parent != relations.parent {
         // Language and directionality resolve through the parent chain, but are published facts rather than computed
         // values. Republish them for the moved subtree from its new place.
-        super::language_inputs::invalidate_style_after_language_change(&mut main_thread, element);
+        super::language_inputs::invalidate_style_after_parent_change(&mut main_thread, element);
         // SAFETY: The element is live.
         unsafe { web_css_republish_context_of_moved_subtree(element.cell()) };
 

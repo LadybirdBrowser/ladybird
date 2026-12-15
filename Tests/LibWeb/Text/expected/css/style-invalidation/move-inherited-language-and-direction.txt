@@ -1,0 +1,12 @@
+ar rtl
+ar ltr
+en rtl
+en ltr
+fr ltr
+fr ltr
+fr ltr
+en rtl
+ar rtl
+en rtl
+ar rtl
+ar ltr

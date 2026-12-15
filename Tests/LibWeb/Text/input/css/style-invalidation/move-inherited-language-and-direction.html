@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="../../include.js"></script>
+<style>
+    span:dir(ltr) { --dir: ltr; }
+    span:dir(rtl) { --dir: rtl; }
+    span:lang(ar) { --lang: ar; }
+    span:lang(en) { --lang: en; }
+    span:lang(fr) { --lang: fr; }
+</style>
+<section lang="ar" dir="rtl">
+    <article>
+        <span>123</span>
+        <div dir="auto">
+            <div dir="auto"><span>hello</span></div>
+        </div>
+    </article>
+</section>
+<section lang="fr" dir="ltr"></section>
+<script>
+    test(() => {
+        const [first, second] = document.querySelectorAll("section");
+        const article = first.firstElementChild;
+        const [inherited, automatic] = article.querySelectorAll("span");
+        const xml = "http://www.w3.org/XML/1998/namespace";
+        function printStyles() {
+            for (const element of [inherited, automatic]) {
+                const style = getComputedStyle(element);
+                println(`${style.getPropertyValue("--lang")} ${style.getPropertyValue("--dir")}`);
+            }
+        }
+
+        printStyles();
+        first.lang = "en-GB";
+        printStyles();
+        second.moveBefore(article, null);
+        printStyles();
+        automatic.parentElement.setAttributeNS(xml, "xml:lang", "en");
+        automatic.firstChild.data = "مرحبا";
+        printStyles();
+        first.moveBefore(article, null);
+        first.lang = "ar";
+        printStyles();
+        automatic.parentElement.removeAttributeNS(xml, "lang");
+        automatic.firstChild.data = "abc";
+        printStyles();
+    });
+</script>
