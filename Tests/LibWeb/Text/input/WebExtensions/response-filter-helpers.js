@@ -121,9 +121,11 @@ async function setUpResponseFilterTest(extensionNames) {
         driver.postMessage({ step, op, url, integrity }, "*");
         return (await message(data => data.step === step)).result;
     };
-    const done = () => {
+    const done = async () => {
         driver.close();
         for (const frame of reportFrames.values()) frame.remove();
+        // NB: An extension that the test unloaded itself answers with an error, which is fine here.
+        for (const extension of Object.values(extensions)) await internals.unloadExtension(extension.id);
     };
     return { extensions, token, echo, make, message, report, run, done };
 }
