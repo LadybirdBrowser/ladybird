@@ -23,6 +23,8 @@ void ElementData::destroy_data()
     static_assert(offsetof(Header, reference_count) == 8);
     static_assert(offsetof(Header, inline_declarations_are_shareable) == 12);
     static_assert(offsetof(Header, inline_declarations_were_adopted) == 13);
+    // Rust keeps its attribute name facts in these two bytes. C++ never reads them.
+    static_assert(offsetof(Header, padding) == 14 && sizeof(Header::padding) == 2);
     static_assert(offsetof(Header, id) == 16);
     static_assert(offsetof(Header, classes) == 24);
     static_assert(offsetof(Header, inline_declarations) == 32);

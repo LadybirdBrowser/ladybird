@@ -45,7 +45,6 @@
 
 use core::cell::OnceCell;
 
-use super::element_core::Attribute;
 use super::element_core::ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION;
 use super::element_core::ELEMENT_HAS_CONTENT_EDITABLE_STATE;
 use super::element_core::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM;
@@ -66,6 +65,7 @@ use super::node_ref::NodeRef;
 use super::prefix::CONTENT_EDITABLE_STATE_INHERIT;
 use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
 use super::qualified_name::LOCAL_NAME_IS_BDI;
+use super::qualified_name::LOCAL_NAME_IS_DIR;
 use super::qualified_name::LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT;
 use crate::html::directionality::has_auto_directionality;
 use crate::html::inertness::nearest_html_element_is_inert;
@@ -234,13 +234,6 @@ pub(super) fn connecting_text_insertion_steps_do_nothing(node: NodeRef, facts: &
     facts.is_in_no_shadow_tree(node)
 }
 
-/// Whether the attribute is one whose local name the insertion steps of an HTML element read as it connects, see
-/// LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT.
-#[inline(always)]
-fn is_attribute_read_by_connecting_element(attribute: &Attribute) -> bool {
-    attribute.name().parts().local_name_facts() & LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT != 0
-}
-
 /// Has the document of `node`, which has just connected, note that an element with auto directionality was connected
 /// where it is one.
 pub(super) fn note_connected_auto_directionality(main_thread: &MainThread<'_>, node: NodeRef) {
@@ -249,7 +242,7 @@ pub(super) fn note_connected_auto_directionality(main_thread: &MainThread<'_>, n
     };
     // OPTIMIZATION: Only a bdi element or an element with a dir attribute can have auto directionality.
     if core.qualified_name().parts().local_name_facts() & LOCAL_NAME_IS_BDI == 0
-        && !core.attributes().iter().any(is_attribute_read_by_connecting_element)
+        && core.data().attribute_name_facts() & LOCAL_NAME_IS_DIR == 0
     {
         return;
     }
@@ -331,7 +324,7 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(
         return false;
     }
     if core.qualified_name().parts().local_name_facts() & LOCAL_NAME_IS_BDI != 0
-        || core.attributes().iter().any(is_attribute_read_by_connecting_element)
+        || core.data().attribute_name_facts() & LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT != 0
     {
         return false;
     }

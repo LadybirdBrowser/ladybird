@@ -1,0 +1,10 @@
+rtl
+ltr
+ltr
+ltr
+ltr
+ltr
+rtl
+ltr
+rtl
+ltr
