@@ -1,0 +1,13 @@
+Ladybird checks if a paint-only effect can be throttled before it
+prepares an opacity animation. It keeps every effect in composite
+order, including paused ones. After scrolling into view, Chrome
+159.0.8154.58, Firefox 151.0 and WebKit 26.5 showed the same opacity
+as Ladybird for a running effect, a paused one and two competing
+effects sampled at the same times (0.25, 0.75 and 0.25).
+
+Gecko’s KeyframeEffect::CanThrottleIfNotVisible() checks visibility
+and rendering observers. Blink checks the effect and its target in
+CompositorAnimations::CheckCanStartAnimationOnCompositor(). WebKit
+uses KeyframeEffect::analyzeAcceleratedProperties() to determine
+which properties can run off the main thread. The decision to reuse
+work within one compositor update is specific to Ladybird.
