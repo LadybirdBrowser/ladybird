@@ -7,10 +7,10 @@ omitted: 1 requests
 crossinclude: 1 requests
 frame: 2 requests
 crossframe: 2 requests
-crossimage: 2 requests
+crossimage: 1 requests
 page: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 200; onResponseStarted 200; onCompleted 200
 omitted: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onResponseStarted 401; onCompleted 401
 crossinclude: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=other.authrequired.localhost; onResponseStarted 401; onCompleted 401
 frame: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=api.authrequired.localhost; onBeforeSendHeaders; onSendHeaders; onHeadersReceived 200; onResponseStarted 200; onCompleted 200
 crossframe: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=other.authrequired.localhost; onBeforeSendHeaders; onSendHeaders; onHeadersReceived 200; onResponseStarted 200; onCompleted 200
-crossimage: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=other.authrequired.localhost; onResponseStarted 401; onCompleted 401; onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=other.authrequired.localhost; onResponseStarted 401; onCompleted 401
+crossimage: onBeforeSendHeaders; onSendHeaders; onHeadersReceived 401; 401 basic test isProxy=false challenger=other.authrequired.localhost; onResponseStarted 401; onCompleted 401
