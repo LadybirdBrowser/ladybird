@@ -25,14 +25,9 @@ pub const MAX_FORM_DATA_LENGTH: usize = 1024 * 1024;
 pub const MAX_MULTIPART_LENGTH: usize = 32 * 1024 * 1024;
 const MAX_CONTENT_TYPE_LENGTH: usize = 4 * 1024;
 
-pub const INVALID_MULTIPART_ERROR: &str = "Invalid MIME stream";
-pub const MALFORMED_PERCENT_ENCODING_ERROR: &str = "Malformed URI sequence";
+const INVALID_MULTIPART_ERROR: &str = "Invalid MIME stream";
+const MALFORMED_PERCENT_ENCODING_ERROR: &str = "Malformed URI sequence";
 pub const FORM_DATA_TOO_LARGE_ERROR: &str = "Form data is too large";
-pub const ERRORS: [&str; 3] = [
-    INVALID_MULTIPART_ERROR,
-    MALFORMED_PERCENT_ENCODING_ERROR,
-    FORM_DATA_TOO_LARGE_ERROR,
-];
 
 #[derive(Debug, PartialEq)]
 pub enum RequestBody {
@@ -40,7 +35,7 @@ pub enum RequestBody {
     FormData(Vec<(String, String)>),
     /// The first bytes of the body, at most MAX_RAW_BYTES, and the size of the whole body.
     Raw { bytes: Vec<u8>, original_size: u64 },
-    /// Why a form could not be read. A partial form is never given, as it would look complete.
+    /// Why a form was not read: it is too large. A partial form is never given, as it would look complete.
     Error(&'static str),
 }
 
@@ -86,8 +81,9 @@ impl RequestBody {
         };
         match form_data {
             Some(Ok(form_data)) => Self::FormData(form_data),
-            Some(Err(error)) => Self::Error(error),
-            None => Self::Raw {
+            Some(Err(FORM_DATA_TOO_LARGE_ERROR)) => Self::Error(FORM_DATA_TOO_LARGE_ERROR),
+            // NB: As in other browsers, a form that does not parse is given as its bytes.
+            Some(Err(_)) | None => Self::Raw {
                 bytes: body[..body.len().min(MAX_RAW_BYTES)].to_vec(),
                 original_size: body.len() as u64,
             },
@@ -133,10 +129,9 @@ impl RequestBody {
                     original_size,
                 })
             }
-            (None, None, Some(error)) => ERRORS
-                .into_iter()
-                .find(|known| known.as_bytes() == error)
-                .map(Self::Error),
+            (None, None, Some(error)) => {
+                (error == FORM_DATA_TOO_LARGE_ERROR.as_bytes()).then_some(Self::Error(FORM_DATA_TOO_LARGE_ERROR))
+            }
             _ => None,
         }
     }
@@ -357,6 +352,13 @@ mod tests {
         )
     }
 
+    fn raw_body(body: &[u8]) -> RequestBody {
+        RequestBody::Raw {
+            bytes: body.to_vec(),
+            original_size: body.len() as u64,
+        }
+    }
+
     const URLENCODED: &[u8] = b"application/x-www-form-urlencoded";
     const MULTIPART: &[u8] = b"multipart/form-data; boundary=XyZ";
 
@@ -371,10 +373,7 @@ mod tests {
             form(&[("q", "1")])
         );
         for malformed in [&b"a=%"[..], b"a=%4", b"a=%zz&b=1"] {
-            assert_eq!(
-                RequestBody::of(Some(URLENCODED), malformed),
-                RequestBody::Error(MALFORMED_PERCENT_ENCODING_ERROR)
-            );
+            assert_eq!(RequestBody::of(Some(URLENCODED), malformed), raw_body(malformed));
         }
     }
 
@@ -465,14 +464,11 @@ mod tests {
             b"--XyZ\r\nX: y\r\n\r\n1\r\n--XyZ--",
             b"--XyZ junk\r\n--XyZ--",
         ] {
-            assert_eq!(
-                RequestBody::of(Some(MULTIPART), body),
-                RequestBody::Error(INVALID_MULTIPART_ERROR)
-            );
+            assert_eq!(RequestBody::of(Some(MULTIPART), body), raw_body(body));
         }
         assert_eq!(
             RequestBody::of(Some(b"multipart/form-data"), b"--\r\n"),
-            RequestBody::Error(INVALID_MULTIPART_ERROR)
+            raw_body(b"--\r\n")
         );
     }
 
@@ -527,7 +523,7 @@ mod tests {
                 Some(format!("multipart/form-data; boundary={boundary}").as_bytes()),
                 body.as_bytes()
             ),
-            RequestBody::Error(INVALID_MULTIPART_ERROR)
+            raw_body(body.as_bytes())
         );
         let boundary = &boundary[1..];
         let body = format!("--{boundary}\r\nContent-Disposition: form-data; name=a\r\n\r\n1\r\n--{boundary}--");
@@ -582,8 +578,12 @@ mod tests {
             })
         );
         assert_eq!(
+            RequestBody::from_parts(None, None, 0, Some(FORM_DATA_TOO_LARGE_ERROR.as_bytes())),
+            Some(RequestBody::Error(FORM_DATA_TOO_LARGE_ERROR))
+        );
+        assert_eq!(
             RequestBody::from_parts(None, None, 0, Some(INVALID_MULTIPART_ERROR.as_bytes())),
-            Some(RequestBody::Error(INVALID_MULTIPART_ERROR))
+            None
         );
         assert_eq!(RequestBody::from_parts(None, None, 0, Some(b"<script>")), None);
         assert_eq!(RequestBody::from_parts(Some(&[]), Some(b""), 0, None), None);
