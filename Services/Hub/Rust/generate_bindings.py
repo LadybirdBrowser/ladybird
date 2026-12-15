@@ -195,6 +195,13 @@ def write_operation(rust, cpp, message, prefix, fields):
         else:
             receiver += ", view: crate::view::View"
             arguments.append("view.as_ptr()")
+    elif message.name in {"geolocation_position", "geolocation_error"}:
+        assert prefix[0].name == "id"
+        prefix = prefix[1:]
+        receiver += ", client: &crate::geolocation::Client"
+        cpp_parameters.append("GeolocationProviderInUI::Callbacks* callbacks")
+        rust_parameters.append("callbacks: *mut c_void")
+        arguments.append("client.callbacks.as_ptr()")
     for field in prefix:
         cpp_parameters.append(f"{field.type} {field.name}")
         rust_parameters.append(f"{field.name}: {ipc.rust_type(field.type)}")

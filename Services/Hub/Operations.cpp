@@ -743,18 +743,14 @@ void hub_media_session_action(Arguments::MediaSessionAction& arguments)
     Application::the().media_session_coordinator().handle_action(action, seek_offset, seek_time, fast_seek);
 }
 
-void hub_geolocation_position(u64 id, Arguments::GeolocationPosition& arguments)
+void hub_geolocation_position(GeolocationProviderInUI::Callbacks* callbacks, Arguments::GeolocationPosition& arguments)
 {
-    auto& coordinates = arguments.coordinates;
-    if (auto* provider = GeolocationProviderInUI::the())
-        provider->did_receive_position(id, move(coordinates));
+    callbacks->on_success(move(arguments.coordinates));
 }
 
-void hub_geolocation_error(u64 id, Arguments::GeolocationError& arguments)
+void hub_geolocation_error(GeolocationProviderInUI::Callbacks* callbacks, Arguments::GeolocationError& arguments)
 {
-    auto& error = arguments.error;
-    if (auto* provider = GeolocationProviderInUI::the())
-        provider->did_receive_error(id, move(error));
+    callbacks->on_error(move(arguments.error));
 }
 
 void hub_geolocation_authorization_changed(Arguments::GeolocationAuthorizationChanged& arguments)

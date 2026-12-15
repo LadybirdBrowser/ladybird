@@ -71,6 +71,20 @@ impl Handler for Rc<Service> {
         Ok(())
     }
 
+    fn geolocation_position(&mut self, message: messages::GeolocationPosition) -> Result<(), Misbehavior> {
+        if let Some(client) = self.geolocation.for_delivery(message.id) {
+            message.apply(&client);
+        }
+        Ok(())
+    }
+
+    fn geolocation_error(&mut self, message: messages::GeolocationError) -> Result<(), Misbehavior> {
+        if let Some(client) = self.geolocation.for_delivery(message.id) {
+            message.apply(&client);
+        }
+        Ok(())
+    }
+
     fn capture_authorization_changed(
         &mut self,
         message: messages::CaptureAuthorizationChanged,
@@ -416,8 +430,6 @@ impl Handler for Rc<Service> {
         notification_clicked => NotificationClicked,
         notification_closed => NotificationClosed,
         media_session_action => MediaSessionAction,
-        geolocation_position => GeolocationPosition,
-        geolocation_error => GeolocationError,
         geolocation_authorization_changed => GeolocationAuthorizationChanged,
         default_browser_status_changed => DefaultBrowserStatusChanged,
         gamepad_connected => GamepadConnected,

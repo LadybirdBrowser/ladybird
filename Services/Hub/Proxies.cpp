@@ -149,6 +149,8 @@ GeolocationProviderInUI::GeolocationProviderInUI()
 GeolocationProviderInUI::~GeolocationProviderInUI()
 {
     s_geolocation_provider = nullptr;
+    if (auto* ui = ConnectionFromUI::the())
+        FFI::hub_clear_position_requests(&ui->service());
 }
 
 GeolocationProviderInUI* GeolocationProviderInUI::the()
@@ -156,58 +158,33 @@ GeolocationProviderInUI* GeolocationProviderInUI::the()
     return s_geolocation_provider;
 }
 
+static ErrorOr<u64, Core::GeolocationError> start_position_request(FFI::PositionRequest kind, GeolocationProviderInUI::Callbacks callbacks)
+{
+    if (auto* ui = ConnectionFromUI::the())
+        return FFI::hub_start_position_request(&ui->service(), kind, Replies::take(move(callbacks)));
+    return Core::GeolocationError { Core::GeolocationError::Type::PositionUnavailable, "The location provider is not available"_string };
+}
+
 ErrorOr<Core::GeolocationProvider::RequestId, Core::GeolocationError> GeolocationProviderInUI::request_current_position(SuccessCallback on_success, ErrorCallback on_error)
 {
-    auto id = m_next_id++;
-    m_clients.set(id, make_ref_counted<Client>(Kind::CurrentPosition, move(on_success), move(on_error)));
-    if (auto* ui = ConnectionFromUI::the())
-        ui->send<Messages::HubClient::GeolocationRequestPosition>(id);
-    return id;
+    return start_position_request(FFI::PositionRequest::CurrentPosition, { move(on_success), move(on_error) });
 }
 
 void GeolocationProviderInUI::cancel_current_position_request(RequestId id)
 {
-    if (!m_clients.remove(id))
-        return;
     if (auto* ui = ConnectionFromUI::the())
-        ui->send<Messages::HubClient::GeolocationCancelPositionRequest>(id);
+        FFI::hub_stop_position_request(&ui->service(), id);
 }
 
 ErrorOr<Core::GeolocationProvider::WatchId, Core::GeolocationError> GeolocationProviderInUI::start_watching_position(SuccessCallback on_success, ErrorCallback on_error)
 {
-    auto id = m_next_id++;
-    m_clients.set(id, make_ref_counted<Client>(Kind::Watch, move(on_success), move(on_error)));
-    if (auto* ui = ConnectionFromUI::the())
-        ui->send<Messages::HubClient::GeolocationStartWatching>(id);
-    return id;
+    return start_position_request(FFI::PositionRequest::Watch, { move(on_success), move(on_error) });
 }
 
 void GeolocationProviderInUI::stop_watching_position(WatchId id)
 {
-    if (!m_clients.remove(id))
-        return;
     if (auto* ui = ConnectionFromUI::the())
-        ui->send<Messages::HubClient::GeolocationStopWatching>(id);
-}
-
-void GeolocationProviderInUI::did_receive_position(u64 id, Core::GeolocationCoordinates coordinates)
-{
-    RefPtr<Client> client = m_clients.get(id).value_or(nullptr);
-    if (!client)
-        return;
-    if (client->kind == Kind::CurrentPosition)
-        m_clients.remove(id);
-    client->on_success(move(coordinates));
-}
-
-void GeolocationProviderInUI::did_receive_error(u64 id, Core::GeolocationError error)
-{
-    RefPtr<Client> client = m_clients.get(id).value_or(nullptr);
-    if (!client)
-        return;
-    if (client->kind == Kind::CurrentPosition)
-        m_clients.remove(id);
-    client->on_error(move(error));
+        FFI::hub_stop_position_request(&ui->service(), id);
 }
 
 void GeolocationProviderInUI::did_change_authorization(Core::GeolocationAuthorization authorization)
@@ -341,10 +318,9 @@ void TranslatorInUI::target_languages(String const& source_language, Vector<Stri
     ui->send<Messages::HubClient::TranslatorTargetLanguages>(request_id, source_language, candidates);
 }
 
-// NB: The Hub never waits for the UI, so it picks the session's ID itself.
 WebView::Translator::SessionId TranslatorInUI::create_session(String const& source_language, String const& target_language, bool prefer_higher_quality)
 {
-    auto session_id = m_next_session_id++;
+    auto session_id = FFI::hub_create_translation_session_id(&Application::the().browser());
     if (auto* ui = ConnectionFromUI::the())
         ui->send<Messages::HubClient::TranslatorCreateSession>(session_id, source_language, target_language, prefer_higher_quality);
     return session_id;
@@ -383,10 +359,9 @@ SpellCheckerInUI::SpellCheckerInUI(bool learns_for_every_tag, bool can_suggest)
 {
 }
 
-// NB: The Hub never waits for the UI, so it picks the document's tag itself. The UI makes its own tag on first use.
 WebView::SpellChecker::DocumentTag SpellCheckerInUI::create_document_tag()
 {
-    return m_next_document_tag++;
+    return FFI::hub_create_document_tag(&Application::the().browser());
 }
 
 void SpellCheckerInUI::close_document_tag(DocumentTag tag)
