@@ -1840,39 +1840,35 @@ impl<'pass> FlexFormattingContext<'pass> {
         )
     }
 
-    fn automatic_minimum_size_for_clamping(
-        &mut self,
-        index: usize,
-        size_capped_by_max_main_size: CssPixels,
-    ) -> CssPixels {
-        if let Some(size) = self.flex_items[index].automatic_minimum_size_before_flexing {
-            return size;
-        }
-        // A specified size suggestion and a definite maximum main size both cap the
-        // automatic minimum. If either is no larger than the size we are clamping,
-        // finding the actual minimum cannot change the result.
-        if let Some(upper_bound) = self.automatic_minimum_size_upper_bound_without_content(index)
-            && upper_bound <= size_capped_by_max_main_size
-        {
-            return upper_bound;
-        }
-        let size = self.automatic_minimum_size(index);
-        self.flex_items[index].automatic_minimum_size_before_flexing = Some(size);
-        size
-    }
-
-    fn automatic_minimum_size_upper_bound_without_content(&self, index: usize) -> Option<CssPixels> {
-        // A calc-size() minimum can resolve to more than the automatic minimum size.
-        if self.flex_items[index].main_min_size_is_calc_size {
-            return None;
-        }
-        let max_main_size = self
-            .has_main_max_size(index)
-            .then(|| self.specified_main_max_size(index));
-        match (self.specified_size_suggestion(index), max_main_size) {
-            (Some(specified), Some(max)) => Some(specified.min(max)),
-            (specified, max) => specified.or(max),
-        }
+    /// The main size clamped to the item's used minimum and maximum, flooring the content box size at zero.
+    fn clamp_main_size(&mut self, index: usize, size: CssPixels) -> CssPixels {
+        let max_size = if self.has_main_max_size(index) {
+            self.specified_main_max_size(index)
+        } else {
+            CssPixels::from_raw(i32::MAX)
+        };
+        let capped = size.min(max_size);
+        let min_size = if self.has_main_min_size(index) {
+            self.specified_main_min_size(index)
+        } else if let Some(min_size) = self.flex_items[index].automatic_minimum_size_before_flexing {
+            min_size
+        } else {
+            // The specified size suggestion and the maximum main size both cap the automatic
+            // minimum. If the item already reaches either, measuring its content cannot raise
+            // the clamped size. A calc-size() minimum can exceed the automatic minimum.
+            if !self.flex_items[index].main_min_size_is_calc_size
+                && (capped == max_size
+                    || self
+                        .specified_size_suggestion(index)
+                        .is_some_and(|specified| specified <= capped))
+            {
+                return capped.max(CssPixels::default());
+            }
+            let minimum = self.automatic_minimum_size(index);
+            self.flex_items[index].automatic_minimum_size_before_flexing = Some(minimum);
+            minimum
+        };
+        capped.max(min_size).max(CssPixels::default())
     }
 
     // https://drafts.csswg.org/css-flexbox-1/#specified-size-suggestion
@@ -2276,18 +2272,8 @@ impl<'pass> FlexFormattingContext<'pass> {
                 if self.flex_items[index].frozen {
                     continue;
                 }
-                let max_size = if self.has_main_max_size(index) {
-                    self.specified_main_max_size(index)
-                } else {
-                    CssPixels::from_raw(i32::MAX)
-                };
                 let original = self.flex_items[index].target_main_size;
-                let min_size = if self.has_main_min_size(index) {
-                    self.specified_main_min_size(index)
-                } else {
-                    self.automatic_minimum_size_for_clamping(index, original.min(max_size))
-                };
-                let target = css_clamp(original, min_size, max_size).max(CssPixels::default());
+                let target = self.clamp_main_size(index, original);
                 self.flex_items[index].target_main_size = target;
                 if target < original {
                     // If the item’s target main size was made smaller by this, it’s a max violation.
@@ -4798,20 +4784,8 @@ impl<'pass> FlexFormattingContext<'pass> {
         // 3. Determine the flex base size and hypothetical main size of each item
         for index in 0..self.flex_items.len() {
             self.determine_flex_base_size(index);
-            let clamp_max = if self.has_main_max_size(index) {
-                self.specified_main_max_size(index)
-            } else {
-                CssPixels::from_raw(i32::MAX)
-            };
             let flex_base_size = self.flex_items[index].flex_base_size;
-            let clamp_min = if self.has_main_min_size(index) {
-                self.specified_main_min_size(index)
-            } else {
-                self.automatic_minimum_size_for_clamping(index, flex_base_size.min(clamp_max))
-            };
-            // The hypothetical main size is the item’s flex base size clamped according to its used min and max main sizes (and flooring the content box size at zero).
-            self.flex_items[index].hypothetical_main_size =
-                css_clamp(flex_base_size, clamp_min, clamp_max).max(CssPixels::default());
+            self.flex_items[index].hypothetical_main_size = self.clamp_main_size(index, flex_base_size);
         }
     }
 
