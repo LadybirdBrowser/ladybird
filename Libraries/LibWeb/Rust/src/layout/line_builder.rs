@@ -634,7 +634,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
     }
 
     pub(crate) fn break_if_needed(&mut self, next_item_inline_size: CssPixels) -> bool {
-        if !self.should_break(next_item_inline_size) {
+        if !self.should_break(next_item_inline_size, false) {
             return false;
         }
         self.break_line(ForcedBreak::No, None, Some(next_item_inline_size));
@@ -648,7 +648,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         next_item_inline_size: CssPixels,
         size_at: &mut dyn FnMut(CssPixels) -> CssPixels,
     ) -> bool {
-        if !self.should_break(next_item_inline_size) {
+        if !self.should_break(next_item_inline_size, false) {
             return false;
         }
         self.break_line_sized_by(ForcedBreak::No, None, Some(next_item_inline_size), Some(size_at));
@@ -656,10 +656,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
     }
 
     pub(crate) fn break_if_needed_before_overflow_breakable_item(&mut self, next_item_inline_size: CssPixels) -> bool {
-        if self.current_line_is_empty() {
-            return false;
-        }
-        if !self.should_break(next_item_inline_size) {
+        if !self.should_break(next_item_inline_size, true) {
             return false;
         }
         self.break_line(ForcedBreak::No, None, None);
@@ -1207,19 +1204,25 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         candidate.max(self.context().block_axis_float_clearance())
     }
 
-    fn should_break(&mut self, next_item_inline_size: CssPixels) -> bool {
-        let inline_size_to_break_at = if self.current_line_is_empty() {
-            if !self.floats_intrude_at_current_line_start() {
-                return false;
-            }
-            // NB: Balancing moves breaks between the content of lines, not lines past floats.
-            self.available_inline_size_for_current_line
-        } else {
-            self.inline_size_to_break_current_line_at()
-        };
+    fn should_break(&mut self, next_item_inline_size: CssPixels, can_break_inside_item: bool) -> bool {
+        // Check the line and read its extent together. If it already has content, its
+        // width alone decides whether to break, even if the item can itself break.
+        if let Some(line) = self.context().line_data().line_boxes.last()
+            && !line.is_empty()
+        {
+            return self
+                .inline_size_to_break_current_line_at()
+                .pixels_greater_than(line.physical_horizontal_extent() + next_item_inline_size);
+        }
+        // An empty line can move past floats to fit an unbreakable item.
+        if can_break_inside_item || !self.floats_intrude_at_current_line_start() {
+            return false;
+        }
+        // NB: Balancing moves breaks between the content of lines, not lines past floats.
         let line_index = self.ensure_last_line_index();
         let current_inline_size = self.line(line_index).physical_horizontal_extent();
-        inline_size_to_break_at.pixels_greater_than(current_inline_size + next_item_inline_size)
+        self.available_inline_size_for_current_line
+            .pixels_greater_than(current_inline_size + next_item_inline_size)
     }
 
     pub(super) fn baseline_for_style(style: StyleValues, line_height: CssPixels) -> CssPixels {
