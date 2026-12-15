@@ -1,0 +1,79 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <AK/Function.h>
+#include <AK/kmalloc.h>
+
+#include <QIcon>
+#include <QObject>
+#include <QPointer>
+
+class QColorDialog;
+class QDialog;
+class QFileDialog;
+class QMessageBox;
+
+namespace Ladybird {
+
+class JavaScriptDialog;
+class PastePopover;
+class WebContentView;
+
+// The dialogs that a page opens over itself, in whichever window shows it: those of alert(), confirm(), prompt() and
+// beforeunload, the pickers of colors, dates and files, and the questions whether the page may paste and whether it may
+// open another application. As the page may ask the user about it, closing the page goes through here too.
+class PageDialogs final : public QObject {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    explicit PageDialogs(WebContentView&);
+
+    // Called before a JavaScript dialog or the question about an external URL opens.
+    Function<void()> on_open;
+    // Called before the page asks the user whether it may close.
+    Function<void()> on_before_unload_prompt;
+    // The icon of the page, which its dialogs show.
+    Function<QIcon()> page_icon;
+
+    // Whoever shows the page has steps of its own to take for these, so it tells of them.
+    void did_commit_navigation();
+    void did_crash();
+
+    // Returns whether the page can go at once. Otherwise, the page was asked, and its view closes once it agrees.
+    [[nodiscard]] bool request_close();
+    // Asks the page whether it may close, without closing it.
+    void request_close_preflight(Function<void(bool approved)> on_complete);
+    void cancel_close_preflight();
+    // Returns what closes the page, which is not asked again.
+    Function<void()> prepare_for_close();
+
+private:
+    void connect_javascript_dialogs();
+    void connect_questions();
+    void connect_pickers();
+    void will_open_javascript_dialog();
+
+    WebContentView& m_view;
+
+    JavaScriptDialog* m_javascript_dialog { nullptr };
+    Function<void(bool)> m_before_unload_completion;
+    QPointer<QColorDialog> m_color_picker_dialog;
+    QPointer<QDialog> m_date_picker_dialog;
+    QPointer<QFileDialog> m_file_picker_dialog;
+    QPointer<QMessageBox> m_external_url_confirmation_dialog;
+    QPointer<PastePopover> m_paste_popover;
+
+    bool m_suppress_javascript_dialogs_until_navigation { false };
+    // The dialogs the current document has shown, and whether the user stopped it from showing more.
+    u64 m_javascript_dialogs_shown_by_document { 0 };
+    bool m_javascript_dialogs_blocked_for_document { false };
+    bool m_already_requested_close { false };
+    bool m_preserve_close_retry_state_on_dialog_dismissal { false };
+};
+
+}
