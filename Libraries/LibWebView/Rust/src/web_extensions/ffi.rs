@@ -25,6 +25,7 @@ use super::browser_settings;
 use super::content_scripts::{ContentScriptInjection, ContentScripts};
 use super::cookies::{self, CookieAccess, CookieToSet, JarCookie, JarRules, Outcome};
 use super::dns;
+use super::downloads::{self, ExtensionDownloads};
 use super::extension_files::FileReader;
 use super::history;
 use super::installed::InstallPrompt;
@@ -72,6 +73,8 @@ pub struct FfiExtension {
     menus: Option<ExtensionMenus>,
     /// The cookies that the extension may see, with the cookies permission.
     cookies: Option<CookieAccess>,
+    /// The downloads that the extension started.
+    downloads: ExtensionDownloads,
     /// The lookups of dns.resolve() that wait for their answer.
     pending_dns_lookups: usize,
     /// The URL that opens once the user removes the extension, which runtime.setUninstallURL() sets.
@@ -256,6 +259,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         action,
         menus: None,
         cookies: None,
+        downloads: ExtensionDownloads::default(),
         pending_dns_lookups: 0,
         uninstall_url: None,
     };
@@ -352,6 +356,10 @@ fn permissions_did_change(registry: &ExtensionRegistry, ffi_extension: &mut FfiE
         || Some(ExtensionMenus::new(button_context)),
     );
     ffi_extension.cookies = CookieAccess::new(&extension.manifest);
+    // NB: An extension that loses the downloads permission forgets its downloads, which keep running for the user.
+    if !permissions.has("downloads") {
+        ffi_extension.downloads = ExtensionDownloads::default();
+    }
 }
 
 /// Calls `on_prompt` with what the user is asked before the extension gets the permissions, as JSON that
@@ -1602,6 +1610,171 @@ pub unsafe extern "C" fn web_extensions_extension_cookies_set_result(
         // SAFETY: The caller passes a callback for `ctx`.
         unsafe { on_answer(ctx, answer.is_err(), FfiBytes::from_slice(string.as_bytes())) };
     });
+}
+
+/// What the Hub does for a call of the downloads API, see downloads::Outcome.
+#[repr(u8)]
+pub enum FfiDownloadsAnswerKind {
+    /// The call resolves with the JSON.
+    Result,
+    /// The call rejects with the message.
+    Error,
+    /// The Hub starts the download of the JSON `{ "url", "filename" }`, the file name being null to name the file
+    /// after the URL, and the call resolves with its ID.
+    Start,
+    /// The Hub cancels the download of the JSON ID, and the call resolves.
+    Cancel,
+    /// The Hub forgets the downloads of the JSON list of IDs, and the call resolves with it.
+    Erase,
+}
+
+/// Runs the function of the downloads API with the arguments, a JSON array. `exists` says whether the file at the path
+/// is still there. Calls `on_answer` with what the Hub does, and whether the user picks where the file goes.
+///
+/// # Safety
+/// `extension` must be live, the bytes must be lent for the call, and `exists` and `on_answer` must be safe to call
+/// with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_downloads_request(
+    extension: &mut FfiExtension,
+    function: FfiBytes,
+    arguments_json: FfiBytes,
+    ctx: *mut c_void,
+    exists: unsafe extern "C" fn(ctx: *mut c_void, filename: FfiBytes) -> bool,
+    on_answer: unsafe extern "C" fn(ctx: *mut c_void, kind: FfiDownloadsAnswerKind, value: FfiBytes, save_as: bool),
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (function, arguments_json) = unsafe { (function.to_string_lossy(), arguments_json.to_string_lossy()) };
+        let outcome = if extension.extension.manifest.permissions.has("downloads") {
+            api::read_arguments("downloads", &function, &arguments_json).and_then(|arguments| {
+                extension.downloads.handle(&function, &arguments, &|item| {
+                    // SAFETY: The caller passes a callback for `ctx`, and the name outlives the call.
+                    unsafe { exists(ctx, FfiBytes::from_slice(item.filename.as_bytes())) }
+                })
+            })
+        } else {
+            Err("The extension does not have the downloads permission".to_owned())
+        };
+        let (kind, value, save_as) = match outcome {
+            Ok(downloads::Outcome::Result(value)) => (FfiDownloadsAnswerKind::Result, value.to_string(), false),
+            Ok(downloads::Outcome::Start(request)) => (
+                FfiDownloadsAnswerKind::Start,
+                serde_json::json!({ "url": request.url, "filename": request.filename }).to_string(),
+                request.save_as,
+            ),
+            Ok(downloads::Outcome::Cancel(id)) => (FfiDownloadsAnswerKind::Cancel, id.to_string(), false),
+            Ok(downloads::Outcome::Erase(ids)) => (FfiDownloadsAnswerKind::Erase, Value::from(ids).to_string(), false),
+            Err(error) => (FfiDownloadsAnswerKind::Error, error, false),
+        };
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { on_answer(ctx, kind, FfiBytes::from_slice(value.as_bytes()), save_as) };
+    });
+}
+
+/// The extension started the download with the ID, which the Hub writes to `filename`, of `total_bytes` bytes, or of
+/// an unknown size if it is negative. Calls `on_json` with the JSON of the item, for downloads.onCreated, and
+/// `on_evicted` with the ID of each download that the extension no longer keeps.
+///
+/// # Safety
+/// `extension` must be live, the bytes must be lent for the call, and `on_json` and `on_evicted` must be safe to call
+/// with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_downloads_created(
+    extension: &mut FfiExtension,
+    id: u64,
+    url: FfiBytes,
+    filename: FfiBytes,
+    total_bytes: i64,
+    ctx: *mut c_void,
+    on_json: OnString,
+    on_evicted: unsafe extern "C" fn(ctx: *mut c_void, id: u64),
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (url, filename) = unsafe { (url.to_string_lossy(), filename.to_string_lossy()) };
+        let total_bytes = u64::try_from(total_bytes).ok();
+        let (item, evicted) = extension
+            .downloads
+            .created(id, &url, &filename, total_bytes, alarms::now());
+        report(ctx, on_json, &item.to_string());
+        for id in evicted {
+            // SAFETY: The caller passes a callback for `ctx`.
+            unsafe { on_evicted(ctx, id) };
+        }
+    });
+}
+
+/// The state of a download, as the Hub tells it to web_extensions_extension_downloads_changed().
+#[repr(u8)]
+pub enum FfiDownloadState {
+    InProgress,
+    Interrupted,
+    Complete,
+}
+
+/// The download with the ID is in the state now, with the error if it is interrupted. Calls `on_json` with the JSON of
+/// the delta for downloads.onChanged, if anything it tells of changed, and returns whether the extension has the
+/// download.
+///
+/// # Safety
+/// `extension` must be live, the bytes must be lent for the call, and `on_json` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn web_extensions_extension_downloads_changed(
+    extension: &mut FfiExtension,
+    id: u64,
+    state: FfiDownloadState,
+    error: FfiBytes,
+    filename: FfiBytes,
+    bytes_received: u64,
+    total_bytes: i64,
+    ctx: *mut c_void,
+    on_json: OnString,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (error, filename) = unsafe { (error.to_string_lossy(), filename.to_string_lossy()) };
+        if extension.downloads.item(id).is_none() {
+            return false;
+        }
+        let state = match state {
+            FfiDownloadState::InProgress => downloads::State::InProgress,
+            FfiDownloadState::Interrupted => downloads::State::Interrupted,
+            FfiDownloadState::Complete => downloads::State::Complete,
+        };
+        let error = (!error.is_empty()).then_some(error.as_str());
+        let total_bytes = u64::try_from(total_bytes).ok();
+        let progress = downloads::Progress {
+            state,
+            error,
+            filename: &filename,
+            bytes_received,
+            total_bytes,
+        };
+        if let Some(delta) = extension.downloads.changed(id, &progress, alarms::now()) {
+            report(ctx, on_json, &delta.to_string());
+        }
+        true
+    })
+}
+
+/// Forgets the download with the ID, and returns whether the extension had it.
+///
+/// # Safety
+/// `extension` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_downloads_erase(extension: &mut FfiExtension, id: u64) -> bool {
+    abort_on_panic(|| extension.downloads.erase(id))
+}
+
+/// The save dialog of a download() with saveAs closed. Returns whether the download may start.
+///
+/// # Safety
+/// `extension` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_downloads_save_as_ended(extension: &mut FfiExtension) -> bool {
+    abort_on_panic(|| extension.downloads.save_as_ended())
 }
 
 /// Whether the extension has the cookies permission, which it needs to hear of changes of cookies.

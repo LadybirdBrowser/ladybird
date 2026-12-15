@@ -14,6 +14,7 @@ pub mod browser_settings;
 pub mod content_scripts;
 pub mod cookies;
 pub mod dns;
+pub mod downloads;
 pub mod extension_files;
 pub mod extension_uuids;
 pub mod ffi;

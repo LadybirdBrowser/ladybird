@@ -101,6 +101,25 @@ struct ExtensionCookiesAnswer {
     String cookie_json;
 };
 
+// What the Hub does for a call of the downloads API, see downloads::Outcome in
+// LibWebView/Rust/src/web_extensions/downloads.rs.
+struct ExtensionDownloadsAnswer {
+    enum class Kind : u8 {
+        Result,
+        Error,
+        // The Hub starts the download of the JSON { "url", "filename" }, and the call resolves with its ID.
+        Start,
+        // The Hub cancels the download of the JSON ID, and the call resolves.
+        Cancel,
+        // The Hub forgets the downloads of the JSON list of IDs, and the call resolves with it.
+        Erase,
+    };
+    Kind kind { Kind::Error };
+    String value;
+    // Whether the user picks where the file of a download to start goes.
+    bool save_as { false };
+};
+
 // What the Hub answers a request of the action API, see LibWebView/Rust/src/web_extensions/action.rs.
 struct ExtensionActionAnswer {
     bool is_error { false };
@@ -419,6 +438,21 @@ public:
     // to a set() comes with the cookie that the jar kept, as JSON, or the empty string if it refused it.
     ExtensionCookiesAnswer handle_cookies_request(StringView function_name, StringView arguments_json, StringView cookies_json, ReadonlySpan<u64> tab_ids) const;
     ExtensionAPIAnswer cookies_set_result(StringView cookie_json, StringView stored_cookie_json) const;
+    // `exists` says whether the file at the path is still there.
+    ExtensionDownloadsAnswer handle_downloads_request(StringView function_name, StringView arguments_json, Function<bool(StringView path)> const& exists) const;
+    // The JSON of the item of a download that the extension started, for downloads.onCreated. Appends the IDs of the
+    // downloads that the extension no longer keeps to `evicted_ids`.
+    Optional<String> download_created(u64 id, StringView url, StringView path, Optional<u64> total_size, Vector<u64>& evicted_ids) const;
+    enum class DownloadState : u8 {
+        InProgress,
+        Interrupted,
+        Complete,
+    };
+    // The JSON of the delta of the download for downloads.onChanged, if anything that the event tells of changed.
+    Optional<String> download_changed(u64 id, DownloadState, StringView error, StringView path, u64 received_size, Optional<u64> total_size) const;
+    bool download_erased(u64 id) const;
+    // The save dialog of a download closed. Whether the download may start.
+    bool download_save_as_ended() const;
     bool has_cookie_access() const;
 
     bool has_api_permission(StringView name) const;
