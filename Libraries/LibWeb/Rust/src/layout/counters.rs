@@ -202,7 +202,9 @@ impl CountersSets {
     fn set_of(&self, engine: &RetainedState, owner: CounterOwner) -> Option<&CountersSet> {
         let mut owner = owner;
         loop {
-            if let Some(set) = self.sets.get(&owner) {
+            if self.may_hold_set(owner.element)
+                && let Some(set) = self.sets.get(&owner)
+            {
                 return Some(set);
             }
             owner = CounterOwner::element(parent_element(engine, owner)?);
@@ -217,7 +219,7 @@ impl CountersSets {
             _ => false,
         };
         if is_parent_set {
-            if self.sets.contains_key(&owner) {
+            if self.may_hold_set(owner.element) {
                 self.sets.remove(&owner);
             }
         } else {
@@ -230,12 +232,15 @@ impl CountersSets {
 
     /// Whether `owner` has a set of its own, apart from its parent element's.
     pub(crate) fn holds_set_of(&self, owner: CounterOwner) -> bool {
-        let slot = owner.element.element_slot();
-        let may_hold = self
-            .may_hold_sets
+        self.may_hold_set(owner.element) && self.sets.contains_key(&owner)
+    }
+
+    /// Whether the element or one of its pseudo-elements could hold a set.
+    fn may_hold_set(&self, element: StyleNodeID) -> bool {
+        let slot = element.element_slot();
+        self.may_hold_sets
             .get(slot / 64)
-            .is_some_and(|word| word & (1 << (slot % 64)) != 0);
-        may_hold && self.sets.contains_key(&owner)
+            .is_some_and(|word| word & (1 << (slot % 64)) != 0)
     }
 
     /// Gives `owner` the set `set`, see [`Self::may_hold_sets`].
@@ -257,7 +262,7 @@ impl CountersSets {
                 self.insert(owner, set);
             }
             None => {
-                if self.sets.contains_key(&owner) {
+                if self.may_hold_set(owner.element) {
                     self.sets.remove(&owner);
                 }
             }
@@ -278,6 +283,9 @@ impl CountersSets {
 
     /// Drops the sets of an element and its pseudo-elements, once its identity is retired.
     pub(crate) fn forget(&mut self, element: StyleNodeID) {
+        if !self.may_hold_set(element) {
+            return;
+        }
         for owner in CounterOwner::every_owner_of(element) {
             self.sets.remove(&owner);
         }
@@ -1111,4 +1119,32 @@ fn resolve_counters_into(arena: &LayoutNodeArena, sets: &mut CountersSets, eleme
         }
         sets.store(element, counters, parent_set.as_ref());
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forgetting_an_element_drops_each_of_its_counter_sets() {
+        let element = StyleNodeID::element(64);
+        let other = CounterOwner::element(StyleNodeID::element(63));
+        let mut sets = CountersSets::default();
+        sets.store_resolved(other, Some(Arc::default()));
+        sets.forget(element);
+        for owner in CounterOwner::every_owner_of(element) {
+            sets.store_resolved(owner, Some(Arc::default()));
+            assert!(sets.holds_set_of(owner));
+        }
+        let snapshot = sets.clone();
+        sets.forget(element);
+        for owner in CounterOwner::every_owner_of(element) {
+            assert!(!sets.holds_set_of(owner));
+            assert!(snapshot.holds_set_of(owner));
+            sets.store_resolved(owner, None);
+        }
+        assert!(sets.holds_set_of(other));
+        sets.store_resolved(other, None);
+        assert!(sets.is_empty());
+    }
 }
