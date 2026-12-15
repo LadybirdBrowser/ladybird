@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<style>
+    #parent {
+        color: green;
+        background-color: currentColor;
+        text-decoration-color: green;
+    }
+
+    #child {
+        color: blue;
+        background-color: inherit;
+        text-decoration-color: inherit;
+    }
+</style>
+<div id="parent"><div id="child"></div></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.getElementById("parent");
+        const style = getComputedStyle(document.getElementById("child"));
+
+        function printColors() {
+            println(style.backgroundColor + " " + style.textDecorationColor);
+        }
+
+        // Both colors still resolve to green on the parent. Only the child changes color.
+        printColors();
+        container.style.backgroundColor = "green";
+        container.style.textDecorationColor = "currentColor";
+        printColors();
+        container.style.opacity = "0.5";
+        printColors();
+        container.removeAttribute("style");
+        printColors();
+    });
+</script>
