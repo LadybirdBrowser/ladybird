@@ -819,8 +819,9 @@ impl Utf16StringBuilder {
                 self.append_code_unit(u16::from(b'"'));
             }
             Utf16View::Utf16(mut units) => {
-                if let BuilderStorage::Utf16(code_units) = &mut self.storage
-                    && utf16_json_special_code_unit_position::<true>(units).is_none()
+                let mut next = utf16_json_special_code_unit_position::<true>(units);
+                if next.is_none()
+                    && let BuilderStorage::Utf16(code_units) = &mut self.storage
                 {
                     code_units.reserve(units.len() + 2);
                     code_units.push(u16::from(b'"'));
@@ -830,11 +831,7 @@ impl Utf16StringBuilder {
                 }
 
                 self.append_code_unit(u16::from(b'"'));
-                while !units.is_empty() {
-                    let Some(position) = utf16_json_special_code_unit_position::<true>(units) else {
-                        self.append(Utf16View::Utf16(units));
-                        break;
-                    };
+                while let Some(position) = next {
                     if position > 0 {
                         self.append(Utf16View::Utf16(&units[..position]));
                     }
@@ -851,6 +848,13 @@ impl Utf16StringBuilder {
                         self.append_json_escape(code_unit, &mut remaining)?;
                         units = &units[position + 1..];
                     }
+                    if units.is_empty() {
+                        break;
+                    }
+                    next = utf16_json_special_code_unit_position::<true>(units);
+                }
+                if !units.is_empty() {
+                    self.append(Utf16View::Utf16(units));
                 }
                 self.append_code_unit(u16::from(b'"'));
             }
