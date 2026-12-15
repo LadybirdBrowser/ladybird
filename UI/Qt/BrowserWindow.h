@@ -18,6 +18,7 @@
 #include <LibWebView/Forward.h>
 #include <LibWebView/Settings.h>
 #include <UI/Qt/FullscreenDebounce.h>
+#include <UI/Qt/HubWindow.h>
 #include <UI/Qt/MacWindow.h>
 #include <UI/Qt/PageCard.h>
 #include <UI/Qt/SessionStore.h>
@@ -128,7 +129,8 @@ private:
 
 class BrowserWindow
     : public QMainWindow
-    , public WebView::SettingsObserver {
+    , public WebView::SettingsObserver
+    , public HubWindow {
     Q_OBJECT
 
 public:
@@ -177,8 +179,6 @@ public:
 
     WebContentView& view() const { return m_current_tab->view(); }
     WebView::IsPrivate is_private() const { return m_is_private; }
-    // The window's name in its reports to the Hub.
-    u64 hub_window_key() const { return m_hub_window_key; }
     SessionStore& session() const;
     Optional<WebView::HistoryEntry> history_entry_for_url(URL::URL const&) const;
     QIcon favicon_for_unloaded_tab(URL::URL const&, Optional<WebView::HistoryEntry> const&) const;
@@ -223,21 +223,15 @@ public:
     void reposition_page_cards();
 
     Tab* activate_tab_with_url(URL::URL const&, URL::ExcludeFragment);
-    // Asks every tab's page if the window may close, without closing it, and reports the answer. Once the pages agree,
-    // a close() goes straight through.
-    void request_close_preflight(Function<void(bool approved)> on_complete);
-    // Whether the user lets the active downloads stop, if closing this window ends them.
-    bool may_stop_active_downloads_on_close();
+    virtual void request_close_preflight(Function<void(bool approved)> on_complete) override;
     // Brings the window forward for a page's beforeunload prompt during an application-wide close check.
     void raise_for_close_prompt();
-    // Unminimizes, raises and activates the window, so the user sees it in front.
-    void bring_to_front();
     // The tab showing this view, if it's one of this window's.
     Tab* tab_for_view(RemoteView const&) const;
     Tab& create_new_tab(Web::HTML::ActivateTab, Optional<u64> hub_view_id);
-    bool is_window_close_approved() const { return m_window_close_approved; }
+    virtual bool is_window_close_approved() const override { return m_window_close_approved; }
     void report_activation_to_session_store();
-    void cancel_window_close_preflight();
+    virtual void cancel_window_close_preflight() override;
     void on_tab_load_start(Tab&);
     void on_tab_navigated_by_user(Tab&);
     FullscreenMode& fullscreen_mode();
@@ -287,7 +281,6 @@ public:
     void on_devtools_enabled();
     void on_devtools_disabled();
 
-    void set_window_rect(Optional<Web::DevicePixels> x, Optional<Web::DevicePixels> y, Optional<Web::DevicePixels> width, Optional<Web::DevicePixels> height);
     // Returns the rect made no larger than the bounds, and moved to be inside them.
     static QRect rect_fitted_into(QRect, QRect const& bounds);
     void place_popup_window(Web::HTML::WebViewHints const&, QScreen const& opener_screen);
@@ -441,8 +434,7 @@ private:
     IsPopupWindow m_is_popup_window { IsPopupWindow::No };
 
     Optional<SessionWindowId> m_session_window_id;
-    // The window's name in its reports to the Hub, and whether the window closes, which its last report tells.
-    u64 m_hub_window_key { 0 };
+    // Whether the window closes, which its last report to the Hub tells.
     bool m_closing_for_hub { false };
     bool m_reported_closing_to_hub { false };
     u32 m_hub_report_batch_depth { 0 };
