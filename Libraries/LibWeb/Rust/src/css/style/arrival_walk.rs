@@ -547,12 +547,12 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         let node = element.style_node_id().expect("a published element has an identity");
         let kind = self.kind_of(main_thread, element);
 
-        let mut has_own_language = false;
-        for attribute in element.element_core().expect("the node is an element").attributes() {
-            let local_name = attribute.name().local_name();
-            has_own_language |= units_equal_ascii(local_name.units(), "lang");
-        }
-
+        let core = element.element_core().expect("the node is an element");
+        let has_own_language = core.may_have_lang_attribute()
+            && core
+                .attributes()
+                .iter()
+                .any(|attribute| units_equal_ascii(attribute.name().local_name().units(), "lang"));
         let parent_or_host = element.parent_or_shadow_host().filter(|parent| parent.is_element());
         let parent = element.parent();
         let asks_parent = self.pop_to_parent(parent_or_host);
