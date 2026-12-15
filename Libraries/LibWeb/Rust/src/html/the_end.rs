@@ -650,15 +650,16 @@ impl EndState {
         // NB: The caller keeps the state alive.
         node_of(document).document_core().parser_end_state().set(None);
 
-        // Becoming ready reports this document's state to a container in another process, so delay the load event
-        // first, until the load event handlers below have started any resources of their own.
-        let _load_event_delayer = DocumentLoadEventDelayer::new(node_of(document));
         self.finish_loading(document);
     }
 
     // NB: The steps of the task of step 9 that run while the load event is delayed.
     fn finish_loading(&self, document: &NodeCell) {
         let (parser, generation) = (self.parser, self.parser_generation);
+
+        // Becoming ready reports this document's state to a container in another process, so delay the load event
+        // first, until the load event handlers below have started any resources of their own.
+        let _load_event_delayer = DocumentLoadEventDelayer::new(node_of(document));
 
         // 11. The Document is now ready for post-load tasks.
         // NB: The spec sets this synchronously after queueing this task, and relies on "spin the event loop"
@@ -682,6 +683,10 @@ impl EndState {
         //         DOM complete time will not be set correctly.
         if parser.is_some() {
             node_of(document).document_core().detach_parser();
+        }
+
+        if self.is_cancelled() {
+            return;
         }
 
         // 2. If the Document object's browsing context is null, then abort these steps.
@@ -966,6 +971,15 @@ pub extern "C" fn rust_html_the_end_timed_out(document: &NodeCell) {
 pub extern "C" fn rust_html_the_end_schedule_progress_check(document: &NodeCell) {
     if let Some(state) = node_of(document).document_core().parser_end_state().get() {
         state.schedule_progress_check(document);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_stop_loading_after_parsing(document: &NodeCell) {
+    if let Some(state) = node_of(document).document_core().parser_end_state().get() {
+        abort(document);
+        release_service_worker_jobs(document);
+        state.finish_loading(document);
     }
 }
 

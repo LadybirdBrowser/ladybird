@@ -1,0 +1,6 @@
+navigate: first
+navigate: second
+deferred script ran: false
+stop: first
+stop: second
+deferred script ran: false
