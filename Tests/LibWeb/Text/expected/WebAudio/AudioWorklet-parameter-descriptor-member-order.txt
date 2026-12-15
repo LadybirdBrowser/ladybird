@@ -1,0 +1,1 @@
+automationRate, defaultValue, maxValue, minValue, name

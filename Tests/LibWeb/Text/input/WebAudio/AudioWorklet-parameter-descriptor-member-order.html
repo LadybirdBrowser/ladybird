@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const context = new AudioContext();
+        const members = new Promise(resolve => {
+            context.audioWorklet.port.onmessage = event => resolve(event.data);
+        });
+
+        await context.audioWorklet.addModule("AudioWorklet-parameter-descriptor-member-order.js");
+        println(await members);
+        await context.close();
+    });
+</script>
