@@ -885,8 +885,9 @@ void HTMLElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor
     if (popover_visibility_state() == PopoverVisibilityState::Showing)
         DOM::RustFFI::rust_html_popover_removing_steps(this);
 
-    // AD-HOC: Update inertness
-    DOM::RustFFI::rust_html_update_inertness(this, DOM::RustFFI::InertnessUpdate::Removed);
+    // A removal can take away inherited inertness only from an inert element.
+    if (is_inert())
+        DOM::RustFFI::rust_html_update_inertness(this, DOM::RustFFI::InertnessUpdate::Removed);
 }
 
 // https://html.spec.whatwg.org/multipage/infrastructure.html#dom-trees:concept-node-move-ext
