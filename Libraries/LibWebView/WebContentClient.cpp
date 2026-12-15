@@ -1362,6 +1362,11 @@ void WebContentClient::storage_area_write_refused(Web::StorageAPI::StorageAreaId
     async_storage_area_write_refused(area_id, move(keys), move(values));
 }
 
+void WebContentClient::storage_area_write_failed(Web::StorageAPI::StorageAreaId area_id)
+{
+    async_storage_area_write_failed(area_id);
+}
+
 void WebContentClient::storage_area_reset(Web::StorageAPI::StorageAreaId area_id, Vector<StorageItem> items)
 {
     Vector<Utf16String> keys;

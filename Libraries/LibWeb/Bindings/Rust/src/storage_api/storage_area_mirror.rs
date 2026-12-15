@@ -138,6 +138,7 @@ fn requester_key(requester: &Requester<'_>) -> String {
 }
 
 // An entry's quota size is kept beside its value, so overwriting or removing it never measures the old value again.
+#[derive(Clone)]
 struct Entry {
     value: Utf16String,
     quota_size: u64,
@@ -145,7 +146,7 @@ struct Entry {
 
 // The entries in the order their keys were first set, as AK's OrderedHashMap keeps them: setting a key that exists
 // keeps its place, and removing one keeps the others' order.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct OrderedEntries {
     slots: Vec<Option<(Utf16String, Entry)>>,
     positions: HashMap<Utf16String, usize>,
@@ -234,6 +235,47 @@ impl MapCopy {
 struct PendingWrite {
     key: Option<Utf16String>,
     new_value: Option<Utf16String>,
+    // What the write replaced, so that it can be undone when the owner fails it without telling what it holds.
+    replaced: Replaced,
+}
+
+#[derive(Default)]
+enum Replaced {
+    #[default]
+    Nothing,
+    Entry(Option<Entry>),
+    Entries(OrderedEntries, u64),
+}
+
+impl MapCopy {
+    fn apply_write(&mut self, key: Option<&Utf16String>, new_value: Option<&Utf16String>) -> Replaced {
+        let Some(key) = key else {
+            let quota_used = core::mem::take(&mut self.quota_used);
+            return Replaced::Entries(core::mem::take(&mut self.entries), quota_used);
+        };
+        let replaced = self.entries.get(key).cloned();
+        match new_value {
+            Some(value) => self.apply_set(
+                key.clone(),
+                value.clone(),
+                storage_quota_size(key) + storage_quota_size(value),
+            ),
+            None => self.apply_remove(key),
+        }
+        Replaced::Entry(replaced)
+    }
+
+    fn undo_write(&mut self, key: Option<&Utf16String>, replaced: Replaced) {
+        match (key, replaced) {
+            (_, Replaced::Entries(entries, quota_used)) => {
+                self.entries = entries;
+                self.quota_used = quota_used;
+            }
+            (Some(key), Replaced::Entry(Some(entry))) => self.apply_set(key.clone(), entry.value, entry.quota_size),
+            (Some(key), Replaced::Entry(None)) => self.apply_remove(key),
+            _ => {}
+        }
+    }
 }
 
 #[derive(Default)]
@@ -252,12 +294,18 @@ struct MirrorState {
 }
 
 impl MirrorState {
+    // Applies the write to the map and keeps it pending until the owner answers.
     fn push_pending_write(&mut self, key: Option<Utf16String>, new_value: Option<Utf16String>) {
         match &key {
             Some(key) => *self.pending_count_by_key.entry(key.clone()).or_insert(0) += 1,
             None => self.pending_clear_count += 1,
         }
-        self.pending_writes.push(PendingWrite { key, new_value });
+        let replaced = self.map.apply_write(key.as_ref(), new_value.as_ref());
+        self.pending_writes.push(PendingWrite {
+            key,
+            new_value,
+            replaced,
+        });
     }
 
     fn pop_pending_write(&mut self) -> PendingWrite {
@@ -269,6 +317,7 @@ impl MirrorState {
         let write = PendingWrite {
             key: self.pending_writes[self.first_pending_write].key.take(),
             new_value: self.pending_writes[self.first_pending_write].new_value.take(),
+            replaced: core::mem::take(&mut self.pending_writes[self.first_pending_write].replaced),
         };
         self.first_pending_write += 1;
         if self.first_pending_write == self.pending_writes.len() {
@@ -302,17 +351,25 @@ impl MirrorState {
             first_pending_write,
             ..
         } = self;
-        for write in &pending_writes[*first_pending_write..] {
-            match (&write.key, &write.new_value) {
-                (None, _) => map.apply_clear(),
-                (Some(key), Some(value)) => map.apply_set(
-                    key.clone(),
-                    value.clone(),
-                    storage_quota_size(key) + storage_quota_size(value),
-                ),
-                (Some(key), None) => map.apply_remove(key),
-            }
+        for write in &mut pending_writes[*first_pending_write..] {
+            write.replaced = map.apply_write(write.key.as_ref(), write.new_value.as_ref());
         }
+    }
+
+    // Takes back the oldest pending write alone: every pending write is undone, newest first, and the others are then
+    // applied again.
+    fn undo_oldest_pending_write(&mut self) {
+        let Self {
+            map,
+            pending_writes,
+            first_pending_write,
+            ..
+        } = self;
+        for write in pending_writes[*first_pending_write..].iter_mut().rev() {
+            map.undo_write(write.key.as_ref(), core::mem::take(&mut write.replaced));
+        }
+        self.pop_pending_write();
+        self.reapply_pending_writes();
     }
 
     // A change another process made, as the owner serialized it. One that reached the owner before a write this
@@ -552,7 +609,6 @@ impl StorageAreaMirror {
                 return Err(QuotaExceeded);
             }
 
-            state.map.apply_set(key.clone(), value.clone(), new_size);
             state.push_pending_write(Some(key.clone()), Some(value.clone()));
             (state.id.expect("a primed mirror has an id"), old_value)
         };
@@ -576,7 +632,6 @@ impl StorageAreaMirror {
         let (id, old_value) = {
             let mut state = self.state.borrow_mut();
             let old_value = state.map.entries.get(key)?.value.clone();
-            state.map.apply_remove(key);
             state.push_pending_write(Some(key.clone()), None);
             (state.id.expect("a primed mirror has an id"), old_value)
         };
@@ -597,7 +652,6 @@ impl StorageAreaMirror {
             if state.map.entries.is_empty() {
                 return false;
             }
-            state.map.apply_clear();
             state.push_pending_write(None, None);
             state.id.expect("a primed mirror has an id")
         };
@@ -618,6 +672,13 @@ impl StorageAreaMirror {
             state.map.apply_set(key, value, quota_size);
         }
         state.reapply_pending_writes();
+        drop(state);
+        self.changes_since(&old_entries)
+    }
+
+    // Each entry that differs from the old ones, as a change this process's windows didn't see being made.
+    fn changes_since(&self, old_entries: &OrderedEntries) -> Vec<RemoteChange> {
+        let state = self.state.borrow();
 
         // AD-HOC: The spec's broadcast fires an event for each change a script makes, and never for a write refused after
         //         the fact; it has no such thing. Whatever differs from before is a change this process's windows didn't
@@ -681,14 +742,23 @@ impl StorageAreaMirror {
     pub(crate) fn did_refuse_write(id: u64, keys: Vec<Utf16String>, values: Vec<Utf16String>) -> Option<RemoteChanges> {
         let mirror = mirror_for(id)?;
 
-        // Only a set can be refused: it was applied here on the strength of a quota check another process's write
-        // overtook. The owner's map puts this one back in agreement.
-        let refused = mirror.state.borrow_mut().pop_pending_write();
-        assert!(
-            refused.key.is_some() && refused.new_value.is_some(),
-            "the owner refuses only a set"
-        );
+        // A set is refused when another process's write overtook the quota check it was applied on here, and any write
+        // when the owner could not store it. The owner's map puts this one back in agreement.
+        mirror.state.borrow_mut().pop_pending_write();
         let changes = mirror.reset_to(keys, values);
+        Some(RemoteChanges { mirror, changes })
+    }
+
+    /// The owner could not apply the oldest pending write, nor read what it holds, so the write alone is taken back.
+    pub(crate) fn did_fail_write(id: u64) -> Option<RemoteChanges> {
+        let mirror = mirror_for(id)?;
+        let old_entries = {
+            let mut state = mirror.state.borrow_mut();
+            let old_entries = state.map.entries.clone();
+            state.undo_oldest_pending_write();
+            old_entries
+        };
+        let changes = mirror.changes_since(&old_entries);
         Some(RemoteChanges { mirror, changes })
     }
 
@@ -1033,6 +1103,75 @@ mod tests {
         let _ = StorageAreaMirror::did_reset(id, Vec::new(), Vec::new());
         assert_eq!(mirror.size(&f.requester()), 0);
         assert_eq!(mirror.quota_used(), 0);
+    }
+
+    #[test]
+    fn a_refused_remove_or_clear_resets_to_the_snapshot() {
+        let f = Fixture::new();
+        *f.client.keys.borrow_mut() = vec![string("a"), string("b")];
+        *f.client.values.borrow_mut() = vec![string("1"), string("2")];
+        f.client.usage.set(4);
+        let mirror = f.mirror("refused-remove.example");
+
+        assert_eq!(mirror.remove(&f.requester(), &string("a"), URL), some("1"));
+        let id = f.client.last_id();
+        let reported =
+            StorageAreaMirror::did_refuse_write(id, vec![string("a"), string("b")], vec![string("1"), string("2")])
+                .expect("the area is mirrored");
+        assert_eq!(mirror.get(&f.requester(), &string("a")), some("1"));
+        assert_eq!(mirror.pending_write_count(), 0);
+        assert_eq!(reported.changes.len(), 1);
+        assert_eq!(reported.changes[0].new_value, some("1"));
+
+        assert!(mirror.clear(&f.requester(), URL));
+        let reported =
+            StorageAreaMirror::did_refuse_write(id, vec![string("a"), string("b")], vec![string("1"), string("2")])
+                .expect("the area is mirrored");
+        assert_eq!(mirror.size(&f.requester()), 2);
+        assert_eq!(mirror.quota_used(), 4);
+        assert_eq!(mirror.pending_write_count(), 0);
+        assert_eq!(reported.changes.len(), 2);
+    }
+
+    #[test]
+    fn a_failed_write_is_taken_back_alone_and_later_pending_writes_stay() {
+        let f = Fixture::new();
+        *f.client.keys.borrow_mut() = vec![string("a"), string("b")];
+        *f.client.values.borrow_mut() = vec![string("1"), string("2")];
+        f.client.usage.set(4);
+        let mirror = f.mirror("failed.example");
+
+        // A failed set, with a removal pending behind it.
+        let _ = mirror.set(&f.requester(), &string("a"), &string("x"), URL);
+        let id = f.client.last_id();
+        let _ = mirror.remove(&f.requester(), &string("b"), URL);
+        let reported = StorageAreaMirror::did_fail_write(id).expect("the area is mirrored");
+        assert_eq!(mirror.get(&f.requester(), &string("a")), some("1"));
+        assert_eq!(mirror.get(&f.requester(), &string("b")), None);
+        assert_eq!(mirror.pending_write_count(), 1);
+        assert_eq!(mirror.quota_used(), 2);
+        assert_eq!(reported.changes.len(), 1);
+        assert_eq!(reported.changes[0].key, some("a"));
+        assert_eq!(reported.changes[0].old_value, some("x"));
+        assert_eq!(reported.changes[0].new_value, some("1"));
+
+        // A failed removal brings the item back.
+        let reported = StorageAreaMirror::did_fail_write(id).expect("the area is mirrored");
+        assert_eq!(mirror.get(&f.requester(), &string("b")), some("2"));
+        assert_eq!(mirror.pending_write_count(), 0);
+        assert_eq!(mirror.quota_used(), 4);
+        assert_eq!(reported.changes.len(), 1);
+
+        // A failed clear brings every item back, under a set that is still pending.
+        assert!(mirror.clear(&f.requester(), URL));
+        let _ = mirror.set(&f.requester(), &string("c"), &string("3"), URL);
+        let reported = StorageAreaMirror::did_fail_write(id).expect("the area is mirrored");
+        assert_eq!(mirror.size(&f.requester()), 3);
+        assert_eq!(mirror.get(&f.requester(), &string("a")), some("1"));
+        assert_eq!(mirror.get(&f.requester(), &string("c")), some("3"));
+        assert_eq!(mirror.quota_used(), 4 + quota_of("c", "3"));
+        assert_eq!(mirror.pending_write_count(), 1);
+        assert_eq!(reported.changes.len(), 2);
     }
 
     // A script can queue thousands of writes in one task; their acknowledgments arrive after it yields. Each one has to
