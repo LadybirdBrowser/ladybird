@@ -1,0 +1,8 @@
+Ladybird moves the caret to the end when a script changes the value
+of an email or number input. Chrome 159.0.8154.58, Firefox 151.0 and
+WebKit 26.5 all inserted the next digit at the end for both types,
+including an email input with multiple addresses.
+
+Blink sets the selection in TextFieldInputType::SetValue(), WebKit
+in TextFieldInputType::setValue(). Gecko passes the setter option
+MoveCursorToEndIfValueChanged to HTMLInputElement::SetValueInternal().
