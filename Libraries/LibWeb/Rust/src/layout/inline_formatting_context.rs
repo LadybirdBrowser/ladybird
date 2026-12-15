@@ -5278,10 +5278,10 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
         let remaining_items = &items[index + 1..];
         let previous_text_item_breaks_between_graphemes =
             std::mem::take(&mut self.previous_text_item_breaks_between_graphemes);
-        let line_is_empty_or_ends_in_whitespace = self.lines.is_empty_or_ends_in_whitespace();
         if item.is_collapsible_whitespace
             && (item.collapses_into_preceding_space(prepared) || !self.lines.has_fragments)
         {
+            let line_is_empty_or_ends_in_whitespace = self.lines.is_empty_or_ends_in_whitespace();
             self.lines
                 .append_edges_of_collapsed_whitespace(item.margin_end, item.border_end, item.padding_end);
             if self.lines.breaks_before_next_fragment()
@@ -5486,7 +5486,7 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
                 {
                     self.lines.finish();
                 }
-                let hyphen = if breaks_after_item() {
+                let hyphen = if prepared.has_soft_hyphen && breaks_after_item() {
                     inline_level_iterator::hyphen_inline_size_after(context, prepared, item)
                 } else {
                     CssPixels::default()
