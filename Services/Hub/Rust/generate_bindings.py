@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026-present, the Ladybird developers.
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+"""Bind the Hub's Rust IPC endpoints to the C++ types used by LibWebView."""
+
+import io
+import sys
+
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from Meta.Generators import generate_ipc_definitions as ipc
+
+# The Hub routes messages by their leading identifiers. Once a C++ value is encountered, let the C++ IPC
+# decoder read the remaining fields together. This keeps handles and their payload in the same decoder.
+SCALARS = ipc.INTEGER_TYPES | {"bool", "float", "double"}
+
+
+def split_fields(parameters):
+    for index, parameter in enumerate(parameters):
+        if parameter.type not in SCALARS:
+            return parameters[:index], parameters[index:]
+    return parameters, []
+
+
+def write_native_arguments(rust, cpp, message, fields):
+    name = ipc.pascal_case(message.name)
+    cpp.write(f"struct {name} {{\n")
+    cpp.write("    AK_ALLOC_WITH_KMALLOC;\n\n")
+    for field in fields:
+        cpp.write(f"    {field.type} {field.name};\n")
+    cpp.write(f"    static ErrorOr<{name}> decode(IPC::Decoder& decoder)\n    {{\n")
+    cpp.write(f"        return {name} {{\n")
+    for field in fields:
+        cpp.write(f"            .{field.name} = TRY((decoder.decode<{field.type}>())),\n")
+    cpp.write("        };\n    }\n")
+    cpp.write("    ErrorOr<void> encode(IPC::Encoder& encoder) const\n    {\n")
+    for field in fields:
+        cpp.write(f"        TRY(encoder.encode({field.name}));\n")
+    cpp.write("        return {};\n    }\n};\n")
+    cpp.write(f"DEFINE_ARGUMENTS({name}, hub_decode_{message.name})\n\n")
+    rust.write(f"native_arguments!(Arguments_{name}, hub_decode_{message.name});\n")
+
+
+def bind_outgoing(parameters):
+    # Fields built by C++ arrive encoded. Keep plain messages fully typed for Rust senders.
+    for index, parameter in enumerate(parameters):
+        inner = parameter.type.removeprefix("Optional<").removesuffix(">")
+        if inner not in ipc.RUST_BUILTIN_TYPES:
+            if parameter.type.startswith("Optional<") and index == len(parameters) - 1:
+                return parameters[:index] + [ipc.Parameter(type="Optional<Native::Fields>", name=parameter.name)]
+            return parameters[:index] + [ipc.Parameter(type="Native::Fields", name="fields")]
+    return parameters
+
+
+# These requests have no corresponding call into LibWebView.
+RUST_ONLY = {
+    "finish_prepared_close",
+    "view_prepare_for_close_without_prompting",
+    "view_prepare_for_immediate_close",
+}
+
+# The rest of the asynchronous view operations have the same name and parameters on View. An adapter for
+# one of these operations is a direct call, with all routing and input policy in the Rust handler.
+CUSTOM_VIEW_CALLS = {
+    "answer",
+    "answer_permission_request",
+    "answer_passkey_choice",
+    "answer_pin",
+    "enqueue_key_event",
+    "enqueue_mouse_event",
+    "enqueue_drag_event",
+    "enqueue_pinch_event",
+    "authentication_closed",
+    "save_screenshot",
+    "request_selected_text",
+    "request_page_dumps",
+    "request_close_preflight",
+    "take_frame_snapshot",
+    "load",
+    "load_navigation",
+    "decline_discard",
+    "translate_to",
+    "show_original",
+    "download_translation_languages",
+    "prefer_higher_quality_translation",
+    "download_url",
+    "click_extension_menu_item",
+    "dump_gc_graph",
+    "set_page_host",
+    "paste",
+}
+
+
+def write_operation(rust, cpp, message, prefix, fields):
+    if message.name in RUST_ONLY:
+        return
+    name = ipc.pascal_case(message.name)
+    view = message.name.startswith("view_")
+    function = f"hub_{message.name}"
+    cpp_parameters = []
+    rust_parameters = []
+    arguments = []
+    receiver = "mut self" if fields else "self"
+    if view:
+        assert prefix[0].name == "view_id"
+        prefix = prefix[1:]
+        cpp_parameters.append("View* view")
+        rust_parameters.append("view: *mut c_void")
+        if message.is_synchronous or message.name == "view_load_navigation":
+            receiver += ", view: Option<crate::view::View>"
+            arguments.append("view.as_ref().map_or(std::ptr::null_mut(), crate::view::View::as_ptr)")
+        else:
+            receiver += ", view: crate::view::View"
+            arguments.append("view.as_ptr()")
+    for field in prefix:
+        cpp_parameters.append(f"{field.type} {field.name}")
+        rust_parameters.append(f"{field.name}: {ipc.rust_type(field.type)}")
+        arguments.append(f"self.{field.name}")
+    if fields:
+        cpp_parameters.append(f"Arguments::{name}& arguments")
+        rust_parameters.append("arguments: *mut c_void")
+        arguments.append("self.arguments.as_ptr()")
+
+    cpp_result = "void"
+    rust_result = ""
+    result = ""
+    if message.is_synchronous:
+        result = f" -> hub_server::messages::{name}Response"
+        if len(message.outputs) == 1 and message.outputs[0].type == "bool":
+            cpp_result = "bool"
+            rust_result = " -> bool"
+        else:
+            cpp_parameters.append("void* reply")
+            rust_parameters.append("reply: *mut c_void")
+            arguments.append("reply")
+            message.outputs = [ipc.Parameter(type="Native::Fields", name="fields")]
+
+    signature = f'extern "C" {cpp_result} {function}({", ".join(cpp_parameters)})'
+    cpp.write(signature + ";\n")
+    method = message.name.removeprefix("view_")
+    if view and not message.is_synchronous and method not in CUSTOM_VIEW_CALLS:
+        values = [field.name for field in prefix] + [f"move(arguments.{field.name})" for field in fields]
+        cpp.write(f"{signature}\n{{\n    view->{method}({', '.join(values)});\n}}\n\n")
+
+    rust.write(f"impl hub_server::messages::{name} {{\n    pub(crate) fn apply({receiver}){result} {{\n")
+    rust.write(f'        unsafe extern "C" {{ fn {function}({", ".join(rust_parameters)}){rust_result}; }}\n')
+    rust.write("        // SAFETY: The matching C++ adapter borrows the decoded arguments for this call.\n")
+    call = f"unsafe {{ {function}({', '.join(arguments)}) }}"
+    if message.is_synchronous:
+        if cpp_result == "void":
+            call = f"Native_Fields::from_cpp(|reply| {call})"
+        call = f"hub_server::messages::{name}Response {{ {message.outputs[0].name}: {call} }}"
+    rust.write(f"        {call}\n    }}\n}}\n")
+
+
+def generate(directory, output):
+    with (output / "endpoints.rs").open("w") as rust, (output / "HubArguments.h").open("w") as cpp:
+        cpp.write("namespace Arguments {\n")
+        operations = io.StringIO()
+        for name in ("HubServer", "HubClient"):
+            document = ipc.parse((directory / f"{name}.ipc").read_text())
+            for endpoint in document.endpoints:
+                for message in endpoint.messages:
+                    if name == "HubServer":
+                        prefix, fields = split_fields(message.inputs)
+                        if fields:
+                            write_native_arguments(rust, cpp, message, fields)
+                            arguments = ipc.Parameter(
+                                type=f"Arguments::{ipc.pascal_case(message.name)}", name="arguments"
+                            )
+                            message.inputs = prefix + [arguments]
+                        write_operation(rust, operations, message, prefix, fields)
+                    else:
+                        message.inputs = bind_outgoing(message.inputs)
+                ipc.write_rust_endpoint(rust, endpoint)
+        cpp.write("}\n\n" + operations.getvalue())
+
+
+if __name__ == "__main__":
+    generate(Path(__file__).resolve().parent.parent, Path(sys.argv[1]))

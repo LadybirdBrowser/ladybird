@@ -1,0 +1,512 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+use crate::connection::{PreparedClose, Service};
+use crate::ipc_types::hub_client::messages as events;
+use crate::ipc_types::hub_server::{Handler, messages};
+use crate::view::View;
+use libipc_rust::Misbehavior;
+use std::ffi::c_void;
+use std::rc::Rc;
+
+unsafe extern "C" {
+    pub fn hub_quit();
+    pub fn hub_prepare_close(view: *mut c_void) -> PreparedClose;
+    pub fn hub_close_immediately(view: *mut c_void);
+}
+
+macro_rules! application_commands {
+    ($($method:ident => $message:ident),* $(,)?) => {
+        $(
+            fn $method(&mut self, message: messages::$message) -> Result<(), Misbehavior> {
+                message.apply();
+                Ok(())
+            }
+        )*
+    };
+}
+
+macro_rules! view_commands {
+    ($lookup:ident $(, $after:ident)? { $($method:ident => $message:ident),* $(,)? }) => {
+        view_commands!(@each [$lookup $(, $after)?] $($method => $message),*);
+    };
+    (@each $policy:tt $($method:ident => $message:ident),*) => {
+        $(
+            fn $method(&mut self, message: messages::$message) -> Result<(), Misbehavior> {
+                view_commands!(@apply $policy message);
+                Ok(())
+            }
+        )*
+    };
+    (@apply [$lookup:ident $(, $after:ident)?] $message:ident) => {
+        let id = $message.view_id;
+        if let Some(view) = View::$lookup(id) {
+            $message.apply(view);
+            $(View::$after(id);)?
+        }
+    };
+}
+
+impl Handler for Rc<Service> {
+    fn peer_disconnected(&mut self) {
+        // SAFETY: The dispatcher runs on the browser's main event loop.
+        unsafe { hub_quit() }
+    }
+
+    fn view_prepare_for_immediate_close(
+        &mut self,
+        message: messages::ViewPrepareForImmediateClose,
+    ) -> Result<(), Misbehavior> {
+        let id = message.view_id;
+        // The page can start to need a beforeunload check after the UI checked. The user already closed the
+        // tab, so in that case we still have to close it without prompting.
+        let needs_check = messages::ViewNeedsBeforeunloadCheck { view_id: id }
+            .apply(View::find(id))
+            .needs_check;
+        if let Some(view) = View::find(id) {
+            // SAFETY: The view is live, and the operation takes place before any other command.
+            if needs_check {
+                unsafe { hub_prepare_close(view.as_ptr()) }.finish();
+            } else {
+                unsafe { hub_close_immediately(view.as_ptr()) };
+            }
+        }
+        Ok(())
+    }
+
+    fn view_prepare_for_close_without_prompting(
+        &mut self,
+        message: messages::ViewPrepareForCloseWithoutPrompting,
+    ) -> Result<(), Misbehavior> {
+        if let Some(view) = View::find(message.view_id) {
+            // SAFETY: The view is live and hands over its deferred close operation.
+            let close = unsafe { hub_prepare_close(view.as_ptr()) };
+            self.prepared_closes.borrow_mut().insert(message.close_id, close);
+        }
+        Ok(())
+    }
+
+    fn finish_prepared_close(&mut self, message: messages::FinishPreparedClose) -> Result<(), Misbehavior> {
+        let close = self.prepared_closes.borrow_mut().remove(&message.close_id);
+        if let Some(close) = close {
+            close.finish();
+        }
+        Ok(())
+    }
+
+    fn view_restore_state_of_discarded_tab(
+        &mut self,
+        message: messages::ViewRestoreStateOfDiscardedTab,
+    ) -> Result<(), Misbehavior> {
+        let id = message.view_id;
+        if let Some(view) = View::find(id) {
+            message.apply(view);
+            View::push_state(id);
+        } else {
+            messages::ForgetStateOfDiscardedTab {
+                discarded_tab_state_id: message.discarded_tab_state_id,
+            }
+            .apply();
+        }
+        Ok(())
+    }
+
+    fn view_load_navigation(&mut self, message: messages::ViewLoadNavigation) -> Result<(), Misbehavior> {
+        // LibWebView releases the held source of the navigation if the view has gone away.
+        let view = View::find(message.view_id);
+        message.apply(view);
+        Ok(())
+    }
+
+    fn view_take_frame_snapshot(&mut self, message: messages::ViewTakeFrameSnapshot) -> Result<(), Misbehavior> {
+        if let Some(view) = View::find(message.view_id) {
+            message.apply(view);
+        } else {
+            self.post(events::ViewDidTakeFrameSnapshot {
+                view_id: message.view_id,
+                request_id: message.request_id,
+                snapshot: None,
+            });
+        }
+        Ok(())
+    }
+
+    fn view_request_selected_text(&mut self, message: messages::ViewRequestSelectedText) -> Result<(), Misbehavior> {
+        if let Some(view) = View::find(message.view_id) {
+            message.apply(view);
+        } else {
+            self.post(events::ViewSelectedText {
+                view_id: message.view_id,
+                request_id: message.request_id,
+                text: None,
+            });
+        }
+        Ok(())
+    }
+
+    fn view_request_close_preflight(
+        &mut self,
+        message: messages::ViewRequestClosePreflight,
+    ) -> Result<(), Misbehavior> {
+        if let Some(view) = View::find(message.view_id) {
+            message.apply(view);
+        } else {
+            self.post(events::ViewClosePreflightFinished {
+                view_id: message.view_id,
+                request_id: message.request_id,
+                may_close: true,
+            });
+        }
+        Ok(())
+    }
+
+    fn view_request_page_dumps(&mut self, message: messages::ViewRequestPageDumps) -> Result<(), Misbehavior> {
+        if let Some(view) = View::find(message.view_id) {
+            message.apply(view);
+        } else {
+            self.post(events::ViewPageDumps {
+                view_id: message.view_id,
+                request_id: message.request_id,
+                dumps: None,
+            });
+        }
+        Ok(())
+    }
+
+    fn initialize(&mut self, message: messages::Initialize) -> Result<messages::InitializeResponse, Misbehavior> {
+        Ok(message.apply())
+    }
+
+    fn create_view(&mut self, message: messages::CreateView) -> Result<messages::CreateViewResponse, Misbehavior> {
+        Ok(message.apply())
+    }
+
+    fn view_description(
+        &mut self,
+        message: messages::ViewDescription,
+    ) -> Result<messages::ViewDescriptionResponse, Misbehavior> {
+        let view = View::find(message.view_id);
+        Ok(message.apply(view))
+    }
+
+    fn web_ui_consume_user_activation(
+        &mut self,
+        message: messages::WebUiConsumeUserActivation,
+    ) -> Result<messages::WebUiConsumeUserActivationResponse, Misbehavior> {
+        Ok(message.apply())
+    }
+
+    fn process_snapshots(
+        &mut self,
+        message: messages::ProcessSnapshots,
+    ) -> Result<messages::ProcessSnapshotsResponse, Misbehavior> {
+        Ok(message.apply())
+    }
+
+    fn terminate_process(
+        &mut self,
+        message: messages::TerminateProcess,
+    ) -> Result<messages::TerminateProcessResponse, Misbehavior> {
+        Ok(message.apply())
+    }
+
+    fn view_needs_beforeunload_check(
+        &mut self,
+        message: messages::ViewNeedsBeforeunloadCheck,
+    ) -> Result<messages::ViewNeedsBeforeunloadCheckResponse, Misbehavior> {
+        let view = View::find(message.view_id);
+        Ok(message.apply(view))
+    }
+
+    fn view_session_history_traversal_items(
+        &mut self,
+        message: messages::ViewSessionHistoryTraversalItems,
+    ) -> Result<messages::ViewSessionHistoryTraversalItemsResponse, Misbehavior> {
+        let view = View::find(message.view_id);
+        Ok(message.apply(view))
+    }
+
+    fn view_session_history_snapshot(
+        &mut self,
+        message: messages::ViewSessionHistorySnapshot,
+    ) -> Result<messages::ViewSessionHistorySnapshotResponse, Misbehavior> {
+        let view = View::find(message.view_id);
+        Ok(message.apply(view))
+    }
+
+    fn view_restore_session_history_from_snapshot(
+        &mut self,
+        message: messages::ViewRestoreSessionHistoryFromSnapshot,
+    ) -> Result<messages::ViewRestoreSessionHistoryFromSnapshotResponse, Misbehavior> {
+        let view = View::find(message.view_id);
+        Ok(message.apply(view))
+    }
+
+    fn view_keep_state_for_discarding(
+        &mut self,
+        message: messages::ViewKeepStateForDiscarding,
+    ) -> Result<messages::ViewKeepStateForDiscardingResponse, Misbehavior> {
+        let view = View::find(message.view_id);
+        Ok(message.apply(view))
+    }
+
+    fn view_unload_by_user_check(
+        &mut self,
+        message: messages::ViewUnloadByUserCheck,
+    ) -> Result<messages::ViewUnloadByUserCheckResponse, Misbehavior> {
+        let view = View::find(message.view_id);
+        Ok(message.apply(view))
+    }
+
+    fn view_history_step_at_delta(
+        &mut self,
+        message: messages::ViewHistoryStepAtDelta,
+    ) -> Result<messages::ViewHistoryStepAtDeltaResponse, Misbehavior> {
+        let view = View::find(message.view_id);
+        Ok(message.apply(view))
+    }
+
+    fn view_look_up_selected_text_at(
+        &mut self,
+        message: messages::ViewLookUpSelectedTextAt,
+    ) -> Result<messages::ViewLookUpSelectedTextAtResponse, Misbehavior> {
+        let view = View::accepting_input(message.view_id);
+        Ok(message.apply(view))
+    }
+
+    fn view_page_description(
+        &mut self,
+        message: messages::ViewPageDescription,
+    ) -> Result<messages::ViewPageDescriptionResponse, Misbehavior> {
+        let view = View::find(message.view_id);
+        Ok(message.apply(view))
+    }
+
+    fn extension_button_menu_items(
+        &mut self,
+        message: messages::ExtensionButtonMenuItems,
+    ) -> Result<messages::ExtensionButtonMenuItemsResponse, Misbehavior> {
+        Ok(message.apply())
+    }
+
+    application_commands! {
+        ui_did_start => UiDidStart,
+        add_web_ui_page => AddWebUiPage,
+        send_web_ui_message => SendWebUiMessage,
+        fetch_search_suggestions => FetchSearchSuggestions,
+        post_report => PostReport,
+        stop_request => StopRequest,
+        toggle_devtools_enabled => ToggleDevtoolsEnabled,
+        check_for_updates => CheckForUpdates,
+        skip_update_version => SkipUpdateVersion,
+        set_preferred_contrast => SetPreferredContrast,
+        set_preferred_motion => SetPreferredMotion,
+        set_user_agent_string => SetUserAgentString,
+        set_navigator_compatibility_mode => SetNavigatorCompatibilityMode,
+        set_scripting_enabled => SetScriptingEnabled,
+        set_blocks_pop_ups => SetBlocksPopUps,
+        set_shows_line_box_borders => SetShowsLineBoxBorders,
+        set_shows_caret_hit_test_debug_overlay => SetShowsCaretHitTestDebugOverlay,
+        set_shows_compositor_layers => SetShowsCompositorLayers,
+        dump_cookies => DumpCookies,
+        crash_compositor_process => CrashCompositorProcess,
+        launch_devtools_client => LaunchDevtoolsClient,
+        reset_private_browsing_session => ResetPrivateBrowsingSession,
+        ui_info_changed => UiInfoChanged,
+        forget_state_of_discarded_tab => ForgetStateOfDiscardedTab,
+        release_held_source_of_navigation => ReleaseHeldSourceOfNavigation,
+        request_platform_features_description => RequestPlatformFeaturesDescription,
+        pip_did_resize => PipDidResize,
+        pip_did_close => PipDidClose,
+        extension_sidebar_opened => ExtensionSidebarOpened,
+        extension_command_activated => ExtensionCommandActivated,
+        extension_action_clicked => ExtensionActionClicked,
+        open_extension_options_page => OpenExtensionOptionsPage,
+        set_extension_pinned => SetExtensionPinned,
+        extension_popup_did_show => ExtensionPopupDidShow,
+        extension_popup_dismissed => ExtensionPopupDismissed,
+        install_extension_from_file => InstallExtensionFromFile,
+        answer_extension_install => AnswerExtensionInstall,
+        answer_extension_permission_prompt => AnswerExtensionPermissionPrompt,
+        notification_shown => NotificationShown,
+        notification_failed => NotificationFailed,
+        notification_clicked => NotificationClicked,
+        notification_closed => NotificationClosed,
+        media_session_action => MediaSessionAction,
+        geolocation_position => GeolocationPosition,
+        geolocation_error => GeolocationError,
+        geolocation_authorization_changed => GeolocationAuthorizationChanged,
+        capture_authorization_changed => CaptureAuthorizationChanged,
+        default_browser_status_changed => DefaultBrowserStatusChanged,
+        default_browser_make_default_finished => DefaultBrowserMakeDefaultFinished,
+        gamepad_connected => GamepadConnected,
+        gamepad_disconnected => GamepadDisconnected,
+        gamepad_states_changed => GamepadStatesChanged,
+        system_time_zone_changed => SystemTimeZoneChanged,
+        translator_language_detected => TranslatorLanguageDetected,
+        translator_target_languages_ready => TranslatorTargetLanguagesReady,
+        translator_translation_finished => TranslatorTranslationFinished,
+        translator_languages_changed => TranslatorLanguagesChanged,
+        spell_checker_checked => SpellCheckerChecked,
+        spell_checker_guessed => SpellCheckerGuessed,
+        spell_checker_suggested => SpellCheckerSuggested,
+        spell_checker_found_text_replacement => SpellCheckerFoundTextReplacement,
+        external_url_handler_resolved => ExternalUrlHandlerResolved,
+        external_url_launched => ExternalUrlLaunched,
+        cancel_download => CancelDownload,
+        pause_download => PauseDownload,
+        resume_download => ResumeDownload,
+        retry_download => RetryDownload,
+        remove_inactive_download => RemoveInactiveDownload,
+        prune_inactive_downloads => PruneInactiveDownloads,
+        pause_active_downloads => PauseActiveDownloads,
+        cancel_unresumable_downloads => CancelUnresumableDownloads,
+        active_view_changed => ActiveViewChanged,
+        window_did_report => WindowDidReport,
+        window_request_done => WindowRequestDone,
+        extension_history_search_done => ExtensionHistorySearchDone,
+        history_page_visited => HistoryPageVisited,
+        history_pages_removed => HistoryPagesRemoved,
+        extension_bookmarks_read => ExtensionBookmarksRead,
+        extension_closed_tabs_read => ExtensionClosedTabsRead,
+        extension_closed_tab_restored => ExtensionClosedTabRestored,
+        closed_tabs_changed => ClosedTabsChanged,
+        answer_clipboard_text => AnswerClipboardText,
+        answer_clipboard_item => AnswerClipboardItem,
+        answer_download_path => AnswerDownloadPath,
+        update_settings => UpdateSettings,
+        set_private_force_dark_for_host => SetPrivateForceDarkForHost,
+        destroy_view => DestroyView,
+        release_backing_store => ReleaseBackingStore,
+        did_refresh_display => DidRefreshDisplay,
+        page_host_create => PageHostCreate,
+        page_host_destroy => PageHostDestroy,
+        page_host_show_view => PageHostShowView,
+        page_host_begin_synchronized_resize => PageHostBeginSynchronizedResize,
+        page_host_await_synchronized_resize_frame => PageHostAwaitSynchronizedResizeFrame,
+        page_host_commit_synchronized_resize => PageHostCommitSynchronizedResize,
+    }
+
+    view_commands! { find {
+        view_decline_discard => ViewDeclineDiscard,
+        view_unload_by_user => ViewUnloadByUser,
+        view_did_show_permission_prompt => ViewDidShowPermissionPrompt,
+        view_did_choose_permission_prompt_device => ViewDidChoosePermissionPromptDevice,
+        view_open_navigation_in_new_tab => ViewOpenNavigationInNewTab,
+        view_open_navigation_in_new_window => ViewOpenNavigationInNewWindow,
+        view_traverse_the_history_to_step => ViewTraverseTheHistoryToStep,
+        view_traverse_the_history_by_delta => ViewTraverseTheHistoryByDelta,
+        view_download_url => ViewDownloadUrl,
+        view_inspect_context_menu_element => ViewInspectContextMenuElement,
+        view_ignore_misspelling => ViewIgnoreMisspelling,
+        view_learn_misspelling => ViewLearnMisspelling,
+        view_set_reports_session_history => ViewSetReportsSessionHistory,
+        view_set_compositor_layer_hidden => ViewSetCompositorLayerHidden,
+        view_set_selected_compositor_layers => ViewSetSelectedCompositorLayers,
+        view_set_hovered_compositor_layer => ViewSetHoveredCompositorLayer,
+        view_show_only_compositor_layers => ViewShowOnlyCompositorLayers,
+        view_show_all_compositor_layers => ViewShowAllCompositorLayers,
+        view_reset_compositor_layer_raster_counts => ViewResetCompositorLayerRasterCounts,
+        view_file_picker_closed => ViewFilePickerClosed,
+        view_save_screenshot => ViewSaveScreenshot,
+        view_answer_passkey_choice => ViewAnswerPasskeyChoice,
+        view_answer_pin => ViewAnswerPin,
+        view_set_viewport => ViewSetViewport,
+        view_set_system_theme => ViewSetSystemTheme,
+        view_set_screen_rects => ViewSetScreenRects,
+        view_set_pinned => ViewSetPinned,
+        view_set_current_tab_of_window => ViewSetCurrentTabOfWindow,
+        view_set_page_host => ViewSetPageHost,
+        view_set_wants_frame_notifications => ViewSetWantsFrameNotifications,
+        view_get_source => ViewGetSource,
+        view_debug_request => ViewDebugRequest,
+        view_dump_gc_graph => ViewDumpGcGraph,
+        view_deny_fullscreen_window => ViewDenyFullscreenWindow,
+        view_exit_pointer_lock => ViewExitPointerLock,
+        view_did_capture_pointer => ViewDidCapturePointer,
+    }}
+
+    view_commands! { find, push_state {
+        view_set_site_permission => ViewSetSitePermission,
+        view_answer => ViewAnswer,
+        view_answer_permission_request => ViewAnswerPermissionRequest,
+        view_set_page_background_color_to_system_canvas => ViewSetPageBackgroundColorToSystemCanvas,
+        view_load => ViewLoad,
+        view_load_html => ViewLoadHtml,
+        view_find_in_page => ViewFindInPage,
+        view_set_window_position => ViewSetWindowPosition,
+        view_set_window_size => ViewSetWindowSize,
+        view_set_system_visibility_state => ViewSetSystemVisibilityState,
+        view_set_presents_from_cpu_memory => ViewSetPresentsFromCpuMemory,
+        view_set_has_system_focus => ViewSetHasSystemFocus,
+        view_open_url_in_new_tab => ViewOpenUrlInNewTab,
+        view_open_url_in_new_window => ViewOpenUrlInNewWindow,
+        view_set_next_history_visit_transition => ViewSetNextHistoryVisitTransition,
+        view_reload => ViewReload,
+        view_stop_loading => ViewStopLoading,
+        view_zoom_in => ViewZoomIn,
+        view_zoom_out => ViewZoomOut,
+        view_reset_zoom => ViewResetZoom,
+        view_set_display_metadata => ViewSetDisplayMetadata,
+        view_set_scales_frames_to_fit => ViewSetScalesFramesToFit,
+        view_enable_picture_in_picture_controls => ViewEnablePictureInPictureControls,
+        view_update_interface_color_scheme => ViewUpdateInterfaceColorScheme,
+        view_find_in_page_next_match => ViewFindInPageNextMatch,
+        view_find_in_page_previous_match => ViewFindInPagePreviousMatch,
+        view_find_in_page_end => ViewFindInPageEnd,
+        view_report_website_issue => ViewReportWebsiteIssue,
+        view_request_accessibility_tree => ViewRequestAccessibilityTree,
+        view_clear_node_picker => ViewClearNodePicker,
+        view_node_picker_hover => ViewNodePickerHover,
+        view_node_picker_pick => ViewNodePickerPick,
+        view_node_picker_preview => ViewNodePickerPreview,
+        view_node_picker_cancel => ViewNodePickerCancel,
+        view_alert_closed => ViewAlertClosed,
+        view_confirm_closed => ViewConfirmClosed,
+        view_prompt_closed => ViewPromptClosed,
+        view_authentication_closed => ViewAuthenticationClosed,
+        view_color_picker_update => ViewColorPickerUpdate,
+        view_date_picker_closed => ViewDatePickerClosed,
+        view_select_dropdown_closed => ViewSelectDropdownClosed,
+        view_toggle_page_mute_state => ViewTogglePageMuteState,
+        view_take_and_save_screenshot => ViewTakeAndSaveScreenshot,
+        view_request_close => ViewRequestClose,
+        view_exit_fullscreen => ViewExitFullscreen,
+        view_set_is_fullscreen => ViewSetIsFullscreen,
+        view_reset_site_permissions => ViewResetSitePermissions,
+    }}
+
+    view_commands! { with_traversable {
+        view_translate_to => ViewTranslateTo,
+        view_show_original => ViewShowOriginal,
+        view_download_translation_languages => ViewDownloadTranslationLanguages,
+        view_prefer_higher_quality_translation => ViewPreferHigherQualityTranslation,
+    }}
+
+    view_commands! { accepting_input {
+        view_replace_context_menu_misspelling => ViewReplaceContextMenuMisspelling,
+        view_do_context_menu_media_action => ViewDoContextMenuMediaAction,
+        view_copy_context_menu_image => ViewCopyContextMenuImage,
+        view_click_extension_menu_item => ViewClickExtensionMenuItem,
+        view_set_context_menu_media_playback_rate => ViewSetContextMenuMediaPlaybackRate,
+        view_undo => ViewUndo,
+        view_redo => ViewRedo,
+        view_copy_selection => ViewCopySelection,
+        view_cut_selection => ViewCutSelection,
+        view_paste => ViewPaste,
+        view_select_all => ViewSelectAll,
+    }}
+
+    view_commands! { accepting_input, push_state {
+        view_enqueue_key_event => ViewEnqueueKeyEvent,
+        view_enqueue_mouse_event => ViewEnqueueMouseEvent,
+        view_enqueue_drag_event => ViewEnqueueDragEvent,
+        view_enqueue_pinch_event => ViewEnqueuePinchEvent,
+        view_perform_accessibility_action => ViewPerformAccessibilityAction,
+        view_set_marked_text_from_input_method => ViewSetMarkedTextFromInputMethod,
+        view_commit_text_from_input_method => ViewCommitTextFromInputMethod,
+    }}
+}

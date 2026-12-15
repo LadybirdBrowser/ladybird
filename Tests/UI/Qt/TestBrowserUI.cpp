@@ -1255,6 +1255,25 @@ TEST_CASE(close_action_closes_the_active_extension_window)
     EXPECT_EQ(browser_window.tab_count(), 1);
 }
 
+TEST_CASE(hub_closes_an_extension_sidebar_when_its_view_is_destroyed)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto& hub = HubConnection::the();
+    auto tab_id = window.view().view_id();
+    hub.async_ui_did_start();
+    hub.async_extension_action_clicked(tab_id, MUST(String::from_utf8(slow_popup_extension_id)), true);
+    VERIFY(QTest::qWaitFor([&] { return window.tab_widget().extension_side_panel() != nullptr; }));
+    auto& panel = *window.tab_widget().extension_side_panel();
+    EXPECT_EQ(panel.extension_id(), slow_popup_extension_id);
+    auto panel_id = panel.view().view_id();
+    EXPECT_NE(panel_id, tab_id);
+
+    hub.async_destroy_view(panel_id);
+    EXPECT(QTest::qWaitFor([&] { return !window.extension_side_panel(panel_id); }));
+    EXPECT(!hub.view_session_history_snapshot(panel_id).has_value());
+    EXPECT(hub.view_session_history_snapshot(tab_id).has_value());
+}
+
 TEST_CASE(extension_side_panels_follow_the_window_geometry_even_when_hidden)
 {
     auto& window = Application::the().new_window({ URL::about_blank() });
@@ -1392,6 +1411,25 @@ TEST_CASE(extension_side_panel_header_uses_the_selected_tabs_sidebar_action)
     EXPECT(title->text() == "Updated");
     window.close_extension_side_panel(panel);
     set_extension_actions({}, false);
+}
+
+TEST_CASE(hub_applies_commands_before_answering_queries_for_the_same_view)
+{
+    BrowserWindow window({ URL::about_blank() });
+    auto& hub = HubConnection::the();
+    auto id = window.view().view_id();
+    VERIFY(id != 0);
+
+    hub.async_view_set_viewport(id, { 960, 720 }, 1.5);
+    auto page = hub.view_page_description(id);
+    EXPECT_EQ(page.device_pixel_ratio(), 1.5);
+    EXPECT_EQ(page.viewport_size(), Gfx::IntSize(640, 480));
+
+    auto initial_zoom = hub.view_description(id).zoom_level;
+    hub.async_view_zoom_in(id);
+    EXPECT(hub.view_description(id).zoom_level > initial_zoom);
+    hub.async_view_reset_zoom(id);
+    EXPECT_EQ(hub.view_description(id).zoom_level, initial_zoom);
 }
 
 TEST_CASE(hub_ignores_late_commands_and_answers_queries_for_a_closed_view)

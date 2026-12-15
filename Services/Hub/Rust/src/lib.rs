@@ -13,5 +13,9 @@ mod rust_demangle;
 #[path = "../../../../Libraries/RustPanic.rs"]
 mod rust_panic;
 
+mod commands;
+mod connection;
+mod ipc_types;
 mod process;
 mod ui_exit;
+mod view;
