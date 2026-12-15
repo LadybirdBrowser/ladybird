@@ -51,6 +51,7 @@ use crate::ipc_types::{
     file_to_send, request_client, request_server_control_client,
 };
 use crate::pipe::{self, PipeEnd, Received, UnwatchedPipeEnd};
+use crate::response_body_filter::{self, FilterFailure, ResponseBodyFilter};
 use crate::server::{Server, Transfer};
 use crate::tls;
 use crate::wire_log::{self, LifecycleEvent, WireStats};
@@ -331,9 +332,16 @@ async fn watch_pipe_for_request(
 
 /// Reads the start of a response body from the file that holds it.
 fn read_body_file_prefix(body_file: &CacheEntryBodyFile) -> std::io::Result<Vec<u8>> {
-    let mut prefix = vec![0; body_file.size.min(MAXIMUM_RESPONSE_BODY_PREFIX_SIZE as u64) as usize];
+    read_body_file_range(body_file, 0, MAXIMUM_RESPONSE_BODY_PREFIX_SIZE)
+}
+
+/// Reads up to `byte_count` bytes of a response body, from `start` on, from the file that holds it.
+fn read_body_file_range(body_file: &CacheEntryBodyFile, start: u64, byte_count: usize) -> std::io::Result<Vec<u8>> {
+    let byte_count = body_file.size.saturating_sub(start).min(byte_count as u64) as usize;
+    let mut prefix = vec![0; byte_count];
+    let offset = body_file.offset + start;
     #[cfg(unix)]
-    std::os::unix::fs::FileExt::read_exact_at(&body_file.file, &mut prefix, body_file.offset)?;
+    std::os::unix::fs::FileExt::read_exact_at(&body_file.file, &mut prefix, offset)?;
     #[cfg(windows)]
     {
         let mut byte_count = 0;
@@ -341,7 +349,7 @@ fn read_body_file_prefix(body_file: &CacheEntryBodyFile) -> std::io::Result<Vec<
             match std::os::windows::fs::FileExt::seek_read(
                 &body_file.file,
                 &mut prefix[byte_count..],
-                body_file.offset + byte_count as u64,
+                offset + byte_count as u64,
             )? {
                 0 => return Err(std::io::ErrorKind::UnexpectedEof.into()),
                 bytes_read => byte_count += bytes_read,
@@ -507,6 +515,15 @@ pub struct Request {
 
     /// Statistics for wire-activity logging, if that is enabled.
     wire_stats: Option<Box<WireStats>>,
+
+    /// The filter that the UI process asked for, until the response body starts.
+    requested_response_body_filter_id: Option<u64>,
+    /// The filter that the response body goes through. The client gets what it writes.
+    response_body_filter: Option<ResponseBodyFilter>,
+    response_body_was_filtered: bool,
+    is_transfer_paused_for_filter: bool,
+    /// The stored body of a filtered response from the cache, and how much of it was read.
+    filtered_cache_body: Option<(CacheEntryBodyFile, u64)>,
 }
 
 pub use crate::ipc_types::RequestServer_RequestType as RequestType;
@@ -550,6 +567,8 @@ pub struct WebRequestDecision {
     /// The headers that replace those of the request, before it starts, or of its response.
     pub headers: Option<Vec<HTTP_Header>>,
     pub extension_request_id: u64,
+    /// The filter that the response body is to go through.
+    pub response_body_filter_id: Option<u64>,
 }
 
 impl WebRequestDecision {
@@ -908,6 +927,18 @@ unsafe extern "C" fn on_data_received(buffer: *mut c_char, size: usize, count: u
         return CURL_WRITEFUNC_PAUSE;
     }
 
+    // NB: This pauses a response that is being stored too, as what arrives has to wait for the filter, or what the filter
+    //     writes for the client, somewhere.
+    if request
+        .response_body_filter
+        .as_ref()
+        .is_some_and(|filter| !filter.wants_input())
+        || (request.response_body_filter.is_some() && !request.response_body_filter_output_has_room())
+    {
+        request.is_transfer_paused_for_filter = true;
+        return CURL_WRITEFUNC_PAUSE;
+    }
+
     if matches!(request.kind, RequestType::Fetch | RequestType::BackgroundRevalidation)
         && let Some(wire_stats) = &mut request.wire_stats
     {
@@ -921,8 +952,15 @@ unsafe extern "C" fn on_data_received(buffer: *mut c_char, size: usize, count: u
         return total_size;
     }
 
-    request.keep_response_body_prefix(bytes);
-    request.response_buffer.write(bytes);
+    if let Some(filter) = &mut request.response_body_filter {
+        if filter.take_input(bytes) {
+            request.pump_response_body_filter();
+            return total_size;
+        }
+        request.give_up_response_body_filter();
+    }
+
+    request.write_response_body(bytes);
 
     if let Err(error) = request.write_queued_bytes_without_blocking() {
         ak::warnln!(
@@ -1069,6 +1107,11 @@ impl Request {
                 response_body_state: ResponseBodyState::Arriving,
                 response_body_prefix_reads: Vec::new(),
                 wire_stats: WireStats::create_if_enabled(),
+                requested_response_body_filter_id: None,
+                response_body_filter: None,
+                response_body_was_filtered: false,
+                is_transfer_paused_for_filter: false,
+                filtered_cache_body: None,
             })
         })
     }
@@ -1618,6 +1661,7 @@ impl Request {
             cache_entry_writer.remove_incomplete_entry();
         } else if self.delivers_response_to_client()
             && self.export.is_none()
+            && !self.response_body_was_filtered
             && cache_entry_writer.body_size() >= page_size()
         {
             // The client may still be reading the response through its pipe, which this file doesn't replace.
@@ -1662,8 +1706,13 @@ impl Request {
         self.request_id
     }
 
+    /// NB: A response whose filter is live is not over until the filter ends, as what the client gets comes from it.
     pub fn is_complete(&self) -> bool {
-        matches!(self.state, State::Complete | State::Error)
+        match self.state {
+            State::Error => true,
+            State::Complete => self.response_body_filter.is_none(),
+            _ => false,
+        }
     }
 
     pub fn transfer_lease(&self) -> Option<TransferLeaseKey> {
@@ -2231,6 +2280,8 @@ impl Request {
     }
 
     fn reset_for_retry(&mut self) {
+        // NB: A requested filter has not started, as no body went to the client, so it filters the response that is
+        //     fetched again. The UI process refuses another filter for the request.
         // NB: The listeners see the retried request and its response again, as its cookies and its response may change.
         self.web_request_send_headers_state = WebRequestState::NotAsked;
         self.web_request_sent_headers = None;
@@ -2555,6 +2606,20 @@ impl Request {
 
         self.transfer_headers_to_client_if_needed();
 
+        if self.response_body_filter.is_some() {
+            if self.inform_client_request_started().is_err() {
+                return;
+            }
+            let body_file = self.cache_entry_reader.as_mut().map(CacheEntryReader::take_body_file);
+            let Some(Ok(body_file)) = body_file else {
+                return self.fail_with(Requests_NetworkError::CacheReadFailed);
+            };
+            self.set_cache_entry_reader(None);
+            self.filtered_cache_body = Some((body_file, 0));
+            self.pump_response_body_filter();
+            return;
+        }
+
         match prefix {
             Some(Ok(prefix)) => self.keep_response_body_prefix(&prefix),
             Some(Err(_)) => return self.fail_with(Requests_NetworkError::CacheReadFailed),
@@ -2779,6 +2844,19 @@ impl Request {
     /// Takes what the webRequest listeners of extensions decided for the request. Returns false if the request was not
     /// waiting for that.
     pub fn notify_web_request_decided(&mut self, mut decision: WebRequestDecision) -> bool {
+        if let Some(filter_id) = decision.response_body_filter_id.take() {
+            // NB: A response has at most one filter. The UI process chains the filters of several listeners itself.
+            if self.awaited_web_request_id() == decision.web_request_id
+                && self.requested_response_body_filter_id.is_none()
+                && !self.response_body_was_filtered
+            {
+                self.requested_response_body_filter_id = Some(filter_id);
+                self.server.register_response_body_filter(filter_id, self.this.clone());
+            } else {
+                self.server
+                    .post_response_body_filter_failed(filter_id, FilterFailure::Failed);
+            }
+        }
         if self.web_request_state == WebRequestState::Waiting(decision.web_request_id)
             && self.state == State::WaitForWebRequest
         {
@@ -3651,9 +3729,16 @@ impl Request {
             }
             self.report_web_request_finished(None);
 
+            self.transfer_headers_to_client_if_needed();
+            // NB: The response ends once its filter does, which comes back here.
+            if let Some(filter) = &mut self.response_body_filter {
+                filter.end_input();
+                self.close_disk_cache_entry(DiskCacheEntryOutcome::Complete);
+                self.pump_response_body_filter();
+                return;
+            }
             let timing_info = self.acquire_timing_info();
             self.timing_info = Some(timing_info);
-            self.transfer_headers_to_client_if_needed();
             self.response_body_state = ResponseBodyState::Ended;
             if self.transfer_lease.is_some() && self.response_body_prefix.is_empty() {
                 self.empty_response_body_timing = Some(timing_info);
@@ -3724,6 +3809,9 @@ impl Request {
             self.web_request_headers_state = WebRequestHeadersState::Decided;
         }
         self.report_web_request_finished(Some(self.network_error.unwrap_or(Requests_NetworkError::Unknown)));
+        // NB: A transfer lease may keep the request long after it failed, and its filter is to end now.
+        self.fail_response_body_filter();
+        self.filtered_cache_body = None;
         // A transfer lease can keep this request alive long after it has failed, so it lets go of its cache entries.
         self.close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
         self.set_cache_entry_reader(None);
@@ -3774,6 +3862,226 @@ impl Request {
         self.response_body_prefix_reads
             .push((byte_count.min(MAXIMUM_RESPONSE_BODY_PREFIX_SIZE), read_id));
         self.finish_response_body_prefix_reads();
+    }
+
+    /// Queues bytes of the response body that the client gets.
+    fn write_response_body(&mut self, bytes: &[u8]) {
+        self.keep_response_body_prefix(bytes);
+        self.response_buffer.write(bytes);
+    }
+
+    /// Starts the filter that the UI process asked for, as the body of the response starts. A redirect, a body that a
+    /// webRequest listener or a substitution gives, and a body that another RequestServer streams are not filtered.
+    fn start_response_body_filter_if_requested(&mut self) {
+        let Some(filter_id) = self.requested_response_body_filter_id.take() else {
+            return;
+        };
+        let redirected = matches!(self.status_code, Some(301 | 302 | 303 | 307 | 308));
+        let filter = (!redirected
+            && self.import.is_none()
+            && matches!(self.state, State::Fetch | State::ReadCache | State::Complete))
+        .then(|| ResponseBodyFilter::new(filter_id, self.server.options.response_body_filter_budget.clone()))
+        .flatten();
+        let Some(filter) = filter else {
+            self.server.unregister_response_body_filter(filter_id);
+            self.server.post_response_body_filter_failed(
+                filter_id,
+                if redirected {
+                    FilterFailure::Redirected
+                } else {
+                    FilterFailure::Failed
+                },
+            );
+            return;
+        };
+        self.response_body_filter = Some(filter);
+        self.response_body_was_filtered = true;
+        // NB: The filter decides how long the body is. The headers that the client sees no longer being those that
+        //     arrived also keeps another RequestServer that adopts the response from storing it.
+        let mut headers = self.client_response_headers().clone();
+        headers.delete_all_matching(|header| header.name.eq_ignore_ascii_case(b"Content-Length"));
+        self.web_request_client_headers = Some(headers);
+    }
+
+    /// Whether the client has room for what the filter writes, so that the filter may be given more of the body.
+    fn response_body_filter_output_has_room(&self) -> bool {
+        self.response_buffer.len() < MAXIMUM_BUFFERED_RESPONSE_BODY_SIZE
+    }
+
+    /// Sends the filter what arrived for it, as far as it has room, and reads more of a stored body for it.
+    fn pump_response_body_filter(&mut self) {
+        let output_has_room = self.response_body_filter_output_has_room();
+        let Some(filter) = &mut self.response_body_filter else {
+            return;
+        };
+        loop {
+            if output_has_room
+                && filter.wants_input()
+                && let Some((body_file, read_byte_count)) = &mut self.filtered_cache_body
+            {
+                match read_body_file_range(body_file, *read_byte_count, response_body_filter::CHUNK_SIZE) {
+                    Ok(bytes) if bytes.is_empty() => {
+                        self.filtered_cache_body = None;
+                        self.curl_result_code = Some(CURLE_OK);
+                        filter.end_input();
+                    }
+                    Ok(bytes) => {
+                        // NB: Refused bytes are read again once the client got the original body that comes before them.
+                        if !filter.take_input(&bytes) {
+                            return self.give_up_response_body_filter();
+                        }
+                        *read_byte_count += bytes.len() as u64;
+                    }
+                    Err(_) => {
+                        self.filtered_cache_body = None;
+                        return self.fail_with(Requests_NetworkError::CacheReadFailed);
+                    }
+                }
+                continue;
+            }
+            let Some(data) = filter.next_chunk() else {
+                break;
+            };
+            let filter_id = filter.id();
+            self.server
+                .post_to_control(request_server_control_client::messages::ResponseBodyFilterData { filter_id, data });
+        }
+        if filter.should_report_end() {
+            let filter_id = filter.id();
+            self.server
+                .post_to_control(request_server_control_client::messages::ResponseBodyFilterFinished { filter_id });
+        }
+        if self.is_transfer_paused_for_filter
+            && filter.wants_input()
+            && self.response_buffer.len() <= MAXIMUM_BUFFERED_RESPONSE_BODY_SIZE / 2
+        {
+            self.is_transfer_paused_for_filter = false;
+            self.unpause_transfer_later();
+        }
+    }
+
+    /// Feeds the filter again once the client read enough of what it wrote.
+    fn resume_response_body_filter_if_client_read(&mut self) {
+        if self.response_body_filter.is_some()
+            && (self.is_transfer_paused_for_filter || self.filtered_cache_body.is_some())
+            && self.response_buffer.len() <= MAXIMUM_BUFFERED_RESPONSE_BODY_SIZE / 2
+        {
+            self.pump_response_body_filter();
+        }
+    }
+
+    pub fn write_filtered_response_body(&mut self, data: &[u8]) {
+        let Some(filter) = &mut self.response_body_filter else {
+            return;
+        };
+        if self.response_buffer.len() + data.len() > response_body_filter::MAXIMUM_BUFFERED_OUTPUT_SIZE {
+            let filter_id = filter.id();
+            self.response_body_filter = None;
+            self.server.unregister_response_body_filter(filter_id);
+            self.server
+                .post_response_body_filter_failed(filter_id, FilterFailure::Failed);
+            self.free_curl_structs();
+            return self.fail_with(Requests_NetworkError::Unknown);
+        }
+        filter.did_write();
+        self.write_response_body(data);
+        // NB: A failed write means the client has gone away, and the request is torn down along with it.
+        let _ = self.write_queued_bytes_without_blocking();
+    }
+
+    /// Returns false if the UI process was not sent that many bytes.
+    pub fn acknowledge_response_body_filter_data(&mut self, byte_count: usize) -> bool {
+        let Some(filter) = &mut self.response_body_filter else {
+            return byte_count == 0;
+        };
+        if !filter.acknowledge(byte_count) {
+            return false;
+        }
+        self.pump_response_body_filter();
+        true
+    }
+
+    pub fn close_response_body_filter(&mut self) {
+        let filter_id = self
+            .requested_response_body_filter_id
+            .take()
+            .or_else(|| self.response_body_filter.take().map(|filter| filter.id()));
+        let Some(filter_id) = filter_id else {
+            return;
+        };
+        self.server.unregister_response_body_filter(filter_id);
+        if !self.response_body_was_filtered {
+            return;
+        }
+        // NB: The response that the client gets ends here, so the rest is not fetched, and the cache, which never keeps
+        //     part of a response, does not keep this one.
+        if self.curl_result_code.is_none() {
+            self.status_code = Some(self.status_code.unwrap_or_else(|| self.acquire_status_code()));
+            self.close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
+            self.free_curl_structs();
+            self.filtered_cache_body = None;
+            self.curl_result_code = Some(CURLE_OK);
+        }
+        let _ = self.write_queued_bytes_without_blocking();
+    }
+
+    pub fn disconnect_response_body_filter(&mut self) {
+        if let Some(filter_id) = self.requested_response_body_filter_id.take() {
+            self.server.unregister_response_body_filter(filter_id);
+            return;
+        }
+        let Some(filter) = self.response_body_filter.take() else {
+            return;
+        };
+        self.server.unregister_response_body_filter(filter.id());
+        let rest = filter.disconnect();
+        self.write_response_body(&rest);
+        if self.is_transfer_paused_for_filter {
+            self.is_transfer_paused_for_filter = false;
+            self.unpause_transfer_later();
+        }
+        let _ = self.write_queued_bytes_without_blocking();
+    }
+
+    /// Ends a filter that has not written yet and whose original body would grow past what may be kept: the client gets
+    /// the original body and the rest unchanged, never a body whose start is missing, and the UI process learns that
+    /// the filter failed.
+    fn give_up_response_body_filter(&mut self) {
+        let Some(filter_id) = self.response_body_filter.as_ref().map(ResponseBodyFilter::id) else {
+            return;
+        };
+        self.disconnect_response_body_filter();
+        self.server
+            .post_response_body_filter_failed(filter_id, FilterFailure::BodyTooLarge);
+    }
+
+    /// Ends the filter of a response that failed or went away without the whole body.
+    fn fail_response_body_filter(&mut self) {
+        if let Some(filter_id) = self
+            .requested_response_body_filter_id
+            .take()
+            .or_else(|| self.response_body_filter.take().map(|filter| filter.id()))
+        {
+            self.server.unregister_response_body_filter(filter_id);
+            self.server
+                .post_response_body_filter_failed(filter_id, FilterFailure::Failed);
+        }
+    }
+
+    /// Queues more of the stored body of a response whose filter went away, which the client gets unchanged.
+    fn read_unfiltered_cache_body(&mut self) -> std::io::Result<()> {
+        let Some((body_file, read_byte_count)) = &mut self.filtered_cache_body else {
+            return Ok(());
+        };
+        let bytes = read_body_file_range(body_file, *read_byte_count, response_body_filter::CHUNK_SIZE)?;
+        if bytes.is_empty() {
+            self.filtered_cache_body = None;
+            self.curl_result_code = Some(CURLE_OK);
+            return Ok(());
+        }
+        *read_byte_count += bytes.len() as u64;
+        self.write_response_body(&bytes);
+        Ok(())
     }
 
     fn keep_response_body_prefix(&mut self, bytes: &[u8]) {
@@ -4059,6 +4367,7 @@ impl Request {
             }
         }
 
+        self.start_response_body_filter_if_requested();
         self.send_headers_to_client();
     }
 
@@ -4115,15 +4424,30 @@ impl Request {
 
     /// Writes as much of the response as the client has room for, and the rest once the client has read some of it.
     fn write_queued_bytes_without_blocking(&mut self) -> std::io::Result<()> {
-        let Some(pipe) = &self.client_request_pipe else {
+        // NB: A failed request that a transfer lease keeps has told its client that it ended.
+        if self.client_request_pipe.is_none() || self.state == State::Error {
             return Ok(());
-        };
+        }
 
         if let Some(wire_stats) = &mut self.wire_stats {
             wire_stats.pipe_takes_bytes(&self.method, self.url.as_str());
         }
 
-        while !self.response_buffer.is_empty() {
+        loop {
+            if self.response_buffer.is_empty()
+                && self.response_body_filter.is_none()
+                && self.read_unfiltered_cache_body().is_err()
+            {
+                self.filtered_cache_body = None;
+                self.fail_with(Requests_NetworkError::CacheReadFailed);
+                return Ok(());
+            }
+            if self.response_buffer.is_empty() {
+                break;
+            }
+            let Some(pipe) = &self.client_request_pipe else {
+                return Ok(());
+            };
             let bytes = self.response_buffer.front();
             let byte_count = bytes.len();
 
@@ -4149,9 +4473,11 @@ impl Request {
                     wire_stats.pipe_is_full(&self.method, self.url.as_str(), self.response_buffer.len());
                 }
                 self.wait_for_client_to_read();
+                self.resume_response_body_filter_if_client_read();
                 return Ok(());
             }
         }
+        self.resume_response_body_filter_if_client_read();
 
         if self.curl_result_code.is_some() {
             self.transition_to_state(State::Complete);
@@ -4275,6 +4601,8 @@ impl Drop for Request {
                 "Warning: Request destroyed with buffered data (it's likely that the client disappeared or the request was cancelled)"
             );
         }
+
+        self.fail_response_body_filter();
 
         self.free_curl_structs();
         if let Some(timer) = self.wait_for_cache_timer.take() {

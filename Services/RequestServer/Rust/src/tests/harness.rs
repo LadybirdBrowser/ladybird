@@ -52,6 +52,7 @@ pub fn default_options() -> Options {
         maximum_wait_for_cache: MAXIMUM_WAIT_FOR_CACHE,
         revalidation_stall_timeout: REVALIDATION_STALL_TIMEOUT,
         guess_mime_type: Box::new(|_| "application/octet-stream".to_owned()),
+        response_body_filter_budget: Default::default(),
     }
 }
 

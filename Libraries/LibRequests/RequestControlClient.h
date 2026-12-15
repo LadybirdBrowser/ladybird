@@ -73,6 +73,10 @@ public:
     Function<void(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL const&, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, Vector<HTTP::Header> const& response_headers, bool from_cache, DecideWebRequest)> on_web_request_headers_received;
     // A request whose start the webRequest listeners of extensions saw finished, with the error it failed with, if any.
     Function<void(int client_id, Optional<u64> page_id, u64 extension_request_id, URL::URL const&, ByteString const& method, ByteString const& resource_type, Optional<URL::URL> const& document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, Vector<HTTP::Header> const& response_headers, Optional<NetworkError>, bool was_stopped, u64 awaited_web_request_id, bool from_cache)> on_web_request_finished;
+    // The body of a response that the UI process filters, see filter_response_body() of the endpoint.
+    Function<void(u64 filter_id, ByteBuffer)> on_response_body_filter_data;
+    Function<void(u64 filter_id)> on_response_body_filter_finished;
+    Function<void(u64 filter_id, u8 reason)> on_response_body_filter_failed;
 
 private:
     virtual void die() override;
@@ -87,6 +91,9 @@ private:
     virtual void web_request_headers_received(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, Vector<HTTP::Header> response_headers, bool from_cache) override;
     virtual void web_request_finished(int client_id, Optional<u64> page_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, Vector<HTTP::Header> response_headers, Optional<NetworkError> network_error, bool was_stopped, u64 awaited_web_request_id, bool from_cache) override;
     DecideWebRequest decide_web_request(u64 web_request_id);
+    virtual void response_body_filter_data(u64 filter_id, ByteBuffer data) override;
+    virtual void response_body_filter_finished(u64 filter_id) override;
+    virtual void response_body_filter_failed(u64 filter_id, u8 reason) override;
     virtual void store_response_cookies_and_hsts_policy(int client_id, u64 request_id, u64 store_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, Vector<HTTP::Cookie::ParsedCookie> cookies, Optional<HTTP::HSTS::ParsedHSTSPolicy> hsts_policy) override;
     virtual void estimated_cache_size(u64 cache_size_estimation_id, CacheSizes sizes) override;
     virtual void removed_cache_entries(u64 clear_cache_request_id) override;
