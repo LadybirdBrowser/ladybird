@@ -436,9 +436,8 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         if self.float_fit_heights.is_some() {
             self.max_block_size_on_current_line = CssPixels::default();
         }
-        self.recalculate_available_space();
+        self.available_inline_size_for_current_line = self.available_space_for_line();
         let line_index = self.ensure_last_line_index();
-        self.line_mut(line_index).original_available_inline_size = self.available_inline_size_for_current_line;
         self.max_block_size_on_current_line = CssPixels::default();
         self.last_line_needs_update = true;
         self.should_advance_to_last_line_box_block_end = false;
@@ -462,6 +461,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             .indent_of_line(is_first_formatted_line, forced == ForcedBreak::Yes);
         {
             let mut line = self.line_mut(line_index);
+            line.original_available_inline_size = self.available_inline_size_for_current_line;
             line.inline_length += indent;
             line.indent = indent;
         }
@@ -2562,14 +2562,17 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         }
     }
 
-    pub(crate) fn recalculate_available_space(&mut self) {
+    fn available_space_for_line(&self) -> AvailableSize {
         let current_line_block_size = self
             .max_block_size_on_current_line
             .max(self.containing_style().line_height())
             .max(self.float_fit_height());
-        self.available_inline_size_for_current_line = self
-            .context()
-            .available_space_for_line(self.current_block_offset, current_line_block_size);
+        self.context()
+            .available_space_for_line(self.current_block_offset, current_line_block_size)
+    }
+
+    pub(crate) fn recalculate_available_space(&mut self) {
+        self.available_inline_size_for_current_line = self.available_space_for_line();
         if self.line_count() != 0 {
             let line_index = self.line_count() - 1;
             self.line_mut(line_index).original_available_inline_size = self.available_inline_size_for_current_line;
