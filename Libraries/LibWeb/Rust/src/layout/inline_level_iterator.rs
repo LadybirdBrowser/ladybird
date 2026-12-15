@@ -3586,6 +3586,20 @@ pub(crate) fn whitespace_and_sequence_inline_size(
         return None;
     }
     let (length, end) = sequence_length(context, prepared, items, false, false);
+    // A word between spaces usually has no trailing white space of its own. If the
+    // following space hangs without any edges, only the first space and the word
+    // contribute to the extent. There is no hyphen at a break before white space.
+    if length == 1
+        && end == SequenceEnd::Whitespace
+        && items[0].trailing_whitespace.length_in_code_units == 0
+        && !whitespace.collapses_into_preceding_space(prepared)
+        && !items[0].collapses_into_preceding_space(prepared)
+        && whitespace_at_end_of_sequence(&items[1], || items[1].text_style(context)).is_none()
+    {
+        let size = inline_extent([whitespace, &items[0]]);
+        return (size > whitespace.inline_extent()).then_some(size);
+    }
+
     let prefix =
         (end == SequenceEnd::SoftWrapInText).then(|| first_breakable_segment(context, prepared, &items[length], end));
     if length == 0 && prefix.is_none() {
