@@ -150,6 +150,27 @@ describe("correct behavior", () => {
         const result = duration.round({ smallestUnit: "days", largestUnit: "weeks", relativeTo });
         expect(result.toString()).toBe("P1W");
     });
+
+    test("time units next to a day that the time zone skips", () => {
+        // Pacific/Apia has no 2011-12-30.
+        const relativeTo = Temporal.ZonedDateTime.from("2011-12-31T12:00[Pacific/Apia]");
+        const duration = new Temporal.Duration(0, 0, 0, -1, 0, -30);
+        const options = { largestUnit: "day", roundingMode: "ceil", relativeTo };
+
+        expect(duration.round({ ...options, smallestUnit: "hour" }).toString()).toBe("-P1D");
+        expect(duration.round({ ...options, smallestUnit: "minute" }).toString()).toBe("-P1DT30M");
+    });
+
+    test("days next to a daylight saving time transition", () => {
+        // America/New_York has no 02:30 on 2026-03-08.
+        const relativeTo = Temporal.ZonedDateTime.from("2026-03-09T02:30[America/New_York]");
+        const duration = new Temporal.Duration(0, 0, 0, 0, -23, -30);
+        expect(duration.round({ smallestUnit: "day", relativeTo }).toString()).toBe("-P1D");
+
+        const weekLater = Temporal.ZonedDateTime.from("2026-03-15T02:30[America/New_York]");
+        const weekDuration = new Temporal.Duration(0, 0, 0, 0, -167, -30);
+        expect(weekDuration.round({ smallestUnit: "week", relativeTo: weekLater }).toString()).toBe("-P1W");
+    });
 });
 
 describe("errors", () => {
@@ -245,5 +266,15 @@ describe("errors", () => {
                 maxDuration.round({ smallestUnit, relativeTo });
             }).toThrowWithMessage(RangeError, "Invalid ISO date");
         });
+    });
+
+    // FIXME: This should not throw, see https://github.com/tc39/proposal-temporal/issues/3310
+    test("days next to a day that the time zone skips", () => {
+        // Pacific/Apia has no 2011-12-30.
+        const relativeTo = Temporal.ZonedDateTime.from("2012-01-01T12:00[Pacific/Apia]");
+        const duration = new Temporal.Duration(0, 0, 0, -1);
+        expect(() => {
+            duration.round({ smallestUnit: "day", relativeTo });
+        }).toThrowWithMessage(RangeError, "Cannot round a duration this close to a time zone transition");
     });
 });

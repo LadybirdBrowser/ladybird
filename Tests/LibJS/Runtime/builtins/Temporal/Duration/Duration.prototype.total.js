@@ -68,6 +68,17 @@ describe("correct behavior", () => {
 
         expect(result).toBeCloseTo(-59 / (60 * 25));
     });
+
+    test("days next to a daylight saving time transition", () => {
+        // America/New_York has no 02:30 on 2026-03-08.
+        const relativeTo = Temporal.ZonedDateTime.from("2026-03-09T02:30[America/New_York]");
+        const duration = new Temporal.Duration(0, 0, 0, 0, -23, -30);
+        expect(duration.total({ unit: "day", relativeTo })).toBe(-1 - 0.5 / 24);
+
+        const weekLater = Temporal.ZonedDateTime.from("2026-03-15T02:30[America/New_York]");
+        const weekDuration = new Temporal.Duration(0, 0, 0, 0, -167, -30);
+        expect(weekDuration.total({ unit: "week", relativeTo: weekLater })).toBe(-1 - 0.5 / (7 * 24));
+    });
 });
 
 describe("errors", () => {
@@ -132,5 +143,15 @@ describe("errors", () => {
                 maxDuration.total({ unit, relativeTo });
             }).toThrowWithMessage(RangeError, "Invalid ISO date");
         });
+    });
+
+    // FIXME: This should not throw, see https://github.com/tc39/proposal-temporal/issues/3310
+    test("days next to a day that the time zone skips", () => {
+        // Pacific/Apia has no 2011-12-30.
+        const relativeTo = Temporal.ZonedDateTime.from("2012-01-01T12:00[Pacific/Apia]");
+        const duration = new Temporal.Duration(0, 0, 0, -1);
+        expect(() => {
+            duration.total({ unit: "day", relativeTo });
+        }).toThrowWithMessage(RangeError, "Cannot round a duration this close to a time zone transition");
     });
 });
