@@ -1,0 +1,79 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="response-filter-helpers.js"></script>
+<script>
+    // A filter of webRequest.filterResponseData() gets the body of a response and writes what the page gets in its
+    // place: of a document in a tab or a frame, of XHR and fetch, and of a chunked or compressed response. A filter may
+    // close the body early, disconnect, or suspend and resume.
+    promiseTest(async () => {
+        const { make, message, report, run, token, done } = await setUpResponseFilterTest(["response-filter"]);
+
+        const tab = window.open(
+            await make(
+                "main",
+                "replace",
+                `<p>ORIGINAL main</p><script>opener.postMessage({ page: "main", text: document.querySelector("p").textContent }, "*")<\/script>`,
+                { contentType: "text/html" }
+            )
+        );
+        println(`main frame: ${(await message(data => data.page === "main")).text}`);
+        tab.close();
+        await report("response-filter", "main");
+
+        const frame = await make(
+            "frame",
+            "replace",
+            `<p>ORIGINAL frame</p><script>parent.postMessage(document.querySelector("p").textContent, "*")<\/script>`,
+            { contentType: "text/html" }
+        );
+        println(`frame: ${await run("frame", frame)}`);
+        await report("response-filter", "frame");
+
+        const json = '{"value":"ORIGINAL"}';
+        println(`XHR: ${await run("xhr", await make("xhr", "replace", json, { contentType: "application/json" }))}`);
+        await report("response-filter", "xhr");
+        println(
+            `fetch: ${await run("json", await make("json", "replace", json, { contentType: "application/json" }))}`
+        );
+        await report("response-filter", "json");
+
+        println(`pass-through: ${await run("fetch", await make("pass", "pass", "ORIGINAL pass"))}`);
+        await report("response-filter", "pass");
+        println(`types: ${await run("fetch", await make("types", "types", "ORIGINAL types"))}`);
+        await report("response-filter", "types");
+        println(`early close: ${await run("fetch", await make("early", "early", "ORIGINAL early"))}`);
+        await report("response-filter", "early");
+
+        // NB: The server sends the first ten bytes, and the rest once the filter disconnected.
+        const disconnect = await make("disconnect", "disconnect", "0123456789ORIGINAL rest", {
+            query: `&chunks=10&chunk_unblock_tokens=disconnect-${token}`,
+        });
+        println(`disconnect: ${await run("fetch", disconnect)}`);
+        await report("response-filter", "disconnect");
+
+        println(`suspend: ${await run("fetch", await make("suspend", "suspend", "ORIGINAL suspend"))}`);
+        await report("response-filter", "suspend");
+
+        // NB: A body of many chunks, of which the filter takes the first only.
+        const long = Array.from({ length: 150000 }, (_, index) => index).join(",");
+        for (const mode of ["writefirst", "writefirstsuspended"]) {
+            const text = await run("fetch", await make(mode, mode, long));
+            println(`${mode}: ${text === long ? "the whole body" : `a body of ${text.length} characters`}`);
+            await report("response-filter", mode);
+        }
+
+        const chunked = await make("chunked", "replace", "8\r\nORIGINAL\r\n8\r\n chunked\r\n0\r\n\r\n", {
+            headers: { "Transfer-Encoding": "chunked" },
+        });
+        println(`chunked: ${await run("fetch", chunked)}`);
+        await report("response-filter", "chunked");
+
+        const gzip = await make("gzip", "replace", "H4sIAAAAAAAA//MP8nT39HP0UUivyixQSMpPqQQA7YPDrBIAAAA=", {
+            headers: { "Content-Encoding": "gzip" },
+            encoding: "base64",
+        });
+        println(`gzip: ${await run("fetch", gzip)}`);
+        await report("response-filter", "gzip");
+        done();
+    });
+</script>

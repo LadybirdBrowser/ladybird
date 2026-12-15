@@ -1,0 +1,10 @@
+{
+    "manifest_version": 2,
+    "name": "Response filter test extension without webRequestBlocking",
+    "version": "1.0",
+    "permissions": ["webRequest", "*://*.responsefilter.localhost/*"],
+    "background": {
+        "scripts": ["background.js"]
+    },
+    "web_accessible_resources": ["war/*"]
+}

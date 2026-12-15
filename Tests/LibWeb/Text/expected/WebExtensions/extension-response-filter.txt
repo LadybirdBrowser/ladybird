@@ -1,0 +1,74 @@
+main frame: FILTERED main
+    replace main_frame: uninitialized
+    start: transferringdata
+    stop: finishedtransferringdata
+    closed: closed
+    end
+frame: FILTERED frame
+    replace sub_frame: uninitialized
+    start: transferringdata
+    stop: finishedtransferringdata
+    closed: closed
+    end
+XHR: FILTERED
+    replace xmlhttprequest: uninitialized
+    start: transferringdata
+    stop: finishedtransferringdata
+    closed: closed
+    end
+fetch: FILTERED
+    replace xmlhttprequest: uninitialized
+    start: transferringdata
+    stop: finishedtransferringdata
+    closed: closed
+    end
+pass-through: ORIGINAL pass
+    pass xmlhttprequest: uninitialized
+    start: transferringdata
+    stop listener
+    end
+types: ORIGINAL types and more
+    types xmlhttprequest: uninitialized
+    start: transferringdata
+    write of String: TypeError
+    write of DataView: TypeError
+    write of Uint16Array: TypeError
+    end
+early close: early
+    early xmlhttprequest: uninitialized
+    start: transferringdata
+    write after close: Error
+    end
+disconnect: [filtered]0123456789ORIGINAL rest
+    disconnect xmlhttprequest: uninitialized
+    start: transferringdata
+    disconnected: disconnected
+    end
+suspend: ORIGINAL suspend
+    suspend xmlhttprequest: uninitialized
+    start: transferringdata
+    suspended: suspended
+    resumed: transferringdata
+    end
+writefirst: the whole body
+    writefirst xmlhttprequest: uninitialized
+    start: transferringdata
+    disconnected: disconnected
+    end
+writefirstsuspended: the whole body
+    writefirstsuspended xmlhttprequest: uninitialized
+    start: transferringdata
+    disconnected: disconnected
+    end
+chunked: FILTERED chunked
+    replace xmlhttprequest: uninitialized
+    start: transferringdata
+    stop: finishedtransferringdata
+    closed: closed
+    end
+gzip: FILTERED gzip body
+    replace xmlhttprequest: uninitialized
+    start: transferringdata
+    stop: finishedtransferringdata
+    closed: closed
+    end
