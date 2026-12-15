@@ -63,6 +63,7 @@ JsonObject DownloadsPage::serialize_download(FileDownloader::Download const& dow
     serialized.set("totalSize"sv, download.total_size.has_value() ? JsonValue { *download.total_size } : JsonValue {});
     serialized.set("error"sv, download.error.value_or(String {}));
     serialized.set("canResume"sv, download.can_resume);
+    serialized.set("canRetry"sv, download.can_retry);
     serialized.set("isWaitingToRetry"sv, download.is_waiting_to_retry);
     serialized.set("bytesPerSecond"sv, download.bytes_per_second.has_value() ? JsonValue { *download.bytes_per_second } : JsonValue {});
 
@@ -110,6 +111,8 @@ void DownloadsPage::received_message(String const& name, JsonValue const& data)
         pause_download(data);
     else if (name == "resumeDownload"sv)
         resume_download(data);
+    else if (name == "retryDownload"sv)
+        retry_download(data);
     else if (name == "openDownload"sv)
         open_download(data);
     else if (name == "showDownloadInFolder"sv)
@@ -199,6 +202,15 @@ void DownloadsPage::resume_download(JsonValue const& data)
         return;
 
     RemoteDownloads::the().resume_download(download->id);
+}
+
+void DownloadsPage::retry_download(JsonValue const& data)
+{
+    auto download = download_from_message(data, m_is_private);
+    if (!download.has_value() || !download->can_retry)
+        return;
+
+    RemoteDownloads::the().retry_download(download->id);
 }
 
 // Opening a download can run it, so only the user's own click in the page opens one or shows it in its folder.
