@@ -1,0 +1,35 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="response-filter-helpers.js"></script>
+<script>
+    // A response has one filter of webRequest.filterResponseData(): the first that attaches filters it, and a filter that
+    // another extension attaches later fails. A page gets the whole body if the extension of a filter that never wrote
+    // unloads.
+    promiseTest(async () => {
+        const { extensions, echo, report, run, token, done } = await setUpResponseFilterTest([
+            "response-filter",
+            "response-filter-b",
+        ]);
+        const id = name => extensions[name].id;
+
+        const first = await echo("first", "ORIGINAL", {
+            query: `?f=${id("response-filter")}&f=${id("response-filter-b")}&mode=first&name=first`,
+        });
+        println(`first: ${await run("fetch", first)}`);
+        await report("response-filter", "first");
+        await report("response-filter-b", "first");
+
+        // NB: The response of the signal waits until the filter that holds the body got it.
+        const signal = fetch(
+            await echo("signal", "signal", { query: `?chunks=0&chunk_unblock_tokens=signal-${token}` })
+        );
+        const held = run(
+            "fetch",
+            await echo("held", "the whole body", { query: `?f=${id("response-filter-b")}&signal=signal-${token}` })
+        );
+        await (await signal).text();
+        println(`unload: "${await internals.unloadExtension(id("response-filter-b"))}"`);
+        println(`held: ${await held}`);
+        done();
+    });
+</script>

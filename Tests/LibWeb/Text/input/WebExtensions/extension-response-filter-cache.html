@@ -1,0 +1,48 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="response-filter-helpers.js"></script>
+<script>
+    // A filter of webRequest.filterResponseData() also filters a response from the cache, which keeps the body from the
+    // network. Integrity checks see what the page gets. A filter attaches only while a blocking listener handles the
+    // request.
+    promiseTest(async () => {
+        const { make, report, run, done } = await setUpResponseFilterTest(["response-filter"]);
+
+        // NB: The filter appends to the body, so a cache that kept what a filter wrote would give it twice. In test mode,
+        //     the disk cache stores the responses to navigations only once a test asks for it.
+        const cached = await make(
+            "cache",
+            "append",
+            `<script>onload = () => parent.postMessage(document.body.textContent, "*")<\/script><body>ORIGINAL cache`,
+            { contentType: "text/html", headers: { "Cache-Control": "max-age=3600" } }
+        );
+        const diskCacheWasEnabledForNavigations = await run("cache", true);
+        try {
+            println(`from the network: ${await run("frame", cached)}`);
+            println(`from the cache: ${await run("frame", cached)}`);
+        } finally {
+            await run("cache", diskCacheWasEnabledForNavigations);
+        }
+        await report("response-filter", "cache");
+
+        const script = "window.sriValue = 'ORIGINAL';";
+        const integrity = async body =>
+            `sha256-${btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)))))}`;
+        const sri = async (name, body) =>
+            await run(
+                "script",
+                await make(name, "replace", script, { contentType: "text/javascript" }),
+                await integrity(body)
+            );
+        println(`integrity of the original body: ${await sri("sri-original", script)}`);
+        await report("response-filter", "sri-original");
+        println(`integrity of the filtered body: ${await sri("sri-filtered", script.replace("ORIGINAL", "FILTERED"))}`);
+        await report("response-filter", "sri-filtered");
+
+        println(`late: ${await run("fetch", await make("late", "late", "ORIGINAL late"))}`);
+        await report("response-filter", "late");
+        println("unknown request IDs:");
+        await report("response-filter", "unknown");
+        done();
+    });
+</script>

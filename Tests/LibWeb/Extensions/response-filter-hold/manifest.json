@@ -1,0 +1,9 @@
+{
+    "manifest_version": 2,
+    "name": "Holding response filter test extension",
+    "version": "1.0",
+    "permissions": ["webRequest", "webRequestBlocking", "*://*.responsefilter.localhost/*"],
+    "background": {
+        "scripts": ["background.js"]
+    }
+}

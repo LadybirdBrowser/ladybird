@@ -30,6 +30,7 @@ pub mod profile_files;
 pub mod registered_content_scripts;
 pub mod registry;
 pub mod resource_path;
+pub mod response_filters;
 pub mod scripting;
 pub mod storage;
 pub mod tabs;

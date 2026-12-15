@@ -64,6 +64,8 @@ public:
         Optional<Vector<HTTP::Header>> headers;
         // What the UI process names the request with, which it gets back with the headers of the response.
         u64 extension_request_id { 0 };
+        // The filter that the response body is to go through, see filter_response_body() of the endpoint.
+        Optional<u64> response_body_filter_id {};
     };
     using DecideWebRequest = Function<void(WebRequestDecision)>;
     // A request that the webRequest listeners of extensions may see is about to start, or the headers of its response

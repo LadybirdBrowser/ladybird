@@ -2462,6 +2462,11 @@ void PageClient::page_did_send_extension_api_request(Web::HTML::CrossProcessId d
     client().async_did_send_extension_api_request(m_id, document_id, move(content_script_extension_uuid), request_id, move(namespace_name), move(function_name), move(arguments_json));
 }
 
+void PageClient::page_did_control_extension_response_filter(Web::HTML::CrossProcessId document_id, u64 filter_id, u8 command, u64 argument, ReadonlyBytes data)
+{
+    client().async_did_control_extension_response_filter(m_id, document_id, filter_id, command, argument, data);
+}
+
 void PageClient::page_did_reply_to_extension_event(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error)
 {
     client().async_did_reply_to_extension_event(m_id, document_id, move(content_script_extension_uuid), token, has_listeners, has_response, move(response_json), move(error));

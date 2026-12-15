@@ -599,6 +599,12 @@ bool Extension::has_web_request_listeners(StringView event_name) const
     return m_extension && FFI::web_extensions_extension_has_web_request_listeners(m_extension, bytes_of(event_name));
 }
 
+bool Extension::may_filter_response(URL::URL const& url) const
+{
+    auto serialized_url = url.serialize();
+    return m_extension && FFI::web_extensions_extension_may_filter_response(m_extension, bytes_of(serialized_url.bytes_as_string_view()));
+}
+
 bool Extension::web_request_holds_at_start(StringView event_name, URL::URL const& url, StringView resource_type) const
 {
     auto serialized_url = url.serialize();

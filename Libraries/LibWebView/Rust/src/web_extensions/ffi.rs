@@ -2095,6 +2095,22 @@ pub unsafe extern "C" fn web_extensions_registry_record_blocking_listeners(
     })
 }
 
+/// Whether webRequest.filterResponseData() of the extension may filter the response to a request to the URL.
+///
+/// # Safety
+/// `extension` must be live, and `url` must lend its bytes for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_may_filter_response(extension: &FfiExtension, url: FfiBytes) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let url = unsafe { url.to_string_lossy() };
+        extension
+            .web_requests
+            .as_ref()
+            .is_some_and(|web_requests| web_requests.may_filter_response(&url))
+    })
+}
+
 /// Whether a blocking listener of the last session matches the event of the request to the URL, of the type.
 ///
 /// # Safety

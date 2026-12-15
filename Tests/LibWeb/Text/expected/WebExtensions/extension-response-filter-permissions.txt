@@ -1,0 +1,4 @@
+without webRequestBlocking: ORIGINAL
+    failed Invalid request ID
+manifest version 3 without webRequestFilterResponse:
+    Error: Missing required "webRequestFilterResponse" permission

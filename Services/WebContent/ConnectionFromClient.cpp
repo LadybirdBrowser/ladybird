@@ -3875,6 +3875,16 @@ void ConnectionFromClient::deliver_extension_web_request_event(Web::PageId page_
         async_did_reply_to_extension_event(page_id, document_id, {}, token, false, false, {}, {});
 }
 
+void ConnectionFromClient::deliver_extension_response_filter_data(Web::PageId, Web::HTML::CrossProcessId document_id, u64 filter_id, ByteBuffer data)
+{
+    Web::WebExtensions::deliver_response_filter_data(document_id, filter_id, data);
+}
+
+void ConnectionFromClient::end_extension_response_filter(Web::PageId, Web::HTML::CrossProcessId document_id, u64 filter_id, Optional<String> error)
+{
+    Web::WebExtensions::end_response_filter(document_id, filter_id, error);
+}
+
 // NB: The answer goes out once the process handles the message, which it cannot while a script runs for ever.
 void ConnectionFromClient::check_responsiveness(Web::PageId page_id, u64 token)
 {

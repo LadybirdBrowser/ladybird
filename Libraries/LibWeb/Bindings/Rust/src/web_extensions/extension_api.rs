@@ -13,12 +13,12 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    Array, ErrorKind, MarkedVec, NativeFunction, Object, PrimitiveString, PropertyKey, ThrowCompletionOr, Value, Vm,
-    call,
+    Array, ArrayBuffer, ArrayBufferShared, ErrorKind, MarkedVec, NativeFunction, Object, PrimitiveString, PropertyKey,
+    ThrowCompletionOr, TypedArrayBase, TypedArrayKind, Value, Vm, call,
 };
 
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::conversions::window_proxy_of_realm;
+use crate::bindings::conversions::{BufferSource, window_proxy_of_realm};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::current_settings_object;
 use crate::html::exception_reporting::report_the_exception;
@@ -49,6 +49,15 @@ unsafe extern "C" {
 
     /// Makes the callback the handler of the context.
     fn web_extensions_set_handler(context: *mut c_void, handler: *mut c_void);
+
+    /// Sends the command of a response filter of the context to the Hub, with the bytes, which the callee copies.
+    fn web_extensions_control_response_filter(
+        context: *mut c_void,
+        command: u8,
+        filter_id: f64,
+        argument: f64,
+        data: ak::Span<'_, u8>,
+    );
 
     /// Answers a query of the publicSuffix API about the hostname, which the caller gives up, with the options of
     /// getDomain() as bits. Gives a string, which the callee gives up, through `result` for an answer that has one.
@@ -154,6 +163,90 @@ fn set_handler(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
     let callback = CallbackFunction::create(vm, handler.as_object(), &current_settings_object(vm));
     // SAFETY: The function keeps the context alive, and the context keeps the callback from here on.
     unsafe { web_extensions_set_handler(context.as_ptr(), callback.as_ptr()) };
+    Ok(Value::UNDEFINED)
+}
+
+/// The commands of controlFilter(), as LibWebView's web_extensions/response_filters.rs takes them, and 0 to attach.
+const FILTER_ATTACH: f64 = 0.0;
+const FILTER_WRITE: f64 = 1.0;
+const FILTER_DISCONNECT: f64 = 4.0;
+/// The longest write, as the Hub takes no longer one.
+const MAX_FILTER_WRITE_SIZE: usize = 32 * 1024 * 1024;
+
+// controlFilter(command, filterId, argument): a command of a filter of webRequest.filterResponseData(). Write takes an
+// ArrayBuffer or a Uint8Array, as in other browsers, and the other commands take a number: the request ID to attach to,
+// or the byte count that ondata took.
+fn control_filter(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
+    let command = vm.argument(0).to_double(vm)?;
+    let filter_id = vm.argument(1).to_double(vm)?;
+    if !(FILTER_ATTACH..=FILTER_DISCONNECT).contains(&command)
+        || command.fract() != 0.0
+        || !(1.0..=MAX_SAFE_INTEGER).contains(&filter_id)
+        || filter_id.fract() != 0.0
+    {
+        return vm.throw_completion_with_utf16_message(
+            ErrorKind::TypeError,
+            Utf16String::from_utf8("The command or the filter ID is not one"),
+        );
+    }
+    let send = |argument: f64, data: &[u8]| {
+        // SAFETY: The function keeps the context alive, and the bytes are lent for the call, which runs no script.
+        unsafe {
+            web_extensions_control_response_filter(
+                context.as_ptr(),
+                command as u8,
+                filter_id,
+                argument,
+                ak::Span::new(data),
+            );
+        }
+    };
+    if command != FILTER_WRITE {
+        let argument = vm.argument(2).to_double(vm)?;
+        if !(0.0..=MAX_SAFE_INTEGER).contains(&argument) || argument.fract() != 0.0 {
+            return vm.throw_completion_with_utf16_message(
+                ErrorKind::TypeError,
+                Utf16String::from_utf8("The argument is not one"),
+            );
+        }
+        send(argument, &[]);
+        return Ok(Value::UNDEFINED);
+    }
+    let data = vm.argument(2);
+    let buffer_source = data.is_object().then(|| data.as_object()).and_then(|object| {
+        object
+            .downcast::<ArrayBuffer>()
+            .filter(|buffer| !buffer.is_shared_array_buffer())
+            .map(BufferSource::ArrayBuffer)
+            .or_else(|| {
+                object
+                    .downcast::<TypedArrayBase>()
+                    .filter(|array| array.kind() == TypedArrayKind::Uint8Array)
+                    .map(BufferSource::TypedArray)
+            })
+    });
+    let Some(buffer_source) = buffer_source else {
+        return vm.throw_completion_with_utf16_message(
+            ErrorKind::TypeError,
+            Utf16String::from_utf8("The data is neither an ArrayBuffer nor a Uint8Array"),
+        );
+    };
+    // SAFETY: Sending the bytes neither runs script nor allocates a cell.
+    let is_too_long = unsafe {
+        buffer_source.with_bytes(|bytes| {
+            if bytes.len() > MAX_FILTER_WRITE_SIZE {
+                return true;
+            }
+            send(0.0, bytes);
+            false
+        })
+    };
+    if is_too_long {
+        return vm.throw_completion_with_utf16_message(
+            ErrorKind::RangeError,
+            Utf16String::from_utf8("The data is too long"),
+        );
+    }
     Ok(Value::UNDEFINED)
 }
 
@@ -380,6 +473,16 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
             None,
         );
         arguments.push(Value::from_object(views.upcast::<Object>()));
+        let control_filter = NativeFunction::create(
+            vm,
+            context.clone(),
+            control_filter,
+            3,
+            &PropertyKey::from_utf8("controlFilter"),
+            Some(realm),
+            None,
+            None,
+        );
         let next_menu_item_id = NativeFunction::create(
             vm,
             context,
@@ -391,6 +494,7 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
             None,
         );
         arguments.push(Value::from_object(next_menu_item_id.upcast::<Object>()));
+        arguments.push(Value::from_object(control_filter.upcast::<Object>()));
         call(vm, function, Value::UNDEFINED, &arguments.values())
     });
     if let Err(throw) = result {
@@ -420,4 +524,30 @@ pub unsafe extern "C" fn web_extensions_call_handler(
     // SAFETY: The caller passes a live callback function.
     let handler = unsafe { CallbackFunction::from_raw(handler.as_ptr()) };
     handler.invoke_and_report(vm, (), (kind, id, text, json));
+}
+
+/// Calls the handler of a context with the kind of message, which the caller gives up, an ID, null, and a new
+/// ArrayBuffer of the realm of the handler with the bytes.
+///
+/// # Safety
+///
+/// `handler` must be a live WebIDL::CallbackType of a callback function, and `kind` a string that the caller gives up.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_call_handler_with_bytes(
+    handler: NonNull<c_void>,
+    kind: usize,
+    id: f64,
+    bytes: ak::Span<'_, u8>,
+) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: The caller gives the string up.
+    let kind = unsafe { Utf16String::from_raw_owned(kind) };
+    // SAFETY: The caller passes a live callback function.
+    let handler = unsafe { CallbackFunction::from_raw(handler.as_ptr()) };
+    let buffer = ArrayBuffer::create_from_bytes(vm, handler.callback_realm(), bytes.as_slice(), ArrayBufferShared::No);
+    handler.invoke_and_report(
+        vm,
+        (),
+        (kind, id, Value::NULL, Value::from_object(buffer.upcast::<Object>())),
+    );
 }
