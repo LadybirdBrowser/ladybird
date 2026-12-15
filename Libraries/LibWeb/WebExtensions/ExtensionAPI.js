@@ -321,6 +321,7 @@
     // see it.
     const webRequestListeners = new MapConstructor();
     let hasWarnedOfAuthAnswers = false;
+    const eventsWithBlockingOption = ["onBeforeRequest", "onBeforeSendHeaders", "onHeadersReceived", "onAuthRequired"];
 
     function makeWebRequestEvent(eventName) {
         return makeHubEvent("webRequest", eventName, webRequestListeners, (filter, extraInfoSpec) => {
@@ -332,6 +333,23 @@
             if (extraInfoSpec !== undefined && extraInfoSpec !== null && !ArrayIsArray(extraInfoSpec))
                 throw new TypeErrorConstructor("The options of the listener must be a list");
             const options = extraInfoSpec === undefined ? null : extraInfoSpec;
+            // NB: The Hub decides by the permission itself. This throws the error of other browsers at once.
+            if (
+                options !== null &&
+                call(ArrayPrototypeIncludes, eventsWithBlockingOption, eventName) &&
+                call(ArrayPrototypeIncludes, options, "blocking") &&
+                !hasPermission("webRequestBlocking")
+            ) {
+                if (eventName !== "onAuthRequired")
+                    throw new ErrorConstructor(
+                        "Using webRequest.addListener with the blocking option requires the 'webRequestBlocking' permission."
+                    );
+                if (!hasPermission("webRequestAuthProvider"))
+                    throw new ErrorConstructor(
+                        "Using webRequest.onAuthRequired.addListener with the blocking option requires either the " +
+                            "'webRequestBlocking' or 'webRequestAuthProvider' permission."
+                    );
+            }
             if (
                 eventName === "onAuthRequired" &&
                 options !== null &&
