@@ -461,6 +461,7 @@ pub enum Requests_NetworkError {
     InvalidContentEncoding,
     RequestServerDied,
     CacheReadFailed,
+    CanceledByEmbedder,
     Unknown,
 }
 

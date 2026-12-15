@@ -1,0 +1,116 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A top-level navigation whose request a blocking listener cancels ends without an error page: the tab keeps the
+    // document it had, also when that is the initial about:blank of a new tab. A frame gets the error page, and its
+    // container its load event. A navigation that ends without a document ends with an error for webNavigation, under
+    // the URL that it ended at.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const id = crypto.randomUUID();
+        const page = async (name, body, status = 200, headers = {}) => {
+            const url = new URL(
+                await server.createEcho("GET", `/canceled-${name}-${id}`, {
+                    status,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/html", ...headers },
+                    body,
+                })
+            );
+            url.hostname = "a.webrequest.localhost";
+            return url.href;
+        };
+        const newTab = await page("new-tab", "error");
+        const topLevel = await page("top-level", "error");
+        const frame = await page("frame", "error");
+        const kept = await page("kept-frame", "kept frame");
+        const redirectTarget = await page("redirect-target", "error");
+        const redirecting = await page("redirecting", "", 302, { Location: redirectTarget });
+        const noContent = await page("no-content", "", 204);
+        const download = await page("download", "file", 200, { "Content-Disposition": "attachment" });
+        const top = await page(
+            "top",
+            `<iframe src="${kept}"></iframe>
+            <script>
+                addEventListener("load", () => opener.postMessage("loaded", "*"));
+                addEventListener("message", event => {
+                    const frame = document.querySelector("iframe");
+                    if (event.data === "check") {
+                        opener.postMessage(\`kept: \${document.body.firstChild === frame}\`, "*");
+                    } else if (event.data === "frame") {
+                        frame.onload = () => opener.postMessage("frame load", "*");
+                        frame.src = "${frame}";
+                    }
+                    else
+                        location.href = event.data;
+                });
+            <\/script>`
+        );
+
+        const messages = [];
+        let wake;
+        addEventListener("message", event => {
+            messages.push(event.data);
+            wake?.();
+        });
+        const next = async () => {
+            while (!messages.length) await new Promise(resolve => (wake = resolve));
+            return messages.shift();
+        };
+        const ended = async name => println(`${name}: ${(await next()).events.join(", ")}`);
+
+        const extensionFile = `moz-extension://c0ffee00-0000-4000-8000-000000000001/war/cancel-navigation-page.html?canceled-${id}`;
+        const cancels = {
+            [newTab]: "onBeforeRequest",
+            [topLevel]: "onHeadersReceived",
+            [frame]: "onBeforeRequest",
+            [redirecting]: "none",
+            [redirectTarget]: "onBeforeRequest",
+            [noContent]: "none",
+            [download]: "none",
+            [extensionFile]: "onBeforeRequest",
+        };
+        const names = { [redirecting]: "redirecting URL", [redirectTarget]: "redirect target" };
+        const extensionPage = window.open(
+            `moz-extension://c0ffee00-0000-4000-8000-000000000001/war/cancel-navigation-page.html#${encodeURIComponent(JSON.stringify(cancels))}`
+        );
+        println(`extension page: ${await next()}`);
+
+        const blank = window.open(newTab);
+        blank.document.documentElement.dataset.token = id;
+        await ended("new tab");
+        println(
+            `new tab kept about:blank: ${blank.document.documentElement.dataset.token === id && blank.location.href}`
+        );
+        blank.close();
+
+        const tab = window.open(top);
+        println(`tab: ${await next()}`);
+        tab.postMessage(topLevel, "*");
+        await ended("top-level");
+        tab.postMessage("check", "*");
+        println(await next());
+
+        for (const [name, url] of [
+            ["redirect", redirecting],
+            ["204", noContent],
+            ["download", download],
+            ["extension file", extensionFile],
+        ]) {
+            tab.postMessage(url, "*");
+            const message = await next();
+            println(`${name}: ${message.events.join(", ")} at ${names[message.url] ?? "its URL"}`);
+            tab.postMessage("check", "*");
+            println(await next());
+        }
+
+        tab.postMessage("frame", "*");
+        println(
+            [await next(), await next()]
+                .map(message => message.events?.join(", ") ?? message)
+                .sort()
+                .join(" / ")
+        );
+        tab.close();
+        extensionPage.close();
+    });
+</script>
