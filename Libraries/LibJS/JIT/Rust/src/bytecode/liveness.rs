@@ -29,13 +29,10 @@ use ak::ZoneVec;
 /// instructions in between are computed again from it when asked for.
 const CHECKPOINT_INTERVAL: usize = 64;
 
-/// The block of instructions in no block.
-const NO_BLOCK: u32 = u32::MAX;
-
 #[derive(Debug, Clone)]
 pub struct Liveness<'w> {
     transfers: Transfers<'w>,
-    /// The block of each instruction, or `NO_BLOCK`.
+    /// The block of each instruction.
     block_of_instruction: ZoneVec<'w, u32>,
     /// For each instruction, the index into `checkpoints` of the nearest one at or after it in its block, which holds
     /// the instruction index and the slots live out of it.
@@ -143,7 +140,7 @@ impl<'w> Liveness<'w> {
             slots,
             slot_starts,
         };
-        let mut block_of_instruction = ZoneVec::from_elem_in(NO_BLOCK, instructions.len(), work);
+        let mut block_of_instruction = ZoneVec::from_elem_in(0, instructions.len(), work);
         let mut checkpoint_of_instruction = ZoneVec::from_elem_in(0, instructions.len(), work);
         let mut checkpoints = ZoneVec::new_in(work);
         let mut live = live_in;
@@ -176,10 +173,7 @@ impl<'w> Liveness<'w> {
     /// they fit.
     pub fn live_in(&self, instruction_index: usize, live: &mut ZoneBitSet<'w>) {
         let block = self.block_of_instruction[instruction_index];
-        if block == NO_BLOCK {
-            live.clone_from(&self.transfers.always_live);
-            live.clear();
-        } else if instruction_index != 0 && self.block_of_instruction[instruction_index - 1] == block {
+        if instruction_index != 0 && self.block_of_instruction[instruction_index - 1] == block {
             // Within a block one instruction's live inputs are the previous instruction's live outputs.
             self.live_out(instruction_index - 1, live);
         } else {
@@ -192,12 +186,6 @@ impl<'w> Liveness<'w> {
     /// exception handler. `live` keeps its memory where they fit.
     pub fn live_out(&self, instruction_index: usize, live: &mut ZoneBitSet<'w>) {
         let block = self.block_of_instruction[instruction_index];
-        if block == NO_BLOCK {
-            // NB: The set of always live slots has the capacity of every set.
-            live.clone_from(&self.transfers.always_live);
-            live.clear();
-            return;
-        }
         let (checkpoint_index, checkpoint) =
             &self.checkpoints[self.checkpoint_of_instruction[instruction_index] as usize];
         live.clone_from(checkpoint);
