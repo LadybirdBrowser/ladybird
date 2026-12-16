@@ -730,10 +730,15 @@ bool WindowOrWorkerGlobalScopeMixin::document_is_hidden() const
 }
 
 // Whether the document holds its timers back right now: it's hidden, and it isn't playing audio — a document playing
-// audio is doing what the user asked of it, as a music player is, so it keeps its timers, as it does in Chrome.
+// audio is doing what the user asked of it, as a music player is, so it keeps its timers, as it does in Chrome. The
+// background page of an extension keeps its timers as well, as it does in Firefox: it is never shown, and the extension
+// does its work there, which pages and the popup of the extension may be waiting for.
 bool WindowOrWorkerGlobalScopeMixin::timers_are_throttled() const
 {
-    return document_is_hidden() && !as<Window>(this_impl()).associated_document().is_playing_audio();
+    if (!document_is_hidden())
+        return false;
+    auto& document = as<Window>(this_impl()).associated_document();
+    return !document.is_playing_audio() && document.page().extension_view_type() != WebExtensions::ExtensionViewType::BackgroundPage;
 }
 
 // A hidden document runs a delayed timer only at a wake-up. The wake-ups are one wake-up interval apart, on a grid
@@ -743,8 +748,8 @@ bool WindowOrWorkerGlobalScopeMixin::timers_are_throttled() const
 // intensive wake-up, an intensive interval apart on the same grid — though the next ordinary wake-up will do when no
 // chained timer has run for an intensive interval, so a page that wakes rarely isn't made to wait a whole one for a
 // single wake-up. That's Chrome's rule too. Returns the delay that takes the timer to its wake-up, or nothing when the
-// timer runs at its deadline as usual: the document is visible or playing audio, the timer has no delay, or the
-// global isn't a Window.
+// timer runs at its deadline as usual: the document is visible or playing audio or is the background page of an
+// extension, the timer has no delay, or the global is not a Window.
 Optional<i32> WindowOrWorkerGlobalScopeMixin::throttled_timer_delay(TimerThrottlingClass throttling_class, double deadline) const
 {
     if (throttling_class == TimerThrottlingClass::Immediate || !timers_are_throttled())
