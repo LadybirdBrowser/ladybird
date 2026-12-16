@@ -50,6 +50,21 @@ bool TextDocumentLine::set_text(Document& document, StringView text)
 
 void Document::set_spans(Vector<TextDocumentSpan> spans)
 {
+    auto are_ordered_and_disjoint = [&] {
+        TextPosition previous_end { 0, 0 };
+        for (auto const& span : spans) {
+            auto const& range = span.range;
+            if (!range.is_valid() || range.start() < previous_end || range.end() < range.start())
+                return false;
+            previous_end = range.end();
+        }
+        return true;
+    };
+    if (are_ordered_and_disjoint()) {
+        m_spans = move(spans);
+        return;
+    }
+
     quick_sort(spans, [](TextDocumentSpan const& a, TextDocumentSpan const& b) {
         return a.range.start() < b.range.start();
     });
