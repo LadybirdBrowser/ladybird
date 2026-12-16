@@ -167,7 +167,7 @@ MEDIACODECS_API LadybirdMediaFFmpegResult ladybird_media_ffmpeg_decoder_audio_fr
 MEDIACODECS_API void ladybird_media_ffmpeg_decoder_flush(Media::FFmpeg::FFmpegDecoderSession*);
 MEDIACODECS_API void ladybird_media_ffmpeg_decoder_release_frame(Media::FFmpeg::FFmpegDecoderSession*);
 
-#ifdef AK_OS_LINUX
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
 // For tests, which run against libraries that the process does not load on its own.
 MEDIACODECS_API void ladybird_media_ffmpeg_load_system_library();
 MEDIACODECS_API LadybirdMediaFFmpegResult ladybird_media_ffmpeg_library_load_from_path(LadybirdMediaBytes path, Media::FFmpeg::SystemFFmpeg**);

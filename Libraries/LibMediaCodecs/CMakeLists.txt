@@ -30,7 +30,7 @@ set(SOURCES
     VideoSurface.cpp
 )
 
-if (LINUX)
+if (LINUX AND NOT ANDROID)
     list(APPEND SOURCES
         FFmpeg/SystemFFmpeg.cpp
     )

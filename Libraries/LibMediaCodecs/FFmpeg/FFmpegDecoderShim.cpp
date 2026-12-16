@@ -11,7 +11,7 @@
 #include <LibMediaCodecs/FFmpeg/FFmpegHelpers.h>
 #include <LibPlatformFeatures/ProcessFeatures.h>
 
-#ifdef AK_OS_LINUX
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
 #    include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
 #endif
 
@@ -148,7 +148,7 @@ FFmpegFunctions const* ladybird_media_ffmpeg_bundled_library()
 
 FFmpegFunctions const* ladybird_media_ffmpeg_system_library()
 {
-#ifdef AK_OS_LINUX
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
     auto const* library = SystemFFmpeg::the();
     if (library == nullptr)
         return nullptr;
@@ -401,7 +401,7 @@ void ladybird_media_ffmpeg_decoder_release_frame(FFmpegDecoderSession* session)
     session->functions.av_frame_unref(session->frame);
 }
 
-#ifdef AK_OS_LINUX
+#if defined(AK_OS_LINUX) && !defined(AK_OS_ANDROID)
 
 void ladybird_media_ffmpeg_load_system_library()
 {
