@@ -17,5 +17,15 @@
                 );
             }
         }
+
+        // A new control with no value or checked attribute still follows changes to its defaults.
+        for (const markup of ["<input>", '<input type="text">', '<input type="checkbox">']) {
+            container.innerHTML = markup.repeat(5);
+            const input = container.lastElementChild;
+            println(JSON.stringify([input.type, input.value, input.checked]));
+            input.defaultValue = "a\nb";
+            input.defaultChecked = true;
+            println(JSON.stringify([input.type, input.value, input.checked]));
+        }
     });
 </script>

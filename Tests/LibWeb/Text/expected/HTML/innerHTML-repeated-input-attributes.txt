@@ -16,3 +16,9 @@
   type=checkbox value="a\nb" value attribute="a\nb" checked=true
   type=checkbox value="a\nb" value attribute="a\nb" checked=true
   type=checkbox value="a\nb" value attribute="a\nb" checked=true
+["text","",false]
+["text","ab",true]
+["text","",false]
+["text","ab",true]
+["checkbox","on",false]
+["checkbox","a\nb",true]
