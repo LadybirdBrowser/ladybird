@@ -87,6 +87,7 @@ MEDIACODECS_API void ladybird_media_video_frame_pool_set_slot_freed_callback(Med
 // Returns whether it acquired a slot, which it then describes.
 MEDIACODECS_API bool ladybird_media_video_frame_pool_try_acquire(Media::VideoFramePool*, size_t byte_count, LadybirdMediaVideoFramePoolSlot*);
 MEDIACODECS_API void ladybird_media_video_frame_pool_shed_storage(Media::VideoFramePool*);
+MEDIACODECS_API u32 ladybird_media_video_frame_pool_held_slot_count(Media::VideoFramePool const*);
 }
 
 namespace Media {

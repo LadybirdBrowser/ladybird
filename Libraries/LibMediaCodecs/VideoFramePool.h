@@ -69,6 +69,7 @@ public:
     // next acquire.
     void shed_storage();
 
+    u32 held_slot_count() const;
     size_t allocated_byte_count() const;
 
 private:

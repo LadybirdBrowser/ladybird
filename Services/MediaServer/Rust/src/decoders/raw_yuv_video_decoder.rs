@@ -156,7 +156,15 @@ impl VideoDecoder for RawYUVVideoDecoder {
             pending.format.subsampling,
             false
         ));
+        // Only a slot that is held now can be freed to let a later acquire succeed.
+        let any_slot_was_held = self.frame_pool.held_slot_count() > 0;
         let Some(mut acquired_slot) = self.frame_pool.try_acquire(layout.total_byte_count) else {
+            if !any_slot_was_held {
+                return Err(DecoderError::with_description(
+                    DecoderErrorCategory::Memory,
+                    "Could not allocate a video frame slot",
+                ));
+            }
             return Err(DecoderError::with_description(
                 DecoderErrorCategory::TryAgain,
                 "Every video frame slot is held elsewhere",

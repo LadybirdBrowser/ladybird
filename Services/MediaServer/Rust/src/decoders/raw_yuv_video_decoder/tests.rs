@@ -163,6 +163,19 @@ fn a_raw_yuv_decoder_hands_out_no_more_frames_than_a_frame_pool_has_slots() {
     assert!(decoder.take_next_output(&ColorMetadata::default(), None).is_ok());
 }
 
+#[cfg(not(cpp_media_libraries))]
+#[test]
+fn a_frame_pool_allocation_failure_with_no_slot_held_is_out_of_memory() {
+    let frame_pool = VideoFramePool::create().unwrap();
+    frame_pool.fail_allocations();
+    let mut decoder = RawYUVVideoDecoder::new(format_of_size(64, 36), frame_pool);
+    decoder
+        .receive_coded_data(&black_frame(), DecodeIntent::Output)
+        .unwrap();
+    let result = decoder.take_next_output(&ColorMetadata::default(), None);
+    assert_eq!(result.err().unwrap().category(), DecoderErrorCategory::Memory);
+}
+
 #[test]
 fn slots_past_the_byte_budget_are_refused_once_the_minimum_are_held() {
     let frame_pool = VideoFramePool::create_with_byte_budget(1024).unwrap();

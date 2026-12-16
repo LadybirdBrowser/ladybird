@@ -190,6 +190,12 @@ void VideoFramePool::release_slot(u32 slot_index)
         m_slot_freed_callback();
 }
 
+u32 VideoFramePool::held_slot_count() const
+{
+    MutexLocker locker { m_mutex };
+    return held_slot_count_while_locked();
+}
+
 size_t VideoFramePool::allocated_byte_count() const
 {
     MutexLocker locker { m_mutex };

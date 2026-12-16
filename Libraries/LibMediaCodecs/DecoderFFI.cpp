@@ -154,3 +154,8 @@ void ladybird_media_video_frame_pool_shed_storage(VideoFramePool* pool)
 {
     pool->shed_storage();
 }
+
+u32 ladybird_media_video_frame_pool_held_slot_count(VideoFramePool const* pool)
+{
+    return pool->held_slot_count();
+}
