@@ -744,6 +744,14 @@ TEST_CASE(image_bitmap_transfer_protects_against_backing_truncation)
     record.shared_buffers[0].bytes().copy_to({ backing.data<u8>(), backing.size() });
     record.shared_buffers[0] = move(backing);
 #    endif
+#    if defined(AK_OS_MACOS)
+    // macOS refuses a regular file as an anonymous buffer.
+    auto deserialized = Web::Bindings::structured_deserialize_with_transfer_for_testing(settings, record, "transferredForTesting"_utf16_fly_string);
+    EXPECT(deserialized.is_error());
+    if (deserialized.is_error())
+        Web::WebIDL::discard_exception(deserialized.release_error());
+    return;
+#    endif
     auto buffer = record.shared_buffers[0];
     EXPECT_EQ(transfer_data_holder_bytes(record.transfer_data_holders[0].buffer())[0], image_bitmap_transfer_type);
     EXPECT_EQ(deserialize_transferred_values(settings, record), 1u);
