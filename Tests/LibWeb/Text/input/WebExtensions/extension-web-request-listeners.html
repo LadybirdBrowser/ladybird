@@ -1,0 +1,22 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("web-request-listeners"));
+        const url = await httpTestServer().createEcho("GET", "/listeners", {
+            status: 200,
+            headers: { "Cache-Control": "no-store" },
+            body: "ok",
+        });
+        const frame = document.createElement("iframe");
+        const report = new Promise(resolve =>
+            addEventListener("message", event => {
+                if (event.source === frame.contentWindow) resolve(event.data);
+            })
+        );
+        frame.src = `moz-extension://${uuid}/war/page.html#${encodeURIComponent(url)}`;
+        document.body.appendChild(frame);
+        for (const line of await report) println(line);
+        await internals.unloadExtension(id);
+    });
+</script>

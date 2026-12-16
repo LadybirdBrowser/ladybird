@@ -1,0 +1,7 @@
+{
+    "manifest_version": 2,
+    "name": "webRequest listener test",
+    "version": "1.0",
+    "permissions": ["webRequest", "<all_urls>"],
+    "web_accessible_resources": ["war/*"]
+}

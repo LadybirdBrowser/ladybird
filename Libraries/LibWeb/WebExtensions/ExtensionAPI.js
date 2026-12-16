@@ -454,6 +454,78 @@
     const asyncBlockingListenerIds = new MapConstructor();
     const eventsWithBlockingOption = ["onBeforeRequest", "onBeforeSendHeaders", "onHeadersReceived", "onAuthRequired"];
 
+    const webRequestOptions = [
+        "blocking",
+        "asyncBlocking",
+        "requestBody",
+        "requestHeaders",
+        "responseHeaders",
+        "extraHeaders",
+    ];
+
+    function checkWebRequestListener(eventName, filter, extraInfoSpec) {
+        const method = `webRequest.${eventName}.addListener`;
+        const fail = (message, parameter = "filter") => {
+            throw new TypeErrorConstructor(`Type error for parameter ${parameter} (${message}) for ${method}.`);
+        };
+        const invalid = (key, message, parameter) => fail(`Error processing ${key}: ${message}`, parameter);
+        const expected = (type, value) => `Expected ${type} instead of ${JSONStringify(value)}`;
+        if (
+            filter === null ||
+            typeof filter !== "object" ||
+            ArrayIsArray(filter) ||
+            (extraInfoSpec != null && !ArrayIsArray(extraInfoSpec))
+        )
+            throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
+
+        const urls = filter.urls;
+        if (urls === undefined) fail('Property "urls" is required');
+        if (!ArrayIsArray(urls)) invalid("urls", expected("array", urls));
+        if (urls.length === 0) invalid("urls", "Array requires at least 1 items; you have 0");
+        const checked = { urls: [] };
+        for (let i = 0; i < urls.length; ++i) {
+            const url = urls[i];
+            if (typeof url !== "string") invalid(`urls.${i}`, expected("string", url));
+            call(ArrayPrototypePush, checked.urls, url);
+        }
+        const types = filter.types;
+        if (types != null) {
+            if (!ArrayIsArray(types)) invalid("types", expected("array", types));
+            checked.types = [];
+            for (let i = 0; i < types.length; ++i) {
+                const type = types[i];
+                if (call(ArrayPrototypeIncludes, schemaEnums.webRequest.ResourceType, type))
+                    call(ArrayPrototypePush, checked.types, type);
+            }
+            if (types.length && !checked.types.length) invalid("types", "Array requires at least 1 items; you have 0");
+        }
+        const ids = ["tabId", "windowId"];
+        for (let i = 0; i < ids.length; ++i) {
+            const key = ids[i];
+            const value = filter[key];
+            if (value == null) continue;
+            if (!NumberIsInteger(value)) invalid(key, expected("integer", value));
+            if (value > NumberMaxSafeInteger || value < -NumberMaxSafeInteger) invalid(key, "Integer is out of range");
+            checked[key] = value;
+        }
+        const incognito = filter.incognito;
+        if (incognito != null) {
+            if (typeof incognito !== "boolean") invalid("incognito", expected("boolean", incognito));
+            checked.incognito = incognito;
+        }
+        const options = extraInfoSpec == null ? null : [];
+        if (options !== null) {
+            for (let i = 0; i < extraInfoSpec.length; ++i) {
+                const option = extraInfoSpec[i];
+                if (typeof option !== "string") invalid(i, expected("string", option), "extraInfoSpec");
+                if (!call(ArrayPrototypeIncludes, webRequestOptions, option))
+                    invalid(i, `Invalid enumeration value ${JSONStringify(option)}`, "extraInfoSpec");
+                call(ArrayPrototypePush, options, option);
+            }
+        }
+        return { filter: checked, options };
+    }
+
     function makeWebRequestEvent(eventName) {
         const forgetId = id => call(MapPrototypeDelete, asyncBlockingListenerIds, id);
         return makeHubEvent(
@@ -461,14 +533,8 @@
             eventName,
             webRequestListeners,
             (filter, extraInfoSpec) => {
-                if (filter === null || typeof filter !== "object")
-                    throw new TypeErrorConstructor("The filter must be an object");
-                // NB: The Hub checks the filter and the options. What it can check here, it does at once, as other
-                //     browsers check them all at once.
-                if (!ArrayIsArray(filter.urls)) throw new TypeErrorConstructor("The filter must have a list of URLs");
-                if (extraInfoSpec !== undefined && extraInfoSpec !== null && !ArrayIsArray(extraInfoSpec))
-                    throw new TypeErrorConstructor("The options of the listener must be a list");
-                const options = extraInfoSpec === undefined ? null : extraInfoSpec;
+                const checked = checkWebRequestListener(eventName, filter, extraInfoSpec);
+                const options = checked.options;
                 // NB: The Hub decides by the permission itself. This throws the error of other browsers at once.
                 const isAsyncBlocking =
                     eventName === "onAuthRequired" &&
@@ -494,7 +560,7 @@
                 }
                 return id => {
                     if (isAsyncBlocking) call(MapPrototypeSet, asyncBlockingListenerIds, id, true);
-                    return [eventName, id, filter, options];
+                    return [eventName, id, checked.filter, options];
                 };
             },
             forgetId
