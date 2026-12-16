@@ -282,7 +282,6 @@ pub struct GeneratedCode<'a> {
     /// Where the code holds the cells it embeds, and how (see `PortableMacroAssembler::finish()`), for
     /// `relocations()`.
     pub cell_places: ZoneVec<'a, (u32, RelocationKind)>,
-    pub cell_encoding: CellEncoding,
     /// See `CompiledCode::site_index_frame_offset`.
     pub site_index_frame_offset: i32,
     /// See `CompiledCode::register_dump_frame_offset`.
@@ -616,7 +615,6 @@ pub fn generate<'a, M: PortableMacroAssembler>(
         osr_entries,
         invalidation_patches,
         cell_places,
-        cell_encoding,
         site_index_frame_offset,
         register_dump_frame_offset,
     })

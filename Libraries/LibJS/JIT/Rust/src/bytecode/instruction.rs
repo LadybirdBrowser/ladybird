@@ -145,8 +145,6 @@ pub struct SlowPathField {
     /// Byte offset of the operand within the instruction.
     pub instruction_offset: u32,
     pub role: OperandRole,
-    /// Whether the operand is an `Optional<Operand>`; absent ones read as the empty value.
-    pub optional: bool,
 }
 
 /// The operand array of an instruction, as seen by its slow path.
@@ -156,7 +154,6 @@ pub struct SlowPathArray {
     pub instruction_offset: u32,
     /// Byte offset of the one-byte element count within the instruction.
     pub count_offset: u32,
-    pub optional: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
