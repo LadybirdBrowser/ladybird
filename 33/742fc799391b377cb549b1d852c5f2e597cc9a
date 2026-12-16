@@ -1,0 +1,11 @@
+Ladybird preserves the modification time of a File added to a
+DataTransfer. Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 on
+macOS all returned the original timestamp on repeated reads through both
+APIs, even for zero and negative timestamps.
+
+Blink’s DataTransferItem::getAsFile() uses DataObjectItem::GetAsFile(),
+which returns file_. Gecko’s DataTransferItem::GetAsFile() caches the
+file in mCachedFile. WebKit’s DataTransferItem::getAsFile() returns
+m_file, and DataTransfer::filesFromPasteboardAndItemList() includes
+the item list’s files. Ladybird keeps the timestamp with the bytes
+when reconstructing a File.
