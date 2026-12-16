@@ -230,8 +230,10 @@ struct Candidate {
 
 #[derive(Default)]
 pub(super) struct SharingCache {
-    /// Most recently styled last.
-    candidates: std::collections::VecDeque<Candidate>,
+    candidates: Vec<Candidate>,
+    /// Candidate indices, most recently styled last. Promoting a hit moves only the indices,
+    /// leaving the sharing keys, records and revalidation matches in place.
+    order: [usize; CAPACITY],
 }
 
 fn same_type_attribute(left: &ElementFacts, right: &ElementFacts) -> bool {
@@ -259,7 +261,9 @@ impl SharingCache {
         mut revalidate: impl FnMut() -> Option<Revalidation>,
     ) -> Option<(Arc<Record>, StyleNodeID)> {
         let mut revalidation = None;
-        let position = self.candidates.iter().rposition(|candidate| {
+        let order = &mut self.order[..self.candidates.len()];
+        let position = order.iter().rposition(|&index| {
+            let candidate = &self.candidates[index];
             if candidate.key != *key {
                 return false;
             }
@@ -289,10 +293,9 @@ impl SharingCache {
                 .as_ref()
                 .is_some_and(|revalidation| *revalidation == candidate.revalidation)
         })?;
-        let candidate = self.candidates.remove(position)?;
-        let found = (candidate.record.clone(), candidate.identity);
-        self.candidates.push_back(candidate);
-        Some(found)
+        let candidate = &self.candidates[order[position]];
+        order[position..].rotate_left(1);
+        Some((candidate.record.clone(), candidate.identity))
     }
 
     pub(super) fn insert(
@@ -302,14 +305,19 @@ impl SharingCache {
         identity: StyleNodeID,
         revalidation: Revalidation,
     ) {
-        if self.candidates.len() == CAPACITY {
-            self.candidates.pop_front();
-        }
-        self.candidates.push_back(Candidate {
+        let candidate = Candidate {
             key,
             record,
             identity,
             revalidation,
-        });
+        };
+        let count = self.candidates.len();
+        if count == CAPACITY {
+            self.candidates[self.order[0]] = candidate;
+            self.order.rotate_left(1);
+        } else {
+            self.order[count] = count;
+            self.candidates.push(candidate);
+        }
     }
 }
