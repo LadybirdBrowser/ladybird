@@ -71,6 +71,7 @@ namespace Ladybird {
 using WebContentViewBase = QWidget;
 
 Web::UIEvents::KeyModifier get_modifiers_from_qt_keyboard_modifiers(Qt::KeyboardModifiers);
+Web::UIEvents::KeyModifier get_modifiers_from_qt_key_event(QKeyEvent const&);
 
 class CrashOverlayUrlLabel;
 class CrashReportReviewWidget;
