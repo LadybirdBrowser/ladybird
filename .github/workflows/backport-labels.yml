@@ -2,13 +2,15 @@ name: Backport labels
 
 on:
   create:
+  delete:
 
 jobs:
   create-label:
     if: >-
       github.repository == 'LadybirdBrowser/ladybird'
-      && github.ref_type == 'branch'
-      && startsWith(github.ref_name, 'release/')
+      && github.event_name == 'create'
+      && github.event.ref_type == 'branch'
+      && startsWith(github.event.ref, 'release/')
     runs-on: blacksmith-2vcpu-ubuntu-2404
 
     permissions:
@@ -20,7 +22,34 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          BRANCH: ${{ github.ref_name }}
+          BRANCH: ${{ github.event.ref }}
         run: |
           gh label create "backport ${BRANCH#release/}" --repo "$REPO" --force --color 0e8a16 \
             --description "Backport to ${BRANCH} once merged"
+
+  delete-label:
+    if: >-
+      github.repository == 'LadybirdBrowser/ladybird'
+      && github.event_name == 'delete'
+      && github.event.ref_type == 'branch'
+      && startsWith(github.event.ref, 'release/')
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+
+    permissions:
+      issues: write
+
+    steps:
+      - name: 'Delete the label for backporting to the deleted release branch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.ref }}
+        run: |
+          if ! output=$(gh label delete "backport ${BRANCH#release/}" --repo "$REPO" --yes 2>&1); then
+            # Someone may have deleted the label already.
+            if [[ "$output" != *"HTTP 404"* ]]; then
+              echo "::error::$output"
+              exit 1
+            fi
+          fi
