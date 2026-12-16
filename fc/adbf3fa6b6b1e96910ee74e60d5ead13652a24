@@ -1,0 +1,31 @@
+Ladybird updates a <use> when its symbol appears later in the same
+shadow root, even in an SVG with display:none. In the reduction, Chrome
+159 and Firefox 151 drew both squares. WebKit 26.5 left both blank.
+All three drew the document-tree control.
+
+In Blink, SVGUseElement::ResolveTargetElement() uses ObserveTarget()
+to watch the ID in the originating tree scope. ID changes call
+SVGUseElement::InvalidateTargetReference() to rebuild the instance.
+
+In Gecko, SVGUseElement::LookupHref() sets up an IDTracker for a
+local fragment. FindTreeToWatch() selects the author’s shadow root
+and ElementTracker::ElementChanged() calls TriggerReclone().
+
+In WebKit, SVGUseElement::updateUserAgentShadowTree() registers the
+missing target as a pending SVG resource. SVGElement::insertionSteps()
+skips that check in shadow trees, and buildPendingResourcesIfNeeded()
+returns early for elements in those trees.
+
+Ladybird keeps the instance of a <use> when a later element with
+the same ID is removed. Removing the referenced element clears the
+instance and schedules a rebuild if the ID still resolves. In both
+the document and an author’s shadow tree, Chrome 159.0.8154.59,
+Firefox 151.0 and WebKit 26.5 kept the width at 10 when the second
+rect or an unrelated element was removed. Removing the first rect
+changed the width to 30 in all three.
+
+Blink observes the ID in SVGUseElement::ResolveTargetElement() and
+invalidates the shadow tree in InvalidateTargetReference(). Gecko’s
+ElementTracker::ElementChanged() calls TriggerReclone(). WebKit’s
+SVGUseElement::updateUserAgentShadowTree() calls findTarget() to
+resolve the reference in the original element’s tree scope.
