@@ -27,10 +27,14 @@ function openDatabase() {
     });
 }
 
+// The timers of a background page do not wait for the wake-ups of a hidden page, which are an hour apart here.
+internals.setHiddenDocumentTimerWakeUpInterval(60 * 60 * 1000);
+
 const report = (async () => ({
     url: location.href,
     closed: window.closed,
     timer: await new Promise(resolve => setTimeout(() => resolve("fired"), 0)),
+    delayedTimer: await new Promise(resolve => setTimeout(() => resolve("fired"), 10)),
     fetch: await describe(
         fetch("/private.txt")
             .then(response => response.text())
