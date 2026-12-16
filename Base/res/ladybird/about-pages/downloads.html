@@ -290,8 +290,9 @@
                 return `${sizeFormatter.format(downloadedSize / unit.divisor)} of ${sizeFormatter.format(download.totalSize / unit.divisor)} ${unit.suffix}`;
             }
 
-            function hostOf(download) {
-                return URL.parse(download.url)?.hostname;
+            function fromHostOf(download) {
+                const host = URL.parse(download.url)?.hostname;
+                return host ? ` from ${host}` : "";
             }
 
             function isActive(download) {
@@ -304,35 +305,32 @@
 
             function detailsOf(download) {
                 if (download.status === "in-progress") {
-                    if (download.isWaitingToRetry) return ["Waiting to retry", downloadedSizeLabel(download)];
+                    if (download.isWaitingToRetry)
+                        return [`Waiting to retry, ${downloadedSizeLabel(download)} downloaded`];
 
                     const details = [downloadedSizeLabel(download)];
-                    if (download.bytesPerSecond > 0) details.push(`${sizeLabel(download.bytesPerSecond)}/s`);
-                    if (download.timeRemaining) details.push(download.timeRemaining);
+                    if (download.bytesPerSecond > 0) details.push(` at ${sizeLabel(download.bytesPerSecond)}/s`);
+                    if (download.timeRemaining) details.push(`, ${download.timeRemaining}`);
                     return details;
                 }
 
-                if (download.status === "paused") return ["Paused", download.error || downloadedSizeLabel(download)];
+                if (download.status === "paused")
+                    return [
+                        download.error ? `Paused: ${download.error}` : `Paused at ${downloadedSizeLabel(download)}`,
+                    ];
 
                 if (download.status === "failed") {
                     const failed = createElement("span", { className: "download-error", textContent: "Failed" });
-                    return [failed, download.error || hostOf(download)];
+                    return [failed, download.error ? `: ${download.error}` : ` to download${fromHostOf(download)}`];
                 }
 
-                if (download.status === "canceled") return ["Canceled", hostOf(download)];
+                if (download.status === "canceled") return [`Canceled download${fromHostOf(download)}`];
 
-                if (download.fileIsMissing) return ["File moved or deleted", hostOf(download)];
+                if (download.fileIsMissing) return [`File${fromHostOf(download)} moved or deleted`];
 
-                return [
-                    sizeLabel(download.downloadedSize),
-                    hostOf(download),
-                    download.folder && `in ${download.folder}`,
-                ];
-            }
-
-            function updateDetails(element, download) {
-                const details = detailsOf(download).filter(Boolean);
-                element.replaceChildren(...details.flatMap(detail => [" · ", detail]).slice(1));
+                const details = [sizeLabel(download.downloadedSize), fromHostOf(download)];
+                if (download.folder) details.push(` in ${download.folder}`);
+                return details;
             }
 
             function updateProgress(progress, download) {
@@ -486,7 +484,7 @@
                 name.disabled = !openable;
 
                 updateProgress(row.querySelector(".download-progress"), download);
-                updateDetails(row.querySelector(".download-details"), download);
+                row.querySelector(".download-details").replaceChildren(...detailsOf(download));
                 row.querySelector(".download-remove").classList.toggle("hidden", isActive(download));
                 row.querySelector(".download-menu-toggle").ariaLabel = `Actions for ${download.fileName}`;
                 updateActions(row.querySelector(".download-buttons"), download);
