@@ -66,6 +66,7 @@ use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
 use super::qualified_name::LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT;
 use crate::html::directionality::has_auto_directionality;
 use crate::html::inertness::nearest_html_element_is_inert;
+use crate::html::radio_button_group;
 use crate::stage::MainThread;
 
 /// Whether the node's class has no insertion or removing steps beyond those of every node, which is so for the nodes
@@ -293,10 +294,24 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(
         return false;
     };
     let class_id = node.class_id();
-    if class_id.steps() & (NODE_CLASS_HAS_INSERTION_STEPS | NODE_CLASS_HAS_POST_CONNECTION_STEPS) != 0
-        || class_id.is_a(NodeClassId::HTMLSlotElement)
-    {
+    let steps = class_id.steps();
+    if steps & NODE_CLASS_HAS_POST_CONNECTION_STEPS != 0 || class_id.is_a(NodeClassId::HTMLSlotElement) {
         return false;
+    }
+    if steps & NODE_CLASS_HAS_INSERTION_STEPS != 0 {
+        // OPTIMIZATION: Only a form owner or an ancestor fieldset needs to hear about the validity
+        //               of a control whose initial states (including :placeholder-shown) have yet
+        //               to be published. A form or fieldset records its presence before the steps
+        //               reach the controls inside it. The control keeps any previous form owner and
+        //               parser-inserted flag in rare data. The attribute check below rules out a
+        //               form attribute. Keep this in sync with HTMLInputElement::inserted().
+        if !matches!(class_id, NodeClassId::HTMLInputElement | NodeClassId::HTMLButtonElement)
+            || node.document_core().has_form_or_fieldset_element()
+            || !node.rare_data().is_null()
+            || (class_id == NodeClassId::HTMLInputElement && radio_button_group::needs_registration_update(node))
+        {
+            return false;
+        }
     }
     let Some(core) = node.element_core() else {
         return false;

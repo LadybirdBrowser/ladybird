@@ -88,8 +88,8 @@ pub(super) const LOCAL_NAME_HAS_BASE_STEPS_FOR_NEW_VALUE: u16 = 1 << 11;
 pub(super) const LOCAL_NAME_HAS_HTML_ELEMENT_STEPS: u16 = 1 << 12;
 /// The insertion steps of an HTML element read an attribute with the local name as the element connects: the style
 /// attribute, whose declarations await their Content Security Policy check, the name attribute, which the document
-/// registers, the dir attribute, which can give the element auto directionality, and the nonce and autofocus
-/// attributes.
+/// registers, the dir attribute, which can give the element auto directionality, the form attribute of a listed
+/// control, and the nonce and autofocus attributes.
 pub(super) const LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT: u16 = 1 << 13;
 /// The local name is "bdi", in any namespace, which gives an HTML element with it auto directionality.
 pub(super) const LOCAL_NAME_IS_BDI: u16 = 1 << 14;
@@ -103,7 +103,7 @@ fn local_name_facts_of(local_name: Utf16StringUnits<'_>, has_namespace: bool) ->
         return 0;
     };
     let facts_in_any_namespace = match ascii {
-        b"style" | b"name" | b"dir" | b"nonce" | b"autofocus" => LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT,
+        b"style" | b"name" | b"dir" | b"nonce" | b"autofocus" | b"form" => LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT,
         b"bdi" => LOCAL_NAME_IS_BDI,
         b"lang" => LOCAL_NAME_IS_LANG,
         _ => 0,
