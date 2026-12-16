@@ -350,7 +350,6 @@ fn run_stages<M: asm::PortableMacroAssembler>(
         let _ = coverage::write_coverage_keys(&graph, &mut TextWriter::lines(coverage));
     }
     compiled.data_offset = generated.data_offset;
-    compiled.entry_offset = generated.entry_offset;
     compiled.site_index_frame_offset = generated.site_index_frame_offset;
     compiled.register_dump_frame_offset = generated.register_dump_frame_offset;
     compiled.layout = layout;

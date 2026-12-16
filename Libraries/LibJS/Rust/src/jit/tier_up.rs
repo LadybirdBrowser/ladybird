@@ -387,7 +387,6 @@ fn install(
     let id = vm.jit.next_code_id();
     let mut code = JitCode::new(
         memory,
-        compiled.entry_offset,
         DataMemory::allocate(vm.jit.data_allocator(), &compiled.words[..compiled.layout.kept_len()]),
         compiled.layout,
         embedded_cells,

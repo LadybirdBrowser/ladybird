@@ -947,7 +947,7 @@ impl Machine {
 
     #[cfg(target_arch = "x86_64")]
     fn run(&mut self, snapshot: &Snapshot, compiled: &CompiledCode) -> JitResult {
-        self.run_at(snapshot, compiled, compiled.entry_offset)
+        self.run_at(snapshot, compiled, 0)
     }
 
     /// Runs the code from `offset` on, like the entry point.
