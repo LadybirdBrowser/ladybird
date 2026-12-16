@@ -3,3 +3,7 @@ final selector facts style the element: rgb(0, 128, 0)
 final inline declarations style the element: 7px
 final emptiness facts style the elements: true
 final nonempty fact can transition to empty: true
+children connected before the first style read: true
+text in a new row: 0px
+only a comment remains: 13px
+text in a styled row: 0px

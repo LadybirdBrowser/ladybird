@@ -186,38 +186,43 @@ impl ConnectingSubtreeFacts {
     }
 }
 
-/// Whether the insertion steps with `node`, which is below the root of a subtree that has just connected and whose
+/// Whether the insertion steps with `node`, which is in a subtree that has just connected and whose
 /// insertion steps the callback for the DOM's insertions into a connected parent serves (see
-/// RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp), have nothing to do because it is a Text node.
+/// RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp), have nothing to do for a text or comment node.
 /// `facts` are those of the subtree.
 ///
-/// The insertion steps of a Text node are those of every node, Node::inserted() in DOM/Node.cpp, and what the callback
-/// that runs them does besides is for elements and shadow roots. For a Text node below the root of such a subtree:
+/// Both have the steps of Node::inserted() in DOM/Node.cpp. What the callback that runs them does besides is for
+/// elements and shadow roots.
 ///
-/// - The page heard of the change from the root.
+/// - The callback already told the page about the root, even where this node is the root.
 /// - The editable flag is recomputed where the node or its parent is in an editable subtree, and the blocking wheel
 ///   event handler state is only worked out in a document that may have such a handler.
-/// - A node without an identity in the style engine records its arrival, unless it waits to arrive with its parent, an
+/// - Text without an identity in the style engine records its arrival, unless it waits to arrive with its parent, an
 ///   element without an identity, while the style engine notes arrivals, has no deferred geometry transaction, and has
 ///   no children waiting in a display:none subtree, which the document's core tells.
-/// - It records the emptiness of a parent element with an identity, and has the dir=auto ancestors of the parent
-///   resolve their directionality again, which a document where no element with auto directionality has ever been
-///   connected has none of.
+/// - Only text can affect whether the parent matches :empty or change the direction of a dir=auto ancestor.
 /// - It publishes paint facts for a node with an identity in the style engine only.
 /// - It publishes the focused text control state of a node in a shadow tree only.
 ///
 /// https://dom.spec.whatwg.org/#concept-node-insert-ext
-pub(super) fn connecting_text_insertion_steps_do_nothing(node: NodeRef, facts: &ConnectingSubtreeFacts) -> bool {
-    if node.node_type() != NodeType::TEXT_NODE || node.core().style_node_id().is_some() {
+pub(super) fn connecting_character_data_insertion_steps_do_nothing(
+    node: NodeRef,
+    facts: &ConnectingSubtreeFacts,
+) -> bool {
+    if !matches!(node.node_type(), NodeType::TEXT_NODE | NodeType::COMMENT_NODE) {
         return false;
     }
-    if !facts.document_lets_nodes_arrive_with_parent_elements || facts.document_has_element_with_auto_directionality {
+    if !facts.document_lets_nodes_arrive_with_parent_elements || node.core().style_node_id().is_some() {
         return false;
     }
     let Some(parent) = node.parent() else {
         return false;
     };
-    if parent.element_core().is_none() || parent.core().style_node_id().is_some() {
+    if node.node_type() == NodeType::TEXT_NODE
+        && (facts.document_has_element_with_auto_directionality
+            || parent.element_core().is_none()
+            || parent.core().style_node_id().is_some())
+    {
         return false;
     }
     if node.core().is_in_editable_subtree() || parent.core().is_in_editable_subtree() {
