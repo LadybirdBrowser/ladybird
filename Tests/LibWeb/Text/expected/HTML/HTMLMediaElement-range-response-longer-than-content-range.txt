@@ -1,0 +1,4 @@
+the entire resource was fetched
+requested ranges: bytes=0-, bytes=4096-
+the entire resource was fetched
+requested ranges: bytes=0-, bytes=4096- while the first response was open

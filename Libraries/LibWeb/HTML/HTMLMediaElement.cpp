@@ -10,6 +10,7 @@
 #include <AK/AnyOf.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/QuickSort.h>
+#include <AK/SaturatingMath.h>
 #include <LibCore/Timer.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
@@ -243,6 +244,7 @@ struct HTMLMediaElement::RemoteFetchData {
     GC::Ptr<GC::Function<void(Utf16String)>> failure_callback;
     bool accepts_byte_ranges { false };
     u64 offset { 0 };
+    Optional<u64> range_end;
     Optional<u64> resource_length;
     bool resource_was_complete { false };
     bool download_is_suspended { false };
@@ -1534,12 +1536,24 @@ void HTMLMediaElement::run_remote_mode_resource_fetch_steps(u64 first_byte, u32 
         // 2. Let updateMedia be to queue a media element task given the media element to run the first appropriate steps from the media data processing
         //    steps list below. (A new task is used for this so that the work described below occurs relative to the appropriate media element event task
         //    source rather than using the networking task source.)
-        auto update_media = GC::create_function(self->heap(), GC::captures(GC::Weak(self), fetch_generation, response_is_cors_cross_origin), [](auto& weak_self, auto& fetch_generation, auto& response_is_cors_cross_origin, ByteBuffer media_data) {
+        auto update_media = GC::create_function(self->heap(), GC::captures(GC::Weak(self), first_byte, fetch_generation, response_is_cors_cross_origin), [](auto& weak_self, auto& first_byte, auto& fetch_generation, auto& response_is_cors_cross_origin, ByteBuffer media_data) {
             if (!weak_self)
                 return;
             if (fetch_generation != weak_self->m_current_fetch_generation)
                 return;
             auto& fetch_data = weak_self->m_remote_fetch_data;
+
+            // AD-HOC: A body can run on past the end of its Content-Range, where its bytes have no known place in the
+            //         resource. Drop them, and end the fetch there.
+            auto media_bytes = media_data.bytes();
+            auto reached_range_end = false;
+            if (fetch_data->range_end.has_value()) {
+                auto bytes_left_in_range = fetch_data->range_end.value() - fetch_data->offset;
+                if (media_bytes.size() >= bytes_left_in_range) {
+                    media_bytes = media_bytes.trim(bytes_left_in_range);
+                    reached_range_end = true;
+                }
+            }
 
             // 6. Update the media data with the contents of response's unsafe response obtained in this fashion. response can be CORS-same-origin or
             //    CORS-cross-origin; this affects whether subtitles referenced in the media data are exposed in the API and, for video elements, whether
@@ -1547,15 +1561,23 @@ void HTMLMediaElement::run_remote_mode_resource_fetch_steps(u64 first_byte, u32 
             if (response_is_cors_cross_origin)
                 weak_self->set_media_flag(DOM::RustFFI::MEDIA_DATA_IS_CORS_CROSS_ORIGIN, true);
             // AD-HOC: Media data that would end past the largest byte offset has nowhere to go, so the fetch fails.
-            if (fetch_data->stream->add_chunk_at(fetch_data->offset, media_data.bytes()).is_error()) {
+            if (fetch_data->stream->add_chunk_at(fetch_data->offset, media_bytes).is_error()) {
                 weak_self->queue_interrupted_fetch_steps();
                 return;
             }
-            fetch_data->offset += media_data.size();
+            fetch_data->offset += media_bytes.size();
 
             weak_self->queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
                 self.process_media_data(DOM::RustFFI::MediaFetchingStatus::Ongoing);
             }));
+
+            if (reached_range_end) {
+                // NB: Tasks that the stopped fetch already queued must not continue it.
+                weak_self->m_current_fetch_generation++;
+                if (auto& fetch_controller = fetch_data->fetch_controller)
+                    fetch_controller->stop_fetch();
+                weak_self->process_end_of_remote_media(first_byte, true);
+            }
         });
 
         // 3. Let processEndOfMedia be the following step: If the fetching process has completes without errors, including decoding the media data,
@@ -1569,30 +1591,7 @@ void HTMLMediaElement::run_remote_mode_resource_fetch_steps(u64 first_byte, u32 
             if (fetch_generation != weak_self->m_current_fetch_generation)
                 return;
 
-            auto& fetch_data = weak_self->m_remote_fetch_data;
-            fetch_data->fetch_controller = nullptr;
-
-            // AD-HOC: A server may send only part of the range that was requested, and leave the client to request the
-            //         rest (RFC 9110, section 15.3.7).
-            auto received_data = fetch_data->offset > first_byte;
-            auto reached_resource_end = fetch_data->resource_length.has_value() && fetch_data->offset >= fetch_data->resource_length.value();
-            if (response_is_partial && received_data && !reached_resource_end) {
-                weak_self->run_remote_mode_resource_fetch_steps(fetch_data->offset, ++weak_self->m_current_fetch_generation);
-                return;
-            }
-
-            // AD-HOC: A partial response that sent none of its range leaves the bytes from there unavailable.
-            if (response_is_partial && !received_data && !reached_resource_end) {
-                if (weak_self->ready_state() == ReadyState::HaveNothing) {
-                    fetch_data->stream->close();
-                    fetch_data->failure_callback->function()(Utf16String::formatted("Partial response from byte {} has no data", first_byte));
-                    return;
-                }
-                weak_self->queue_interrupted_fetch_steps();
-                return;
-            }
-
-            fetch_data->stream->close();
+            weak_self->process_end_of_remote_media(first_byte, response_is_partial);
         });
 
         // 5. Otherwise, incrementally read response's body given updateMedia, processEndOfMedia, an empty algorithm, and global.
@@ -1618,6 +1617,35 @@ void HTMLMediaElement::run_remote_mode_resource_fetch_steps(u64 first_byte, u32 
     });
 
     m_remote_fetch_data->fetch_controller = Fetch::Fetching::fetch(HTML::relevant_settings_object(*this), request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
+}
+
+// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
+void HTMLMediaElement::process_end_of_remote_media(u64 first_byte, bool response_is_partial)
+{
+    auto& fetch_data = m_remote_fetch_data;
+    fetch_data->fetch_controller = nullptr;
+
+    // AD-HOC: A server may send only part of the range that was requested, and leave the client to request the
+    //         rest (RFC 9110, section 15.3.7).
+    auto received_data = fetch_data->offset > first_byte;
+    auto reached_resource_end = fetch_data->resource_length.has_value() && fetch_data->offset >= fetch_data->resource_length.value();
+    if (response_is_partial && received_data && !reached_resource_end) {
+        run_remote_mode_resource_fetch_steps(fetch_data->offset, ++m_current_fetch_generation);
+        return;
+    }
+
+    // AD-HOC: A partial response that sent none of its range leaves the bytes from there unavailable.
+    if (response_is_partial && !received_data && !reached_resource_end) {
+        if (ready_state() == ReadyState::HaveNothing) {
+            fetch_data->stream->close();
+            fetch_data->failure_callback->function()(Utf16String::formatted("Partial response from byte {} has no data", first_byte));
+            return;
+        }
+        queue_interrupted_fetch_steps();
+        return;
+    }
+
+    fetch_data->stream->close();
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
@@ -1800,6 +1828,7 @@ Optional<Utf16String> HTMLMediaElement::verify_response_or_get_failure_reason(GC
     // 4. If internalResponse's status is 200, then return true.
     if (internal_response->status() == 200) {
         m_remote_fetch_data->offset = 0;
+        m_remote_fetch_data->range_end = {};
         if (auto content_length = internal_response->header_list()->extract_length(); content_length.has<u64>())
             m_remote_fetch_data->stream->set_expected_size(content_length.get<u64>());
         // NB: The server sent the entire resource for a range request, whatever its Accept-Ranges header says. So
@@ -1829,6 +1858,7 @@ Optional<Utf16String> HTMLMediaElement::verify_response_or_get_failure_reason(GC
         return Utf16String::formatted("Content-Range does not begin at the requested byte {}: {}", first_byte, internal_response->header_list()->get("Content-Range"sv));
 
     m_remote_fetch_data->offset = content_range.first_byte_pos;
+    m_remote_fetch_data->range_end = AK::saturating_add<u64>(content_range.last_byte_pos, 1);
     if (content_range.complete_length.has_value()) {
         m_remote_fetch_data->resource_length = content_range.complete_length.value();
         m_remote_fetch_data->stream->set_expected_size(content_range.complete_length.value());
