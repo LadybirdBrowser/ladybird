@@ -47,6 +47,13 @@ def main():
     compiler_parser.add_argument("--cc", required=False, default=default_cc)
     compiler_parser.add_argument("--cxx", required=False, default=default_cxx)
     compiler_parser.add_argument("--jobs", "-j", required=False)
+    compiler_parser.add_argument(
+        "--rust",
+        required=False,
+        choices=("cargo", "cargo-replay"),
+        help="How to build the Rust crates: with cargo, or from a recording of cargo's builds in the one build graph "
+        "(LADYBIRD_CARGO_REPLAY). Without it, a build directory keeps what it was configured with.",
+    )
 
     target_parser = argparse.ArgumentParser(add_help=False)
     target_parser.add_argument("target", nargs=argparse.OPTIONAL)
@@ -171,10 +178,10 @@ def main():
             args.target = "ladybird"
 
     if args.command == "build":
-        build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs)
+        build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs, args.rust)
         build_main(build_dir, args.jobs, args.target, args.args)
     elif args.command == "test":
-        build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs)
+        build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs, args.rust)
         build_main(build_dir, args.jobs)
         test_main(build_dir, args.preset, args.jobs, args.pattern)
     elif args.command == "run":
@@ -191,19 +198,19 @@ def main():
         if args.no_build:
             build_dir, _ = configure_build_env(platform, args.preset, args.jobs)
         else:
-            build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs)
+            build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs, args.rust)
             build_main(build_dir, args.jobs, args.target)
         run_main(platform.host_system, build_dir, args.target, args.args)
     elif args.command == "debug":
-        build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs)
+        build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs, args.rust)
         build_main(build_dir, args.jobs, args.target, args.args)
         debug_main(platform.host_system, build_dir, args.target, args.debugger, args.cmd)
     elif args.command == "profile":
-        build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs)
+        build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs, args.rust)
         build_main(build_dir, args.jobs, args.target)
         profile_main(platform.host_system, build_dir, args.target, args.args)
     elif args.command == "install":
-        build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs)
+        build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs, args.rust)
         build_main(build_dir, args.jobs, args.target, args.args)
         build_main(build_dir, args.jobs, "install", args.args)
     elif args.command == "deps":
@@ -221,15 +228,17 @@ def main():
         clean_main(platform, args.preset)
     elif args.command == "rebuild":
         clean_main(platform, args.preset)
-        build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs)
+        build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs, args.rust)
         build_main(build_dir, args.jobs, args.target, args.args)
     elif args.command == "addr2line":
-        build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs)
+        build_dir = configure_main(platform, args.preset, args.cc, args.cxx, args.jobs, args.rust)
         build_main(build_dir, args.jobs, args.target)
         addr2line_main(build_dir, args.target, args.program, args.addresses)
 
 
-def configure_main(platform: Platform, preset: str, cc: str, cxx: str, jobs: Optional[str]) -> Path:
+def configure_main(
+    platform: Platform, preset: str, cc: str, cxx: str, jobs: Optional[str], rust: Optional[str] = None
+) -> Path:
     build_preset_dir, vcpkg_preset_dir = configure_build_env(platform, preset, jobs)
     build_vcpkg(vcpkg_preset_dir)
 
@@ -241,7 +250,16 @@ def configure_main(platform: Platform, preset: str, cc: str, cxx: str, jobs: Opt
         (cc, cxx) = pick_host_compiler(platform, cc, cxx)
         vcpkg_triplet = build_dependencies(platform, preset, build_preset_dir, cc, cxx, jobs)
 
+    cargo_replay_args = []
+    if rust is not None:
+        cargo_replay_args.append(f"-DLADYBIRD_CARGO_REPLAY={'ON' if rust == 'cargo-replay' else 'OFF'}")
+
     if build_preset_dir.joinpath("build.ninja").exists() or build_preset_dir.joinpath("ladybird.sln").exists():
+        # A configured build directory is left as it is, but for how to build Rust when that was asked for and it
+        # differs from what the directory was configured with, or the directory doesn't say.
+        if cargo_replay_args and cargo_replay_enabled(build_preset_dir) != (rust == "cargo-replay"):
+            reconfigure_args = ["cmake", "-S", LADYBIRD_SOURCE_DIR, "-B", build_preset_dir] + cargo_replay_args
+            run_command(reconfigure_args, exit_on_failure=True)
         return build_preset_dir
 
     validate_cmake_version()
@@ -273,11 +291,25 @@ def configure_main(platform: Platform, preset: str, cc: str, cxx: str, jobs: Opt
     if platform.host_system == HostSystem.Linux and platform.host_architecture == HostArchitecture.AArch64:
         config_args.extend(configure_skia_jemalloc())
 
+    config_args.extend(cargo_replay_args)
+
     # FIXME: Improve error reporting for vcpkg install failures
     # https://github.com/LadybirdBrowser/ladybird/blob/master/Documentation/BuildInstructionsLadybird.md#unable-to-find-a-build-program-corresponding-to-ninja
     run_command(config_args, exit_on_failure=True)
 
     return build_preset_dir
+
+
+def cargo_replay_enabled(build_dir: Path) -> Optional[bool]:
+    """Whether the build directory was configured to build Rust from a recording, or None where it doesn't say, as one
+    configured before there was a choice doesn't, which configures as the default when CMake runs again."""
+    cache = build_dir.joinpath("CMakeCache.txt")
+    if not cache.exists():
+        return None
+    match = re.search(r"^LADYBIRD_CARGO_REPLAY:BOOL=(\S+)$", cache.read_text(), re.MULTILINE)
+    if match is None:
+        return None
+    return match.group(1).upper() in ("ON", "1", "TRUE", "YES", "Y")
 
 
 def configure_skia_jemalloc() -> list[str]:
