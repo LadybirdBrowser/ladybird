@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const frame = document.createElement("iframe");
+        frame.style.cssText = "width: 200px; height: 100px; border: 0";
+        document.body.appendChild(frame);
+        let events = 0;
+        frame.contentWindow.addEventListener("resize", () => ++events);
+        const settle = async () => {
+            await animationFrame();
+            await animationFrame();
+            await animationFrame();
+        };
+        const resize = async (label, width, hides) => {
+            events = 0;
+            frame.style.width = `${width}px`;
+            // Laying the iframe out gives its document the new viewport, which the next rendering update reports.
+            frame.contentWindow.innerWidth;
+            if (hides) frame.style.display = "none";
+            await settle();
+            println(`${label}: ${events}`);
+            frame.style.display = "";
+            await settle();
+        };
+        await settle();
+        await resize("shown", 220, false);
+        await resize("hidden before the event", 250, true);
+        await resize("same size", 250, true);
+        await resize("hidden again", 280, true);
+    });
+</script>

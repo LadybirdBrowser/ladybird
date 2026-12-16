@@ -1,0 +1,4 @@
+shown: 1
+hidden before the event: 1
+same size: 0
+hidden again: 1
