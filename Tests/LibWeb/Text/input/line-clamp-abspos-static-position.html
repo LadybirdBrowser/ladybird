@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    div { position: relative; width: 80px; overflow: hidden; font: 20px/20px monospace; text-align: center; }
+    i { display: inline-block; vertical-align: top; width: 40px; height: 10px; }
+    span { position: absolute; width: 10px; height: 10px; }
+</style>
+<div><i></i><span></span><i></i><span></span><br><span></span><i></i><span></span></div>
+<script>
+    test(() => {
+        const container = document.querySelector("div");
+        function report() {
+            const boxes = container.querySelectorAll("span");
+            println([...boxes].map(box => `${box.offsetLeft},${box.offsetTop}`).join(" "));
+        }
+
+        report();
+        // The ellipsis displaces the second marker. It shouldn't take the
+        // position of the next marker or shift any of the following ones.
+        container.style.lineClamp = "1";
+        report();
+        container.style.lineClamp = "none";
+        report();
+    });
+</script>

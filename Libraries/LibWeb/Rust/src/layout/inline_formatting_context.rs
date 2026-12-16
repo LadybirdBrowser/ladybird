@@ -4515,16 +4515,28 @@ impl<'context> InlineFormattingContext<'context> {
             }
         }
 
-        for box_ in absolute_boxes {
-            if lines_are_fragmented
-                && !self
-                    .line_data()
-                    .line_boxes
-                    .iter()
-                    .any(|line| line.static_position_markers.iter().any(|marker| marker.box_ == box_))
-            {
-                continue;
-            }
+        self.register_contained_abspos_children(&absolute_boxes, lines_are_fragmented);
+        if self.run.fragments.is_some() {
+            self.compute_inline_box_pieces();
+        }
+        line_builder.remove_last_line_if_empty();
+        self.parent.append_floating_boxes(floating_boxes_after_clamp_point);
+    }
+
+    fn register_contained_abspos_children(&self, absolute_boxes: &[Node], lines_are_fragmented: bool) {
+        if absolute_boxes.is_empty() || self.run.fragments.is_none() {
+            return;
+        }
+        let containing_style = self.style(self.containing_block);
+        // Bidi reorders the fragments, but the markers stay in the same order as
+        // the boxes. Some markers may be missing after clamping or fragmentation.
+        let data = self.line_data();
+        let mut markers = data
+            .line_boxes
+            .iter()
+            .flat_map(|line| line.static_position_markers.iter().map(move |marker| (line, marker)))
+            .peekable();
+        for &box_ in absolute_boxes {
             let mut static_position = abspos_inputs::StaticPositionRect {
                 rect: Default::default(),
                 inline_alignment: AxisEdge::Start,
@@ -4533,34 +4545,32 @@ impl<'context> InlineFormattingContext<'context> {
                 inline_safe_fallback: None,
                 block_safe_fallback: None,
             };
-            'lines: for line in &self.line_data().line_boxes {
-                for marker in &line.static_position_markers {
-                    if marker.box_ != box_ {
-                        continue;
-                    }
-                    if self
-                        .facts(box_)
-                        .display_before_box_type_transformation_is_block_outside()
-                    {
-                        let block_position = if marker.preceded_by_in_flow_content {
-                            line.physical_vertical_end()
-                        } else {
-                            marker.offset().1
-                        };
-                        let inline_size = self.input.containing_block_constraints.inline_basis();
-                        static_position.rect.offset.inline_offset = CssPixels::default();
-                        static_position.rect.offset.block_offset = block_position;
-                        static_position.rect.size.inline_size = inline_size;
+            if let Some((line, marker)) = markers.next_if(|(_, marker)| marker.box_ == box_) {
+                if self
+                    .facts(box_)
+                    .display_before_box_type_transformation_is_block_outside()
+                {
+                    let block_position = if marker.preceded_by_in_flow_content {
+                        line.physical_vertical_end()
                     } else {
-                        let (x, y) = marker.offset();
-                        static_position.rect.offset.inline_offset = x;
-                        static_position.rect.offset.block_offset = y;
-                    }
-                    if containing_style.direction() == direction::RTL {
-                        static_position.inline_alignment = AxisEdge::End;
-                    }
-                    break 'lines;
+                        marker.offset().1
+                    };
+                    let inline_size = self.input.containing_block_constraints.inline_basis();
+                    static_position.rect.offset.inline_offset = CssPixels::default();
+                    static_position.rect.offset.block_offset = block_position;
+                    static_position.rect.size.inline_size = inline_size;
+                } else {
+                    let (x, y) = marker.offset();
+                    static_position.rect.offset.inline_offset = x;
+                    static_position.rect.offset.block_offset = y;
                 }
+                if containing_style.direction() == direction::RTL {
+                    static_position.inline_alignment = AxisEdge::End;
+                }
+            } else if lines_are_fragmented {
+                // Leave this box for a later fragmentainer. Outside fragmentation
+                // a box whose marker was clamped keeps the default position.
+                continue;
             }
             formatting_context::register_contained_abspos_child(
                 &self.pass,
@@ -4571,11 +4581,7 @@ impl<'context> InlineFormattingContext<'context> {
                 None,
             );
         }
-        if self.run.fragments.is_some() {
-            self.compute_inline_box_pieces();
-        }
-        line_builder.remove_last_line_if_empty();
-        self.parent.append_floating_boxes(floating_boxes_after_clamp_point);
+        debug_assert!(markers.next().is_none(), "static position markers follow box order");
     }
 
     pub(crate) fn run(&mut self) -> block_formatting_context::ChildrenSummary {
