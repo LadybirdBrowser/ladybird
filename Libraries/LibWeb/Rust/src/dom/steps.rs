@@ -58,7 +58,6 @@ use super::node_class::NODE_CLASS_HAS_MOVING_STEPS;
 use super::node_class::NODE_CLASS_HAS_POST_CONNECTION_STEPS;
 use super::node_class::NODE_CLASS_HAS_REMOVING_STEPS;
 use super::node_class::NodeClassId;
-use super::node_core::NodePointer;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::prefix::CONTENT_EDITABLE_STATE_INHERIT;
@@ -137,7 +136,7 @@ pub(super) fn insertion_steps_do_nothing(node: NodeRef) -> bool {
 
 /// What the tests for the nodes of a subtree that has just connected inside the scope of the callback for the DOM's
 /// insertions into a connected parent (see RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp) read that
-/// is the same for every node of the subtree: the root of the tree it joined, what the content blocker has, facts of
+/// is the same for every node of the subtree: what the content blocker has, facts of
 /// the node document, which every node of the subtree shares, and whether the arrival of the subtree's root is
 /// recorded.
 ///
@@ -145,9 +144,6 @@ pub(super) fn insertion_steps_do_nothing(node: NodeRef) -> bool {
 ///     makes into C++, see run_insertion_steps_for_subtree() in insert.rs.
 #[derive(Clone, Copy)]
 pub(super) struct ConnectingSubtreeFacts {
-    /// The root of the tree the subtree joined, where it is no shadow root. A node of the subtree whose root is another
-    /// one is in a shadow tree.
-    tree_root: Option<NodePointer>,
     /// Whether the content blocker has cosmetic rules.
     content_blocker_has_cosmetic_rules: bool,
     /// Whether the document may have no blocking wheel event handler, and a connecting node that waits to arrive with
@@ -169,23 +165,14 @@ impl ConnectingSubtreeFacts {
         content_blocker_has_cosmetic_rules: bool,
         subtree_root_waits_to_arrive: bool,
     ) -> Self {
-        let root = node.root();
         let document = node.document_core();
         Self {
-            tree_root: (!root.is_shadow_root()).then_some(root.pointer()),
             content_blocker_has_cosmetic_rules,
             document_lets_nodes_arrive_with_parent_elements: !document.may_have_blocking_wheel_event_listener()
                 && document.arrivals_wait_with_parent_elements(),
             document_has_element_with_auto_directionality: document.has_element_with_auto_directionality(),
             subtree_root_waits_to_arrive,
         }
-    }
-
-    /// Whether `node`, a node of the subtree, is in no shadow tree: its root is the root of the tree the subtree joined,
-    /// which is no shadow root. A node whose root is another one is taken to be in a shadow tree.
-    #[inline(always)]
-    fn is_in_no_shadow_tree(&self, node: NodeRef) -> bool {
-        self.tree_root.is_some_and(|tree_root| node.core().root() == tree_root)
     }
 }
 
@@ -204,8 +191,8 @@ impl ConnectingSubtreeFacts {
 ///   element without an identity, while the style engine notes arrivals, has no deferred geometry transaction, and has
 ///   no children waiting in a display:none subtree, which the document's core tells.
 /// - Only text can affect whether the parent matches :empty or change the direction of a dir=auto ancestor.
-/// - It publishes paint facts for a node with an identity in the style engine only.
-/// - It publishes the focused text control state of a node in a shadow tree only.
+/// - It publishes paint facts, including the focused text control state in a shadow tree, only for a node with an
+///   identity in the style engine. See publish_is_in_focused_text_control() in html/focus.rs.
 ///
 /// https://dom.spec.whatwg.org/#concept-node-insert-ext
 pub(super) fn connecting_character_data_insertion_steps_do_nothing(
@@ -228,10 +215,7 @@ pub(super) fn connecting_character_data_insertion_steps_do_nothing(
     {
         return false;
     }
-    if node.core().is_in_editable_subtree() || parent.core().is_in_editable_subtree() {
-        return false;
-    }
-    facts.is_in_no_shadow_tree(node)
+    !node.core().is_in_editable_subtree() && !parent.core().is_in_editable_subtree()
 }
 
 /// Has the document of `node`, which has just connected, note that an element with auto directionality was connected
@@ -278,8 +262,8 @@ fn is_unowned_control_outside_radio_group(node: NodeRef) -> bool {
 ///   an element without an identity, or it is the root and was recorded as waiting to arrive as it connected, while the
 ///   style engine notes arrivals, has no deferred geometry transaction, and has no children waiting in a display:none
 ///   subtree, which the document's core tells. A slot also has its parent's style invalidated.
-/// - It publishes paint facts for an element with an identity in the style engine only.
-/// - It publishes the focused text control state of a node in a shadow tree only.
+/// - It publishes paint facts, including the focused text control state in a shadow tree, only for an element with
+///   an identity in the style engine. See publish_is_in_focused_text_control() in html/focus.rs.
 /// - It checks the declarations of a style attribute that awaits its Content Security Policy check, which only an
 ///   element with a style attribute has, notes a dirty style attribute, and brings in the MathML and SVG user agent
 ///   style sheets for an element that is no HTML element. It notes auto directionality, which only a bdi element or an
@@ -357,7 +341,7 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(
     if !arrival_is_recorded || parent.core().is_in_editable_subtree() {
         return false;
     }
-    facts.is_in_no_shadow_tree(node) && !nearest_html_element_is_inert(parent)
+    !nearest_html_element_is_inert(parent)
 }
 
 /// Whether removing `node` from `parent` in the tree rooted at `parent_root` only needs to clear the
