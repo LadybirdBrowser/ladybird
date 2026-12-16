@@ -12,7 +12,7 @@ use ak::ScopeGuard;
 use ak::Utf16FlyString;
 use libjs_abi::register;
 
-use super::{strict_at, throw_error};
+use super::{feedback, strict_at, throw_error};
 use crate::bytecode::encoding::IdentifierTableIndex;
 use crate::bytecode::executable::{Executable, PropertyLookupCacheEntryType};
 use crate::bytecode::op;
@@ -375,6 +375,7 @@ pub fn get_binding(
         pc,
         as_declarative(&environment).get_binding_value_direct(vm, cache.index as usize)
     );
+    feedback::record_value(vm, instruction.value_feedback, values.dst);
     SlowPathControl::continue_at(pc + op::GetBinding::LENGTH)
 }
 
@@ -396,6 +397,7 @@ pub fn dynamic_get_binding(
             AsmBindingIsKnownToBeInitialized::No,
         )
     );
+    feedback::record_value(vm, instruction.value_feedback, values.dst);
     SlowPathControl::continue_at(pc + op::DynamicGetBinding::LENGTH)
 }
 
@@ -417,6 +419,7 @@ pub fn dynamic_get_initialized_binding(
             AsmBindingIsKnownToBeInitialized::Yes,
         )
     );
+    feedback::record_value(vm, instruction.value_feedback, values.dst);
     SlowPathControl::continue_at(pc + op::DynamicGetInitializedBinding::LENGTH)
 }
 
@@ -432,6 +435,7 @@ pub fn dynamic_get_callee_and_this(
         pc,
         get_dynamic_callee_and_this(vm, &instruction.identifier, strict_at(vm, pc), &cache)
     );
+    feedback::record_value(vm, instruction.value_feedback, values.callee);
     SlowPathControl::continue_at(pc + op::DynamicGetCalleeAndThisFromEnvironment::LENGTH)
 }
 
@@ -474,6 +478,7 @@ pub fn get_global(vm: &Vm, pc: u32, instruction: &op::GetGlobal, values: &mut op
     ) {
         Some(value) => {
             values.dst = value;
+            feedback::record_value(vm, instruction.value_feedback, values.dst);
             SlowPathControl::continue_at(pc + op::GetGlobal::LENGTH)
         }
         None => throw_error(

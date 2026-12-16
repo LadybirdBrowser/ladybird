@@ -15,10 +15,10 @@ pub mod property_access;
 
 use core::ops::Deref;
 
-use super::runtime_functions::{SlowPathControl, asm_try, handle_asm_exception};
+use super::runtime_functions::{SlowPathControl, handle_asm_exception};
 use super::vm::Vm;
 use crate::bytecode::executable::PropertyLookupCache;
-use crate::bytecode::feedback::{call_feedback_flags, keyed_feedback_bits};
+use crate::bytecode::feedback::call_feedback_flags;
 use crate::bytecode::op;
 use crate::bytecode::property_access::Strict;
 use crate::gc::root::{MarkedValues, MarkedVec};
@@ -26,8 +26,6 @@ use crate::layout::value::Value;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::utf16::Utf16Display;
-use libjs_abi::PutKind;
-use property_access::KeyedSiteCache;
 
 pub(crate) use self::{
     call_construct_slow_path as call_construct, call_direct_eval_slow_path as call_direct_eval, call_slow_path as call,
@@ -35,9 +33,10 @@ pub(crate) use self::{
 };
 pub(crate) use bindings::{
     create_lexical_environment, create_private_environment, create_variable_environment, delete_variable,
+    dynamic_get_binding, dynamic_get_callee_and_this, dynamic_get_initialized_binding,
     dynamic_initialize_lexical_binding, dynamic_set_lexical_binding, dynamic_set_variable_binding,
-    dynamic_typeof_binding, enter_object_environment, get_import, get_import_meta, get_new_target,
-    get_resolved_binding, import_call, resolve_binding, resolve_global_binding, resolve_super_base,
+    dynamic_typeof_binding, enter_object_environment, get_binding, get_global, get_import, get_import_meta,
+    get_new_target, get_resolved_binding, import_call, resolve_binding, resolve_global_binding, resolve_super_base,
     resolve_this_binding, set_global, set_lexical_binding, set_resolved_binding,
     set_variable_binding_of_block_function, typeof_global,
 };
@@ -52,8 +51,8 @@ pub(crate) use control::{
     dispose_resources, fallback_handler, get_argument_count, get_completion_fields, get_iterator, get_template_object,
     iterator_close_slow_path as iterator_close, iterator_next_unpack, iterator_step_slow_path as iterator_step,
     iterator_to_array, new_array, new_array_with_length, new_disposable_resource_stack, new_primitive_array,
-    new_reference_error, new_regexp, new_type_error, throw_const_assignment, throw_if_not_object, throw_if_nullish,
-    throw_if_tdz, throw_not_a_function, r#yield, yield_iterator_result,
+    new_reference_error, new_regexp, new_type_error, throw, throw_const_assignment, throw_if_not_object,
+    throw_if_nullish, throw_if_tdz, throw_not_a_function, r#yield, yield_iterator_result,
 };
 pub(crate) use operators::{
     add_values, bitwise_and_values, bitwise_not, bitwise_or_values, bitwise_xor_values, concat_string, decrement,
@@ -68,9 +67,14 @@ pub(crate) use operators::{
 };
 pub(crate) use property_access::{
     add_private_name, copy_object_excluding_properties, create_data_property_or_throw, delete_by_id, delete_by_value,
-    get_method, get_object_property_iterator, has_private_id, init_object_literal_property, new_object,
+    get_by_id, get_by_id_cached_accessor, get_by_id_from_jit, get_by_id_with_this, get_by_value, get_by_value_from_jit,
+    get_by_value_uncached, get_by_value_with_this, get_length, get_length_with_this, get_method,
+    get_object_property_iterator, get_private_by_id, has_private_id, init_object_literal_property, new_object,
     new_object_with_no_prototype, object_property_iterator_next, put_by_id, put_by_id_with_this, put_by_spread,
-    put_by_value_with_this, put_private_by_id, try_inline_get_by_id_accessor, try_put_by_id_cache,
+    put_by_value, put_by_value_from_jit, put_by_value_uncached, put_by_value_with_this, put_private_by_id,
+    try_get_by_id_cache_on_primitive, try_get_by_value_cache, try_get_by_value_typed_array,
+    try_inline_get_by_id_accessor, try_put_by_id_cache, try_put_by_value_cache, try_put_by_value_holey_array,
+    try_put_by_value_typed_array,
 };
 
 /// An operand list, whose values are in an array when the list is too long for the instruction.
@@ -239,341 +243,10 @@ pub(crate) fn helper_single_ascii_character_string(vm: u64, encoded_value: u64) 
     operators::helper_single_ascii_character_string(vm_from_helper_argument(vm), encoded_value)
 }
 
-pub(crate) fn get_by_id(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::GetById,
-    values: &mut op::GetByIdValues,
-) -> SlowPathControl {
-    values.dst = asm_try!(vm, pc, property_access::get_by_id_impl(vm, instruction, values.base));
-    feedback::record_cache_value(vm, instruction.cache, values.dst);
-    SlowPathControl::continue_at(pc + op::GetById::LENGTH)
-}
-
-// The slow paths of JIT code for these instructions. JIT code records no feedback.
-
-pub(crate) fn get_by_id_from_jit(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::GetById,
-    values: &mut op::GetByIdValues,
-) -> SlowPathControl {
-    if let Some(control) = crate::jit::calls::get_by_id_from_jit(vm, pc, instruction, values) {
-        return control;
-    }
-    values.dst = asm_try!(vm, pc, property_access::get_by_id_impl(vm, instruction, values.base));
-    SlowPathControl::continue_at(pc + op::GetById::LENGTH)
-}
-
-pub(crate) fn get_by_value_from_jit(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::GetByValue,
-    values: &mut op::GetByValueValues,
-) -> SlowPathControl {
-    values.dst = match property_access::get_by_value_from_cache(vm, instruction, values.base, values.property) {
-        Some(value) => value,
-        None => asm_try!(
-            vm,
-            pc,
-            property_access::get_by_value_impl(vm, instruction, values.base, values.property, KeyedSiteCache::Use)
-        ),
-    };
-    SlowPathControl::continue_at(pc + op::GetByValue::LENGTH)
-}
-
-pub(crate) fn put_by_value_from_jit(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::PutByValue,
-    values: &mut op::PutByValueValues,
-) -> SlowPathControl {
-    if property_access::try_put_by_value_cache(vm, instruction, values) {
-        return SlowPathControl::continue_at(pc + op::PutByValue::LENGTH);
-    }
-    // NB: Stores that fill a hole of an array take the interpreter's quick way for them.
-    if property_access::put_kind_from_operand(instruction.kind) == PutKind::Normal
-        && property_access::try_put_by_value_holey_array(values)
-    {
-        return SlowPathControl::continue_at(pc + op::PutByValue::LENGTH);
-    }
-    asm_try!(
-        vm,
-        pc,
-        property_access::put_by_value_impl(vm, pc, instruction, values, KeyedSiteCache::Use)
-    );
-    SlowPathControl::continue_at(pc + op::PutByValue::LENGTH)
-}
-
-pub(crate) fn get_by_id_cached_accessor(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::GetById,
-    values: &mut op::GetByIdValues,
-) -> SlowPathControl {
-    let control = property_access::get_by_id_cached_accessor(vm, pc, instruction, values);
-    feedback::record_cache_value_after(vm, control, instruction.cache, || values.dst)
-}
-
-pub(crate) fn get_by_id_with_this(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::GetByIdWithThis,
-    values: &mut op::GetByIdWithThisValues,
-) -> SlowPathControl {
-    let control = property_access::get_by_id_with_this(vm, pc, instruction, values);
-    feedback::record_cache_value_after(vm, control, instruction.cache, || values.dst)
-}
-
-pub(crate) fn get_by_value(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::GetByValue,
-    values: &mut op::GetByValueValues,
-) -> SlowPathControl {
-    feedback::record_keyed(vm, instruction.keyed_feedback, values.base, values.property);
-    values.dst = asm_try!(
-        vm,
-        pc,
-        property_access::get_by_value_impl(vm, instruction, values.base, values.property, KeyedSiteCache::Use)
-    );
-    feedback::record_cache_value(vm, instruction.cache, values.dst);
-    SlowPathControl::continue_at(pc + op::GetByValue::LENGTH)
-}
-
-pub(crate) fn get_by_value_uncached(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::GetByValue,
-    values: &mut op::GetByValueValues,
-) -> SlowPathControl {
-    feedback::record_keyed(vm, instruction.keyed_feedback, values.base, values.property);
-    values.dst = asm_try!(
-        vm,
-        pc,
-        property_access::get_by_value_impl(vm, instruction, values.base, values.property, KeyedSiteCache::Skip)
-    );
-    feedback::record_cache_value(vm, instruction.cache, values.dst);
-    SlowPathControl::continue_at(pc + op::GetByValue::LENGTH)
-}
-
-pub(crate) fn try_get_by_id_cache_on_primitive(
-    vm: &Vm,
-    _pc: u32,
-    instruction: &op::GetById,
-    values: &mut op::GetByIdValues,
-) -> bool {
-    if !property_access::try_get_by_id_cache_on_primitive(vm, instruction, values) {
-        return false;
-    }
-    feedback::record_cache_value(vm, instruction.cache, values.dst);
-    true
-}
-
-pub(crate) fn try_get_by_value_cache(
-    vm: &Vm,
-    _pc: u32,
-    instruction: &op::GetByValue,
-    values: &mut op::GetByValueValues,
-) -> bool {
-    let Some(value) = property_access::get_by_value_from_cache(vm, instruction, values.base, values.property) else {
-        return false;
-    };
-    values.dst = value;
-    feedback::record_keyed(vm, instruction.keyed_feedback, values.base, values.property);
-    feedback::record_cache_value(vm, instruction.cache, values.dst);
-    true
-}
-
-pub(crate) fn get_by_value_with_this(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::GetByValueWithThis,
-    values: &mut op::GetByValueWithThisValues,
-) -> SlowPathControl {
-    let control = property_access::get_by_value_with_this(vm, pc, values);
-    feedback::record_value_after(vm, control, instruction.value_feedback, || values.dst)
-}
-
-pub(crate) fn get_length(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::GetLength,
-    values: &mut op::GetLengthValues,
-) -> SlowPathControl {
-    let control = property_access::get_length(vm, pc, instruction, values);
-    feedback::record_cache_value_after(vm, control, instruction.cache, || values.dst)
-}
-
-pub(crate) fn get_length_with_this(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::GetLengthWithThis,
-    values: &mut op::GetLengthWithThisValues,
-) -> SlowPathControl {
-    let control = property_access::get_length_with_this(vm, pc, instruction, values);
-    feedback::record_cache_value_after(vm, control, instruction.cache, || values.dst)
-}
-
-pub(crate) fn put_by_value(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::PutByValue,
-    values: &mut op::PutByValueValues,
-) -> SlowPathControl {
-    feedback::record_keyed(vm, instruction.keyed_feedback, values.base, values.property);
-    asm_try!(
-        vm,
-        pc,
-        property_access::put_by_value_impl(vm, pc, instruction, values, KeyedSiteCache::Use)
-    );
-    SlowPathControl::continue_at(pc + op::PutByValue::LENGTH)
-}
-
-pub(crate) fn put_by_value_uncached(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::PutByValue,
-    values: &mut op::PutByValueValues,
-) -> SlowPathControl {
-    feedback::record_keyed(vm, instruction.keyed_feedback, values.base, values.property);
-    asm_try!(
-        vm,
-        pc,
-        property_access::put_by_value_impl(vm, pc, instruction, values, KeyedSiteCache::Skip)
-    );
-    SlowPathControl::continue_at(pc + op::PutByValue::LENGTH)
-}
-
-pub(crate) fn try_put_by_value_cache(
-    vm: &Vm,
-    _pc: u32,
-    instruction: &op::PutByValue,
-    values: &mut op::PutByValueValues,
-) -> bool {
-    if !property_access::try_put_by_value_cache(vm, instruction, values) {
-        return false;
-    }
-    feedback::record_keyed(vm, instruction.keyed_feedback, values.base, values.property);
-    true
-}
-
-pub(crate) fn get_private_by_id(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::GetPrivateById,
-    values: &mut op::GetPrivateByIdValues,
-) -> SlowPathControl {
-    values.dst = asm_try!(
-        vm,
-        pc,
-        property_access::get_private_by_id_impl(vm, instruction, values.base)
-    );
-    feedback::record_cache_value(vm, instruction.cache, values.dst);
-    SlowPathControl::continue_at(pc + op::GetPrivateById::LENGTH)
-}
-
 pub(crate) fn try_get_by_id_cache(encoded_base: u64, cache_address: u64) -> u64 {
     // SAFETY: The interpreter passes the address of one of the running executable's property lookup caches.
     let cache = unsafe { &*core::ptr::with_exposed_provenance::<PropertyLookupCache>(cache_address as usize) };
     property_access::try_get_by_id_cache(Value::from_bits(encoded_base), cache).0
-}
-
-pub(crate) fn try_get_by_value_typed_array(
-    vm: &Vm,
-    _pc: u32,
-    instruction: &op::GetByValue,
-    values: &mut op::GetByValueValues,
-) -> bool {
-    let Some(value) = property_access::get_by_value_from_typed_array(vm, values.base, values.property) else {
-        return false;
-    };
-    values.dst = value;
-    feedback::record_keyed(vm, instruction.keyed_feedback, values.base, values.property);
-    feedback::record_cache_value(vm, instruction.cache, values.dst);
-    true
-}
-
-pub(crate) fn try_put_by_value_holey_array(
-    vm: &Vm,
-    _pc: u32,
-    instruction: &op::PutByValue,
-    values: &mut op::PutByValueValues,
-) -> bool {
-    let handled = property_access::try_put_by_value_holey_array(values);
-    if handled {
-        // NB: The interpreter only comes here for stores that fill a hole or need more storage, which its fast path
-        //     does not handle. JIT code handles them itself where nothing can observe it.
-        feedback::record_keyed_bits(
-            vm,
-            instruction.keyed_feedback,
-            keyed_feedback_bits::INT32_INDEX | keyed_feedback_bits::HOLEY | keyed_feedback_bits::OUT_OF_BOUNDS,
-        );
-    }
-    handled
-}
-
-pub(crate) fn try_put_by_value_typed_array(
-    vm: &Vm,
-    _pc: u32,
-    instruction: &op::PutByValue,
-    values: &mut op::PutByValueValues,
-) -> bool {
-    let handled = property_access::try_put_by_value_typed_array(vm, values);
-    if handled {
-        feedback::record_keyed(vm, instruction.keyed_feedback, values.base, values.property);
-    }
-    handled
-}
-
-pub(crate) fn dynamic_get_binding(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::DynamicGetBinding,
-    values: &mut op::DynamicGetBindingValues,
-) -> SlowPathControl {
-    let control = bindings::dynamic_get_binding(vm, pc, instruction, values);
-    feedback::record_value_after(vm, control, instruction.value_feedback, || values.dst)
-}
-
-pub(crate) fn dynamic_get_initialized_binding(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::DynamicGetInitializedBinding,
-    values: &mut op::DynamicGetInitializedBindingValues,
-) -> SlowPathControl {
-    let control = bindings::dynamic_get_initialized_binding(vm, pc, instruction, values);
-    feedback::record_value_after(vm, control, instruction.value_feedback, || values.dst)
-}
-
-pub(crate) fn dynamic_get_callee_and_this(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::DynamicGetCalleeAndThisFromEnvironment,
-    values: &mut op::DynamicGetCalleeAndThisFromEnvironmentValues,
-) -> SlowPathControl {
-    let control = bindings::dynamic_get_callee_and_this(vm, pc, instruction, values);
-    feedback::record_value_after(vm, control, instruction.value_feedback, || values.callee)
-}
-
-pub(crate) fn get_binding(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::GetBinding,
-    values: &mut op::GetBindingValues,
-) -> SlowPathControl {
-    let control = bindings::get_binding(vm, pc, instruction, values);
-    feedback::record_value_after(vm, control, instruction.value_feedback, || values.dst)
-}
-
-pub(crate) fn get_global(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::GetGlobal,
-    values: &mut op::GetGlobalValues,
-) -> SlowPathControl {
-    let control = bindings::get_global(vm, pc, instruction, values);
-    feedback::record_value_after(vm, control, instruction.value_feedback, || values.dst)
 }
 
 pub(crate) fn call_with_argument_array(
@@ -660,10 +333,4 @@ pub(crate) fn super_call_with_argument_array(
 pub(crate) fn helper_handle_raw_native_exception(vm: u64, encoded_exception: u64) -> u64 {
     let vm = vm_from_helper_argument(vm);
     calls::handle_raw_native_exception(vm, Value::from_bits(encoded_exception)).0 as u64
-}
-
-pub(crate) fn throw(vm: &Vm, pc: u32, values: &mut op::ThrowValues) -> SlowPathControl {
-    // A throw statement throws its value anew, even one that was thrown before and never caught by a catch clause.
-    vm.did_throw(values.src, pc);
-    handle_asm_exception(vm, pc, values.src)
 }
