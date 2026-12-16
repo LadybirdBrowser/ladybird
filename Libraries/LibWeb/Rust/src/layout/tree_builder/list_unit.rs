@@ -370,7 +370,7 @@ fn bounded_window(
         }
         // NB: The boxes of the nodes that left the list are still in it, and no mark names them.
         if reasons & CHILD_LIST_REMOVAL != 0 {
-            for row in read_old_rows_from(arena, root_data.first_child.get()) {
+            for row in old_rows_between(arena, root_data.first_child.get(), NodeSlotId::INVALID) {
                 // NB: The list's own pseudo-element boxes go first and last in it, outside every window.
                 let data = arena.data(row.slot);
                 if row.is_wrapper || data.generated_for.get() != 0 {
@@ -628,18 +628,17 @@ fn first_entry_after_dropped_generated_content(
             .is_some_and(|last| last >= from)
     };
     let old_rows = match window {
-        Some(window) => read_old_rows_between(
+        Some(window) => old_rows_between(
             arena,
             window
                 .start
                 .map_or_else(|| arena.data(root).first_child.get(), |start| arena.bound_row(start)),
             window.end.map_or(NodeSlotId::INVALID, |end| arena.bound_row(end)),
         ),
-        None => read_old_rows_from(arena, arena.data(root).first_child.get()),
+        None => old_rows_between(arena, arena.data(root).first_child.get(), NodeSlotId::INVALID),
     };
     let mut first_stale_label = None;
     let first_dropped_label = old_rows
-        .into_iter()
         .filter(|row| {
             if row.is_wrapper
                 || plan.tree.stands_in_for(row.slot)
@@ -863,48 +862,41 @@ struct OldRow {
     is_wrapper: bool,
 }
 
-/// The rows of the list as it was from its row `start` on, in pre-order: `start` and the rows after it, and the children
-/// of the anonymous boxes the list made among them, see [`LayoutNodeArena::is_list_closure_wrapper`].
-fn read_old_rows_from(arena: &LayoutNodeArena, start: NodeSlotId) -> Vec<OldRow> {
-    read_old_rows_between(arena, start, NodeSlotId::INVALID)
-}
-
-/// The rows of the list as it was from its row `start` up to its row `last`, or to its end where `last` is invalid, as
-/// [`read_old_rows_from`] reads them.
-fn read_old_rows_between(arena: &LayoutNodeArena, start: NodeSlotId, last: NodeSlotId) -> Vec<OldRow> {
-    let mut rows = Vec::new();
-    let mut stack = Vec::new();
-    let push_children_down_to = |stack: &mut Vec<NodeSlotId>, last: NodeSlotId, first: NodeSlotId| {
-        let mut child = last;
-        while !child.is_invalid() {
-            stack.push(child);
-            if child == first {
-                break;
-            }
-            child = arena.data(child).previous_sibling.get();
+/// The old rows from `start` through its sibling `last` (or to the end of the list if invalid), in pre-order.
+/// Only descend into the anonymous boxes the list made, see [`LayoutNodeArena::is_list_closure_wrapper`].
+fn old_rows_between(arena: &LayoutNodeArena, start: NodeSlotId, last: NodeSlotId) -> impl Iterator<Item = OldRow> + '_ {
+    let mut next = start;
+    let mut depth = 0;
+    std::iter::from_fn(move || {
+        let slot = next;
+        if slot.is_invalid() {
+            return None;
         }
-    };
-    if !start.is_invalid() {
-        let parent = arena.data(start).parent.get();
-        let last = if last.is_invalid() {
-            arena.data(parent).last_child.get()
-        } else {
-            last
-        };
-        push_children_down_to(&mut stack, last, start);
-    }
-    while let Some(slot) = stack.pop() {
+        let data = arena.data(slot);
         let is_wrapper = arena.is_list_closure_wrapper(slot);
-        rows.push(OldRow {
-            slot,
-            parent: arena.data(slot).parent.get(),
-            is_wrapper,
-        });
-        if is_wrapper {
-            push_children_down_to(&mut stack, arena.data(slot).last_child.get(), NodeSlotId::INVALID);
+        if is_wrapper && !data.first_child.get().is_invalid() {
+            next = data.first_child.get();
+            depth += 1;
+        } else {
+            let mut current = slot;
+            let mut row = data;
+            while row.next_sibling.get().is_invalid() && depth != 0 {
+                current = row.parent.get();
+                row = arena.data(current);
+                depth -= 1;
+            }
+            next = if current == last {
+                NodeSlotId::INVALID
+            } else {
+                row.next_sibling.get()
+            };
         }
-    }
-    rows
+        Some(OldRow {
+            slot,
+            parent: data.parent.get(),
+            is_wrapper,
+        })
+    })
 }
 
 /// The facts of a box's display that tell an anonymous box of a list from another.
@@ -972,7 +964,7 @@ fn reconcile(
                 .is_some_and(|row| row.slot == end && row.role == PlannedRole::Kept && row.depth == 0),
         "a window ends at a box the list keeps"
     );
-    let old_rows = read_old_rows_between(host.arena(), start, end);
+    let old_rows: Vec<_> = old_rows_between(host.arena(), start, end).collect();
 
     // The anonymous boxes the list makes again take over those it had: the one that held the first box below them the
     // list keeps, under the same parent, or else the next one under that parent, in the order of the list, that is
