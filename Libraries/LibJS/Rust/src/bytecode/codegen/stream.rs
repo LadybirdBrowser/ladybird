@@ -2070,27 +2070,29 @@ impl Generator<'_> {
     /// `value.#name`, for the value on top of the stack.
     pub(super) fn value_of_private_member(&mut self, name: Name) {
         let (base, first_temporary) = self.pop_operand();
+        self.push_result(first_temporary, |generator, dst| {
+            generator.put_get_private(dst, base, name);
+        });
+    }
+
+    fn put_get_private(&mut self, dst: Operand, base: Operand, name: Name) {
         let property = intern_private_name(self, name);
         let cache = self.next_property_lookup_cache();
-        self.push_result_of(first_temporary, |dst| op::GetPrivateById {
+        self.put_with_destination(
+            op::GetPrivateById {
+                dst,
+                base,
+                property,
+                cache,
+            },
             dst,
-            base,
-            property,
-            cache,
-        });
+        );
     }
 
     pub(super) fn callee_of_private_member(&mut self, name: Name) {
         let (base, first_temporary) = self.pop_operand();
         let callee = self.temporary();
-        let property = intern_private_name(self, name);
-        let cache = self.next_property_lookup_cache();
-        self.put(op::GetPrivateById {
-            dst: callee,
-            base,
-            property,
-            cache,
-        });
+        self.put_get_private(callee, base, name);
         self.push_callee(callee, base, first_temporary);
     }
 
@@ -3126,14 +3128,8 @@ impl Generator<'_> {
                 self.push_value(dst, first_temporary);
             }
             ValKind::PrivateTarget(name) => self.push_result(first_temporary, |generator, dst| {
-                let property = intern_private_name(generator, name);
-                let cache = generator.next_property_lookup_cache();
-                generator.put(op::GetPrivateById {
-                    dst,
-                    base: target.a,
-                    property,
-                    cache,
-                });
+                generator.put_get_private(dst, target.a, name);
+                generator.context.stream.current.last_destination = None;
             }),
             ValKind::InvalidTarget
             | ValKind::Value
