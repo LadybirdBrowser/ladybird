@@ -137,6 +137,25 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
     }
 
+    /// Strict equality cannot run JavaScript or collect.
+    pub(super) fn emit_strictly_equals(&mut self, node: NodeId, equal: bool) {
+        let output = self.output(node);
+        let saved = self.registers_live_across_call(node);
+        self.emit_save_registers(&saved);
+        // Either input may be in an argument register.
+        let args = M::ARGUMENT_GPRS;
+        self.masm.move64(self.pinned.scratch, self.input(node, 1));
+        self.masm.move64(args[0], self.input(node, 0));
+        self.masm.move64(args[1], self.pinned.scratch);
+        self.masm.call_absolute(self.runtime.strictly_equals);
+        if equal {
+            self.masm.move32(output, M::RETURN_GPRS[0]);
+        } else {
+            self.masm.xor32_imm(output, M::RETURN_GPRS[0], 1);
+        }
+        self.emit_restore_registers(&saved, None);
+    }
+
     /// Loads the code unit at `index` (an int32 in bounds) of the string at
     /// `string` (a `PrimitiveString` pointer), whose characters are
     /// readable, into `code_unit`, like the interpreter's

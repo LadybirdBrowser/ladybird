@@ -700,6 +700,7 @@ impl CodeDump<'_> {
                 (runtime.jit_exit, "libjs_jit_exit"),
                 (runtime.finish_direct_call, "libjs_jit_finish_direct_call"),
                 (runtime.to_boolean, "asm_helper_to_boolean"),
+                (runtime.strictly_equals, "asm_helper_strictly_equals"),
                 (runtime.heap_region_base, "js_heap_region_base"),
             ];
             if let Some((_, symbol)) = helpers.iter().find(|(address, _)| *address == bits) {
@@ -1822,6 +1823,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::StoreElementAt { kind } => self.emit_store_element_at(node_id, *kind),
             Op::CheckNotHole => self.emit_check_not_hole(node_id),
             Op::SameValue => self.emit_same_value(node_id),
+            Op::StrictlyEquals { equal } => self.emit_strictly_equals(node_id, *equal),
             Op::TaggedEquals { equal } => {
                 let (lhs, output) = (self.input(node_id, 0), self.output(node_id));
                 let condition = if *equal { Condition::Equal } else { Condition::NotEqual };

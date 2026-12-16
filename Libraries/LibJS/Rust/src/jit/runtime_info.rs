@@ -87,6 +87,7 @@ pub struct RuntimeFunctionAddresses {
     try_put_by_id_cache: u64,
     raw_native_exception: u64,
     to_boolean: u64,
+    strictly_equals: u64,
 }
 
 impl RuntimeFunctionAddresses {
@@ -114,6 +115,7 @@ impl RuntimeFunctionAddresses {
             try_put_by_id_cache: address("asm_try_put_by_id_cache"),
             raw_native_exception: address("asm_helper_handle_raw_native_exception"),
             to_boolean: address("asm_helper_to_boolean"),
+            strictly_equals: address("asm_helper_strictly_equals"),
         }
     }
 }
@@ -539,6 +541,7 @@ pub fn runtime_info(
         array_iterator_method_watchpoint_set_address: None,
         jit_exit: jit_function_address!(super::entry_exit::libjs_jit_exit),
         to_boolean: addresses.to_boolean,
+        strictly_equals: addresses.strictly_equals,
         primitive_to_string: jit_function_address!(super::calls::libjs_jit_primitive_to_string),
         helper_calls: HelperCallAddresses(super::helper_calls::address),
         float64_functions: Float64FunctionAddresses(super::calls::float64_function_address),

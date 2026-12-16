@@ -217,34 +217,6 @@ pub fn jump_loosely_inequals_values(
     SlowPathControl::dispatch_at(false_target)
 }
 
-pub fn jump_strictly_equals_values(
-    _vm: &Vm,
-    _pc: u32,
-    lhs: Value,
-    rhs: Value,
-    true_target: u32,
-    false_target: u32,
-) -> SlowPathControl {
-    if strictly_equals(lhs, rhs) {
-        return SlowPathControl::dispatch_at(true_target);
-    }
-    SlowPathControl::dispatch_at(false_target)
-}
-
-pub fn jump_strictly_inequals_values(
-    _vm: &Vm,
-    _pc: u32,
-    lhs: Value,
-    rhs: Value,
-    true_target: u32,
-    false_target: u32,
-) -> SlowPathControl {
-    if !strictly_equals(lhs, rhs) {
-        return SlowPathControl::dispatch_at(true_target);
-    }
-    SlowPathControl::dispatch_at(false_target)
-}
-
 pub fn postfix_increment(vm: &Vm, pc: u32, values: &mut op::PostfixIncrementValues) -> SlowPathControl {
     let old_value = asm_try!(vm, pc, values.src.to_numeric(vm));
     values.dst = old_value;
@@ -373,28 +345,6 @@ fn strictly_equals(lhs: Value, rhs: Value) -> bool {
     value::is_strictly_equal(lhs, rhs)
 }
 
-pub fn strictly_equals_values(
-    _vm: &Vm,
-    pc: u32,
-    destination: &Cell<Value>,
-    lhs: Value,
-    rhs: Value,
-    length: u32,
-) -> SlowPathControl {
-    finish_binary_slow_path_value(pc, length, destination, Value::from_bool(strictly_equals(lhs, rhs)))
-}
-
-pub fn strictly_inequals_values(
-    _vm: &Vm,
-    pc: u32,
-    destination: &Cell<Value>,
-    lhs: Value,
-    rhs: Value,
-    length: u32,
-) -> SlowPathControl {
-    finish_binary_slow_path_value(pc, length, destination, Value::from_bool(!strictly_equals(lhs, rhs)))
-}
-
 pub fn loosely_equals_values(
     vm: &Vm,
     pc: u32,
@@ -503,6 +453,12 @@ pub fn r#in(vm: &Vm, pc: u32, values: &mut op::InValues) -> SlowPathControl {
 pub fn helper_to_boolean(encoded_value: u64) -> u64 {
     let value = Value::from_bits(encoded_value);
     u64::from(value.to_boolean())
+}
+
+pub fn helper_strictly_equals(encoded_lhs: u64, encoded_rhs: u64) -> u64 {
+    let lhs = Value::from_bits(encoded_lhs);
+    let rhs = Value::from_bits(encoded_rhs);
+    u64::from(strictly_equals(lhs, rhs))
 }
 
 pub fn helper_single_ascii_character_string(vm: &Vm, encoded_value: u64) -> u64 {

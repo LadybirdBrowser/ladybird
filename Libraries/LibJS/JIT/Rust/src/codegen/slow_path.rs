@@ -79,8 +79,6 @@ fn is_binary_values_opcode(opcode: OpCode) -> bool {
             | O::LessThanEquals
             | O::GreaterThan
             | O::GreaterThanEquals
-            | O::StrictlyEquals
-            | O::StrictlyInequals
             | O::LooselyEquals
             | O::LooselyInequals
             | O::AddLhsInt32
@@ -100,8 +98,6 @@ fn is_binary_values_opcode(opcode: OpCode) -> bool {
             | O::LessThanEqualsRhsInt32
             | O::GreaterThanRhsInt32
             | O::GreaterThanEqualsRhsInt32
-            | O::StrictlyEqualsRhsInt32
-            | O::StrictlyInequalsRhsInt32
             | O::LooselyEqualsRhsInt32
             | O::LooselyInequalsRhsInt32
     )
@@ -205,8 +201,6 @@ pub fn binary_operands(instruction: &Instruction) -> Option<(Operand, ValueSourc
         | I::LessThanEquals { dst, lhs, rhs, .. }
         | I::GreaterThan { dst, lhs, rhs, .. }
         | I::GreaterThanEquals { dst, lhs, rhs, .. }
-        | I::StrictlyEquals { dst, lhs, rhs, .. }
-        | I::StrictlyInequals { dst, lhs, rhs, .. }
         | I::LooselyEquals { dst, lhs, rhs, .. }
         | I::LooselyInequals { dst, lhs, rhs, .. } => Some((*dst, Slot(*lhs), Slot(*rhs))),
         I::AddRhsInt32 { dst, lhs, rhs, .. }
@@ -225,8 +219,6 @@ pub fn binary_operands(instruction: &Instruction) -> Option<(Operand, ValueSourc
         | I::LessThanEqualsRhsInt32 { dst, lhs, rhs, .. }
         | I::GreaterThanRhsInt32 { dst, lhs, rhs, .. }
         | I::GreaterThanEqualsRhsInt32 { dst, lhs, rhs, .. }
-        | I::StrictlyEqualsRhsInt32 { dst, lhs, rhs, .. }
-        | I::StrictlyInequalsRhsInt32 { dst, lhs, rhs, .. }
         | I::LooselyEqualsRhsInt32 { dst, lhs, rhs, .. }
         | I::LooselyInequalsRhsInt32 { dst, lhs, rhs, .. } => Some((*dst, Slot(*lhs), Int32(*rhs))),
         I::AddLhsInt32 { dst, lhs, rhs, .. } => Some((*dst, Int32(*lhs), Slot(*rhs))),
@@ -282,20 +274,6 @@ pub fn jump_operands(instruction: &Instruction) -> Option<(ValueSource, ValueSou
             false_target,
             ..
         }
-        | I::JumpStrictlyEquals {
-            lhs,
-            rhs,
-            true_target,
-            false_target,
-            ..
-        }
-        | I::JumpStrictlyInequals {
-            lhs,
-            rhs,
-            true_target,
-            false_target,
-            ..
-        }
         | I::JumpLessThanLoop {
             lhs,
             rhs,
@@ -337,20 +315,6 @@ pub fn jump_operands(instruction: &Instruction) -> Option<(ValueSource, ValueSou
             true_target,
             false_target,
             ..
-        }
-        | I::JumpStrictlyEqualsLoop {
-            lhs,
-            rhs,
-            true_target,
-            false_target,
-            ..
-        }
-        | I::JumpStrictlyInequalsLoop {
-            lhs,
-            rhs,
-            true_target,
-            false_target,
-            ..
         } => Some((Slot(*lhs), Slot(*rhs), true_target.0, false_target.0)),
         I::JumpLessThanRhsInt32 {
             lhs,
@@ -374,20 +338,6 @@ pub fn jump_operands(instruction: &Instruction) -> Option<(ValueSource, ValueSou
             ..
         }
         | I::JumpGreaterThanEqualsRhsInt32 {
-            lhs,
-            rhs,
-            true_target,
-            false_target,
-            ..
-        }
-        | I::JumpStrictlyEqualsRhsInt32 {
-            lhs,
-            rhs,
-            true_target,
-            false_target,
-            ..
-        }
-        | I::JumpStrictlyInequalsRhsInt32 {
             lhs,
             rhs,
             true_target,
@@ -430,20 +380,6 @@ pub fn jump_operands(instruction: &Instruction) -> Option<(ValueSource, ValueSou
             ..
         }
         | I::JumpGreaterThanEqualsLoopRhsInt32 {
-            lhs,
-            rhs,
-            true_target,
-            false_target,
-            ..
-        }
-        | I::JumpStrictlyEqualsLoopRhsInt32 {
-            lhs,
-            rhs,
-            true_target,
-            false_target,
-            ..
-        }
-        | I::JumpStrictlyInequalsLoopRhsInt32 {
             lhs,
             rhs,
             true_target,

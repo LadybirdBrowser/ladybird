@@ -25,7 +25,7 @@ jit.compile(text);
 // CHECK: [[EQUAL:v[0-9]+]] = StringEqualsValue
 // CHECK-NOT: BranchTaggedEquals ([[EQUAL]], #empty)
 // CHECK-NOT: CallIntrinsic ObjectIs
-// CHECK-NOT: CallSlowPath StrictlyEquals
+// CHECK-NOT: = StrictlyEquals
 // CHECK: BranchNullish ([[A]])
 
 // Adding the empty string on either side keeps the converted operand.

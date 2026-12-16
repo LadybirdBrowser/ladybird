@@ -454,6 +454,12 @@ extern "C" fn to_boolean(value: u64) -> u64 {
     u64::from(value != value::UNDEFINED && value != value::NULL && value != NAN_BASE_TAG << 48)
 }
 
+/// A fake `asm_helper_strictly_equals`, for values that are equal only if their bits are.
+#[jit_abi]
+extern "C" fn strictly_equals(lhs: u64, rhs: u64) -> u64 {
+    u64::from(lhs == rhs)
+}
+
 /// A fake `libjs_jit_exit` that writes the exit's values into the frame,
 /// like the runtime does. Leaves neither count as exits nor move the pc.
 #[jit_abi]
@@ -661,6 +667,7 @@ fn runtime() -> RuntimeInfo {
         jit_call: jit_call as *const () as u64,
         jit_exit: jit_exit as *const () as u64,
         to_boolean: to_boolean as *const () as u64,
+        strictly_equals: strictly_equals as *const () as u64,
         create_arguments: create_arguments as *const () as u64,
         call_forwarding_arguments: call_forwarding_arguments as *const () as u64,
         finish_direct_call: direct_calls::finish_direct_call as *const () as u64,

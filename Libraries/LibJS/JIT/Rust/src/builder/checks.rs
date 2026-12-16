@@ -385,6 +385,17 @@ impl<'a> GraphBuilder<'a, '_> {
         true
     }
 
+    pub(super) fn start_cold_case(&mut self, slow_paths: &mut SlowPaths<'a>) -> bool {
+        for edge in &slow_paths.next_case {
+            self.graph.blocks[edge.index()].is_cold = true;
+        }
+        if !self.start_next_case(slow_paths) {
+            return false;
+        }
+        self.graph.blocks[self.block.index()].is_cold = true;
+        true
+    }
+
     /// The refinement of the first of `inputs`, at the head of the current
     /// block, which only the edge of a branch on `condition` of `inputs`
     /// where it is `holds` reaches (see `Op::Refine`).
