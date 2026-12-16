@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/css/text-decoration-from-font-high-dpi-ref.html">
+<script>
+    if (window.internals)
+        internals.setDevicePixelRatio(2);
+</script>
+<style>
+    div {
+        font: 50px/1.5 Ahem;
+        text-decoration: underline dotted green;
+        text-decoration-thickness: from-font;
+        text-decoration-skip-ink: none;
+    }
+    span { font-size: 20px; }
+</style>
+<div>X<span>X</span>X</div>
