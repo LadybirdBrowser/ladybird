@@ -1,0 +1,8 @@
+Ladybird now follows the wrap algorithm’s step 15 for all four
+commands: The wrapped content merges into the empty container after
+it, giving <ul><li>a</li></ul>, <ol><li>a</li></ol>, <blockquote>a
+</blockquote>, and <h1>a</h1>. Chrome 159.0.8154.58 and WebKit 26.5
+merge the two lists the same way (WebKit adds a br in the item), but
+leave the empty blockquote and heading in place after a new one.
+Firefox 151.0 leaves every empty container in place after a new one.
+None of the three crashes on these commands.
