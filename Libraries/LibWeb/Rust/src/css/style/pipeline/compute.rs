@@ -573,7 +573,6 @@ impl RetainedState {
                 // Keep the winners we already classified. None substituted or rolled back, so
                 // only the remaining winners can change the cascade. A later zoom can make the
                 // unzoomed computation inapplicable even for a value in this prefix.
-                decided.deciding.extend_from_slice(&winners[..plain_count]);
                 decided.substituted.resize_with(plain_count, || None);
                 for (_, _, _, known) in decided.easy.iter_mut() {
                     *known = Default::default();
@@ -636,10 +635,8 @@ impl RetainedState {
             }
             alike
         });
-        let winners = match is_plain {
-            true => winners,
-            false => &deciding[..],
-        };
+        // Only a rollback can drop or reorder winners or replace one with a lower declaration.
+        let winners = if rolls_back { &deciding[..] } else { winners };
         // A drive evaluates the box inputs itself, so with a drive they are the drive's.
         // A zoom scales the computed values of longhands the element does not declare, such as the
         // font size it inherits or the initial widths of its borders, so an element declaring one
@@ -1423,7 +1420,6 @@ impl RetainedState {
         decided.native_font.clear();
         decided.direct_inheritance.clear();
         decided.substituted.clear();
-        decided.deciding.clear();
         decided.keyword_aliases.clear();
         *decided.reads = ElementWinnerReads::default();
         // Each winner's classification, with the declaration it decides with and, where it rolled
@@ -1666,6 +1662,7 @@ impl RetainedState {
         }
         for (winner, classified, _) in resolved {
             if let Some(classified) = classified {
+                decided.deciding.push(winner);
                 decided.take(winner, classified, defaulting);
             }
         }
@@ -2421,8 +2418,7 @@ struct DecidedWinners<'l, 'a> {
     direct_inheritance: &'l mut smallvec::SmallVec<[(u16, bool); 24]>,
     /// What each winner substituted to, where its value waited on substitution.
     substituted: &'l mut smallvec::SmallVec<[Option<RetainedStyleValueData>; 24]>,
-    /// The winners that decide anything, with what each substituted to where its value waited
-    /// on substitution.
+    /// The declarations deciding the cascade after a rollback. Empty for an unchanged cascade.
     deciding: &'l mut smallvec::SmallVec<[Winner; 24]>,
     /// The logical aliases declared with a CSS-wide keyword that compute directly, with the
     /// physical longhand each computes as and whether it takes the parent's value.
@@ -2653,7 +2649,6 @@ impl<'a> DecidedWinners<'_, 'a> {
             )),
             (WinnerComputation::Full, None) => self.hard.push(property),
         }
-        self.deciding.push(winner);
         self.substituted.push(value.into_substituted());
     }
 }
