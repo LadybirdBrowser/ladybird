@@ -85,5 +85,13 @@
             text.textContent = content;
             println(`break-spaces ${JSON.stringify(softWrapOpportunities(text))}`);
         }
+
+        text.style.overflowWrap = "normal";
+        for (const whiteSpace of ["normal", "pre-wrap"]) {
+            text.style.whiteSpace = whiteSpace;
+            text.textContent = "a b cc d e fg h i jk";
+            // The six letters and spaces fit, with the next space collapsed or hanging at the line end.
+            println(`${whiteSpace} lines: ${text.offsetHeight / 20}`);
+        }
     });
 </script>

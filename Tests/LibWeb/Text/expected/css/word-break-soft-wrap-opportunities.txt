@@ -27,3 +27,5 @@ break-spaces "a b |cc d |e fg h"
 break-spaces "a b d |ef g |h i j"
 break-spaces "a b c | d e |f g h"
 break-spaces "a b c |d |abcdef|gh a |b c"
+normal lines: 3
+pre-wrap lines: 3
