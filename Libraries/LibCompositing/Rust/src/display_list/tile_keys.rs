@@ -2179,7 +2179,7 @@ mod tests {
         element_with_filter, fill, frosted_glass, opacity_animation_of, raster_settings_hash_by_layer, transform,
         transform_animation_of, tree_with_document_scroll, tree_with_root_isolation_effect,
     };
-    use crate::display_list::tiles::TILE_WIDTH_IN_DEVICE_PIXELS;
+    use crate::display_list::tiles::{TILE_HEIGHT_IN_DEVICE_PIXELS, TILE_WIDTH_IN_DEVICE_PIXELS};
     use crate::host::FfiVisualAnimationTargetKind;
     use crate::visual_context::VisualContextTree;
     use crate::visual_context::{EffectsData, SpatialData, TransformData};
@@ -2316,7 +2316,7 @@ mod tests {
     #[test]
     fn a_wide_run_has_one_owner_in_all_three_tiles_across_a_canvas() {
         let (tree, root) = tree_with_root_isolation_effect(1.0);
-        let viewport = IntRect::new(0, 0, 3 * TILE_WIDTH_IN_DEVICE_PIXELS, 512);
+        let viewport = IntRect::new(0, 0, 3 * TILE_WIDTH_IN_DEVICE_PIXELS, TILE_HEIGHT_IN_DEVICE_PIXELS);
         for (top, expected_owner) in [(150, LayerIndex(0)), (50, LayerIndex(2))] {
             let mut list = ListOfOneChunk::default()
                 .with(fill(viewport, GREEN), root)

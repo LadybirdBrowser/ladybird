@@ -3038,6 +3038,8 @@ mod tests {
         assert_eq!(cells_one_layer_shows_at_most(IntRect::new(0, 0, 100, 40)), 4);
         assert_eq!(cells_one_layer_shows_at_most(IntRect::new(0, 0, 1500, 1)), 3);
         assert_eq!(cells_one_layer_shows_at_most(VIEWPORT), 6);
-        assert_eq!(cells_one_layer_shows_at_most(IntRect::new(0, 0, 2049, 513)), 6);
+        let cell = TileCoord::new(0, 0).cell_rect();
+        let just_over_two_by_one = IntRect::new(0, 0, 2 * cell.width + 1, cell.height + 1);
+        assert_eq!(cells_one_layer_shows_at_most(just_over_two_by_one), 6);
     }
 }

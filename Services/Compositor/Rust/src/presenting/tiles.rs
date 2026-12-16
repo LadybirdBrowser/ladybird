@@ -23,8 +23,7 @@ use libcompositing_rust::display_list::replay::ScrollbarPart;
 use libcompositing_rust::display_list::summary::LiveContent;
 use libcompositing_rust::display_list::tile_keys::{ContentHash, SurfaceOfMedia, TileCoverage};
 use libcompositing_rust::display_list::tiles::{
-    CellRange, TILE_BORDER_IN_DEVICE_PIXELS, TILE_HEIGHT_IN_DEVICE_PIXELS, TILE_WIDTH_IN_DEVICE_PIXELS, TileCoord,
-    entries_within, with_tile_border,
+    CellRange, SIZE_OF_TILE_SURFACE, TileCoord, entries_within, with_tile_border,
 };
 use libgfx_rust::{Color, IntRect, IntSize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -36,10 +35,6 @@ const TIME_SPARE_SURFACE_IS_KEPT_FOR_NEXT_TILE: Duration = Duration::from_millis
 // Keep a pool of spare tile surfaces for smooth scrolling: as many as hold the pixels of the tiles the layers hold, so
 // that a frame which rasters every tile anew makes no surface, and always this few.
 const SPARE_SURFACE_COUNT_KEPT_OVER_PIXEL_BUDGET: usize = 4;
-const SIZE_OF_TILE_SURFACE: IntSize = IntSize {
-    width: TILE_WIDTH_IN_DEVICE_PIXELS + 2 * TILE_BORDER_IN_DEVICE_PIXELS,
-    height: TILE_HEIGHT_IN_DEVICE_PIXELS + 2 * TILE_BORDER_IN_DEVICE_PIXELS,
-};
 
 fn rect_surface_of_tile_holds(part_of_cell: IntRect) -> IntRect {
     with_tile_border(TileCoord::of_pixel(part_of_cell.x, part_of_cell.y).cell_rect())
@@ -1247,6 +1242,7 @@ mod tests {
     use super::*;
     use crate::surfaces::painting_surface::testing::surface_for_testing;
     use libcompositing_rust::display_list::layers::{CompositingIdentity, LayerIndex, LayerPresentation};
+    use libcompositing_rust::display_list::tiles::TILE_BORDER_IN_DEVICE_PIXELS;
     use libgfx_rust::AffineTransform;
 
     const VIEWPORT: IntRect = IntRect::new(0, 0, 800, 600);
@@ -1434,6 +1430,12 @@ mod tests {
         assert!(take_surface_of_spare_tile(&mut pool, &mut spare_tiles, |_| true).is_none());
         assert_eq!(pool.len(), 2);
         drop(lease_of_least_recently_held);
+    }
+
+    #[test]
+    fn a_whole_cell_and_its_border_fill_the_tile_surface() {
+        let cell = TileCoord::new(-1, 1).cell_rect();
+        assert_eq!(size_of(rect_surface_of_tile_holds(cell)), SIZE_OF_TILE_SURFACE);
     }
 
     #[test]

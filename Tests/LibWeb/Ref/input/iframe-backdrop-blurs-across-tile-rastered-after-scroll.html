@@ -9,7 +9,7 @@
 <iframe></iframe>
 <script>
     // The boxes are inside a translucent group, so tiles hold their blurs of what the group paints below them. A row
-    // of tiles ends 512px down the page of the iframe, inside both boxes. The first frames show the row above it only.
+    // of tiles ends inside both boxes. The first frames show only that row.
     // The scroll then shows the row below, whose tile is rastered by itself and has to take in the stripes of the row
     // above as far as the blurs of the two boxes read them, the inner one through the outer one.
     const iframe = document.querySelector("iframe");
