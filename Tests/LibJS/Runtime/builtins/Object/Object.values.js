@@ -50,8 +50,8 @@ describe("correct behavior", () => {
             return Object.values(object).includes("protected");
         };
 
-        expect(exposesProtectedValue(63)).toBeFalse();
-        expect(exposesProtectedValue(62)).toBeFalse();
+        expect(exposesProtectedValue(127)).toBeFalse();
+        expect(exposesProtectedValue(126)).toBeFalse();
     });
 
     test("rechecks indexed properties after getter side effects", () => {

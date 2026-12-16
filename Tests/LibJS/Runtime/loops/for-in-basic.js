@@ -317,7 +317,7 @@ test("delete future prototype named property while iterating", () => {
 
 test("delete future own dictionary property while iterating", () => {
     const object = {};
-    for (let i = 0; i < 70; i++) object["p" + i] = i;
+    for (let i = 0; i < 140; i++) object["p" + i] = i;
 
     const keys = [];
     for (const key in object) {
@@ -328,12 +328,12 @@ test("delete future own dictionary property while iterating", () => {
 
     expect(keys).not.toContain("p1");
     expect(keys).not.toContain("p10");
-    expect(keys).toHaveLength(68);
+    expect(keys).toHaveLength(138);
 });
 
 test("delete future prototype dictionary property while iterating", () => {
     const proto = {};
-    for (let i = 0; i < 70; i++) proto["p" + i] = i;
+    for (let i = 0; i < 140; i++) proto["p" + i] = i;
 
     const object = Object.create(proto);
     const keys = [];
@@ -345,7 +345,7 @@ test("delete future prototype dictionary property while iterating", () => {
 
     expect(keys).not.toContain("p1");
     expect(keys).not.toContain("p10");
-    expect(keys).toHaveLength(68);
+    expect(keys).toHaveLength(138);
 });
 
 test("packed indices stay ahead of named properties", () => {

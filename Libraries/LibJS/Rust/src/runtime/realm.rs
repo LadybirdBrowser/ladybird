@@ -284,6 +284,10 @@ impl Realm {
         // 16. Set realm.[[GlobalObject]] to global.
         realm.global_object.set(Some(global));
 
+        // OPTIMIZATION: No other object has the properties of the global object, so it gets a shape of its own. The JIT
+        //               only treats global variables that are never assigned as constants in an object with such a shape.
+        global.start_with_dictionary_shape(vm);
+
         // 17. Set realm.[[GlobalEnv]] to NewGlobalEnvironment(global, thisValue).
         realm.set_global_environment(GlobalEnvironment::create(vm, global, this_value));
 

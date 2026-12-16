@@ -394,13 +394,13 @@ describe("edge cases", () => {
 describe("objects with many properties", () => {
     test("object with many properties added dynamically", () => {
         const obj = {};
-        for (let i = 0; i < 100; i++) {
+        for (let i = 0; i < 200; i++) {
             obj["prop" + i] = i;
         }
         expect(obj.prop0).toBe(0);
         expect(obj.prop50).toBe(50);
-        expect(obj.prop99).toBe(99);
-        expect(Object.keys(obj).length).toBe(100);
+        expect(obj.prop199).toBe(199);
+        expect(Object.keys(obj).length).toBe(200);
     });
 
     test("object literal with many properties at once", () => {
@@ -495,7 +495,7 @@ describe("cache invalidation scenarios", () => {
 describe("object literals that become dictionaries", () => {
     test("do not get the dictionary shape of an earlier object", () => {
         // NB: The spread makes the literal add its named properties with PutById.
-        const properties = Array.from({ length: 70 }, (_, i) => `p${i}: ${i}`);
+        const properties = Array.from({ length: 140 }, (_, i) => `p${i}: ${i}`);
         const make = new Function(`return { ...null, ${properties.join(", ")} };`);
         const first = make();
         const second = make();
@@ -503,6 +503,6 @@ describe("object literals that become dictionaries", () => {
 
         first.extra = "extra";
         expect(second.extra).toBeUndefined();
-        expect(Object.keys(second)).toHaveLength(70);
+        expect(Object.keys(second)).toHaveLength(140);
     });
 });

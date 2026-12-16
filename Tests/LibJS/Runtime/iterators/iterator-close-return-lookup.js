@@ -50,8 +50,8 @@ describe("closing an iterator looks up return every time", () => {
     });
 
     test("return added to a prototype with a dictionary shape", () => {
-        for (let i = 0; i < 100; ++i) IteratorPrototype[`property${i}`] = i;
-        for (let i = 0; i < 100; ++i) delete IteratorPrototype[`property${i}`];
+        for (let i = 0; i < 200; ++i) IteratorPrototype[`property${i}`] = i;
+        for (let i = 0; i < 200; ++i) delete IteratorPrototype[`property${i}`];
         expectReturnMethodOn(IteratorPrototype);
     });
 

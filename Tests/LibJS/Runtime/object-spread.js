@@ -324,14 +324,14 @@ describe("copies without the internal methods", () => {
                 return 0;
             },
         };
-        for (let i = 0; i < 100; ++i) source["key" + i] = i;
+        for (let i = 0; i < 200; ++i) source["key" + i] = i;
         const result = { ...source };
         expect(Object.hasOwn(result, "key50")).toBeFalse();
-        expect(Object.keys(result)).toHaveLength(100);
+        expect(Object.keys(result)).toHaveLength(200);
         expect(result.first).toBe(0);
         expect(result.key49).toBe(49);
         expect(result.key51).toBe(51);
-        expect(result.key99).toBe(99);
+        expect(result.key199).toBe(199);
     });
 
     test("instances of a class", () => {
@@ -348,11 +348,11 @@ describe("copies without the internal methods", () => {
 
     test("sources with many properties", () => {
         const source = {};
-        for (let i = 0; i < 100; ++i) source["key" + i] = i;
+        for (let i = 0; i < 200; ++i) source["key" + i] = i;
         const result = { ...source, extra: 1, ...source };
-        expect(Object.keys(result)).toHaveLength(101);
-        expect(Object.keys(result)[64]).toBe("key64");
-        expect(result.key99).toBe(99);
+        expect(Object.keys(result)).toHaveLength(201);
+        expect(Object.keys(result)[128]).toBe("key128");
+        expect(result.key199).toBe(199);
     });
 
     test("a property takes the place of an accessor and of a method", () => {
