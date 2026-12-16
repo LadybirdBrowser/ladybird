@@ -1,0 +1,11 @@
+Ladybird applies the requested variation axes and synthesis settings
+to the system face chosen for each missing character. Blink selects
+a fallback in FontCache::PlatformFallbackFontForCharacter(), Gecko
+computes the slant in gfxFont::AngleForSyntheticOblique(), and WebKit
+uses computeNecessarySynthesis() in systemFallbackForCharacterCluster().
+
+Japanese text falling back from Arial slanted for italic in Ladybird,
+Chrome 159.0.8154.58, Firefox 151.0, and WebKit 26.5. With synthesis
+disabled the text stayed upright except in WebKit. For an oblique
+angle of -20 degrees, Ladybird and Firefox slanted the glyphs to the
+left, while Chrome and WebKit used their italic slant.
