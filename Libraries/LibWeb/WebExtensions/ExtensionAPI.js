@@ -1070,10 +1070,11 @@
     }
 
     // runtime.connect() and tabs.connect(), whose arguments the Hub checks.
-    function connect(namespaceName, args, name) {
+    function connect(namespaceName, args, name, setsLastError) {
         if (name !== undefined && typeof name !== "string")
             throw new TypeErrorConstructor("The name of the port is not a string");
         const state = makePort(name === undefined ? "" : name, undefined);
+        state.setsLastError = setsLastError;
         const promise = request(namespaceName, "connect", args);
         call(
             PromisePrototypeThen,
@@ -1086,7 +1087,7 @@
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/connect
     // The arguments are ([extensionId,] [connectInfo]).
-    function connectToExtension(...args) {
+    function connectToExtension(args, setsLastError) {
         let extensionId = null;
         let connectInfo = null;
         if (typeof args[0] === "string") {
@@ -1096,16 +1097,16 @@
             connectInfo = args[0] ?? null;
         }
         const name = connectInfo === null ? undefined : connectInfo.name;
-        return connect("runtime", [extensionId, name === undefined ? null : { name }], name);
+        return connect("runtime", [extensionId, name === undefined ? null : { name }], name, setsLastError);
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/connect
-    function connectToTab(tabId, connectInfo) {
+    function connectToTab(tabId, connectInfo, setsLastError) {
         const info = connectInfo ?? null;
         const name = info === null ? undefined : info.name;
         const frameId = info === null ? undefined : info.frameId;
         const documentId = info === null ? undefined : info.documentId;
-        return connect("tabs", [tabId, { name, frameId, documentId }], name);
+        return connect("tabs", [tabId, { name, frameId, documentId }], name, setsLastError);
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onConnect
@@ -2528,7 +2529,7 @@
             getManifest: () => JSONParse(manifestJSON),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getVersion
             getVersion: () => bootstrap.manifest.version,
-            connect: connectToExtension,
+            connect: (...args) => connectToExtension(args, takesCallbacks),
             onConnect: onConnect.event,
         };
         if (!isContentScript) {
@@ -2680,7 +2681,7 @@
             group: notSupported(takesCallbacks, "tabs.group"),
             ungroup: notSupported(takesCallbacks, "tabs.ungroup"),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
-            connect: connectToTab,
+            connect: (tabId, info) => connectToTab(tabId, info, takesCallbacks),
             sendMessage: messageFunction("tabs", takesCallbacks, args => [args[0] ?? null, args[1], args[2] ?? null]),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/insertCSS

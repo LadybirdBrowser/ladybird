@@ -1,4 +1,8 @@
 API: connect function, onConnect object, connectNative undefined, sendNativeMessage undefined
+missing receiver: Could not establish connection. Receiving end does not exist., lastError: undefined
+after disconnect: undefined
+missing receiver: Could not establish connection. Receiving end does not exist., lastError: Could not establish connection. Receiving end does not exist.
+after disconnect: undefined
 name: true, sender: undefined, error: null
 echo: {"echo":{"a":[1]},"sameObject":true,"senderId":true,"senderUrl":true,"senderTab":"object"}
 echo again: {"echo":"again","sameObject":true,"senderId":true,"senderUrl":true,"senderTab":"object"}

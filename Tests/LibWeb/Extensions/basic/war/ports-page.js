@@ -48,6 +48,17 @@
         `API: connect ${typeof browser.runtime.connect}, onConnect ${typeof browser.runtime.onConnect}, connectNative ${typeof browser.runtime.connectNative}, sendNativeMessage ${typeof chrome.runtime.sendNativeMessage}`
     );
 
+    for (const api of [browser, chrome]) {
+        const missing = api.runtime.connect("missing@example.org");
+        await new Promise(resolve =>
+            missing.onDisconnect.addListener(port => {
+                report(`missing receiver: ${port.error?.message}, lastError: ${api.runtime.lastError?.message}`);
+                resolve();
+            })
+        );
+        report(`after disconnect: ${api.runtime.lastError}`);
+    }
+
     const disconnects = new Map();
     const openPort = name => {
         const port = browser.runtime.connect({ name });
