@@ -17,11 +17,12 @@ use ak::Utf16FlyString;
 
 use super::adopt::adopt;
 use super::attr::GetOrRemove;
-use super::attr::NAMED_NODE_MAP_CORE_OFFSET;
-use super::attr::NamedNodeMapCore;
+pub use super::attr::NAMED_NODE_MAP_CORE_OFFSET;
+pub use super::attr::NamedNodeMapCore;
 use super::attr::attr_value as attr_core_value;
 use super::attr::get_or_remove_attribute_node;
 use super::attr::named_node_map_item as attr_named_node_map_item;
+use super::attr::named_node_map_supported_property_names as attr_named_node_map_supported_property_names;
 use super::attr::set_an_attribute_node;
 use super::attr::set_an_existing_attribute_value;
 use super::attributes::HTML_NAMESPACE;
@@ -4069,24 +4070,15 @@ pub unsafe fn set_attribute_node<'a>(
     Ok(old_attr.map(|old_attr| cell_of(this, old_attr)))
 }
 
-/// The element whose attribute list the NamedNodeMap whose cell starts at `map` is.
-///
-/// # Safety
-///
-/// `map` must be the start of the cell of a live NamedNodeMap, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn named_node_map_element<'a>(map: NonNull<c_void>) -> &'a NodeCell {
-    // SAFETY: A NamedNodeMap embeds its core NAMED_NODE_MAP_CORE_OFFSET bytes into its cell, which NamedNodeMap.cpp
-    //         asserts, and the caller passes a live one.
-    let core = unsafe {
-        &*map
-            .as_ptr()
-            .cast_const()
-            .byte_add(NAMED_NODE_MAP_CORE_OFFSET)
-            .cast::<NamedNodeMapCore>()
-    };
+pub fn named_node_map_element(map: &NamedNodeMapCore) -> &NodeCell {
     // SAFETY: The map keeps its element alive.
-    unsafe { decompress(core.element()).as_ref() }
+    unsafe { decompress(map.element()).as_ref() }
+}
+
+pub fn named_node_map_supported_property_names(cx: impl OnMainThread, element: &NodeCell) -> Vec<Utf16FlyString> {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    attr_named_node_map_supported_property_names(&mut main_thread, element)
 }
 
 /// The size of the attribute list of the element whose NamedNodeMap the bindings run on.

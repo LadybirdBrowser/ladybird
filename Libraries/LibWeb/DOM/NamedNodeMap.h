@@ -9,46 +9,18 @@
 
 #pragma once
 
-#include <AK/Badge.h>
-#include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/DOM/RustFFI.h>
-#include <LibWeb/Export.h>
+#include <LibWeb/Bindings/NamedNodeMap.h>
+#include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::DOM {
 
 // https://dom.spec.whatwg.org/#interface-namednodemap
-class WEB_API NamedNodeMap : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(NamedNodeMap, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(NamedNodeMap);
+class NamedNodeMap final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(NamedNodeMap, named_node_map)
 
 public:
     [[nodiscard]] static GC::Ref<NamedNodeMap> create(Element&);
-    // NB: The buffers of the core are freed when the cell is swept, not when it is finalized, as the C++ members that
-    //     held them were, so that the finalizer of another dead cell can still read them.
-    GC_ALLOW_CELL_DESTRUCTOR virtual ~NamedNodeMap() override;
-
-    virtual Vector<Utf16FlyString> supported_property_names() const override;
-    virtual bool is_supported_property_name(Utf16FlyString const&) const override;
-
-    size_t length() const;
-    bool is_empty() const { return length() == 0; }
-
-    // NB: The indexed and named property getters of the bindings call these.
-    GC::Ptr<Attr> item(u32 index) const;
-    GC::Ptr<Attr> get_named_item(Utf16FlyString const& qualified_name) const;
-
-private:
-    explicit NamedNodeMap(Element&);
-
-    virtual void visit_edges(GC::Cell::Visitor&) override;
-
-    Element& associated_element() { return *m_core.element; }
-    Element const& associated_element() const { return *m_core.element; }
-
-    // The element and the Attr nodes the map made, whose layout libweb_rust defines (see Rust/src/dom/attr.rs), which
-    // detaches them from the element as their attributes go.
-    RustFFI::NamedNodeMapCore m_core;
 };
 
 }
