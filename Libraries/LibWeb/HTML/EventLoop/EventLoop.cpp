@@ -1087,8 +1087,8 @@ void EventLoop::update_the_rendering()
     //    - doc's map of animation frame callbacks is empty.
     docs.remove_all_matching([](auto const& document) {
         // NB: Nothing of a document whose navigable container isn't being rendered (e.g. a display: none iframe) can be
-        //     seen. Its animations, observers and media query lists still report through the steps below, so keep a
-        //     document that has any of them to report.
+        //     seen. Its animations, observers, media query lists and last resize still report through the steps below,
+        //     so keep a document that has any of them to report.
         auto container = document->navigable()->container();
         if (!container || container->has_layout_box())
             return false;
@@ -1096,7 +1096,8 @@ void EventLoop::update_the_rendering()
             && !document->has_associated_animations()
             && !document->has_intersection_observers()
             && !document->has_resize_observers()
-            && !document->needs_media_query_list_evaluation();
+            && !document->needs_media_query_list_evaluation()
+            && !document->has_resize_steps_to_run();
     });
 
     // FIXME: 5. Remove from docs all Document objects for which the user agent believes that it's preferable to skip updating the rendering for other reasons.

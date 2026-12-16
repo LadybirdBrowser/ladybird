@@ -5008,6 +5008,17 @@ void Document::update_the_visibility_state(HTML::VisibilityState visibility_stat
     }
 }
 
+Document::VisualViewportState Document::visual_viewport_state()
+{
+    auto const& visual_viewport = *this->visual_viewport();
+    return { visual_viewport.scale(), { visual_viewport.width(), visual_viewport.height() } };
+}
+
+bool Document::has_resize_steps_to_run()
+{
+    return m_last_viewport_size != viewport_rect().size().to_type<int>() || m_last_visual_viewport_state != visual_viewport_state();
+}
+
 // https://drafts.csswg.org/cssom-view/#document-run-the-resize-steps
 void Document::run_the_resize_steps()
 {
@@ -5019,8 +5030,7 @@ void Document::run_the_resize_steps()
     //    since the last time these steps were run, fire an event named resize at the VisualViewport.
 
     auto viewport_size = viewport_rect().size().to_type<int>();
-    auto& visual_viewport = *this->visual_viewport();
-    VisualViewportState visual_viewport_state = { visual_viewport.scale(), { visual_viewport.width(), visual_viewport.height() } };
+    auto visual_viewport_state = this->visual_viewport_state();
     bool is_initial_size = !m_last_viewport_size.has_value();
 
     bool viewport_size_changed = m_last_viewport_size != viewport_size;
@@ -5044,7 +5054,7 @@ void Document::run_the_resize_steps()
             auto visual_viewport_resize_event = DOM::Event::create(
                 UIEvents::EventNames::resize,
                 HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-            visual_viewport.event_target()->dispatch_event(visual_viewport_resize_event);
+            visual_viewport()->event_target()->dispatch_event(visual_viewport_resize_event);
         }
     }
 }
@@ -7034,8 +7044,7 @@ void Document::set_initial_visibility_state(HTML::VisibilityState visibility_sta
     //         first rendering update (e.g. in our fullscreen tests), change events are still fired.
     if (!m_last_viewport_size.has_value()) {
         m_last_viewport_size = viewport_rect().size().to_type<int>();
-        auto& current_visual_viewport = *visual_viewport();
-        m_last_visual_viewport_state = VisualViewportState { current_visual_viewport.scale(), { current_visual_viewport.width(), current_visual_viewport.height() } };
+        m_last_visual_viewport_state = visual_viewport_state();
     }
 }
 

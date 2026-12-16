@@ -993,6 +993,7 @@ public:
     void update_the_visibility_state(HTML::VisibilityState);
 
     void run_the_resize_steps();
+    bool has_resize_steps_to_run();
     void run_the_scroll_steps(double frame_timestamp);
 
     u32 increment_video_frame_request_callback_identifier() { return ++m_video_frame_request_callback_identifier; }
@@ -2092,6 +2093,7 @@ private:
 
         bool operator==(VisualViewportState const& other) const = default;
     };
+    VisualViewportState visual_viewport_state();
     Optional<VisualViewportState> m_last_visual_viewport_state;
 
     HashTable<ViewportClient*> m_viewport_clients;
