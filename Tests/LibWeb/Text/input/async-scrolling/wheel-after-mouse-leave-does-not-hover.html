@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+
+    .hoverme {
+        height: 300px;
+    }
+</style>
+<div class="hoverme" id="line1">line 1</div>
+<div class="hoverme" id="line2">line 2</div>
+<div class="hoverme" id="line3">line 3</div>
+<script>
+    promiseTest(async () => {
+        await animationFrame();
+        await animationFrame();
+
+        let mouseOvers = 0;
+        document.addEventListener("mouseover", () => ++mouseOvers);
+
+        internals.mouseMove(1, 1);
+        println(`after move line1: ${line1.matches(":hover")}`);
+
+        internals.mouseLeave();
+        println(`after leave line1: ${line1.matches(":hover")}`);
+
+        const scrollEnded = new Promise(resolve => document.addEventListener("scrollend", resolve, { once: true }));
+        await internals.wheel(1, 1, 0, 500);
+        await scrollEnded;
+        // The hover of a pointer at rest follows the end of the scroll.
+        await timeout(300);
+
+        println(`scrolled: ${window.scrollY > 0}`);
+        println(`after scroll line1: ${line1.matches(":hover")}`);
+        println(`after scroll line2: ${line2.matches(":hover")}`);
+        println(`after scroll mouseover count: ${mouseOvers}`);
+    });
+</script>

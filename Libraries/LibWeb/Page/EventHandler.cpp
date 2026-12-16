@@ -1033,7 +1033,10 @@ static Vector<Web::AsyncScrollNodeStableID> wheel_scroll_chain_from(Layout::Node
 
 EventResult EventHandler::handle_mousewheel(CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, u32 button, u32 buttons, u32 modifiers, double wheel_delta_x, double wheel_delta_y, double wheel_tick_120ths_x, double wheel_tick_120ths_y, Web::WheelDeltaPrecision wheel_delta_precision, Web::ScrollGesturePhase scroll_gesture_phase, bool async_scroll_performed_default_action, Optional<AsyncScrollOperation>* async_scroll_operation, Optional<RemoteInputEventTarget>* remote_target, Optional<Web::WheelGestureMark> wheel_gesture_mark)
 {
-    record_last_known_mouse_position(visual_viewport_position, screen_position, buttons, modifiers);
+    // Don't consider the mouse within the viewport if an enter event hasn't occurred. This prevents elements being
+    // hovered while the window is inactive on macOS.
+    if (m_last_known_mouse_visual_viewport_position.has_value())
+        record_last_known_mouse_position(visual_viewport_position, screen_position, buttons, modifiers);
 
     if (should_ignore_device_input_event())
         return EventResult::Dropped;
