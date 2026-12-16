@@ -116,6 +116,13 @@ impl DomNode {
         let class_id = unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) };
         class_id.is_a(class).then(|| Self(wrappable.cast(), PhantomData))
     }
+
+    #[inline(always)]
+    pub(crate) fn downcast<Class: NodeClass>(self) -> Option<DomNode<Class>> {
+        // SAFETY: A DomNode holds a live node, see above.
+        let class_id = unsafe { dom_bindings::node_class_id_of_wrappable(self.0.cast()) };
+        class_id.is_a(Class::ID).then_some(DomNode(self.0, PhantomData))
+    }
 }
 
 // SAFETY: Visits the node in place, which keeps it where it is, as the list that holds the handle cannot be rewritten.

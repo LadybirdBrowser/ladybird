@@ -161,11 +161,6 @@ fn page_id_of_document(document: DomNode) -> u64 {
     unsafe { web_pointer_lock_page_id(document.as_ptr()) }
 }
 
-fn cpp_document(document: DomNode) -> CppDocument {
-    // SAFETY: The node is a live document.
-    unsafe { CppDocument::from_raw(document.as_ptr()) }
-}
-
 fn fire_a_pointer_lock_event(realm: Gc<Realm>, document: DomNode, event_name: &str) {
     // INTEROP: The spec fires an event that does not bubble, but most engines fire one that bubbles to the window.
     let event = CppEvent::create(realm, event_name, true, false, false);
@@ -263,7 +258,7 @@ pub(crate) fn request_pointer_lock(vm: &Vm, element: DomNode, promise: StoredPro
     let cx = on_main_thread(vm);
     // 1. Let promise be a new promise.
     let document = node_document(element, cx);
-    let cpp_document = cpp_document(document);
+    let cpp_document = CppDocument::from(document.downcast().expect("a node document is a document"));
 
     // 2. When a window is in focus, if the this's shadow-including root is the active document of a browsing context
     //    (or has an ancestor browsing context) that is not in focus:
@@ -404,8 +399,11 @@ fn handle_lock_request_response(vm: &Vm, page_id: u64, response: u8) {
     // NB: An element that left its document while the chrome answered locks nothing, and neither does one that is in
     //     another document by now, for which the chrome did not decide the request. The chrome locked the pointer for the
     //     page that asked already, so it hears from that page that it let go.
-    let element_can_lock =
-        is_connected(element, cx) && cpp_document(document).is_fully_active() && document == request_document;
+    let element_can_lock = is_connected(element, cx)
+        && document
+            .downcast()
+            .is_some_and(|document| CppDocument::from(document).is_fully_active())
+        && document == request_document;
     if response != GRANTED || !element_can_lock {
         if response == GRANTED {
             // SAFETY: The node is a live document.
