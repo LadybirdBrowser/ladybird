@@ -1136,16 +1136,10 @@ void FileDownloader::sample_download_rate(Download& download, ActiveDownload& ac
 void FileDownloader::refresh_download_progress(Download& download, ActiveDownload const& active)
 {
     u64 downloaded_size = 0;
-    u32 connection_count = 0;
-
-    for (auto const& segment : active.segments) {
+    for (auto const& segment : active.segments)
         downloaded_size += segment.downloaded_size();
-        if (segment.request)
-            ++connection_count;
-    }
 
     download.downloaded_size = downloaded_size;
-    download.connection_count = connection_count;
 }
 
 void FileDownloader::stop_segment_request(ActiveDownload& active, size_t segment_index)

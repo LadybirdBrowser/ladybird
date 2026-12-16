@@ -41,7 +41,6 @@ TEST_CASE(status_text)
         .total_size = 19'300'000,
         .error = {},
         .can_resume = true,
-        .connection_count = 1,
         .bytes_per_second = 862'500,
         .is_waiting_to_retry = false,
         .created_time = {},
