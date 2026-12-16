@@ -188,6 +188,28 @@ bool ContentBlocker::is_filtered(URL::URL const& url, URL::URL const& source_url
     return check_request(url, source_url, resource_type, method).blocked;
 }
 
+static ByteString take_rust_string(ContentBlocking::FFI::ContentBlockerString string)
+{
+    if (!string.data)
+        return {};
+    ByteString result { reinterpret_cast<char const*>(string.data), string.length };
+    ContentBlocking::FFI::rust_content_blocker_free_string(string.data, string.length);
+    return result;
+}
+
+ByteString ContentBlocker::csp_directives(URL::URL const& url, URL::URL const& source_url, ResourceType resource_type, StringView method) const
+{
+    if (!has_rules() || (resource_type != ResourceType::Document && resource_type != ResourceType::Subdocument))
+        return {};
+
+    auto url_string = serialized_url_for_matching(url);
+    auto source_url_string = serialized_url_for_matching(source_url_for_matching(source_url));
+    auto request_type = resource_type_to_adblock_request_type(resource_type);
+
+    MutexLocker locker(m_mutex);
+    return take_rust_string(ContentBlocking::FFI::rust_content_blocker_csp_directives(m_engine.load(), url_string.bytes(), source_url_string.bytes(), request_type.bytes(), method.bytes()));
+}
+
 ContentBlocker::Result ContentBlocker::check_request(URL::URL const& url, URL::URL const& source_url, ResourceType resource_type, StringView method) const
 {
     if (!has_rules() || url.scheme() == "data"sv)

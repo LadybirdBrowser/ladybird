@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        const url = await httpTestServer().createEcho("GET", "/policy", {
+            status: 200,
+            headers: { "Content-Type": "text/html", "Content-Security-Policy": "img-src 'none'" },
+            body: "<!doctype html>",
+        });
+        internals.setContentBlockers("/policy$csp=script-src 'none'");
+        try {
+            const response = await fetch(url);
+            println(response.headers.get("Content-Security-Policy"));
+        } finally {
+            internals.setContentBlockers("");
+        }
+    });
+</script>
