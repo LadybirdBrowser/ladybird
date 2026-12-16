@@ -12,11 +12,9 @@
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/FileAPI/File.h>
 #include <LibWeb/HTML/ElementInternals.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/XHR/FormData.h>
 
 namespace Web::HTML {
 
@@ -32,61 +30,6 @@ ElementInternals::ElementInternals(HTMLElement& target_element)
 {
     // NB: The Rust bindings of ElementInternals find the target element at this offset into the cell.
     static_assert(offsetof(ElementInternals, m_target_element) == DOM::RustFFI::ELEMENT_INTERNALS_TARGET_ELEMENT_OFFSET);
-}
-
-// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setformvalue
-WebIDL::ExceptionOr<void> ElementInternals::set_form_value(ElementInternalsFormValue value, Optional<ElementInternalsFormValue> state)
-{
-    // 1. Let element be this's target element.
-    auto element = m_target_element;
-
-    // 2. If element is not a form-associated custom element, then throw a "NotSupportedError" DOMException.
-    if (!element->is_form_associated_custom_element())
-        return WebIDL::NotSupportedError::create("Element is not a form-associated custom element"_utf16);
-
-    // 3. Set target element's submission value to value if value is not a FormData object, or to a clone of value's entry list otherwise.
-    auto submission_value = value.visit(
-        [](GC::Ref<FileAPI::File> file) -> FormAssociatedElement::FACESubmissionValue {
-            return file;
-        },
-        [](Utf16String const& string) -> FormAssociatedElement::FACESubmissionValue {
-            return string;
-        },
-        [](GC::Ref<XHR::FormData> form_data) -> FormAssociatedElement::FACESubmissionValue {
-            return form_data->entry_list();
-        },
-        [](Empty const& empty) -> FormAssociatedElement::FACESubmissionValue {
-            return empty;
-        });
-
-    element->set_face_submission_value({}, submission_value);
-
-    // 4. If the state argument of the function is omitted, set element's state to its submission value.
-    if (!state.has_value()) {
-        element->set_face_state({}, submission_value);
-    }
-
-    // 5. Otherwise, if state is a FormData object, set element's state to a clone of state's entry list.
-    // 6. Otherwise, set element's state to state.
-    else {
-        auto state_value = state.value().visit(
-            [](GC::Ref<FileAPI::File> file) -> FormAssociatedElement::FACESubmissionValue {
-                return GC::Ref { *file };
-            },
-            [](Utf16String const& string) -> FormAssociatedElement::FACESubmissionValue {
-                return string;
-            },
-            [](GC::Ref<XHR::FormData> form_data) -> FormAssociatedElement::FACESubmissionValue {
-                return form_data->entry_list();
-            },
-            [](Empty const& empty) -> FormAssociatedElement::FACESubmissionValue {
-                return empty;
-            });
-
-        element->set_face_state({}, state_value);
-    }
-
-    return {};
 }
 
 // NB: Step 11 of the setValidity() method, whose spec text the Rust bindings of ElementInternals have, see

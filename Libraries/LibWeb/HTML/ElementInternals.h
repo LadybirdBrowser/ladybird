@@ -34,9 +34,6 @@ class ElementInternals final : public Bindings::GCAllocatedWrappable {
 public:
     static GC::Ref<ElementInternals> create(HTMLElement& target_element);
 
-    using ElementInternalsFormValue = Variant<GC::Ref<FileAPI::File>, Utf16String, GC::Ref<XHR::FormData>, Empty>;
-    WebIDL::ExceptionOr<void> set_form_value(ElementInternalsFormValue value, Optional<ElementInternalsFormValue> state);
-
     // Sets the validation anchor of the form-associated custom element to the anchor.
     static void set_validation_anchor(HTMLElement& element, HTMLElement& anchor);
 

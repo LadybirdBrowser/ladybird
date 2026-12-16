@@ -18,7 +18,7 @@ use super::xml_http_request::{NullOrFailureOrBytes, SyncSendRef, XMLHttpRequest}
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, allocate, cell_from_abi, cell_into_abi};
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 
@@ -97,20 +97,6 @@ pub unsafe extern "C" fn web_form_data_create(entries: ak::Span<'_, EntryAbi>) -
             .collect();
         FormData::new(defer_gc, entry_list)
     }))
-}
-
-/// The size of the entry list of the FormData.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_form_data_entry_count(cell: &InterfaceCell) -> usize {
-    let form_data: Ref<FormData> = cell.object();
-    form_data.entry_list().len()
-}
-
-/// The entry at the index in the entry list of the FormData. C++ owns its strings.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_form_data_entry(cell: &InterfaceCell, index: usize) -> EntryAbi {
-    let form_data: Ref<FormData> = cell.object();
-    EntryAbi::from_entry(&form_data.entry_list()[index])
 }
 
 #[unsafe(no_mangle)]

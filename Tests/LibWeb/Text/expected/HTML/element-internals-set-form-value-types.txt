@@ -1,0 +1,12 @@
+initially: []
+string: [field=text]
+File: [field=File(file.txt, text/plain, 8)]
+same File: true
+FormData: [a=1, a=2, b=File(entry.txt, , 8)]
+FormData changed afterwards: [a=1, a=2, b=File(entry.txt, , 8)]
+FormData after garbage collection: [a=1, a=2, b=File(entry.txt, , 8)]
+FormData without a name: [a=1, a=2, b=File(entry.txt, , 8)]
+string without a name: []
+empty FormData: []
+string with a null state: [field=text]
+null: []

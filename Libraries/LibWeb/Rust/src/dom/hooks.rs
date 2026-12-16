@@ -762,9 +762,6 @@ pub struct ElementStepHooks {
         context: *mut c_void,
         on_file: unsafe extern "C" fn(context: *mut c_void, file: NonNull<c_void>),
     ),
-    /// See [`face_submission_value`].
-    pub face_submission_value:
-        unsafe extern "C" fn(element: RawNodeRef, entry_list: NonNull<c_void>) -> FaceSubmissionValue,
     /// See [`choose_a_navigable_for_form`].
     pub choose_a_navigable_for_form: unsafe extern "C" fn(
         form: RawNodeRef,
@@ -1602,44 +1599,6 @@ pub(crate) fn selected_files(main_thread: &mut MainThread<'_>, input: NodeRef) -
     //         returns.
     unsafe { (hooks(main_thread).element_steps.selected_files)(input, (&raw mut files).cast(), on_file) };
     files
-}
-
-/// What the submission value of a form-associated custom element is.
-/// https://html.spec.whatwg.org/multipage/custom-elements.html#face-submission-value
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FaceSubmissionValueKind {
-    /// Null.
-    Null,
-    /// A list of entries, which C++ appended to the entry list.
-    Entries,
-    /// A File, whose cell C++ lends.
-    File,
-    /// A string, a raw AK::Utf16String that C++ hands over.
-    String,
-}
-
-/// The submission value of a form-associated custom element, as C++ returns it.
-#[repr(C)]
-pub struct FaceSubmissionValue {
-    pub kind: FaceSubmissionValueKind,
-    pub file: *mut c_void,
-    pub string: usize,
-}
-
-/// The submission value of `element`, a form-associated custom element, which C++ keeps. Where it is a list of entries,
-/// C++ appends each of them to the entry list `entry_list` and answers Entries.
-/// https://html.spec.whatwg.org/multipage/custom-elements.html#face-submission-value
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn face_submission_value(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    entry_list: NonNull<c_void>,
-) -> FaceSubmissionValue {
-    // SAFETY: The callback is called on the main thread with a live element and a live entry list.
-    unsafe { (hooks(main_thread).element_steps.face_submission_value)(element, entry_list) }
 }
 
 /// The navigable that C++ chose for a form submission.

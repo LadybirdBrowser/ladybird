@@ -192,6 +192,7 @@ use crate::html::dialog;
 pub use crate::html::dialog::DialogException;
 use crate::html::form;
 pub use crate::html::form::RequestSubmitError;
+pub use crate::html::form_associated_custom_element::{FormValue, set_face_state, set_face_submission_value};
 use crate::html::form_owner;
 use crate::html::form_submission;
 pub use crate::html::form_submission::EntryListOps;

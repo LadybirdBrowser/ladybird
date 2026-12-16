@@ -25,7 +25,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, EntryListOps, EntryListSe
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::conversions::UsvString;
-use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrapped, allocate, cell_into_abi};
+use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrapped, allocate, cell_from_abi, cell_into_abi};
 use crate::file_api::exports::any_blob_from_abi;
 use crate::file_api::file::File;
 use crate::xhr::exports::EntryAbi;
@@ -99,6 +99,7 @@ static ENTRY_LIST_OPS: EntryListOps = EntryListOps {
     append_string,
     append_file,
     append_empty_file,
+    append_entries,
     form_data: form_data_of,
     clone: clone_list,
     serialize,
@@ -184,16 +185,15 @@ unsafe fn append_empty_file(list: NonNull<c_void>, name: &Utf16String) {
     list.append((UsvString::from_utf16_string(name), FormDataEntryValue::File(file)));
 }
 
-/// Appends `entry`, an entry that C++ hands over, to `list`.
-///
 /// # Safety
 ///
-/// `list` must be a live entry list that C++ lends, and `entry` an entry that C++ hands over.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_entry_list_append_entry(list: NonNull<c_void>, entry: EntryAbi) {
+/// `list` must be a live entry list that the caller lends, and `form_data` another live FormData object.
+unsafe fn append_entries(list: NonNull<c_void>, form_data: NonNull<c_void>) {
     // SAFETY: Guaranteed by the caller.
-    let (list, entry) = unsafe { (lent(list), entry.into_entry()) };
-    list.append(entry);
+    let (list, form_data) = unsafe { (lent(list), cell_from_abi::<FormData>(form_data.as_ptr())) };
+    for entry in form_data.entry_list().iter() {
+        list.append(entry.clone());
+    }
 }
 
 /// The cell of the FormData object that `list` is associated with.

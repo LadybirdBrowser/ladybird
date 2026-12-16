@@ -62,11 +62,6 @@ HTMLFormElement const* FormAssociatedElement::form() const
     return static_cast<HTMLFormElement const*>(DOM::RustFFI::rust_html_form_owner(&form_associated_element_to_html_element()));
 }
 
-FormAssociatedElement::FACESubmissionValue const& FormAssociatedElement::face_submission_value() const
-{
-    return face_rare_data().submission_value;
-}
-
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-disabled
 // NB: libweb_rust works out whether a form control is disabled, see Rust/src/html/form_controls.rs.
 bool FormAssociatedElement::is_button() const
@@ -152,34 +147,6 @@ bool FormAssociatedElement::show_validation_message()
 void FormAssociatedElement::set_face_validation_anchor(Badge<ElementInternals>, GC::Ptr<HTMLElement> value)
 {
     ensure_face_rare_data().validation_anchor = value;
-}
-
-void FormAssociatedElement::set_face_submission_value(Badge<ElementInternals>, FACESubmissionValue const& value)
-{
-    ensure_face_rare_data().submission_value = value;
-}
-
-void FormAssociatedElement::set_face_state(Badge<ElementInternals>, FACESubmissionValue const& value)
-{
-    ensure_face_rare_data().state = value;
-}
-
-void FormAssociatedElement::RareData::visit_edges(GC::Cell::Visitor& visitor)
-{
-    if (!face_rare_data)
-        return;
-
-    face_rare_data->submission_value.visit(
-        [&visitor](GC::Ref<FileAPI::File> file) {
-            visitor.visit(file);
-        },
-        [](auto&) { });
-
-    face_rare_data->state.visit(
-        [&visitor](GC::Ref<FileAPI::File> file) {
-            visitor.visit(file);
-        },
-        [](auto&) { });
 }
 
 // NB: libweb_rust keeps the selection and runs the APIs of the selection, see Rust/src/html/text_control.rs.

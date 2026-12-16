@@ -7,25 +7,29 @@
 //! The members of ElementInternals that are implemented in Rust,
 //! https://html.spec.whatwg.org/multipage/custom-elements.html#elementinternals
 
+use core::ptr::NonNull;
+
 use ak::Utf16String;
 use libjs_rust::api::wrappable_of;
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, ShadowRootFlag, VALIDITY_BAD_INPUT, VALIDITY_CUSTOM_ERROR, VALIDITY_PATTERN_MISMATCH,
-    VALIDITY_RANGE_OVERFLOW, VALIDITY_RANGE_UNDERFLOW, VALIDITY_STEP_MISMATCH, VALIDITY_TOO_LONG, VALIDITY_TOO_SHORT,
-    VALIDITY_TYPE_MISMATCH, VALIDITY_VALUE_MISSING,
+    self as dom_bindings, FormValue, ShadowRootFlag, VALIDITY_BAD_INPUT, VALIDITY_CUSTOM_ERROR,
+    VALIDITY_PATTERN_MISMATCH, VALIDITY_RANGE_OVERFLOW, VALIDITY_RANGE_UNDERFLOW, VALIDITY_STEP_MISMATCH,
+    VALIDITY_TOO_LONG, VALIDITY_TOO_SHORT, VALIDITY_TYPE_MISMATCH, VALIDITY_VALUE_MISSING,
 };
 use libweb_rust::dom::node::NodeCell;
 use libwebcommon_rust::infra::strings::normalize_newlines;
 
 use super::custom_state_set::CustomStateSet;
 use super::validity_state::ValidityState;
-use crate::bindings::conversions::CppInterface;
+use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::dom_node::{DomNode, dom_exception};
-use crate::bindings::interface::Ref;
+use crate::bindings::interface::{Ref, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document_or_shadow_root::{NodeObject, node_object, states_set};
 use crate::dom::node::node_of;
+use crate::file_api::file::File;
+use crate::xhr::form_data::FormData;
 
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#validitystateflags
 #[derive(Default)]
@@ -60,6 +64,29 @@ impl ValidityStateFlags {
         .into_iter()
         .filter(|(value, _)| *value)
         .fold(0, |bits, (_, bit)| bits | bit)
+    }
+}
+
+/// The union (File or USVString or FormData) of ElementInternals.idl, whose members the bindings convert.
+pub(crate) enum FileOrUSVStringOrFormData {
+    File(Ref<File>),
+    USVString(UsvString),
+    FormData(Ref<FormData>),
+}
+
+/// `value` if it is not a FormData object, or a clone of its entry list otherwise.
+fn form_value(cx: &BrandedCallContext<'_>, value: Option<FileOrUSVStringOrFormData>) -> FormValue {
+    let cell = |cell| NonNull::new(cell).expect("a cell is not null");
+    match value {
+        None => FormValue::Null,
+        Some(FileOrUSVStringOrFormData::File(file)) => FormValue::File(cell(cell_into_abi(file))),
+        Some(FileOrUSVStringOrFormData::USVString(string)) => FormValue::String(string.into_utf16_string()),
+        Some(FileOrUSVStringOrFormData::FormData(form_data)) => {
+            let clone = allocate(cx.vm(), |defer_gc| {
+                FormData::new(defer_gc, form_data.entry_list().clone())
+            });
+            FormValue::Entries(cell(cell_into_abi(clone)))
+        }
     }
 }
 
@@ -114,6 +141,33 @@ pub(crate) fn shadow_root(this: &CppInterface, cx: &BrandedCallContext<'_>) -> W
 
     // 5. Return shadow.
     Ok(Some(node_of(shadow)))
+}
+
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setformvalue
+pub(crate) fn set_form_value(
+    this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    value: Option<FileOrUSVStringOrFormData>,
+    state: Option<Option<FileOrUSVStringOrFormData>>,
+) -> WebIdlResult<()> {
+    // 1. Let element be this's target element.
+    // 2. If element is not a form-associated custom element, then throw a "NotSupportedError" DOMException.
+    let element = form_associated_custom_target_element(this, cx)?;
+
+    // 3. Set element's submission value to value if value is not a FormData object, or to a clone of value's entry
+    //    list otherwise.
+    let submission_value = form_value(cx, value);
+    dom_bindings::set_face_submission_value(cx, element.cell(), submission_value.clone());
+
+    match state {
+        // 4. If the state argument of the function is omitted, set element's state to its submission value.
+        None => dom_bindings::set_face_state(cx, element.cell(), submission_value),
+
+        // 5. Otherwise, if state is a FormData object, set element's state to a clone of state's entry list.
+        // 6. Otherwise, set element's state to state.
+        Some(state) => dom_bindings::set_face_state(cx, element.cell(), form_value(cx, state)),
+    }
+    Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-elementinternals-form

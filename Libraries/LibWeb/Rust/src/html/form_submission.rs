@@ -29,7 +29,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
 use crate::dom::element_steps;
 use crate::dom::hooks;
 use crate::dom::hooks::DIRECTIONALITY_LTR;
-use crate::dom::hooks::FaceSubmissionValueKind;
 use crate::dom::hooks::FormNavigation;
 use crate::dom::hooks::FormPostResource;
 use crate::dom::hooks::FormStep;
@@ -53,6 +52,8 @@ use crate::html::form::collect_submittable_elements;
 use crate::html::form::has_flag;
 use crate::html::form::name_attribute;
 use crate::html::form::set_flag;
+use crate::html::form_associated_custom_element::FormValue;
+use crate::html::form_associated_custom_element::submission_value;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_owner::form_owner;
@@ -104,6 +105,8 @@ pub struct EntryListOps {
     /// Creates an entry with the name and a new File object with an empty name, application/octet-stream as type, and
     /// an empty body, and appends it to the list.
     pub append_empty_file: unsafe fn(list: NonNull<c_void>, name: &Utf16String),
+    /// Appends each entry of the FormData object whose cell starts at `form_data` to the list.
+    pub append_entries: unsafe fn(list: NonNull<c_void>, form_data: NonNull<c_void>),
     /// The cell of the FormData object that the list is associated with.
     pub form_data: unsafe fn(list: NonNull<c_void>) -> NonNull<c_void>,
     /// A clone of the list.
@@ -171,6 +174,11 @@ impl EntryList {
     fn append_empty_file(&self, name: &Utf16String) {
         // SAFETY: The list is live.
         unsafe { (ops().append_empty_file)(self.0, name) }
+    }
+
+    fn append_entries(&self, form_data: NonNull<c_void>) {
+        // SAFETY: The list is live, and the caller passes a live FormData object.
+        unsafe { (ops().append_entries)(self.0, form_data) }
     }
 
     /// The cell of the FormData object that the list is associated with.
@@ -451,12 +459,9 @@ fn construct_face_entry(main_thread: &mut MainThread<'_>, element: NodeRef, entr
     //       form-associated custom element is responsible to decide names of entries. They can be the name content
     //       attribute value, they can be strings based on the name content attribute value, or they can be unrelated
     //       to the name content attribute.
-    // NB: C++ appends the entries of such a submission value as it reads it.
-    let submission_value = hooks::face_submission_value(main_thread, element, entry_list.0);
-    // SAFETY: C++ hands over the string of a string submission value.
-    let string = (submission_value.kind == FaceSubmissionValueKind::String)
-        .then(|| unsafe { Utf16String::from_raw_owned(submission_value.string) });
-    if submission_value.kind == FaceSubmissionValueKind::Entries {
+    let submission_value = submission_value(element);
+    if let FormValue::Entries(form_data) = submission_value {
+        entry_list.append_entries(form_data);
         return;
     }
 
@@ -471,13 +476,10 @@ fn construct_face_entry(main_thread: &mut MainThread<'_>, element: NodeRef, entr
 
     // 3. If the element's submission value is not null, create an entry with the name attribute value and the
     //    submission value, and append it to entry list.
-    match submission_value.kind {
-        FaceSubmissionValueKind::File => entry_list.append_file(
-            &name,
-            NonNull::new(submission_value.file).expect("C++ lends the File of a file submission value"),
-        ),
-        FaceSubmissionValueKind::String => entry_list.append_string(&name, &string.unwrap_or_default()),
-        FaceSubmissionValueKind::Null | FaceSubmissionValueKind::Entries => {}
+    match submission_value {
+        FormValue::File(file) => entry_list.append_file(&name, file),
+        FormValue::String(string) => entry_list.append_string(&name, &string),
+        FormValue::Null | FormValue::Entries(_) => {}
     }
 }
 
