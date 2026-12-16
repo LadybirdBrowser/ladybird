@@ -28,16 +28,13 @@ pub struct ElementDeclarations<'a> {
 }
 
 impl<'a> ElementDeclarations<'a> {
-    /// A block of declarations of its parts, parallel to one another.
-    pub(in crate::css::style) fn of_parts(
-        declared: &'a [DeclarationEntry],
-        written: &'a [RetainedStyleValueData],
-        checks: &'a [Checks],
-    ) -> Self {
+    /// Borrow the declarations and checks together after the block's cascade data has been made.
+    pub(in crate::css::style) fn of_block(block: &'a SharedDeclarationBlock) -> Self {
+        let properties = block.properties();
         Self {
-            declared,
-            written,
-            checks,
+            declared: properties.entries(),
+            written: RetainedStyleValueData::slice_from_shared(properties.values()),
+            checks: block.cascade_data().expect("the block holds its cascade data").checks(),
         }
     }
 
@@ -691,18 +688,10 @@ impl ElementDeclarationStore {
 
     fn inline_declarations(&self, node: StyleNodeID) -> Option<ElementDeclarations<'_>> {
         let block = self.inline_block(node)?;
-        let properties = block.properties();
         // NB: The element's block is immutable, and what is derived from it is made by the first thread to read it, as
         //     an element nothing styles costs nothing here.
         block.make_cascade_data(super::pipeline::rule_store::BlockCascadeData::new);
-        Some(ElementDeclarations {
-            declared: properties.entries(),
-            written: RetainedStyleValueData::slice_from_shared(properties.values()),
-            checks: block
-                .cascade_data()
-                .expect("the block's cascade data was just made")
-                .checks(),
-        })
+        Some(ElementDeclarations::of_block(block))
     }
 
     fn row(&self, node: StyleNodeID) -> Option<&ElementDeclarationRow> {

@@ -33,6 +33,7 @@ pub(in crate::css::style) use rule_versions::RuleVersionPages;
 mod sheet_occurrences;
 mod staging;
 mod user_agent;
+use super::super::element_declarations::ElementDeclarations;
 use crate::css::declaration_block::DeclarationEntry;
 use crate::css::declaration_block::{DeclarationBlockHeader, SharedDeclarationBlock};
 pub use identities::*;
@@ -1312,12 +1313,12 @@ impl RuleStore {
             .is_some_and(|data| data.may_affect_layout_geometry)
     }
 
-    /// The checks of the values the rule's declarations were written with, parallel to them.
-    pub(in crate::css::style) fn written_value_checks_of(
-        &self,
-        rule: RuleID,
-    ) -> &[super::pipeline::compute::WrittenValueChecks] {
-        self.cascade_data_of(rule).map_or(&[], |data| data.checks())
+    /// The declarations, written values and prepared checks of a rule that supplied a winner.
+    pub(in crate::css::style) fn declarations_of(&self, rule: RuleID) -> ElementDeclarations<'_> {
+        let block = self
+            .block_of(rule)
+            .expect("a rule declaring a property holds its block");
+        ElementDeclarations::of_block(block)
     }
 
     pub(in crate::css::style) fn written_value_checks(

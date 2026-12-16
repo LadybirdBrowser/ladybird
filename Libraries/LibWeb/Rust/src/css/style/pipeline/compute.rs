@@ -511,8 +511,8 @@ impl RetainedState {
                 || !winners.iter().any(|winner| {
                     winner.property == prop::APPEARANCE
                         && matches!(
-                            self.declaration_of(&element_declarations, winner.source, winner.index)
-                                .1
+                            self.declarations_of(&element_declarations, winner.source)
+                                .written(winner.index)
                                 .data(),
                             StyleValueData::Keyword {
                                 keyword: crate::css::style_compute::keyword::AUTO
@@ -532,19 +532,7 @@ impl RetainedState {
         {
             // NB: A block's winners come one after another.
             if plain_block.is_none_or(|(held, _)| held != source) {
-                plain_block = Some((
-                    source,
-                    match source {
-                        WinnerSource::Rule(rule) => ElementDeclarations::of_parts(
-                            self.rules.declared_properties_of(rule),
-                            self.rules.written_values_of(rule),
-                            self.rules.written_value_checks_of(rule),
-                        ),
-                        WinnerSource::Element(kind) => {
-                            element_declarations[kind.index()].expect("a winner has a declaration")
-                        }
-                    },
-                ));
+                plain_block = Some((source, self.declarations_of(&element_declarations, source)));
             }
             let (_, block) = plain_block.expect("the block was just taken");
             let checks = block.checks(index);
@@ -1400,41 +1388,14 @@ impl RetainedState {
 
     /// The declaration at `index` of the block `source` names, with its written value and checks.
     #[inline]
-    fn declaration_of<'a>(
+    fn declarations_of<'a>(
         &'a self,
         element_declarations: &ElementDeclarationBlocks<'a>,
         source: WinnerSource,
-        index: usize,
-    ) -> (
-        crate::css::declaration_block::DeclarationEntry,
-        &'a RetainedStyleValueData,
-        WrittenValueChecks,
-    ) {
+    ) -> ElementDeclarations<'a> {
         match source {
-            WinnerSource::Rule(rule) => (
-                *self
-                    .rules
-                    .declared_properties_of(rule)
-                    .get(index)
-                    .expect("the style engine answers every row"),
-                self.rules
-                    .written_values_of(rule)
-                    .get(index)
-                    .expect("the style engine answers every row"),
-                self.rules.written_value_checks(rule, index),
-            ),
-            WinnerSource::Element(kind) => {
-                let declarations = element_declarations[kind.index()]
-                    .as_ref()
-                    .expect("a winner has a declaration");
-                (
-                    *declarations
-                        .declared_property(index)
-                        .expect("the style engine answers every row"),
-                    declarations.written(index),
-                    declarations.checks(index),
-                )
-            }
+            WinnerSource::Rule(rule) => self.rules.declarations_of(rule),
+            WinnerSource::Element(kind) => element_declarations[kind.index()].expect("a winner has a declaration"),
         }
     }
 
@@ -1722,7 +1683,12 @@ impl RetainedState {
         index: usize,
         quirks_color: Option<&RetainedStyleValueData>,
     ) -> ClassifiedWinner<'a> {
-        let (declaration, written, checks) = self.declaration_of(element_declarations, source, index);
+        let block = self.declarations_of(element_declarations, source);
+        let declaration = *block
+            .declared_property(index)
+            .expect("the style engine answers every row");
+        let written = block.written(index);
+        let checks = block.checks(index);
         // https://quirks.spec.whatwg.org/#the-tables-inherit-color-from-body-quirk
         // Resolve the UA marker before computation, including when a revert exposes it.
         if is_quirk_inherit(property, written) {
