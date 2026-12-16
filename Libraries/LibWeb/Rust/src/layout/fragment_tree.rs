@@ -2064,10 +2064,60 @@ pub(crate) struct RunFragmentBuilder {
     inner: std::cell::RefCell<RunFragmentBuilderInner>,
 }
 
+/// Positioned boxes waiting at the root of a run. Those with no containing block yet
+/// belong to an enclosing run. Keep them in order with the rest, but don't search them
+/// at every placement when no box in this run can take them.
+#[derive(Default)]
+struct PendingAbsposAtRoot {
+    entries: Vec<abspos_inputs::PendingAbsposChild>,
+    contained_by_root: usize,
+    contained_below_root: usize,
+}
+
+impl PendingAbsposAtRoot {
+    fn push(&mut self, root: Node, entry: abspos_inputs::PendingAbsposChild) {
+        let block = entry.containing_block();
+        if block == root {
+            self.contained_by_root += 1;
+        } else if !block.is_invalid() {
+            self.contained_below_root += 1;
+        }
+        self.entries.push(entry);
+    }
+
+    fn take_matching(
+        &mut self,
+        root: Node,
+        matches: impl Fn(&abspos_inputs::PendingAbsposChild) -> bool,
+    ) -> Vec<abspos_inputs::PendingAbsposChild> {
+        self.entries
+            .extract_if(.., |entry| {
+                if !matches(entry) {
+                    return false;
+                }
+                debug_assert!(!entry.containing_block().is_invalid());
+                if entry.containing_block() == root {
+                    self.contained_by_root -= 1;
+                } else {
+                    self.contained_below_root -= 1;
+                }
+                true
+            })
+            .collect()
+    }
+
+    fn has_box_contained_by(&self, root: Node, node: Node) -> bool {
+        if node == root {
+            return self.contained_by_root != 0;
+        }
+        self.contained_below_root != 0 && self.entries.iter().any(|entry| entry.containing_block() == node)
+    }
+}
+
 #[derive(Default)]
 struct RunFragmentBuilderInner {
     pending_fragments: HashMap<u32, PendingFragment>,
-    pending_abspos_at_root: Vec<abspos_inputs::PendingAbsposChild>,
+    pending_abspos_at_root: PendingAbsposAtRoot,
     anchor_candidates_at_root: Vec<AnchorCandidate>,
     inline_containing_block_rects_at_root: Vec<InlineContainingBlockRect>,
     abspos_containing_block_info_contributions: Vec<AbsposContainingBlockInfoContribution>,
@@ -2096,7 +2146,7 @@ impl RunFragmentBuilderInner {
         self.pending_fragments
             .values()
             .flat_map(|pending_fragment| pending_fragment.pending_abspos.iter())
-            .chain(self.pending_abspos_at_root.iter())
+            .chain(self.pending_abspos_at_root.entries.iter())
     }
 
     fn iter_anchor_candidates(&self) -> impl Iterator<Item = &AnchorCandidate> {
@@ -2234,7 +2284,7 @@ impl RunFragmentBuilder {
     ) {
         let mut inner = self.inner.borrow_mut();
         if coordinate_space_box == self.root_node {
-            inner.pending_abspos_at_root.push(entry);
+            inner.pending_abspos_at_root.push(self.root_node, entry);
             return;
         }
         match inner.pending_fragments.get_mut(&coordinate_space_box.slot_index()) {
@@ -2244,7 +2294,7 @@ impl RunFragmentBuilder {
             }
             None => {
                 if self.is_entry_accumulator {
-                    inner.pending_abspos_at_root.push(entry);
+                    inner.pending_abspos_at_root.push(self.root_node, entry);
                 } else {
                     let mut pending_fragment = PendingFragment::new(coordinate_space_box);
                     pending_fragment.pending_abspos.push(entry);
@@ -2361,6 +2411,7 @@ impl RunFragmentBuilder {
         );
         inner
             .pending_abspos_at_root
+            .entries
             .iter()
             .filter(|entry| awaits_info(entry))
             .map(|entry| entry.child_box)
@@ -2407,17 +2458,14 @@ impl RunFragmentBuilder {
 
     pub(crate) fn any_pending_abspos_contained_by(&self, node: crate::layout::node_data::NodeSlotId) -> bool {
         let inner = self.inner.borrow();
-        inner
-            .pending_abspos_at_root
-            .iter()
-            .chain(
-                inner
-                    .pending_fragments
-                    .get(&node.slot_index())
-                    .into_iter()
-                    .flat_map(|fragment| fragment.pending_abspos.iter()),
-            )
-            .any(|entry| entry.containing_block() == node)
+        inner.pending_abspos_at_root.has_box_contained_by(self.root_node, node)
+            || inner.holds_pending_abspos_below_root
+                && inner.pending_fragments.get(&node.slot_index()).is_some_and(|fragment| {
+                    fragment
+                        .pending_abspos
+                        .iter()
+                        .any(|entry| entry.containing_block() == node)
+                })
     }
 
     pub(crate) fn any_pending_abspos_names_inline_containing_block(
@@ -2453,7 +2501,11 @@ impl RunFragmentBuilder {
             holds_pending_abspos_below_root,
             ..
         } = &mut *inner;
-        if pending_abspos_at_root.is_empty() && !*holds_pending_abspos_below_root {
+        // The entry accumulator also places its root. Other runs lay out the root's
+        // positioned children together once the root has its final size.
+        let can_drain_at_root = pending_abspos_at_root.contained_below_root != 0
+            || (self.is_entry_accumulator && pending_abspos_at_root.contained_by_root != 0);
+        if !can_drain_at_root && !*holds_pending_abspos_below_root {
             return Vec::new();
         }
         let mut taken = self.with_placements(pass, |placements| {
@@ -2463,9 +2515,11 @@ impl RunFragmentBuilder {
                     && (self.is_entry_accumulator || containing_block != self.root_node)
                     && placements.is_placed(containing_block)
             };
-            let mut taken: Vec<abspos_inputs::PendingAbsposChild> = pending_abspos_at_root
-                .extract_if(.., |entry| containing_block_is_owned_and_placed(entry))
-                .collect();
+            let mut taken = if can_drain_at_root {
+                pending_abspos_at_root.take_matching(self.root_node, containing_block_is_owned_and_placed)
+            } else {
+                Vec::new()
+            };
             if let Some(pending_fragment) = pending_fragments.get_mut(&placed.slot_index()) {
                 taken.extend(
                     pending_fragment
@@ -2503,14 +2557,14 @@ impl RunFragmentBuilder {
     ) -> Vec<abspos_inputs::PendingAbsposChild> {
         let root = self.root_node;
         let mut inner = self.inner.borrow_mut();
-        let mut taken: Vec<abspos_inputs::PendingAbsposChild> = self.with_placements(pass, |placements| {
-            inner
-                .pending_abspos_at_root
-                .extract_if(.., |entry| {
-                    entry.containing_block() == root
-                        && placements.chain_of_space_reaches(entry.coordinate_space_box, root, pass)
-                })
-                .collect()
+        if inner.pending_abspos_at_root.contained_by_root == 0 {
+            return Vec::new();
+        }
+        let mut taken = self.with_placements(pass, |placements| {
+            inner.pending_abspos_at_root.take_matching(root, |entry| {
+                entry.containing_block() == root
+                    && placements.chain_of_space_reaches(entry.coordinate_space_box, root, pass)
+            })
         });
         sort_in_tree_order(&mut taken, pass);
         taken
@@ -2583,7 +2637,7 @@ impl RunFragmentBuilder {
         }
         for mut entry in contents.payloads_past_run.pending_abspos {
             entry.translate_by(offset);
-            inner.pending_abspos_at_root.push(entry);
+            inner.pending_abspos_at_root.push(self.root_node, entry);
         }
         // Lookups outside the fragmentation context use the bounding rectangle of all fragments.
         // Combine candidates only after translating them into the multicol container's coordinate space.
@@ -2637,7 +2691,7 @@ impl RunFragmentBuilder {
                 });
             }
         }
-        translate_payloads_in_space_of(&mut inner.pending_abspos_at_root, root, offset);
+        translate_payloads_in_space_of(&mut inner.pending_abspos_at_root.entries, root, offset);
         translate_payloads_in_space_of(&mut inner.anchor_candidates_at_root, root, offset);
         translate_payloads_in_space_of(&mut inner.inline_containing_block_rects_at_root, root, offset);
     }
@@ -2768,12 +2822,8 @@ impl RunFragmentBuilder {
         let inner = self.inner.borrow();
         // NB: Placing a child drains the pending absolutely positioned boxes whose containing block the run owns and
         //     has placed, which only those whose containing block is not the root can be. The fast path drains none.
-        let has_pending_abspos_the_placement_could_drain = inner.pending_abspos_at_root.iter().any(|entry| {
-            let containing_block = entry.containing_block();
-            !containing_block.is_invalid() && containing_block != self.root_node
-        });
         !inner.holds_pending_abspos_below_root
-            && !has_pending_abspos_the_placement_could_drain
+            && inner.pending_abspos_at_root.contained_below_root == 0
             && !inner.pending_fragments.contains_key(&node.slot_index())
     }
 
@@ -2922,7 +2972,7 @@ impl RunFragmentBuilder {
                     pending_fragment.pending_abspos.push(entry);
                     inner.holds_pending_abspos_below_root = true;
                 }
-                None => inner.pending_abspos_at_root.push(entry),
+                None => inner.pending_abspos_at_root.push(self.root_node, entry),
             }
         }
         let own_candidate = own_anchor_candidate_border_box_rect.map(|border_box_rect| AnchorCandidate {
@@ -3104,7 +3154,7 @@ impl RunFragmentBuilder {
     fn close(&self, pass: &LayoutPass<'_>) -> RunContents {
         let mut inner = self.inner.take();
         let mut payloads_past_run = PayloadsPastRun {
-            pending_abspos: std::mem::take(&mut inner.pending_abspos_at_root),
+            pending_abspos: std::mem::take(&mut inner.pending_abspos_at_root).entries,
             anchor_candidates: std::mem::take(&mut inner.anchor_candidates_at_root),
             inline_containing_block_rects: std::mem::take(&mut inner.inline_containing_block_rects_at_root),
             abspos_containing_block_info: std::mem::take(&mut inner.abspos_containing_block_info_contributions),
