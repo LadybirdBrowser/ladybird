@@ -1,0 +1,10 @@
+Ladybird keeps edits in two controls in separate undo steps.
+Undo after typing a title and then a description edits only the
+description, as in Chrome 159.0.8154.58 and Firefox 151.0 on macOS.
+Blink’s UndoStack::Undo() calls UndoStep::Unapply(). Gecko uses
+EditorBase::UndoAsAction().
+
+WebKit 26.5 undid both edits together. Its Editor::appliedEditing()
+registers undo steps with the client, which handles Editor::undo().
+Ladybird keeps a document history like Blink, so a second undo can still
+reach the title after the description’s edit is undone.
