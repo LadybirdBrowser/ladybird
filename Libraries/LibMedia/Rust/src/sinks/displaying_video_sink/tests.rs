@@ -1521,6 +1521,38 @@ fn a_late_frame_that_is_passed_over_does_not_resize() {
     );
 }
 
+// A frame that is replaced by a later due frame in the same update is never shown, so the owner is told only of the
+// size of the later frame.
+#[test]
+fn a_frame_replaced_within_one_update_does_not_resize() {
+    let clock = MonotonicMediaClock::try_create().unwrap();
+    clock.seek(Duration::from_milliseconds(1045));
+    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
+    let producer = ScriptedVideoProducer::create();
+    sink.connect_input(&as_input(&producer)).unwrap();
+    sink.set_ticking(true);
+
+    producer.append_frame(create_test_frame_of_size(
+        Duration::from_milliseconds(1000),
+        Size::new(2, 2),
+    ));
+    producer.append_frame(create_test_frame_of_size(
+        Duration::from_milliseconds(1040),
+        Size::new(4, 4),
+    ));
+    let result = sink.update(MonotonicTime::now());
+    assert_eq!(
+        sink.current_frame().unwrap().timestamp(),
+        Duration::from_milliseconds(1040)
+    );
+    let resizes: Vec<_> = result
+        .effects
+        .iter()
+        .filter(|effect| matches!(effect, DisplayingVideoSinkEffect::Resize(_)))
+        .collect();
+    assert_eq!(resizes, [&DisplayingVideoSinkEffect::Resize(Size::new(4, 4))]);
+}
+
 // An input that wakes the sink from within the sink's call into it is not called back into: the wake is handled once
 // the call that was in progress has finished.
 #[test]
