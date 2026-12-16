@@ -22,9 +22,9 @@ use crate::bytecode::feedback::keyed_feedback_bits;
 use crate::bytecode::op;
 use crate::bytecode::operand::{NO_CACHE_INDEX, UNCACHED_SITE};
 use crate::bytecode::property_access::{
-    self, GetByIdMode, Strict, base_object_for_get, call_cached_getter, get_by_value_with_keyed_cache,
-    get_with_property_lookup_cache, object_can_cache_property_additions, property_addition_is_cacheable,
-    put_by_property_key, throw_if_nullish_put_base,
+    self, CachedPut, GetByIdMode, Strict, base_object_for_get, call_cached_getter, get_by_value_with_keyed_cache,
+    get_with_property_lookup_cache, property_addition_is_cacheable, put_by_property_key, put_through_cache,
+    throw_if_nullish_put_base,
 };
 use crate::gc::class::GcCell;
 use crate::gc::class::class_of;
@@ -650,9 +650,9 @@ fn put_by_value_with_keyed_store_cache(
                 }
             }
             PropertyLookupCacheEntryType::AddOwnProperty => {
-                // NB: These are the checks of an addition through the cache of a put (see put_by_property_key()).
+                // NB: These are the checks of an addition through the cache of a put (see put_through_cache()).
                 let new_shape = entry.new_shape.expect("additions have a new shape");
-                if property_addition_is_cacheable(vm, &object, property_key)
+                if property_addition_is_cacheable(vm, &object, Some(property_key))
                     && entry
                         .prototype_chain_validity
                         .is_none_or(|validity| validity.is_valid())
@@ -1030,7 +1030,7 @@ pub fn put_private_by_id(
     let cache_key = private_access_cache_key(vm, private_environment);
     if let Some(key) = cache_key
         && values.base.is_object()
-        && try_put_by_property_lookup_cache(vm, values.base.as_object(), values.src, cache, key, None)
+        && let CachedPut::Done = put_through_cache(vm, values.base.as_object(), values.src, cache, key, None)
     {
         return SlowPathControl::continue_at(pc + op::PutPrivateById::LENGTH);
     }
@@ -1606,7 +1606,10 @@ pub fn try_put_by_id_cache(vm: &Vm, _pc: u32, instruction: &op::PutById, values:
     let executable = vm.current_executable();
     let cache = executable.property_lookup_cache(instruction.cache as usize);
     let property_key = executable.get_property_key(&instruction.property);
-    try_put_by_property_lookup_cache(vm, base.as_object(), values.src, cache, 0, Some(property_key))
+    matches!(
+        put_through_cache(vm, base.as_object(), values.src, cache, 0, Some(property_key)),
+        CachedPut::Done
+    )
 }
 
 // Fast cache-only GetById. Returns the cached value on hit, or Empty on miss.
@@ -1692,67 +1695,10 @@ fn try_put_by_value_cache_impl(vm: &Vm, instruction: &op::PutByValue, values: &o
     }
     let executable = vm.current_executable();
     let cache = executable.property_lookup_cache(instruction.cache as usize);
-    try_put_by_property_lookup_cache(vm, base.as_object(), values.src, cache, key.0, None)
-}
-
-/// Puts `value` into `object` through a ChangeOwnProperty or AddOwnProperty entry of `cache`, and returns whether one
-/// applied. Additions to objects with a magical length need `property_key`.
-fn try_put_by_property_lookup_cache(
-    vm: &Vm,
-    object: Gc<Object>,
-    value: Value,
-    cache: &PropertyLookupCache,
-    cache_key: u64,
-    property_key: Option<&PropertyKey>,
-) -> bool {
-    for entry in cache.entry_slots_for_shape(object.shape(), cache_key) {
-        // NB: Only the caches of keyed accesses have keys, and named accesses pass a constant 0.
-        if cache_key != 0 && entry.key.get() != cache_key {
-            continue;
-        }
-        match entry.entry_type.get() {
-            PropertyLookupCacheEntryType::ChangeOwnProperty => {
-                if entry.shape_key() != Some(ShapeKey::of(object.shape())) {
-                    continue;
-                }
-                let current = object.get_direct(entry.property_offset.get());
-                if current.is_accessor() || !entry.writes_data_property.get() {
-                    return false;
-                }
-                object.put_direct_from_cache(entry.property_offset.get(), value);
-                return true;
-            }
-            PropertyLookupCacheEntryType::AddOwnProperty => {
-                if entry.shape_key() != Some(ShapeKey::of(object.shape())) {
-                    continue;
-                }
-                if !object_can_cache_property_additions(&object) {
-                    continue;
-                }
-                if object.has_magical_length_property()
-                    && !property_key
-                        .is_some_and(|property_key| property_addition_is_cacheable(vm, &object, property_key))
-                {
-                    continue;
-                }
-                let Some(new_shape) = entry.new_shape.get() else {
-                    continue;
-                };
-                if entry
-                    .prototype_chain_validity
-                    .get()
-                    .is_some_and(|validity| !validity.is_valid())
-                {
-                    continue;
-                }
-                object.unsafe_set_shape(new_shape);
-                object.initialize_direct(entry.property_offset.get(), value);
-                return true;
-            }
-            _ => continue,
-        }
-    }
-    false
+    matches!(
+        put_through_cache(vm, base.as_object(), values.src, cache, key.0, None),
+        CachedPut::Done
+    )
 }
 
 // Fast cache-only property read. Tries the entries of `cache` for own-property, prototype chain and missing property
