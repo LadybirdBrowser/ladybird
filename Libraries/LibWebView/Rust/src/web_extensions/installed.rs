@@ -185,6 +185,7 @@ pub struct InstallPrompt {
     /// Whether the extension replaces one with the same ID that is loaded from a directory, as for development, whose
     /// data is deleted.
     pub replaces_folder_copy: bool,
+    pub is_reapproval: bool,
     /// The host permissions of the extension, which the install records as what the user approved.
     pub hosts: Vec<String>,
     /// The permissions that the extension asks for, and those that it may ask for later, which decide what an update
@@ -209,6 +210,18 @@ impl InstallPrompt {
     pub fn text(&self) -> InstallPromptText {
         let version = sanitize_ui_text(&self.version, MAX_NAME_LENGTH);
         let (title, version_line, intro) = match &self.installed_version {
+            Some(_) if self.is_reapproval => (
+                format!("Allow “{}”?", self.name),
+                match self.id.strip_suffix(super::manifest::UNDECLARED_ID_SUFFIX) {
+                    Some(copy) => format!("Version {version} · Copy {copy}"),
+                    None => format!("Version {version}"),
+                },
+                if self.groups.is_empty() {
+                    "No permissions needed."
+                } else {
+                    "It can:"
+                },
+            ),
             Some(installed_version) => (
                 format!("Update \u{201c}{}\u{201d}?", self.name),
                 format!(
@@ -236,7 +249,11 @@ impl InstallPrompt {
             version_line,
             intro: intro.to_owned(),
             kept_intro: (!self.kept_groups.is_empty()).then(|| "Already allowed".to_owned()),
-            notice: if self.verified_id.is_some() {
+            notice: if self.is_reapproval && !self.signed {
+                "This unsigned extension can access its saved data. Ladybird can’t verify who made it."
+            } else if self.is_reapproval {
+                "Mozilla signed this extension. It can access its saved data."
+            } else if self.verified_id.as_ref().is_some_and(|signer| signer != &self.id) {
                 "Mozilla signed this extension. This update can access the extension’s saved data."
             } else if self.signed {
                 "Mozilla signed this extension."
@@ -293,6 +310,7 @@ pub fn install_prompt(
         verified_id: None,
         package_digest: String::new(),
         replaces_folder_copy: false,
+        is_reapproval: false,
         hosts: manifest.permissions.hosts.clone(),
         permissions: manifest.permissions.clone(),
         optional_permissions: manifest.optional_permissions.clone(),
@@ -522,11 +540,12 @@ impl InstalledExtensions {
     // its signing certificate. Neither ID may belong to a different installation.
     pub(super) fn identity_conflicts(entries: &[InstalledExtension], id: &str, verified_id: Option<&str>) -> bool {
         entries.iter().any(|entry| {
-            !entry.removed
-                && entry.id != id
-                && (entry.verified_id.as_deref() == Some(id)
-                    || verified_id
-                        .is_some_and(|signer| entry.id == signer || entry.verified_id.as_deref() == Some(signer)))
+            // Even a pending removal still owns its storage until cleanup completes.
+            if entry.id == id {
+                return entry.verified_id.is_some() && entry.verified_id.as_deref() != verified_id;
+            }
+            entry.verified_id.as_deref() == Some(id)
+                || verified_id.is_some_and(|signer| entry.id == signer || entry.verified_id.as_deref() == Some(signer))
         })
     }
 
@@ -600,7 +619,7 @@ impl InstalledExtensions {
         }
         let packages = self.directory()?.join(PACKAGES_DIRECTORY_NAME);
         let path = packages.join(format!("{PENDING_PACKAGE_PREFIX}{}.xpi", generate_uuid()));
-        profile_files::replace_with_temporary_prefix(&path, package, MissingDirectory::Create, PENDING_PACKAGE_PREFIX)
+        profile_files::replace(&path, package, MissingDirectory::Create)
             .map_err(|error| format!("Could not copy the extension into the profile: {error}"))?;
         Ok(path)
     }
@@ -621,11 +640,9 @@ impl InstalledExtensions {
         let change = |entries: &mut Vec<InstalledExtension>| {
             // NB: Another prompt may have installed the extension since this one was made, so what the user accepted
             //     must still be what is installed: nothing for an install, and the version it showed for an update.
-            let installed_version = entries
-                .iter()
-                .find(|entry| entry.id == prompt.id && !entry.removed)
-                .map(|entry| &entry.version);
-            if installed_version != prompt.installed_version.as_ref()
+            let installed = entries.iter().find(|entry| entry.id == prompt.id && !entry.removed);
+            if installed.map(|entry| &entry.version) != prompt.installed_version.as_ref()
+                || (prompt.is_reapproval && installed.is_none_or(|entry| !entry.enabled))
                 || Self::identity_conflicts(entries, &prompt.id, prompt.verified_id.as_deref())
             {
                 return Err(format!(
@@ -669,17 +686,27 @@ impl InstalledExtensions {
                 entry.previous_version = None;
                 entry.granted_permissions = Permissions::default();
             } else {
-                if !entry.first_load_pending && entry.previous_version.is_none() {
+                // Picking the same legacy XPI from disk also renews approval.
+                let approval_only = entry.version == prompt.version
+                    && (prompt.is_reapproval
+                        || (entry.package_digest.is_none()
+                            && resource_path::matches_contents(&packages.join(entry.package_file_name()), package)));
+                if !approval_only && !entry.first_load_pending && entry.previous_version.is_none() {
                     // NB: An update that has not loaded yet is still an update of the version that ran before it.
                     entry.previous_version = Some(entry.version.clone());
                 }
                 // NB: The update keeps only the grants that it still names as optional, also if it does not load now,
                 //     as for a disabled extension.
-                entry.granted_permissions = permissions::grantable(
-                    &entry.granted_permissions,
-                    &prompt.optional_permissions,
-                    &prompt.permissions,
-                );
+                entry.granted_permissions = if prompt.is_reapproval || entry.package_digest.is_none() {
+                    // Review shows only required permissions. Ask again for optional access.
+                    Permissions::default()
+                } else {
+                    permissions::grantable(
+                        &entry.granted_permissions,
+                        &prompt.optional_permissions,
+                        &prompt.permissions,
+                    )
+                };
             }
             // NB: An update keeps the extension disabled if the user disabled it, as other browsers do. Installing the
             //     version that is installed again, or one that was removed, is how the user asks for it back.
@@ -880,6 +907,7 @@ pub(crate) mod tests {
             verified_id: None,
             package_digest: String::new(),
             replaces_folder_copy: false,
+            is_reapproval: false,
             hosts: vec!["https://example.com/*".to_owned()],
             permissions: Permissions::default(),
             optional_permissions: Permissions::default(),
@@ -1221,6 +1249,19 @@ pub(crate) mod tests {
             list
         );
         assert_eq!(std::fs::read(&path).unwrap(), b"later update");
+    }
+
+    #[test]
+    fn approving_the_current_version_is_not_an_update() {
+        let profile = TemporaryDirectory::new("profile");
+        let (mut installed, _) = InstalledExtensions::open(Some(&profile.path));
+        let (entry, _) = installed.install(b"old", &prompt("t@example.com", "1"), 1).unwrap();
+        installed.did_first_load(&entry.id).unwrap();
+        let mut approval = update_prompt(&entry.id, "1", "1");
+        approval.is_reapproval = true;
+        let (approved, _) = installed.install(b"old", &approval, 2).unwrap();
+        assert!(!approved.first_load_pending);
+        assert!(approved.previous_version.is_none());
     }
 
     #[test]
