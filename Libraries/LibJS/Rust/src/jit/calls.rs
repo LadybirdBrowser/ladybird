@@ -28,7 +28,7 @@ use crate::gc::root::MarkedVec;
 use crate::interpreter::runtime_functions::{SlowPathControl, handle_asm_exception};
 use crate::interpreter::slow_paths::calls::{
     ArgumentStorage, CallType, call_with_spread_of_rest_parameter, execute_asm_call, record_callback,
-    throw_if_needed_for_asm_call,
+    super_call_with_arguments, throw_if_needed_for_asm_call,
 };
 use crate::interpreter::slow_paths::feedback::record_forwarded_call;
 use crate::interpreter::slow_paths::{self, throw_error};
@@ -680,7 +680,7 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
                 this_value,
                 arguments: [],
             };
-            let control = slow_paths::call_slow_path(vm, pc, call, &mut values, &arguments);
+            let control = slow_paths::call(vm, pc, call, &mut values, &arguments);
             finish_generic_call(vm, &site, control, values.dst)
         }
         _ if opcode == OpCode::CallConstruct as u8 => {
@@ -708,7 +708,7 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
                 callee,
                 arguments: [],
             };
-            let control = slow_paths::call_construct_slow_path(vm, pc, call, &mut values, &arguments);
+            let control = slow_paths::call_construct(vm, pc, call, &mut values, &arguments);
             finish_generic_call(vm, &site, control, values.dst)
         }
         _ if opcode == OpCode::SuperCall as u8 => {
@@ -719,16 +719,7 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
             storage.fill_from(vm, operands.iter().map(|operand| load(*operand)));
             let arguments = storage.values();
             let super_constructor = load(call.super_constructor);
-            if let Some(control) = super_call_from_jit(vm, &site, call.call_feedback, super_constructor, &arguments) {
-                return control.0;
-            }
-            let mut values = op::SuperCallValues {
-                dst: Value::EMPTY,
-                super_constructor,
-                arguments: [],
-            };
-            let control = slow_paths::super_call_slow_path(vm, pc, call, &mut values, &arguments);
-            finish_generic_call(vm, &site, control, values.dst)
+            super_call_from_jit(vm, &site, call.call_feedback, super_constructor, &arguments)
         }
         _ if opcode == OpCode::SuperCallWithForwardedArguments as u8 => {
             let call = instruction!(SuperCallWithForwardedArguments);
@@ -737,15 +728,7 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
             storage.fill_from_passed_arguments(vm, frame_ref);
             let arguments = storage.values();
             let super_constructor = load(call.super_constructor);
-            if let Some(control) = super_call_from_jit(vm, &site, call.call_feedback, super_constructor, &arguments) {
-                return control.0;
-            }
-            let mut values = op::SuperCallWithForwardedArgumentsValues {
-                dst: Value::EMPTY,
-                super_constructor,
-            };
-            let control = slow_paths::super_call_with_forwarded_arguments(vm, pc, call, &mut values);
-            finish_generic_call(vm, &site, control, values.dst)
+            super_call_from_jit(vm, &site, call.call_feedback, super_constructor, &arguments)
         }
         _ if opcode == OpCode::CallDirectEval as u8 => {
             let call = instruction!(CallDirectEval);
@@ -760,7 +743,7 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
                 this_value: load(call.this_value),
                 arguments: [],
             };
-            let control = slow_paths::call_direct_eval_slow_path(vm, pc, call, &mut values, &arguments);
+            let control = slow_paths::call_direct_eval(vm, pc, call, &mut values, &arguments);
             finish_generic_call(vm, &site, control, values.dst)
         }
         _ if opcode == OpCode::CallWithArgumentArray as u8 => {
@@ -832,16 +815,16 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
     control.0
 }
 
-/// Steps 1, 2, 5 and 6 of the evaluation of `super(...)` from JIT code, for a super constructor that is an ECMAScript
-/// function: it constructs in an inline frame linked to the call site's frame, like a construct. BindThisFromSuperCall
-/// does steps 7 and later. Returns nothing for other super constructors.
+/// Steps 1, 2, 5 and 6 of the evaluation of `super(...)` from JIT code. A super constructor that is an ECMAScript
+/// function constructs in an inline frame linked to the call site's frame, like a construct. BindThisFromSuperCall does
+/// steps 7 and later.
 fn super_call_from_jit(
     vm: &Vm,
     site: &JitCallSite,
     call_feedback: u16,
     super_constructor: Value,
     arguments: &[Value],
-) -> Option<SlowPathControl> {
+) -> SlowPathControl {
     if let Some(function) = value_as_ecmascript_function_object(super_constructor)
         && constructs_in_inline_frame(vm, function)
     {
@@ -853,15 +836,20 @@ fn super_call_from_jit(
             super_constructor,
             crate::bytecode::feedback::call_feedback_flags::SAW_CONSTRUCT,
         );
-        return Some(construct_ecmascript_function_from_jit(
-            vm,
-            site,
-            function,
-            new_target.as_function(),
-            arguments,
-        ));
+        return construct_ecmascript_function_from_jit(vm, site, function, new_target.as_function(), arguments);
     }
-    None
+    let mut result = Value::EMPTY;
+    let control = super_call_with_arguments(
+        vm,
+        site.pc,
+        site.return_pc,
+        site.dst,
+        super_constructor,
+        arguments,
+        call_feedback,
+        &mut result,
+    );
+    finish_generic_call(vm, site, control, result)
 }
 
 /// `g(...arguments)`, built as NewArray, ArrayAppend of the arguments object the code never created and

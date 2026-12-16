@@ -11,6 +11,7 @@ use core::ops::Deref;
 use libjs_abi::{ArgumentsKind, FunctionNamePrefix};
 
 use super::{strict_at, throw_error};
+use crate::bytecode::feedback::call_feedback_flags;
 use crate::bytecode::op;
 use crate::bytecode::property_access::Strict;
 use crate::gc::root::{MarkedValues, MarkedVec};
@@ -365,6 +366,7 @@ pub fn call(
             strict_at(vm, pc),
         )
     );
+    feedback::record_call_value(vm, instruction.call_feedback, values.dst);
     SlowPathControl::continue_at(pc + instruction.length())
 }
 
@@ -375,6 +377,7 @@ pub fn call_direct_eval(
     values: &mut op::CallDirectEvalValues,
     arguments: &[Value],
 ) -> SlowPathControl {
+    feedback::record_call(vm, instruction.call_feedback, values.callee, call_feedback_flags::NONE);
     asm_try!(
         vm,
         pc,
@@ -388,6 +391,7 @@ pub fn call_direct_eval(
             strict_at(vm, pc),
         )
     );
+    feedback::record_call_value(vm, instruction.call_feedback, values.dst);
     SlowPathControl::continue_at(pc + instruction.length())
 }
 
@@ -462,9 +466,10 @@ fn call_with_argument_array_impl(
 pub fn call_with_argument_array(
     vm: &Vm,
     pc: u32,
-    _instruction: &op::CallWithArgumentArray,
+    instruction: &op::CallWithArgumentArray,
     values: &mut op::CallWithArgumentArrayValues,
 ) -> SlowPathControl {
+    feedback::record_call(vm, instruction.call_feedback, values.callee, call_feedback_flags::NONE);
     asm_try!(
         vm,
         pc,
@@ -478,6 +483,7 @@ pub fn call_with_argument_array(
             strict_at(vm, pc),
         )
     );
+    feedback::record_call_value(vm, instruction.call_feedback, values.dst);
     SlowPathControl::continue_at(pc + op::CallWithArgumentArray::LENGTH)
 }
 
@@ -538,6 +544,7 @@ pub fn call_with_rest_arguments(
     instruction: &op::CallWithRestArguments,
     values: &mut op::CallWithRestArgumentsValues,
 ) -> SlowPathControl {
+    feedback::record_call(vm, instruction.call_feedback, values.callee, call_feedback_flags::NONE);
     let callee = values.callee;
     let this_value = values.this_value;
     let return_pc = pc + op::CallWithRestArguments::LENGTH;
@@ -556,6 +563,7 @@ pub fn call_with_rest_arguments(
                 strict_at(vm, pc),
             )
         );
+        feedback::record_call_value(vm, instruction.call_feedback, *dst);
         SlowPathControl::continue_at(return_pc)
     })
 }
@@ -563,9 +571,10 @@ pub fn call_with_rest_arguments(
 pub fn call_direct_eval_with_argument_array(
     vm: &Vm,
     pc: u32,
-    _instruction: &op::CallDirectEvalWithArgumentArray,
+    instruction: &op::CallDirectEvalWithArgumentArray,
     values: &mut op::CallDirectEvalWithArgumentArrayValues,
 ) -> SlowPathControl {
+    feedback::record_call(vm, instruction.call_feedback, values.callee, call_feedback_flags::NONE);
     asm_try!(
         vm,
         pc,
@@ -579,6 +588,7 @@ pub fn call_direct_eval_with_argument_array(
             strict_at(vm, pc),
         )
     );
+    feedback::record_call_value(vm, instruction.call_feedback, values.dst);
     SlowPathControl::continue_at(pc + op::CallDirectEvalWithArgumentArray::LENGTH)
 }
 
@@ -589,6 +599,12 @@ pub fn call_construct(
     values: &mut op::CallConstructValues,
     arguments: &[Value],
 ) -> SlowPathControl {
+    feedback::record_call(
+        vm,
+        instruction.call_feedback,
+        values.callee,
+        call_feedback_flags::SAW_CONSTRUCT,
+    );
     let callee = values.callee;
     // NB: Class constructors cannot be called, so their code is no inline call executable, but a construct of a base
     //     class without fields runs it in an inline frame all the same.
@@ -640,15 +656,22 @@ pub fn call_construct(
             strict_at(vm, pc),
         )
     );
+    feedback::record_call_value(vm, instruction.call_feedback, values.dst);
     SlowPathControl::continue_at(pc + instruction.length())
 }
 
 pub fn call_construct_with_argument_array(
     vm: &Vm,
     pc: u32,
-    _instruction: &op::CallConstructWithArgumentArray,
+    instruction: &op::CallConstructWithArgumentArray,
     values: &mut op::CallConstructWithArgumentArrayValues,
 ) -> SlowPathControl {
+    feedback::record_call(
+        vm,
+        instruction.call_feedback,
+        values.callee,
+        call_feedback_flags::SAW_CONSTRUCT,
+    );
     asm_try!(
         vm,
         pc,
@@ -662,6 +685,7 @@ pub fn call_construct_with_argument_array(
             strict_at(vm, pc),
         )
     );
+    feedback::record_call_value(vm, instruction.call_feedback, values.dst);
     SlowPathControl::continue_at(pc + op::CallConstructWithArgumentArray::LENGTH)
 }
 
@@ -670,9 +694,15 @@ pub fn call_construct_with_argument_array(
 pub fn super_call_with_argument_array(
     vm: &Vm,
     pc: u32,
-    _instruction: &op::SuperCallWithArgumentArray,
+    instruction: &op::SuperCallWithArgumentArray,
     values: &mut op::SuperCallWithArgumentArrayValues,
 ) -> SlowPathControl {
+    feedback::record_call(
+        vm,
+        instruction.call_feedback,
+        values.super_constructor,
+        call_feedback_flags::SAW_CONSTRUCT,
+    );
     let argument_array = as_array_exotic_object(values.arguments);
     let argument_count = argument_array.indexed_array_like_size();
     let result = match construct_for_super_call(vm, pc, values.super_constructor, argument_count, |slots| {
@@ -692,6 +722,7 @@ pub fn super_call_with_argument_array(
         return control;
     }
     values.dst = Value::from_object(result);
+    feedback::record_call_value(vm, instruction.call_feedback, values.dst);
     SlowPathControl::continue_at(pc + op::SuperCallWithArgumentArray::LENGTH)
 }
 
@@ -711,6 +742,7 @@ pub fn super_call(
         instruction.dst.0.into(),
         values.super_constructor,
         arguments,
+        instruction.call_feedback,
         &mut values.dst,
     )
 }
@@ -734,19 +766,25 @@ pub fn super_call_with_forwarded_arguments(
         instruction.dst.0.into(),
         values.super_constructor,
         &arguments,
+        instruction.call_feedback,
         &mut values.dst,
     )
 }
 
-fn super_call_with_arguments(
+/// Steps 1, 2, 5 and 6 of the evaluation of `super(...)`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn super_call_with_arguments(
     vm: &Vm,
     pc: u32,
     return_pc: u32,
     dst_raw: u32,
     super_constructor: Value,
     arguments: &[Value],
+    call_feedback: u16,
     dst: &mut Value,
 ) -> SlowPathControl {
+    feedback::record_call(vm, call_feedback, super_constructor, call_feedback_flags::SAW_CONSTRUCT);
+
     // OPTIMIZATION: An ordinary ECMAScript super constructor runs in an inline frame, like the construct fast path
     //               does. BindThisFromSuperCall checks the value the frame returns.
     if let Some(function) = value_as_ecmascript_function_object(super_constructor)
@@ -812,6 +850,7 @@ fn super_call_with_arguments(
             Err(control) => return control,
         };
     *dst = Value::from_object(result);
+    feedback::record_call_value(vm, call_feedback, *dst);
     SlowPathControl::continue_at(return_pc)
 }
 
