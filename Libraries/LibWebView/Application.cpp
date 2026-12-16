@@ -88,6 +88,7 @@
 #include <LibWebView/PictureInPictureManager.h>
 #include <LibWebView/PictureInPictureWindow.h>
 #include <LibWebView/ProcessType.h>
+#include <LibWebView/ReportSubmission.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/ServiceWorkerCacheStore.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
@@ -3327,10 +3328,33 @@ void Application::bring_up_compositor_process()
     WorkerAgentManager::the().notify_compositor_process_reconnected(m_compositor_generation);
 }
 
+static Function<void()> post_report_through_request_server(URL::URL const& url, Vector<HTTP::Header> headers, ByteString body, Function<void(ReportSubmission::PostResponse)> on_response)
+{
+    RefPtr<Requests::Request> request;
+    if (auto client = Application::request_server_client(IsPrivate::No); !client.is_error())
+        request = client.value()->start_request("POST"sv, url, {}, *HTTP::HeaderList::create(move(headers)), body.bytes(), HTTP::CacheMode::NoStore, HTTP::Cookie::IncludeCredentials::No);
+    if (!request) {
+        on_response({ .had_network_error = true, .response_code = {}, .headers = {}, .body = {} });
+        return {};
+    }
+
+    request->set_buffered_request_finished_callback(
+        [request = request.ptr(), on_response = move(on_response)](u64, Requests::RequestTimingInfo const&, Optional<Requests::NetworkError> const& network_error,
+            HTTP::HeaderList const& response_headers, Optional<u32> response_code, Optional<String> const&,
+            Requests::CacheState, Core::ImmutableBytes payload) {
+            // A request cannot be destroyed from inside its own callback.
+            Core::deferred_invoke([protector = NonnullRefPtr { *request }] { });
+
+            on_response({ .had_network_error = network_error.has_value(), .response_code = response_code, .headers = response_headers.headers(), .body = ByteString::copy(payload.bytes()) });
+        });
+    return [request = request.release_nonnull()] { request->stop(); };
+}
+
 ErrorOr<void> Application::launch_request_server()
 {
     m_request_server_manager = make<RequestServerManager>();
     (void)TRY(m_request_server_manager->browser_instance(*m_default_session));
+    ReportSubmission::set_post_function(post_report_through_request_server);
 
     if (m_browser_options.dns_settings.has_value())
         m_settings->set_dns_settings(m_browser_options.dns_settings.value(), true);
