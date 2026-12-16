@@ -6,10 +6,10 @@
 
 use crate::time_ranges::{BufferedRanges, BufferedRangesScan, Range, TimeRanges, TrackBufferedRanges};
 use ak::time::Duration;
-use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
+use libipc_rust::wire::{Decode, Encode};
 use std::cmp::max;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Encode, Decode)]
 #[repr(u8)]
 pub enum BufferedRangesPolicy {
     EnabledTracks,
@@ -160,24 +160,6 @@ impl DemuxerScanState {
         BufferedRanges {
             time_ranges: intersection,
             resource_is_complete,
-        }
-    }
-}
-
-impl Encode for BufferedRangesPolicy {
-    fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        encoder.encode(&(*self as u8))
-    }
-}
-
-impl Decode for BufferedRangesPolicy {
-    const MIN_ENCODED_SIZE: usize = size_of::<u8>();
-
-    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        match decoder.decode::<u8>()? {
-            0 => Ok(Self::EnabledTracks),
-            1 => Ok(Self::AllTracks),
-            _ => Err(DecodeError::InvalidValue("IPC: Invalid buffered ranges policy")),
         }
     }
 }
