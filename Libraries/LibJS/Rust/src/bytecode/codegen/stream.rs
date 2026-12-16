@@ -1138,8 +1138,10 @@ impl Generator<'_> {
         if exit == Exit::Return {
             self.emit_mov(completion_value, value);
         }
-        let kind =
-            self.add_constant_i32(FINALLY_FIRST_EXIT + i32::try_from(position).expect("a function has few exits"));
+        let kind = self
+            .context
+            .constants
+            .add_i32(FINALLY_FIRST_EXIT + i32::try_from(position).expect("a function has few exits"));
         self.emit_mov(completion_type, kind);
         self.jump(body);
     }
@@ -1177,7 +1179,7 @@ impl Generator<'_> {
         let finally = self.context.stream.finallies.last_mut().expect("an active finally");
         finally.has_normal_completion = true;
         let (completion_type, body) = (finally.completion_type, finally.body);
-        let normal = self.add_constant_i32(FINALLY_NORMAL);
+        let normal = self.context.constants.add_i32(FINALLY_NORMAL);
         self.emit_mov(completion_type, normal);
         self.jump(body);
     }
@@ -1198,7 +1200,7 @@ impl Generator<'_> {
             dst: finally.completion_value,
         });
         self.restore_lexical_environment(finally.entry_environment);
-        let throw = self.add_constant_i32(FINALLY_THROW);
+        let throw = self.context.constants.add_i32(FINALLY_THROW);
         self.emit_mov(finally.completion_type, throw);
         self.bind_label(finally.body);
         finally
@@ -1223,7 +1225,7 @@ impl Generator<'_> {
         for (kind, exit) in arms {
             let target = if exit.is_some() { self.new_label() } else { end_label };
             let next = self.new_label();
-            let kind = self.add_constant_i32(kind);
+            let kind = self.context.constants.add_i32(kind);
             self.emit_comparison_jump(BinaryOp::StrictlyEquals, completion_type, kind, target, next);
             if let Some(exit) = exit {
                 self.bind_label(target);
@@ -2586,7 +2588,7 @@ impl Generator<'_> {
             BinaryOp::BitwiseAnd | BinaryOp::BitwiseOr | BinaryOp::BitwiseXor => self
                 .context
                 .constants
-                .add_number(f64::from(crate::bytecode::constant_fold::to_int32(number))),
+                .add_i32(crate::bytecode::constant_fold::to_int32(number)),
             BinaryOp::LeftShift | BinaryOp::RightShift | BinaryOp::UnsignedRightShift => self
                 .context
                 .constants

@@ -116,7 +116,7 @@ impl Generator<'_> {
                     .iter()
                     .find(|&&(operation, _)| text == operation)
                     .expect("a builtin operation takes the arguments it is declared with");
-                let callee = self.add_constant_abstract_operation(operation);
+                let callee = self.context.constants.add_abstract_operation(operation);
                 let undefined = self.context.constants.add_undefined();
                 self.put_call(dst, callee, undefined, arguments);
             }
@@ -130,13 +130,21 @@ impl Generator<'_> {
         }
         let text = self.tree.name_text(name);
         if text == utf16!("SYMBOL_ITERATOR") {
-            return Some(self.add_constant_well_known_symbol(WellKnownSymbolKind::SymbolIterator));
+            return Some(
+                self.context
+                    .constants
+                    .add_well_known_symbol(WellKnownSymbolKind::SymbolIterator),
+            );
         }
         if text == utf16!("SYMBOL_ASYNC_ITERATOR") {
-            return Some(self.add_constant_well_known_symbol(WellKnownSymbolKind::SymbolAsyncIterator));
+            return Some(
+                self.context
+                    .constants
+                    .add_well_known_symbol(WellKnownSymbolKind::SymbolAsyncIterator),
+            );
         }
         if text == utf16!("MAX_ARRAY_LIKE_INDEX") {
-            return Some(self.add_constant_number(9007199254740991.0));
+            return Some(self.context.constants.add_number(9007199254740991.0));
         }
         None
     }

@@ -171,6 +171,11 @@ impl ConstantTable {
         }
     }
 
+    #[inline(always)]
+    pub fn add_i32(&mut self, value: i32) -> Operand {
+        self.add_number(f64::from(value))
+    }
+
     /// Adds the constant once and caches its index in `slot`.
     #[inline(always)]
     fn add_singleton(values: &mut Vec<ConstantValue>, slot: &mut Option<u32>, value: ConstantValue) -> Operand {
