@@ -779,20 +779,26 @@ impl Generator<'_> {
         }
     }
 
-    /// Creates the environment of a scope.
-    pub(super) fn enter_scope_environment(&mut self, bindings: ScopeBindings, is_catch: bool) -> ScopeEnvironment {
+    /// Creates an empty environment and makes it the running one.
+    fn open_scope_environment(&mut self, is_catch: bool) -> ScopeEnvironment {
         self.note_creates_environment();
         let parent = self.current_lexical_environment();
         let held = self.hold_registers();
         let register = self.held_register();
         self.create_lexical_environment(register, is_catch);
         self.context.scope.scope_environment_depth += 1;
+        ScopeEnvironment { register, parent, held }
+    }
+
+    /// Creates the environment of a scope.
+    pub(super) fn enter_scope_environment(&mut self, bindings: ScopeBindings, is_catch: bool) -> ScopeEnvironment {
+        let environment = self.open_scope_environment(is_catch);
         self.for_each_scope_binding(bindings, |generator, binding| {
             if binding.is_captured {
                 generator.create_lexical_variable(binding);
             }
         });
-        ScopeEnvironment { register, parent, held }
+        environment
     }
 
     pub(super) fn leave_scope_environment(&mut self, environment: ScopeEnvironment) {
@@ -1648,20 +1654,15 @@ impl Generator<'_> {
 
     /// The function expression at `row`, which sees `name` as a binding of its own, in an environment only it sees.
     pub(super) fn value_of_named_function_at_row(&mut self, row: u32, name: Name) {
-        self.note_creates_environment();
         let first_temporary = self.next_temporary();
         let dst = self.temporary();
-        let parent = self.current_lexical_environment();
-        let held = self.hold_registers();
-        let register = self.held_register();
-        self.create_lexical_environment(register, false);
-        self.context.scope.scope_environment_depth += 1;
+        let environment = self.open_scope_environment(false);
         let identifier = self.intern_identifier(name);
         self.create_lexical_binding(identifier, LexicalBindingKind::Immutable);
         let shared_function_data_index = self.register_nested_function(row, None);
         self.put_new_function(dst, shared_function_data_index, None);
         emit_initialize_lexical_binding(self, identifier, dst);
-        self.leave_scope_environment(ScopeEnvironment { register, parent, held });
+        self.leave_scope_environment(environment);
         self.push_value(dst, first_temporary);
     }
 
@@ -1798,14 +1799,8 @@ impl Generator<'_> {
 
     /// The scope of a class starts, whose name is a binding of its own that everything in the class sees.
     pub(super) fn begin_class_scope(&mut self, name: Name) -> ScopeEnvironment {
-        self.note_creates_environment();
-        let parent = self.current_lexical_environment();
-        let held = self.hold_registers();
-        let register = self.held_register();
-        self.create_lexical_environment(register, false);
-        let scope = &mut self.context.scope;
-        scope.scope_environment_depth += 1;
-        scope.block_begin();
+        let environment = self.open_scope_environment(false);
+        self.context.scope.block_begin();
         let binding = ScopeBinding {
             name,
             kind: BindingKind::Const,
@@ -1815,7 +1810,6 @@ impl Generator<'_> {
         let scope = &mut self.context.scope;
         let shadowed = scope.binding_of(name);
         scope.add_scope_binding(binding, shadowed);
-        let environment = ScopeEnvironment { register, parent, held };
         self.push_control(Control::Block {
             environment: Some(environment),
         });
