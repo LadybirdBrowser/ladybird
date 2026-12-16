@@ -1711,17 +1711,13 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             SkiaPainter::start_canvas(canvas, canvas_at_start_of(*target_state));
             canvas.clear(Gfx::to_skia_color(color)); },
         .surface_draw_surface = [](Gfx::PaintingSurface const* target, RustFFI::TargetState const* target_state, Gfx::PaintingSurface const* source, Gfx::IntRect source_rect, Gfx::IntRect target_rect, RustFFI::SurfaceBlend blend, RustFFI::SurfaceSampling sampling) {
-            auto image = source->sk_image_snapshot<sk_sp<SkImage>>();
-            if (!image)
-                return false;
             auto& canvas = canvas_of(target);
             SkAutoCanvasRestore restore_canvas_when_drawn { &canvas, true };
             SkiaPainter::start_canvas(canvas, canvas_at_start_of(*target_state));
             SkPaint paint;
             paint.setBlendMode(blend == RustFFI::SurfaceBlend::Source ? SkBlendMode::kSrc : SkBlendMode::kSrcOver);
             // Only tiles are drawn filtered.
-            Gfx::draw_tile_image_rect(canvas, *image, Gfx::to_skia_rect(source_rect), Gfx::to_skia_rect(target_rect), sampling == RustFFI::SurfaceSampling::Linear, paint);
-            return true; },
+            return source->draw_into(canvas, source_rect, target_rect, sampling == RustFFI::SurfaceSampling::Linear, paint); },
         .flush_surface = [](Gfx::PaintingSurface const* surface) { mutable_surface(surface).flush_and_submit(); },
         .begin_painting = [](void* host, u64 context_id, Gfx::PaintingSurface const* surface, RustFFI::TargetState const* target_state, RustFFI::PaintingResources resources, bool allows_lcd_text, float gain_map_headroom, Compositing::RustFFI::FfiRasterPainter* painter) { *painter = state_of(host).begin_painting(Context { context_id }, mutable_surface(surface), *target_state, resources, allows_lcd_text, gain_map_headroom); },
         .end_painting = [](void* painter) { end_painting(painter); },

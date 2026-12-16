@@ -367,12 +367,10 @@ void SkiaPainter::draw_composited_context(RustFFI::CompositedContextDraw const& 
 // outside the replay.
 void SkiaPainter::draw_surface(RustFFI::SurfaceDraw const& draw)
 {
-    auto image = static_cast<Gfx::PaintingSurface*>(draw.surface)->sk_image_snapshot<sk_sp<SkImage>>();
-    if (!image)
-        return;
+    auto const& source = *static_cast<Gfx::PaintingSurface const*>(draw.surface);
     SkPaint paint;
     paint.setBlendMode(SkBlendMode::kSrcOver);
-    Gfx::draw_tile_image_rect(surface().canvas(), *image, to_skia_rect(draw.source_rect), to_skia_rect(draw.target_rect), draw.filtered, paint);
+    source.draw_into(surface().canvas(), draw.source_rect, draw.target_rect, draw.filtered, paint);
 }
 
 void SkiaPainter::play_command(DrawCanvas const& command)
