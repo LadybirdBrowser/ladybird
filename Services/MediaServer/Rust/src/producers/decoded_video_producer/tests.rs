@@ -11,12 +11,13 @@ use crate::tests::streams::load_test_file;
 use crate::tests::withholding_video_decoder::{WithheldOutputs, WithholdingVideoDecoder};
 use crate::tests::*;
 use ak::ScopeGuard;
+use libmedia_rust::decoder_capabilities::DecoderCapabilities;
 use libmedia_rust::demuxer::ScanStateChangeHandler;
 use libmedia_rust::demuxer_scan_state::DemuxerScanState;
 use libmedia_rust::media_stream::{MediaStream, ReadBlockedChangeHandler};
 use libmedia_rust::seek_mode::SeekMode;
 use libmedia_rust::track_type::TrackType;
-use libmedia_rust::video_decoder_registry::VideoDecoderSet;
+use libmedia_rust::video_decoder_registry::{VideoDecoderRegistration, VideoDecoderSet};
 #[cfg(cpp_media_libraries)]
 use libmediadecoders_rust::decoder_registrations::ffmpeg_video_decoders;
 #[cfg(cpp_media_libraries)]
@@ -1082,6 +1083,56 @@ fn frames_held_by_the_decoder_are_delivered_when_data_becomes_permanently_unavai
     }
     assert!(demuxer.seek_count() > seek_count);
     assert!(demuxer.forced_seek_count() > forced_seek_count);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HandlerCall {
+    Error,
+    Wake,
+}
+
+// A consumer woken by the error status must not get to act on it before the owner hears of the error.
+#[test]
+fn a_decoding_error_is_dispatched_before_the_wake_that_reports_it() {
+    let _installed_decoders = install_test_video_decoders();
+    static CORRUPTING_DECODER: [VideoDecoderRegistration; 1] = [VideoDecoderRegistration::Functions {
+        capabilities: |_| {
+            Some(DecoderCapabilities {
+                smooth: true,
+                power_efficient: true,
+            })
+        },
+        create: |_, _| {
+            Err(DecoderError::with_description(
+                DecoderErrorCategory::Corrupted,
+                "This decoder refuses every stream",
+            ))
+        },
+    }];
+    install_video_decoders(vec![VideoDecoderSet::Registrations(&CORRUPTING_DECODER)]);
+    let _restore_decoders = ScopeGuard::new(restore_test_video_decoders);
+
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let DemuxerAndTrack { demuxer, track } = demuxer_and_video_track_for("./vp9_in_webm.webm");
+    let producer = try_create_producer(&event_loop, demuxer, &track);
+    let handler_calls = Arc::new(Mutex::new(Vec::new()));
+    producer.set_error_handler(Some(Box::new({
+        let handler_calls = handler_calls.clone();
+        move |_| handler_calls.lock().unwrap().push(HandlerCall::Error)
+    })));
+    producer.set_wake_handler(Some(Box::new({
+        let handler_calls = handler_calls.clone();
+        move || handler_calls.lock().unwrap().push(HandlerCall::Wake)
+    })));
+    assert_eq!(producer.peek().status, PipelineStatus::Pending);
+    producer.start();
+
+    assert!(event_loop.pump_until(|| handler_calls.lock().unwrap().len() >= 2, Duration::from_seconds(5)));
+    assert_eq!(
+        handler_calls.lock().unwrap()[..2],
+        [HandlerCall::Error, HandlerCall::Wake]
+    );
+    assert_eq!(producer.peek().status, PipelineStatus::Error);
 }
 
 #[cfg(cpp_media_libraries)]
