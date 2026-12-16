@@ -3235,6 +3235,12 @@ impl InlineLevelIterator {
         self.items.as_slice()
     }
 
+    /// The items this iterator will hand out, excluding those kept only for looking ahead.
+    pub(super) fn remaining_items(&self) -> &[Item] {
+        let items = self.items();
+        &items[..items.len() - self.items_kept_for_looking_ahead]
+    }
+
     pub(crate) fn contains_only_unbreakable_text(
         &self,
         context: &inline_formatting_context::InlineFormattingContext<'_>,

@@ -75,5 +75,15 @@
             const nodes = [...text.childNodes].map(node => JSON.stringify(node.data)).join(" + ");
             println(`${wordBreak} ${nodes}: ${JSON.stringify(softWrapOpportunities(text))}`);
         }
+
+        // A preserved space counts toward the width of the word before it.
+        text.style.wordBreak = "normal";
+        text.style.whiteSpace = "break-spaces";
+        text.style.overflowWrap = "break-word";
+        text.style.width = "120px";
+        for (const content of ["a b cc d e fg h", "a b d ef g h i j", "a b c  d e f g h", "a b c d abcdefgh a b c"]) {
+            text.textContent = content;
+            println(`break-spaces ${JSON.stringify(softWrapOpportunities(text))}`);
+        }
     });
 </script>

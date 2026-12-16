@@ -3462,6 +3462,55 @@ impl<'context> InlineFormattingContext<'context> {
         )
     }
 
+    /// With break-spaces, a word and the space after it wrap together. While each next pair of
+    /// space and word fits, including the space that would follow, neither a soft wrap nor an
+    /// overflow break can split it. Keep building the same fragments without testing each break.
+    fn append_fitting_words<'builder>(
+        &'builder self,
+        iterator: &mut inline_level_iterator::InlineLevelIterator,
+        line_builder: &mut line_builder::LineBuilder<'builder, 'context>,
+        node: Node,
+        style: StyleValues<'_>,
+        mut item_index: usize,
+    ) {
+        let Some(mut remaining) = line_builder.remaining_inline_size_for_soft_wrap() else {
+            return;
+        };
+        while let [space, word, after, ..] = iterator.remaining_items() {
+            let prepared = iterator.prepared_content();
+            let plain_text = |item: &inline_level_iterator::Item| {
+                item.node == node
+                    && item.type_ == inline_level_iterator::ItemType::Text
+                    && item.length_in_node != 0
+                    && !item.is_collapsible_whitespace
+                    && item.inline_size >= CssPixels::default()
+                    && !item.carries_inline_box_edges()
+                    && !item.continues_grapheme(prepared)
+            };
+            if !plain_text(space)
+                || !plain_text(word)
+                || !plain_text(after)
+                || !space.is_whitespace(self, prepared)
+                || word.is_whitespace(self, prepared)
+                || word.trailing_whitespace.length_in_code_units != 0
+                || !after.is_whitespace(self, prepared)
+                || space.has_soft_wraps(prepared)
+                || word.has_soft_wraps(prepared)
+                || remaining - space.inline_size - word.inline_size < after.inline_size
+            {
+                break;
+            }
+            remaining -= space.inline_size;
+            remaining -= word.inline_size;
+            let mut space = iterator.take_next_item();
+            line_builder.append_text_item(&mut space, iterator.prepared_content(), style);
+            let mut word = iterator.take_next_item();
+            item_index += 2;
+            self.set_current_line_start_offset(item_index, word.offset_in_node);
+            line_builder.append_text_item(&mut word, iterator.prepared_content(), style);
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     /// Breaks the items left in `iterator` into lines with `line_builder`. `item_count` is the number of items the
     /// iterator started with.
@@ -3483,6 +3532,15 @@ impl<'context> InlineFormattingContext<'context> {
         let mut stopped_at_line_limit = false;
         let mut needs_float_fitting = !float_fit_trial;
         let has_tabs = !iterator.prepared_content().tab_stops.is_empty();
+        // A discarded run still visits every item to verify the result against the general path.
+        let can_append_fitting_words = !has_tabs
+            && !iterator.has_empty_inline_boxes()
+            && !iterator.prepared_content().has_soft_hyphen
+            && !self.parent.has_line_clamp()
+            && !float_fit_trial
+            && line_limit.is_none()
+            && consumed_item_nodes.is_none()
+            && !self.pass.is_discarded_run();
         let mut last_text_style = None;
         loop {
             if float_fit_trial && line_builder.float_refit().is_some() {
@@ -4016,6 +4074,14 @@ impl<'context> InlineFormattingContext<'context> {
                         });
                     }
                     line_builder.append_text_item(&mut item, iterator.prepared_content(), style);
+                    // The last word leaves the same state as this one, including the opportunity
+                    // for a break after overflow-breakable text.
+                    if can_append_fitting_words
+                        && item_state.previous_text_item_allows_overflow_break_after
+                        && style.white_space_collapse() == white_space_collapse::BREAK_SPACES
+                    {
+                        self.append_fitting_words(iterator, line_builder, item.node, style, item_index);
+                    }
                 }
             }
         }
