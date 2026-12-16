@@ -637,7 +637,11 @@ fn handle_attribute_changes_of(
     };
     let class_has_steps = element.class_id().steps() & class_step != 0;
     let has_own_steps = class_has_steps && has_own_cxx_attribute_change_steps(element, parts);
-    if !style_engine_hears && !has_own_steps && run_core_attribute_change_steps(element, name_facts) {
+    if !style_engine_hears
+        && !has_own_steps
+        && (run_core_attribute_change_steps(element, name_facts)
+            || (changed_element != ChangedElement::Any && base_steps_need_existing_element(parts)))
+    {
         // NB: These were all the attribute change steps for the change.
     } else if has_attribute_change_steps(
         has_own_steps,
@@ -739,6 +743,18 @@ fn handle_attribute_changes_of(
             bump_dom_tree_version_for_attribute_change(main_thread, element);
         }
     }
+}
+
+/// Element::run_attribute_change_steps() updates spell checking for these names and the
+/// input method for a focused readonly control. An element the fragment parser just made
+/// has no text to check, no focus and no style node. Its class still runs its own steps.
+fn base_steps_need_existing_element(name: &QualifiedNameImpl) -> bool {
+    name.local_name_facts() & LOCAL_NAME_HAS_BASE_STEPS_FOR_NEW_VALUE != 0
+        && name.namespace().is_none()
+        && matches!(
+            name.local_name().units(),
+            Utf16StringUnits::Ascii(b"spellcheck" | b"readonly" | b"disabled" | b"type")
+        )
 }
 
 /// Answers whether the attribute change steps of every element for a change to its attribute without a namespace whose
