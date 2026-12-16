@@ -613,9 +613,9 @@ Hub::UIInfo Application::current_ui_info() const
 ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
 {
     auto hub_path = TRY(hub_executable_path());
-#    if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX)
     auto hub_executable = WebView::open_helper_executable(hub_path);
-#    endif
+#endif
 
 #if defined(LADYBIRD_HAS_TRANSLATOR)
     m_translator = create_platform_translator();
@@ -689,10 +689,10 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
             .executable = hub_path,
             .arguments = round_arguments,
         };
-#    if defined(AK_OS_LINUX)
+#if defined(AK_OS_LINUX)
         if (hub_executable.is_valid())
             spawn_options.executable_fd = hub_executable.fd();
-#    endif
+#endif
 
 #if defined(AK_OS_MACOS)
         auto port_a_recv = TRY(Core::MachPort::create_with_right(Core::MachPort::PortRight::Receive));
