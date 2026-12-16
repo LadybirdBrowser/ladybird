@@ -6609,7 +6609,7 @@ impl LayoutNodeArena {
                 }
                 debug_assert!(previous < self.pre_order_label_of_subtree_successor(root));
             }
-            self.note_new_layout_subtree_attached(first_child);
+            self.note_new_layout_subtrees_attached([first_child]);
             return;
         }
         let lower = self.node_pre_order_label(root);
@@ -6638,7 +6638,7 @@ impl LayoutNodeArena {
         }
         // NB: Every row of the subtree is new, so none is populated and all of them share the box whose paint order
         //     the first of them damages.
-        self.note_new_layout_subtree_attached(first_child);
+        self.note_new_layout_subtrees_attached([first_child]);
     }
 
     fn note_child_attached(&mut self, parent: NodeSlotId, child: NodeSlotId) {

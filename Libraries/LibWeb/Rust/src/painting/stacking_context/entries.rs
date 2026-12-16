@@ -433,22 +433,30 @@ impl LayoutNodeArena {
         self.drop_stacking_context_entries_of_root(slot);
     }
 
-    /// Notes that `subtree_root` was attached with rows no layout pass has populated, as
-    /// [`Self::note_layout_subtree_attached`] notes any subtree: the new parent lists the subtree from now on, and no row
-    /// in it has paint to damage.
-    pub(crate) fn note_new_layout_subtree_attached(&mut self, subtree_root: NodeSlotId) {
+    /// Notes the subtrees attached with rows no layout pass has populated. The new parent lists each
+    /// subtree from now on, and no row in any of them has paint to damage.
+    pub(crate) fn note_new_layout_subtrees_attached(&mut self, roots: impl IntoIterator<Item = NodeSlotId>) {
         if self.paintable_row_count() == 0 {
             return;
         }
-        #[cfg(debug_assertions)]
-        {
-            let mut cursor = Some(subtree_root);
-            while let Some(node) = cursor {
-                debug_assert!(!self.paintable_row_is_populated(node));
-                cursor = self.next_node_in_layout_subtree_in_pre_order(subtree_root, node);
+        let mut previous_parent = None;
+        for root in roots {
+            #[cfg(debug_assertions)]
+            {
+                let mut cursor = Some(root);
+                while let Some(node) = cursor {
+                    debug_assert!(!self.paintable_row_is_populated(node));
+                    cursor = self.next_node_in_layout_subtree_in_pre_order(root, node);
+                }
+            }
+            // Both the paint order owner and the owner of any line are found from the
+            // parent for an unpainted row. Siblings change the same owners together.
+            let parent = self.node_parent_if_live(root);
+            if parent != previous_parent {
+                self.note_enclosing_paint_order_change(root);
+                previous_parent = parent;
             }
         }
-        self.note_enclosing_paint_order_change(subtree_root);
     }
 
     pub(crate) fn note_layout_subtree_attached(&mut self, subtree_root: NodeSlotId) {
