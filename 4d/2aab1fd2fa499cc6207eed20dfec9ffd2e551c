@@ -1,0 +1,9 @@
+Ladybird draws U+26EC at the start of a line in Arial with the same
+glyph as an explicit request for Apple Symbols. Chrome 159.0.8154.58,
+Firefox 151.0, and WebKit 26.5 all gave the same result after aligning
+the ink of the two glyphs.
+
+Blink asks CoreText for a substitute through the fallback path in
+FontCache::PlatformFallbackFontForCharacter(). Gecko asks CoreText
+in CoreTextFontList::PlatformGlobalFontFallback(), and WebKit in
+FontCache::systemFallbackForCharacterCluster().
