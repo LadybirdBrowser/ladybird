@@ -1,0 +1,20 @@
+Element first set to an empty list: []
+Element set to the same elements: [a, b], [a, b] same
+Element set to the elements in another order: [a, b], [b, a]
+Element set to a repeated element: [a, b], [a, a]
+Element set to an empty list twice: [a], [], [] same
+Element set to null and back: true
+Element set to null and read: null
+Element set back after the read: false
+ElementInternals first set to an empty list: []
+ElementInternals set to the same elements: [a, b], [a, b] same
+ElementInternals set to the elements in another order: [a, b], [b, a]
+ElementInternals set to a repeated element: [a, b], [a, a]
+ElementInternals set to an empty list twice: [a], [], [] same
+ElementInternals set to null and back: true
+ElementInternals set to null and read: null
+ElementInternals set back after the read: false
+attribute set to the same IDs: [a, b], [a, b] same
+attribute set to the IDs in another order: [a, b], [b, a]
+attribute set to a repeated ID: [a, b], [a, a]
+attribute and then the same elements: [a, b], [a, b] same

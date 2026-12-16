@@ -5037,13 +5037,13 @@ void set_cached_reflected_element_array(DOM::Element& element, WrapperWorld cons
 }
 
 // Used by the [SameObject]-like cache checks of the reflected FrozenArray<Element>? attributes.
-bool cached_reflected_element_array_contains_same_elements(GC::Ptr<GC::ForeignCell> array, Optional<GC::RootVector<GC::Ref<DOM::Element>>> const& elements)
+bool cached_reflected_element_array_contains_same_elements(GC::Ptr<GC::ForeignCell> array, GC::RootVector<GC::Ref<DOM::Element>> const& elements)
 {
-    if (!array || !elements.has_value())
-        return !array && !elements.has_value();
+    if (!array)
+        return false;
 
     static_assert(sizeof(GC::Ref<DOM::Element>) == sizeof(DOM::Element*));
-    return web_bindings_frozen_element_array_contains_same_elements(*array, reinterpret_cast<DOM::Element* const*>(elements->data()), elements->size());
+    return web_bindings_frozen_element_array_contains_same_elements(*array, reinterpret_cast<DOM::Element* const*>(elements.data()), elements.size());
 }
 
 }

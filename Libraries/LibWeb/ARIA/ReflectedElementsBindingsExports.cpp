@@ -71,13 +71,17 @@ static GC::ForeignCell* reflected_elements_attribute(DOM::Element& element, Bind
 {
     auto elements = element.get_the_attribute_associated_elements(content_attribute, explicitly_set_attribute_elements(element, content_attribute));
 
-    // NB: The getter returns the same frozen array for as long as it holds the same elements, as [SameObject] would.
-    auto cached_array = Bindings::cached_reflected_element_array(element, wrapper_world, content_attribute);
-    if (Bindings::cached_reflected_element_array_contains_same_elements(cached_array, elements))
-        return cached_array.ptr();
-
-    if (!elements.has_value())
+    if (!elements.has_value()) {
+        Bindings::set_cached_reflected_element_array(element, wrapper_world, content_attribute, nullptr);
         return nullptr;
+    }
+
+    // NB: The getter returns the same frozen array for as long as it holds the same elements, as [SameObject] would.
+    // AD-HOC: An empty list does not equal the initial cached attr-associated elements, whose object is null.
+    //         https://github.com/whatwg/html/pull/12148
+    auto cached_array = Bindings::cached_reflected_element_array(element, wrapper_world, content_attribute);
+    if (Bindings::cached_reflected_element_array_contains_same_elements(cached_array, *elements))
+        return cached_array.ptr();
 
     static_assert(sizeof(GC::Ref<DOM::Element>) == sizeof(DOM::Element*));
     auto array = create_frozen_array(context, reinterpret_cast<DOM::Element* const*>(elements->data()), elements->size());
@@ -85,9 +89,8 @@ static GC::ForeignCell* reflected_elements_attribute(DOM::Element& element, Bind
     return array;
 }
 
-// Sets a reflected Element? or FrozenArray<Element>? attribute of the element, whose wrapper is in the wrapper world, to
-// null or to the elements.
-static void set_reflected_element_attribute(DOM::Element& element, Bindings::WrapperWorld const& wrapper_world, Utf16FlyString const& content_attribute, bool is_list, bool is_null, DOM::Element* const* elements, size_t count)
+// Sets a reflected Element? or FrozenArray<Element>? attribute of the element to null or to the elements.
+static void set_reflected_element_attribute(DOM::Element& element, Utf16FlyString const& content_attribute, bool is_list, bool is_null, DOM::Element* const* elements, size_t count)
 {
     if (!is_list) {
         if (is_null) {
@@ -99,8 +102,6 @@ static void set_reflected_element_attribute(DOM::Element& element, Bindings::Wra
         set_explicitly_set_attribute_element(element, content_attribute, elements[0]);
         return;
     }
-
-    Bindings::set_cached_reflected_element_array(element, wrapper_world, content_attribute, nullptr);
 
     if (is_null) {
         set_explicitly_set_attribute_elements(element, content_attribute, {});
@@ -122,7 +123,7 @@ extern "C" {
 // Called by Bindings/Rust/src/bindings/reflection.rs.
 DOM::Element* web_aria_reflected_element_attribute(DOM::Element* element, FlatPtr content_attribute);
 GC::ForeignCell* web_aria_reflected_elements_attribute(DOM::Element* element, Bindings::WrapperWorld const*, FlatPtr content_attribute, void* context, CreateFrozenArray);
-void web_aria_set_reflected_element_attribute(DOM::Element* element, Bindings::WrapperWorld const*, FlatPtr content_attribute, bool is_list, bool is_null, DOM::Element* const* elements, size_t count);
+void web_aria_set_reflected_element_attribute(DOM::Element* element, FlatPtr content_attribute, bool is_list, bool is_null, DOM::Element* const* elements, size_t count);
 
 DOM::Element* web_aria_reflected_element_attribute(DOM::Element* element, FlatPtr content_attribute)
 {
@@ -134,9 +135,9 @@ GC::ForeignCell* web_aria_reflected_elements_attribute(DOM::Element* element, Bi
     return reflected_elements_attribute(*element, *wrapper_world, Utf16FlyString::from_raw(content_attribute), context, create_frozen_array);
 }
 
-void web_aria_set_reflected_element_attribute(DOM::Element* element, Bindings::WrapperWorld const* wrapper_world, FlatPtr content_attribute, bool is_list, bool is_null, DOM::Element* const* elements, size_t count)
+void web_aria_set_reflected_element_attribute(DOM::Element* element, FlatPtr content_attribute, bool is_list, bool is_null, DOM::Element* const* elements, size_t count)
 {
-    set_reflected_element_attribute(*element, *wrapper_world, Utf16FlyString::from_raw(content_attribute), is_list, is_null, elements, count);
+    set_reflected_element_attribute(*element, Utf16FlyString::from_raw(content_attribute), is_list, is_null, elements, count);
 }
 }
 
