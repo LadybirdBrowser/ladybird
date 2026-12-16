@@ -10,7 +10,7 @@ use crate::codecs::aac;
 use crate::container_id::{ContainerID, ContainerMimeType};
 use crate::decoder_capabilities::DecoderCapabilities;
 use ak::parse_ascii_digits;
-use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
+use libipc_rust::wire::{Decode, Encode};
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug)]
@@ -20,7 +20,7 @@ pub struct MimeTypeView<'a> {
     pub parameters: &'a HashMap<String, String>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Encode, Decode)]
 #[repr(u8)]
 pub enum MediaSupport {
     NotSupported,
@@ -28,7 +28,7 @@ pub enum MediaSupport {
     Probably,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct MediaSupportInfo {
     pub support: MediaSupport,
     pub capabilities: DecoderCapabilities,
@@ -74,34 +74,6 @@ pub fn codec_implied_by_file_container(mime_type: ContainerMimeType) -> Option<P
         | ContainerID::Ogg
         | ContainerID::WAV
         | ContainerID::WebM => None,
-    }
-}
-
-impl Encode for MediaSupportInfo {
-    fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        encoder.encode(&(self.support as u8))?;
-        encoder.encode(&self.capabilities)?;
-        Ok(())
-    }
-}
-
-impl Decode for MediaSupportInfo {
-    const MIN_ENCODED_SIZE: usize = size_of::<u8>() + DecoderCapabilities::MIN_ENCODED_SIZE;
-
-    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let mut info = MediaSupportInfo::default();
-        let support = decoder.decode::<u8>()?;
-        if support > MediaSupport::Probably as u8 {
-            return Err(DecodeError::InvalidValue("IPC: Invalid media support value"));
-        }
-        info.support = match support {
-            0 => MediaSupport::NotSupported,
-            1 => MediaSupport::Maybe,
-            2 => MediaSupport::Probably,
-            _ => unreachable!(),
-        };
-        info.capabilities = decoder.decode::<DecoderCapabilities>()?;
-        Ok(info)
     }
 }
 
