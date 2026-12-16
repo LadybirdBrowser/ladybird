@@ -1,0 +1,2 @@
+transitionend rgb(36, 36, 36)
+animationend 0.5

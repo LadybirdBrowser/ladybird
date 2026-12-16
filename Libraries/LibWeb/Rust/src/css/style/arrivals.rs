@@ -103,7 +103,7 @@ impl Arrivals {
 
     pub(super) fn request_frame_for_first_recorded_input(&self, host: &DocumentHost, document: NodeRef, flush: bool) {
         let flush = flush && document.document_core().may_have_deferred_style_change_event();
-        if !flush && (self.pending.get() > 0 || host.engine_memo().has_unpublished_writes()) {
+        if !flush && (self.pending.get() > 0 || host.engine_memo().has_unpublished_element_writes()) {
             return;
         }
         // SAFETY: The document is live.
