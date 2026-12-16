@@ -1,0 +1,16 @@
+Ladybird uses a legend’s display to choose its box, and blockifies
+only a fieldset’s rendered legend, leaving computed style alone.
+Gecko’s nsCSSFrameConstructor::AddFrameConstructionItemsInternal()
+selects the rendered legend, and FindDataForContent() blockifies
+its display for frame construction.
+
+Blink’s StyleAdjuster::AdjustStyleForHTMLElement() and WebKit’s
+Style::Adjuster::adjust() blockify all legends at computed-value
+time. LayoutFieldset::AddChild() and RenderBlock::findFieldsetLegend()
+still pick the first in-flow legend for the fieldset border.
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 all placed a
+table legend over the border. Firefox alone kept table parts and
+inline boxes outside a fieldset, and passed all nine subtests of
+legend-sans-fieldset-display.html. Ladybird follows HTML and Gecko
+so a legend outside a fieldset can be a table caption or a cell.
