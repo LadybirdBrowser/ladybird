@@ -1,0 +1,9 @@
+Ladybird draws the ellipsis in the font of the block when a run of
+Cyrillic text ends in a face with no U+2026. Chrome 159.0.8154.58,
+Firefox 151.0, and WebKit 26.5 all matched three letters followed by
+a literal U+2026, pixel for pixel.
+
+Blink uses the primary font in LineTruncator, Gecko passes the block
+to MakeEllipsisTextRun() in TextOverflow::GetEllipsisTextRun(), and
+WebKit measures the ellipsis with the root font cascade in the inline
+line builder, in trailingEllipsisVisualRectAfterTruncation().
