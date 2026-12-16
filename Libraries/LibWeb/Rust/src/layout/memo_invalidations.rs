@@ -122,8 +122,8 @@ impl MemoInvalidations {
                 in_flow_block_cache.remove_slot(slot);
             } else if notes.fragment_cache_epoch_bumped {
                 let node = NodeSlotId::new(slot, notes.generation);
-                for _ in 0..notes.structural_inline_changes {
-                    run_cache.note_inline_layout_damage(node);
+                if notes.structural_inline_changes != 0 {
+                    run_cache.note_inline_layout_damage(node, notes.structural_inline_changes);
                 }
                 run_cache.note_invalidated_entry(node);
             }

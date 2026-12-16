@@ -730,7 +730,7 @@ impl FcRunCacheStore {
         self.forget_inline_layout_damage(slot);
     }
 
-    pub(crate) fn note_inline_layout_damage(&mut self, box_: Node) {
+    pub(crate) fn note_inline_layout_damage(&mut self, box_: Node, changes: u32) {
         if !self.slot_holds_entries(box_.slot_index()) {
             return;
         }
@@ -742,10 +742,10 @@ impl FcRunCacheStore {
         if entry.generation != box_.generation() {
             *entry = InlineLayoutDamage {
                 generation: box_.generation(),
-                structural_epoch_bumps: 1,
+                structural_epoch_bumps: changes,
             };
         } else {
-            entry.structural_epoch_bumps = entry.structural_epoch_bumps.wrapping_add(1);
+            entry.structural_epoch_bumps = entry.structural_epoch_bumps.wrapping_add(changes);
         }
     }
 
@@ -1613,7 +1613,7 @@ mod tests {
             entry(at(300), 1, Some(root_with_a_descendant()), 0),
             nothing_is_committed,
         );
-        store.note_inline_layout_damage(box_);
+        store.note_inline_layout_damage(box_, 1);
         store.store(box_, entry(at(320), 3, None, 0), nothing_is_committed);
         let damaged_validity = FcRunCacheValidity {
             slot_generation: 1,
@@ -1626,7 +1626,7 @@ mod tests {
             damaged.key.input.available_space.inline_size,
             AvailableSize::definite(px(300))
         );
-        store.note_inline_layout_damage(box_);
+        store.note_inline_layout_damage(box_, 1);
         assert!(
             store
                 .structurally_damaged_entry(box_, damaged_validity, &at(300))
