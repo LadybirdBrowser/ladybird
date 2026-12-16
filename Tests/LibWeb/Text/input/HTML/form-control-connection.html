@@ -1,0 +1,32 @@
+<!doctype html>
+<style>
+    input:placeholder-shown { margin-left: 12px; }
+    fieldset:invalid, form:invalid { margin-right: 34px; }
+</style>
+<div id="container"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        container.innerHTML = '<div><input required placeholder="Name"><button>Submit</button></div>';
+        const row = container.firstChild;
+        const input = row.firstChild;
+        const button = row.lastChild;
+        println(`No form: ${input.form === null}, ${button.form === null}`);
+        println(`Placeholder: ${getComputedStyle(input).marginLeft}`);
+
+        const external = document.createElement("input");
+        external.setAttribute("form", "later");
+        container.append(external);
+
+        const form = document.createElement("form");
+        form.id = "later";
+        const fieldset = document.createElement("fieldset");
+        form.append(fieldset);
+        container.append(form);
+        fieldset.append(row);
+        println(`Form owners: ${input.form === form}, ${button.form === form}, ${external.form === form}`);
+        println(`Invalid: ${getComputedStyle(fieldset).marginRight}, ${getComputedStyle(form).marginRight}`);
+        row.remove();
+        println(`Removed: ${input.form === null}, ${button.form === null}, ${form.matches(":valid")}`);
+    });
+</script>

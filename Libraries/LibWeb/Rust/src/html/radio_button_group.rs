@@ -628,14 +628,18 @@ pub unsafe extern "C" fn rust_html_input_update_radio_button_group_registration(
     update_radio_button_group_registration(&mut main_thread, input);
 }
 
+/// Only radio buttons and inputs still registered with a group have a registration to update.
+#[inline]
+pub(crate) fn needs_registration_update(input: NodeRef) -> bool {
+    type_state(input) == INPUT_TYPE_STATE_RADIO_BUTTON || registered_scope(input).is_some()
+}
+
 /// Registers `input`, an input element, with the radio button group it is in now, where it is a radio button or is
 /// registered with a group.
 pub(crate) fn update_radio_button_group_registration_if_needed(main_thread: &mut MainThread<'_>, input: NodeRef) {
-    // NB: An element that is not a radio button and is registered with no group has nothing to update.
-    if type_state(input) != INPUT_TYPE_STATE_RADIO_BUTTON && registered_scope(input).is_none() {
-        return;
+    if needs_registration_update(input) {
+        update_radio_button_group_registration(main_thread, input);
     }
-    update_radio_button_group_registration(main_thread, input);
 }
 
 /// Has the radio button group of `input`, an input element, count its required members anew, after its required
