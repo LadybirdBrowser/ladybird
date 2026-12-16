@@ -533,6 +533,7 @@ impl LayoutNodeArena {
             && !node_facts::node_is_fragmented_inline(data, node_facts::node_style_view(data))
             && self.paintable_rows().paintable_row_is_populated(parent)
             && !self.subtree_may_affect_anchor_positioning(child, inserting)
+            && !self.abspos_child_may_affect_text_box_trim(parent, child)
     }
 
     /// Layout inputs for a new absolutely positioned box, derived from its parent's committed
@@ -664,9 +665,18 @@ impl LayoutNodeArena {
         })
     }
 
+    /// A static position marker can occupy the first or last line, changing which
+    /// of its siblings receive the trim, even if insets place the box.
+    fn abspos_child_may_affect_text_box_trim(&self, parent: NodeSlotId, child: NodeSlotId) -> bool {
+        self.text_box_trim_sides(parent).is_some()
+            && self
+                .style_view(child)
+                .is_some_and(|style| style.display_before_box_type_transformation().is_inline_outside())
+    }
+
     /// An absolutely positioned child left `parent`, which is its containing block.
-    /// Unless the removed subtree affects anchor positioning, only the cached runs that still
-    /// describe it and the scrollable overflow it contributed to are invalidated.
+    /// Unless the removal affects anchor positioning or line trimming, only the cached runs
+    /// that still describe it and the scrollable overflow it contributed to are invalidated.
     pub(crate) fn note_contained_abspos_child_removal(&mut self, parent: NodeSlotId, child: NodeSlotId) {
         if !self.can_confine_abspos_child_change(parent, child, false) {
             self.set_needs_layout_update(parent, true);

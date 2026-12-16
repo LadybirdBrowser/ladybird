@@ -44,6 +44,7 @@ crate::render_state::held_node_entries!();
 mod installed_styles;
 pub(crate) mod main_thread_entries;
 mod planned_rows;
+mod text_box_trim;
 
 pub(crate) use installed_styles::{ElementInstall, StyledRows};
 pub(crate) use planned_rows::{
@@ -1373,6 +1374,10 @@ pub(crate) struct LayoutNodeArena {
     may_have_auto_content_visibility: bool,
     /// Whether a row has ever been given a style with a scroll snap type.
     may_have_scroll_snap_areas: bool,
+    /// Boxes that may trim different lines since the last layout.
+    pending_text_box_trim: CowSet<NodeSlotId>,
+    /// Only the boxes reached by text-box-trim have an entry.
+    text_box_trim: CowMap<NodeSlotId, text_box_trim::TrimmedBox>,
     /// The rows whose replaced content facts each layout derives again, each once, which a row leaves as it dies: see
     /// [`Self::enroll_node_for_replaced_content_facts_sync`].
     nodes_enrolled_for_replaced_content_facts_sync: Vec<NodeSlotId>,
@@ -1420,6 +1425,8 @@ impl LayoutNodeArena {
             + self.first_rows_by_style_node.texts.row_bytes()
             + self.bound_rows.elements.heap_size(&mut report.sizer, |_, _| 0)
             + self.bound_rows.texts.heap_size(&mut report.sizer, |_, _| 0)
+            + self.pending_text_box_trim.heap_size()
+            + self.text_box_trim.heap_size()
             + self.committed_link_holders.row_bytes()
             + self.pre_order_labels.row_bytes()
             + self.free_list.row_bytes()
@@ -1546,6 +1553,8 @@ impl LayoutNodeArena {
             display_contents_text_wrappers: Default::default(),
             may_have_auto_content_visibility: false,
             may_have_scroll_snap_areas: false,
+            pending_text_box_trim: CowSet::default(),
+            text_box_trim: CowMap::default(),
             nodes_enrolled_for_replaced_content_facts_sync: Vec::new(),
             owned_image_natural_sizes: Default::default(),
             document_svg_root_natural_size: None,
@@ -1991,6 +2000,9 @@ impl LayoutNodeArena {
             self.rows_positioned_against_implicit_anchor.remove(&id);
         }
         self.pre_order_labels[index as usize] = 0;
+        if !self.text_box_trim.is_empty() {
+            self.forget_text_box_trim(id);
+        }
         self.partial_relayout_boundary_roots.note_freed(id);
         self.metadata_mut(index).set_occupied(false);
         self.forget_row_sharing_dom_node(id);
@@ -6396,24 +6408,20 @@ impl LayoutNodeArena {
         fragments
     }
 
-    /// The node's group payload pointer array, read in place from the
-    /// Rust-owned style container that NodeData.style addresses. The node's
-    /// retained immutable ComputedValues owns the container, and the pointer
-    /// is only replaced between passes, so the array stays valid for as long
-    /// as the node occupies its arena slot.
-    /// Notes that `slot` was given a style with `content-visibility: auto`, if it was, so that
-    /// every layout commit from then on collects the boxes with it, and with a scroll snap type,
-    /// so that the scroll containers builds make from then on go to the document.
+    /// Remember which features the document uses. For text-box-trim, record the
+    /// boxes that start trimming lines and those that may have stopped.
     fn note_row_style(&mut self, slot: NodeSlotId) {
-        if self.may_have_auto_content_visibility && self.may_have_scroll_snap_areas {
-            return;
+        let style = self.style_view(slot);
+        let has_auto_content_visibility =
+            style.is_some_and(|style| style.content_visibility() == crate::css::css_enums::content_visibility::AUTO);
+        let has_scroll_snap_area = style.is_some_and(|style| {
+            style.misc_interaction().scroll_snap_strictness != crate::css::css_enums::scroll_snap_strictness::NONE
+        });
+        if style.is_some_and(|style| style.text_box_trim() != crate::css::css_enums::text_box_trim::NONE)
+            || self.text_box_trim.contains_key(&slot)
+        {
+            self.pending_text_box_trim.insert(slot);
         }
-        let Some(style) = self.style_view(slot) else {
-            return;
-        };
-        let has_auto_content_visibility = style.content_visibility() == crate::css::css_enums::content_visibility::AUTO;
-        let has_scroll_snap_area =
-            style.misc_interaction().scroll_snap_strictness != crate::css::css_enums::scroll_snap_strictness::NONE;
         self.may_have_auto_content_visibility |= has_auto_content_visibility;
         self.may_have_scroll_snap_areas |= has_scroll_snap_area;
     }
@@ -6427,6 +6435,11 @@ impl LayoutNodeArena {
         self.may_have_scroll_snap_areas
     }
 
+    /// The node's group payload pointer array, read in place from the
+    /// Rust-owned style container that NodeData.style addresses. The node's
+    /// retained immutable ComputedValues owns the container, and the pointer
+    /// is only replaced between passes, so the array stays valid for as long
+    /// as the node occupies its arena slot.
     #[inline]
     pub(crate) fn style_view(&self, id: NodeSlotId) -> Option<ComputedValuesView<'_>> {
         Self::row_style_view(self.data(id))
@@ -6534,6 +6547,10 @@ impl LayoutNodeArena {
             !self.layout_pass_is_running(),
             "a node's committed fragments became stale while a layout pass ran"
         );
+        // A change below a trimmed box can move the first or last line to another child.
+        if self.text_box_trim.contains_key(&node) {
+            self.pending_text_box_trim.insert(node);
+        }
         self.memo_invalidations
             .note_fragment_cache_epoch_bumped(node, invalidation, reset_intrinsic_sizes);
     }
@@ -7231,8 +7248,7 @@ pub extern "C" fn render_state_known_layout_staleness(host: &DocumentHost) -> Ff
     }
 }
 
-/// Refreshes the text content and replaced-content facts of every node enrolled since the last
-/// sync, ahead of a pass that caches them.
+/// Refreshes text content, replaced-content facts and line trimming ahead of a pass that caches them.
 pub(crate) fn sync_enrolled_content_for_layout(arena: &mut LayoutNodeArena) {
     for node in arena.pending_text_nodes_for_content_sync() {
         // Detached nodes retain enrollment until a parent supplies their style.
@@ -7243,6 +7259,9 @@ pub(crate) fn sync_enrolled_content_for_layout(arena: &mut LayoutNodeArena) {
     }
     arena.retire_built_text_rows_awaiting_sync();
     arena.sync_enrolled_replaced_content_facts();
+    if !arena.pending_text_box_trim.is_empty() {
+        arena.sync_text_box_trim();
+    }
 }
 
 const _: () = {
@@ -7864,16 +7883,14 @@ mod tests {
     #[test]
     fn an_anonymous_box_stamped_by_the_arena_keeps_its_style_record_until_freed() {
         let mut arena = LayoutNodeArena::new();
-        // The rows' styles hold no group, so the arena is told up front what it would read from them.
-        arena.may_have_auto_content_visibility = true;
-        arena.may_have_scroll_snap_areas = true;
+        let style = crate::css::style::layout_style::LayoutScratchStyle::over_defaults(|_| {});
         let slot = arena.allocate_unbound();
         arena.stamp_anonymous_box(
             slot,
             NodeKind::InlineNode,
             DerivedStyleRecord {
                 record: 7,
-                payloads: crate::layout::node_data::LayoutStyleRef::dangling(),
+                payloads: style.style(),
             },
         );
         assert_eq!(arena.data(slot).kind.get(), NodeKind::InlineNode);
@@ -7883,7 +7900,7 @@ mod tests {
         assert!(arena.node_style_record_is_derived(slot));
 
         let element = arena.allocate(test_construction_facts_with_kind(NodeKind::InlineNode));
-        arena.set_node_style(element, 9, Some(crate::layout::node_data::LayoutStyleRef::dangling()));
+        arena.set_node_style(element, 9, Some(style.style()));
         assert_eq!(arena.node_style_record(element), 9);
         assert!(!arena.node_style_record_is_derived(element));
 

@@ -1,0 +1,16 @@
+no trim: trimmed=false, matches full layout=true
+trim first line: trimmed=true, matches full layout=true
+static position marker before first block: trimmed=false, matches full layout=true
+remove marker: trimmed=true, matches full layout=true
+marker beside outside float: trimmed=false, matches full layout=true
+remove marker beside outside float: trimmed=true, matches full layout=true
+trim last line in a flow root: trimmed=true, matches full layout=true
+static position marker after last block: trimmed=false, matches full layout=true
+remove last marker: trimmed=true, matches full layout=true
+append sibling: trimmed=false, matches full layout=true
+remove sibling: trimmed=true, matches full layout=true
+remove trim: trimmed=false, matches full layout=true
+orthogonal flow: trimmed=false, matches full layout=true
+trim inside orthogonal flow: trimmed=true, matches full layout=true
+block trim with padding: trimmed=false, matches full layout=true
+remove padding: trimmed=true, matches full layout=true
