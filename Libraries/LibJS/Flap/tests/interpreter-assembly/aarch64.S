@@ -69,7 +69,6 @@ asm_dispatch_table:
     .quad asm_handler_GetBinding
     .quad asm_handler_DynamicGetBinding
     .quad asm_handler_GetInitializedBinding
-    .quad asm_handler_DynamicGetInitializedBinding
     .quad asm_handler_InitializeLexicalBinding
     .quad asm_handler_DynamicInitializeLexicalBinding
     .quad asm_handler_SetLexicalBinding
@@ -234,6 +233,7 @@ asm_dispatch_table:
     .quad asm_handler_JumpStrictlyInequalsLoopRhsInt32
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32
+    .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
@@ -757,10 +757,6 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_GetInitializedBinding_hot_end
     .quad asm_handler_GetInitializedBinding_cold
     .quad asm_handler_GetInitializedBinding_cold_end
-    .quad asm_handler_DynamicGetInitializedBinding
-    .quad asm_handler_DynamicGetInitializedBinding_hot_end
-    .quad asm_handler_DynamicGetInitializedBinding_cold
-    .quad asm_handler_DynamicGetInitializedBinding_cold_end
     .quad asm_handler_InitializeLexicalBinding
     .quad asm_handler_InitializeLexicalBinding_hot_end
     .quad asm_handler_InitializeLexicalBinding_cold
@@ -1417,6 +1413,10 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_hot_end
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold_end
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback_hot_end
+    .quad asm_handler_fallback_cold
+    .quad asm_handler_fallback_cold_end
     .quad asm_handler_fallback
     .quad asm_handler_fallback_hot_end
     .quad asm_handler_fallback_cold
@@ -3706,48 +3706,6 @@ asm_handler_GetInitializedBinding:
     ldr x10, [x19, x9, lsl #3]
     br x10
 asm_handler_GetInitializedBinding_hot_end:
-
-.p2align 4
-asm_handler_DynamicGetInitializedBinding:
-    ldr x0, [x28, #88]
-    ldr x0, [x0, #200]
-    ldrh w1, [x21, #6]
-    add x0, x0, x1, lsl #3
-    ldp w1, w2, [x0, #0]
-    movn w9, #1
-    cmp w1, w9
-    b.eq .Lasm_DynamicGetInitializedBinding.ssa_block_1
-    ldr x0, [x28, #32]
-    cbz x0, .Lasm_DynamicGetInitializedBinding.assert_predicate_failure_19
-    cbz w1, .Lasm_DynamicGetInitializedBinding.ssa_block_4
-.Lasm_DynamicGetInitializedBinding.ssa_block_5:
-    ldrb w9, [x0, #13]
-    cbz w9, .Lasm_DynamicGetInitializedBinding.ssa_block_1
-    ldrb w9, [x0, #12]
-    cbnz w9, .Lasm_DynamicGetInitializedBinding.ssa_block_1
-    ldr w0, [x0, #16]
-    add x9, x24, w0, uxtw #3
-    cmp w0, #0
-    csel x0, x9, xzr, ne
-    cbz x0, .Lasm_DynamicGetInitializedBinding.ssa_block_1
-    subs x1, x1, #1
-    cbnz w1, .Lasm_DynamicGetInitializedBinding.ssa_block_5
-.Lasm_DynamicGetInitializedBinding.ssa_block_4:
-    cbz x0, .Lasm_DynamicGetInitializedBinding.assert_predicate_failure_22
-    ldrb w9, [x0, #13]
-    cbz w9, .Lasm_DynamicGetInitializedBinding.ssa_block_1
-    ldrb w9, [x0, #12]
-    cbnz w9, .Lasm_DynamicGetInitializedBinding.ssa_block_1
-    ldr x0, [x0, #24]
-    cbz x0, .Lasm_DynamicGetInitializedBinding.assert_failure_0
-    ldr x0, [x0, x2, lsl #3]
-    ldrb w9, [x21, #3]
-    str x0, [x27, x9, lsl #3]
-    ldrb w9, [x21, #8]
-    add x21, x21, #8
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-asm_handler_DynamicGetInitializedBinding_hot_end:
 
 .p2align 4
 asm_handler_InitializeLexicalBinding:
@@ -11020,49 +10978,6 @@ asm_handler_DynamicGetBinding_cold:
 asm_handler_DynamicGetBinding_cold_end:
 asm_handler_GetInitializedBinding_cold:
 asm_handler_GetInitializedBinding_cold_end:
-asm_handler_DynamicGetInitializedBinding_cold:
-// Cold paths for DynamicGetInitializedBinding
-.Lasm_DynamicGetInitializedBinding.ssa_block_1:
-    mov x0, x20
-    sub w1, w21, w26
-    str w1, [x28, #64]
-    mov x0, x20
-    sub w1, w21, w26
-    mov x2, x21
-    bl CSYM(asm_slow_path_dynamic_get_initialized_binding)
-    tbz x0, #63, 1f
-    b .Lasm_DynamicGetInitializedBinding.scalar_result_done_1
-1:
-    tbnz x0, #32, 1f
-    b .Lasm_DynamicGetInitializedBinding.scalar_result_done_1
-1:
-    ldrb w9, [x21, #3]
-    str x1, [x27, x9, lsl #3]
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_DynamicGetInitializedBinding.scalar_result_done_1:
-    tbz x0, #63, 1f
-    b .Lexit
-1:
-    tbnz x0, #32, 1f
-    b .Lasm_DynamicGetInitializedBinding.slow_path_transfer_2
-1:
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_DynamicGetInitializedBinding.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-asm_handler_DynamicGetInitializedBinding_cold_end:
 asm_handler_InitializeLexicalBinding_cold:
 asm_handler_InitializeLexicalBinding_cold_end:
 asm_handler_DynamicInitializeLexicalBinding_cold:
@@ -20715,12 +20630,6 @@ asm_assertion_failure_traps:
 .Lasm_GetInitializedBinding.assert_predicate_failure_14:
     brk #0
 .Lasm_GetInitializedBinding.assert_failure_0:
-    brk #0
-.Lasm_DynamicGetInitializedBinding.assert_predicate_failure_19:
-    brk #0
-.Lasm_DynamicGetInitializedBinding.assert_predicate_failure_22:
-    brk #0
-.Lasm_DynamicGetInitializedBinding.assert_failure_0:
     brk #0
 .Lasm_InitializeLexicalBinding.assert_predicate_failure_11:
     brk #0

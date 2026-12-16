@@ -281,7 +281,6 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::GetImport
         | O::GetSuperConstructor
         | O::DynamicGetBinding
-        | O::DynamicGetInitializedBinding
         | O::DynamicInitializeLexicalBinding
         | O::DynamicSetLexicalBinding
         | O::DynamicSetVariableBinding
