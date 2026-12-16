@@ -257,15 +257,11 @@ impl Generator<'_> {
                 tag::OBJECT_SPREAD => self.object_spread(),
                 tag::MARK_OPTIONAL => self.optional_link(a != 0),
                 tag::CHAIN => {
-                    if self.top_value_kind() == ValKind::Callee {
-                        self.chain_end_of_callee();
-                    } else {
-                        let is_delete = self.is_top_value_target();
-                        if is_delete {
-                            self.delete_target();
-                        }
-                        self.chain_end(is_delete);
+                    let is_delete = self.is_top_value_target();
+                    if is_delete {
+                        self.delete_target();
                     }
+                    self.chain_end(is_delete);
                 }
                 tag::PRIVATE_NAME => self.value_of_constant(Operand::invalid()),
                 tag::SUPER => self.value_of_super_this(),
