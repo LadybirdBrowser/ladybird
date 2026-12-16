@@ -4,10 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Writes the RuntimeFunctions trait, with one method per function the generated interpreter calls, and an
-//! extern "C" entry point for each with exactly the signature the interpreter's call sites assume. The entry points
-//! translate every calling convention into one Rust signature per kind of call. The methods have no default bodies, so
-//! the runtime does not build unless it defines every function that the interpreter, in either of its variants, calls.
+//! Writes the extern "C" entry points the interpreter calls. Each converts the arguments to Rust types,
+//! calls the corresponding slow path, and returns its result in the form the interpreter expects.
 //!
 //! JIT code calls the same functions, with the System V calling convention on every x86-64 target. Only on Windows is
 //! that not the one the interpreter uses, so there every entry point has a forwarder for JIT code to call.
@@ -20,7 +18,7 @@ use flapc::runtime_interface::{RuntimeFunction, RuntimeFunctionKind};
 
 use crate::ops::{field_name, rust_identifier};
 
-fn method_name(symbol: &str) -> String {
+fn function_name(symbol: &str) -> String {
     rust_identifier(
         symbol
             .strip_prefix("asm_slow_path_")
@@ -60,21 +58,6 @@ impl<'a> Record<'a> {
         }
     }
 
-    fn method_parameters(&self) -> String {
-        let mut parameters = String::new();
-        if self.needs_instruction {
-            let _ = write!(parameters, ", _instruction: &op::{}", self.op);
-        }
-        if !self.layout.fields.is_empty() {
-            let _ = write!(parameters, ", _values: &mut op::{}Values", self.op);
-        }
-        if let Some((array, _)) = &self.array {
-            let _ = write!(parameters, ", _{array}: &mut [Value]");
-        }
-        parameters
-    }
-
-    /// Statements that turn the raw record pointer `values` into the method's arguments.
     fn bind_record(&self, out: &mut String) {
         if let Some((array, count)) = &self.array {
             let _ = writeln!(
@@ -251,94 +234,63 @@ impl EntryPointSignature {
 
 pub fn generate(functions: &[RuntimeFunction], ops: &[InstructionDefinition]) -> String {
     let ops: HashMap<&str, &InstructionDefinition> = ops.iter().map(|op| (op.name.as_str(), op)).collect();
-    let mut methods = String::new();
     let mut entry_points = String::new();
 
     for function in functions {
         let symbol = &function.symbol;
-        let name = method_name(symbol);
-        let _ = writeln!(methods, "    /// Called as `{symbol}`.");
+        let name = function_name(symbol);
         let signature = EntryPointSignature::of(&function.kind);
         let _ = writeln!(entry_points, "#[unsafe(no_mangle)]");
         signature.write_header(&mut entry_points, "C", symbol);
         match &function.kind {
             RuntimeFunctionKind::SlowPath { op, abi, layout } => {
                 let record = Record::new(op, layout, &ops);
-                let _ = writeln!(
-                    methods,
-                    "    fn {name}(_vm: &Vm, pc: u32{}) -> SlowPathControl;",
-                    record.method_parameters()
-                );
                 generate_slow_path_entry_point(&mut entry_points, &name, *abi, &record);
             }
             RuntimeFunctionKind::Try { op, layout } => {
                 let record = Record::new(op, layout, &ops);
-                let _ = writeln!(
-                    methods,
-                    "    /// Returns whether it handled the instruction; if not, the interpreter takes the instruction's slow path.\n    fn {name}(_vm: &Vm, _pc: u32{}) -> bool;",
-                    record.method_parameters()
-                );
                 record.bind_inputs(&mut entry_points);
                 record.bind_record(&mut entry_points);
                 let _ = writeln!(
                     entry_points,
-                    "    i64::from(!<Runtime as RuntimeFunctions>::{name}({}))\n}}",
+                    "    i64::from(!slow_paths::{name}({}))\n}}",
                     record.call_arguments()
                 );
             }
             RuntimeFunctionKind::BinarySlowPath => {
                 let _ = writeln!(
-                    methods,
-                    "    fn {name}(_vm: &Vm, pc: u32, _dst: &Cell<Value>, _lhs: Value, _rhs: Value, _length: u32) -> SlowPathControl;"
-                );
-                let _ = writeln!(
                     entry_points,
-                    "    // SAFETY: The interpreter passes its VM and a live value slot.\n    let (vm, dst) = unsafe {{ (&*vm, &*dst.cast::<Cell<Value>>()) }};\n    <Runtime as RuntimeFunctions>::{name}(vm, pc, dst, lhs, rhs, length).0\n}}"
+                    "    // SAFETY: The interpreter passes its VM and a live value slot.\n    let (vm, dst) = unsafe {{ (&*vm, &*dst.cast::<Cell<Value>>()) }};\n    slow_paths::{name}(vm, pc, dst, lhs, rhs, length).0\n}}"
                 );
             }
             RuntimeFunctionKind::JumpSlowPath => {
                 let _ = writeln!(
-                    methods,
-                    "    fn {name}(_vm: &Vm, pc: u32, _lhs: Value, _rhs: Value, _true_target: u32, _false_target: u32) -> SlowPathControl;"
-                );
-                let _ = writeln!(
                     entry_points,
-                    "    // SAFETY: The interpreter passes its VM.\n    let vm = unsafe {{ &*vm }};\n    <Runtime as RuntimeFunctions>::{name}(vm, pc, lhs, rhs, true_target, false_target).0\n}}"
+                    "    // SAFETY: The interpreter passes its VM.\n    let vm = unsafe {{ &*vm }};\n    slow_paths::{name}(vm, pc, lhs, rhs, true_target, false_target).0\n}}"
                 );
             }
             RuntimeFunctionKind::Helper => {
-                let _ = writeln!(methods, "    fn {name}(_argument: u64) -> u64;");
-                let _ = writeln!(entry_points, "    <Runtime as RuntimeFunctions>::{name}(argument)\n}}");
+                let _ = writeln!(entry_points, "    slow_paths::{name}(argument)\n}}");
             }
             RuntimeFunctionKind::HelperWithTwoArguments => {
-                let _ = writeln!(methods, "    fn {name}(_first: u64, _second: u64) -> u64;");
-                let _ = writeln!(
-                    entry_points,
-                    "    <Runtime as RuntimeFunctions>::{name}(first, second)\n}}"
-                );
+                let _ = writeln!(entry_points, "    slow_paths::{name}(first, second)\n}}");
             }
             RuntimeFunctionKind::FallbackHandler => {
                 let _ = writeln!(
-                    methods,
-                    "    fn {name}(_vm: &Vm, pc: u32, _instruction: *const u8) -> SlowPathControl;"
-                );
-                let _ = writeln!(
                     entry_points,
-                    "    // SAFETY: The interpreter passes its VM.\n    let vm = unsafe {{ &*vm }};\n    <Runtime as RuntimeFunctions>::{name}(vm, pc, instruction).0\n}}"
+                    "    // SAFETY: The interpreter passes its VM.\n    let vm = unsafe {{ &*vm }};\n    let _ = instruction;\n    slow_paths::{name}(vm, pc).0\n}}"
                 );
             }
             RuntimeFunctionKind::BreakpointCheck => {
-                let _ = writeln!(methods, "    fn {name}(_vm: &Vm, pc: u32);");
                 let _ = writeln!(
                     entry_points,
-                    "    // SAFETY: The interpreter passes its VM.\n    let vm = unsafe {{ &*vm }};\n    <Runtime as RuntimeFunctions>::{name}(vm, pc);\n}}"
+                    "    // SAFETY: The interpreter passes its VM.\n    let vm = unsafe {{ &*vm }};\n    slow_paths::{name}(vm, pc);\n}}"
                 );
             }
             RuntimeFunctionKind::StackOverflowSlowPath => {
-                let _ = writeln!(methods, "    fn {name}(_vm: &Vm, pc: u32) -> SlowPathControl;");
                 let _ = writeln!(
                     entry_points,
-                    "    // SAFETY: The interpreter passes its VM.\n    let vm = unsafe {{ &*vm }};\n    <Runtime as RuntimeFunctions>::{name}(vm, pc).0\n}}"
+                    "    // SAFETY: The interpreter passes its VM.\n    let vm = unsafe {{ &*vm }};\n    slow_paths::{name}(vm, pc).0\n}}"
                 );
             }
         }
@@ -348,9 +300,6 @@ pub fn generate(functions: &[RuntimeFunction], ops: &[InstructionDefinition]) ->
 
     let mut out = String::new();
     out.push_str("// Generated by the libjs_rust build script -- DO NOT EDIT\n\n");
-    out.push_str("pub trait RuntimeFunctions {\n");
-    out.push_str(&methods);
-    out.push_str("}\n\n");
     out.push_str(&entry_points);
     let _ = writeln!(
         out,
@@ -406,7 +355,7 @@ fn generate_slow_path_entry_point(out: &mut String, name: &str, abi: SlowPathAbi
             initializers.join(", ")
         )
     };
-    let call = format!("<Runtime as RuntimeFunctions>::{name}({})", record.call_arguments());
+    let call = format!("slow_paths::{name}({})", record.call_arguments());
     record.bind_inputs(out);
     if abi != SlowPathAbi::Record && !fields.is_empty() {
         out.push_str(&initialize_values());
