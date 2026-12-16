@@ -128,21 +128,20 @@ pub struct DecodeError {
     pub kind: DecodeErrorKind,
 }
 
-/// How a slow path that takes an instruction's `Op` record receives its
-/// operands, following Flap's `SlowPathLayout`. The record (`Op::Values`) has
-/// one value per scalar operand field, in field order, followed by the values
-/// of the operand array.
+/// How a slow path receives the operands of an instruction, following Flap's
+/// `SlowPathLayout`. The record (`op::NameValues`) has one value per scalar
+/// operand field, in field order, followed by the values of the operand array.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlowPathAbi {
-    /// `AsmSlowPathResult f(VM*, u32 pc, Op const*, Value input...)`: the
+    /// `AsmSlowPathResult f(VM*, u32 pc, op::Name const*, Value input...)`: the
     /// inputs are passed by value and the single output, if any, comes back as
     /// the second return word.
     Scalar,
-    /// `i64 f(VM*, u32 pc, Op const*, Op::Values& outputs, Value input...)`:
+    /// `i64 f(VM*, u32 pc, op::Name const*, op::NameValues& outputs, Value input...)`:
     /// inputs (and input/outputs) by value, outputs written to the record.
     ScalarInputs,
-    /// `i64 f(VM*, u32 pc, Op const*, Op::Values& values)`: everything in the
-    /// record, including the operand array.
+    /// `i64 f(VM*, u32 pc, op::Name const*, op::NameValues& values)`:
+    /// everything in the record, including the operand array.
     Record,
 }
 

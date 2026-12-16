@@ -29,7 +29,7 @@ pub enum ParameterMode {
     InOut,
 }
 
-/// One `Value` of an operation's `Op::Values` record.
+/// One `Value` of the `op::NameValues` record of an operation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlowPathField {
     /// The name of the bytecode field that holds the operand.
@@ -40,7 +40,7 @@ pub struct SlowPathField {
     pub optional: bool,
 }
 
-/// The variable-length input operands that end an `Op::Values` record.
+/// The variable-length input operands that end an `op::NameValues` record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlowPathArray {
     /// The name of the bytecode field that holds the operands.
@@ -51,7 +51,7 @@ pub struct SlowPathArray {
     pub optional: bool,
 }
 
-/// The `Op::Values` record of an operation: one `Value` per scalar operand
+/// The `op::NameValues` record of an operation: one `Value` per scalar operand
 /// field in declaration order, followed by the variable-length operands.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SlowPathLayout {
@@ -64,14 +64,14 @@ pub struct SlowPathLayout {
 /// The control word every form returns is the runtime's `SlowPathControl`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlowPathAbi {
-    /// `AsmSlowPathResult f(VM*, u32 pc, Op::Name const*, Value inputs...)`,
+    /// `AsmSlowPathResult f(VM*, u32 pc, op::Name const*, Value inputs...)`,
     /// where `AsmSlowPathResult` is `{ i64 control; u64 value; }` returned in
     /// two registers and `value` is the encoded output, if there is one.
     Scalar,
-    /// `i64 f(VM*, u32 pc, Op::Name const*, Op::Name::Values& outputs, Value inputs...)`,
+    /// `i64 f(VM*, u32 pc, op::Name const*, op::NameValues& outputs, Value inputs...)`,
     /// where the inputs include input/output operands.
     Mixed,
-    /// `i64 f(VM*, u32 pc, Op::Name const*, Op::Name::Values& values)`.
+    /// `i64 f(VM*, u32 pc, op::Name const*, op::NameValues& values)`.
     Record,
 }
 
@@ -103,7 +103,7 @@ impl SlowPathLayout {
     }
 
     pub fn new(op: &InstructionDefinition) -> Self {
-        // Match the generated Op::Values record: one Value per scalar operand,
+        // Match the generated op::NameValues record: one Value per scalar operand,
         // followed by the variable-length input operands. Non-value metadata
         // remains in the instruction and is not copied into this record.
         let mut layout = Self::default();

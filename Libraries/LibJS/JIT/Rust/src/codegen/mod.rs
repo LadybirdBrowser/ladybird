@@ -3304,8 +3304,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         }
     }
 
-    /// Calls a slow path that takes the instruction's `Op` record, passing
-    /// operands as `slow_path_layout()` describes.
+    /// Calls a slow path that takes its operands as `slow_path_layout()`
+    /// describes.
     /// With `inputs` (a `CallSlowPath` node and the registers saved around
     /// it), the operands it reads are the node's inputs in layout order, and
     /// its outputs stay where the slow path left them, which this returns.

@@ -68,7 +68,7 @@ fn caller_mode_at(vm: &Vm, pc: u32) -> CallerMode {
     }
 }
 
-/// Value::as_array_exotic_object(): the arguments the bytecode collected into an Array for a call.
+/// The Array the bytecode collected the arguments of a call into.
 fn as_array_exotic_object(value: Value) -> Gc<Array> {
     value
         .as_object()
@@ -76,7 +76,6 @@ fn as_array_exotic_object(value: Value) -> Gc<Array> {
         .expect("the arguments of the call are an Array")
 }
 
-/// FunctionObject::internal_call(), which every class of function object has.
 fn internal_call(
     vm: &Vm,
     function: Gc<FunctionObject>,
@@ -90,7 +89,6 @@ fn internal_call(
     internal_call(&function, vm, callee_context, this_value)
 }
 
-/// FunctionObject::internal_construct(), which every class of constructor has.
 fn internal_construct(
     vm: &Vm,
     function: Gc<FunctionObject>,
@@ -104,7 +102,6 @@ fn internal_construct(
     internal_construct(&function, vm, callee_context, new_target)
 }
 
-/// What FunctionObject::get_stack_frame_info() reports for a call of `function` with `argument_count` arguments.
 fn stack_frame_info_for_call(
     vm: &Vm,
     function: Gc<FunctionObject>,

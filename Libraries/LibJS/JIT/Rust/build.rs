@@ -286,11 +286,7 @@ fn generate_slow_path_layout_function(
 ) -> GeneratorResult {
     writeln!(
         w,
-        "/// How the interpreter passes the operands of `opcode` to a slow path that"
-    )?;
-    writeln!(
-        w,
-        "/// takes its `Op` record (`JS_DECLARE_SLOW_PATH_<Op>` in the generated Op.h)."
+        "/// How the slow path of `opcode` receives its operands, if it is a `SlowPathCall::Record`."
     )?;
     writeln!(w, "pub fn slow_path_layout(opcode: OpCode) -> SlowPathLayout {{")?;
     writeln!(w, "    match opcode {{")?;
