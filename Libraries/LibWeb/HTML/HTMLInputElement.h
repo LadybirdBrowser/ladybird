@@ -168,14 +168,6 @@ public:
     // NB: libweb_rust calls this as the form owner changes, see Rust/src/html/form_owner.rs.
     void form_owner_changed();
 
-    // NB: The fragment parser sets this while it appends the attributes of an element it made, and runs the reset
-    //     algorithm right after it clears it, see Rust/src/html/input_attributes.rs.
-    enum class ParserIsAppendingAttributes : bool {
-        No,
-        Yes,
-    };
-    void set_parser_is_appending_attributes(ParserIsAppendingAttributes state) { set_text_control_flag(DOM::RustFFI::INPUT_PARSER_IS_APPENDING_ATTRIBUTES, state == ParserIsAppendingAttributes::Yes); }
-
     // NB: libweb_rust runs this as step 4 of the type change steps, see Rust/src/html/input_attributes.rs. Answers
     //     whether the element needs its shadow tree made again, which libweb_rust does.
     bool input_type_changed(TypeAttributeState new_state);

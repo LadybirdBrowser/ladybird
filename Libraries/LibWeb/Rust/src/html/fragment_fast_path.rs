@@ -46,6 +46,8 @@ use crate::html::form_controls::run_reset_algorithm_of_new_element;
 use crate::html::form_owner::is_form_associated_element;
 use crate::html::parser::insert_node_for_parser;
 use crate::html::parser::utf16_view_from_ffi;
+use crate::html::text_control::INPUT_PARSER_IS_APPENDING_ATTRIBUTES;
+use crate::html::text_control::text_control_core;
 use crate::html::the_end::run_the_end_without_an_html_parser;
 use crate::namespace;
 use crate::stage::MainThread;
@@ -57,7 +59,6 @@ unsafe extern "C" {
     fn web_html_fragment_fast_path_shared_element_data_cache(document: &NodeCell) -> *mut c_void;
     /// Sets the encoding of `document` to UTF-8, its source to `source`, and its mode to "quirks".
     fn web_html_fragment_fast_path_begin_document(document: &NodeCell, source: RustFfiHtmlUtf16View);
-    fn web_html_fragment_fast_path_set_parser_is_appending_attributes(input: &NodeCell, is_appending: bool);
 }
 
 /// The interned string with the code units of `input` in `start..start + length`, which are lowercase ASCII letters,
@@ -291,10 +292,7 @@ fn build(
                     //               algorithm, which runs below. The scanner only takes the Text and Checkbox states.
                     let is_input = element.class_id() == NodeClassId::HTMLInputElement;
                     if is_input {
-                        // SAFETY: The element is live.
-                        unsafe {
-                            web_html_fragment_fast_path_set_parser_is_appending_attributes(element.cell(), true);
-                        }
+                        text_control_core(&element).set(INPUT_PARSER_IS_APPENDING_ATTRIBUTES, true);
                     }
                     // OPTIMIZATION: The scanner only reuses a nonempty run on the tape for identical attributes.
                     //               If we kept the shared list for that run, skip making the names and values again.
@@ -369,10 +367,7 @@ fn build(
                         }
                     }
                     if is_input {
-                        // SAFETY: The element is live.
-                        unsafe {
-                            web_html_fragment_fast_path_set_parser_is_appending_attributes(element.cell(), false);
-                        }
+                        text_control_core(&element).set(INPUT_PARSER_IS_APPENDING_ATTRIBUTES, false);
                     }
                 }
                 // OPTIMIZATION: The element is new, not connected and not styled, so the reset skips the steps that can

@@ -39,7 +39,6 @@
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
-#include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/HTML/HTMLMetaElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
@@ -490,7 +489,6 @@ void web_html_parser_set_had_duplicate_attribute(DOM::Element& element)
 extern "C" {
 void* web_html_fragment_fast_path_shared_element_data_cache(DOM::Document&);
 void web_html_fragment_fast_path_begin_document(DOM::Document&, RustFfiHtmlUtf16View source);
-void web_html_fragment_fast_path_set_parser_is_appending_attributes(DOM::Node& input, bool is_appending);
 }
 
 void* web_html_fragment_fast_path_shared_element_data_cache(DOM::Document& document)
@@ -503,11 +501,6 @@ void web_html_fragment_fast_path_begin_document(DOM::Document& document, RustFfi
     document.set_encoding("UTF-8"_utf16);
     document.set_source(Utf16String::from_utf16(utf16_view_from_ffi(source)));
     document.set_quirks_mode(DOM::QuirksMode::Yes);
-}
-
-void web_html_fragment_fast_path_set_parser_is_appending_attributes(DOM::Node& input, bool is_appending)
-{
-    as<HTMLInputElement>(input).set_parser_is_appending_attributes(is_appending ? HTMLInputElement::ParserIsAppendingAttributes::Yes : HTMLInputElement::ParserIsAppendingAttributes::No);
 }
 
 bool HTMLParser::try_parse_document_fast(DOM::Document& document, Utf16View input)
