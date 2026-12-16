@@ -1871,9 +1871,43 @@ void WebContentPage::did_request_file(ByteString path, i32 request_id)
         async_handle_file_return(0, file.release_value(), request_id);
 }
 
+namespace {
+
+// The document that sent a request of the API of an extension, with its navigable and its URL.
+struct ExtensionRequestSender {
+    CanonicalNavigable const& navigable;
+    CanonicalDocument const& document;
+    URL::URL const& url;
+};
+
+}
+
+// NB: A document sends requests before it is active too: the page runs its scripts, and the content scripts that run at
+//     document_start, as it creates it. The Hub takes a request of a document that the page hosts only if it is the
+//     active document of its navigable, or the document that the navigable commits next, and the predicate accepts
+//     it. Its URL is that of its history entry when it is active, and the URL it was created with before.
+static Optional<ExtensionRequestSender> extension_request_sender(WebContentPage const& page, Web::HTML::CrossProcessId document_id, Function<bool(CanonicalNavigable const&, CanonicalDocument const&)> const& predicate)
+{
+    Optional<ExtensionRequestSender> sender;
+    page.traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+        if (page.hosts_active_document_of(navigable) && navigable.active_document().id() == document_id) {
+            if (predicate(navigable, navigable.active_document()))
+                sender = ExtensionRequestSender { navigable, navigable.active_document(), navigable.active_document_url() };
+            return IterationDecision::Break;
+        }
+        auto document = navigable.document_to_commit();
+        if (!document || document->id() != document_id)
+            return IterationDecision::Continue;
+        if (document->host() == &page && predicate(navigable, *document))
+            sender = ExtensionRequestSender { navigable, *document, document->creation_url() };
+        return IterationDecision::Break;
+    });
+    return sender;
+}
+
 // A process that hosts an extension's pages may load each of its files, and any other only the web-accessible files of
 // extensions. The response does not tell a file the process may not load from one that does not exist.
-void WebContentPage::did_request_extension_resource(URL::URL url, ByteString method, Optional<Web::HTML::CrossProcessId> client_document_id, Optional<URL::URL> document_url, Optional<URL::URL> url_that_redirected, ByteString web_request_type, i32 request_id)
+void WebContentPage::did_request_extension_resource(URL::URL url, ByteString method, Optional<Web::HTML::CrossProcessId> client_document_id, bool has_origin_of_url_unlike_client, Optional<URL::URL> document_url, Optional<URL::URL> url_that_redirected, ByteString web_request_type, i32 request_id)
 {
     auto extension = Application::extension_registry().extension_for_url(url);
     // FIXME: Let extensions run in private sessions once the user can allow them to.
@@ -1882,6 +1916,13 @@ void WebContentPage::did_request_extension_resource(URL::URL url, ByteString met
         return;
     }
     auto access = client().hosted_extension() == extension ? ExtensionResourceAccess::All : ExtensionResourceAccess::WebAccessibleOnly;
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Content_scripts#xhr_and_fetch
+    // NB: In Manifest V2, the content scripts of an extension load each of its files, with its origin, in a document in
+    //     which they run. The process can claim this for its own scripts too, so it can read the files of an extension
+    //     whose content scripts, which it has already, run in one of its documents.
+    if (access == ExtensionResourceAccess::WebAccessibleOnly && has_origin_of_url_unlike_client && client_document_id.has_value() && extension->manifest_version() == 2
+        && extension_request_sender(*this, *client_document_id, [&](CanonicalNavigable const& navigable, CanonicalDocument const& document) { return ExtensionContentScripts::run_in(*extension, *this, navigable, document); }).has_value())
+        access = ExtensionResourceAccess::All;
 
     // NB: The requester is the document that the process names, if this page hosts it or one was populated for this
     //     page to host, with the origin that the Hub knows it by. A request that names no such document comes from no
@@ -1928,40 +1969,6 @@ void WebContentPage::did_request_extension_resource(URL::URL url, ByteString met
             page->async_handle_extension_resource_return(request_id, move(resource->data), move(resource->response_headers));
         });
     });
-}
-
-namespace {
-
-// The document that sent a request of the API of an extension, with its navigable and its URL.
-struct ExtensionRequestSender {
-    CanonicalNavigable const& navigable;
-    CanonicalDocument const& document;
-    URL::URL const& url;
-};
-
-}
-
-// NB: A document sends requests before it is active too: the page runs its scripts, and the content scripts that run at
-//     document_start, as it creates it. The Hub takes a request of a document that the page hosts only if it is the
-//     active document of its navigable, or the document that the navigable commits next, and the predicate accepts
-//     it. Its URL is that of its history entry when it is active, and the URL it was created with before.
-static Optional<ExtensionRequestSender> extension_request_sender(WebContentPage const& page, Web::HTML::CrossProcessId document_id, Function<bool(CanonicalNavigable const&, CanonicalDocument const&)> const& predicate)
-{
-    Optional<ExtensionRequestSender> sender;
-    page.traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
-        if (page.hosts_active_document_of(navigable) && navigable.active_document().id() == document_id) {
-            if (predicate(navigable, navigable.active_document()))
-                sender = ExtensionRequestSender { navigable, navigable.active_document(), navigable.active_document_url() };
-            return IterationDecision::Break;
-        }
-        auto document = navigable.document_to_commit();
-        if (!document || document->id() != document_id)
-            return IterationDecision::Continue;
-        if (document->host() == &page && predicate(navigable, *document))
-            sender = ExtensionRequestSender { navigable, *document, document->creation_url() };
-        return IterationDecision::Break;
-    });
-    return sender;
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/MessageSender

@@ -3829,11 +3829,11 @@ void ConnectionFromClient::handle_file_return(Web::PageId, i32 error, Optional<I
     file_request.value().on_file_request_finish(error != 0 ? Error::from_errno(error) : ErrorOr<Core::Handle> { file->take_handle() });
 }
 
-void ConnectionFromClient::request_extension_resource(Web::PageId page_id, URL::URL const& url, StringView method, Optional<Web::HTML::CrossProcessId> client_document_id, Optional<URL::URL> const& document_url, Optional<URL::URL> const& url_that_redirected, StringView web_request_type, Web::PageClient::ExtensionResourceCallback on_complete)
+void ConnectionFromClient::request_extension_resource(Web::PageId page_id, URL::URL const& url, StringView method, Optional<Web::HTML::CrossProcessId> client_document_id, bool has_origin_of_url_unlike_client, Optional<URL::URL> const& document_url, Optional<URL::URL> const& url_that_redirected, StringView web_request_type, Web::PageClient::ExtensionResourceCallback on_complete)
 {
     i32 const id = last_id++;
     m_requested_extension_resources.set(id, { page_id, move(on_complete) });
-    async_did_request_extension_resource(page_id, url, method, client_document_id, document_url, url_that_redirected, web_request_type, id);
+    async_did_request_extension_resource(page_id, url, method, client_document_id, has_origin_of_url_unlike_client, document_url, url_that_redirected, web_request_type, id);
 }
 
 // The reads that a page started end with it, so that what their callbacks hold does not outlive the page.

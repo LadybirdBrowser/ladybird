@@ -103,6 +103,10 @@ public:
     Optional<HTML::CrossProcessId> const& client_document_id() const { return m_client_document_id; }
     void set_client_document_id(Optional<HTML::CrossProcessId> document_id) { m_client_document_id = document_id; }
 
+    // Whether the request has the origin of its URL, which its client does not have.
+    bool has_origin_of_url_unlike_client() const { return m_has_origin_of_url_unlike_client; }
+    void set_has_origin_of_url_unlike_client(bool value) { m_has_origin_of_url_unlike_client = value; }
+
     Optional<PageId> originating_page_id() const { return m_originating_page_id; }
     void set_originating_page_id(Optional<PageId> page_id) { m_originating_page_id = page_id; }
 
@@ -133,6 +137,7 @@ private:
     HTTP::Cookie::SameSiteContext m_same_site_context;
     Optional<HTTP::NetworkIsolationKey> m_network_isolation_key;
     Optional<HTML::CrossProcessId> m_client_document_id;
+    bool m_has_origin_of_url_unlike_client { false };
 };
 
 }

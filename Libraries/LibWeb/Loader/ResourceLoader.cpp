@@ -571,7 +571,7 @@ RefPtr<Fetch::Engine::NetworkTransportHandle> ResourceLoader::load(Fetch::Engine
             return nullptr;
         }
         auto callbacks = make_ref_counted<LocalLoadCallbacks>(move(on_headers_received), move(on_data_received), move(on_complete));
-        page->client().request_extension_resource(url, request.method(), request.client_document_id(), request.web_request_document_url(), request.url_that_redirected(), request.web_request_type(), [callbacks, request](Optional<ByteBuffer> data, Vector<HTTP::Header> response_headers) {
+        page->client().request_extension_resource(url, request.method(), request.client_document_id(), request.has_origin_of_url_unlike_client(), request.web_request_document_url(), request.url_that_redirected(), request.web_request_type(), [callbacks, request](Optional<ByteBuffer> data, Vector<HTTP::Header> response_headers) {
             if (!data.has_value()) {
                 auto error = "The extension has no such file"sv;
                 log_failure(request, error);

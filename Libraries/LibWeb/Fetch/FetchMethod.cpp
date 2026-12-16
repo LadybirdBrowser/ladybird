@@ -24,7 +24,7 @@ namespace Web::Fetch {
 
 extern "C" {
 // Called by Bindings/Rust/src/fetch/fetch_method.rs.
-Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::EnvironmentSettingsObject& settings_object, Request* request_object, GC::Cell* fetch_call);
+Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::EnvironmentSettingsObject& settings_object, Bindings::HostDefined& host_defined, Request* request_object, GC::Cell* fetch_call);
 
 // Defined in Bindings/Rust/src/fetch/fetch_method.rs.
 void web_rust_fetch_method_process_response(GC::Cell& fetch_call, Infrastructure::ResponseView&);
@@ -34,10 +34,13 @@ Streams::ReadableStream* web_rust_fetch_method_create_body_stream(GC::Cell& fetc
 // https://fetch.spec.whatwg.org/#dom-global-fetch
 // NB: Steps 5 and 6, and step 12, which calls fetch given request and processResponse. The Rust bindings run the other
 //     steps, and processResponse, given the state of the fetch() call, which also creates the response's body streams
-//     in its relevant realm. The settings object is that of the principal realm of that realm.
-Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::EnvironmentSettingsObject& settings_object, Request* request_object, GC::Cell* fetch_call)
+//     in its relevant realm. The settings object is that of the principal realm of that realm, and the host defined
+//     data that of the realm itself.
+Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::EnvironmentSettingsObject& settings_object, Bindings::HostDefined& host_defined, Request* request_object, GC::Cell* fetch_call)
 {
     auto request = request_object->request();
+
+    Fetching::give_request_origin_of_wrapper_world(*request, host_defined);
 
     // 5. Let globalObject be request’s client’s global object.
     auto& global_object = Fetching::resolve_client(request)->global_object_impl();

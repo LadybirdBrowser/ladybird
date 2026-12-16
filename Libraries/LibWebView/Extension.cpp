@@ -684,6 +684,11 @@ bool Extension::has_cookie_access() const
     return m_extension && FFI::web_extensions_extension_has_cookie_access(m_extension);
 }
 
+u64 Extension::manifest_version() const
+{
+    return m_extension ? FFI::web_extensions_extension_manifest_version(m_extension) : 0;
+}
+
 bool Extension::has_api_permission(StringView name) const
 {
     return m_extension && FFI::web_extensions_extension_has_api_permission(m_extension, bytes_of(name));
