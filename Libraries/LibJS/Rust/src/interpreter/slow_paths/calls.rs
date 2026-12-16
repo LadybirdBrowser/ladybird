@@ -7,6 +7,7 @@
 //! The slow paths for calls, function and class creation, and their helpers.
 
 use ak::ScopeGuard;
+use core::cell::Cell;
 use core::ops::Deref;
 use libjs_abi::{ArgumentsKind, FunctionNamePrefix};
 
@@ -247,36 +248,28 @@ fn is_intrinsic_eval_function(vm: &Vm, callee: Value) -> bool {
     callee == Value::from_object(realm.eval_function())
 }
 
-/// Fills the argument slots of a callee frame with `arguments`, and the remaining ones with undefined.
-fn copy_arguments_into_callee_context(callee_context: &ExecutionContext, arguments: &[Value]) {
-    let callee_context_argument_values = callee_context.arguments();
-    for (slot, argument) in callee_context_argument_values.iter().zip(arguments) {
+fn fill_from_values(slots: &[Cell<Value>], arguments: &[Value]) {
+    for (slot, argument) in slots.iter().zip(arguments) {
         slot.set(*argument);
     }
-    for slot in &callee_context_argument_values[arguments.len()..] {
-        slot.set(Value::UNDEFINED);
-    }
-    callee_context
-        .passed_argument_count
-        .set(argument_count_of(arguments.len()));
 }
 
-#[inline(never)]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn execute_asm_call(
-    call_type: CallType,
+fn fill_from_array(slots: &[Cell<Value>], array: Gc<Array>) {
+    for (index, slot) in slots.iter().enumerate() {
+        let index = u32::try_from(index).expect("the argument index fits in u32");
+        slot.set(array.indexed_get(index).map_or(Value::UNDEFINED, |value| value.value));
+    }
+}
+
+/// Calls `call` with a new frame for `function`, which is freed afterwards. The argument slots are not initialized, so
+/// `fill_arguments` must set every one it gets.
+fn with_callee_context<T>(
     vm: &Vm,
-    callee: Value,
-    this_value: Value,
-    arguments: &[Value],
-    dst: &mut Value,
-    strict: Strict,
-) -> ThrowCompletionOr<()> {
-    throw_if_needed_for_asm_call(vm, callee, call_type)?;
-
-    let function = callee.as_function();
-
-    let argument_count = argument_count_of(arguments.len());
+    function: Gc<FunctionObject>,
+    argument_count: u32,
+    fill_arguments: impl FnOnce(&[Cell<Value>]),
+    call: impl FnOnce(&ExecutionContext) -> ThrowCompletionOr<T>,
+) -> ThrowCompletionOr<T> {
     let stack_frame_info = stack_frame_info_for_call(vm, function, argument_count)?;
 
     let stack = vm.interpreter_stack();
@@ -296,17 +289,58 @@ pub(crate) fn execute_asm_call(
     // SAFETY: The frame was just allocated and stays allocated until the guard frees it.
     let callee_context = unsafe { callee_context.as_ref() };
 
-    copy_arguments_into_callee_context(callee_context, arguments);
+    let (arguments, missing_arguments) = callee_context.arguments().split_at(argument_count as usize);
+    fill_arguments(arguments);
+    for slot in missing_arguments {
+        slot.set(Value::UNDEFINED);
+    }
+    callee_context.passed_argument_count.set(argument_count);
 
-    let retval = if call_type == CallType::DirectEval && is_intrinsic_eval_function(vm, callee) {
-        perform_eval(vm, callee_context.argument(0), caller_mode_of(strict), EvalMode::Direct)?
-    } else if call_type == CallType::Construct {
-        Value::from_object(internal_construct(vm, function, callee_context, function)?)
-    } else {
-        internal_call(vm, function, callee_context, this_value)?
-    };
-    *dst = retval;
-    Ok(())
+    call(callee_context)
+}
+
+fn execute_call(
+    call_type: CallType,
+    vm: &Vm,
+    callee: Value,
+    this_value: Value,
+    argument_count: u32,
+    fill_arguments: impl FnOnce(&[Cell<Value>]),
+    strict: Strict,
+) -> ThrowCompletionOr<Value> {
+    throw_if_needed_for_asm_call(vm, callee, call_type)?;
+
+    let function = callee.as_function();
+    with_callee_context(vm, function, argument_count, fill_arguments, |callee_context| {
+        if call_type == CallType::DirectEval && is_intrinsic_eval_function(vm, callee) {
+            return perform_eval(vm, callee_context.argument(0), caller_mode_of(strict), EvalMode::Direct);
+        }
+        if call_type == CallType::Construct {
+            let result = internal_construct(vm, function, callee_context, function)?;
+            return Ok(Value::from_object(result));
+        }
+        internal_call(vm, function, callee_context, this_value)
+    })
+}
+
+#[inline(never)]
+pub(crate) fn execute_asm_call(
+    call_type: CallType,
+    vm: &Vm,
+    callee: Value,
+    this_value: Value,
+    arguments: &[Value],
+    strict: Strict,
+) -> ThrowCompletionOr<Value> {
+    execute_call(
+        call_type,
+        vm,
+        callee,
+        this_value,
+        argument_count_of(arguments.len()),
+        |slots| fill_from_values(slots, arguments),
+        strict,
+    )
 }
 
 pub fn call(
@@ -353,7 +387,7 @@ pub fn call(
             return SlowPathControl::dispatch_at(0);
         }
     }
-    asm_try!(
+    values.dst = asm_try!(
         vm,
         pc,
         execute_asm_call(
@@ -362,7 +396,6 @@ pub fn call(
             values.callee,
             values.this_value,
             arguments,
-            &mut values.dst,
             strict_at(vm, pc),
         )
     );
@@ -378,7 +411,7 @@ pub fn call_direct_eval(
     arguments: &[Value],
 ) -> SlowPathControl {
     feedback::record_call(vm, instruction.call_feedback, values.callee, call_feedback_flags::NONE);
-    asm_try!(
+    values.dst = asm_try!(
         vm,
         pc,
         execute_asm_call(
@@ -387,7 +420,6 @@ pub fn call_direct_eval(
             values.callee,
             values.this_value,
             arguments,
-            &mut values.dst,
             strict_at(vm, pc),
         )
     );
@@ -395,72 +427,24 @@ pub fn call_direct_eval(
     SlowPathControl::continue_at(pc + instruction.length())
 }
 
-#[allow(clippy::too_many_arguments)]
 fn call_with_argument_array_impl(
     call_type: CallType,
     vm: &Vm,
     callee: Value,
     this_value: Value,
     arguments: Value,
-    dst: &mut Value,
     strict: Strict,
-) -> ThrowCompletionOr<()> {
-    throw_if_needed_for_asm_call(vm, callee, call_type)?;
-
-    let function = callee.as_function();
-
-    let argument_array = as_array_exotic_object(arguments);
-    let argument_array_length = argument_array.indexed_array_like_size();
-
-    let stack_frame_info = stack_frame_info_for_call(vm, function, argument_array_length)?;
-
-    let stack = vm.interpreter_stack();
-    let stack_mark = stack.top.get();
-    let Some(callee_context) = stack.allocate(
-        stack_frame_info.registers_and_locals_count,
-        stack_frame_info.constant_count,
-        argument_array_length.max(stack_frame_info.argument_count),
-    ) else {
-        return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
-    };
-    let _deallocate_guard = ScopeGuard::new(|| {
-        if stack.top.get() > stack_mark {
-            stack.deallocate(stack_mark);
-        }
-    });
-    // SAFETY: The frame was just allocated and stays allocated until the guard frees it.
-    let callee_context = unsafe { callee_context.as_ref() };
-
-    let callee_context_argument_values = callee_context.arguments();
-    let insn_argument_count = argument_array_length as usize;
-
-    for (index, slot) in callee_context_argument_values
-        .iter()
-        .take(insn_argument_count)
-        .enumerate()
-    {
-        let index = u32::try_from(index).expect("the argument index fits in u32");
-        if let Some(value) = argument_array.indexed_get(index) {
-            slot.set(value.value);
-        } else {
-            slot.set(Value::UNDEFINED);
-        }
-    }
-    for slot in &callee_context_argument_values[insn_argument_count..] {
-        slot.set(Value::UNDEFINED);
-    }
-    callee_context.passed_argument_count.set(argument_array_length);
-
-    let retval = if call_type == CallType::DirectEval && is_intrinsic_eval_function(vm, callee) {
-        perform_eval(vm, callee_context.argument(0), caller_mode_of(strict), EvalMode::Direct)?
-    } else if call_type == CallType::Construct {
-        Value::from_object(internal_construct(vm, function, callee_context, function)?)
-    } else {
-        internal_call(vm, function, callee_context, this_value)?
-    };
-
-    *dst = retval;
-    Ok(())
+) -> ThrowCompletionOr<Value> {
+    let arguments = as_array_exotic_object(arguments);
+    execute_call(
+        call_type,
+        vm,
+        callee,
+        this_value,
+        arguments.indexed_array_like_size(),
+        |slots| fill_from_array(slots, arguments),
+        strict,
+    )
 }
 
 pub fn call_with_argument_array(
@@ -470,7 +454,7 @@ pub fn call_with_argument_array(
     values: &mut op::CallWithArgumentArrayValues,
 ) -> SlowPathControl {
     feedback::record_call(vm, instruction.call_feedback, values.callee, call_feedback_flags::NONE);
-    asm_try!(
+    values.dst = asm_try!(
         vm,
         pc,
         call_with_argument_array_impl(
@@ -479,7 +463,6 @@ pub fn call_with_argument_array(
             values.callee,
             values.this_value,
             values.arguments,
-            &mut values.dst,
             strict_at(vm, pc),
         )
     );
@@ -550,18 +533,10 @@ pub fn call_with_rest_arguments(
     let return_pc = pc + op::CallWithRestArguments::LENGTH;
     let dst = &mut values.dst;
     call_with_spread_of_rest_parameter(vm, pc, instruction.rest_index, values.rest, |arguments| {
-        asm_try!(
+        *dst = asm_try!(
             vm,
             pc,
-            execute_asm_call(
-                CallType::Call,
-                vm,
-                callee,
-                this_value,
-                arguments,
-                dst,
-                strict_at(vm, pc),
-            )
+            execute_asm_call(CallType::Call, vm, callee, this_value, arguments, strict_at(vm, pc))
         );
         feedback::record_call_value(vm, instruction.call_feedback, *dst);
         SlowPathControl::continue_at(return_pc)
@@ -575,7 +550,7 @@ pub fn call_direct_eval_with_argument_array(
     values: &mut op::CallDirectEvalWithArgumentArrayValues,
 ) -> SlowPathControl {
     feedback::record_call(vm, instruction.call_feedback, values.callee, call_feedback_flags::NONE);
-    asm_try!(
+    values.dst = asm_try!(
         vm,
         pc,
         call_with_argument_array_impl(
@@ -584,7 +559,6 @@ pub fn call_direct_eval_with_argument_array(
             values.callee,
             values.this_value,
             values.arguments,
-            &mut values.dst,
             strict_at(vm, pc),
         )
     );
@@ -643,7 +617,7 @@ pub fn call_construct(
             .set(Value::from_object(this_object));
         return SlowPathControl::dispatch_at(0);
     }
-    asm_try!(
+    values.dst = asm_try!(
         vm,
         pc,
         execute_asm_call(
@@ -652,7 +626,6 @@ pub fn call_construct(
             values.callee,
             Value::UNDEFINED,
             arguments,
-            &mut values.dst,
             strict_at(vm, pc),
         )
     );
@@ -672,7 +645,7 @@ pub fn call_construct_with_argument_array(
         values.callee,
         call_feedback_flags::SAW_CONSTRUCT,
     );
-    asm_try!(
+    values.dst = asm_try!(
         vm,
         pc,
         call_with_argument_array_impl(
@@ -681,7 +654,6 @@ pub fn call_construct_with_argument_array(
             values.callee,
             Value::UNDEFINED,
             values.arguments,
-            &mut values.dst,
             strict_at(vm, pc),
         )
     );
@@ -705,19 +677,13 @@ pub fn super_call_with_argument_array(
     );
     let argument_array = as_array_exotic_object(values.arguments);
     let argument_count = argument_array.indexed_array_like_size();
-    let result = match construct_for_super_call(vm, pc, values.super_constructor, argument_count, |slots| {
-        for (index, slot) in slots.iter().enumerate() {
-            let index = u32::try_from(index).expect("the argument index fits in u32");
-            slot.set(
-                argument_array
-                    .indexed_get(index)
-                    .map_or(Value::UNDEFINED, |value| value.value),
-            );
-        }
-    }) {
-        Ok(result) => result,
-        Err(control) => return control,
-    };
+    let result = asm_try!(
+        vm,
+        pc,
+        construct_for_super_call(vm, values.super_constructor, argument_count, |slots| {
+            fill_from_array(slots, argument_array);
+        })
+    );
     if let Some(control) = bind_this_from_super_call_result(vm, pc, result) {
         return control;
     }
@@ -840,15 +806,14 @@ pub(crate) fn super_call_with_arguments(
         return SlowPathControl::dispatch_at(0);
     }
 
-    let result =
-        match construct_for_super_call(vm, pc, super_constructor, argument_count_of(arguments.len()), |slots| {
-            for (slot, value) in slots.iter().zip(arguments) {
-                slot.set(*value);
-            }
-        }) {
-            Ok(result) => result,
-            Err(control) => return control,
-        };
+    let argument_count = argument_count_of(arguments.len());
+    let result = asm_try!(
+        vm,
+        pc,
+        construct_for_super_call(vm, super_constructor, argument_count, |slots| {
+            fill_from_values(slots, arguments);
+        })
+    );
     *dst = Value::from_object(result);
     feedback::record_call_value(vm, call_feedback, *dst);
     SlowPathControl::continue_at(return_pc)
@@ -887,11 +852,10 @@ pub fn bind_this_from_super_call(vm: &Vm, pc: u32, values: &mut op::BindThisFrom
 /// the running function through the generic [[Construct]], with `fill_arguments` writing the arguments.
 fn construct_for_super_call(
     vm: &Vm,
-    pc: u32,
     super_constructor: Value,
     argument_count: u32,
-    fill_arguments: impl FnOnce(&[std::cell::Cell<Value>]),
-) -> Result<Gc<Object>, SlowPathControl> {
+    fill_arguments: impl FnOnce(&[Cell<Value>]),
+) -> ThrowCompletionOr<Gc<Object>> {
     // 1. Let newTarget be GetNewTarget().
     let new_target = vm.get_new_target();
     // 2. Assert: newTarget is a constructor.
@@ -899,57 +863,18 @@ fn construct_for_super_call(
 
     // 5. If IsConstructor(superCtor) is false, throw a TypeError exception.
     if !super_constructor.is_constructor() {
-        vm.running_execution_context_ref().program_counter.set(pc);
-        return Err(throw_error(
-            vm,
-            pc,
+        return vm.throw_completion(
             ErrorKind::TypeError,
             ErrorType::NotAConstructor,
             &[&"Super constructor"],
-        ));
+        );
     }
-
-    let function = super_constructor.as_function();
-    let stack_frame_info = match stack_frame_info_for_call(vm, function, argument_count) {
-        Ok(info) => info,
-        Err(throw) => return Err(handle_asm_exception(vm, pc, throw.value())),
-    };
-
-    let stack = vm.interpreter_stack();
-    let stack_mark = stack.top.get();
-    let Some(callee_context) = stack.allocate(
-        stack_frame_info.registers_and_locals_count,
-        stack_frame_info.constant_count,
-        argument_count.max(stack_frame_info.argument_count),
-    ) else {
-        vm.running_execution_context_ref().program_counter.set(pc);
-        return Err(throw_error(
-            vm,
-            pc,
-            ErrorKind::InternalError,
-            ErrorType::CallStackSizeExceeded,
-            &[],
-        ));
-    };
-    let _deallocate_guard = ScopeGuard::new(|| {
-        if stack.top.get() > stack_mark {
-            stack.deallocate(stack_mark);
-        }
-    });
-    // SAFETY: The frame was just allocated and stays allocated until the guard frees it.
-    let callee_context = unsafe { callee_context.as_ref() };
-
-    let callee_context_argument_values = callee_context.arguments();
-    let passed = argument_count as usize;
-    fill_arguments(&callee_context_argument_values[..passed]);
-    for slot in &callee_context_argument_values[passed..] {
-        slot.set(Value::UNDEFINED);
-    }
-    callee_context.passed_argument_count.set(argument_count);
 
     // 6. Let result be ? Construct(superCtor, argList, newTarget).
-    internal_construct(vm, function, callee_context, new_target.as_function())
-        .map_err(|throw| handle_asm_exception(vm, pc, throw.value()))
+    let function = super_constructor.as_function();
+    with_callee_context(vm, function, argument_count, fill_arguments, |callee_context| {
+        internal_construct(vm, function, callee_context, new_target.as_function())
+    })
 }
 
 /// Steps 7 to 12 of the evaluation of `super(...)` for `result`, what the super constructor returned. Returns the
