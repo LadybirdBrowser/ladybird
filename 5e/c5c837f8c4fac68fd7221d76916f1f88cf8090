@@ -1,0 +1,12 @@
+Ladybird lets a half-width voicing mark use a different font when the
+base font lacks it. With a 40px base and a 20px mark, Firefox 151.0 and
+WebKit 26.5 on macOS measured 60px after either a letter or an opening
+parenthesis, as Ladybird does. Chrome 159.0.8154.58 measured 60px after
+the letter and 80px after the parenthesis.
+
+Gecko’s gfxFontGroup::FindFontForChar() checks the preceding font for
+the extender and a possible composition. WebKit looks for coverage of
+the sequence in FontCascade::fontForCombiningCharacterSequence().
+Blink’s HarfBuzzShaper::ExtractShapeResults() queues missing clusters
+for another font. Ladybird preserves the grapheme for wrapping and lets
+the spacing mark draw with its own glyph.
