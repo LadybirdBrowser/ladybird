@@ -129,21 +129,19 @@ private:
 
 // The window is transparent around a card that casts its own shadow. The window has no shadow of its own, which would
 // not follow the card's rounded corners.
-Popover::Popover(QWidget* parent, Qt::WindowType window_type)
-    : QWidget(parent, window_type | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint)
+Popover::Popover(QWidget* parent)
+    : QWidget(parent, Qt::Popup | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint)
 {
 #if defined(AK_OS_MACOS)
     setAttribute(Qt::WA_NativeWindow);
 #endif
-    auto leaves_input_to_window = window_type == Qt::ToolTip;
-    setAttribute(Qt::WA_ShowWithoutActivating, leaves_input_to_window);
     setAttribute(Qt::WA_TranslucentBackground);
     // NB: The window is placed by its card, and macOS can report a safe area at its top, which would take a point from
     //     the card's height.
     setAttribute(Qt::WA_ContentsMarginsRespectsSafeArea, false);
 
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(leaves_input_to_window ? QMargins { 16, 10, 16, 20 } : POPOVER_SHADOW_MARGINS);
+    layout->setContentsMargins(POPOVER_SHADOW_MARGINS);
     layout->setSpacing(0);
 
     m_card = new QFrame(this);
@@ -157,11 +155,12 @@ Popover::Popover(QWidget* parent, Qt::WindowType window_type)
 
     layout->addWidget(m_card);
     cast_popover_shadow(*m_card);
-    if (leaves_input_to_window) {
-        auto* shadow = static_cast<QGraphicsDropShadowEffect*>(m_card->graphicsEffect());
-        shadow->setBlurRadius(ChromeStyle::drop_shadow_blur_radius(10));
-        shadow->setOffset(0, 4);
-    }
+}
+
+void Popover::set_leaves_input_to_window(bool leaves_input_to_window)
+{
+    setWindowFlags((leaves_input_to_window ? Qt::ToolTip : Qt::Popup) | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+    setAttribute(Qt::WA_ShowWithoutActivating, leaves_input_to_window);
 }
 
 // An opening popover grows to its full size from a little smaller.
@@ -909,11 +908,11 @@ void move_popover_above(Popover& popover, QWidget& anchor, PopoverAlignment alig
 }
 
 // Cards that float over other content cast the same shadow as popovers, whether they are windows of their own or not.
-void cast_popover_shadow(QWidget& card)
+void cast_popover_shadow(QWidget& card, qreal blur_radius, qreal offset)
 {
     auto* shadow = new QGraphicsDropShadowEffect(&card);
-    shadow->setBlurRadius(ChromeStyle::drop_shadow_blur_radius(36));
-    shadow->setOffset(0, 14);
+    shadow->setBlurRadius(ChromeStyle::drop_shadow_blur_radius(blur_radius));
+    shadow->setOffset(0, offset);
     shadow->setColor(QColor(0, 0, 0, Theme::is_dark() ? 115 : 41));
     card.setGraphicsEffect(shadow);
 }

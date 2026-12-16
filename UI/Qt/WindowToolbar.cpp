@@ -501,7 +501,7 @@ public:
         // NB: The button stays checked while the list of downloads is open.
         setCheckable(true);
         setAutoRaise(true);
-        setFocusPolicy(Qt::NoFocus);
+        setFocusPolicy(Qt::TabFocus);
         setIconSize({ TOOLBAR_ICON_SIZE, TOOLBAR_ICON_SIZE });
         setFixedSize(TOOLBAR_BUTTON_SIZE);
         setAttribute(Qt::WA_LayoutUsesWidgetRect);
@@ -609,6 +609,10 @@ private:
             painter.drawEllipse(dot_center, 5.5, 5.5);
             painter.setBrush(Theme::chrome(palette).warning);
             painter.drawEllipse(dot_center, 3.5, 3.5);
+        }
+        if (hasFocus()) {
+            // The focus ring is drawn around the given rectangle, so this leaves room for it within the button.
+            ChromeStyle::paint_focus_ring(painter, QRectF(rect()).adjusted(3, 3, -3, -3), ChromeStyle::CONTROL_FRAME_RADIUS - 3);
         }
     }
 
@@ -1062,7 +1066,7 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     explicit DownloadsPopover(QWidget* parent)
-        : Popover(parent, Qt::ToolTip)
+        : Popover(parent)
     {
         m_close_timer.setSingleShot(true);
         m_close_timer.setInterval(DOWNLOAD_LINK_CLICK_GRACE_PERIOD_MS);
@@ -1070,6 +1074,8 @@ public:
 
         card().setObjectName("LadybirdDownloadsPopover");
         card().setFixedWidth(DOWNLOADS_POPOVER_WIDTH);
+        layout()->setContentsMargins(16, 10, 16, 20);
+        cast_popover_shadow(card(), 10, 4);
 
         auto* layout = new QVBoxLayout(&card());
         layout->setContentsMargins(6, 12, 6, 6);
@@ -1136,6 +1142,7 @@ public:
         setStyleSheet(ChromeStyle::downloads_popover_style_sheet(palette));
     }
 
+    void set_takes_keyboard(bool takes_keyboard) { set_leaves_input_to_window(!takes_keyboard); }
     void defer_close() { m_close_timer.start(); }
     void cancel_deferred_close() { m_close_timer.stop(); }
 
@@ -1208,7 +1215,8 @@ private:
     virtual void showEvent(QShowEvent* event) override
     {
         Popover::showEvent(event);
-        qApp->installEventFilter(this);
+        if (windowType() == Qt::ToolTip)
+            qApp->installEventFilter(this);
     }
 
     virtual void hideEvent(QHideEvent* event) override
@@ -1340,7 +1348,8 @@ WindowToolbar::WindowToolbar(WebView::IsPrivate is_private, QWidget* parent)
             return;
         }
         m_downloads_button->setChecked(false);
-        show_downloads_popover();
+        // The button only has focus if the user reached it with the keyboard.
+        show_downloads_popover(m_downloads_button->hasFocus() ? TakesKeyboard::Yes : TakesKeyboard::No);
     });
 
     if constexpr (has_feedback_button) {
@@ -2639,7 +2648,7 @@ void WindowToolbar::show_feedback_popover()
 }
 
 // The downloads hang from the downloads button. Without any, the downloads page opens instead.
-void WindowToolbar::show_downloads_popover()
+void WindowToolbar::show_downloads_popover(TakesKeyboard takes_keyboard)
 {
     auto downloads = RemoteDownloads::the().downloads_of_session(m_is_private);
     if (!downloads_button_state(downloads).has_downloads) {
@@ -2704,6 +2713,8 @@ void WindowToolbar::show_downloads_popover()
 
     m_downloads_popover->update_chrome_style(palette());
     (void)m_downloads_popover->set_downloads(RemoteDownloads::the().downloads_of_session(m_is_private));
+    if (!m_downloads_popover->isVisible())
+        m_downloads_popover->set_takes_keyboard(takes_keyboard == TakesKeyboard::Yes);
     position_downloads_popover();
     m_downloads_popover->show();
     position_downloads_popover();
