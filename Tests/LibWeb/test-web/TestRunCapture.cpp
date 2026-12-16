@@ -17,6 +17,8 @@
 #if !defined(AK_OS_WINDOWS)
 #    include <signal.h>
 #    include <sys/wait.h>
+#else
+#    include <AK/Windows.h>
 #endif
 
 namespace TestWeb {
@@ -24,6 +26,7 @@ namespace TestWeb {
 static ByteString format_elapsed_time(UnixDateTime run_start_time);
 static ByteString format_exit_status(Optional<int> exit_status);
 static bool is_crash_of_worker(WebView::ProcessType, Optional<int> exit_status);
+static bool is_crash_of_media_helper(WebView::ProcessType, Optional<int> exit_status);
 static void setup_capture_notifier(RefPtr<Core::Notifier>& notifier, Core::File& file, bool drain_available, Function<void(StringView)> on_output);
 static bool drain_capture_output(Core::File& file, bool drain_available, Function<void(StringView)> const& on_output);
 
@@ -64,6 +67,8 @@ TestRunCapture::TestRunCapture()
             ByteString::formatted("test-web: process exited: {}\n", format_exit_status(exit_status)));
         if (is_crash_of_worker(process.type(), exit_status))
             ++m_crashed_worker_count;
+        if (is_crash_of_media_helper(process.type(), exit_status))
+            ++m_crashed_media_helper_count;
         m_previous_on_process_exited(move(process), exit_status);
     };
 
@@ -165,6 +170,24 @@ bool is_crash_of_worker(WebView::ProcessType type, Optional<int> exit_status)
 #else
     return type == WebView::ProcessType::WebContent && exit_status.has_value() && WIFEXITED(*exit_status)
         && WEXITSTATUS(*exit_status) > WebView::worker_thread_crash_exit_status;
+#endif
+}
+
+// Media goes on with software decoding or a new MediaServer after one of these goes down, so a test may not notice.
+bool is_crash_of_media_helper(WebView::ProcessType type, Optional<int> exit_status)
+{
+    if (!first_is_one_of(type, WebView::ProcessType::MediaServer, WebView::ProcessType::VideoDecoderServer))
+        return false;
+    if (!exit_status.has_value())
+        return false;
+#if defined(AK_OS_WINDOWS)
+    // Core::Process::terminate() ends a process with exit code 1.
+    return *exit_status != 0 && *exit_status != 1 && static_cast<u32>(*exit_status) != static_cast<u32>(STATUS_CONTROL_C_EXIT);
+#else
+    if (WIFEXITED(*exit_status))
+        return WEXITSTATUS(*exit_status) != 0;
+    // A process that was interrupted, asked to stop or killed did not crash.
+    return WIFSIGNALED(*exit_status) && !first_is_one_of(WTERMSIG(*exit_status), SIGINT, SIGTERM, SIGKILL);
 #endif
 }
 

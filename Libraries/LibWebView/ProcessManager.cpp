@@ -149,6 +149,14 @@ ErrorOr<void> ProcessManager::terminate_child(u64 child_id, Core::Process::Termi
     return process->terminate(mode);
 }
 
+#if !defined(AK_OS_WINDOWS)
+void ProcessManager::handle_exited_processes()
+{
+    verify_event_loop();
+    m_process_monitor.handle_exited_processes();
+}
+#endif
+
 void ProcessManager::for_each_process(Function<void(Process&)> callback)
 {
     verify_event_loop();
