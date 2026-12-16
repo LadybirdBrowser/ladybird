@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/css-mask-local-svg-changes-ref.html">
+<style>
+    div {
+        width: 80px;
+        height: 20px;
+        background: green;
+    }
+</style>
+<svg width="0" height="0" style="position: absolute">
+    <mask id="resized" maskContentUnits="objectBoundingBox">
+        <rect width="1" height="1" fill="white"/>
+    </mask>
+    <mask id="half">
+        <rect width="40" height="20" fill="white"/>
+    </mask>
+    <mask id="renamed">
+        <rect width="40" height="20" fill="white"/>
+    </mask>
+    <clipPath id="left">
+        <rect width="60" height="20"/>
+    </clipPath>
+</svg>
+<div style="mask: url(#resized)"></div>
+<div id="changed" style="mask: none"></div>
+<div style="mask: url(#late)"></div>
+<div style="mask: url(#half); clip-path: url(#left)"></div>
+<script>
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.querySelector("#resized rect").setAttribute("width", ".5");
+            document.getElementById("changed").style.mask = "url(#half)";
+            document.getElementById("renamed").id = "late";
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>

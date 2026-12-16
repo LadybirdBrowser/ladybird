@@ -2561,13 +2561,14 @@ impl<'a> Planner<'a> {
         let can_have_children = kind_can_have_children(kind, flags)
             && MathLayoutKind::from_construction_facts(construction_facts) != MathLayoutKind::Mspace;
         // FIXME: Clip fragmented inline boxes, table boxes and replaced boxes with a clipPath element too.
-        let may_reference_clip_path = can_have_children
-            && kind != NodeKind::InlineNode
+        // FIXME: Support SVG masks in multi-layer masks, and on pseudo-elements, table boxes, and replaced boxes other
+        //        than an outermost svg.
+        let may_reference_resource = can_have_children
             && facts & (box_fact::TABLE_INSIDE | box_fact::TABLE_NON_ROOT) == 0
             && type_facts & element_adjustment_fact::IS_SVG_ELEMENT == 0
             && planned
                 .style()
-                .is_some_and(|style| crate::painting::style_queries::clip_path_is_url(style.mask()));
+                .is_some_and(|style| crate::painting::style_queries::references_svg_resource(style.mask()));
 
         let may_have_pseudo_elements =
             can_have_children && !children_are_discarded && !self.has_svg_root && !publishes_no_pseudo_element_records;
@@ -2674,7 +2675,7 @@ impl<'a> Planner<'a> {
                     && flags & NodeFlag::UsesButtonLayout as u32 == 0
                     && facts & box_fact::TABULAR_CONTAINER == 0
                     && !is_table_column_group
-                    && !may_reference_clip_path
+                    && !may_reference_resource
                     && (!can_have_generated_children
                         || engine
                             .pseudo_published_style_record(element, pseudo_kind_of(GENERATED_FOR_AFTER))
@@ -2765,12 +2766,16 @@ impl<'a> Planner<'a> {
         if flags & NodeFlag::UsesButtonLayout as u32 != 0 {
             self.wrap_button_contents_if_needed(node);
         }
-        if may_reference_clip_path && plans_svg_resources {
-            let atom = self
-                .arena
-                .style_node_svg_attribute_facts(element)
-                .clip_path_reference_atom;
-            self.plan_css_box_clip_path(element, node, atom);
+        if may_reference_resource && plans_svg_resources {
+            let references = self.arena.style_node_svg_attribute_facts(element);
+            let mask = references.mask_reference_atom;
+            let clip = references.clip_path_reference_atom;
+            if mask != 0 {
+                self.plan_css_box_resource(element, node, mask, element_adjustment_fact::IS_SVG_MASK_ELEMENT);
+            }
+            if kind != NodeKind::InlineNode && clip != 0 {
+                self.plan_css_box_resource(element, node, clip, element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT);
+            }
         }
         if has_style_containment {
             self.content.note_quote_step(QuoteStep::Restore, None);
@@ -3036,17 +3041,17 @@ impl<'a> Planner<'a> {
         self.layout_svg_resource_with_forced_root = enclosing_mode;
     }
 
-    /// Plans the box of the `<clipPath>` that `atom` names, which the `clip-path` of `element` or of one of its
-    /// pseudo-elements references, as a child of `node`, the CSS box that references it.
-    fn plan_css_box_clip_path(&mut self, element: StyleNodeID, node: NodeSlotId, atom: u32) {
-        let Some(clip_path) = self.arena.element_by_svg_reference(element, atom).filter(|&resolved| {
-            self.engine.element_adjustment_facts(resolved) & element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT != 0
-        }) else {
+    fn plan_css_box_resource(&mut self, element: StyleNodeID, node: NodeSlotId, atom: u32, required_fact: u32) {
+        let Some(resource) = self
+            .arena
+            .element_by_svg_reference(element, atom)
+            .filter(|&resolved| self.engine.element_adjustment_facts(resolved) & required_fact != 0)
+        else {
             return;
         };
         let in_unit_list = std::mem::take(&mut self.in_unit_list);
         let preceding_content_length = self.preceding_content.len();
-        self.plan_svg_resource_with_forced_root(element, node, clip_path);
+        self.plan_svg_resource_with_forced_root(element, node, resource);
         self.preceding_content.truncate(preceding_content_length);
         self.in_unit_list = in_unit_list;
     }
@@ -3305,7 +3310,7 @@ impl<'a> Planner<'a> {
             // The box the pseudo-element's box goes in counts too, unless the walk is in its child list already.
             let element_box_above = u32::from(!self.tree.is_open_parent(parent));
             self.element_boxes_above_walk += element_box_above;
-            self.plan_css_box_clip_path(element, node, atom);
+            self.plan_css_box_resource(element, node, atom, element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT);
             self.element_boxes_above_walk -= element_box_above;
         }
     }

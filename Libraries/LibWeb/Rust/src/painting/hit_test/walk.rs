@@ -41,13 +41,6 @@ pub(crate) fn stacking_context_paints(rows: &impl PaintRead, owner: NodeSlotId) 
         && rows.node_flags_if_live(owner) & NodeFlag::HasAnimatedOpacityOrTransform as u32 == 0)
 }
 
-/// Whether the SVG box paints nothing, and so can be hit nowhere, because a mask or clip path it references covers
-/// no area.
-fn svg_box_is_hidden_by_an_empty_mask_or_clip(rows: &impl PaintRead, svg_box: NodeSlotId) -> bool {
-    rows.paintable_data(svg_box)
-        .has_flag(PaintableFlag::HiddenByEmptySvgMaskOrClip)
-}
-
 fn svg_children_in_paint_order(rows: &impl PaintRead, svg_box: NodeSlotId) -> SmallVec<[NodeSlotId; 8]> {
     let mut children = SmallVec::new();
     crate::painting::paint_order::for_each_paint_child(rows, svg_box, |child| children.push(child));
@@ -414,7 +407,11 @@ impl<R: PaintRead> PointWalk<'_, R> {
     }
 
     fn svg_box(&mut self, svg_box: NodeSlotId) -> Flow {
-        if svg_box_is_hidden_by_an_empty_mask_or_clip(self.rows, svg_box) {
+        if self
+            .rows
+            .paintable_data(svg_box)
+            .has_flag(PaintableFlag::HasEmptySvgClip)
+        {
             return Flow::Continue;
         }
         for child in svg_children_in_paint_order(self.rows, svg_box).into_iter().rev() {

@@ -527,7 +527,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
             self.recorder.fill_rect_transparent(device_rect);
         }
 
-        if self.declare_mask_contents(svg_box, MaskLayerSet::SvgOnly) {
+        if !self.has_stacking_context(svg_box) && self.declare_mask_contents(svg_box, MaskLayerSet::SvgOnly) {
             return;
         }
         self.trace_paint(Operation::Producer(svg_box, ProducerKind::DrawForeground), |this| {

@@ -17,8 +17,7 @@ pub enum PaintableFlag {
     VerticalScrollbarHidden = 1 << 2,
     InLaterContainingBlockFragment = 1 << 3,
     HasLaterBoxFragments = 1 << 4,
-    /// An SVG mask or clip path of the box covers no area, which leaves nothing of the box.
-    HiddenByEmptySvgMaskOrClip = 1 << 5,
+    HasEmptySvgClip = 1 << 5,
     ScrollContainer = 1 << 6,
     OverlayPaintedAfterHoistedBoxes = 1 << 7,
 }

@@ -229,6 +229,7 @@ fn list_may_change_in_part(host: &TreeBuilderHost<'_>, root: LayoutNode, element
             && engine.element_adjustment_facts(element)
                 & (element_adjustment_fact::IS_SVG_ELEMENT | element_adjustment_fact::IS_SVG_SWITCH_ELEMENT)
                 == 0
+            && arena.style_node_svg_attribute_facts(element).mask_reference_atom == 0
             && arena.style_node_svg_attribute_facts(element).clip_path_reference_atom == 0
             && engine
                 .element_published_box_facts(element)

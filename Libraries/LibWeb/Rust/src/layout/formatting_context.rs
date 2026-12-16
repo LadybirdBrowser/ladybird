@@ -521,12 +521,12 @@ pub(crate) fn place_child(
     let physical_contents_shift = pass.frame.offset_to_physical(contents_shift);
     let node_facts = NodeFacts::new(pass, node);
     // NB: An outermost svg element is laid out as a CSS box, so its clip path is laid out as a CSS box's is.
-    let has_url_clip_path = node_facts.is_box()
+    let has_svg_resource = node_facts.is_box()
         && (!crate::painting::style_queries::kind_is_svg_element_box(node_facts.data().kind.get())
             || is_outermost_svg_box(pass, node))
         && node_facts
             .computed_values_view_if_styled()
-            .is_some_and(|style| crate::painting::style_queries::clip_path_is_url(style.mask()));
+            .is_some_and(|style| crate::painting::style_queries::references_svg_resource(style.mask()));
     let is_anchor_candidate = node_facts.is_box() && node_facts.is_anchor_candidate();
     let committed_offset = point_add(
         offset,
@@ -542,7 +542,7 @@ pub(crate) fn place_child(
             .then(|| u32::try_from(coordinate.line_box_index).expect("a line box index fits in 32 bits"))
     });
     if physical_contents_shift == FfiCssPixelPoint::default()
-        && !has_url_clip_path
+        && !has_svg_resource
         && !is_anchor_candidate
         && fragments.can_place_directly(node, fragment_arrival.as_ref())
     {
@@ -573,7 +573,7 @@ pub(crate) fn place_child(
         line_box_index,
         fragment_arrival,
         physical_contents_shift,
-        has_url_clip_path,
+        has_svg_resource,
         is_anchor_candidate,
     ))
 }
@@ -592,7 +592,7 @@ fn place_child_slow(
     line_box_index: Option<u32>,
     fragment_arrival: Option<fragment_tree::RunRootFragment>,
     physical_contents_shift: FfiCssPixelPoint,
-    has_url_clip_path: bool,
+    has_svg_resource: bool,
     is_anchor_candidate: bool,
 ) -> fragment_tree::PlacedFragment {
     let pass = &run.pass;
@@ -632,10 +632,10 @@ fn place_child_slow(
             }
         }
     }
-    if has_url_clip_path {
+    if has_svg_resource {
         let metrics = &geometry.cells;
         let collapsed = metrics.uses_collapsing_borders_model();
-        svg_formatting_context::lay_out_clip_path_of_css_box(
+        svg_formatting_context::lay_out_css_box_resources(
             run,
             node,
             pass.frame.size_to_physical(
@@ -4638,9 +4638,9 @@ fn layout_subtree_with_frozen_root_geometry(run: &FormattingContextRun<'_>) {
     if is_outermost_svg_box(pass, root)
         && facts
             .computed_values_view_if_styled()
-            .is_some_and(|style| crate::painting::style_queries::clip_path_is_url(style.mask()))
+            .is_some_and(|style| crate::painting::style_queries::references_svg_resource(style.mask()))
     {
-        svg_formatting_context::lay_out_clip_path_of_css_box(run, root, root_border_box_size);
+        svg_formatting_context::lay_out_css_box_resources(run, root, root_border_box_size);
     }
 }
 
@@ -4730,7 +4730,7 @@ mod baseline_tests {
 }
 
 /// Whether `node` is the box of an outermost svg element, one that no SVG box contains.
-fn is_outermost_svg_box(pass: &LayoutPass<'_>, node: Node) -> bool {
+pub(super) fn is_outermost_svg_box(pass: &LayoutPass<'_>, node: Node) -> bool {
     if pass.node_data(node).kind.get() != NodeKind::SVGSVGBox {
         return false;
     }

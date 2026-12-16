@@ -31,8 +31,9 @@ bool publish_svg_style_references(DOM::Element&, CSS::InstalledStyle const& old_
 void publish_pseudo_element_clip_path_references(DOM::Element&);
 
 bool element_publishes_svg_style_references(DOM::Element const&);
+bool references_svg_resource(CSS::InstalledStyle const&);
 bool clip_path_is_url(CSS::InstalledStyle const&);
-bool css_box_references_clip_path(DOM::Element const&, Utf16FlyString const& id);
+bool css_box_references_svg_resource(DOM::Element const&, Utf16FlyString const& id);
 
 }
 

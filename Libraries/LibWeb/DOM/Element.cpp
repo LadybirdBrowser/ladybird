@@ -1705,9 +1705,9 @@ void Element::clear_computed_style_below_display_none(Layout::BegunRead const& r
     // retaining the record as the descendant's current computed style.
     if (auto* layout_node = unsafe_layout_node(read))
         layout_node->pin_style_record_for_cxx_consumers();
-    auto const had_css_box_clip_path = !is<SVG::SVGElement>(*this) && Layout::clip_path_is_url(m_installed_style);
+    auto const had_css_box_svg_reference = !is<SVG::SVGElement>(*this) && Layout::references_svg_resource(m_installed_style);
     m_installed_style = {};
-    if (had_css_box_clip_path)
+    if (had_css_box_svg_reference)
         Layout::publish_svg_style_references(*this, {});
 
     // NB: SVG resources can still affect rendering when a DOM ancestor has display:none.
@@ -3381,7 +3381,7 @@ void Element::replace_installed_style(Layout::BegunRead const& read, CSS::Instal
     //               held are not read for that.
     auto const style_names_svg_resources = [&] {
         return is<SVG::SVGGraphicsElement>(*this)
-            || (!is<SVG::SVGElement>(*this) && ((held_before && Layout::clip_path_is_url(held_before)) || Layout::clip_path_is_url(m_installed_style)));
+            || (!is<SVG::SVGElement>(*this) && ((held_before && Layout::references_svg_resource(held_before)) || Layout::references_svg_resource(m_installed_style)));
     };
     if (!!style_record_identity && style_names_svg_resources()) {
         if (Layout::publish_svg_style_references(*this, held_before))

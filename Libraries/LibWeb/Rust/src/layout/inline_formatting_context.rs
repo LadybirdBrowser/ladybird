@@ -4841,7 +4841,7 @@ impl<'context> InlineFormattingContext<'context> {
         // Every inline box that parents fragments gets a piece.
         if !self.line_data.get_mut().inline_box_pieces.is_empty() {
             self.fold_inline_ancestor_relative_insets_into_line_data();
-            self.register_inline_anchor_candidates();
+            self.finish_inline_boxes();
         }
         self.leave_atomic_inlines_without_a_line_unplaced();
         let last_line = self
@@ -4995,7 +4995,7 @@ impl<'context> InlineFormattingContext<'context> {
         }
     }
 
-    fn register_inline_anchor_candidates(&self) {
+    fn finish_inline_boxes(&self) {
         let Some(fragments) = self.run.fragments else {
             return;
         };
@@ -5003,8 +5003,12 @@ impl<'context> InlineFormattingContext<'context> {
         // Keep discovery order so that repeated layout runs produce the same propagated candidates.
         let mut candidates = Vec::<(Node, CssPixelRect)>::new();
         let mut indices = HashMap::<Node, usize>::default();
+        let has_mask = |node| {
+            let last = self.pass.last_child(node);
+            !last.is_invalid() && self.facts(last).is_svg_mask_box()
+        };
         for piece in &self.line_data().inline_box_pieces {
-            if !self.facts(piece.node).is_anchor_candidate() {
+            if !self.facts(piece.node).is_anchor_candidate() && !has_mask(piece.node) {
                 continue;
             }
             let rect = CssPixelRect::from(piece.border_box_rect).translated_by(piece.relpos_delta.into());
@@ -5016,7 +5020,16 @@ impl<'context> InlineFormattingContext<'context> {
             }
         }
         for (node, rect) in candidates {
-            fragments.register_inline_anchor_candidate(node, rect, self.containing_block);
+            if self.facts(node).is_anchor_candidate() {
+                fragments.register_inline_anchor_candidate(node, rect, self.containing_block);
+            }
+            if has_mask(node) {
+                svg_formatting_context::lay_out_css_box_resources(
+                    self.run,
+                    node,
+                    self.pass.frame.size_to_physical(rect.width, rect.height),
+                );
+            }
         }
     }
 

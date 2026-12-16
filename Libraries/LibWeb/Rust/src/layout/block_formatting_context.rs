@@ -6835,7 +6835,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             && !node_facts::has_flag(facts.data(), NodeFlag::InsetsUseAnchorFunctions)
             && !facts
                 .computed_values_view_if_styled()
-                .is_some_and(|style| crate::painting::style_queries::clip_path_is_url(style.mask()))
+                .is_some_and(|style| crate::painting::style_queries::references_svg_resource(style.mask()))
             && self.notes_so_far() == notes_before_child
     }
 
