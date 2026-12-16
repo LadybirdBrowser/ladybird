@@ -62,9 +62,10 @@ impl SynchronizedWakeHandler {
 struct HandlerSlotState<Handler> {
     handler: Option<Handler>,
     handler_generation: u64,
+    handler_is_being_called: bool,
 }
 
-// The handler may replace or clear itself while it is called. A call made during another finds no handler.
+// The handler may replace or clear itself while it is called. Calls must not overlap, on one thread or across threads.
 pub struct HandlerSlot<Handler> {
     state: Mutex<HandlerSlotState<Handler>>,
 }
@@ -75,6 +76,7 @@ impl<Handler> Default for HandlerSlot<Handler> {
             state: Mutex::new(HandlerSlotState {
                 handler: None,
                 handler_generation: 0,
+                handler_is_being_called: false,
             }),
         }
     }
@@ -98,14 +100,20 @@ impl<Handler> HandlerSlot<Handler> {
     pub fn call(&self, call: impl FnOnce(&mut Handler)) {
         let (mut handler, handler_generation) = {
             let mut state = self.state.lock().unwrap();
+            assert!(
+                !state.handler_is_being_called,
+                "HandlerSlot was called during another call"
+            );
             let Some(handler) = state.handler.take() else {
                 return;
             };
+            state.handler_is_being_called = true;
             (handler, state.handler_generation)
         };
         call(&mut handler);
         let replaced_handler = {
             let mut state = self.state.lock().unwrap();
+            state.handler_is_being_called = false;
             if state.handler_generation == handler_generation {
                 state.handler = Some(handler);
                 None
@@ -319,20 +327,13 @@ mod tests {
     }
 
     #[test]
-    fn a_call_made_from_inside_a_slots_handler_finds_no_handler() {
+    #[should_panic(expected = "HandlerSlot was called during another call")]
+    fn a_call_made_from_inside_a_slots_handler_asserts() {
         let slot = Arc::new(HandlerSlot::<SlotHandler>::new());
-        let calls = Arc::new(AtomicUsize::new(0));
-
         let weak_slot = Arc::downgrade(&slot);
-        let counted_calls = calls.clone();
         slot.set(Some(Box::new(move || {
-            counted_calls.fetch_add(1, Ordering::SeqCst);
             weak_slot.upgrade().unwrap().call(|handler| handler());
         })));
-
         slot.call(|handler| handler());
-        assert_eq!(calls.load(Ordering::SeqCst), 1);
-        slot.call(|handler| handler());
-        assert_eq!(calls.load(Ordering::SeqCst), 2);
     }
 }
