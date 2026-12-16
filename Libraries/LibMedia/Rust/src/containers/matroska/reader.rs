@@ -1176,6 +1176,10 @@ impl Reader {
             Ok(ElementIterationDecision::Continue)
         })?;
 
+        if !parsed_a_block {
+            return Err(DecoderError::corrupted("Block group contained no block"));
+        }
+
         // https://www.matroska.org/technical/elements.html
         // If the BlockGroup doesn't have a ReferenceBlock element, then the Block it contains can be decoded without
         // using any other Block data.
