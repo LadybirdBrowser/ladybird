@@ -2291,13 +2291,16 @@ void Element::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, No
             document().element_with_id_was_removed({}, *this);
         if (m_has_name)
             document().element_with_name_was_removed({}, *this);
-        // A shadow root leaves with its host, so an element in a shadow tree registered its names
-        // with the shadow root it still has, not with the root its host left.
-        auto& anchor_name_root = is<ShadowRoot>(root()) ? root() : old_root;
-        if (unregister_current_anchor_names(*this, anchor_name_root)) {
-            // Positioned boxes anywhere may hold geometry resolved against these names, which
-            // the partial relayout planner's subtree check can no longer see.
-            document().record_partial_relayout_escape(PartialRelayoutEscapeReason::AnchorNamesUnregisteredByElementRemoval);
+        // Only an element with an installed style could have registered anchor names.
+        if (m_installed_style) {
+            // A shadow root leaves with its host, so an element in a shadow tree registered its names
+            // with the shadow root it still has, not with the root its host left.
+            auto& anchor_name_root = is<ShadowRoot>(root()) ? root() : old_root;
+            if (unregister_current_anchor_names(*this, anchor_name_root)) {
+                // Positioned boxes anywhere may hold geometry resolved against these names, which
+                // the partial relayout planner's subtree check can no longer see.
+                document().record_partial_relayout_escape(PartialRelayoutEscapeReason::AnchorNamesUnregisteredByElementRemoval);
+            }
         }
     }
 
@@ -2314,7 +2317,7 @@ void Element::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, No
     if (is_subtree_root == IsSubtreeRoot::Yes && old_root.is_connected())
         PointerLock::removing_steps(*this);
 
-    if (has_style()) {
+    if (m_installed_style) {
         Layout::ForcedReadScope read { document() };
         replace_installed_style(read, {});
     }
