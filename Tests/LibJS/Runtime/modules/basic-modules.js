@@ -290,6 +290,10 @@ describe("in- and exports", () => {
         expectModulePassed("./namespace-re-export-entry.mjs");
     });
 
+    test("namespace reads see the current values of bindings", () => {
+        expectModulePassed("./namespace-live-bindings.mjs");
+    });
+
     test("import variable before import statement behaves as undefined and non mutable variable", () => {
         expectModulePassed("./accessing-var-import-before-decl.mjs");
     });
