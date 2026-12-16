@@ -330,6 +330,46 @@ pub(crate) struct SampledAnimationEffect {
     pub(crate) current_key: f64,
 }
 
+impl SampledAnimationEffect {
+    /// A CSS transition carries two computed endpoints and runs linearly between them at the
+    /// already eased key. For absolute colors and opacity, interpolation needs no other inputs.
+    pub(crate) fn simple_transition_value(&self) -> Option<(u16, RetainedStyleValueData)> {
+        use crate::animations::keyframes::{KeyframeOrigin, offset_of_key};
+        use crate::css::property_metadata::property_id as prop;
+
+        let effect = &self.description;
+        let set = effect.keyframe_set.as_ref()?;
+        // Script can replace a transition's keyframes or change how it composites.
+        if !effect.is_transition()
+            || set.origin() != KeyframeOrigin::Transition
+            || effect.composite != FfiCompositeOperation::Replace
+            || self.accumulated_iterations != 0.0
+        {
+            return None;
+        }
+        let [first, last] = set.keyframes() else {
+            return None;
+        };
+        let ([start], [end]) = (set.declarations_of(first), set.declarations_of(last)) else {
+            return None;
+        };
+        let property = start.property_id;
+        let from = start.value.declared()?.data();
+        let to = end.value.declared()?.data();
+        match (property, from, to) {
+            (
+                prop::COLOR | prop::BACKGROUND_COLOR,
+                StyleValueData::ColorFunction(_),
+                StyleValueData::ColorFunction(_),
+            )
+            | (prop::OPACITY, StyleValueData::Number { .. }, StyleValueData::Number { .. }) => {}
+            _ => return None,
+        }
+        let value = interpolate_value(None, property, from, to, offset_of_key(self.current_key)).into_value()?;
+        Some((property, value))
+    }
+}
+
 /// The declarations an element's effects resolved to, and the computed value of each, which a
 /// preparation is made from.
 pub(crate) struct AnimationPreparationInputs {
