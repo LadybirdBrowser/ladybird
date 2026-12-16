@@ -120,6 +120,11 @@ ErrorOr<void> AnonymousBuffer::validate_backing_size() const
 #endif
 
     auto file_status = TRY(Core::System::fstat(fd()));
+#if defined(AK_OS_MACOS)
+    // Shared memory has no file type here, and a regular file could shrink after the size check.
+    if (S_ISREG(file_status.st_mode))
+        return Error::from_string_literal("Anonymous buffer is backed by a regular file");
+#endif
     if (file_status.st_size < 0 || static_cast<u64>(file_status.st_size) < size())
         return Error::from_string_literal("Anonymous buffer is smaller than its claimed size");
     return {};

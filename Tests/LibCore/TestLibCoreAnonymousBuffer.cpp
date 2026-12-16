@@ -193,6 +193,19 @@ TEST_CASE(snapshot_rejects_a_buffer_larger_than_its_backing_store)
 }
 #endif
 
+#ifdef AK_OS_MACOS
+TEST_CASE(validate_backing_size_rejects_a_regular_file)
+{
+    char path[] = "/tmp/anonymous-buffer-regular-file-XXXXXX";
+    auto fd = mkstemp(path);
+    VERIFY(fd >= 0);
+    VERIFY(unlink(path) == 0);
+    VERIFY(ftruncate(fd, 4096) == 0);
+    auto buffer = MUST(Core::AnonymousBuffer::create_from_anon_fd(fd, 4096));
+    EXPECT(buffer.validate_backing_size().is_error());
+}
+#endif
+
 #ifndef AK_OS_WINDOWS
 TEST_CASE(failed_creation_from_an_fd_closes_the_fd)
 {

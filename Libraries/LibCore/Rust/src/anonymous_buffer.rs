@@ -232,6 +232,14 @@ mod platform {
         if unsafe { libc::fstat(file.as_raw_fd(), &raw mut status) } < 0 {
             return Err(io::Error::last_os_error());
         }
+        // Shared memory has no file type here, and a regular file could shrink after the size check.
+        #[cfg(target_os = "macos")]
+        if status.st_mode & libc::S_IFMT == libc::S_IFREG {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "shared memory backed by a regular file",
+            ));
+        }
         // Touching a page of the mapping past the end of the file raises SIGBUS.
         if u64::try_from(status.st_size).unwrap_or(0) < size as u64 {
             return Err(io::Error::new(
@@ -402,6 +410,28 @@ mod tests {
         #[cfg(windows)]
         assert!(error.raw_os_error().is_some());
         assert!(lying.map_read_write().is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_buffer_backed_by_a_regular_file_is_not_mapped() {
+        let path = std::env::temp_dir().join(format!("anonymous-buffer-regular-file-{}", std::process::id()));
+        let file = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .unwrap();
+        std::fs::remove_file(&path).unwrap();
+        file.set_len(4096).unwrap();
+        let buffer = AnonymousBuffer {
+            shared_memory: Some((4096, file.into())),
+        };
+        assert_eq!(
+            buffer.map_read_only().err().unwrap().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+        assert!(buffer.map_read_write().is_err());
     }
 
     #[test]
