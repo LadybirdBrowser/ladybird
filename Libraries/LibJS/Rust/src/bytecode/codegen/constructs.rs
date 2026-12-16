@@ -11,7 +11,6 @@
 use libjs_abi::{ClassElementKind, GetIteratorMode};
 
 use crate::ast::BinaryOp;
-use crate::ast::ClassMethodKind;
 use crate::ast::DeclarationKind;
 use crate::ast::FunctionKind;
 use crate::ast::LocalType;
@@ -233,7 +232,7 @@ impl Generator<'_> {
 
         let mut has_private_environment = false;
         for element in data.elements_without_constructor() {
-            if let Some(ClassElementKey::Private(name)) = tree.class_element(element).key() {
+            if let Some(ClassElementKey::Private(name)) = tree.class_element(element).key {
                 if !has_private_environment {
                     self.enter_class_private_environment();
                     has_private_environment = true;
@@ -252,10 +251,10 @@ impl Generator<'_> {
                 continue;
             }
             let element_data = tree.class_element(element);
-            if let Some(ClassElementKey::Computed(expression)) = element_data.key() {
+            if let Some(ClassElementKey::Computed(expression)) = element_data.key {
                 let value = self.sweep_value(first_element_row, expression)?;
                 let operand = emit_to_primitive_property_key(self, value);
-                if let ClassElementData::Method { is_static: true, .. } = element_data {
+                if element_data.is_static && element_data.kind != ClassElementKind::Field {
                     self.throw_if_key_of_static_method_is_prototype(operand);
                 }
                 element_keys.push(operand);
@@ -378,63 +377,27 @@ impl Generator<'_> {
     /// What `NewClass` has to know of an element of a class.
     fn pending_class_element(&mut self, element: ClassElementData) -> PendingClassElement {
         let tree = self.tree;
-        let key = element.key();
-        let identifier = key.and_then(|key| key.identifier(tree));
-        let is_private = matches!(key, Some(ClassElementKey::Private(_)));
-        match element {
-            ClassElementData::Method {
-                function,
-                kind,
-                is_static,
-                ..
-            } => {
-                let kind = match kind {
-                    ClassMethodKind::Method => ClassElementKind::Method,
-                    ClassMethodKind::Getter => ClassElementKind::Getter,
-                    ClassMethodKind::Setter => ClassElementKind::Setter,
-                };
-                let index = self.register_function_of_class(tree.node_b(function));
-                PendingClassElement {
-                    kind,
-                    is_static,
-                    is_private,
-                    identifier,
-                    shared_function_data_index: Some(index),
-                    literal_value: None,
-                }
+        let identifier = element.key.and_then(|key| key.identifier(tree));
+        let is_private = matches!(element.key, Some(ClassElementKey::Private(_)));
+        let literal_value = element
+            .initializer
+            .and_then(|initializer| literal_initializer(self, initializer));
+        let function = element.function.filter(|_| literal_value.is_none());
+        let shared_function_data_index = function.map(|function| {
+            let row = tree.node_b(function);
+            if element.kind == ClassElementKind::Field {
+                self.register_field_initializer(row, identifier.clone(), is_private)
+            } else {
+                self.register_function_of_class(row)
             }
-            ClassElementData::Field {
-                initializer,
-                field,
-                is_static,
-                ..
-            } => {
-                let literal_value = initializer.and_then(|initializer| literal_initializer(self, initializer));
-                let shared_function_data_index = (initializer.is_some() && literal_value.is_none()).then(|| {
-                    let row = tree.node_b(NodeId(tree.node_b(field)));
-                    self.register_field_initializer(row, identifier.clone(), is_private)
-                });
-                PendingClassElement {
-                    kind: ClassElementKind::Field,
-                    is_static,
-                    is_private,
-                    identifier,
-                    shared_function_data_index,
-                    literal_value,
-                }
-            }
-            ClassElementData::StaticInitializer { block } => {
-                let row = tree.node_b(block);
-                let index = self.register_function_of_class(row);
-                PendingClassElement {
-                    kind: ClassElementKind::StaticInitializer,
-                    is_static: true,
-                    is_private: false,
-                    identifier: None,
-                    shared_function_data_index: Some(index),
-                    literal_value: None,
-                }
-            }
+        });
+        PendingClassElement {
+            kind: element.kind,
+            is_static: element.is_static,
+            is_private,
+            identifier,
+            shared_function_data_index,
+            literal_value,
         }
     }
 
