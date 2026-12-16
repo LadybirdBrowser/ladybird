@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    #stage { position: relative; font: 16px/48px SerenitySans; }
+    .marker { position: absolute; top: 0; left: 0; }
+</style>
+<div id="stage"><div><div>Text</div></div></div>
+<script>
+    test(() => {
+        internals.verifyReusedLayouts();
+
+        const stage = document.getElementById("stage");
+        const block = stage.firstChild;
+        const line = block.firstChild;
+        function check(description) {
+            const height = line.offsetHeight;
+            internals.requestFullLayoutTreeUpdate();
+            println(`${description}: trimmed=${height < 48}, matches full layout=${height === line.offsetHeight}`);
+        }
+
+        check("no trim");
+        stage.style.textBoxTrim = "trim-start";
+        check("trim first line");
+
+        const marker = document.createElement("span");
+        marker.className = "marker";
+        stage.prepend(marker);
+        check("static position marker before first block");
+        marker.remove();
+        check("remove marker");
+
+        // A float outside the block can reach its first line. Even with
+        // definite insets the marker can take the trim away from the text.
+        const float = document.createElement("div");
+        float.style.cssText = "float: left; width: 65px; height: 53px";
+        stage.before(float);
+        void stage.offsetHeight;
+        stage.prepend(marker);
+        check("marker beside outside float");
+        marker.remove();
+        check("remove marker beside outside float");
+        float.remove();
+
+        block.style.display = "flow-root";
+        stage.style.textBoxTrim = "trim-end";
+        check("trim last line in a flow root");
+        stage.append(marker);
+        check("static position marker after last block");
+        marker.remove();
+        check("remove last marker");
+        const sibling = document.createElement("div");
+        sibling.textContent = "Last";
+        stage.append(sibling);
+        check("append sibling");
+        sibling.remove();
+        check("remove sibling");
+
+        stage.style.textBoxTrim = "none";
+        check("remove trim");
+
+        block.style.writingMode = "vertical-rl";
+        line.style.writingMode = "horizontal-tb";
+        check("orthogonal flow");
+        stage.style.textBoxTrim = "trim-both";
+        check("trim inside orthogonal flow");
+        line.style.paddingTop = "1px";
+        line.style.paddingBottom = "1px";
+        check("block trim with padding");
+        line.style.padding = "0";
+        check("remove padding");
+    });
+</script>
