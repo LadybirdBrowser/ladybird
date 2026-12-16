@@ -119,6 +119,17 @@ fn take_lock(lock: File, lock_path: &Path) -> Result<File, String> {
 /// is flushed to the disk before it takes the file's place, so that the file has either what it had or the contents,
 /// even if the system goes down meanwhile.
 pub fn replace(path: &Path, contents: &[u8], missing_directory: MissingDirectory) -> std::io::Result<()> {
+    replace_with_temporary_prefix(path, contents, missing_directory, "")
+}
+
+// Package writes share the staging prefix so that the owner can discard
+// interrupted writes along with unanswered install prompts at startup.
+pub(super) fn replace_with_temporary_prefix(
+    path: &Path,
+    contents: &[u8],
+    missing_directory: MissingDirectory,
+    prefix: &str,
+) -> std::io::Result<()> {
     static TEMPORARY_FILES: AtomicU64 = AtomicU64::new(0);
     let Some(parent) = path.parent() else {
         return Err(std::io::ErrorKind::InvalidInput.into());
@@ -126,7 +137,8 @@ pub fn replace(path: &Path, contents: &[u8], missing_directory: MissingDirectory
     if missing_directory == MissingDirectory::Create {
         create_directories(parent)?;
     }
-    let mut temporary_name = path.file_name().unwrap_or_default().to_os_string();
+    let mut temporary_name = std::ffi::OsString::from(prefix);
+    temporary_name.push(path.file_name().unwrap_or_default());
     temporary_name.push(format!(
         ".tmp-{}-{}",
         std::process::id(),
