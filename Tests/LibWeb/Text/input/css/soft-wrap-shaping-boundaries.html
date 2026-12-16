@@ -15,6 +15,8 @@
 <div class="case" id="no-break-before">A<span>bc--&gt;</span></div>
 <div class="case" id="break-before">A <span>bc--&gt;</span></div>
 <div class="case" id="nested-boundary"><span>A</span><span>bc--&gt;</span></div>
+<div class="case" id="break-all-word" style="word-break: break-all">a <span>b2cd3ef</span></div>
+<div class="case" id="break-anywhere-word" style="line-break: anywhere">ab3cd4ef</div>
 <script>
     document.getElementById("balanced-clusters").textContent = "a\u0301-".repeat(7);
     promiseTest(async () => {

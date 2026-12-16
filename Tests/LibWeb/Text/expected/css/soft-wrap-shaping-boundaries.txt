@@ -5,3 +5,5 @@ balanced-arrows: 8,7
 no-break-before: ["Abc-","->"]
 break-before: ["A","bc-","->"]
 nested-boundary: ["Abc-","->"]
+break-all-word: ["a b","2cd","3ef"]
+break-anywhere-word: ["ab3","cd4","ef"]
