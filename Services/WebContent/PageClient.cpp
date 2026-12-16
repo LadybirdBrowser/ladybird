@@ -574,6 +574,16 @@ void PageClient::set_preferred_color_scheme(Web::CSS::PreferredColorScheme color
     page().invalidate_style_for_preference_change();
 }
 
+void PageClient::set_screen_rects(Vector<Web::DevicePixelRect> const& rects, Vector<Web::DevicePixelRect> const& available_rects, size_t main_screen_index)
+{
+    auto changed = m_all_screen_rects != rects || m_main_screen_index != main_screen_index;
+    m_all_screen_rects = rects;
+    m_all_available_screen_rects = available_rects;
+    m_main_screen_index = main_screen_index;
+    if (changed)
+        page().invalidate_style_for_preference_change();
+}
+
 void PageClient::set_screen_shows_high_dynamic_range(bool screen_shows_high_dynamic_range)
 {
     if (m_screen_shows_high_dynamic_range == screen_shows_high_dynamic_range)

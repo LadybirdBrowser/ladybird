@@ -1567,6 +1567,7 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
 
     if (request == "scripting") {
         page->page().set_is_scripting_enabled(argument == "on");
+        page->page().invalidate_style_for_preference_change();
         return;
     }
 
