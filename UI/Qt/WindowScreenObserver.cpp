@@ -80,9 +80,9 @@ WindowScreenObserver::WindowScreenObserver(QWidget& window)
     connect_window_screen_changed_signal();
     window.installEventFilter(this);
 #if defined(AK_OS_MACOS)
-    m_remove_screen_parameters_observer = observe_appkit_screen_parameters_changes(*this, [](QObject& object) {
-        auto& observer = static_cast<WindowScreenObserver&>(object);
-        observer.screen_changed(observer.m_window.screen());
+    m_remove_screen_parameters_observer = observe_appkit_screen_parameters_changes(m_screen_change_timer);
+    connect(&m_screen_change_timer, &QTimer::timeout, this, [this] {
+        screen_changed(m_window.screen());
     });
 #endif
 }
@@ -117,6 +117,12 @@ bool WindowScreenObserver::eventFilter(QObject* object, QEvent* event)
         }
         break;
     case QEvent::ScreenChangeInternal:
+#if defined(AK_OS_MACOS)
+        m_screen_change_timer.start(0);
+        break;
+#else
+        [[fallthrough]];
+#endif
     // The native window exists by the time the window is shown, and knows the screen it settled on.
     case QEvent::Show:
         screen_changed(m_window.screen());
@@ -138,9 +144,12 @@ bool WindowScreenObserver::connect_window_screen_changed_signal()
     disconnect_window_screen_changed_signal();
 
     m_window_screen_changed_signal_window = window;
-    QObject::connect(window, &QWindow::screenChanged, this, [this](QScreen* screen) {
-        screen_changed(screen);
-    });
+#if defined(AK_OS_MACOS)
+    // Qt can deliver this signal from inside the same AppKit callout as the screen-parameters notification.
+    connect(window, &QWindow::screenChanged, this, [this] { m_screen_change_timer.start(0); });
+#else
+    connect(window, &QWindow::screenChanged, this, &WindowScreenObserver::screen_changed);
+#endif
     screen_changed(window->screen());
     return true;
 }
