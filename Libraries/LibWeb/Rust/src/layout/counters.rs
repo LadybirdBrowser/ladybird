@@ -35,6 +35,12 @@ pub(crate) const LIST_ITEM_COUNTER_NAME: [u16; 9] = [
     b'm' as u16,
 ];
 
+pub(super) fn list_item_counter_name() -> &'static CssString {
+    static NAME: std::sync::LazyLock<CssString> =
+        std::sync::LazyLock::new(|| CssString::from_utf16(&LIST_ITEM_COUNTER_NAME));
+    &NAME
+}
+
 pub(crate) fn is_list_item_counter_name(name: &[u16]) -> bool {
     name == LIST_ITEM_COUNTER_NAME
 }
@@ -168,7 +174,6 @@ pub(crate) struct CountersSets {
     // OPTIMIZATION: A build asks of each owner it places whether the owner holds a set, which the bit answers without a
     //               lookup in the map for the owners that never held one.
     may_hold_sets: Arc<Vec<u64>>,
-    list_item_counter_name: Option<CssString>,
     /// While a build resolves counters in tree order (see [`Self::begin_tree_order_walk`]), the owners it resolved that
     /// are open at the current point of the walk, each the parent of the next, with their sets: the ancestors of the
     /// next owner, and below the nearest, its preceding sibling and that sibling's last descendants.
@@ -289,12 +294,6 @@ impl CountersSets {
         for owner in CounterOwner::every_owner_of(element) {
             self.sets.remove(&owner);
         }
-    }
-
-    fn list_item_counter_name(&mut self) -> CssString {
-        self.list_item_counter_name
-            .get_or_insert_with(|| CssString::from_utf16(&LIST_ITEM_COUNTER_NAME))
-            .clone()
     }
 
     // https://drafts.csswg.org/css-lists-3/#valdef-counter-set-counter-name-integer
@@ -1080,21 +1079,15 @@ fn resolve_counters_into(arena: &LayoutNodeArena, sets: &mut CountersSets, eleme
             }
 
             if style_has_implicit_list_item_increment(style) {
-                let list_item_counter_name = sets.list_item_counter_name();
+                let name = list_item_counter_name();
                 let counters = Arc::make_mut(counters.get_or_insert_with(Default::default));
-                scope_to_style_containment(counters, &list_item_counter_name);
+                scope_to_style_containment(counters, name);
                 let reversed = counters
                     .iter()
                     .rev()
-                    .find(|counter| counter.name == list_item_counter_name)
+                    .find(|counter| &counter.name == name)
                     .is_some_and(|counter| counter.reversed);
-                increment_a_counter(
-                    engine,
-                    counters,
-                    &list_item_counter_name,
-                    element,
-                    if reversed { -1 } else { 1 },
-                );
+                increment_a_counter(engine, counters, name, element, if reversed { -1 } else { 1 });
             }
 
             // 4. Counter values are explicitly set (counter-set).
