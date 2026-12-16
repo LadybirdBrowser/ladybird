@@ -645,8 +645,7 @@ void PasskeyPopover::set_leaves_keyboard_to_page(bool leaves_keyboard_to_page)
 
     // NB: A window hides as its flags change, which is not the user leaving the step.
     auto was_hiding_itself = exchange(m_is_hiding_itself, true);
-    setWindowFlags((leaves_keyboard_to_page ? Qt::ToolTip : Qt::Popup) | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
-    setAttribute(Qt::WA_ShowWithoutActivating, leaves_keyboard_to_page);
+    set_leaves_input_to_window(leaves_keyboard_to_page);
     m_is_hiding_itself = was_hiding_itself;
 
     if (leaves_keyboard_to_page)

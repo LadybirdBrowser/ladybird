@@ -105,7 +105,11 @@ public:
     // sidebar slide under it.
     void set_field_clip(Optional<QRect>);
 
-    void show_downloads_popover();
+    enum class TakesKeyboard : u8 {
+        No,
+        Yes,
+    };
+    void show_downloads_popover(TakesKeyboard = TakesKeyboard::No);
     void update_downloads_button();
     void update_feedback_button();
     void update_home_button();
