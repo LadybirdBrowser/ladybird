@@ -1708,8 +1708,7 @@ pub fn try_get_by_value_cache(
         return false;
     };
     values.dst = value;
-    feedback::record_keyed(vm, instruction.keyed_feedback, values.base, values.property);
-    feedback::record_cache_value(vm, instruction.cache, values.dst);
+    feedback::record_get_by_value(vm, instruction, values);
     true
 }
 
@@ -1829,8 +1828,7 @@ pub fn try_get_by_value_typed_array(
         return false;
     };
     values.dst = value;
-    feedback::record_keyed(vm, instruction.keyed_feedback, values.base, values.property);
-    feedback::record_cache_value(vm, instruction.cache, values.dst);
+    feedback::record_get_by_value(vm, instruction, values);
     true
 }
 
