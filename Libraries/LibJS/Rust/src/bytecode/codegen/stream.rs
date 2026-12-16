@@ -566,6 +566,7 @@ pub(super) struct Segment {
     last_source_offset: Option<SourceOffset>,
     /// See `ExecutableData::binding_names()`.
     binding_names: Vec<IdentifierTableIndex>,
+    last_destination: Option<LastDestination>,
     dead: bool,
 }
 
@@ -578,6 +579,7 @@ impl Segment {
         self.source_entries.clear();
         self.last_source_offset = None;
         self.binding_names.clear();
+        self.last_destination = None;
         self.dead = false;
     }
 }
@@ -680,7 +682,6 @@ pub struct Stream {
     temporary_count: u32,
     last_jump: Option<LastJump>,
     last_comparison: Option<LastComparison>,
-    last_destination: Option<LastDestination>,
     has_resolved_this: bool,
     /// Whether `this` got resolved in code that everything else comes after.
     has_resolved_this_for_good: bool,
@@ -724,7 +725,6 @@ impl Stream {
         self.controls.clear();
         self.last_jump = None;
         self.last_comparison = None;
-        self.last_destination = None;
         self.has_resolved_this = false;
         self.has_resolved_this_for_good = false;
         self.has_left_entry = false;
@@ -823,7 +823,7 @@ impl Generator<'_> {
         });
         stream.last_jump = None;
         stream.last_comparison = None;
-        stream.last_destination = None;
+        stream.current.last_destination = None;
     }
 
     /// Everything from the start of the body on moves over for what comes at the start of the body.
@@ -956,7 +956,7 @@ impl Generator<'_> {
     pub(super) fn put_with_destination<I: TypedInstruction>(&mut self, instruction: I, dst: Operand) {
         let position = self.put_watching(instruction, dst);
         let stream = &mut self.context.stream;
-        stream.last_destination = (position != UNBOUND).then_some(LastDestination {
+        stream.current.last_destination = (position != UNBOUND).then_some(LastDestination {
             end: u32_from_usize(stream.current.bytes.len()),
             position,
             dst,
@@ -1043,7 +1043,7 @@ impl Generator<'_> {
         // NB: The offset has to stay where it is, and whatever is in the handler's range may never run.
         stream.last_jump = None;
         stream.last_comparison = None;
-        stream.last_destination = None;
+        stream.current.last_destination = None;
         stream.note_control_flow();
     }
 
@@ -1530,7 +1530,7 @@ impl Generator<'_> {
         }
         let stream = &mut self.context.stream;
         // NB: A handler sees a local as it was if the instruction throws, so that it cannot write the local itself.
-        if let Some(last) = stream.last_destination
+        if let Some(last) = stream.current.last_destination
             && last.dst == value
             && last.dst.is_register()
             && last.end as usize == stream.current.bytes.len()
@@ -1538,7 +1538,7 @@ impl Generator<'_> {
         {
             let position = last.position as usize;
             stream.current.bytes[position] = dst.raw() as u8;
-            stream.last_destination = None;
+            stream.current.last_destination = None;
             if value.index() >= FIRST_WIDE_SLOT {
                 let positions = &mut stream.current.operand_positions;
                 let noted = positions.iter().rposition(|position| position.offset == last.position);
@@ -1587,7 +1587,7 @@ impl Generator<'_> {
         }
         stream.labels[label.0 as usize] = u32_from_usize(segment.bytes.len());
         stream.last_comparison = None;
-        stream.last_destination = None;
+        stream.current.last_destination = None;
         stream.note_control_flow();
     }
 
@@ -1634,7 +1634,7 @@ impl Generator<'_> {
             .operand_positions
             .truncate(comparison.operand_position_count as usize);
         stream.last_comparison = None;
-        stream.last_destination = None;
+        stream.current.last_destination = None;
         Some(comparison.comparison)
     }
 
@@ -3137,7 +3137,7 @@ impl Generator<'_> {
             }),
             ValKind::MemberTarget => self.push_result(first_temporary, |generator, dst| {
                 generator.put_get_by_id(dst, target.a, Name(target.name));
-                generator.context.stream.last_destination = None;
+                generator.context.stream.current.last_destination = None;
             }),
             ValKind::IndexTarget => {
                 let key = self.read_modify_write_key(target.a, target.b);
