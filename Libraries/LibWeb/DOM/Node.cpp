@@ -657,15 +657,17 @@ bool Node::schedule_list_item_renumber_for_removal()
         element->schedule_list_item_renumber_for_list_owner();
         return true;
     }
+    // OPTIMIZATION: Only a shadow host or a slot can have flat tree descendants without DOM children.
+    if (!has_children() && !element->is_shadow_host() && !is<HTML::HTMLSlotElement>(*element))
+        return false;
+
     // An element in a list that holds list items renumbers the list as removing each of them would.
-    bool is_in_list = false;
-    for (auto ancestor = flat_tree_parent_element(); ancestor && !is_in_list; ancestor = ancestor->flat_tree_parent_element())
-        is_in_list = ancestor->is_html_ol_ul_menu_element();
-    if (!is_in_list)
+    auto* list_owner = flat_tree_parent_element();
+    while (list_owner && !list_owner->is_html_ol_ul_menu_element())
+        list_owner = list_owner->flat_tree_parent_element();
+    if (!list_owner || !flat_tree_descendants_hold_list_item(*element))
         return false;
-    if (!flat_tree_descendants_hold_list_item(*element))
-        return false;
-    element->schedule_list_item_renumber_for_list_owner();
+    document().schedule_list_item_renumber(*list_owner);
     return true;
 }
 
