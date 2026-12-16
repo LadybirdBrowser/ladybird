@@ -61,6 +61,11 @@ private:
 
     virtual DecoderErrorOr<void> configure_frames_context(AVHWFramesContext& frames_context) override
     {
+        // Drivers remove the device when a decoder heap is sized for pictures narrower or shorter than this.
+        constexpr int minimum_dimension = 128;
+        if (frames_context.width < minimum_dimension || frames_context.height < minimum_dimension)
+            return DecoderError::format(DecoderErrorCategory::NotImplemented, "D3D12VA cannot decode {}x{} pictures", frames_context.width, frames_context.height);
+
         // A pool of a set size is one texture array, and a single frame of an array cannot be sampled. An unsized pool
         // allocates a separate texture for each frame.
         frames_context.initial_pool_size = 0;

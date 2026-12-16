@@ -9,9 +9,10 @@ use crate::direct3d12::d3d12_video_device::create_d3d12_video_device_for_testing
 use crate::platform_features::initialize_video_decoder_server_features;
 use crate::tests::hardware_decode_test_harness::{
     expect_an_inter_frame_size_change_to_need_another_decoder, expect_every_frame_across_a_size_change,
-    expect_every_frame_exported, expect_the_high_dynamic_range_metadata_in_the_bitstream,
+    expect_every_frame_exported, expect_the_high_dynamic_range_metadata_in_the_bitstream, open_video_track,
 };
 use libmedia_rust::gfx::Size;
+use libmedia_rust::video_decoder::DecodeIntent;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
 
 fn create_process_device() -> bool {
@@ -126,4 +127,28 @@ fn av1_sequence_with_larger_frames_continues_in_a_new_codec_context() {
 #[test]
 fn frames_carry_the_high_dynamic_range_metadata_in_their_bitstream() {
     expect_the_high_dynamic_range_metadata_in_the_bitstream("D3D12VA", create_d3d12va_decoder);
+}
+
+#[test]
+fn vp9_stream_too_small_to_decode_into_textures_is_refused_without_removing_the_device() {
+    let mut demuxed = open_video_track("./buffered-ranges/late_start.webm");
+    let first_sample = demuxed.next_sample();
+    let codec_initialization_data = first_sample.new_codec_configuration().unwrap_or_default();
+    let Ok(mut decoder) = create_d3d12va_decoder(CodecID::VP9, codec_initialization_data) else {
+        return;
+    };
+    let error = decoder
+        .receive_coded_data(&first_sample, DecodeIntent::Output)
+        .unwrap_err();
+    assert_eq!(error.category(), DecoderErrorCategory::NotImplemented);
+    drop(decoder);
+
+    expect_every_frame_exported(
+        "D3D12VA",
+        "./vp9_in_webm.webm",
+        CodecID::VP9,
+        create_d3d12va_decoder,
+        8,
+        DXGI_FORMAT_NV12.0 as u32,
+    );
 }
