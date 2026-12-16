@@ -275,6 +275,71 @@ fn options_with_cache(directory: &TemporaryDirectory) -> Options {
     }
 }
 
+fn adopt_after_filter_close(from_cache: bool) {
+    let cache_directory = TemporaryDirectory::new("response-body-filter-adoption");
+    run_test(options_with_cache(&cache_directory), async |mut service| {
+        let server = TestHttpServer::start(response("200 OK")).await;
+        let url = server.url("/");
+        if from_cache {
+            assert_eq!(store_in_cache(&mut service, &url).await, BODY.as_bytes());
+        }
+        service.post(request_server_control::messages::SetWebRequestInterception {
+            before_request: false,
+            before_send_headers: false,
+            headers_received: true,
+            finished: false,
+            request_body_url_patterns: Vec::new(),
+        });
+        let mut source = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        let mut adopter = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        source.read_no_bodies();
+        source.post(request_server::messages::StartRequest {
+            create_transfer_lease: true,
+            web_request_type: ByteString(b"sub_frame".to_vec()),
+            ..filtered_request(1, &url)
+        });
+        let log = RefCell::new(FilterLog::default());
+        while !log.borrow().finished {
+            let message = service.wait_for(Some).await;
+            act_as_filter(&service, message, FilterAction::TakeOnly, &log);
+        }
+        assert_eq!(log.borrow().received, BODY.as_bytes());
+        let padding = large_body(2 * 1024 * 1024);
+        for bytes in [BODY.as_bytes(), &padding, b"+"] {
+            service.post(request_server_control::messages::WriteFilteredResponseBody {
+                filter_id: FILTER_ID,
+                data: bytes.to_vec(),
+            });
+        }
+        service.post(request_server_control::messages::CloseResponseBodyFilter { filter_id: FILTER_ID });
+        service.wait_until_messages_are_handled().await;
+
+        adopter.post(request_server::messages::AdoptRequest {
+            source_client_id: source.id,
+            source_request_id: 1,
+            target_request_id: 2,
+            preserve_transfer_lease: false,
+            owner_client_id: Some(source.id),
+        });
+        let finished = adopter.wait_for_request_finished(2).await;
+        assert_eq!(finished.network_error, None);
+        assert_eq!(finished.total_size, (BODY.len() + padding.len() + 1) as u64);
+        let body = adopter.read_whole_body(2).await;
+        assert!(body == [BODY.as_bytes(), &padding, b"+"].concat());
+        assert_eq!(server.request_heads().len(), 1);
+    });
+}
+
+#[test]
+fn adopting_a_filtered_network_response_waits_for_queued_output() {
+    adopt_after_filter_close(false);
+}
+
+#[test]
+fn adopting_a_filtered_cached_response_waits_for_queued_output() {
+    adopt_after_filter_close(true);
+}
+
 #[test]
 fn a_filter_that_disconnects_after_writing_loses_no_byte_that_it_did_not_take() {
     let cache_directory = TemporaryDirectory::new("response-body-filter-disconnect");

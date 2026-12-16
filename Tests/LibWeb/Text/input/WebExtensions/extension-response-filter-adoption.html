@@ -1,0 +1,24 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="response-filter-helpers.js"></script>
+<script>
+    promiseTest(async () => {
+        const { make, report, run, done } = await setUpResponseFilterTest(["response-filter"]);
+        // Sniffing keeps the frame from adopting the response until the filter writes more than the pipe can take.
+        const url = await make(
+            "adoption",
+            "append",
+            `<!doctype html><script>onload = () => parent.postMessage(document.body.textContent, "*")<\/script><body>ORIGINAL`,
+            { contentType: "unknown/unknown", headers: { "Cache-Control": "max-age=3600" }, query: "&pad" }
+        );
+        const previous = await run("cache", true);
+        try {
+            println(`from the network: ${await run("frame", url)}`);
+            println(`from the cache: ${await run("frame", url)}`);
+        } finally {
+            await run("cache", previous);
+        }
+        await report("response-filter", "adoption");
+        await done();
+    });
+</script>

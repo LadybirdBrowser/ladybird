@@ -143,9 +143,10 @@ const modes = {
         };
     },
     // NB: The filter appends to the body, so a cache that kept what a filter wrote would give it twice.
-    append(filter, name) {
+    append(filter, name, url) {
         filter.ondata = event => filter.write(event.data);
         filter.onstop = () => {
+            if (url.searchParams.has("pad")) filter.write(encoder.encode("<!--" + " ".repeat(2 * 1024 * 1024) + "-->"));
             filter.write(encoder.encode("+"));
             filter.close();
             finish(name);
