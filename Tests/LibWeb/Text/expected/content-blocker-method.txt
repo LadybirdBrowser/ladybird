@@ -12,3 +12,6 @@ GET
 /metrics/ xhr POST: POST
 /metrics/ xhr GET: blocked
 /metrics/ xhr,method=post,important POST: blocked
+blocked
+preflight requests: 0
+allowed

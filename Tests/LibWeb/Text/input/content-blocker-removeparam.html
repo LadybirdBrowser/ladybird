@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const headers = { "Content-Type": "text/plain", "Cache-Control": "no-store" };
+        const url = await server.createEcho("GET", "/target", { status: 200, headers, body: "original" });
+        const redirect = await server.createEcho("GET", "/start", {
+            status: 302,
+            headers: { Location: url + "?gclid=x&a=1" },
+        });
+
+        async function check(input) {
+            const response = await fetch(input);
+            println(new URL(response.url).search || "(no query)");
+        }
+
+        const cacheWasEnabled = internals.setHttpMemoryCacheEnabled(true);
+        try {
+            const rules = [
+                "/target$removeparam=utm_source",
+                "$removeparam=gclid",
+                "$removeparam=_gl",
+                "$removeparam=dclid",
+                "/target$script,removeparam=script",
+                "/target$removeparam=other,domain=example.com",
+            ].join("\n");
+            internals.setContentBlockers(rules);
+            await check(url + "?utm_source=x&a=1");
+            const recorded = server.recordedRequestHeadersURL(url);
+            internals.setContentBlockers("");
+            println(`server saw stripped query: ${(await fetch(recorded + "?a=1")).ok}`);
+            println(`server saw original query: ${(await fetch(recorded + "?utm_source=x&a=1")).ok}`);
+            internals.setContentBlockers(rules);
+            await check(url + "?gclid=x&_gl=y&dclid=z&gclid=q");
+            await check(url + "?a=%2B+&utm_source=x&a=2");
+            await check(url + "?script=x&other=y");
+            await check(redirect);
+
+            for (const method of ["POST", "PUT"]) {
+                const write = await server.createEcho(method, "/write-" + method, { status: 200, headers, body: method });
+                const response = await fetch(write + "?gclid=x&a=1", { method, body: "payload" });
+                const body = await fetch(server.recordedRequestBodyURL(write) + "?a=1");
+                println(`${await response.text()} ${new URL(response.url).search} ${await body.text()}`);
+            }
+
+            internals.setContentBlockers("/target$removeparam=gclid\n/target?gclid=$important\n@@/target");
+            println(await fetch(url + "?gclid=x").then(() => "allowed", () => "blocked"));
+
+            const cached = await server.createEcho("GET", "/cached-target", {
+                status: 200,
+                headers: { "Cache-Control": "max-age=3600" },
+                body: "cached",
+            });
+            await (await fetch(cached)).text();
+            internals.setContentBlockers("/cached-target$removeparam=gclid");
+            println(await (await fetch(cached + "?gclid=x")).text());
+            internals.setContentBlockers("/cached-target$removeparam=gclid\n/cached-target|$xhr");
+            for (const cache of ["default", "reload"])
+                println(await fetch(cached + "?gclid=x", { cache }).then(() => "allowed", () => "blocked"));
+            internals.setContentBlockers("");
+            println(`target requests: ${await (await fetch(server.recordedRequestCountURL(cached))).text()}`);
+        } finally {
+            internals.setHttpMemoryCacheEnabled(cacheWasEnabled);
+            internals.setContentBlockers("");
+        }
+    });
+</script>

@@ -5,6 +5,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 import http.server
+import importlib
 import json
 import os
 import runpy
@@ -14,6 +15,7 @@ import threading
 
 from pathlib import Path
 
+network = importlib.import_module("test-webdriver-bidi")
 helpers = runpy.run_path(str(Path(__file__).with_name("test-webdriver-delete-session.py")))
 request = helpers["request"]
 hits = []
@@ -27,7 +29,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path == "/favicon.ico":
             self.send_error(404)
             return
-        if self.path == "/page":
+        if self.path.partition("?")[0] in ("/page", "/intercept"):
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
             self.end_headers()
@@ -83,7 +85,15 @@ with tempfile.TemporaryDirectory() as directory:
     )
     session = None
     try:
-        session = helpers["create_session"](port)
+        status, payload, raw = request(
+            port,
+            "POST",
+            "/session",
+            {"capabilities": {"alwaysMatch": {"ladybird:headless": True, "webSocketUrl": True}}},
+        )
+        assert status == 200, raw
+        session = payload["value"]["sessionId"]
+        websocket_url = payload["value"]["capabilities"]["webSocketUrl"]
 
         def command(path, body):
             status, payload, raw = request(port, "POST", f"/session/{session}/{path}", body)
@@ -193,6 +203,58 @@ with tempfile.TemporaryDirectory() as directory:
         command("window", {"handle": page_window})
         command("execute/sync", {"script": "popup.close()", "args": []})
         command("window", {"handle": settings_window})
+        settings("setCustomContentBlockerFilters", "/page$removeparam=ref_campaign\n/page?blocked$xhr")
+        command("window", {"handle": page_window})
+        command("url", {"url": f"http://127.0.0.1:{server.server_port}/page?ref_campaign=x&a=1#section"})
+        assert "/page?a=1" in hits and "/page?ref_campaign=x&a=1" not in hits
+        assert (
+            command("execute/sync", {"script": "return location.search + location.hash", "args": []}) == "?a=1#section"
+        )
+        bidi = network.BiDiConnection(websocket_url)
+        try:
+            origin = f"http://127.0.0.1:{server.server_port}"
+            start = origin + "/intercept"
+            contexts = bidi.command("browsingContext.getTree", {})["contexts"]
+            context = next(item["context"] for item in contexts if item["url"].startswith(origin))
+            bidi.command("session.subscribe", {"events": ["network.beforeRequestSent", "network.responseCompleted"]})
+            intercept = bidi.command(
+                "network.addIntercept",
+                {"phases": ["beforeRequestSent"], "urlPatterns": [{"type": "string", "pattern": start}]},
+            )["intercept"]
+            for query in ["blocked", "ref_campaign=x&blocked"]:
+                pending = network.send_fetch(bidi, context, start)
+                event = network.intercepted_event(bidi, "network.beforeRequestSent", start)
+                target = "/page?" + query
+                bidi.command(
+                    "network.continueRequest", {"request": event["request"]["request"], "url": origin + target}
+                )
+                result = bidi.response(pending)
+                assert result["result"]["type"] == "exception", result
+                assert target not in hits and "/page?blocked" not in hits, hits
+            pending = bidi.send("browsingContext.navigate", {"context": context, "url": start, "wait": "complete"})
+            event = network.intercepted_event(bidi, "network.beforeRequestSent", start)
+            target = "/page?ref_campaign=x&navigation=1"
+            bidi.command("network.continueRequest", {"request": event["request"]["request"], "url": origin + target})
+            assert bidi.response(pending)["type"] == "success"
+            assert target not in hits and "/page?navigation=1" in hits, hits
+            assert bidi.evaluate(context, "location.search")["result"]["value"] == "?navigation=1"
+            completed = bidi.event("network.responseCompleted")
+            while completed["request"]["request"] != event["request"]["request"]:
+                completed = bidi.event("network.responseCompleted")
+            assert completed["request"]["url"] == origin + "/page?navigation=1", completed
+            pending = network.send_fetch(bidi, context, start)
+            event = network.intercepted_event(bidi, "network.beforeRequestSent", start)
+            command("window", {"handle": settings_window})
+            settings("setCustomContentBlockerFilters", "/intercept$xhr")
+            bidi.command("network.continueRequest", {"request": event["request"]["request"]})
+            result = bidi.response(pending)
+            assert result["result"]["type"] == "exception", result
+            assert "/intercept" not in hits, hits
+            bidi.command("network.removeIntercept", {"intercept": intercept})
+        finally:
+            bidi.close()
+        command("window", {"handle": settings_window})
+        settings("setCustomContentBlockerFilters", "")
         command(
             "execute/sync",
             {

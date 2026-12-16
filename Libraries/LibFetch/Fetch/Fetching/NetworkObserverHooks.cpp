@@ -6,6 +6,7 @@
 
 #include <AK/Array.h>
 #include <LibFetch/Fetch/Engine/FetchEngineRecord.h>
+#include <LibFetch/Fetch/Fetching/EngineFetching.h>
 #include <LibFetch/Fetch/Fetching/NetworkObserverHooks.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
@@ -154,8 +155,9 @@ static Engine::Event::FetchNetworkActivity::Activity network_phase_activity(Engi
     VERIFY_NOT_REACHED();
 }
 
-static void modify_request(Infrastructure::Request& request, Infrastructure::Request* original_request, Engine::ModifyRequest overrides)
+static void modify_request(Infrastructure::FetchParams const& fetch_params, Infrastructure::Request* original_request, Engine::ModifyRequest overrides)
 {
+    auto& request = *fetch_params.request();
     auto& request_with_header_overrides = original_request ? *original_request : request;
     if (overrides.headers.has_value()) {
         auto generated_header_overrides = HTTP::HeaderList::create();
@@ -166,11 +168,20 @@ static void modify_request(Infrastructure::Request& request, Infrastructure::Req
         request_with_header_overrides.set_generated_header_overrides(move(generated_header_overrides));
     }
 
-    if (original_request && original_request != &request) {
+    if (overrides.url.has_value() || overrides.method.has_value()) {
         if (overrides.url.has_value())
-            original_request->url_list().last() = *overrides.url;
+            request.current_url() = overrides.url.release_value();
         if (overrides.method.has_value())
-            original_request->set_method(*overrides.method);
+            request.set_method(overrides.method.release_value());
+        if (!fetch_params.is_cors_preflight())
+            remove_blocked_query_parameters(fetch_params);
+        if (original_request && original_request != &request) {
+            original_request->current_url() = request.current_url();
+            original_request->set_method(request.method());
+        }
+    }
+
+    if (original_request && original_request != &request) {
         if (overrides.headers.has_value()) {
             auto headers = HTTP::HeaderList::create(*overrides.headers);
             for (auto name : fetch_generated_request_header_names)
@@ -181,10 +192,6 @@ static void modify_request(Infrastructure::Request& request, Infrastructure::Req
             original_request->header_list()->set({ "Cookie"sv, *overrides.cookie });
     }
 
-    if (overrides.url.has_value())
-        request.url_list().last() = overrides.url.release_value();
-    if (overrides.method.has_value())
-        request.set_method(overrides.method.release_value());
     if (overrides.headers.has_value())
         request.set_header_list(HTTP::HeaderList::create(overrides.headers.release_value()));
     if (overrides.cookie.has_value())
@@ -286,7 +293,7 @@ void wait_at_network_phase(Infrastructure::FetchParams const& fetch_params, Engi
                 return Infrastructure::Response::network_error("Request failed by WebDriver BiDi"_string);
             },
             [&](Engine::ModifyRequest& overrides) -> RefPtr<Infrastructure::Response> {
-                modify_request(fetch_params->request(), original_request.ptr(), move(overrides));
+                modify_request(*fetch_params, original_request.ptr(), move(overrides));
                 if (observes_fetches(*fetch_params))
                     fetch_params->engine_record()->report_network_activity(network_activity(*fetch_params, Engine::Event::FetchNetworkActivity::RequestUpdated {}));
                 return nullptr;

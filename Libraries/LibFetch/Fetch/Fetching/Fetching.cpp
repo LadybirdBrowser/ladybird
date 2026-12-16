@@ -472,6 +472,9 @@ static NonnullRefPtr<PendingResponse> get_response(Infrastructure::FetchParams c
         return PendingResponse::create(fetch_params, fetch_params.preloaded_response_candidate().get<NonnullRefPtr<Infrastructure::Response>>());
     }
 
+    // AD-HOC: The content blocker strips query parameters before URL permission checks. Fetch has no such step.
+    remove_blocked_query_parameters(fetch_params);
+
     // -> request’s current URL’s origin is same origin with request’s origin, and request’s response tainting is "basic"
     // -> request’s current URL’s scheme is "data"
     // -> request’s mode is "navigate" or "websocket"
@@ -1436,6 +1439,61 @@ NonnullRefPtr<PendingResponse> http_fetch(Infrastructure::FetchParams const& fet
     return http_fetch_after_handle_fetch(fetch_params, make_cors_preflight, nullptr, nullptr);
 }
 
+static URL::URL content_blocker_source_url_for_request(Infrastructure::Request& request)
+{
+    if (request.destination().has_value() && request.destination().value() == Infrastructure::Request::Destination::Document)
+        return request.current_url();
+
+    if (auto const& client = request.client_snapshot())
+        return client->content_blocker_source_url;
+
+    return request.current_url();
+}
+
+static Optional<URL::URL> top_level_creation_url_for_request(Infrastructure::Request const& request)
+{
+    if (auto const& reserved_client = request.reserved_client_snapshot())
+        return reserved_client->environment.top_level_creation_url;
+    if (auto const& client = request.client_snapshot())
+        return client->environment.top_level_creation_url;
+    return {};
+}
+
+static ContentBlocker::Result check_content_blocker(Infrastructure::FetchParams const& fetch_params)
+{
+    auto& request = *fetch_params.request();
+    auto& blocker = ContentBlocker::the();
+    if (!blocker.has_rules() || !Infrastructure::is_http_or_https_scheme(request.current_url().scheme()))
+        return {};
+    if (!fetch_params.engine_record()->network_loader().content_blocking_enabled_for_url(top_level_creation_url_for_request(request)))
+        return {};
+
+    auto type = ContentBlocker::resource_type_from_fetch_metadata(request.destination(), request.initiator_type(), request.mode());
+    return blocker.check_request(request.current_url(), content_blocker_source_url_for_request(request), type, request.method());
+}
+
+static RefPtr<Infrastructure::Response> content_blocker_response(Infrastructure::FetchParams const& fetch_params)
+{
+    auto result = check_content_blocker(fetch_params);
+    if (!result.blocked)
+        return {};
+
+    auto& request = *fetch_params.request();
+    fetch_params.engine_record()->network_loader().did_block_resource(request.current_url(), request.destination());
+    return Infrastructure::Response::network_error("Request was blocked"_string);
+}
+
+void remove_blocked_query_parameters(Infrastructure::FetchParams const& fetch_params)
+{
+    auto& url = fetch_params.request()->current_url();
+    if (!url.query().has_value())
+        return;
+
+    auto result = check_content_blocker(fetch_params);
+    if (result.rewritten_url.has_value())
+        url.set_query(result.rewritten_url->query());
+}
+
 // https://fetch.spec.whatwg.org/#concept-http-fetch
 static NonnullRefPtr<PendingResponse> http_fetch_after_handle_fetch(Infrastructure::FetchParams const& fetch_params, MakeCORSPreflight make_cors_preflight, RefPtr<Infrastructure::Response> response, RefPtr<Infrastructure::Response> internal_response)
 {
@@ -1447,6 +1505,13 @@ static NonnullRefPtr<PendingResponse> http_fetch_after_handle_fetch(Infrastructu
 
     // 4. If response is null, then:
     if (!response) {
+        // AD-HOC: Fetch has no content-blocking step. Check the rewritten URL before sending a preflight or
+        //         using a cached response.
+        if (check_content_blocker(fetch_params).blocked) {
+            fetch_params.engine_record()->network_loader().did_block_resource(request->current_url(), request->destination());
+            return PendingResponse::create(fetch_params, Infrastructure::Response::network_error("Request was blocked"_string));
+        }
+
         // 1. If makeCORSPreflight is true and one of these conditions is true:
         RefPtr<PendingResponse> pending_preflight_response;
         if (make_cors_preflight == MakeCORSPreflight::Yes) {
@@ -2238,11 +2303,17 @@ NonnullRefPtr<PendingResponse> http_network_or_cache_fetch(Infrastructure::Fetch
         update_request_headers_for_webdriver_bidi(*http_fetch_params);
         if (can_wait_at_network_phase(*http_fetch_params, Engine::NetworkPhase::BeforeRequestSent)) {
             auto returned_pending_response = PendingResponse::create(fetch_params);
-            wait_at_network_phase(*http_fetch_params, Engine::NetworkPhase::BeforeRequestSent, nullptr, request, [fetch_params = NonnullRefPtr { fetch_params }, http_fetch_params, stored_response, http_cache, is_authentication_fetch, is_new_connection_fetch, include_credentials, returned_pending_response](Engine::NetworkDecision const&, RefPtr<Infrastructure::Response> continued_response) {
+            wait_at_network_phase(*http_fetch_params, Engine::NetworkPhase::BeforeRequestSent, nullptr, request, [fetch_params = NonnullRefPtr { fetch_params }, http_fetch_params, stored_response, http_cache, is_authentication_fetch, is_new_connection_fetch, include_credentials, returned_pending_response](Engine::NetworkDecision const& decision, RefPtr<Infrastructure::Response> continued_response) {
                 // NB: Step 8 aborts once fetchParams is canceled, as it can be while the request is blocked.
                 if (fetch_params->is_canceled()) {
                     returned_pending_response->resolve(Infrastructure::Response::appropriate_network_error(*fetch_params));
                     return;
+                }
+                if (decision.has<Engine::ModifyRequest>()) {
+                    if (auto blocked_response = content_blocker_response(*fetch_params)) {
+                        returned_pending_response->resolve(blocked_response.release_nonnull());
+                        return;
+                    }
                 }
                 auto pending_response = continue_http_network_or_cache_fetch(*fetch_params, *http_fetch_params, continued_response, stored_response, http_cache, is_authentication_fetch, is_new_connection_fetch, include_credentials);
                 pending_response->when_loaded([returned_pending_response](NonnullRefPtr<Infrastructure::Response> response) { returned_pending_response->resolve(response); });
@@ -2416,17 +2487,6 @@ static void log_response(auto const& status_code, auto const& headers, auto cons
 }
 #endif
 
-static URL::URL content_blocker_source_url_for_request(Infrastructure::Request& request)
-{
-    if (request.destination().has_value() && request.destination().value() == Infrastructure::Request::Destination::Document)
-        return request.current_url();
-
-    if (auto const& client = request.client_snapshot())
-        return client->content_blocker_source_url;
-
-    return request.current_url();
-}
-
 NonnullRefPtr<Engine::WholeBodyTransport> create_whole_body_transport(Engine::FetchBodyDeliveryGate& delivery_gate, Engine::FetchByteChannel& channel, NonnullRefPtr<Engine::FetchLoad> load)
 {
     auto transport = Engine::WholeBodyTransport::create();
@@ -2535,10 +2595,7 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
         load_request.set_web_request_document_url(client->content_blocker_source_url);
     load_request.set_network_isolation_key(Infrastructure::determine_the_network_partition_key(*request));
 
-    if (auto const& reserved_client = request->reserved_client_snapshot())
-        load_request.set_top_level_creation_url(reserved_client->environment.top_level_creation_url);
-    else if (auto const& client = request->client_snapshot())
-        load_request.set_top_level_creation_url(client->environment.top_level_creation_url);
+    load_request.set_top_level_creation_url(top_level_creation_url_for_request(*request));
     if (auto const& client = request->client_snapshot()) {
         load_request.set_client_document_id(client->document_id);
         auto const* origin = request->origin().get_pointer<URL::Origin>();
@@ -2560,6 +2617,13 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
     auto& network_loader = engine_record->network_loader();
     if (!network_loader.can_load()) {
         pending_response->resolve(Infrastructure::Response::network_error("ResourceLoader is not initialized"_string));
+        return pending_response;
+    }
+
+    // AD-HOC: Fetch has no content-blocking step. Rules can change during a preflight, a retry or a WebDriver pause.
+    if (check_content_blocker(fetch_params).blocked) {
+        network_loader.did_block_resource(request->current_url(), request->destination());
+        pending_response->resolve(Infrastructure::Response::network_error("Request was blocked"_string));
         return pending_response;
     }
 
@@ -2893,7 +2957,8 @@ NonnullRefPtr<PendingResponse> cors_preflight_fetch(Infrastructure::FetchParams 
 
     auto returned_pending_response = PendingResponse::create(fetch_params);
 
-    auto preflight_response = http_network_or_cache_fetch(preflight_fetch_params);
+    auto blocked_response = content_blocker_response(preflight_fetch_params);
+    auto preflight_response = blocked_response ? PendingResponse::create(preflight_fetch_params, blocked_response.release_nonnull()) : http_network_or_cache_fetch(preflight_fetch_params);
 
     preflight_response->when_loaded([request = fetch_params.request(), returned_pending_response, preflight_fetch_params](NonnullRefPtr<Infrastructure::Response> response) {
         dbgln_if(WEB_FETCH_DEBUG, "Fetch: Running 'CORS-preflight fetch' preflight_response load callback");

@@ -72,6 +72,7 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
 NonnullRefPtr<PendingResponse> cors_preflight_fetch(Infrastructure::FetchParams const&);
 // Stopping the transport ends the load, and cancels the channel if it is open or still holds unread bytes.
 FETCH_API NonnullRefPtr<Engine::WholeBodyTransport> create_whole_body_transport(Engine::FetchBodyDeliveryGate&, Engine::FetchByteChannel&, NonnullRefPtr<Engine::FetchLoad>);
+void remove_blocked_query_parameters(Infrastructure::FetchParams const&);
 void set_sec_fetch_dest_header(Infrastructure::Request&);
 void set_sec_fetch_mode_header(Infrastructure::Request&);
 void set_sec_fetch_site_header(Infrastructure::Request&);

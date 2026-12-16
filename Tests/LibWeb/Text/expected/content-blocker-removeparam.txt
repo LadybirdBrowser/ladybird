@@ -1,0 +1,14 @@
+?a=1
+server saw stripped query: true
+server saw original query: false
+(no query)
+?a=%2B+&a=2
+?script=x&other=y
+?a=1
+POST ?a=1 payload
+PUT ?a=1 payload
+blocked
+cached
+blocked
+blocked
+target requests: 1

@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 
 #[repr(C)]
+#[derive(Default)]
 pub struct ContentBlockerString {
     data: *mut u8,
     length: usize,
@@ -370,36 +371,45 @@ pub unsafe extern "C" fn rust_content_blocker_free(engine: *mut ContentBlockerEn
     });
 }
 
+#[repr(C)]
+#[derive(Default)]
+pub struct ContentBlockerResult {
+    blocked: bool,
+    rewritten_url: ContentBlockerString,
+}
+
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_content_blocker_matches(
+pub extern "C" fn rust_content_blocker_check(
     engine: Option<&ContentBlockerEngine>,
     url: ak::Span<'_, u8>,
     source_url: ak::Span<'_, u8>,
     request_type: ak::Span<'_, u8>,
     method: ak::Span<'_, u8>,
-) -> bool {
+) -> ContentBlockerResult {
     abort_on_panic(|| {
-        let Some(engine) = engine else {
-            return false;
-        };
-        let Some(url) = as_str(url) else {
-            return false;
-        };
-        let Some(source_url) = as_str(source_url) else {
-            return false;
-        };
-        let Some(request_type) = as_str(request_type) else {
-            return false;
-        };
-
-        let Some(method) = as_str(method) else {
-            return false;
+        let (Some(engine), Some(url), Some(source_url), Some(request_type), Some(method)) = (
+            engine,
+            as_str(url),
+            as_str(source_url),
+            as_str(request_type),
+            as_str(method),
+        ) else {
+            return ContentBlockerResult::default();
         };
         let Ok(request) = adblock::request::Request::new(url, source_url, request_type, method) else {
-            return false;
+            return ContentBlockerResult::default();
         };
 
-        engine.engine.check_network_request(&request).should_block()
+        let result = engine.engine.check_network_request(&request);
+        let blocked = result.should_block();
+        ContentBlockerResult {
+            blocked,
+            rewritten_url: if blocked {
+                ContentBlockerString::default()
+            } else {
+                string_to_ffi(result.rewritten_url.unwrap_or_default())
+            },
+        }
     })
 }
 
@@ -459,7 +469,7 @@ pub extern "C" fn rust_content_blocker_has_generic_cosmetic_selectors(
 }
 
 /// # Safety
-/// - `data` and `length` must match a string returned by `rust_content_blocker_cosmetic_css`
+/// - `data` and `length` must match a string returned by the content blocker
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_content_blocker_free_string(data: *mut u8, length: usize) {
     abort_on_panic(|| {
