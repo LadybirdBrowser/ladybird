@@ -21,11 +21,4 @@ namespace Web::WebIDL {
 // NB: The buffer source is an ArrayBuffer, a DataView or a typed array, which the Rust bindings lend.
 WEB_API ErrorOr<ByteBuffer> get_buffer_source_copy(void* buffer_source);
 
-// NB: The Rust bindings invoke callback functions, in Libraries/LibWeb/Bindings/Rust/src/bindings/callback.rs.
-extern "C" {
-// Invokes the callback function, whose return type is a promise type, without arguments and without a callback this
-// value. Returns the promise that it returns, or one rejected with what it throws.
-Promise* web_webidl_invoke_promise_callback_without_arguments(CallbackType&);
-}
-
 }

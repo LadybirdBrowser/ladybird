@@ -866,12 +866,6 @@ impl PromiseCallbackFunction {
         self.0.as_ptr()
     }
 
-    /// The callback function value whose return type is a promise type that a C++ caller lends.
-    fn from_lent(callback: &LentCppCell<cpp_class::CallbackType>) -> Self {
-        // SAFETY: A lent callback is a live WebIDL::CallbackType.
-        Self(unsafe { CallbackType::from_raw(NonNull::from(callback).as_ptr().cast()) })
-    }
-
     /// The callback function value of a JS value, https://webidl.spec.whatwg.org/#js-callback-function
     pub(crate) fn from_js(vm: &Vm, value: Value) -> ThrowCompletionOr<Self> {
         CallbackType::from_js(vm, value).map(Self)
@@ -906,18 +900,6 @@ impl PromiseCallbackFunction {
         };
         promise.into()
     }
-}
-
-/// Invokes the callback function, whose return type is a promise type, without arguments and without a callback this
-/// value, https://webidl.spec.whatwg.org/#invoke-a-callback-function, for C++. Returns the WebIDL::Promise that it
-/// returns, or one rejected with what it throws.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_invoke_promise_callback_without_arguments(
-    callback: &LentCppCell<cpp_class::CallbackType>,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let callback = PromiseCallbackFunction::from_lent(callback);
-    callback.invoke(vm, (), ()).raw().as_ptr().cast()
 }
 
 /// The Window that is the global object of the associated realm of the WebIDL::CallbackType, or null if it is not a

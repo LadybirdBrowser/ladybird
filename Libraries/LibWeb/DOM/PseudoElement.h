@@ -45,7 +45,6 @@ class WEB_API SyntheticPseudoElement : public PseudoElement {
     GC_DECLARE_ALLOCATOR(SyntheticPseudoElement);
 
 public:
-    explicit SyntheticPseudoElement(CSS::PseudoElement type);
     SyntheticPseudoElement(CSS::PseudoElement type, GC::Ref<Element> originating_element);
     virtual ~SyntheticPseudoElement() override;
 
@@ -89,7 +88,6 @@ class SyntheticPseudoElementTreeNode
     GC_DECLARE_ALLOCATOR(SyntheticPseudoElementTreeNode);
 
 public:
-    explicit SyntheticPseudoElementTreeNode(CSS::PseudoElement type);
     SyntheticPseudoElementTreeNode(CSS::PseudoElement type, GC::Ref<Element> originating_element);
     virtual ~SyntheticPseudoElementTreeNode() override;
 

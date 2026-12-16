@@ -1975,6 +1975,7 @@ name = "libgc_api"
 version = "0.1.0"
 dependencies = [
  "ak",
+ "indexmap",
  "libgc_api_macros",
 ]
 
@@ -2338,6 +2339,7 @@ version = "0.1.0"
 dependencies = [
  "ak",
  "encoding_rs",
+ "indexmap",
  "ladybird_allocator",
  "libaudio_rust",
  "libcompositing_rust",

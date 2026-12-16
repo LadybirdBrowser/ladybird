@@ -14,7 +14,6 @@
 #include <AK/Time.h>
 #include <AK/Utf16String.h>
 #include <LibGC/RootVector.h>
-#include <LibGfx/DecodedImageFrame.h>
 #include <LibWeb/ARIA/ARIAMixin.h>
 #include <LibWeb/Animations/Animatable.h>
 #include <LibWeb/Bindings/Element.h>
@@ -778,9 +777,6 @@ public:
 
     // https://drafts.csswg.org/css-view-transitions-1/#document-scoped-view-transition-name
     Optional<Utf16FlyString> document_scoped_view_transition_name();
-
-    // https://drafts.csswg.org/css-view-transitions-1/#capture-the-image
-    Optional<Gfx::DecodedImageFrame> capture_the_image();
 
     WebIDL::ExceptionOr<void> set_pointer_capture(WebIDL::Long pointer_id);
     WebIDL::ExceptionOr<void> release_pointer_capture(WebIDL::Long pointer_id);

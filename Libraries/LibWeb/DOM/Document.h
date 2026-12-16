@@ -1654,24 +1654,15 @@ public:
     };
     StepsToFireBeforeunloadResult steps_to_fire_beforeunload(bool unload_prompt_shown);
 
-    // https://drafts.csswg.org/css-view-transitions-1/#dom-document-startviewtransition
-    GC::Ptr<ViewTransition::ViewTransition> start_view_transition(GC::Ptr<WebIDL::CallbackType> update_callback, GC::Ref<WebIDL::Promise> ready_promise, GC::Ref<WebIDL::Promise> update_callback_done_promise, GC::Ref<WebIDL::Promise> finished_promise);
-    // https://drafts.csswg.org/css-view-transitions-1/#perform-pending-transition-operations
+    GC::Ptr<GC::ForeignCell> view_transitions() const { return m_view_transitions; }
+    void set_view_transitions(GC::Ref<GC::ForeignCell> view_transitions) { m_view_transitions = view_transitions; }
+    bool has_active_view_transition() const;
     void perform_pending_transition_operations();
-    // https://drafts.csswg.org/css-view-transitions-1/#flush-the-update-callback-queue
-    void flush_the_update_callback_queue();
-    // https://drafts.csswg.org/css-view-transitions-1/#view-transition-page-visibility-change-steps
-    void view_transition_page_visibility_change_steps();
-
-    GC::Ptr<ViewTransition::ViewTransition> active_view_transition() const { return m_active_view_transition; }
-    bool has_active_view_transition() const { return !!m_active_view_transition; }
-    void set_active_view_transition(GC::Ptr<ViewTransition::ViewTransition> view_transition) { m_active_view_transition = view_transition; }
-    static constexpr size_t active_view_transition_offset() { return offsetof(Document, m_active_view_transition); }
+    void update_view_transition_pseudo_element_styles();
     bool rendering_suppression_for_view_transitions() const { return m_rendering_suppression_for_view_transitions; }
     void set_rendering_suppression_for_view_transitions(bool);
     CSS::StyleSheetState* dynamic_view_transition_style_sheet() const;
-    void set_show_view_transition_tree(bool value) { m_show_view_transition_tree = value; }
-    Vector<GC::Ptr<ViewTransition::ViewTransition>>& update_callback_queue() { return m_update_callback_queue; }
+    void ensure_dynamic_view_transition_style_sheet();
 
     void reset_cursor_blink_cycle();
 
@@ -2447,19 +2438,11 @@ private:
     HashTable<GC::Ref<Element>> m_render_blocking_elements;
     bool m_has_been_rendered { false };
 
-    // https://drafts.csswg.org/css-view-transitions-1/#document-active-view-transition
-    GC::Ptr<ViewTransition::ViewTransition> m_active_view_transition;
+    // The DocumentViewTransitions of Bindings/Rust/src/view_transition/document_view_transitions.rs.
+    GC::Ptr<GC::ForeignCell> m_view_transitions;
 
     // https://drafts.csswg.org/css-view-transitions-1/#document-rendering-suppression-for-view-transitions
     bool m_rendering_suppression_for_view_transitions { false };
-
-    // https://drafts.csswg.org/css-view-transitions-1/#document-dynamic-view-transition-style-sheet
-
-    // https://drafts.csswg.org/css-view-transitions-1/#document-show-view-transition-tree
-    bool m_show_view_transition_tree { false };
-
-    // https://drafts.csswg.org/css-view-transitions-1/#document-update-callback-queue
-    Vector<GC::Ptr<ViewTransition::ViewTransition>> m_update_callback_queue = {};
 
     // https://www.w3.org/TR/css-properties-values-api-1/#dom-window-registeredpropertyset-slot
     HashMap<Utf16FlyString, CSS::CustomPropertyRegistration> m_registered_property_set;

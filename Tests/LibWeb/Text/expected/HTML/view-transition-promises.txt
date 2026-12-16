@@ -1,0 +1,43 @@
+no callback
+  updateCallbackDone: fulfilled with undefined
+  ready: fulfilled with undefined
+  finished: fulfilled with undefined
+  active: false
+active after start: true
+same promises: true
+callback
+  updateCallbackDone: fulfilled with undefined
+  ready: fulfilled with undefined
+  finished: fulfilled with undefined
+  active: false
+throwing callback
+  updateCallbackDone: rejected with thrown
+  ready: rejected with thrown
+  finished: rejected with thrown
+  active: false
+rejecting callback
+  updateCallbackDone: rejected with rejected
+  ready: rejected with rejected
+  finished: rejected with rejected
+  active: false
+skipTransition()
+skipped transition's callback
+  updateCallbackDone: fulfilled with undefined
+  ready: rejected with AbortError: ViewTransition.skip_transition() was called
+  finished: fulfilled with undefined
+  active: false
+replaced
+  updateCallbackDone: fulfilled with undefined
+  ready: rejected with AbortError: Document.startViewTransition() was called
+  finished: fulfilled with undefined
+  active: false
+replacing
+  updateCallbackDone: fulfilled with undefined
+  ready: fulfilled with undefined
+  finished: fulfilled with undefined
+  active: false
+duplicate name
+  updateCallbackDone: fulfilled with undefined
+  ready: rejected with InvalidStateError: Failed to capture old state
+  finished: fulfilled with undefined
+  active: false
