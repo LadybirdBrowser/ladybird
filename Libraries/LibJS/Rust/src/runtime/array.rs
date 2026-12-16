@@ -128,6 +128,8 @@ impl Array {
     }
 
     // 10.4.2.2 ArrayCreate ( length [ , proto ] ), https://tc39.es/ecma262/#sec-arraycreate
+    // OPTIMIZATION: Many callers pass a length of zero and the default prototype.
+    #[inline]
     pub fn create(
         vm: &Vm,
         realm: Gc<Realm>,
