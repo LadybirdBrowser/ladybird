@@ -2543,7 +2543,7 @@ impl Generator<'_> {
         let stream = &self.context.stream;
         let start = u32_from_usize(stream.current.bytes.len());
         let operand_position_count = u32_from_usize(stream.current.operand_positions.len());
-        let arith_feedback_before = self.cache_counts.arith_feedback;
+        let arith_feedback = self.cache_counts.arith_feedback.min(UNCACHED_SITE);
         emit_binary_op(self, operator, dst, lhs, rhs);
         if is_comparison {
             let stream = &mut self.context.stream;
@@ -2554,7 +2554,7 @@ impl Generator<'_> {
                 dst,
                 comparison: Comparison {
                     operator,
-                    arith_feedback: u16::try_from(arith_feedback_before).unwrap_or(u16::MAX),
+                    arith_feedback,
                     lhs,
                     rhs,
                     source_offset: self.current_source_offset,

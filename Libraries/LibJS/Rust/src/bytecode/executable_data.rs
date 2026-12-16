@@ -181,19 +181,19 @@ impl PendingClassBlueprint {
     }
 }
 
-/// How many inline cache and feedback slots of each kind the bytecode indexes into.
+/// The number of cache and feedback slots of each kind whose last slot can be shared (see [`UNCACHED_SITE`]).
+///
+/// [`UNCACHED_SITE`]: super::operand::UNCACHED_SITE
 #[derive(Clone, Copy, Default)]
 pub struct ExecutableCacheCounts {
-    pub property_lookup: u32,
-    pub global_variable: u32,
-    pub environment_coordinate: u32,
-    pub template_object: u32,
-    pub object_shape: u32,
-    pub object_property_iterator: u32,
-    pub arith_feedback: u32,
-    pub value_feedback: u32,
-    pub call_feedback: u32,
-    pub keyed_feedback: u32,
+    pub property_lookup: u16,
+    pub global_variable: u16,
+    pub environment_coordinate: u16,
+    pub object_shape: u16,
+    pub arith_feedback: u16,
+    pub value_feedback: u16,
+    pub call_feedback: u16,
+    pub keyed_feedback: u16,
 }
 
 /// Executable::LocalVariableMetadata
@@ -241,13 +241,13 @@ pub struct ExecutableData {
     /// Whether the code only reads its rest parameter to spread it into calls (CallWithRestArguments), which pass on
     /// the arguments of the frame, so that CreateRestParams creates no array.
     pub rest_parameter_is_only_forwarded: bool,
-    cache_slot_counts: CacheSlotCounts,
+    pub cache_counts: ExecutableCacheCounts,
     pub identifier_table: BlockSlice<ak::Utf16FlyString>,
     /// The names of the local variables, then the names of the arguments.
     pub variable_names: BlockSlice<ak::Utf16FlyString>,
     /// One for each of the local variables.
     pub local_variable_metadata: BlockSlice<LocalVariableMetadata>,
-    rare_data: Option<Box<RareExecutableData>>,
+    pub(super) rare_data: Option<Box<RareExecutableData>>,
     /// What linking reads, and nothing after it (see [`ExecutableData::release_link_inputs()`]).
     pub property_key_table: BlockSlice<ak::Utf16FlyString>,
     pub constants: BlockSlice<ConstantValue>,
@@ -266,48 +266,28 @@ const _: () = assert!(size_of::<ExecutableData>() == 136);
 
 /// The parts of code that few codes have.
 #[derive(Default)]
-struct RareExecutableData {
+pub(super) struct RareExecutableData {
     /// Sorted by start offset, and not overlapping.
-    exception_handlers: Box<[ExceptionHandler]>,
+    pub(super) exception_handlers: Box<[ExceptionHandler]>,
     /// Sorted by start offset. Where a class body makes the code strict, if the function is not.
-    strict_ranges: Box<[StrictRange]>,
-    string_table: Box<[ak::Utf16FlyString]>,
-    binding_names: Box<[IdentifierTableIndex]>,
-    template_object_caches: u32,
-    object_property_iterator_caches: u32,
-    environment_layouts: BlockSlice<Option<Arc<EnvironmentLayout>>>,
+    pub(super) strict_ranges: Box<[StrictRange]>,
+    pub(super) string_table: Box<[ak::Utf16FlyString]>,
+    pub(super) binding_names: Box<[IdentifierTableIndex]>,
+    pub(super) template_object_cache_count: u32,
+    pub(super) object_property_iterator_cache_count: u32,
+    pub(super) environment_layouts: BlockSlice<Option<Arc<EnvironmentLayout>>>,
 }
 
-/// The counts of the kinds of cache and feedback slots whose sites past the last slot index share it, so that each is
-/// at most 65536, kept in two bytes as `u16::MAX`. Code with exactly 65535 slots of a kind gets one more, which no
-/// site uses.
-#[derive(Clone, Copy)]
-struct CacheSlotCounts {
-    property_lookup: u16,
-    global_variable: u16,
-    environment_coordinate: u16,
-    object_shape: u16,
-    arith_feedback: u16,
-    value_feedback: u16,
-    call_feedback: u16,
-    keyed_feedback: u16,
-}
-
-impl CacheSlotCounts {
-    fn compact(count: u32) -> u16 {
-        assert!(
-            count <= u32::from(u16::MAX) + 1,
-            "sites past the last slot index share it"
-        );
-        u16::try_from(count).unwrap_or(u16::MAX)
-    }
-
-    fn expand(count: u16) -> u32 {
-        if count == u16::MAX {
-            u32::from(u16::MAX) + 1
-        } else {
-            u32::from(count)
-        }
+impl RareExecutableData {
+    pub(super) fn boxed_if_any(self) -> Option<Box<Self>> {
+        let is_empty = self.exception_handlers.is_empty()
+            && self.strict_ranges.is_empty()
+            && self.string_table.is_empty()
+            && self.binding_names.is_empty()
+            && self.template_object_cache_count == 0
+            && self.object_property_iterator_cache_count == 0
+            && self.environment_layouts.is_empty();
+        (!is_empty).then(|| Box::new(self))
     }
 }
 
@@ -329,93 +309,16 @@ unsafe impl crate::gc::lint_markers::HoldsNoCells for ExecutableData {}
 unsafe impl crate::gc::lint_markers::HoldsNoCells for RareExecutableData {}
 
 impl ExecutableData {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        bytecode: BlockSlice<u8>,
-        source_map: BlockSlice<u8>,
-        exception_handlers: Box<[ExceptionHandler]>,
-        strict_ranges: Box<[StrictRange]>,
-        number_of_registers: u32,
-        number_of_arguments: u32,
-        is_strict: bool,
-        cache_counts: ExecutableCacheCounts,
-        environment_layouts: BlockSlice<Option<Arc<EnvironmentLayout>>>,
-        identifier_table: BlockSlice<ak::Utf16FlyString>,
-        string_table: Box<[ak::Utf16FlyString]>,
-        binding_names: Box<[IdentifierTableIndex]>,
-        variable_names: BlockSlice<ak::Utf16FlyString>,
-        local_variable_metadata: BlockSlice<LocalVariableMetadata>,
-        property_key_table: BlockSlice<ak::Utf16FlyString>,
-        constants: BlockSlice<ConstantValue>,
-        shared_function_data: BlockSlice<PendingSharedFunctionData>,
-        class_blueprints: BlockSlice<PendingClassBlueprint>,
-        position_source: Arc<crate::parser::SourcePositions>,
-        tables: SliceBlock,
-        link_tables: SliceBlock,
-    ) -> Self {
-        let rare_data = RareExecutableData {
-            exception_handlers,
-            strict_ranges,
-            string_table,
-            binding_names,
-            template_object_caches: cache_counts.template_object,
-            object_property_iterator_caches: cache_counts.object_property_iterator,
-            environment_layouts,
-        };
-        let has_rare_data = !rare_data.exception_handlers.is_empty()
-            || !rare_data.strict_ranges.is_empty()
-            || !rare_data.string_table.is_empty()
-            || !rare_data.binding_names.is_empty()
-            || rare_data.template_object_caches != 0
-            || rare_data.object_property_iterator_caches != 0
-            || !rare_data.environment_layouts.is_empty();
-        Self {
-            bytecode,
-            source_map,
-            number_of_registers,
-            number_of_arguments,
-            is_strict,
-            rest_parameter_is_only_forwarded: false,
-            cache_slot_counts: CacheSlotCounts {
-                property_lookup: CacheSlotCounts::compact(cache_counts.property_lookup),
-                global_variable: CacheSlotCounts::compact(cache_counts.global_variable),
-                environment_coordinate: CacheSlotCounts::compact(cache_counts.environment_coordinate),
-                object_shape: CacheSlotCounts::compact(cache_counts.object_shape),
-                arith_feedback: CacheSlotCounts::compact(cache_counts.arith_feedback),
-                value_feedback: CacheSlotCounts::compact(cache_counts.value_feedback),
-                call_feedback: CacheSlotCounts::compact(cache_counts.call_feedback),
-                keyed_feedback: CacheSlotCounts::compact(cache_counts.keyed_feedback),
-            },
-            identifier_table,
-            variable_names,
-            local_variable_metadata,
-            rare_data: has_rare_data.then(|| Box::new(rare_data)),
-            property_key_table,
-            constants,
-            shared_function_data,
-            class_blueprints,
-            position_source,
-            tables,
-            link_tables,
-        }
+    pub fn template_object_cache_count(&self) -> u32 {
+        self.rare_data
+            .as_deref()
+            .map_or(0, |rare_data| rare_data.template_object_cache_count)
     }
 
-    /// How many inline cache and feedback slots of each kind the bytecode indexes into.
-    pub fn cache_counts(&self) -> ExecutableCacheCounts {
-        let counts = &self.cache_slot_counts;
-        let rare_data = self.rare_data.as_deref();
-        ExecutableCacheCounts {
-            property_lookup: CacheSlotCounts::expand(counts.property_lookup),
-            global_variable: CacheSlotCounts::expand(counts.global_variable),
-            environment_coordinate: CacheSlotCounts::expand(counts.environment_coordinate),
-            template_object: rare_data.map_or(0, |rare_data| rare_data.template_object_caches),
-            object_shape: CacheSlotCounts::expand(counts.object_shape),
-            object_property_iterator: rare_data.map_or(0, |rare_data| rare_data.object_property_iterator_caches),
-            arith_feedback: CacheSlotCounts::expand(counts.arith_feedback),
-            value_feedback: CacheSlotCounts::expand(counts.value_feedback),
-            call_feedback: CacheSlotCounts::expand(counts.call_feedback),
-            keyed_feedback: CacheSlotCounts::expand(counts.keyed_feedback),
-        }
+    pub fn object_property_iterator_cache_count(&self) -> u32 {
+        self.rare_data
+            .as_deref()
+            .map_or(0, |rare_data| rare_data.object_property_iterator_cache_count)
     }
 
     /// Sorted by start offset, and not overlapping.

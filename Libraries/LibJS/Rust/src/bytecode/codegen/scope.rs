@@ -29,6 +29,7 @@ use crate::bytecode::executable_data::LocalVariableMetadata;
 use crate::bytecode::executable_data::PendingClassBlueprint;
 use crate::bytecode::executable_data::PendingSharedFunctionData;
 use crate::bytecode::executable_data::PrecompiledFunction;
+use crate::bytecode::executable_data::RareExecutableData;
 use crate::bytecode::instruction::typed as op;
 use crate::bytecode::operand::*;
 use crate::bytecode::source_map::SourceOffset;
@@ -1983,31 +1984,35 @@ impl Generator<'_> {
                 }),
         );
         let class_blueprints = link_block.slice(std::mem::take(&mut self.class_blueprints).into_iter());
-        let mut executable = ExecutableData::new(
-            assembled.bytecode,
-            assembled.source_map,
-            assembled.exception_handlers,
-            assembled.strict_ranges,
-            assembled.number_of_registers,
-            assembled.number_of_arguments,
-            self.strict,
-            self.cache_counts,
-            link_block.slice(context.environment_layouts.drain(..)),
+        ExecutableData {
+            bytecode: assembled.bytecode,
+            source_map: assembled.source_map,
+            number_of_registers: assembled.number_of_registers,
+            number_of_arguments: assembled.number_of_arguments,
+            is_strict: self.strict,
+            rest_parameter_is_only_forwarded: assembled.rest_parameter_is_only_forwarded,
+            cache_counts: self.cache_counts,
             identifier_table,
-            string_table,
-            assembled.binding_names,
             variable_names,
             local_variable_metadata,
+            rare_data: RareExecutableData {
+                exception_handlers: assembled.exception_handlers,
+                strict_ranges: assembled.strict_ranges,
+                string_table,
+                binding_names: assembled.binding_names,
+                template_object_cache_count: self.template_object_cache_count,
+                object_property_iterator_cache_count: self.object_property_iterator_cache_count,
+                environment_layouts: link_block.slice(context.environment_layouts.drain(..)),
+            }
+            .boxed_if_any(),
             property_key_table,
             constants,
             shared_function_data,
             class_blueprints,
-            script.positions.clone(),
-            block.finish(),
-            link_block.finish(),
-        );
-        executable.rest_parameter_is_only_forwarded = assembled.rest_parameter_is_only_forwarded;
-        executable
+            position_source: script.positions.clone(),
+            tables: block.finish(),
+            link_tables: link_block.finish(),
+        }
     }
 
     pub(super) fn finish_function(&mut self) -> PrecompiledFunction {

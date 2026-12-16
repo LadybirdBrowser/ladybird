@@ -14,7 +14,10 @@ pub enum InstructionLengthError {
 }
 
 /// The last slot of a cache table, which all the sites past it share. It never remembers anything.
-pub const UNCACHED_SITE: u32 = u16::MAX as u32;
+pub const UNCACHED_SITE: u16 = u16::MAX - 1;
+
+/// What an optional cache index field holds if it holds none.
+pub const NO_CACHE_INDEX: u16 = u16::MAX;
 
 /// Every operand of a list can need a low temporary when spilling wide slots. Leave room for those and the other
 /// operands of the instruction.
@@ -34,11 +37,11 @@ pub(crate) enum DisposableResourceKind {
     AsyncDispose = 1,
 }
 
-/// A cache index as an instruction holds it. `u32::MAX` means none, which stays all bits set.
+/// A cache index as an instruction holds it. `u32::MAX` means none.
 #[inline]
 pub fn narrow_index(index: u32) -> u16 {
     if index == u32::MAX {
-        return u16::MAX;
+        return NO_CACHE_INDEX;
     }
     u16::try_from(index).expect("cache indices fit in 16 bits")
 }

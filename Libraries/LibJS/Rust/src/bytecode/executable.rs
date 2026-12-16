@@ -1465,7 +1465,7 @@ impl ExternalMemorySize for Executable {
             0
         };
         let cache_data_size =
-            self.head.property_lookup_caches.len().min(UNCACHED_SITE as usize) * size_of::<MonomorphicData>();
+            self.head.property_lookup_caches.len().min(usize::from(UNCACHED_SITE)) * size_of::<MonomorphicData>();
         code_size + self.tables_memory_size() + cache_data_size + size_of_val(self.call_caches())
     }
 }
@@ -1605,7 +1605,7 @@ impl Executable {
         shared_function_data: BlockSlice<Gc<SharedFunctionInstanceData>>,
         _defer_gc: &DeferGc<'_>,
     ) -> Self {
-        let cache_counts = &code.cache_counts();
+        let cache_counts = &code.cache_counts;
         let property_lookup_caches = tables.slice((0..cache_counts.property_lookup).map(|index| {
             if index == UNCACHED_SITE {
                 PropertyLookupCache::new_uncacheable()
@@ -1678,7 +1678,7 @@ impl Executable {
         // NB: The code compiles the same every time, so it creates as many functions and has as many template objects.
         let flushed_code = flushed_code.filter(|flushed_code| {
             let fits = flushed_code.shared_function_data.len() == data.shared_function_data.len()
-                && flushed_code.template_object_caches.len() == data.cache_counts().template_object as usize;
+                && flushed_code.template_object_caches.len() == data.template_object_cache_count() as usize;
             debug_assert!(fits, "flushed code compiles to the same functions and template objects");
             fits
         });
@@ -1753,14 +1753,14 @@ impl Executable {
 
     /// The bytes of the tables that an executable of `code` has from the start.
     fn size_of_tables(code: &ExecutableData) -> usize {
-        let cache_counts = &code.cache_counts();
+        let cache_counts = &code.cache_counts;
         SliceBlock::room_for::<Gc<SharedFunctionInstanceData>>(code.shared_function_data.len())
             + SliceBlock::room_for::<PropertyKey>(code.property_key_table.len())
             + SliceBlock::room_for::<Value>(code.constants.len())
-            + SliceBlock::room_for::<PropertyLookupCache>(cache_counts.property_lookup as usize)
-            + SliceBlock::room_for::<GlobalVariableCache>(cache_counts.global_variable as usize)
-            + SliceBlock::room_for::<Cell<EnvironmentCoordinate>>(cache_counts.environment_coordinate as usize)
-            + SliceBlock::room_for::<ObjectShapeCache>(cache_counts.object_shape as usize)
+            + SliceBlock::room_for::<PropertyLookupCache>(cache_counts.property_lookup.into())
+            + SliceBlock::room_for::<GlobalVariableCache>(cache_counts.global_variable.into())
+            + SliceBlock::room_for::<Cell<EnvironmentCoordinate>>(cache_counts.environment_coordinate.into())
+            + SliceBlock::room_for::<ObjectShapeCache>(cache_counts.object_shape.into())
     }
 
     fn build(
@@ -1784,11 +1784,11 @@ impl Executable {
         let constants = tables.slice(data.constants.iter().map(|constant| constant_value(vm, constant)));
         let template_object_caches: ThinSlice<Gc<TemplateObjectCache>> = match template_object_caches {
             Some(caches) => caches.iter().copied().collect(),
-            None => (0..data.cache_counts().template_object)
+            None => (0..data.template_object_cache_count())
                 .map(|_| TemplateObjectCache::create(vm))
                 .collect(),
         };
-        let object_property_iterator_caches = data.cache_counts().object_property_iterator;
+        let object_property_iterator_caches = data.object_property_iterator_cache_count();
         let environment_shapes: ThinSlice<NullableMember<EnvironmentShape>> = data
             .environment_layouts()
             .iter()
@@ -2219,7 +2219,7 @@ impl Executable {
         }
         let property_lookup_cache_count =
             u32::try_from(self.head.property_lookup_caches.len()).expect("property lookup cache indices are 16-bit");
-        let cache_counts = self.code.cache_counts();
+        let cache_counts = &self.code.cache_counts;
         let slot_counts = FeedbackSlotCounts {
             arith: cache_counts.arith_feedback,
             value: cache_counts.value_feedback,
