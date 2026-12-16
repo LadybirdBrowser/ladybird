@@ -1000,7 +1000,7 @@ handler Second() { dispatch_next; }
             "test.flap",
             r#"
 specialize Add(rhs: Int32);
-specialize JumpIf(
+specialize JumpTrue(
     condition: Int32) as HotLoop;
 "#,
         )

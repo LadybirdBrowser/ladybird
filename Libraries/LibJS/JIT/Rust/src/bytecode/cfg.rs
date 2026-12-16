@@ -394,10 +394,9 @@ mod tests {
     fn if_else_splits_at_targets_and_after_terminators() {
         let program = assemble(|label| {
             vec![
-                Instruction::JumpIf {
+                Instruction::JumpFalse {
                     condition: r(5),
-                    true_target: label(1),
-                    false_target: label(3),
+                    target: label(3),
                 },
                 Instruction::Mov { dst: r(6), src: c(0) },
                 Instruction::Jump { target: label(4) },
@@ -412,7 +411,7 @@ mod tests {
             .map(|block| block.instructions.clone())
             .collect::<Vec<_>>();
         assert_eq!(instruction_ranges, [0..1, 1..3, 3..4, 4..5]);
-        assert_eq!(cfg.blocks[0].successors, [1, 2]);
+        assert_eq!(cfg.blocks[0].successors, [2, 1]);
         assert_eq!(cfg.blocks[1].successors, [3]);
         // The else block falls through into the join block.
         assert_eq!(cfg.blocks[2].successors, [3]);
