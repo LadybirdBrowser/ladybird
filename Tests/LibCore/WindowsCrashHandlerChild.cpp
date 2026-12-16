@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AssertionFailure.h>
 #include <AK/Assertions.h>
 #include <AK/StringView.h>
 #include <LibCore/CrashHandler.h>
@@ -62,6 +63,11 @@ int main(int argc, char** argv)
         fail_verification();
     } else if (mode == "exit"sv) {
         return 0;
+    } else if (mode == "exit-with-1"sv) {
+        return 1;
+    } else if (mode == "main-error"sv) {
+        AK::report_main_returned_error("CreateFileW: Access is denied. (error=5)");
+        return 1;
     }
 #if defined(TEST_RUST_PANIC)
     if (mode == "rust-panic"sv)
