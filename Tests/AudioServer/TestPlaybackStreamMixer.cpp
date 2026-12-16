@@ -241,12 +241,16 @@ TEST_CASE(starved_client_leaves_silence_and_a_non_playing_anchor)
 
     // The callback consumed 16 frames, which the device (reporting no latency) has played a frame's time later; the
     // client's time stands at 16 then and may extrapolate from there.
-    auto anchor_time = MonotonicTime::now().nanoseconds() + 1'000'000;
-    EXPECT(client.estimate_frames_played(anchor_time) >= 16u);
+    auto anchor = client.consumption_anchor().value();
+    EXPECT_EQ(anchor.frames_consumed, 16u);
+    EXPECT(anchor.played_at_ns <= MonotonicTime::now().nanoseconds() + 1'000'000);
+    EXPECT(anchor.playing);
 
     // Nothing left to consume: the next callback publishes a non-playing anchor at 16 frames.
     (void)fixture.device->render(32);
-    EXPECT_EQ(client.estimate_frames_played(anchor_time + 1'000'000'000), 16u);
+    anchor = client.consumption_anchor().value();
+    EXPECT_EQ(anchor.frames_consumed, 16u);
+    EXPECT(!anchor.playing);
 }
 
 TEST_CASE(anchors_are_dated_from_when_the_device_plays_the_buffer)
@@ -260,13 +264,14 @@ TEST_CASE(anchors_are_dated_from_when_the_device_plays_the_buffer)
     auto before_render = MonotonicTime::now().nanoseconds();
     (void)fixture.device->render(32);
 
-    // The device holds 100 ms ahead of this buffer, so none of it has been heard yet, nor will it be in 50 ms.
-    EXPECT_EQ(client.estimate_frames_played(before_render), 0u);
-    EXPECT_EQ(client.estimate_frames_played(before_render + 50'000'000), 0u);
-    // Once the latency and the buffer have passed, the 32 frames have played; extrapolation may go on to the 48.
-    auto played = client.estimate_frames_played(before_render + 101'000'000 + AK::Duration::from_time_units(32, 1, SAMPLE_RATE).to_nanoseconds());
-    EXPECT(played >= 32u);
-    EXPECT(played <= 48u);
+    // The device holds 100 ms ahead of this buffer, so the 32 frames have played once the latency and the buffer
+    // have passed.
+    auto buffer_duration_ns = AK::Duration::from_time_units(32, 1, SAMPLE_RATE).to_nanoseconds();
+    auto anchor = client.consumption_anchor().value();
+    EXPECT_EQ(anchor.frames_consumed, 32u);
+    EXPECT(anchor.played_at_ns >= before_render + 100'000'000 + buffer_duration_ns);
+    EXPECT(anchor.played_at_ns <= before_render + 101'000'000 + buffer_duration_ns);
+    EXPECT(anchor.playing);
 }
 
 TEST_CASE(drain_completes_only_once_the_device_has_played_the_tail)
@@ -796,7 +801,9 @@ TEST_CASE(the_device_takes_over_with_the_first_audible_mix)
     EXPECT_EQ(fixture.silent_stream->render_what_is_written(16), 0u);
     EXPECT_EQ(client.frames_free(), 1024u - 16u);
     // The client's time holds at what was taken until the device plays it.
-    EXPECT_EQ(client.estimate_frames_played(MonotonicTime::now().nanoseconds() + 1'000'000'000), 32u);
+    auto anchor = client.consumption_anchor().value();
+    EXPECT_EQ(anchor.frames_consumed, 32u);
+    EXPECT(!anchor.playing);
 
     fixture.pump();
     EXPECT(fixture.device->is_playing());

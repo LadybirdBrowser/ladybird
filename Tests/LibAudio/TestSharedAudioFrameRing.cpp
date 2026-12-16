@@ -187,50 +187,6 @@ TEST_CASE(discard_all_empties_the_ring)
     EXPECT_EQ(producer.frames_written(), 7u);
 }
 
-TEST_CASE(played_frames_follow_the_consumption_anchor)
-{
-    auto producer = MUST(Audio::SharedAudioFrameRing::create(SAMPLE_RATE, CHANNEL_COUNT, 1024));
-    auto consumer = map_consumer_side(producer);
-
-    // Nothing published yet: nothing played.
-    EXPECT_EQ(producer.estimate_frames_played(1'000'000), 0u);
-
-    EXPECT_EQ(producer.try_push(make_frames(0, 600)), 600u);
-    Vector<float> output;
-    output.resize(480 * CHANNEL_COUNT);
-    EXPECT_EQ(consumer.try_pop(output), 480u);
-    // The device will have played those 480 frames at 10 ms.
-    consumer.publish_consumption(10'000'000, true);
-
-    // 1 ms before that, 48 of them are still in the device.
-    EXPECT_EQ(producer.estimate_frames_played(9'000'000), 432u);
-    // At the anchor instant, exactly the consumed frames have played.
-    EXPECT_EQ(producer.estimate_frames_played(10'000'000), 480u);
-    // Extrapolation at the sample rate: 1 ms later is 48 more frames.
-    EXPECT_EQ(producer.estimate_frames_played(11'000'000), 528u);
-    // Never past what was written.
-    EXPECT_EQ(producer.estimate_frames_played(1'000'000'000), 600u);
-    // Never decreasing, even if asked about an earlier instant afterwards.
-    EXPECT_EQ(producer.estimate_frames_played(10'500'000), 600u);
-
-    // A non-playing anchor still plays out what the device holds, then freezes at its consumed count.
-    auto fresh_producer = MUST(Audio::SharedAudioFrameRing::create(SAMPLE_RATE, CHANNEL_COUNT, 1024));
-    auto fresh_consumer = map_consumer_side(fresh_producer);
-    EXPECT_EQ(fresh_producer.try_push(make_frames(0, 600)), 600u);
-    EXPECT_EQ(fresh_consumer.try_pop(output), 480u);
-    fresh_consumer.publish_consumption(10'000'000, false);
-    EXPECT_EQ(fresh_producer.estimate_frames_played(5'000'000), 240u);
-    EXPECT_EQ(fresh_producer.estimate_frames_played(20'000'000), 480u);
-
-    // A device holding more than was ever consumed from this ring has played none of it.
-    auto late_producer = MUST(Audio::SharedAudioFrameRing::create(SAMPLE_RATE, CHANNEL_COUNT, 1024));
-    auto late_consumer = map_consumer_side(late_producer);
-    EXPECT_EQ(late_producer.try_push(make_frames(0, 48)), 48u);
-    EXPECT_EQ(late_consumer.try_pop(output), 48u);
-    late_consumer.publish_consumption(10'000'000, true);
-    EXPECT_EQ(late_producer.estimate_frames_played(1'000'000), 0u);
-}
-
 TEST_CASE(captured_frames_are_read_back_with_the_time_of_their_first_frame)
 {
     auto producer = MUST(Audio::SharedAudioFrameRing::create(SAMPLE_RATE, CHANNEL_COUNT, 64));
