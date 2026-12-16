@@ -8,6 +8,7 @@ use crate::ffi::load_bundled_ffmpeg;
 use crate::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
 use crate::ffmpeg::ffmpeg_decoder_shim::{FFmpegLibrary, load_system_library};
 use crate::ffmpeg::ffmpeg_video_decoder::tests::demux_preferred_track;
+use crate::tests::skip_unless_decoders_are_required;
 use libmedia_rust::audio_block::AudioBlock;
 use libmedia_rust::audio_decoder::AudioDecoder;
 use libmedia_rust::codec_id::CodecID;
@@ -93,7 +94,7 @@ fn aac_with_spectral_band_replication_at_the_core_sample_rate_decodes_as_its_cor
     load_bundled_ffmpeg().unwrap();
     load_system_library();
     let Some(library) = FFmpegLibrary::system().filter(|library| library.has_decoder(CodecID::AAC)) else {
-        eprintln!("No system FFmpeg decodes AAC, skipping");
+        skip_unless_decoders_are_required("No system FFmpeg decodes AAC");
         return;
     };
 

@@ -43,6 +43,18 @@ pub fn read_test_file(path: &str) -> Vec<u8> {
     std::fs::read(&path).unwrap_or_else(|error| panic!("Reading {}: {error}", path.display()))
 }
 
+// For a test that cannot run without a hardware or system decoder that this machine lacks. Machines that must have
+// every such decoder set LADYBIRD_REQUIRE_SYSTEM_DECODERS, which makes this fail the test.
+pub fn skip_unless_decoders_are_required(reason: impl std::fmt::Display) {
+    let decoders_are_required =
+        std::env::var_os("LADYBIRD_REQUIRE_SYSTEM_DECODERS").is_some_and(|value| !value.is_empty());
+    assert!(
+        !decoders_are_required,
+        "{reason}, and LADYBIRD_REQUIRE_SYSTEM_DECODERS is set"
+    );
+    eprintln!("{reason}, skipping");
+}
+
 pub fn hexadecimal(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

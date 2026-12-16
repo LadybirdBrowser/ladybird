@@ -5,6 +5,7 @@
  */
 
 use crate::ffmpeg::ffmpeg_video_decoder::tests::{DemuxedTrack, demux_preferred_track};
+use crate::tests::skip_unless_decoders_are_required;
 use ak::time::Duration;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
@@ -151,10 +152,10 @@ pub(crate) fn open_hardware_decoding(
         Ok(decoder) => decoder,
         Err(error) => {
             if error.category() == DecoderErrorCategory::NotImplemented {
-                ak::warnln!(
-                    "No {acceleration_name} decoder for codec {codec_id}, skipping: {}",
+                skip_unless_decoders_are_required(format_args!(
+                    "No {acceleration_name} decoder for codec {codec_id}: {}",
                     error.description()
-                );
+                ));
                 return None;
             }
             panic!(
@@ -188,7 +189,10 @@ pub(crate) fn skips_frames_the_driver_cannot_export(decoding: &HardwareDecoding,
     if decoding.refused_sample.is_some() || error.category() != DecoderErrorCategory::NotImplemented {
         return false;
     }
-    ak::warnln!("The driver cannot export the frames, skipping: {}", error.description());
+    skip_unless_decoders_are_required(format_args!(
+        "The driver cannot export the frames: {}",
+        error.description()
+    ));
     true
 }
 

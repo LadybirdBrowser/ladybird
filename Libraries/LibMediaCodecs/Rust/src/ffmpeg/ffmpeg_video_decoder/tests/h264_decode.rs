@@ -11,6 +11,8 @@ use crate::ffmpeg::ffmpeg_decoder_shim::FFmpegLibrary;
 #[cfg(target_os = "linux")]
 use crate::ffmpeg::ffmpeg_decoder_shim::load_system_library;
 use crate::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
+#[cfg(target_os = "linux")]
+use crate::tests::skip_unless_decoders_are_required;
 use crate::tests::streams::decode_video;
 use ak::time::Duration;
 use libmedia_rust::codec_id::CodecID;
@@ -26,6 +28,9 @@ fn h264_library() -> Option<FFmpegLibrary> {
     load_system_library();
     let library = FFmpegLibrary::system().filter(|library| library.has_decoder(CodecID::H264));
     if library.is_none() {
+        #[cfg(target_os = "linux")]
+        skip_unless_decoders_are_required("No system FFmpeg decodes H.264");
+        #[cfg(not(target_os = "linux"))]
         eprintln!("No system FFmpeg decodes H.264, skipping");
     }
     library

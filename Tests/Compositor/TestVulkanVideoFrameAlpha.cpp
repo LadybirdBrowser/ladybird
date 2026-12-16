@@ -7,6 +7,7 @@
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/VideoFrameSkia.h>
 #include <Compositor/VideoFrameView.h>
+#include <LibCore/Environment.h>
 #include <LibCore/File.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/VulkanContext.h>
@@ -123,17 +124,28 @@ private:
     Compositor::VideoFrameView m_view;
 };
 
+// Machines that must have every Vulkan video decoder set LADYBIRD_REQUIRE_SYSTEM_DECODERS, which fails the test instead.
+void skip_unless_decoders_are_required(StringView reason)
+{
+    auto required = Core::Environment::get("LADYBIRD_REQUIRE_SYSTEM_DECODERS"sv);
+    if (required.has_value() && !required.value().is_empty()) {
+        FAIL(ByteString::formatted("{}, and LADYBIRD_REQUIRE_SYSTEM_DECODERS is set", reason));
+        return;
+    }
+    warnln("{}, skipping", reason);
+}
+
 OwnPtr<DecodedVideoFrame> decode_first_frame_onto_a_surface(StringView path)
 {
     if (!create_process_device() || !skia_backend_context()) {
-        warnln("No Vulkan device can decode video and draw it, skipping");
+        skip_unless_decoders_are_required("No Vulkan device can decode video and draw it"sv);
         return nullptr;
     }
     Compositor::allow_video_surface_import();
     auto frame = DecodedVideoFrame::decode_first_frame(path);
     if (frame.is_error()) {
         EXPECT_EQ(frame.error().category(), Media::DecoderErrorCategory::NotImplemented);
-        warnln("No Vulkan decoder decodes {}, skipping: {}", path, frame.error().description());
+        skip_unless_decoders_are_required(ByteString::formatted("No Vulkan decoder decodes {}: {}", path, frame.error().description()));
         return nullptr;
     }
     EXPECT(Compositor::pixels_are_in_surface(frame.value()->view().pixels));
