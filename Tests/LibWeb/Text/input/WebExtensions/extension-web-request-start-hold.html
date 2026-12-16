@@ -4,7 +4,6 @@
     // As the browser starts, the requests that a blocking listener of the last session matches wait until the
     // background page has added its listeners again, which then decide them. Other requests go on meanwhile.
     promiseTest(async () => {
-        const { id } = JSON.parse(await internals.loadTestExtension("start-hold"));
         const server = httpTestServer();
         const token = crypto.randomUUID();
         const echo = name =>
@@ -16,11 +15,35 @@
         const blockedURL = await echo("blocked");
         const freeURL = await echo("free");
 
-        println(`restart: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
-        const blocked = fetch(blockedURL).then(
-            () => "loaded",
-            () => "failed"
+        const { id } = JSON.parse(await internals.loadTestExtension("start-hold"));
+        const load = context =>
+            context.fetch(blockedURL).then(
+                () => "loaded",
+                () => "failed"
+            );
+        println(`first request: ${await load(window)}`);
+        for (const kind of ["blank", "srcdoc"]) {
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => (frame.onload = resolve));
+            if (kind === "srcdoc") frame.srcdoc = "<!doctype html>";
+            document.body.appendChild(frame);
+            await loaded;
+            println(`${kind}: ${await load(frame.contentWindow)}`);
+            frame.remove();
+        }
+        const worker = new Worker(
+            await server.createEcho("GET", "/worker.js", {
+                status: 200,
+                headers: { "Content-Type": "text/javascript" },
+                body: `fetch("${blockedURL}").then(() => "loaded", () => "failed").then(value => postMessage(value));`,
+            })
         );
+        const reply = await new Promise(resolve => (worker.onmessage = event => resolve(event.data)));
+        println(`worker: ${reply}`);
+        worker.terminate();
+
+        println(`restart: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
+        const blocked = load(window);
         const free = await fetch(freeURL);
         println(`other request: ${await free.text()}`);
         println(`held: "${await internals.extensionRequestHeldAtStart()}"`);
