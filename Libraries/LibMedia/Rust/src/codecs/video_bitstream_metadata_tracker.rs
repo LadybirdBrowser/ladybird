@@ -43,8 +43,7 @@ impl VideoBitstreamMetadataTracker {
         tracker
     }
 
-    // A format tracker that follows this metadata feeds it from its own walk of each frame.
-    pub(crate) fn apply_configuration(&mut self, configuration: &[u8]) {
+    fn apply_configuration(&mut self, configuration: &[u8]) {
         if configuration_is_annex_b(self.codec_id, configuration) {
             self.nal_unit_framing = NALUnitFraming::AnnexB;
         }
@@ -93,7 +92,7 @@ impl VideoBitstreamMetadataTracker {
         &self.metadata
     }
 
-    pub(crate) fn apply_frame_data(&mut self, data: &[u8]) {
+    fn apply_frame_data(&mut self, data: &[u8]) {
         match self.codec_id {
             CodecID::H264 | CodecID::H265 => {
                 for nal_unit in FrameNALUnitIterator::new(data, self.nal_unit_framing) {
@@ -143,7 +142,7 @@ impl VideoBitstreamMetadataTracker {
     }
 
     // The frame starts from the scene peak its container gave it, which the bitstream may replace.
-    pub(crate) fn begin_frame(&mut self, coded_frame: &CodedFrame) {
+    fn begin_frame(&mut self, coded_frame: &CodedFrame) {
         self.metadata.maximum_scene_luminance = coded_frame.maximum_scene_luminance();
         self.frame_gave_mastering_display_color_volume = false;
         self.frame_gave_content_light_level_information = false;
@@ -154,7 +153,7 @@ impl VideoBitstreamMetadataTracker {
         }
     }
 
-    pub(crate) fn apply_nal_unit(&mut self, nal_unit: &[u8]) {
+    fn apply_nal_unit(&mut self, nal_unit: &[u8]) {
         if nal_unit.is_empty() {
             return;
         }
