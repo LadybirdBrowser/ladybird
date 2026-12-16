@@ -4,6 +4,8 @@ unregister: undefined
 unregister again: error: Content script already unregistered
 color after unregister: rgb(0, 0, 0)
 color of a file: rgb(1, 2, 3)
+unregister with a function: undefined
+unregister after that: error: Content script already unregistered
 host without permission: error: Permission denied to register a content script for https://example.com/*
 file of another: error: https://example.com/a.js is not a file of the extension
 code and file: error: Each entry of js must have either file or code

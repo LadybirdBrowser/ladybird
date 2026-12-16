@@ -26,6 +26,7 @@
 
         const probe = await loadInFrame(`${base}/probe/probe.html`);
         println(`manifest_version: ${probe.manifestVersion}`);
+        println(`callback: ${probe.callback}`);
         println(`host_permissions: ${JSON.stringify(probe.hostPermissions)}`);
         println(`action popup: ${probe.popup}`);
         println(`background: ${JSON.stringify(probe.background)}`);

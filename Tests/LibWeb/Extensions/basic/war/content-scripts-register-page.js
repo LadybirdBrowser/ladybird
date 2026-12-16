@@ -44,7 +44,14 @@ addEventListener("message", async event => {
 
     const file = await browser.contentScripts.register({ matches, css: [{ file: "war/scripting/registered.css" }] });
     lines.push(`color of a file: ${await colorOfPage()}`);
-    await file.unregister();
+    let withFunction;
+    try {
+        withFunction = await describe(file.unregister(() => {}));
+    } catch (error) {
+        withFunction = `threw: ${error.message}`;
+    }
+    lines.push(`unregister with a function: ${withFunction}`);
+    lines.push(`unregister after that: ${await describe(file.unregister())}`);
     lines.push(
         `host without permission: ${await describe(browser.contentScripts.register({ ...options, matches: ["https://example.com/*"] }))}`
     );

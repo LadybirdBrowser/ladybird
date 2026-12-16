@@ -1,6 +1,7 @@
 action popup opened: ""
 action popup closed
 manifest_version: 3
+callback: string
 host_permissions: ["http://localhost/*"]
 action popup: popup.html
 background: {"importedValue":"imported by the background module","hasImportMeta":true,"popupRan":true,"dns":"undefined"}

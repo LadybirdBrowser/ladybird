@@ -1,3 +1,5 @@
+injection return: undefined
+callbacks: [41], [42]
 code: ["Injected top"]
 all frames: ["top.executescript.localhost","frame.executescript.localhost"]
 frame 0: ["top.executescript.localhost"]
