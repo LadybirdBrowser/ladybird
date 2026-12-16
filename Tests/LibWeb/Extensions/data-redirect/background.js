@@ -31,6 +31,8 @@ for (const event of [
 }
 
 const answers = {
+    script: "data:text/javascript,window.script=%27data%27",
+    chain: "data:text/plain,chain-end",
     json: 'data:application/json,{"answer":42}',
     head: 'data:application/json,{"answer":44}',
     coep: "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='3' height='2'/>",
@@ -63,6 +65,8 @@ browser.webRequest.onBeforeRequest.addListener(
 browser.runtime.onMessage.addListener(token => {
     const lines = [];
     for (const kind of [
+        "script",
+        "chain",
         "json",
         "head",
         "fetch",
