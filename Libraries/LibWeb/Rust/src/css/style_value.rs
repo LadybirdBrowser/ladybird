@@ -16,7 +16,7 @@ use crate::css::style_value_arc::StyleValueArc;
 use std::ffi::c_void;
 
 use crate::css::css_tokenizer::{ParserSource, ParserTokenKind, SourcePosition, TokenizerInput};
-use crate::css::parser::arbitrary_substitution::SubstitutionFunctionsPresence;
+use crate::css::parser::arbitrary_substitution::{SubstitutionFunctionsPresence, may_substitute_an_attribute_value};
 use crate::css::parser::component_value::{
     ComponentKind, ComponentSerializationMode, ComponentValue, ComponentValueList,
 };
@@ -2359,9 +2359,9 @@ pub struct ColorSchemePayload {
 /// tokenizes to: which substitution functions it uses (bits 0-5, in the order of
 /// `SubstitutionFunctionsPresence`'s fields), whether it is a lone CSS-wide keyword (bit 6), whether
 /// it calls a tree-counting function (bit 7), whether it references a custom property by name (bit
-/// 8), whether a reference names its property by anything but a plain identifier (bit 9), and
-/// whether the engine serialized the text from tokens, so that its comments only keep tokens apart
-/// (bit 10).
+/// 8), whether a reference names its property by anything but a plain identifier (bit 9), whether
+/// the engine serialized the text from tokens, so that its comments only keep tokens apart (bit 10),
+/// and whether an `attr()` may substitute what its attribute's value holds (bit 11).
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct UnresolvedFacts(u16);
@@ -2374,6 +2374,7 @@ impl UnresolvedFacts {
     const NAMES_CUSTOM_PROPERTIES: u16 = 1 << 8;
     const HIDES_A_REFERENCE: u16 = 1 << 9;
     const SERIALIZED_BY_THE_ENGINE: u16 = 1 << 10;
+    const SUBSTITUTES_AN_ATTRIBUTE_VALUE: u16 = 1 << 11;
 
     /// The facts of a value whose text tokenizes to `values` and uses the substitution functions
     /// `presence` says, beside those of the custom properties it references.
@@ -2395,6 +2396,9 @@ impl UnresolvedFacts {
         }
         if crate::css::parser::value_parser::contains_tree_counting_function(values) {
             bits |= Self::CALLS_TREE_COUNTING_FUNCTION;
+        }
+        if presence.attr && may_substitute_an_attribute_value(values) {
+            bits |= Self::SUBSTITUTES_AN_ATTRIBUTE_VALUE;
         }
         Self(bits)
     }
@@ -2421,6 +2425,11 @@ impl UnresolvedFacts {
             inherit: bit(4),
             var: bit(5),
         }
+    }
+
+    /// Whether the text may use substitution functions that the value of an attribute holds.
+    pub(crate) fn may_substitute_an_attribute_value(self) -> bool {
+        self.0 & Self::SUBSTITUTES_AN_ATTRIBUTE_VALUE != 0
     }
 
     /// Whether the text is one CSS-wide keyword, beside whitespace.

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="../../work-test.js"></script>
+<script>
+    // An attr() of no type takes the attribute's value as a string, so nothing in the value reads the viewport. One with
+    // a type substitutes what the value holds, which may ask for the size of the viewport.
+    promiseTest(async () => {
+        const frame = document.createElement("iframe");
+        frame.style.cssText = "width: 300px; height: 100px; border: 0";
+        frame.srcdoc = `<!DOCTYPE html>
+            <style>
+                #string::after { content: attr(data-text); }
+                #raw::after { content: attr(data-text raw-string); }
+                #typed { width: attr(data-width type(*)); }
+                #typedThroughVariable { --type: type(*); width: attr(data-width var(--type)); }
+                #unit { width: attr(data-number vw); }
+                #fallback { width: attr(data-missing type(*), if(media(width > 400px): 1px; else: 2px)); }
+            </style>
+            <div id="string" data-text="if(media(width > 400px): 1px; else: 2px)"></div>
+            <div id="raw" data-text="if(media(width > 400px): 1px; else: 2px)"></div>
+            <div id="typed" data-width="if(media(width > 400px): 1px; else: 2px)"></div>
+            <div id="typedThroughVariable" data-width="if(media(width > 400px): 1px; else: 2px)"></div>
+            <div id="unit" data-number="10"></div>
+            <div id="fallback"></div>`;
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        document.body.appendChild(frame);
+        await loaded;
+
+        const child = frame.contentWindow;
+        const report = () => {
+            for (const id of ["string", "raw"])
+                println(`  ${id}: ${child.getComputedStyle(child.document.getElementById(id), "::after").content}`);
+            for (const id of ["typed", "typedThroughVariable", "unit", "fallback"])
+                println(`  ${id}: ${child.getComputedStyle(child.document.getElementById(id)).width}`);
+        };
+        println("300px wide:");
+        report();
+
+        const work = styleWork(() => {
+            frame.style.width = "500px";
+            document.body.offsetWidth;
+        }, child.internals);
+        println("500px wide:");
+        report();
+        println(`restyled: ${work.restyled().map(shortStyleName).sort().join(", ")}`);
+    });
+</script>

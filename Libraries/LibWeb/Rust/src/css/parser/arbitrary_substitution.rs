@@ -206,7 +206,7 @@ fn parse_dashed_function_argument(values: &[ComponentValue], position: &mut usiz
 
 // This mirrors parse_according_to_argument_grammar() in
 // CSS/Parser/ArbitrarySubstitutionFunctions.cpp.
-/// The argument of a `var()` or `env()` before its first comma, without the whitespace around it.
+/// The argument of a substitution function before its first comma, without the whitespace around it.
 fn first_argument(values: &[ComponentValue]) -> &[ComponentValue] {
     let comma = values.iter().position(ComponentValue::is_comma).unwrap_or(values.len());
     crate::css::parser::component_value::trim_whitespace(&values[..comma])
@@ -448,11 +448,8 @@ fn collect_attr_names_read(values: &[ComponentValue], names: &mut Vec<Vec<u16>>,
                         // A name that substitution computes can be any name.
                         None => *any_name = true,
                     }
-                    // An attribute value read with a syntax is substituted in turn, so an attr() in
-                    // it can name any attribute.
-                    *any_name |= values.iter().take_while(|value| !value.is_comma()).any(|value| {
-                        matches!(&value.kind, ComponentKind::Function { name, .. } if equals_ascii_case_insensitive(name, b"type"))
-                    });
+                    // An attr() in the attribute's value can name any attribute.
+                    *any_name |= attr_may_substitute_its_value(values);
                 }
                 values.as_ref()
             }
@@ -461,6 +458,24 @@ fn collect_attr_names_read(values: &[ComponentValue], names: &mut Vec<Vec<u16>>,
         };
         collect_attr_names_read(nested, names, any_name);
     }
+}
+
+/// Whether an `attr()` with these arguments may read its attribute with a `type()`, which it names or another function
+/// computes, and so substitute in turn what the attribute's value holds.
+fn attr_may_substitute_its_value(arguments: &[ComponentValue]) -> bool {
+    first_argument(arguments).iter().any(|value| value.function().is_some())
+}
+
+/// Whether an `attr()` of a declared value may substitute what its attribute's value holds.
+pub(crate) fn may_substitute_an_attribute_value(values: &[ComponentValue]) -> bool {
+    values.iter().any(|value| match &value.kind {
+        ComponentKind::Function { name, values } => {
+            equals_ascii_case_insensitive(name, b"attr") && attr_may_substitute_its_value(values)
+                || may_substitute_an_attribute_value(values)
+        }
+        ComponentKind::SimpleBlock { values, .. } => may_substitute_an_attribute_value(values),
+        ComponentKind::Token(_) => false,
+    })
 }
 
 pub(crate) fn declaration_value_is_valid(values: &[ComponentValue]) -> bool {
@@ -506,6 +521,7 @@ mod tests {
         // A name that substitution computes can be any name; a type() in the fallback is not a syntax.
         assert!(attr_names_read("attr(var(--name))").1);
         assert!(!attr_names_read("attr(data-foo, type(*))").1);
+        assert!(attr_names_read("attr(data-foo var(--type))").1);
     }
 
     fn collect(source: &str) -> Result<SubstitutionFunctionsPresence, ()> {

@@ -1,0 +1,15 @@
+300px wide:
+  string: "if(media(width > 400px): 1px; else: 2px)"
+  raw: "if(media(width > 400px): 1px; else: 2px)"
+  typed: 2px
+  typedThroughVariable: 2px
+  unit: 30px
+  fallback: 2px
+500px wide:
+  string: "if(media(width > 400px): 1px; else: 2px)"
+  raw: "if(media(width > 400px): 1px; else: 2px)"
+  typed: 1px
+  typedThroughVariable: 1px
+  unit: 50px
+  fallback: 1px
+restyled: fallback, typed, typedThroughVariable, unit
