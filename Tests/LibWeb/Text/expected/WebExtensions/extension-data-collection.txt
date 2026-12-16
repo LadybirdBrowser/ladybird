@@ -1,3 +1,8 @@
+request: {"threw":"Error","message":"Type error for parameter permissions (Error processing data_collection.0: Value \"none\" must either: be one of [\"authenticationInfo\", \"bookmarksInfo\", \"browsingActivity\", \"financialAndPaymentInfo\", \"healthInfo\", \"locationInfo\", \"personalCommunications\", \"personallyIdentifyingInfo\", \"searchTerms\", \"websiteActivity\", \"websiteContent\"], or be one of [\"technicalAndInteraction\"]) for permissions.request."}
+contains: {"threw":"Error","message":"Type error for parameter permissions (Error processing data_collection: Expected array instead of \"locationInfo\") for permissions.contains."}
+remove: {"threw":"Error","message":"Type error for parameter permissions (Error processing data_collection.1: Expected string instead of 42) for permissions.remove."}
+contains: {"threw":"Error","message":"Type error for parameter permissions (Error processing data_collection.1: Value \"unknown\" must either: be one of [\"authenticationInfo\", \"bookmarksInfo\", \"browsingActivity\", \"financialAndPaymentInfo\", \"healthInfo\", \"locationInfo\", \"personalCommunications\", \"personallyIdentifyingInfo\", \"searchTerms\", \"websiteActivity\", \"websiteContent\"], or be one of [\"technicalAndInteraction\"]) for permissions.contains."}
+contains optional: {"result":false}
 getAll: {"result":{"permissions":[],"origins":[],"data_collection":["locationInfo"]}}
 contains required: {"result":true}
 request of what is required: {"result":true}

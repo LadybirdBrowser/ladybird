@@ -104,6 +104,10 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo, i
         "browserInfo": { "name": browser.name, "vendor": browser.name, "version": browser.version },
         "manifest": extension.manifest_json,
         "messages": extension.messages.bootstrap_catalog(),
+        "dataCollection": {
+            "common": super::permission_text::common_data_collection_permissions(),
+            "optionalOnly": super::permission_text::OPTIONAL_ONLY_DATA_COLLECTION,
+        },
         "uiLanguage": extension.messages.ui_locale(),
         "storage": storage,
         "tabQueryKeys": tabs::QUERY_KEYS,

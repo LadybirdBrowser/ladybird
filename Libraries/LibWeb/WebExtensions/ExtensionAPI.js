@@ -1747,6 +1747,34 @@
         return [args[0] ?? null];
     }
 
+    function permissionArguments(method, args) {
+        const details = args[0];
+        const categories = details?.data_collection;
+        if (categories == null) return firstArgument(args);
+        const invalid = (path, reason) => {
+            throw new ErrorConstructor(
+                `Type error for parameter permissions (Error processing data_collection${path}: ${reason}) for permissions.${method}.`
+            );
+        };
+        if (!ArrayIsArray(categories)) invalid("", `Expected array instead of ${JSONStringify(categories)}`);
+        const { common, optionalOnly } = bootstrap.dataCollection;
+        const validated = [];
+        for (let i = 0; i < categories.length; ++i) {
+            const name = categories[i];
+            if (typeof name !== "string") invalid(`.${i}`, `Expected string instead of ${JSONStringify(name)}`);
+            if (name !== optionalOnly && !call(ArrayPrototypeIncludes, common, name)) {
+                let choices = "";
+                for (let j = 0; j < common.length; ++j) choices += (j ? ", " : "") + JSONStringify(common[j]);
+                invalid(
+                    `.${i}`,
+                    `Value ${JSONStringify(name)} must either: be one of [${choices}], or be one of [${JSONStringify(optionalOnly)}]`
+                );
+            }
+            call(ArrayPrototypePush, validated, name);
+        }
+        return [{ permissions: details.permissions, origins: details.origins, data_collection: validated }];
+    }
+
     function identityArguments(args) {
         const details = args[0];
         if (args.length !== 1 || details === null || typeof details !== "object" || ArrayIsArray(details))
@@ -2837,18 +2865,19 @@
         };
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions
         api.permissions = {
-            contains: permissionsFunction("contains"),
+            contains: permissionsFunction("contains", args => permissionArguments("contains", args)),
             getAll: permissionsFunction("getAll", () => []),
             // NB: The Hub checks the activation too, as it knows of the input that it delivered.
             request: promiseFunction(takesCallbacks, args => {
+                const permissions = permissionArguments("request", args);
                 if (userActivation === undefined || !call(userActivationIsActive, userActivation)) {
                     return new PromiseConstructor(() => {
                         throw new ErrorConstructor("permissions.request may only be called from a user input handler");
                     });
                 }
-                return request("permissions", "request", firstArgument(args));
+                return request("permissions", "request", permissions);
             }),
-            remove: permissionsFunction("remove"),
+            remove: permissionsFunction("remove", args => permissionArguments("remove", args)),
             onAdded: onPermissionsAdded.event,
             onRemoved: onPermissionsRemoved.event,
         };

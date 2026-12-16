@@ -223,7 +223,15 @@ const DATA_COLLECTION: &[(&str, Rank, &str)] = &[
     ("technicalAndInteraction", Rank::Other, "technical and usage data"),
 ];
 
-const OPTIONAL_ONLY_DATA_COLLECTION: &str = "technicalAndInteraction";
+pub(crate) const OPTIONAL_ONLY_DATA_COLLECTION: &str = "technicalAndInteraction";
+
+pub(crate) fn common_data_collection_permissions() -> Vec<&'static str> {
+    DATA_COLLECTION
+        .iter()
+        .map(|&(name, _, _)| name)
+        .filter(|&name| name != OPTIONAL_ONLY_DATA_COLLECTION)
+        .collect()
+}
 
 /// Whether the manifest may name the kind of data as one that the extension shares with its developer, in its optional
 /// list or in its required one.
