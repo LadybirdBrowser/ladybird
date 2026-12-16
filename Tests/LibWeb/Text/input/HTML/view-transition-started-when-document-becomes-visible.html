@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        // A transition only advances when something else causes a rendering update.
+        requestAnimationFrame(function frame() { requestAnimationFrame(frame); });
+
+        await setSystemVisibilityState("hidden");
+
+        let transition;
+        document.addEventListener("visibilitychange", () => {
+            println(`visibility state: ${document.visibilityState}`);
+            transition = document.startViewTransition(() => println("callback"));
+        }, { once: true });
+        await setSystemVisibilityState("visible");
+
+        await transition.ready;
+        println("ready");
+        transition.skipTransition();
+        done();
+    });
+</script>

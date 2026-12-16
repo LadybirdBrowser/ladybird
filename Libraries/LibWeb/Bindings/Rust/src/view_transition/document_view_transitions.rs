@@ -170,9 +170,7 @@ impl CppDocument {
                         }
                     }
                     // 2. Otherwise, assert: active view transition is null.
-                    else {
-                        assert!(active_view_transition.is_none());
-                    }
+                    // AD-HOC: A visibilitychange listener may have started a transition before this task runs.
                 });
             },
         );
