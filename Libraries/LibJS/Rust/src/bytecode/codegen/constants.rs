@@ -206,45 +206,40 @@ impl ConstantTable {
         Self::add_singleton(&mut self.values, &mut self.empty_constant, ConstantValue::Empty)
     }
 
-    /// A string whose value is `text`, which is only looked at if the table does not have it yet: a text that gets
-    /// interned when the code is linked comes from what `names` knows of the script, and any other gets copied.
+    /// Returns the constant for `text`, or the hash and slot to insert it with.
     #[inline(always)]
-    pub(super) fn add_string_view(&mut self, text: Utf16View<'_>, names: &mut NameTables) -> Operand {
+    fn find_string(&mut self, text: Utf16View<'_>) -> Result<Operand, (u64, usize)> {
         let key = hash_of_units(text);
         let values = &self.values;
         let found = self.strings.find(key, |index| {
             matches!(&values[index as usize], ConstantValue::String(string) if Utf16View::of_string(string) == text)
         });
-        match found {
-            Ok(index) => Operand::constant(index),
-            Err(slot) => {
-                let string = if text.length_in_code_units() <= MAXIMUM_INTERNED_CONSTANT_LENGTH {
-                    Utf16String::from(names.fly_string_of_text(text, key))
-                } else {
-                    text.into()
-                };
-                let index = self.append(ConstantValue::String(string));
-                self.strings.insert_at(slot, key, index);
-                Operand::constant(index)
-            }
-        }
+        found.map(Operand::constant).map_err(|slot| (key, slot))
+    }
+
+    #[inline(always)]
+    fn insert_string(&mut self, key: u64, slot: usize, string: Utf16String) -> Operand {
+        let index = self.append(ConstantValue::String(string));
+        self.strings.insert_at(slot, key, index);
+        Operand::constant(index)
+    }
+
+    /// Adds a string constant, using the interned string from `names` if it is short enough.
+    #[inline(always)]
+    pub(super) fn add_string_view(&mut self, text: Utf16View<'_>, names: &mut NameTables) -> Operand {
+        self.find_string(text).unwrap_or_else(|(key, slot)| {
+            let string = if text.length_in_code_units() <= MAXIMUM_INTERNED_CONSTANT_LENGTH {
+                Utf16String::from(names.fly_string_of_text(text, key))
+            } else {
+                text.into()
+            };
+            self.insert_string(key, slot, string)
+        })
     }
 
     pub fn add_string(&mut self, value: Utf16String) -> Operand {
-        let text = Utf16View::of_string(&value);
-        let key = hash_of_units(text);
-        let values = &self.values;
-        let found = self.strings.find(key, |index| {
-            matches!(&values[index as usize], ConstantValue::String(string) if Utf16View::of_string(string) == text)
-        });
-        match found {
-            Ok(index) => Operand::constant(index),
-            Err(slot) => {
-                let index = self.append(ConstantValue::String(value));
-                self.strings.insert_at(slot, key, index);
-                Operand::constant(index)
-            }
-        }
+        self.find_string(Utf16View::of_string(&value))
+            .unwrap_or_else(|(key, slot)| self.insert_string(key, slot, value))
     }
 
     pub fn add_bigint(&mut self, value: BigInt) -> Operand {
