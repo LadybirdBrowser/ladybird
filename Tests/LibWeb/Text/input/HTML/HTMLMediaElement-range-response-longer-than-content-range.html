@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A media element keeps only the bytes of a 206 response that fall within its Content-Range. The fixture's first
+    // response declares the first 4096 bytes of the resource but sends the whole length, with bytes that are not the
+    // resource after that range. The element stops reading there and requests the rest from the end of the range.
+    // With "hold", the first response sends exactly its range and then keeps the connection open, so the element has
+    // to stop at the end of the range without waiting for the body to end.
+    function fetchEntireResource(server, mode) {
+        return new Promise(resolve => {
+            const fixtureURL = server.getStaticURL("Text/input/HTML/resources/range-response-longer-than-content-range.py");
+            const url = `${fixtureURL}?token=${crypto.randomUUID()}${mode}`;
+
+            const audio = document.createElement("audio");
+            audio.preload = "auto";
+            audio.addEventListener("error", () => {
+                println(`error event fired with code ${audio.error?.code}`);
+                audio.remove();
+                resolve();
+            });
+            audio.addEventListener("suspend", async () => {
+                if (audio.networkState !== HTMLMediaElement.NETWORK_IDLE)
+                    return;
+                println("the entire resource was fetched");
+                const requestedRanges = await (await fetch(`${url}&report`)).json();
+                println(`requested ranges: ${requestedRanges.join(", ")}`);
+                audio.remove();
+                resolve();
+            });
+            audio.src = url;
+            document.body.append(audio);
+        });
+    }
+
+    asyncTest(async done => {
+        const server = httpTestServer();
+        await fetchEntireResource(server, "");
+        await fetchEntireResource(server, "&hold");
+        done();
+    });
+</script>

@@ -305,6 +305,7 @@ private:
     void stop_suspending_the_download_after_first_frame();
     void stop_suspending_the_download_after_a_track_change();
     void run_remote_mode_resource_fetch_steps(u64 first_byte, u32 fetch_generation);
+    void process_end_of_remote_media(u64 first_byte, bool response_is_partial);
 
     void add_current_video_sink(Compositing::VideoSinkHandle);
     void release_active_video_sink();
