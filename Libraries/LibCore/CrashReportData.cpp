@@ -75,19 +75,19 @@ Assertion sanitize_assertion(AK::AssertionFailureKind kind, char const* message)
     Assertion assertion;
     switch (kind) {
     case AK::AssertionFailureKind::Verification:
-        assertion.kind = 1;
+        assertion.kind = FailureKind::Verification;
         break;
     case AK::AssertionFailureKind::Assertion:
-        assertion.kind = 2;
+        assertion.kind = FailureKind::Assertion;
         break;
     case AK::AssertionFailureKind::RustPanic:
-        assertion.kind = 3;
+        assertion.kind = FailureKind::RustPanic;
         break;
     case AK::AssertionFailureKind::MainReturnedError:
-        assertion.kind = 5;
+        assertion.kind = FailureKind::MainReturnedError;
         break;
     case AK::AssertionFailureKind::UnexpectedError:
-        assertion.kind = 6;
+        assertion.kind = FailureKind::UnexpectedError;
         break;
     }
     auto append = [&](StringView text, bool is_location = false) {
@@ -130,7 +130,7 @@ Assertion sanitize_assertion(AK::AssertionFailureKind kind, char const* message)
 Assertion sanitize_sandbox_violation(char const* description)
 {
     Assertion assertion;
-    assertion.kind = 4;
+    assertion.kind = FailureKind::SandboxViolation;
     size_t length = 0;
     while (description[length] != '\0') {
         if (assertion.length == assertion.message.size()) {

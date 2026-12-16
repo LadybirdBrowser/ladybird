@@ -408,7 +408,7 @@ TEST_CASE(invalid_frame_lengths_are_ignored)
     header.frame_count = 1;
     header.signal = SIGSEGV;
     header.executable.size = 0xffffffff;
-    header.assertion.kind = 1;
+    header.assertion.kind = Core::CrashReportData::FailureKind::Verification;
     header.assertion.length = 0xffffffff;
     Core::CrashReportData::ReportFrame frame;
     frame.binary.size = 0xffffffff;

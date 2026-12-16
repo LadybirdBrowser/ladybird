@@ -177,7 +177,7 @@ TEST_CASE(verification_failure_keeps_its_text_and_location)
     if (!expect_exception(crash, static_cast<u32>(EXCEPTION_ILLEGAL_INSTRUCTION)))
         return;
     auto const& assertion = crash.header->assertion;
-    EXPECT_EQ(assertion.kind, 1u);
+    EXPECT_EQ(assertion.kind, FailureKind::Verification);
     EXPECT_EQ((StringView { assertion.message.data(), assertion.length }), "value != 0 at Tests/LibCore/WindowsCrashHandlerChild.cpp:123"sv);
     expect_frame_in_crash_function(crash, 0);
     if (!crash.frames.is_empty())
@@ -194,7 +194,7 @@ static void expect_fatal_rust_panic(StringView child, StringView mode)
     }
     EXPECT_EQ(crash.header->signal, 0);
     auto const& assertion = crash.header->assertion;
-    EXPECT_EQ(assertion.kind, 3u);
+    EXPECT_EQ(assertion.kind, FailureKind::RustPanic);
     EXPECT((StringView { assertion.message.data(), assertion.length }).starts_with("expected Rust panic at Tests/LibWebView/RustCrashReport.rs:"sv));
     EXPECT(!crash.frames.is_empty());
     EXPECT(any_of(crash.frames, [&](auto const& frame) { return is_in_executable(crash, frame); }));
@@ -226,7 +226,7 @@ TEST_CASE(rust_panic_that_cannot_unwind_is_recorded_without_a_backtrace)
     }
     EXPECT_EQ(crash.header->signal, 0);
     auto const& assertion = crash.header->assertion;
-    EXPECT_EQ(assertion.kind, 3u);
+    EXPECT_EQ(assertion.kind, FailureKind::RustPanic);
     EXPECT((StringView { assertion.message.data(), assertion.length }).starts_with("panic in a function that cannot unwind"sv));
     expect_no_paths(crash);
 }
