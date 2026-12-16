@@ -1,0 +1,6 @@
+fixed at zoom 1: devicePixelRatio=1 rule=false list=false reported=false
+fixed at zoom 2: devicePixelRatio=2 rule=true list=true reported=true
+fixed at zoom 1: devicePixelRatio=1 rule=false list=false reported=false
+relative at zoom 1: devicePixelRatio=1 rule=false list=false reported=false
+relative at zoom 2: devicePixelRatio=2 rule=true list=true reported=true
+relative at zoom 1: devicePixelRatio=1 rule=false list=false reported=false

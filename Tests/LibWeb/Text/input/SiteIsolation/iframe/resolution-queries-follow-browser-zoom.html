@@ -1,0 +1,60 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<script>
+    // Zooming gives an iframe in another process a new device pixel ratio, whether or not its size in CSS pixels changes.
+    promiseTest(async () => {
+        const url = new URL(
+            await httpTestServer().createEcho("GET", "/resolution-queries-follow-browser-zoom", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html>
+                    <style>@media (min-resolution: 1.5dppx) { body { z-index: 1; } }</style>
+                    <script>
+                        const list = matchMedia("(min-resolution: 1.5dppx)");
+                        let reported = list.matches;
+                        list.addEventListener("change", event => (reported = event.matches));
+                        const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+                        addEventListener("message", async event => {
+                            for (let i = 0; i < 200 && devicePixelRatio !== event.data; ++i)
+                                await new Promise(resolve => setTimeout(resolve, 25));
+                            for (let i = 0; i < 4; ++i)
+                                await frame();
+                            const rule = getComputedStyle(document.body).zIndex === "1";
+                            parent.postMessage(\`devicePixelRatio=\${devicePixelRatio} rule=\${rule} list=\${list.matches} reported=\${reported}\`, "*");
+                        });
+                        parent.postMessage("ready", "*");
+                    <\/script>`,
+            })
+        );
+        const nextMessage = () =>
+            new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+
+        for (const [name, width] of [
+            ["fixed", "300px"],
+            ["relative", "50%"],
+        ]) {
+            url.hostname = uniqueLocalhostHostname(`resolution-queries-${name}`);
+            const iframe = document.createElement("iframe");
+            iframe.style.cssText = `width: ${width}; height: 100px; border: 0`;
+            iframe.src = url;
+            const ready = nextMessage();
+            document.body.appendChild(iframe);
+            await ready;
+
+            const report = async zoom => {
+                const reply = nextMessage();
+                iframe.contentWindow.postMessage(zoom, "*");
+                return await reply;
+            };
+            // The iframe settles at a size that none of its media queries read.
+            await report(1);
+            iframe.style.height = "110px";
+            await report(1);
+            for (const zoom of [1, 2, 1]) {
+                internals.setBrowserZoom(zoom);
+                println(`${name} at zoom ${zoom}: ${await report(zoom)}`);
+            }
+            iframe.remove();
+        }
+    });
+</script>
