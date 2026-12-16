@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const iframe = document.createElement("iframe");
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/capture.html";
+        await new Promise(resolve => {
+            iframe.onload = resolve;
+            document.body.appendChild(iframe);
+        });
+
+        async function check(action) {
+            const report = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+            action();
+            for (const line of await report) println(line);
+        }
+
+        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+        try {
+            if (!(await waitForCondition(() => internals.tabIsCapturingVideo() && internals.tabIsCapturingAudio())))
+                throw new Error("The tab didn't start capturing");
+            await check(() => iframe.contentWindow.postMessage("query", "*"));
+            await check(() => stream.getAudioTracks()[0].stop());
+            await check(() => stream.getVideoTracks()[0].stop());
+        } finally {
+            for (const track of stream.getTracks()) track.stop();
+        }
+    });
+</script>

@@ -92,7 +92,7 @@ fn state_and_bounds(object: &Map<String, Value>) -> Result<(Option<WindowState>,
     Ok((state, bounds))
 }
 
-fn type_name(window: &Window) -> &'static str {
+pub(super) fn type_name(window: &Window) -> &'static str {
     if window.is_popup { "popup" } else { "normal" }
 }
 

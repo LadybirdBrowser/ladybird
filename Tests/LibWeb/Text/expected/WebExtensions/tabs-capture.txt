@@ -1,0 +1,8 @@
+camera: true, matches true: true, matches false: false
+microphone: true, matches true: true, matches false: false
+onUpdated: camera true, microphone false
+camera: true, matches true: true, matches false: false
+microphone: false, matches true: false, matches false: true
+onUpdated: camera false, microphone false
+camera: false, matches true: false, matches false: true
+microphone: false, matches true: false, matches false: true

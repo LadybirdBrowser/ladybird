@@ -2922,6 +2922,8 @@ pub struct FfiTab {
     pub pinned: bool,
     pub audible: bool,
     pub muted: bool,
+    pub camera: bool,
+    pub microphone: bool,
     pub loading: bool,
     pub zoom: f64,
     pub default_zoom: f64,
@@ -2963,6 +2965,8 @@ impl FfiTab {
             pinned: self.pinned,
             audible: self.audible,
             muted: self.muted,
+            camera: self.camera,
+            microphone: self.microphone,
             loading: self.loading,
             zoom: self.zoom,
             default_zoom: self.default_zoom,
@@ -3958,6 +3962,7 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
     pinned: bool,
     audible: bool,
     muted: bool,
+    sharing_state: bool,
     ctx: *mut c_void,
     on_arguments: OnString,
 ) {
@@ -3972,6 +3977,7 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
             pinned,
             audible,
             muted,
+            sharing_state,
         };
         if let Some(arguments) = extension.tabs.updated_event_arguments(&tab.tab(&strings), changes) {
             report(ctx, on_arguments, &arguments);
