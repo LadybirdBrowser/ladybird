@@ -15,9 +15,9 @@ use crate::bytecode::executable::{
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::function_object::FunctionObject;
-use crate::layout::shape::Shape;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call_function_object, call_getter};
+use crate::runtime::accessor::Accessor;
 use crate::runtime::class_field_definition::ClassElementName;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
@@ -75,16 +75,12 @@ pub(crate) fn call_cached_getter(
     call_getter(vm, getter, accessor_this_value(&getter, this_value))
 }
 
-pub fn object_can_cache_property_additions(object: &Object) -> bool {
-    !object.may_interfere_with_indexed_property_access() && !object.requires_slow_add_own_property()
-}
-
-pub fn property_addition_is_cacheable(vm: &Vm, object: &Object, property_key: &PropertyKey) -> bool {
-    if !property_key.is_string() {
-        return object_can_cache_property_additions(object);
-    }
-    object_can_cache_property_additions(object)
-        && !(object.has_magical_length_property() && property_key.as_string() == vm.names.length.as_string())
+/// Whether an addition to `object` can go through a cache. Objects with a magical length need to know `property_key`.
+pub fn property_addition_is_cacheable(vm: &Vm, object: &Object, property_key: Option<&PropertyKey>) -> bool {
+    !object.may_interfere_with_indexed_property_access()
+        && !object.requires_slow_add_own_property()
+        && (!object.has_magical_length_property()
+            || property_key.is_some_and(|key| !key.is_string() || key.as_string() != vm.names.length.as_string()))
 }
 
 /// Remembers a keyed lookup that the VM's keyed property lookup cache describes in the per-site cache of the
@@ -566,11 +562,83 @@ pub fn throw_if_nullish_put_base(
     throw_null_or_undefined_property_access(vm, base, get_base_identifier(), property_name)
 }
 
-/// What a hit in the cache of a put does, see put_by_property_key().
-enum CachedPut {
-    CallSetter(Gc<FunctionObject>),
-    WriteOwnProperty(u32),
-    AddOwnProperty(Gc<Shape>, u32),
+/// What putting a value through a property lookup cache came to.
+pub(crate) enum CachedPut {
+    Done,
+    /// The property is an accessor, whose setter is yet to be called.
+    Accessor(Gc<Accessor>),
+    Miss,
+}
+
+/// Puts `value` into `object` if an entry of `cache` says how. `property_key` is as in
+/// `property_addition_is_cacheable()`.
+#[inline(always)]
+pub(crate) fn put_through_cache(
+    vm: &Vm,
+    object: Gc<Object>,
+    value: Value,
+    cache: &PropertyLookupCache,
+    cache_key: u64,
+    property_key: Option<&PropertyKey>,
+) -> CachedPut {
+    let shape = object.shape();
+    for entry in cache.entry_slots_for_shape(shape, cache_key) {
+        // NB: Only the caches of keyed accesses have keys, and named accesses pass a constant 0.
+        if cache_key != 0 && entry.key.get() != cache_key {
+            continue;
+        }
+        if entry.shape_key() != Some(ShapeKey::of(shape)) {
+            continue;
+        }
+        let property_offset = entry.property_offset.get();
+        let prototype_chain_validity = entry.prototype_chain_validity.get();
+        match entry.entry_type.get() {
+            PropertyLookupCacheEntryType::ChangeOwnProperty => {
+                let current = object.get_direct(property_offset);
+                if current.is_accessor() {
+                    if is_shared_accessor(current) {
+                        continue;
+                    }
+                    return CachedPut::Accessor(current.as_accessor());
+                }
+                if !entry.writes_data_property.get() {
+                    continue;
+                }
+                object.put_direct_from_cache(property_offset, value);
+                return CachedPut::Done;
+            }
+            PropertyLookupCacheEntryType::AddOwnProperty => {
+                if !property_addition_is_cacheable(vm, &object, property_key) {
+                    continue;
+                }
+                // NB: A mutation of the prototype chain could have added a setter for the property.
+                if prototype_chain_validity.is_some_and(|validity| !validity.is_valid()) {
+                    continue;
+                }
+                let Some(new_shape) = entry.new_shape.get() else {
+                    continue;
+                };
+                object.unsafe_set_shape(new_shape);
+                object.initialize_direct(property_offset, value);
+                return CachedPut::Done;
+            }
+            PropertyLookupCacheEntryType::ChangePropertyInPrototypeChain => {
+                let Some(prototype) = entry.prototype.get() else {
+                    continue;
+                };
+                if !prototype_chain_validity.is_some_and(|validity| validity.is_valid()) {
+                    continue;
+                }
+                let inherited = prototype.get_direct(property_offset);
+                if !inherited.is_accessor() || is_shared_accessor(inherited) {
+                    continue;
+                }
+                return CachedPut::Accessor(inherited.as_accessor());
+            }
+            _ => continue,
+        }
+    }
+    CachedPut::Miss
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -617,106 +685,15 @@ pub fn put_by_property_key(
             let caches = caches.filter(|_| this_value.is_object() && this_value.as_object() == object);
             let from_shape = ShapeKey::of(object.shape());
             if let Some(caches) = caches {
-                // NB: The entries are read where they are, and the put they lead to is done after the last look at
-                //     them, since a setter may change the cache.
-                let mut cached_put = None;
-                for entry in caches.entry_slots_for_shape(object.shape(), cache_key) {
-                    let cache = entry.get();
-                    // NB: Only the caches of keyed accesses have keys, and named accesses pass a constant 0.
-                    if cache_key != 0 && cache.key != cache_key {
-                        continue;
-                    }
-                    match cache.entry_type {
-                        PropertyLookupCacheEntryType::Empty => {}
-                        PropertyLookupCacheEntryType::ChangePropertyInPrototypeChain => {
-                            let Some(cached_prototype) = cache.prototype else {
-                                continue;
-                            };
-                            // OPTIMIZATION: If the prototype chain hasn't been mutated in a way that would invalidate the cache, we can use it.
-                            let can_use_cache = cache.shape == Some(ShapeKey::of(object.shape()))
-                                && cache
-                                    .prototype_chain_validity
-                                    .is_some_and(|validity| validity.is_valid());
-                            if can_use_cache {
-                                let value_in_prototype = cached_prototype.get_direct(cache.property_offset);
-                                if is_shared_accessor(value_in_prototype) {
-                                    continue;
-                                }
-                                if value_in_prototype.is_accessor() {
-                                    let Some(setter) = value_in_prototype.as_accessor().setter(vm) else {
-                                        continue;
-                                    };
-                                    cached_put = Some(CachedPut::CallSetter(setter));
-                                    break;
-                                }
-                            }
+                match put_through_cache(vm, object, value, caches, cache_key, Some(name)) {
+                    CachedPut::Done => return Ok(()),
+                    CachedPut::Accessor(accessor) => {
+                        if let Some(setter) = accessor.setter(vm) {
+                            call_function_object(vm, setter, accessor_this_value(&setter, this_value), &[value])?;
+                            return Ok(());
                         }
-                        PropertyLookupCacheEntryType::ChangeOwnProperty => {
-                            if cache.shape != Some(ShapeKey::of(object.shape())) {
-                                continue;
-                            }
-
-                            let value_in_object = object.get_direct(cache.property_offset);
-                            if is_shared_accessor(value_in_object) {
-                                continue;
-                            }
-                            if value_in_object.is_accessor() {
-                                let Some(setter) = value_in_object.as_accessor().setter(vm) else {
-                                    continue;
-                                };
-                                cached_put = Some(CachedPut::CallSetter(setter));
-                                break;
-                            }
-                            if !cache.writes_data_property {
-                                continue;
-                            }
-                            cached_put = Some(CachedPut::WriteOwnProperty(cache.property_offset));
-                            break;
-                        }
-                        PropertyLookupCacheEntryType::AddOwnProperty => {
-                            // OPTIMIZATION: If the object's shape is the same as the one cached before adding the new property, we can
-                            //               reuse the resulting shape from the cache.
-                            if cache.shape != Some(ShapeKey::of(object.shape())) {
-                                continue;
-                            }
-                            if !property_addition_is_cacheable(vm, &object, name) {
-                                continue;
-                            }
-                            let Some(new_shape) = cache.new_shape else {
-                                continue;
-                            };
-
-                            // The cache is invalid if the prototype chain has been mutated, since such a mutation could have added a setter for the property.
-                            if cache
-                                .prototype_chain_validity
-                                .is_some_and(|validity| !validity.is_valid())
-                            {
-                                continue;
-                            }
-                            cached_put = Some(CachedPut::AddOwnProperty(new_shape, cache.property_offset));
-                            break;
-                        }
-                        PropertyLookupCacheEntryType::GetOwnProperty
-                        | PropertyLookupCacheEntryType::GetPropertyInPrototypeChain
-                        | PropertyLookupCacheEntryType::GetMissingProperty
-                        | PropertyLookupCacheEntryType::MissingOwnProperty => {}
                     }
-                }
-                match cached_put {
-                    Some(CachedPut::CallSetter(setter)) => {
-                        call_function_object(vm, setter, accessor_this_value(&setter, this_value), &[value])?;
-                        return Ok(());
-                    }
-                    Some(CachedPut::WriteOwnProperty(property_offset)) => {
-                        object.put_direct_from_cache(property_offset, value);
-                        return Ok(());
-                    }
-                    Some(CachedPut::AddOwnProperty(new_shape, property_offset)) => {
-                        object.unsafe_set_shape(new_shape);
-                        object.initialize_direct(property_offset, value);
-                        return Ok(());
-                    }
-                    None => {}
+                    CachedPut::Miss => {}
                 }
             }
 
@@ -811,38 +788,10 @@ pub fn put_by_property_key(
             }
         }
         PutKind::Own => {
-            if let Some(caches) = caches {
-                // NB: The entries are read where they are, and the property is added after the last look at them.
-                let mut cached_addition = None;
-                for entry in caches.entry_slots_for_shape(object.shape(), cache_key) {
-                    let cache = entry.get();
-                    // NB: Only the caches of keyed accesses have keys, and named accesses pass a constant 0.
-                    if cache_key != 0 && cache.key != cache_key {
-                        continue;
-                    }
-                    if cache.entry_type == PropertyLookupCacheEntryType::AddOwnProperty {
-                        // PutKind::Own is not currently emitted for platform
-                        // objects, but keep this aligned with the normal PutById
-                        // AddOwnProperty cache hit so a future bytecode path cannot
-                        // bypass subclass hooks for objects that require them.
-                        if cache.shape != Some(ShapeKey::of(object.shape())) {
-                            continue;
-                        }
-                        if !property_addition_is_cacheable(vm, &object, name) {
-                            continue;
-                        }
-                        let Some(new_shape) = cache.new_shape else {
-                            continue;
-                        };
-                        cached_addition = Some((new_shape, cache.property_offset));
-                        break;
-                    }
-                }
-                if let Some((new_shape, property_offset)) = cached_addition {
-                    object.unsafe_set_shape(new_shape);
-                    object.initialize_direct(property_offset, value);
-                    return Ok(());
-                }
+            if let Some(caches) = caches
+                && let CachedPut::Done = put_through_cache(vm, object, value, caches, cache_key, Some(name))
+            {
+                return Ok(());
             }
 
             let from_shape = object.shape();
