@@ -512,6 +512,9 @@ impl ElementInternals {
         };
         dom_bindings::set_custom_validity_error_message(cx, element.cell(), custom_validity_error_message);
 
+        // AD-HOC: Updating the validity flags changes which validity pseudo-classes match.
+        dom_bindings::invalidate_style_after_validity_change(cx, element.cell());
+
         // 9. If anchor is not given, then set it to element.
         let anchor = anchor.map_or(element, |anchor| {
             DomNode::of_wrapper(&anchor.wrapper(), NodeClassId::HTMLElement)
@@ -529,9 +532,6 @@ impl ElementInternals {
 
         // 11. Set element's validation anchor to anchor.
         dom_bindings::set_face_validation_anchor(cx, element.cell(), anchor.cell());
-
-        // AD-HOC: Updating the validity flags changes which validity pseudo-classes match.
-        dom_bindings::invalidate_style_after_validity_change(cx, element.cell());
         Ok(())
     }
 
