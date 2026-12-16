@@ -112,7 +112,7 @@ jobs:
 
       - name: 'Build'
         working-directory: ${{ github.workspace }}/Build
-        run: cmake --build . --target ladybird
+        run: cmake --build . --target ladybird WebDriver
 
       # vcpkg's install log names a port that failed to build, but the port's own logs hold the error.
       - name: 'Collect the logs of vcpkg ports that failed to build'
@@ -164,6 +164,24 @@ jobs:
           fi
 
           ./run.py --iterations=3 --executable="${executable}"
+
+      - name: 'Measure the installed size'
+        shell: bash
+        run: |
+          cmake --install Build --strip --component ladybird_Runtime --prefix "${GITHUB_WORKSPACE}/Install"
+
+          python3 - <<'EOF'
+          import json
+          from pathlib import Path
+
+          files = [path for path in Path("Install").rglob("*") if path.is_file() and not path.is_symlink()]
+          installed_size = sum(path.stat().st_size for path in files)
+
+          results_path = Path("web-benchmarks/results.json")
+          results = json.loads(results_path.read_text())
+          results["Distribution"] = {"Installed": {"category": "Web", "size": {"mean": installed_size, "stdev": 0}}}
+          results_path.write_text(json.dumps(results, indent=4))
+          EOF
 
       - name: 'Save results as an artifact'
         uses: actions/upload-artifact@v7.0.2
