@@ -860,24 +860,21 @@ impl DocumentHost {
     /// queued since may have moved what `holds` says they read.
     fn facts_where(&self, holds: impl FnOnce(Moves) -> bool) -> Option<StateFacts> {
         let facts = self.facts.get()?;
-        let mut moves = self.changes.moves();
-        // NB: What the host wrote of its elements and has yet to publish moves the engine's facts as a queued write does.
-        moves.engine_facts |= self.engine_memo.has_unpublished_writes();
-        (!self.in_job.get() && holds(moves)).then_some(facts)
+        (!self.in_job.get() && holds(self.changes.moves())).then_some(facts)
     }
 
     /// The facts of the style engine, where the host knows them: it wrote nothing that may move them since its last job
     /// or frame left them, and none runs. A write to the layout boxes alone leaves them known.
     pub(crate) fn known_engine_facts(&self) -> Option<EngineFacts> {
-        self.facts_where(|moves| !moves.engine_facts).map(|facts| facts.engine)
+        // Unpublished element writes can change the engine's facts, but not the selectors, layout or row identities.
+        self.known_engine_facts_ignoring_unpublished_writes()
+            .filter(|_| !self.engine_memo.has_unpublished_writes())
     }
 
     /// The facts of the style engine as the host's last job or frame left it, ignoring unpublished writes in
     /// `engine_memo` (which the caller inspects separately).
     pub(crate) fn known_engine_facts_ignoring_unpublished_writes(&self) -> Option<EngineFacts> {
-        let facts = self.facts.get()?;
-        let moves = self.changes.moves();
-        (!self.in_job.get() && !moves.engine_facts).then_some(facts.engine)
+        self.facts_where(|moves| !moves.engine_facts).map(|facts| facts.engine)
     }
 
     /// Consumes any style input still deferred for an element whose identity is retiring.
