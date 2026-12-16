@@ -423,6 +423,34 @@ fn audio_playback_sink_can_be_started_again_after_its_input_refused_the_format_o
 }
 
 #[test]
+fn audio_playback_sink_does_not_give_a_refused_format_to_its_next_input() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let outputs = FakeOutputs::create();
+    let sink = AudioPlaybackSink::try_create(
+        event_loop.handle(),
+        Some(Box::new(|_, _| {})),
+        FakeOutputs::factory_for(outputs.clone(), event_loop.handle()),
+    )
+    .unwrap();
+    sink.set_on_audio_output_error(Some(Box::new(|_| {})));
+    let refusing_producer = RecordingAudioProducer::create();
+    refusing_producer
+        .refuses_sample_specifications
+        .store(true, Ordering::SeqCst);
+    let refusing_input: Arc<dyn AudioProducer> = refusing_producer;
+    sink.connect_input(&refusing_input).unwrap();
+    sink.start();
+    assert_eq!(outputs.stream_count(), 1);
+    sink.disconnect_input(&refusing_input);
+
+    let producer = RecordingAudioProducer::create();
+    let input: Arc<dyn AudioProducer> = producer.clone();
+    sink.connect_input(&input).unwrap();
+    assert_eq!(producer.output_sample_rate(), 0);
+    assert!(producer.seeks().is_empty());
+}
+
+#[test]
 fn audio_playback_sink_can_be_started_again_after_its_output_failed_to_open() {
     let event_loop = ManuallyPumpedEventLoop::create();
     let outputs = FakeOutputs::create();

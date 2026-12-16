@@ -654,7 +654,6 @@ impl AudioPlaybackSink {
                     }
                 };
                 let sample_specification = stream.sample_specification();
-                sink.output_thread_data.lock().sample_specification = sample_specification;
                 let input = sink.output_thread_data.lock().input.clone();
                 if let Some(input) = &input
                     && let Err(error) = input.set_output_sample_specification(sample_specification)
@@ -665,6 +664,7 @@ impl AudioPlaybackSink {
                 }
                 {
                     let mut locker = sink.output_thread_data.lock();
+                    locker.sample_specification = sample_specification;
                     locker.playback_stream = Some(stream.clone());
                 }
                 let weak_self = Arc::downgrade(&sink);
