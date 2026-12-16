@@ -1540,7 +1540,7 @@ impl<'text> TextChunker<'text> {
                 && (self.should_wrap_lines || self.should_collapse_whitespace)
                 && !self.collapses_with_previous(first_code_point)
             {
-                self.advance_to_next_chunk_boundary();
+                self.advance_to_next_chunk_boundary(pending.font_index);
                 chunks.push(
                     self.try_commit_chunk_at_cursor(&pending, false)
                         .expect("a space is not empty"),
@@ -1568,7 +1568,7 @@ impl<'text> TextChunker<'text> {
                 // character may follow the space.
                 pending.start = self.current_index;
                 pending.grapheme_end_at_start = self.grapheme_end;
-                self.advance_to_next_chunk_boundary();
+                self.advance_to_next_chunk_boundary(pending.font_index);
                 chunks.push(
                     self.try_commit_chunk_at_cursor(&pending, false)
                         .expect("a space is not empty"),
