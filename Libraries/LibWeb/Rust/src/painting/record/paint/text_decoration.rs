@@ -13,6 +13,7 @@ use crate::css::css_enums::{
 use crate::css::css_pixels::CssPixelRect;
 use crate::css::css_pixels::CssPixels;
 use crate::layout::node_data::NodeSlotId;
+use crate::painting::display_list::builder::PendingInlineClip;
 use crate::painting::display_list::recorder::{PaintStyleOrColor, StrokePathParams};
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::record::PaintRecorder;
@@ -1073,17 +1074,18 @@ pub(crate) fn paint_decoration_lines<O: Observer>(
                 set.skip_ink,
             )
         };
+        let line_rect = |segment: DecorationSegment, top: i32| {
+            shift_rect(frame.map_rect(IntRect::new(
+                segment.start_x,
+                top,
+                segment.end_x - segment.start_x,
+                thickness,
+            )))
+        };
         let fill_line = |recorder: &mut PaintRecorder<'_, O>, segment: DecorationSegment, top: i32| {
-            recorder.recorder.fill_rect(
-                shift_rect(frame.map_rect(IntRect {
-                    x: segment.start_x,
-                    y: top,
-                    width: segment.end_x - segment.start_x,
-                    height: thickness,
-                })),
-                line_color,
-                force_dark_role,
-            );
+            recorder
+                .recorder
+                .fill_rect(line_rect(segment, top), line_color, force_dark_role);
         };
         let stroke_line = |recorder: &mut PaintRecorder<'_, O>,
                            segment: DecorationSegment,
@@ -1095,12 +1097,18 @@ pub(crate) fn paint_decoration_lines<O: Observer>(
                 x: segment.start_x as f32,
                 y: center_y,
             });
+            // A round dot can reach into the segment even when its center lies past the end.
+            let overhang = if cap_style == CapStyle::Round {
+                thickness as f32 / 2.0
+            } else {
+                0.0
+            };
             path.line_to(FloatPoint {
-                x: segment.end_x as f32,
+                x: segment.end_x as f32 + overhang,
                 y: center_y,
             });
             let path = shift_path(frame.map_path(path));
-            recorder.recorder.stroke_path(StrokePathParams {
+            let stroke = StrokePathParams {
                 force_dark_role,
                 cap_style,
                 join_style: JoinStyle::Miter,
@@ -1112,7 +1120,19 @@ pub(crate) fn paint_decoration_lines<O: Observer>(
                 paint_style_or_color: PaintStyleOrColor::Color(line_color),
                 thickness: thickness as f32,
                 should_anti_alias: ShouldAntiAlias::Yes,
-            });
+            };
+            if cap_style == CapStyle::Round {
+                let rect = line_rect(segment, top_y);
+                let clip = match recorder.recorder.ambient_inline_transform() {
+                    Some(transform) => PendingInlineClip::intersecting_float_rect(transform.map_rect(rect.to_float())),
+                    None => PendingInlineClip::intersecting_device_rect(rect),
+                };
+                recorder
+                    .recorder
+                    .record_with_inline_clips(&[clip], |recorder| recorder.stroke_path(stroke));
+            } else {
+                recorder.recorder.stroke_path(stroke);
+            }
         };
 
         match geometry.stroke {
