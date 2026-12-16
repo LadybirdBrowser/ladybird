@@ -422,6 +422,9 @@ fn has_h264_decoder() -> bool {
     if video_decoder_capabilities(&ParsedCodec::new(CodecID::H264)).is_some() {
         return true;
     }
+    #[cfg(target_os = "linux")]
+    skip_unless_decoders_are_required("No decoder for H.264");
+    #[cfg(not(target_os = "linux"))]
     eprintln!("No decoder for H.264, skipping");
     false
 }

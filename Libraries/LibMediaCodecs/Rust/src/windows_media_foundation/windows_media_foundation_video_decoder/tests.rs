@@ -8,6 +8,7 @@ use super::*;
 use crate::ffmpeg::ffmpeg_video_decoder::tests::{DemuxedTrack, annex_b_frames_of, demux_preferred_track};
 use crate::tests::{
     HEVC_DOLBY_VISION_RPUS_SCENE_PEAKS, HEVC_HDR10_PLUS_IN_SEI_SCENE_PEAKS, ScenePeakChecker, assert_approximate,
+    skip_unless_decoders_are_required,
 };
 use libmedia_rust::track_type::TrackType;
 
@@ -28,10 +29,10 @@ fn create_decoder_if_available(first_sample: &CodedFrame) -> Option<WindowsMedia
         Ok(decoder) => Some(decoder),
         Err(error) => {
             assert_eq!(error.category(), DecoderErrorCategory::NotImplemented);
-            ak::warnln!(
-                "Media Foundation has no decoder for {}, skipping",
+            skip_unless_decoders_are_required(format_args!(
+                "Media Foundation has no decoder for {}",
                 first_sample.codec_id()
-            );
+            ));
             None
         }
     }
@@ -181,7 +182,10 @@ fn decode_without_a_configuration_record(path: &str, mode: Mode, expected_size: 
         Ok(decoder) => decoder,
         Err(error) => {
             assert_eq!(error.category(), DecoderErrorCategory::NotImplemented);
-            ak::warnln!("Media Foundation has no decoder for {}, skipping", frames[0].codec_id());
+            skip_unless_decoders_are_required(format_args!(
+                "Media Foundation has no decoder for {}",
+                frames[0].codec_id()
+            ));
             return None;
         }
     };
@@ -203,11 +207,11 @@ fn decode_without_a_configuration_record(path: &str, mode: Mode, expected_size: 
     for frame in &frames {
         if let Err(error) = decoder.receive_coded_data(frame, DecodeIntent::Output) {
             assert_eq!(error.category(), DecoderErrorCategory::NotImplemented);
-            ak::warnln!(
-                "Media Foundation refused {}: {}, skipping",
+            skip_unless_decoders_are_required(format_args!(
+                "Media Foundation refused {}: {}",
                 frame.codec_id(),
                 error.description()
-            );
+            ));
             return None;
         }
         taker.take_decoded_frames(&mut decoder, DecoderErrorCategory::NeedsMoreInput);

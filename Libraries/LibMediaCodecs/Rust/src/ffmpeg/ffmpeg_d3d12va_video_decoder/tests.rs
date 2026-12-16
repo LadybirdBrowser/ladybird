@@ -11,6 +11,7 @@ use crate::tests::hardware_decode_test_harness::{
     expect_an_inter_frame_size_change_to_need_another_decoder, expect_every_frame_across_a_size_change,
     expect_every_frame_exported, expect_the_high_dynamic_range_metadata_in_the_bitstream, open_video_track,
 };
+use crate::tests::skip_unless_decoders_are_required;
 use libmedia_rust::gfx::Size;
 use libmedia_rust::video_decoder::DecodeIntent;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
@@ -134,8 +135,13 @@ fn vp9_stream_too_small_to_decode_into_textures_is_refused_without_removing_the_
     let mut demuxed = open_video_track("./buffered-ranges/late_start.webm");
     let first_sample = demuxed.next_sample();
     let codec_initialization_data = first_sample.new_codec_configuration().unwrap_or_default();
-    let Ok(mut decoder) = create_d3d12va_decoder(CodecID::VP9, codec_initialization_data) else {
-        return;
+    let mut decoder = match create_d3d12va_decoder(CodecID::VP9, codec_initialization_data) {
+        Ok(decoder) => decoder,
+        Err(error) if error.category() == DecoderErrorCategory::NotImplemented => {
+            skip_unless_decoders_are_required(format_args!("No D3D12VA decoder for VP9: {}", error.description()));
+            return;
+        }
+        Err(error) => panic!("Could not create a D3D12VA decoder for VP9: {}", error.description()),
     };
     let error = decoder
         .receive_coded_data(&first_sample, DecodeIntent::Output)

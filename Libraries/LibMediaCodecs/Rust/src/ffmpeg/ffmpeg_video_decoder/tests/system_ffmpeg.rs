@@ -8,6 +8,7 @@ use super::demux_preferred_track;
 use crate::ffi::load_bundled_ffmpeg;
 use crate::ffmpeg::ffmpeg_decoder_shim::{FFmpegLibrary, LoadedFFmpegLibrary, load_system_library};
 use crate::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
+use crate::tests::skip_unless_decoders_are_required;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::decoder_error::DecoderErrorCategory;
@@ -18,7 +19,7 @@ use libmedia_rust::video_decoder::{DecodeIntent, VideoDecoder};
 pub(crate) fn load_bundled_library() -> Option<LoadedFFmpegLibrary> {
     load_bundled_ffmpeg().unwrap();
     let Some(library_name) = option_env!("LADYBIRD_BUNDLED_LIBAVCODEC").filter(|name| !name.is_empty()) else {
-        eprintln!("LADYBIRD_BUNDLED_LIBAVCODEC is not set, skipping");
+        skip_unless_decoders_are_required("LADYBIRD_BUNDLED_LIBAVCODEC is not set");
         return None;
     };
     match LoadedFFmpegLibrary::try_load(library_name) {
@@ -80,7 +81,7 @@ fn decodes_hevc_through_the_system_library() {
     load_bundled_ffmpeg().unwrap();
     load_system_library();
     let Some(library) = FFmpegLibrary::system().filter(|library| library.has_decoder(CodecID::H265)) else {
-        eprintln!("No system FFmpeg decodes HEVC, skipping");
+        skip_unless_decoders_are_required("No system FFmpeg decodes HEVC");
         return;
     };
     assert!(decode_every_frame(library, "./hevc_open_gop.mp4") > 0);

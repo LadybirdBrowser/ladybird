@@ -8,7 +8,10 @@ use super::demux_preferred_track;
 use crate::ffi::load_bundled_ffmpeg;
 use crate::ffmpeg::ffmpeg_decoder_shim::{FFmpegLibrary, load_system_library};
 use crate::ffmpeg::ffmpeg_video_decoder::FFmpegVideoDecoder;
-use crate::tests::{HEVC_DOLBY_VISION_RPUS_SCENE_PEAKS, HEVC_HDR10_PLUS_IN_SEI_SCENE_PEAKS, ScenePeakChecker};
+use crate::tests::{
+    HEVC_DOLBY_VISION_RPUS_SCENE_PEAKS, HEVC_HDR10_PLUS_IN_SEI_SCENE_PEAKS, ScenePeakChecker,
+    skip_unless_decoders_are_required,
+};
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::color::coding_independent_code_points::MatrixCoefficients;
 use libmedia_rust::decoder_error::DecoderErrorCategory;
@@ -23,7 +26,7 @@ fn h265_library() -> Option<FFmpegLibrary> {
     load_system_library();
     let library = FFmpegLibrary::system().filter(|library| library.has_decoder(CodecID::H265));
     if library.is_none() {
-        eprintln!("No system FFmpeg decodes H.265, skipping");
+        skip_unless_decoders_are_required("No system FFmpeg decodes H.265");
     }
     library
 }
@@ -168,7 +171,9 @@ fn an_alpha_layer_is_decoded_into_a_plane_of_the_frame() {
     // https://git.ffmpeg.org/gitweb/ffmpeg.git/commit/eedf8f0165fe6523be692c5a91ebf6744808335d
     const FIRST_LIBAVCODEC_VERSION_DECODING_THE_ALPHA_LAYER_OF_THE_CLIP: u32 = (62 << 16) | (30 << 8) | 100;
     if library.version() < FIRST_LIBAVCODEC_VERSION_DECODING_THE_ALPHA_LAYER_OF_THE_CLIP {
-        eprintln!("The system FFmpeg does not decode the alpha layer that VideoToolbox encoded, skipping");
+        skip_unless_decoders_are_required(
+            "The system FFmpeg does not decode the alpha layer that VideoToolbox encoded",
+        );
         return;
     }
 
