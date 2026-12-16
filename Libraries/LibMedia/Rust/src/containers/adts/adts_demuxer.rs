@@ -102,7 +102,16 @@ fn channel_map_from_channel_count(channel_count: u8) -> ChannelMap {
             Channel::BackRight,
         ]),
         6 => ChannelMap::surround_5_1(),
-        8 => ChannelMap::surround_7_1(),
+        8 => ChannelMap::new([
+            Channel::FrontLeft,
+            Channel::FrontRight,
+            Channel::FrontCenter,
+            Channel::LowFrequency,
+            Channel::BackLeft,
+            Channel::BackRight,
+            Channel::FrontLeftOfCenter,
+            Channel::FrontRightOfCenter,
+        ]),
         _ => ChannelMap::invalid(),
     }
 }

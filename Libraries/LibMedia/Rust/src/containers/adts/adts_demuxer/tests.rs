@@ -271,33 +271,59 @@ fn demuxer_describes_the_only_track_of_the_stream() {
 }
 
 #[test]
-fn demuxer_gives_every_channel_configuration_a_channel_map_of_its_channel_count() {
-    for (channel_configuration, channel_count) in [(1u8, 1u8), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6), (7, 8)] {
+fn demuxer_places_the_channels_of_every_channel_configuration() {
+    let expected_channel_maps = [
+        (1u8, ChannelMap::mono()),
+        (2, ChannelMap::stereo()),
+        (
+            3,
+            ChannelMap::new([Channel::FrontLeft, Channel::FrontRight, Channel::FrontCenter]),
+        ),
+        (
+            4,
+            ChannelMap::new([
+                Channel::FrontLeft,
+                Channel::FrontRight,
+                Channel::FrontCenter,
+                Channel::BackCenter,
+            ]),
+        ),
+        (
+            5,
+            ChannelMap::new([
+                Channel::FrontLeft,
+                Channel::FrontRight,
+                Channel::FrontCenter,
+                Channel::BackLeft,
+                Channel::BackRight,
+            ]),
+        ),
+        (6, ChannelMap::surround_5_1()),
+        (
+            7,
+            ChannelMap::new([
+                Channel::FrontLeft,
+                Channel::FrontRight,
+                Channel::FrontCenter,
+                Channel::LowFrequency,
+                Channel::BackLeft,
+                Channel::BackRight,
+                Channel::FrontLeftOfCenter,
+                Channel::FrontRightOfCenter,
+            ]),
+        ),
+    ];
+    for (channel_configuration, expected_channel_map) in expected_channel_maps {
         let mut bytes = Vec::new();
         append_frames_with_channel_configuration(&mut bytes, 4, channel_configuration);
         let demuxer = create_demuxer_for(&bytes);
         let track = demuxer.get_preferred_track_for_type(TrackType::Audio).unwrap().unwrap();
-        let channel_map = track.audio_data().sample_specification.channel_map();
-        assert!(channel_map.is_valid());
-        assert_eq!(channel_map.channel_count(), channel_count);
+        assert_eq!(
+            *track.audio_data().sample_specification.channel_map(),
+            expected_channel_map,
+            "channel configuration {channel_configuration}"
+        );
     }
-}
-
-#[test]
-fn demuxer_places_the_channels_of_channel_configuration_4_at_the_front_and_back_center() {
-    let mut bytes = Vec::new();
-    append_frames_with_channel_configuration(&mut bytes, 4, 4);
-    let demuxer = create_demuxer_for(&bytes);
-    let track = demuxer.get_preferred_track_for_type(TrackType::Audio).unwrap().unwrap();
-    assert_eq!(
-        *track.audio_data().sample_specification.channel_map(),
-        ChannelMap::new([
-            Channel::FrontLeft,
-            Channel::FrontRight,
-            Channel::FrontCenter,
-            Channel::BackCenter,
-        ])
-    );
 }
 
 #[test]
