@@ -394,12 +394,6 @@ fn rotate(graph: &mut Graph, test: BlockId, region: &ZoneBitSet, sources: &[Bloc
             graph.legacy_arguments_guards.push((copy, nodes));
         }
     }
-    for index in 0..graph.slow_paths_initializing_frame.len() {
-        let node = graph.slow_paths_initializing_frame[index];
-        if let Some(copy) = node_copy.get(node.index()).copied().flatten() {
-            graph.slow_paths_initializing_frame.push(copy);
-        }
-    }
 }
 
 /// Whether a path that does not go through `avoided` leads from `start` to one of `targets`. `visited` and `pending`
