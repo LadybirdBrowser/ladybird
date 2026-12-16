@@ -586,30 +586,6 @@ pub extern "C" fn media_client_playback_manager_set_playback_rate(playback_manag
     playback_manager.set_playback_rate(rate);
 }
 
-// The reporter is handed each report, which it owns. A null context clears it.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_playback_manager_set_debug_info_reporter(
-    playback_manager: &RemotePlaybackManager,
-    context: *mut c_void,
-    invoke: unsafe extern "C" fn(*mut c_void, *mut PlaybackDebugInfo),
-    destroy: unsafe extern "C" fn(*mut c_void),
-) {
-    let reporter = (!context.is_null()).then(|| {
-        let context = CppCallbackContext { context, destroy };
-        Rc::new(move |info: PlaybackDebugInfo| {
-            // SAFETY: The context lives until the reporter is dropped, and the callee takes the report over.
-            unsafe { invoke(context.get(), Box::into_raw(Box::new(info))) };
-        }) as Rc<dyn Fn(PlaybackDebugInfo)>
-    });
-    playback_manager.set_debug_info_reporter(reporter);
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_playback_debug_info_destroy(info: *mut PlaybackDebugInfo) {
-    // SAFETY: The caller hands over a report that a reporter was handed.
-    drop(unsafe { Box::from_raw(info) });
-}
-
 // The state of a media element that its statistics read, lent for a call. The states are the values of the IDL
 // constants of HTMLMediaElement.
 #[repr(C)]
@@ -636,11 +612,12 @@ pub enum FfiMediaStatisticsEntry {
     Row,
 }
 
-// Hands C++ the statistics of a media element, an entry at a time, in order. The report is null while there is none.
+// Hands C++ the statistics of a media element, an entry at a time, in order. The playback manager is null while the
+// element has none.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn media_client_describe_media_statistics(
     media_element: &FfiMediaElementState<'_>,
-    info: *const PlaybackDebugInfo,
+    playback_manager: Option<&RemotePlaybackManager>,
     context: *mut c_void,
     receive: unsafe extern "C" fn(*mut c_void, FfiMediaStatisticsEntry, ak::Span<'_, u8>, ak::Span<'_, u8>),
 ) {
@@ -672,9 +649,12 @@ pub unsafe extern "C" fn media_client_describe_media_statistics(
             dropped: media_element.dropped_video_frame_count,
         }),
     };
+    let latest_debug_info = playback_manager.map(RemotePlaybackManager::latest_debug_info);
     let no_report = PlaybackDebugInfo::default();
-    // SAFETY: A report that is not null is one that a reporter was handed, which the caller keeps alive for the call.
-    let info = unsafe { info.as_ref() }.unwrap_or(&no_report);
+    let info = latest_debug_info
+        .as_deref()
+        .and_then(Option::as_ref)
+        .unwrap_or(&no_report);
 
     let hand_over = |entry: FfiMediaStatisticsEntry, first: &str, second: &str| {
         // SAFETY: The caller keeps the context alive for the call, and the strings outlive each call of the receiver.

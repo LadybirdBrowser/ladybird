@@ -259,7 +259,8 @@ void MediaControls::set_up_event_listeners()
         self.update_timeline();
         self.update_timestamp();
         self.update_volume_and_mute_indicator();
-        self.m_playback_debug_info = nullptr;
+        if (self.m_media_element)
+            self.m_media_element->clear_playback_debug_info();
         self.refresh_statistics();
         return true;
     });
@@ -962,7 +963,6 @@ void MediaControls::update_statistics_visibility()
             refresh_statistics();
     } else {
         m_statistics_sections.clear();
-        m_playback_debug_info = nullptr;
         if (auto content = m_dom->statistics_content)
             content->remove_all_children();
     }
@@ -974,11 +974,8 @@ void MediaControls::update_statistics_visibility()
         m_media_element->remove_playback_debug_info_listener(*this);
 }
 
-void MediaControls::playback_debug_info_reported(NonnullRefPtr<MediaClient::PlaybackDebugInfo> info)
+void MediaControls::playback_debug_info_reported()
 {
-    if (!m_dom->statistics_panel || !m_host->is_showing_statistics() || !m_media_element)
-        return;
-    m_playback_debug_info = move(info);
     refresh_statistics();
 }
 
@@ -986,7 +983,7 @@ void MediaControls::refresh_statistics()
 {
     if (!m_dom->statistics_panel || !m_host->is_showing_statistics() || !m_media_element)
         return;
-    show_statistics(describe_media_statistics(*m_media_element, m_playback_debug_info.ptr()));
+    show_statistics(describe_media_statistics(*m_media_element));
 }
 
 bool MediaControls::is_in_statistics(GC::Ptr<DOM::Node const> node) const

@@ -31,7 +31,7 @@ use libmedia_rust::time_ranges::{BufferedRanges, Range};
 use libmedia_rust::track::Track;
 use libmedia_rust::track_type::TrackType;
 use libmedia_rust::video_sink_handle::{VideoSinkHandle, allocate_video_sink_handle};
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, Ref, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
@@ -50,7 +50,6 @@ pub type DurationChangeCallback = Rc<dyn Fn(Duration)>;
 pub type SeekDecidedCallback = Rc<dyn Fn(SeekDecision)>;
 pub type ErrorCallback = Rc<dyn Fn(DecoderError)>;
 pub type VideoResizeHandler = Rc<dyn Fn(Size<u32>)>;
-pub type DebugInfoReporter = Rc<dyn Fn(PlaybackDebugInfo)>;
 
 struct VideoSink {
     track_identifier: u64,
@@ -81,7 +80,8 @@ struct SourceBufferSource {
 // playback clock through shared memory, so nothing a script observes waits on the server.
 pub struct RemotePlaybackManager {
     client: RefCell<Option<Rc<Client>>>,
-    debug_info_reporter: CallbackSlot<DebugInfoReporter>,
+    debug_info_reporter: CallbackSlot<PlaybackManagerCallback>,
+    latest_debug_info: RefCell<Option<PlaybackDebugInfo>>,
     session_id: u64,
 
     time_reader: RefCell<Option<MediaTimeReader>>,
@@ -178,6 +178,7 @@ impl RemotePlaybackManager {
         Self {
             client: RefCell::new(client),
             debug_info_reporter: CallbackSlot::new(),
+            latest_debug_info: RefCell::new(None),
             session_id,
             time_reader: RefCell::new(None),
             timeline: Cell::new(MediaTimeline::default()),
@@ -610,12 +611,15 @@ impl RemotePlaybackManager {
         }
     }
 
-    // While a reporter is set, the server describes the playback to it at an interval.
-    pub fn set_debug_info_reporter(&self, reporter: Option<DebugInfoReporter>) {
+    // While a reporter is set, the server describes the playback at an interval, and the reporter hears of each.
+    pub fn set_debug_info_reporter(&self, reporter: Option<PlaybackManagerCallback>) {
         let was_reporting = self.debug_info_reporter.is_set();
         let previous_reporter = self.debug_info_reporter.replace(reporter);
         drop(previous_reporter);
         let reports = self.debug_info_reporter.is_set();
+        if !reports {
+            self.clear_latest_debug_info();
+        }
         if reports != was_reporting && self.can_send() {
             self.send(media_server::messages::SetPlaybackSessionReportsDebugInfo {
                 session_id: self.session_id,
@@ -626,8 +630,17 @@ impl RemotePlaybackManager {
 
     pub(crate) fn debug_info_reported(&self, info: PlaybackDebugInfo) {
         if let Some(reporter) = self.debug_info_reporter.get() {
-            reporter(info);
+            *self.latest_debug_info.borrow_mut() = Some(info);
+            reporter();
         }
+    }
+
+    pub fn latest_debug_info(&self) -> Ref<'_, Option<PlaybackDebugInfo>> {
+        self.latest_debug_info.borrow()
+    }
+
+    pub fn clear_latest_debug_info(&self) {
+        self.latest_debug_info.take();
     }
 
     pub fn set_audio_group(&self, audio_group: PlaybackGroupId) {
