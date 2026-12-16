@@ -18,8 +18,6 @@ use core::ops::Deref;
 use super::runtime_functions::{SlowPathControl, handle_asm_exception};
 use super::vm::Vm;
 use crate::bytecode::executable::PropertyLookupCache;
-use crate::bytecode::feedback::call_feedback_flags;
-use crate::bytecode::op;
 use crate::bytecode::property_access::Strict;
 use crate::gc::root::{MarkedValues, MarkedVec};
 use crate::layout::value::Value;
@@ -27,10 +25,6 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::utf16::Utf16Display;
 
-pub(crate) use self::{
-    call_construct_slow_path as call_construct, call_direct_eval_slow_path as call_direct_eval, call_slow_path as call,
-    super_call_slow_path as super_call,
-};
 pub(crate) use bindings::{
     create_lexical_environment, create_private_environment, create_variable_environment, delete_variable,
     dynamic_get_binding, dynamic_get_callee_and_this, dynamic_get_initialized_binding,
@@ -41,9 +35,11 @@ pub(crate) use bindings::{
     set_variable_binding_of_block_function, typeof_global,
 };
 pub(crate) use calls::{
-    bind_this_from_super_call, create_arguments, create_rest_params, get_argument, get_class_field_initializer_name,
-    get_class_proto_parent, get_super_constructor, new_class, new_function, new_function_wide, set_function_name,
-    stack_overflow, try_inline_call,
+    bind_this_from_super_call, call, call_construct, call_construct_with_argument_array, call_direct_eval,
+    call_direct_eval_with_argument_array, call_with_argument_array, call_with_rest_arguments, create_arguments,
+    create_rest_params, get_argument, get_class_field_initializer_name, get_class_proto_parent, get_super_constructor,
+    new_class, new_function, new_function_wide, set_function_name, stack_overflow, super_call,
+    super_call_with_argument_array, super_call_with_forwarded_arguments, try_inline_call,
 };
 pub(crate) use control::{
     add_disposable_resource, array_append, async_dispose_resources_step, r#await,
@@ -155,67 +151,6 @@ fn vm_from_helper_argument<'vm>(argument: u64) -> &'vm Vm {
     unsafe { &*core::ptr::with_exposed_provenance::<Vm>(argument as usize) }
 }
 
-/// The slow path of Call, for JIT code too, whose arguments are not in an operand record.
-pub fn call_slow_path(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::Call,
-    values: &mut op::CallValues,
-    arguments: &[Value],
-) -> SlowPathControl {
-    let control = calls::call(vm, pc, instruction, values, arguments);
-    feedback::record_call_value_after(vm, control, instruction.call_feedback, || values.dst)
-}
-
-/// The slow path of CallDirectEval, for JIT code too, whose arguments are not in an operand record.
-pub fn call_direct_eval_slow_path(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::CallDirectEval,
-    values: &mut op::CallDirectEvalValues,
-    arguments: &[Value],
-) -> SlowPathControl {
-    feedback::record_call(vm, instruction.call_feedback, values.callee, call_feedback_flags::NONE);
-    let control = calls::call_direct_eval(vm, pc, instruction, values, arguments);
-    feedback::record_call_value_after(vm, control, instruction.call_feedback, || values.dst)
-}
-
-/// The slow path of CallConstruct, for JIT code too, whose arguments are not in an operand record.
-pub fn call_construct_slow_path(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::CallConstruct,
-    values: &mut op::CallConstructValues,
-    arguments: &[Value],
-) -> SlowPathControl {
-    feedback::record_call(
-        vm,
-        instruction.call_feedback,
-        values.callee,
-        call_feedback_flags::SAW_CONSTRUCT,
-    );
-    let control = calls::call_construct(vm, pc, instruction, values, arguments);
-    feedback::record_call_value_after(vm, control, instruction.call_feedback, || values.dst)
-}
-
-/// The slow path of SuperCall, for JIT code too, whose arguments are not in an operand record.
-pub fn super_call_slow_path(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::SuperCall,
-    values: &mut op::SuperCallValues,
-    arguments: &[Value],
-) -> SlowPathControl {
-    feedback::record_call(
-        vm,
-        instruction.call_feedback,
-        values.super_constructor,
-        call_feedback_flags::SAW_CONSTRUCT,
-    );
-    let control = calls::super_call(vm, pc, instruction, values, arguments);
-    feedback::record_call_value_after(vm, control, instruction.call_feedback, || values.dst)
-}
-
 /// The profiling interpreter calls this when the running frame's executable has used up its tier-up budget. The
 /// pc is shifted left by one, and the low bit says whether a loop back edge (rather than a function entry) used up
 /// the budget.
@@ -247,87 +182,6 @@ pub(crate) fn try_get_by_id_cache(encoded_base: u64, cache_address: u64) -> u64 
     // SAFETY: The interpreter passes the address of one of the running executable's property lookup caches.
     let cache = unsafe { &*core::ptr::with_exposed_provenance::<PropertyLookupCache>(cache_address as usize) };
     property_access::try_get_by_id_cache(Value::from_bits(encoded_base), cache).0
-}
-
-pub(crate) fn call_with_argument_array(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::CallWithArgumentArray,
-    values: &mut op::CallWithArgumentArrayValues,
-) -> SlowPathControl {
-    feedback::record_call(vm, instruction.call_feedback, values.callee, call_feedback_flags::NONE);
-    let control = calls::call_with_argument_array(vm, pc, instruction, values);
-    feedback::record_call_value_after(vm, control, instruction.call_feedback, || values.dst)
-}
-
-pub(crate) fn call_with_rest_arguments(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::CallWithRestArguments,
-    values: &mut op::CallWithRestArgumentsValues,
-) -> SlowPathControl {
-    feedback::record_call(vm, instruction.call_feedback, values.callee, call_feedback_flags::NONE);
-    let control = calls::call_with_rest_arguments(vm, pc, instruction, values);
-    feedback::record_call_value_after(vm, control, instruction.call_feedback, || values.dst)
-}
-
-pub(crate) fn call_direct_eval_with_argument_array(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::CallDirectEvalWithArgumentArray,
-    values: &mut op::CallDirectEvalWithArgumentArrayValues,
-) -> SlowPathControl {
-    feedback::record_call(vm, instruction.call_feedback, values.callee, call_feedback_flags::NONE);
-    let control = calls::call_direct_eval_with_argument_array(vm, pc, instruction, values);
-    feedback::record_call_value_after(vm, control, instruction.call_feedback, || values.dst)
-}
-
-pub(crate) fn call_construct_with_argument_array(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::CallConstructWithArgumentArray,
-    values: &mut op::CallConstructWithArgumentArrayValues,
-) -> SlowPathControl {
-    feedback::record_call(
-        vm,
-        instruction.call_feedback,
-        values.callee,
-        call_feedback_flags::SAW_CONSTRUCT,
-    );
-    let control = calls::call_construct_with_argument_array(vm, pc, instruction, values);
-    feedback::record_call_value_after(vm, control, instruction.call_feedback, || values.dst)
-}
-
-pub(crate) fn super_call_with_forwarded_arguments(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::SuperCallWithForwardedArguments,
-    values: &mut op::SuperCallWithForwardedArgumentsValues,
-) -> SlowPathControl {
-    feedback::record_call(
-        vm,
-        instruction.call_feedback,
-        values.super_constructor,
-        call_feedback_flags::SAW_CONSTRUCT,
-    );
-    let control = calls::super_call_with_forwarded_arguments(vm, pc, instruction, values);
-    feedback::record_call_value_after(vm, control, instruction.call_feedback, || values.dst)
-}
-
-pub(crate) fn super_call_with_argument_array(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::SuperCallWithArgumentArray,
-    values: &mut op::SuperCallWithArgumentArrayValues,
-) -> SlowPathControl {
-    feedback::record_call(
-        vm,
-        instruction.call_feedback,
-        values.super_constructor,
-        call_feedback_flags::SAW_CONSTRUCT,
-    );
-    let control = calls::super_call_with_argument_array(vm, pc, instruction, values);
-    feedback::record_call_value_after(vm, control, instruction.call_feedback, || values.dst)
 }
 
 pub(crate) fn helper_handle_raw_native_exception(vm: u64, encoded_exception: u64) -> u64 {

@@ -17,7 +17,6 @@ use crate::bytecode::instruction::OpCode;
 use crate::bytecode::instruction_at;
 use crate::bytecode::op;
 use crate::embedding::host::host_object::host_class_of;
-use crate::interpreter::runtime_functions::SlowPathControl;
 use crate::interpreter::vm::Vm;
 use crate::jit::code::CompileState;
 use crate::layout::cell::CellHeader;
@@ -78,20 +77,6 @@ pub fn record_call_value(vm: &Vm, slot: u16, value: Value) {
             .value_bucket
             .set((value.0 >> 48) as u16);
     });
-}
-
-/// Records the value a call slow path produced, if it continues in the frame it was called from, and passes its
-/// control word on.
-pub fn record_call_value_after(
-    vm: &Vm,
-    control: SlowPathControl,
-    slot: u16,
-    value: impl FnOnce() -> Value,
-) -> SlowPathControl {
-    if control.continues_in_frame() {
-        record_call_value(vm, slot, value());
-    }
-    control
 }
 
 /// Records a callee of the call site with call feedback slot `slot`, and `flags`.
