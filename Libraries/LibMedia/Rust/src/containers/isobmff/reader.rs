@@ -1495,6 +1495,11 @@ impl Reader {
                 let mut total_data_size: u64 = 0;
                 let mut total_duration: u64 = 0;
                 if bytes_per_sample == 0 {
+                    if sample_count > 0 && defaults.sample_size == 0 {
+                        return Err(DecoderError::corrupted(
+                            "Track Run box declares samples that are all empty",
+                        ));
+                    }
                     // Every sample takes its fields from the defaults, so the run is described without reading any.
                     total_data_size = u64::from(sample_count).wrapping_mul(u64::from(defaults.sample_size));
                     total_duration = u64::from(sample_count).wrapping_mul(u64::from(defaults.sample_duration));
