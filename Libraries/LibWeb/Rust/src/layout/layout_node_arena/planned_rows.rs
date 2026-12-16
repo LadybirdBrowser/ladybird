@@ -603,9 +603,6 @@ impl LayoutNodeArena {
     ) -> bool {
         use planned_style_fact::*;
         debug_assert_eq!(self.data(child).parent.get(), parent);
-        if !parent_is_planned {
-            self.note_child_attached_to_built_parent(parent);
-        }
         let data = self.data(child);
         let kind = data.kind.get();
         // NB: A text neither establishes a containing block nor is positioned.
@@ -748,7 +745,7 @@ impl LayoutNodeArena {
     pub(crate) fn note_child_list_restructured(&mut self, parent: NodeSlotId) {
         self.invalidate_self_and_ancestors(
             parent,
-            AncestorInvalidation::StructuralChange,
+            AncestorInvalidation::StructuralChanges(1),
             AncestorIntrinsicSizes::Reset,
         );
     }
