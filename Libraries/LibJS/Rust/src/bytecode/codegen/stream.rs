@@ -1990,22 +1990,30 @@ impl Generator<'_> {
         (base, this_value.first_temporary)
     }
 
-    fn put_get_of_super(&mut self, dst: Operand, base: Operand, key: Result<Name, Operand>) {
-        match key {
-            Ok(name) => emit_get_by_id_with_this(self, dst, base, name),
-            Err(key) => emit_get_by_value_with_this(self, dst, base, key),
+    /// Takes the key of a property of `super` off the stack, unless it has a name, and the base.
+    fn pop_super_reference(&mut self, name: Option<Name>) -> (Operand, Operand, u32) {
+        let key = if name.is_none() {
+            let (key, _) = self.pop_operand();
+            key
+        } else {
+            Operand::invalid()
+        };
+        let (base, first_temporary) = self.pop_super_base();
+        (base, key, first_temporary)
+    }
+
+    fn put_get_of_super(&mut self, dst: Operand, base: Operand, name: Option<Name>, key: Operand) {
+        match name {
+            Some(name) => emit_get_by_id_with_this(self, dst, base, name),
+            None => emit_get_by_value_with_this(self, dst, base, key),
         }
     }
 
     /// `super.name`, or `super[key]` with the key on top of the stack, as a value or something to call.
     pub(super) fn value_of_super_property(&mut self, name: Option<Name>, is_callee: bool) {
-        let key = match name {
-            Some(name) => Ok(name),
-            None => Err(self.pop_operand().0),
-        };
-        let (base, first_temporary) = self.pop_super_base();
+        let (base, key, first_temporary) = self.pop_super_reference(name);
         let dst = self.temporary();
-        self.put_get_of_super(dst, base, key);
+        self.put_get_of_super(dst, base, name, key);
         if is_callee {
             self.push_callee(dst, Operand::register(Register::THIS_VALUE), first_temporary);
         } else {
@@ -2015,13 +2023,7 @@ impl Generator<'_> {
 
     /// `super.name`, or `super[key]` with the key on top of the stack, about to be written.
     pub(super) fn target_of_super_property(&mut self, name: Option<Name>) {
-        let key = if name.is_none() {
-            let (key, _) = self.pop_operand();
-            key
-        } else {
-            Operand::invalid()
-        };
-        let (base, first_temporary) = self.pop_super_base();
+        let (base, key, first_temporary) = self.pop_super_reference(name);
         self.context.stream.values.push(Val {
             kind: ValKind::SuperTarget(name),
             first_temporary,
@@ -3133,13 +3135,12 @@ impl Generator<'_> {
             }
             ValKind::SuperTarget(name) => {
                 let dst = self.temporary();
-                if let Some(name) = name {
-                    emit_get_by_id_with_this(self, dst, target.a, name);
-                } else {
-                    let key = self.read_modify_write_key(target.a, target.b);
+                let mut key = target.b;
+                if name.is_none() {
+                    key = self.read_modify_write_key(target.a, key);
                     self.context.stream.values.last_mut().expect("a target was evaluated").b = key;
-                    emit_get_by_value_with_this(self, dst, target.a, key);
                 }
+                self.put_get_of_super(dst, target.a, name, key);
                 self.push_value(dst, first_temporary);
             }
             ValKind::PrivateTarget(name) => self.push_result(first_temporary, |generator, dst| {
