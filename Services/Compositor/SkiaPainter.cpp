@@ -84,7 +84,6 @@ SkiaPainter::SkiaPainter(Gfx::PaintingSurface& surface, RustFFI::CanvasAtStart c
     auto& canvas = surface.canvas();
     m_save_count_of_canvas_before_painting = canvas.save();
     start_canvas(canvas, canvas_at_start);
-    m_save_count_of_canvas_at_start = canvas.getSaveCount();
 }
 
 SkiaPainter::~SkiaPainter()
@@ -110,7 +109,8 @@ static RustFFI::CanvasAtStart canvas_at_start_of_raster(Gfx::IntSize raster_size
     matrix[1, 1] = scale;
     matrix[0, 3] = translation.x();
     matrix[1, 3] = translation.y();
-    return { .matrix = matrix, .clip_bounds = { {}, raster_size } };
+    // NB: Text in a raster is drawn without LCD antialiasing, as what the raster is drawn over is not known here.
+    return { .matrix = matrix, .clip_bounds = { {}, raster_size }, .allows_lcd_text = false };
 }
 
 // The C++ ends of the raster painter the Rust replay drives.
@@ -131,6 +131,7 @@ struct SkiaPainter::PainterCallbacks {
             .push_transform = [](void* context, Gfx::AffineTransform const* transform) { PainterCallbacks::painter(context).push_transform(*transform); },
             .push_clip_path_bytes = [](void* context, u8 const* path_bytes, size_t path_bytes_size, Gfx::WindingRule winding_rule, Compositing::ClipMode mode) { PainterCallbacks::painter(context).push_clip_path_bytes({ path_bytes, path_bytes_size }, winding_rule, mode); },
             .play_command = [](void* context, DisplayListCommandType command_type, u8 const* payload, size_t payload_size) { PainterCallbacks::painter(context).play_command_bytes(command_type, { payload, payload_size }); },
+            .draw_glyph_run = [](void* context, u8 const* payload, size_t payload_size, bool lcd_antialiased) { PainterCallbacks::painter(context).play_glyph_run({ payload, payload_size }, lcd_antialiased); },
             .fill_rect = [](void* context, RustFFI::ResolvedFillRect const* fill) { PainterCallbacks::painter(context).fill_rect(*fill); },
             .fill_rect_with_rounded_corners = [](void* context, RustFFI::ResolvedFillRectWithRoundedCorners const* fill) { PainterCallbacks::painter(context).fill_rect_with_rounded_corners(*fill); },
             .paint_scrollbar = [](void* context, PresentedScrollbar const* scrollbar) { PainterCallbacks::painter(context).paint_scrollbar(*scrollbar); },
@@ -265,25 +266,16 @@ static SkRect glyph_run_bounds_including_antialiasing(SkTextBlob const& blob, Gf
     return bounds;
 }
 
-void SkiaPainter::play_command(DrawGlyphRun const& command)
+void SkiaPainter::play_glyph_run(ReadonlyBytes payload, bool lcd_antialiased)
 {
+    TemporaryChange current_command_payload_change { m_current_command_payload, payload };
+    auto const& command = read_display_list_object<DrawGlyphRun>(payload);
     auto glyphs = inline_objects<DisplayListGlyph>(command.glyphs);
     if (glyphs.is_empty())
         return;
 
     auto& canvas = surface().canvas();
-    auto opaque_background = to_skia_rect(m_opaque_text_background);
-    bool uses_lcd_text = !opaque_background.isEmpty()
-        && command.stroke_width == 0
-        && command.orientation == Gfx::GlyphRunOrientation::Horizontal
-        && canvas.getTopProps().pixelGeometry() != kUnknown_SkPixelGeometry
-        && canvas.getLocalToDeviceAs3x3().isTranslate();
-    if (uses_lcd_text) {
-        auto bounds = to_skia_rect(command.glyph_bounding_rect);
-        bounds.outset(2, 2);
-        uses_lcd_text = opaque_background.contains(canvas.getLocalToDeviceAs3x3().mapRect(bounds));
-    }
-    auto blob = raster_cache().text_blob(font(command.font_id), command.font_id, command.scale, glyphs, command.font_smoothing, uses_lcd_text);
+    auto blob = raster_cache().text_blob(font(command.font_id), command.font_id, command.scale, glyphs, command.font_smoothing, lcd_antialiased);
     if (!blob)
         return;
 
@@ -322,22 +314,7 @@ void SkiaPainter::fill_rect(RustFFI::ResolvedFillRect const& fill)
     paint.setAntiAlias(true);
     paint.setColor(to_skia_color(fill.color));
     apply_compositing_and_blending_operator(paint, fill.compositing_and_blending_operator);
-    auto rect = to_skia_rect(fill.rect);
-    canvas.drawRect(rect, paint);
-
-    if (m_options.allows_lcd_text
-        && fill.color.alpha() == 255
-        && fill.compositing_and_blending_operator == Gfx::CompositingAndBlendingOperator::Normal
-        && canvas.getSaveCount() == m_save_count_of_canvas_at_start
-        && canvas.getTopProps().pixelGeometry() != kUnknown_SkPixelGeometry
-        && canvas.getLocalToDeviceAs3x3().isTranslate()) {
-        // This fill passed through only the compositor's damage clip, which also clips the text.
-        // Store the fill's bounds independent of that clip so partial repaints use the same edging.
-        auto whole_pixels_of_fill = canvas.getLocalToDeviceAs3x3().mapRect(rect).roundIn();
-        auto opaque_background = to_skia_rect(m_opaque_text_background);
-        if (opaque_background.isEmpty() || SkRect::Make(whole_pixels_of_fill).contains(opaque_background))
-            m_opaque_text_background = { whole_pixels_of_fill.x(), whole_pixels_of_fill.y(), whole_pixels_of_fill.width(), whole_pixels_of_fill.height() };
-    }
+    canvas.drawRect(to_skia_rect(fill.rect), paint);
 }
 
 void SkiaPainter::play_command(PaintCaret const& command)
@@ -713,8 +690,7 @@ static Gfx::IntSize raster_size_of(RustFFI::TileRaster const& tile)
 
 void SkiaPainter::paint_raster(Gfx::PaintingSurface& raster_surface, RustFFI::CanvasAtStart const& canvas_at_start, RasterContent content)
 {
-    // NB: Text in a raster is drawn without LCD antialiasing, as what the raster is drawn over is not known here.
-    SkiaPainter painter_of_raster { raster_surface, canvas_at_start, m_resources, { .allows_lcd_text = false, .gain_map_headroom = m_options.gain_map_headroom } };
+    SkiaPainter painter_of_raster { raster_surface, canvas_at_start, m_resources, { .gain_map_headroom = m_options.gain_map_headroom } };
     auto raster_painter = painter_of_raster.raster_painter();
     content.paint(content.context, &raster_painter);
 }
@@ -1524,39 +1500,25 @@ void SkiaPainter::push_transform(Gfx::AffineTransform const& transform)
 void SkiaPainter::push_layer(ReplayLayer const& layer)
 {
     auto& canvas = surface().canvas();
-    if (layer.can_draw_directly_for_lcd_text && !m_opaque_text_background.is_empty()) {
-        canvas.save();
-        return;
-    }
-
     SkPaint paint;
-    bool paint_has_effects = false;
 
-    if (layer.opacity < 1.0f) {
+    if (layer.opacity < 1.0f)
         paint.setAlphaf(layer.opacity);
-        paint_has_effects = true;
-    }
 
-    if (layer.blend_mode != Gfx::CompositingAndBlendingOperator::Normal) {
+    if (layer.blend_mode != Gfx::CompositingAndBlendingOperator::Normal)
         paint.setBlender(Gfx::to_skia_blender(layer.blend_mode));
-        paint_has_effects = true;
-    }
 
-    if (layer.filter_bytes_size) {
+    if (layer.filter_bytes_size)
         paint.setImageFilter(layer_image_filter(layer));
-        paint_has_effects = true;
-    }
 
     switch (layer.color_filter) {
     case LayerColorFilter::None:
         break;
     case LayerColorFilter::ForceDarkImage:
         paint.setColorFilter(force_dark_image_color_filter());
-        paint_has_effects = true;
         break;
     case LayerColorFilter::LuminanceToAlpha:
         paint.setColorFilter(SkLumaColorFilter::Make());
-        paint_has_effects = true;
         break;
     }
 
@@ -1570,8 +1532,7 @@ void SkiaPainter::push_layer(ReplayLayer const& layer)
         return;
     }
 
-    bool backdrop_can_be_composited_before_the_content = !paint_has_effects && !layer.is_masked;
-    if (backdrop_can_be_composited_before_the_content) {
+    if (layer.draws_content_onto_canvas_below) {
         // Source-over is associative, so compositing the filtered backdrop in place and painting the
         // content over it gives the same pixels without a layer the size of the clip. The plain save
         // balances the pop that closes the layer.

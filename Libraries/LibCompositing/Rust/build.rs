@@ -479,6 +479,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut after_includes = String::new();
     // The replay resolves these commands for the frame and hands the painter what they draw, or plays them itself.
     let commands_the_replay_resolves = [
+        "DrawGlyphRun",
         "FillRect",
         "FillRectWithRoundedCorners",
         "PaintScrollBar",

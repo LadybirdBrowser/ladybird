@@ -9,9 +9,10 @@ use crate::display_list::builder::{
 };
 use crate::display_list::commands::{
     ClipMode, ClipNodeIndex, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
-    DisplayListPaintStyleType, DrawCompositedContext, DrawIsolatedGroup, DrawRepeatedTile, EffectNodeIndex, FillPath,
-    FillRect, FillRectWithRoundedCorners, InlineClipKind, LayerColorFilter, OptionalFloatRect, PaintCaret,
-    PaintScrollBar, PaintVectorImage, PathPaintKind, ReplayClip, ReplayLayer, SpatialNodeIndex, StrokePath,
+    DisplayListPaintStyleType, DrawCompositedContext, DrawGlyphRun, DrawIsolatedGroup, DrawRepeatedTile,
+    EffectNodeIndex, FillPath, FillRect, FillRectWithRoundedCorners, InlineClipKind, LayerColorFilter,
+    OptionalFloatRect, PaintCaret, PaintScrollBar, PaintVectorImage, PathPaintKind, ReplayClip, ReplayLayer,
+    SpatialNodeIndex, StrokePath,
 };
 use crate::display_list::depth_sorted_plan::{
     DepthSortedReplayPlan, DepthSortedReplayStep, build_depth_sorted_replay_plan,
@@ -21,7 +22,9 @@ use crate::display_list::effect_geometry::{
     nearest_effects_at_or_above_where,
 };
 use crate::display_list::nested_records::{holds_nested_records, span_bytes};
-use crate::display_list::placement::{CompositeClipPath, enclosing_int_rect_within_extent_limit, is_finite_rect};
+use crate::display_list::placement::{
+    CompositeClipPath, enclosing_int_rect_within_extent_limit, is_finite_rect, translation_if_only_translates,
+};
 use crate::display_list::storage::{ChunkIndexInList, DisplayListStorage, ListSpan};
 use crate::host::{
     CanvasAtStart, CompositedContextDraw, PresentedScrollbar, ResolvedFillRect, ResolvedFillRectWithRoundedCorners,
@@ -38,7 +41,7 @@ use libgfx_rust::filter::Filter;
 use libgfx_rust::path::Path;
 use libgfx_rust::{
     AffineTransform, Color, CompositingAndBlendingOperator, CornerRadii, FloatMatrix4x4, FloatPoint, FloatRect,
-    FloatVector3, IntRect, IntSize, MaskKind, WindingRule, affine_to_matrix,
+    FloatVector3, GlyphRunOrientation, IntRect, IntSize, MaskKind, WindingRule, affine_to_matrix, enclosed_int_rect,
 };
 use std::cell::{OnceCell, RefCell};
 use std::hash::Hasher;
@@ -60,6 +63,7 @@ pub trait ReplayPainter {
     fn push_clip_path_bytes(&mut self, path_bytes: &[u8], winding_rule: WindingRule, mode: ClipMode);
     /// Plays one command as it was recorded. `payload` starts with the command struct, whose spans point into it.
     fn play_command(&mut self, command_type: DisplayListCommandType, payload: &[u8]);
+    fn draw_glyph_run(&mut self, payload: &[u8], lcd_antialiased: bool);
     fn fill_rect(&mut self, fill: &ResolvedFillRect);
     fn fill_rect_with_rounded_corners(&mut self, fill: &ResolvedFillRectWithRoundedCorners);
     fn paint_scrollbar(&mut self, scrollbar: &PresentedScrollbar);
@@ -107,6 +111,15 @@ struct CanvasLevel {
     /// Pixels of the canvas outside of which the clips leave nothing, or None where nothing bounds them. They can hold
     /// more than the clips leave, never less.
     clip_bounds: Option<FloatRect>,
+    draws_onto_lcd_text_target: bool,
+}
+
+fn layer_draws_its_content_onto_the_canvas_below(layer: &ReplayLayer) -> bool {
+    let changes_its_content = layer.opacity < 1.0
+        || layer.blend_mode != CompositingAndBlendingOperator::Normal
+        || layer.filter_bytes_size != 0
+        || layer.color_filter != LayerColorFilter::None;
+    layer.backdrop_filter_bytes_size != 0 && !changes_its_content && !layer.is_masked
 }
 
 /// A painter, with the matrix of its canvas and bounds of its clip, which the replay works out from the canvas that the
@@ -116,6 +129,7 @@ pub struct ReplayCanvas<'p, Painter: ReplayPainter + ?Sized> {
     pub painter: &'p mut Painter,
     level: CanvasLevel,
     saved: Vec<CanvasLevel>,
+    opaque_text_background: IntRect,
 }
 
 impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
@@ -130,8 +144,10 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
                 matrix: start.matrix,
                 draw_space: None,
                 clip_bounds: Some(start.clip_bounds.to_float()),
+                draws_onto_lcd_text_target: start.allows_lcd_text,
             },
             saved,
+            opaque_text_background: IntRect::default(),
         }
     }
 
@@ -258,12 +274,64 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
         self.save();
         // SAFETY: The replay hands a painter filter bytes that outlive the call.
         self.grow_by_reach_of(unsafe { ak::slice_from_raw_parts(layer.filter_bytes, layer.filter_bytes_size) });
-        self.painter.push_layer(layer);
+        let draws_content_onto_canvas_below = layer_draws_its_content_onto_the_canvas_below(layer);
+        if !draws_content_onto_canvas_below {
+            self.level.draws_onto_lcd_text_target = false;
+        }
+        self.painter.push_layer(&ReplayLayer {
+            draws_content_onto_canvas_below,
+            ..*layer
+        });
+    }
+
+    fn push_plain_layer_unless_over_opaque_text_background(&mut self, layer: &ReplayLayer) {
+        if self.opaque_text_background.is_empty() {
+            self.push_layer(layer);
+        } else {
+            self.push_transform(&AffineTransform::identity());
+        }
     }
 
     pub fn pop(&mut self) {
         self.restore();
         self.painter.pop();
+    }
+
+    fn fill_rect_remembering_opaque_text_background(&mut self, fill: &ResolvedFillRect) {
+        self.painter.fill_rect(fill);
+        if fill.color.alpha() == 255
+            && fill.compositing_and_blending_operator == CompositingAndBlendingOperator::Normal
+            && self.saved.is_empty()
+            && self.level.draws_onto_lcd_text_target
+            && let Some(translation) = translation_if_only_translates(&self.level.matrix.flattened())
+        {
+            // This fill passed through only the compositor's damage clip, which also clips the text. Store the fill's
+            // bounds independent of that clip so partial repaints use the same edging.
+            let whole_pixels = enclosed_int_rect(fill.rect.to_float().translated(translation.x, translation.y));
+            if self.opaque_text_background.is_empty() || whole_pixels.contains_rect(self.opaque_text_background) {
+                self.opaque_text_background = whole_pixels;
+            }
+        }
+    }
+
+    fn draws_glyph_run_with_lcd_antialiasing(&self, run: &DrawGlyphRun) -> bool {
+        if self.opaque_text_background.is_empty()
+            || run.stroke_width != 0.0
+            || run.orientation != GlyphRunOrientation::Horizontal
+            || !self.level.draws_onto_lcd_text_target
+        {
+            return false;
+        }
+        translation_if_only_translates(&self.level.matrix.flattened()).is_some_and(|translation| {
+            let glyphs_and_two_pixels_around = run
+                .glyph_bounding_rect
+                .to_float()
+                .inflated(4.0, 4.0)
+                .translated(translation.x, translation.y);
+            self.opaque_text_background
+                .to_float()
+                .contains_rect(glyphs_and_two_pixels_around)
+        })
     }
 
     /// The vertices are in pixels of the canvas, which the matrix leaves as they are until the clip is popped.
@@ -734,11 +802,15 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 tree.sampled_background_color(command.background_color_animation_effect)
                     .unwrap_or(command.color)
             };
-            canvas.painter.fill_rect(&ResolvedFillRect {
+            canvas.fill_rect_remembering_opaque_text_background(&ResolvedFillRect {
                 rect: command.rect,
                 color,
                 compositing_and_blending_operator: command.compositing_and_blending_operator,
             });
+        }
+        DisplayListCommandType::DrawGlyphRun => {
+            let lcd_antialiased = canvas.draws_glyph_run_with_lcd_antialiasing(&read_command::<DrawGlyphRun>(payload));
+            canvas.painter.draw_glyph_run(payload, lcd_antialiased);
         }
         DisplayListCommandType::FillRectWithRoundedCorners => {
             let command = read_command::<FillRectWithRoundedCorners>(payload);
@@ -1141,7 +1213,6 @@ fn replay_layer_of(
     ReplayLayer {
         opacity: effects.opacity,
         blend_mode: effects.blend_mode,
-        can_draw_directly_for_lcd_text: false,
         filter_bytes,
         filter_bytes_size,
         backdrop_filter_bytes,
@@ -1154,6 +1225,7 @@ fn replay_layer_of(
         content_bounds: OptionalFloatRect::from(content_bounds),
         color_filter: LayerColorFilter::None,
         is_masked: false,
+        draws_content_onto_canvas_below: false,
     }
 }
 
@@ -1161,7 +1233,6 @@ fn plain_layer_of_bounds(content_bounds: Option<FloatRect>) -> ReplayLayer {
     ReplayLayer {
         opacity: 1.0,
         blend_mode: libgfx_rust::CompositingAndBlendingOperator::Normal,
-        can_draw_directly_for_lcd_text: false,
         filter_bytes: std::ptr::null(),
         filter_bytes_size: 0,
         backdrop_filter_bytes: std::ptr::null(),
@@ -1174,6 +1245,7 @@ fn plain_layer_of_bounds(content_bounds: Option<FloatRect>) -> ReplayLayer {
         content_bounds: OptionalFloatRect::from(content_bounds),
         color_filter: LayerColorFilter::None,
         is_masked: false,
+        draws_content_onto_canvas_below: false,
     }
 }
 
@@ -1665,10 +1737,11 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                                 }
                                 // The canvas fill was recorded before this group. Where it painted opaque pixels,
                                 // the painter can blend text directly into them.
-                                layer.can_draw_directly_for_lcd_text = self.selection.allows_lcd_text
-                                    && tree.root_isolation_effect == Some(effect)
-                                    && !effects.needs_layer();
-                                self.canvas.push_layer(&layer);
+                                if tree.root_isolation_effect == Some(effect) && !effects.needs_layer() {
+                                    self.canvas.push_plain_layer_unless_over_opaque_text_background(&layer);
+                                } else {
+                                    self.canvas.push_layer(&layer);
+                                }
                                 if self.effect_isolates_content_from_filtered_backdrop(effect) {
                                     self.canvas.push_layer(&plain_layer_of_bounds(content_bounds));
                                 }
@@ -2016,8 +2089,8 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
     ) {
         let filtered = target_to_surface.is_some()
             || !matrix_translates_by_whole_device_pixels(&self.canvas_matrix_of_raster_pixels);
-        self.draw_at_raster_pixels_inside_innermost_effect(clips, target_rect, target_to_surface, |painter| {
-            painter.draw_surface(&SurfaceDraw {
+        self.draw_at_raster_pixels_inside_innermost_effect(clips, target_rect, target_to_surface, |canvas| {
+            canvas.painter.draw_surface(&SurfaceDraw {
                 surface,
                 source_rect,
                 target_rect,
@@ -2035,8 +2108,8 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
         clips: CompositeClipsOfRaster<'_>,
         rect_to_surface: Option<FloatMatrix4x4>,
     ) {
-        self.draw_at_raster_pixels_inside_innermost_effect(clips, rect, rect_to_surface, |painter| {
-            painter.fill_rect(&ResolvedFillRect {
+        self.draw_at_raster_pixels_inside_innermost_effect(clips, rect, rect_to_surface, |canvas| {
+            canvas.fill_rect_remembering_opaque_text_background(&ResolvedFillRect {
                 rect,
                 color,
                 compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
@@ -2051,7 +2124,7 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
         clips: CompositeClipsOfRaster<'_>,
         drawn_rect: IntRect,
         drawn_to_raster_pixels: Option<FloatMatrix4x4>,
-        draw: impl FnOnce(&mut Painter),
+        draw: impl FnOnce(&mut ReplayCanvas<'_, Painter>),
     ) {
         self.return_to_innermost_entered_effect();
         self.driver
@@ -2101,7 +2174,7 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
             });
             self.driver.canvas.set_matrix(&matrix, None);
         }
-        draw(self.driver.canvas.painter);
+        draw(&mut self.driver.canvas);
         for _ in 0..pushed_clip_count {
             self.driver.canvas.pop();
         }
@@ -2333,7 +2406,6 @@ mod tests {
         base_matrix: FloatMatrix4x4,
         clip_bounds: IntRect,
         layer_content_bounds: Vec<Option<FloatRect>>,
-        layers_that_can_draw_directly_for_lcd_text: Vec<bool>,
         backdrop_base_colors: Vec<Color>,
         masked_layers_starting_with_backdrop: Vec<bool>,
         run_record_sizes: Vec<usize>,
@@ -2347,7 +2419,6 @@ mod tests {
                 base_matrix: translation_matrix(100.0, 200.0, 0.0),
                 clip_bounds: IntRect::new(i32::MIN / 2, i32::MIN / 2, i32::MAX, i32::MAX),
                 layer_content_bounds: Vec::new(),
-                layers_that_can_draw_directly_for_lcd_text: Vec::new(),
                 backdrop_base_colors: Vec::new(),
                 masked_layers_starting_with_backdrop: Vec::new(),
                 run_record_sizes: Vec::new(),
@@ -2359,6 +2430,7 @@ mod tests {
             CanvasAtStart {
                 matrix: self.base_matrix,
                 clip_bounds: self.clip_bounds,
+                allows_lcd_text: false,
             }
         }
 
@@ -2382,8 +2454,6 @@ mod tests {
         fn push_layer(&mut self, layer: &ReplayLayer) {
             self.events.push(PainterEvent::PushLayer(layer.opacity));
             self.layer_content_bounds.push(layer.content_bounds.get());
-            self.layers_that_can_draw_directly_for_lcd_text
-                .push(layer.can_draw_directly_for_lcd_text);
             if layer.backdrop_filter_bytes_size != 0 {
                 self.backdrop_base_colors.push(layer.backdrop_base_color);
             }
@@ -2403,6 +2473,7 @@ mod tests {
         fn push_clip_path_bytes(&mut self, _path_bytes: &[u8], _winding_rule: WindingRule, _mode: ClipMode) {}
 
         fn play_command(&mut self, _command_type: DisplayListCommandType, _payload: &[u8]) {}
+        fn draw_glyph_run(&mut self, _payload: &[u8], _lcd_antialiased: bool) {}
         fn fill_rect(&mut self, fill: &ResolvedFillRect) {
             self.filled_rects.push(fill.rect);
         }
@@ -2788,43 +2859,6 @@ mod tests {
                 PainterEvent::Pop,
             ]
         );
-    }
-
-    #[test]
-    fn only_the_plain_root_layer_of_an_lcd_presentation_can_draw_directly() {
-        let mut tree = identity_tree();
-        let root = effect_under(&mut tree, effects(1.0), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
-        tree.root_isolation_effect = Some(root);
-        let nested = effect_under(&mut tree, effects(0.5), root, ClipNodeIndex::NONE);
-        let runs = [root, nested].map(|effect| {
-            run(
-                VISUAL_VIEWPORT_NODE_INDEX,
-                context_of(ClipNodeIndex::NONE, effect),
-                visible_bounds(),
-            )
-        });
-
-        let white = Color::from_rgb(255, 255, 255);
-        for (color, allows_lcd_text, expected) in [
-            (white, true, [true, false]),
-            (white, false, [false, false]),
-            (Color::TRANSPARENT, true, [true, false]),
-        ] {
-            let mut painter = RecordingPainter::new();
-            replay_display_list(
-                &tree,
-                &list_of_runs(&runs),
-                color,
-                &ReplayFrame::unscrolled(0),
-                ReplaySelection {
-                    allows_lcd_text,
-                    ..Default::default()
-                },
-                painter.start(),
-                &mut painter,
-            );
-            assert_eq!(painter.layers_that_can_draw_directly_for_lcd_text, expected);
-        }
     }
 
     fn append_group_holding_a_fill(builder: &mut crate::display_list::builder::DisplayListBuilder, rect: IntRect) {

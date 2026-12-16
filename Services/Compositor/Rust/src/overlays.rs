@@ -337,7 +337,6 @@ impl OverlayPicture {
         replay_overlay_records(&self.ui_overlay_records, canvas);
         if let Some(controls) = &self.picture_in_picture_controls {
             canvas.push_layer(&ReplayLayer {
-                can_draw_directly_for_lcd_text: false,
                 opacity: controls.opacity,
                 blend_mode: CompositingAndBlendingOperator::Normal,
                 filter_bytes: std::ptr::null(),
@@ -352,6 +351,7 @@ impl OverlayPicture {
                 content_bounds: OptionalFloatRect::from(Some(controls.bounds.to_float())),
                 color_filter: Default::default(),
                 is_masked: false,
+                draws_content_onto_canvas_below: false,
             });
             replay_overlay_records(&controls.records, canvas);
             canvas.pop();

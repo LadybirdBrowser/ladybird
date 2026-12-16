@@ -422,3 +422,11 @@ pub fn enclosing_int_rect(rect: FloatRect) -> IntRect {
     let bottom = rect.bottom().ceil();
     IntRect::new(x as i32, y as i32, (right - x) as i32, (bottom - y) as i32)
 }
+
+pub fn enclosed_int_rect(rect: FloatRect) -> IntRect {
+    let x = rect.x.ceil();
+    let y = rect.y.ceil();
+    let right = rect.right().floor();
+    let bottom = rect.bottom().floor();
+    IntRect::new(x as i32, y as i32, (right - x) as i32, (bottom - y) as i32)
+}
