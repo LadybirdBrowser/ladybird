@@ -1784,6 +1784,129 @@ void BrowserWindow::request_to_close_tab(int index)
     tab->request_close();
 }
 
+class BrowserWindow::TabCloseOperation final : public QObject {
+    AK_ALLOC_WITH_KMALLOC;
+
+public:
+    TabCloseOperation(TabWidget& widget, Vector<QPointer<Tab>> tabs, Tab& destination_tab)
+        : m_remaining_tabs(AK::move(tabs))
+        , m_destination_tab(&destination_tab)
+    {
+        connect(&widget, &TabWidget::tab_replaced, this, &TabCloseOperation::did_replace_tab);
+        connect(widget.tab_bar(), &TabBar::selection_changed, this, [this] { m_should_restore_selection = false; });
+    }
+
+    static void start(BrowserWindow& window, Vector<QPointer<Tab>> tabs, Tab& fallback)
+    {
+        if (tabs.is_empty())
+            return;
+
+        if (auto* operation = window.m_tab_close_operation.data()) {
+            for (auto& tab : tabs) {
+                if (!tab->has_pending_close_request() && !operation->m_remaining_tabs.contains_slow(tab))
+                    operation->m_remaining_tabs.append(tab);
+            }
+            return;
+        }
+
+        auto* active_tab = window.current_tab();
+        auto& destination_tab = tabs.contains_slow(active_tab) ? fallback : *active_tab;
+        auto operation = make<TabCloseOperation>(window.tab_widget(), AK::move(tabs), destination_tab);
+        window.m_tab_close_operation = operation.ptr();
+        run(window, AK::move(operation));
+    }
+
+private:
+    static void run(BrowserWindow& window, NonnullOwnPtr<TabCloseOperation> operation)
+    {
+        if (window.m_tab_close_operation != operation.ptr())
+            return;
+
+        // A tab close takes over from any pending window close. Clear the saved active tab
+        // so canceling the window close keeps the current tab and selection.
+        window.m_window_close_original_active_tab = nullptr;
+        window.cancel_window_close_preflight();
+        auto& tab_widget = window.tab_widget();
+
+        while (!operation->m_remaining_tabs.is_empty()) {
+            auto tab = operation->m_remaining_tabs.take_last();
+            if (!tab || window.tab_index(tab) < 0 || tab->has_pending_close_request())
+                continue;
+
+            // A tab can be pinned while another page is asking to stay.
+            if (tab->is_pinned())
+                continue;
+
+            if (!tab->is_loaded() || !tab->view().needs_beforeunload_check()) {
+                if (tab == window.current_tab() && operation->m_destination_tab)
+                    tab_widget.set_current_tab(operation->m_destination_tab);
+                tab->request_close();
+                continue;
+            }
+
+            // Only a visible page can ask to stay.
+            tab_widget.set_current_tab(tab);
+            operation->m_should_restore_selection = true;
+
+            tab->request_close([window = QPointer { &window }, operation = AK::move(operation)](Tab& tab, Tab::CloseDecision decision) mutable {
+                auto* selected = window->current_tab();
+                if (selected && selected != &tab && (selected->is_pinned() || !operation->m_remaining_tabs.contains_slow(selected)))
+                    operation->m_destination_tab = selected;
+
+                if (decision == Tab::CloseDecision::Interrupted) {
+                    // Finish handling the crash or moving all the tabs before closing any more of them.
+                    QTimer::singleShot(0, window, [window, operation = AK::move(operation)]() mutable {
+                        run(*window, AK::move(operation));
+                    });
+                    return;
+                }
+
+                if (decision == Tab::CloseDecision::Approved) {
+                    operation->restore_selection(*window);
+                    if (!window->definitely_close_tab(window->tab_index(&tab)) || !window)
+                        return;
+                }
+                run(*window, AK::move(operation));
+            });
+            return;
+        }
+    }
+
+    void did_replace_tab(Tab& old_tab, Tab& new_tab)
+    {
+        if (m_destination_tab == &old_tab)
+            m_destination_tab = &new_tab;
+        if (auto it = m_remaining_tabs.find(&old_tab); it != m_remaining_tabs.end())
+            *it = &new_tab;
+    }
+
+    void restore_selection(BrowserWindow& window)
+    {
+        if (m_should_restore_selection && m_destination_tab && window.tab_index(m_destination_tab) >= 0)
+            window.tab_widget().set_current_tab(m_destination_tab);
+    }
+
+    Vector<QPointer<Tab>> m_remaining_tabs;
+    QPointer<Tab> m_destination_tab;
+    bool m_should_restore_selection { false };
+};
+
+void BrowserWindow::request_to_close_tabs(Tab& tab, TabsToClose which)
+{
+    auto index = tab_index(&tab);
+    if (index < 0)
+        return;
+    auto first = which == TabsToClose::Following ? index + 1 : 0;
+    Vector<QPointer<Tab>> tabs;
+    for (int i = max(first, pinned_tab_count()); i < tab_count(); ++i) {
+        auto* target = tab_at(i);
+        if (target == &tab)
+            continue;
+        tabs.append(target);
+    }
+    TabCloseOperation::start(*this, AK::move(tabs), tab);
+}
+
 int BrowserWindow::tab_index(Tab* tab)
 {
     return m_tabs_container->index_of(tab);
@@ -2971,6 +3094,7 @@ void BrowserWindow::report_session_window_geometry()
 
 void BrowserWindow::begin_window_close_preflight(Function<void(bool approved)> on_complete)
 {
+    m_tab_close_operation.clear();
     m_window_close_active_tab_index = static_cast<i64>(max(m_tabs_container->current_index(), 0));
     m_window_close_original_active_tab = m_current_tab;
     m_window_close_current_preflight_tab = nullptr;
@@ -2980,6 +3104,7 @@ void BrowserWindow::begin_window_close_preflight(Function<void(bool approved)> o
     if (m_current_tab)
         tabs.append(m_current_tab);
     for_each_tab([&](auto& tab) {
+        tab.clear_close_decision_callback();
         if (&tab != m_current_tab)
             tabs.append(&tab);
     });
