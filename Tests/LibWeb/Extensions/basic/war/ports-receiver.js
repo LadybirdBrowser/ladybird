@@ -3,7 +3,21 @@
 // ID instead. With "close" in its fragment, it opens a port named "closer:" and its ID, posts on it and closes it
 // before the port has its ID.
 const [kind, id] = location.hash.substring(1).split(":");
-if (kind === "close") {
+if (kind === "first" || kind === "second") {
+    browser.runtime.onConnect.addListener(port => {
+        if (port.name !== `both:${id}`) {
+            port.disconnect();
+            return;
+        }
+        const received = [];
+        port.onMessage.addListener(value => received.push(value));
+        port.onDisconnect.addListener(() => {
+            const message = `${kind}: ${received.join(",")}, ${port.error}, ${browser.runtime.lastError}`;
+            parent.postMessage({ id, message }, "*");
+        });
+    });
+    parent.postMessage({ id, message: kind }, "*");
+} else if (kind === "close") {
     const port = browser.runtime.connect({ name: `closer:${id}` });
     port.postMessage("posted before the close");
     port.disconnect();

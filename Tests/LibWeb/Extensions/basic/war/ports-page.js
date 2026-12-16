@@ -93,6 +93,21 @@
     closed.disconnect();
     closed.disconnect();
 
+    const first = frame(`first:${id}`);
+    const second = frame(`second:${id}`);
+    await Promise.all([messageFromFrame("first"), messageFromFrame("second")]);
+    const both = openPort(`both:${id}`);
+    both.postMessage(1);
+    both.postMessage(2);
+    both.disconnect();
+    for (const kind of ["first", "second"]) {
+        const answer = () => messagesFromFrames.find(message => message.startsWith(`${kind}: `));
+        while (!answer()) await new Promise(resolve => waiters.push(resolve));
+        report(answer());
+    }
+    first.remove();
+    second.remove();
+
     // The receiver's document goes away.
     const receiverFrame = frame(`receive:${id}`);
     await messageFromFrame("listening");

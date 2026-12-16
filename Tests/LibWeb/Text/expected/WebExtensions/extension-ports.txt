@@ -5,6 +5,8 @@ echo again: {"echo":"again","sameObject":true,"senderId":true,"senderUrl":true,"
 blob: text/plain over the port
 closed by the other end: error null
 postMessage after close: Attempt to postMessage on disconnected port
+first: 1,2, null, undefined
+second: 1,2, null, undefined
 from the receiver: hello from the receiver
 receiver went away: error null
 port from a frame: sender true, url true
