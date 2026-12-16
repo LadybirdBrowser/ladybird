@@ -236,13 +236,10 @@ impl ConnectionState {
             }),
         };
 
-        let remote_edge = match self.playback_manager.create_video_edge(video_sink_handle, delegates) {
-            Ok(remote_edge) => remote_edge,
-            Err(error) => {
-                ak::dbgln!("VideoPresentation: failed to create video edge: {error}");
-                return;
-            }
-        };
+        let remote_edge = self
+            .playback_manager
+            .create_video_edge(video_sink_handle, delegates)
+            .expect("the edge of a registered video sink handle is created");
 
         self.shared.edge_states.lock().unwrap().insert(
             edge_id,
