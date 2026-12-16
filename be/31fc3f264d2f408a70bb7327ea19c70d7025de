@@ -1,0 +1,5 @@
+Ladybird dispatches TestRendered for imported WPT crash tests with
+test-wait and for reftests with reftest-wait. The WPT runner does
+both in screenshot_if_ready() in test-wait.js. Native crash tests
+can take control of rendering, so the runner leaves their frame
+callbacks to the tests themselves.
