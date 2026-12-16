@@ -4,9 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::Cell;
-
-use ak::{ScopeGuard, Utf16FlyString};
+use ak::Utf16FlyString;
 use libgc_api::Trace;
 use libjs_abi::ClassElementKind;
 
@@ -15,15 +13,14 @@ use crate::bytecode::executable::Executable;
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
-use crate::layout::environment::Environment;
-use crate::layout::execution_context::ExecutionContext;
+use crate::layout::environment::{Environment, PrivateEnvironment};
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::call_function_object;
 use crate::runtime::accessor::Accessor;
 use crate::runtime::class_field_definition::{ClassElementName, ClassFieldDefinition, ClassFieldInitializer};
 use crate::runtime::completion::{Must, ThrowCompletionOr};
-use crate::runtime::ecmascript_function_object::{EcmascriptFunctionObject, value_as_ecmascript_function_object};
+use crate::runtime::ecmascript_function_object::EcmascriptFunctionObject;
 use crate::runtime::environment::InitializeBindingHint;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -32,31 +29,17 @@ use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::shared_function_instance_data::ClassFieldInitializerName;
-use crate::runtime::value::PreferredType;
-
-fn running_execution_context(vm: &Vm) -> &ExecutionContext {
-    vm.running_execution_context_if_any()
-        .expect("a class is constructed in a running execution context")
-}
-
-fn update_function_name(vm: &Vm, value: Value, name: &ClassElementName, prefix: Option<&str>) {
-    if let Some(function) = value_as_ecmascript_function_object(value)
-        && function.name().is_empty()
-    {
-        function.set_inferred_name(vm, name, prefix);
-    }
-}
 
 fn resolve_element_key(
     vm: &Vm,
     descriptor: &ClassElementDescriptor,
+    private_environment: Option<Gc<PrivateEnvironment>>,
     computed_keys: &mut core::slice::Iter<'_, Value>,
 ) -> ThrowCompletionOr<ClassElementName> {
     if let Some(identifier) = &descriptor.identifier {
         if descriptor.is_private {
-            let private_environment = running_execution_context(vm)
-                .private_environment()
-                .expect("a class with private elements has a private environment");
+            let private_environment =
+                private_environment.expect("a class with private elements has a private environment");
             return Ok(ClassElementName::PrivateName(
                 private_environment.resolve_private_identifier(identifier),
             ));
@@ -64,15 +47,11 @@ fn resolve_element_key(
         return Ok(ClassElementName::PropertyKey(PropertyKey::from(identifier.clone())));
     }
     let property_key = *computed_keys.next().expect("each computed element has a key");
-    assert!(!property_key.is_empty());
-
-    let mut property_key = property_key;
-    if property_key.is_object() {
-        property_key = property_key.to_primitive(vm, PreferredType::String)?;
-    }
-
-    let key = PropertyKey::from_value(vm, property_key)?;
-    Ok(ClassElementName::PropertyKey(key))
+    assert!(!property_key.is_object());
+    Ok(ClassElementName::PropertyKey(PropertyKey::from_value(
+        vm,
+        property_key,
+    )?))
 }
 
 /// The values of the class heritage of a class being defined.
@@ -125,7 +104,6 @@ pub fn construct_class(
     blueprint: &ClassBlueprint,
     executable: Gc<Executable>,
     class_environment: Option<Gc<Environment>>,
-    outer_environment: Option<Gc<Environment>>,
     heritage: Option<ClassHeritage>,
     element_keys: &[Value],
     binding_name: Option<&Utf16FlyString>,
@@ -133,15 +111,7 @@ pub fn construct_class(
 ) -> ThrowCompletionOr<Gc<EcmascriptFunctionObject>> {
     let realm = vm.current_realm().expect("there is a current realm");
 
-    // We might not set the lexical environment but we always want to restore it eventually.
-    let restore_environment_armed = Cell::new(true);
-    let _restore_environment = ScopeGuard::new(|| {
-        if restore_environment_armed.get() {
-            running_execution_context(vm).lexical_environment.set(outer_environment);
-        }
-    });
-
-    running_execution_context(vm).lexical_environment.set(class_environment);
+    let private_environment = vm.running_execution_context_ref().private_environment();
 
     let mut proto_parent = Some(realm.object_prototype());
     let mut constructor_parent = realm.function_prototype();
@@ -166,8 +136,8 @@ pub fn construct_class(
         vm,
         realm,
         constructor_shared_data,
-        vm.lexical_environment(),
-        running_execution_context(vm).private_environment(),
+        class_environment,
+        private_environment,
     );
 
     class_constructor.set_inferred_name(vm, class_name, None);
@@ -187,6 +157,17 @@ pub fn construct_class(
         PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
     );
 
+    let create_method = |shared_data, home_object| {
+        EcmascriptFunctionObject::create_method(
+            vm,
+            realm,
+            shared_data,
+            class_environment,
+            private_environment,
+            home_object,
+        )
+    };
+
     let static_private_methods: MarkedVec<PrivateElement> = MarkedVec::new(vm);
     let instance_private_methods: MarkedVec<PrivateElement> = MarkedVec::new(vm);
     let static_elements: MarkedVec<StaticElement> = MarkedVec::new(vm);
@@ -201,59 +182,36 @@ pub fn construct_class(
 
         match descriptor.kind {
             ClassElementKind::Method | ClassElementKind::Getter | ClassElementKind::Setter => {
-                let element_name = resolve_element_key(vm, descriptor, &mut computed_keys)?;
+                let element_name = resolve_element_key(vm, descriptor, private_environment, &mut computed_keys)?;
 
                 let shared_data = executable.shared_function_data(
                     descriptor
                         .shared_function_data_index
                         .expect("a method has shared function data"),
                 );
-                let method_function = EcmascriptFunctionObject::create_method(
-                    vm,
-                    realm,
-                    shared_data,
-                    vm.lexical_environment(),
-                    running_execution_context(vm).private_environment(),
-                    home_object,
-                );
-
+                let method_function = create_method(shared_data, home_object);
                 let method_value = Value::from_object(method_function);
+                let (prefix, getter, setter) = match descriptor.kind {
+                    ClassElementKind::Getter => (Some("get"), Some(method_function.upcast()), None),
+                    ClassElementKind::Setter => (Some("set"), None, Some(method_function.upcast())),
+                    _ => (None, None, None),
+                };
+                let is_accessor = matches!(descriptor.kind, ClassElementKind::Getter | ClassElementKind::Setter);
+                method_function.set_inferred_name(vm, &element_name, prefix);
 
                 match &element_name {
-                    ClassElementName::PropertyKey(property_key) => match descriptor.kind {
-                        ClassElementKind::Method => {
-                            update_function_name(vm, method_value, &element_name, None);
-                            let mut property_descriptor = PropertyDescriptor {
-                                value: Some(method_value),
-                                writable: Some(true),
-                                enumerable: Some(false),
-                                configurable: Some(true),
-                                ..Default::default()
-                            };
-                            home_object.define_property_or_throw(vm, property_key, &mut property_descriptor)?;
-                        }
-                        ClassElementKind::Getter => {
-                            update_function_name(vm, method_value, &element_name, Some("get"));
-                            let mut property_descriptor = PropertyDescriptor {
-                                get: Some(Some(method_function.upcast())),
-                                enumerable: Some(false),
-                                configurable: Some(true),
-                                ..Default::default()
-                            };
-                            home_object.define_property_or_throw(vm, property_key, &mut property_descriptor)?;
-                        }
-                        ClassElementKind::Setter => {
-                            update_function_name(vm, method_value, &element_name, Some("set"));
-                            let mut property_descriptor = PropertyDescriptor {
-                                set: Some(Some(method_function.upcast())),
-                                enumerable: Some(false),
-                                configurable: Some(true),
-                                ..Default::default()
-                            };
-                            home_object.define_property_or_throw(vm, property_key, &mut property_descriptor)?;
-                        }
-                        _ => unreachable!("the element is a method, getter or setter"),
-                    },
+                    ClassElementName::PropertyKey(property_key) => {
+                        let mut property_descriptor = PropertyDescriptor {
+                            value: (!is_accessor).then_some(method_value),
+                            get: getter.map(Some),
+                            set: setter.map(Some),
+                            writable: (!is_accessor).then_some(true),
+                            enumerable: Some(false),
+                            configurable: Some(true),
+                            ..Default::default()
+                        };
+                        home_object.define_property_or_throw(vm, property_key, &mut property_descriptor)?;
+                    }
                     ClassElementName::PrivateName(private_name) => {
                         let container = if descriptor.is_static {
                             &static_private_methods
@@ -261,42 +219,18 @@ pub fn construct_class(
                             &instance_private_methods
                         };
 
-                        let private_element = match descriptor.kind {
-                            ClassElementKind::Method => {
-                                update_function_name(vm, method_value, &element_name, None);
-                                PrivateElement {
-                                    key: private_name.clone(),
-                                    kind: PrivateElementKind::Method,
-                                    value: method_value,
-                                }
+                        let private_element = if is_accessor {
+                            PrivateElement {
+                                key: private_name.clone(),
+                                kind: PrivateElementKind::Accessor,
+                                value: Value::from_accessor(Accessor::create(vm, getter, setter, None)),
                             }
-                            ClassElementKind::Getter => {
-                                update_function_name(vm, method_value, &element_name, Some("get"));
-                                PrivateElement {
-                                    key: private_name.clone(),
-                                    kind: PrivateElementKind::Accessor,
-                                    value: Value::from_accessor(Accessor::create(
-                                        vm,
-                                        Some(method_function.upcast()),
-                                        None,
-                                        None,
-                                    )),
-                                }
+                        } else {
+                            PrivateElement {
+                                key: private_name.clone(),
+                                kind: PrivateElementKind::Method,
+                                value: method_value,
                             }
-                            ClassElementKind::Setter => {
-                                update_function_name(vm, method_value, &element_name, Some("set"));
-                                PrivateElement {
-                                    key: private_name.clone(),
-                                    kind: PrivateElementKind::Accessor,
-                                    value: Value::from_accessor(Accessor::create(
-                                        vm,
-                                        None,
-                                        Some(method_function.upcast()),
-                                        None,
-                                    )),
-                                }
-                            }
-                            _ => unreachable!("the element is a method, getter or setter"),
                         };
 
                         // Merge accessor pairs.
@@ -324,7 +258,7 @@ pub fn construct_class(
             }
 
             ClassElementKind::Field => {
-                let element_name = resolve_element_key(vm, descriptor, &mut computed_keys)?;
+                let element_name = resolve_element_key(vm, descriptor, private_environment, &mut computed_keys)?;
 
                 let mut initializer = ClassFieldInitializer::Empty;
                 if let Some(literal_value) = descriptor.literal_value {
@@ -336,14 +270,7 @@ pub fn construct_class(
                         ClassFieldInitializerName::Empty
                     );
 
-                    let function = EcmascriptFunctionObject::create_method(
-                        vm,
-                        realm,
-                        shared_data,
-                        vm.lexical_environment(),
-                        running_execution_context(vm).private_environment(),
-                        home_object,
-                    );
+                    let function = create_method(shared_data, home_object);
                     if has_computed_name {
                         let ClassElementName::PropertyKey(key) = &element_name else {
                             unreachable!("a private name is never computed");
@@ -372,21 +299,10 @@ pub fn construct_class(
                         .shared_function_data_index
                         .expect("a static initializer has shared function data"),
                 );
-                let body_function = EcmascriptFunctionObject::create_method(
-                    vm,
-                    realm,
-                    shared_data,
-                    vm.lexical_environment(),
-                    running_execution_context(vm).private_environment(),
-                    home_object,
-                );
-                static_elements.push(StaticElement::Block(body_function));
+                static_elements.push(StaticElement::Block(create_method(shared_data, home_object)));
             }
         }
     }
-
-    running_execution_context(vm).lexical_environment.set(outer_environment);
-    restore_environment_armed.set(false);
 
     if let Some(binding_name) = binding_name {
         class_environment
