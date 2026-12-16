@@ -197,6 +197,25 @@ impl PooledTile {
         }
     }
 
+    fn raster_surface(&self) -> &Rc<PaintingSurface> {
+        self.surface()
+            .expect("a tile to raster has a surface")
+            .painting_surface()
+    }
+
+    fn raster_directly(&self, raster: &RasterHost, clear_color: Color, replay: impl FnOnce(&Rc<PaintingSurface>)) {
+        let surface = self.raster_surface();
+        let rect_surface_holds = rect_surface_of_tile_holds(self.held_part_of_cell);
+        let state = surface
+            .target_state()
+            .translated(-rect_surface_holds.x as f32, -rect_surface_holds.y as f32)
+            .clipped(with_tile_border(self.held_part_of_cell));
+        surface.with_target_state(state, || {
+            raster.clear(surface, clear_color);
+            replay(surface);
+        });
+    }
+
     fn coverage(&self) -> TileCoverage {
         match self.pixels {
             TilePixels::Surface {
@@ -931,16 +950,10 @@ impl LayerTiles {
             };
         }
 
-        let pooled_surface_and_rect_to_raster = |tile_pool: &TilePool, tile: &TileShownInFrame| {
-            let pooled = tile_pool
+        let pooled_tile = |tile: &TileShownInFrame| {
+            self.pool
                 .get(&tile.content_hash)
-                .expect("a tile to raster is in the pool");
-            let surface = pooled.surface().expect("a tile to raster has a surface");
-            TileRasterTarget {
-                surface: surface.painting_surface().clone(),
-                rect_in_layer_space: with_tile_border(pooled.held_part_of_cell),
-                rect_surface_holds: rect_surface_of_tile_holds(pooled.held_part_of_cell),
-            }
+                .expect("a tile to raster is in the pool")
         };
         let bounds_held_by = |tile_pool: &TilePool, tiles: &[&TileShownInFrame]| {
             tiles
@@ -964,18 +977,8 @@ impl LayerTiles {
                 Some(largest.max(tile.raster_margin_in_device_pixels?))
             });
             let was_rastered = if largest_raster_margin_if_every_one_is_known == Some(0) && batch_tiles.len() == 1 {
-                let TileRasterTarget {
-                    surface,
-                    rect_in_layer_space,
-                    rect_surface_holds,
-                } = pooled_surface_and_rect_to_raster(&self.pool, batch_tiles[0]);
-                let state = surface
-                    .target_state()
-                    .translated(-rect_surface_holds.x as f32, -rect_surface_holds.y as f32)
-                    .clipped(rect_in_layer_space);
-                surface.with_target_state(state, || {
-                    raster.clear(&surface, clear_color);
-                    replay_tiles(&surface, &batch_tiles, headroom);
+                pooled_tile(batch_tiles[0]).raster_directly(raster, clear_color, |surface| {
+                    replay_tiles(surface, &batch_tiles, headroom);
                 });
                 true
             } else {
@@ -995,10 +998,6 @@ impl LayerTiles {
                     scratch_rect_in_space = scratch_rect_in_space.intersected(rastered_within);
                 }
                 scratch_rect_in_space = scratch_rect_in_space.united(bounds_held_by(&self.pool, &batch_tiles));
-                let target_tiles: Vec<TileRasterTarget> = batch_tiles
-                    .iter()
-                    .map(|tile| pooled_surface_and_rect_to_raster(&self.pool, tile))
-                    .collect();
                 let scratch = raster_scratch_surface_of_size(
                     &mut self.raster_scratch_surfaces[pixel_range as usize],
                     env,
@@ -1010,7 +1009,7 @@ impl LayerTiles {
                     replay_into_scratch_and_copy_into_tiles(
                         raster,
                         scratch,
-                        &target_tiles,
+                        batch_tiles.iter().copied().map(pooled_tile),
                         scratch_rect_in_space,
                         clear_color,
                         &|target| {
@@ -1078,10 +1077,10 @@ fn raster_scratch_surface_of_size(
     raster_scratch_surface.clone()
 }
 
-fn replay_into_scratch_and_copy_into_tiles(
+fn replay_into_scratch_and_copy_into_tiles<'a>(
     raster: &RasterHost,
     scratch: &Rc<PaintingSurface>,
-    target_tiles: &[TileRasterTarget],
+    target_tiles: impl Iterator<Item = &'a PooledTile>,
     scratch_rect_in_space: IntRect,
     clear_color: Color,
     replay: &dyn Fn(&Rc<PaintingSurface>),
@@ -1091,16 +1090,13 @@ fn replay_into_scratch_and_copy_into_tiles(
         .target_state()
         .translated(-scratch_rect_in_space.x as f32, -scratch_rect_in_space.y as f32);
     scratch.with_target_state(state, || replay(scratch));
-    for target in target_tiles {
+    for tile in target_tiles {
+        let rect_in_layer_space = with_tile_border(tile.held_part_of_cell);
         raster.draw_surface(
-            &target.surface,
+            tile.raster_surface(),
             scratch,
-            target
-                .rect_in_layer_space
-                .translated(-scratch_rect_in_space.x, -scratch_rect_in_space.y),
-            target
-                .rect_in_layer_space
-                .translated(-target.rect_surface_holds.x, -target.rect_surface_holds.y),
+            rect_in_layer_space.translated(-scratch_rect_in_space.x, -scratch_rect_in_space.y),
+            rect_in_surface_of_tile(tile.held_part_of_cell, rect_in_layer_space),
             SurfaceBlend::Source,
             SurfaceSampling::Nearest,
         );
@@ -1220,12 +1216,6 @@ fn held_tile_lies_in_shown_rect_at_unshown_cell(
         && shown_sorted_by_cell
             .binary_search_by(|tile| tile.coord.cmp(&coord))
             .is_err()
-}
-
-struct TileRasterTarget {
-    surface: Rc<PaintingSurface>,
-    rect_in_layer_space: IntRect,
-    rect_surface_holds: IntRect,
 }
 
 struct TileToRaster {
