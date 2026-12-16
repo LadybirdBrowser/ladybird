@@ -86,6 +86,7 @@ unsafe extern "C" {
         slot: *mut FfiVideoFramePoolSlot,
     ) -> bool;
     fn ladybird_media_video_frame_pool_shed_storage(pool: *mut CppVideoFramePool);
+    fn ladybird_media_video_frame_pool_held_slot_count(pool: *const CppVideoFramePool) -> u32;
 
 }
 
@@ -324,6 +325,11 @@ impl VideoFramePool {
     pub fn shed_storage(&self) {
         // SAFETY: `self` holds a reference to the pool, which only Drop gives back.
         unsafe { ladybird_media_video_frame_pool_shed_storage(self.pool.as_ptr()) };
+    }
+
+    pub fn held_slot_count(&self) -> u32 {
+        // SAFETY: `self` holds a reference to the pool, which only Drop gives back.
+        unsafe { ladybird_media_video_frame_pool_held_slot_count(self.pool.as_ptr()) }
     }
 }
 

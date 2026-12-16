@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 struct VideoFramePoolStandInState {
     held_slot_count: u32,
     held_byte_count: usize,
+    allocations_fail: bool,
     slot_freed_callback: Option<Arc<StorageFreedCallback>>,
 }
 
@@ -71,6 +72,7 @@ impl VideoFramePoolStandIn {
                 mutex: Mutex::new(VideoFramePoolStandInState {
                     held_slot_count: 0,
                     held_byte_count: 0,
+                    allocations_fail: false,
                     slot_freed_callback: None,
                 }),
                 byte_budget,
@@ -84,6 +86,15 @@ impl VideoFramePoolStandIn {
         state.slot_freed_callback = slot_freed_callback.map(Arc::new);
     }
 
+    pub fn held_slot_count(&self) -> u32 {
+        self.shared.mutex.lock().unwrap().held_slot_count
+    }
+
+    // Makes every acquire fail, as it does when shared memory runs out.
+    pub fn fail_allocations(&self) {
+        self.shared.mutex.lock().unwrap().allocations_fail = true;
+    }
+
     pub fn try_acquire(&self, byte_count: usize) -> Option<AcquiredSlotStandIn> {
         assert!(byte_count > 0);
         {
@@ -93,6 +104,9 @@ impl VideoFramePoolStandIn {
             }
             let held_byte_count_after = state.held_byte_count.checked_add(byte_count)?;
             if held_byte_count_after > self.shared.byte_budget && state.held_slot_count >= Self::MIN_SLOT_COUNT {
+                return None;
+            }
+            if state.allocations_fail {
                 return None;
             }
             state.held_slot_count += 1;
