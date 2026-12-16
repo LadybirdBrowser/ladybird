@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        let rowGetterCalls = 0;
+        const row = {
+            get a() {
+                ++rowGetterCalls;
+                return 1;
+            },
+        };
+        const array = [row, row];
+        Object.defineProperty(array, "0", { get: () => row });
+
+        console.table(array);
+        console.table({ x: row });
+        console.table(array, ["a"]);
+        println(`Row getter calls: ${rowGetterCalls}`);
+    });
+</script>

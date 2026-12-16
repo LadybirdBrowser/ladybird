@@ -2438,11 +2438,15 @@ pub extern "C" fn web_bidi_serialize_node(
     .append_to(builder);
 }
 
+pub(crate) fn is_active() -> bool {
+    // SAFETY: This runs on the thread of the VM.
+    unsafe { web_bidi_is_active() }
+}
+
 /// The error reporting steps of log.entryAdded, for an exception that is not handled, given the settings object of
 /// its realm, https://w3c.github.io/webdriver-bidi/#event-log-entryAdded
 pub(crate) fn error_reporting_steps(vm: &Vm, settings: &CppEnvironmentSettingsObject, exception: Value) {
-    // SAFETY: This runs on the thread of the VM.
-    if !unsafe { web_bidi_is_active() } {
+    if !is_active() {
         return;
     }
 
@@ -2492,8 +2496,7 @@ pub(crate) fn console_steps(
     log_level: ConsoleLogLevel,
     arguments: &ConsolePrinterArguments<'_>,
 ) {
-    // SAFETY: This runs on the thread of the VM.
-    if !unsafe { web_bidi_is_active() } {
+    if !is_active() {
         return;
     }
 
@@ -2623,6 +2626,7 @@ fn console_arguments(
 /// steps before any client prints.
 static CONSOLE_STEPS_CLIENT_METHODS: ConsoleClientMethods = ConsoleClientMethods {
     printer: console_steps_client_printer,
+    wants_table: |_| is_active(),
     add_css_style_to_current_message: |_, _| {},
     report_exception: |_, _, _, _, _| {},
     clear: |_| {},

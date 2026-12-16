@@ -234,6 +234,12 @@ impl Console {
 
         if vm.argument_count() > 0 {
             let tabular_data = vm.argument(0);
+            if tabular_data.is_object() && !client.wants_table() {
+                let args = MarkedVec::new(vm);
+                args.push(tabular_data);
+                return client.printer(vm, LogLevel::Table, PrinterArguments::Values(args));
+            }
+
             let properties_arg = vm.argument(1);
 
             let properties = PropertyKeySet::new(vm);
@@ -1030,6 +1036,7 @@ fn format_with_at_most_three_fraction_digits(mut value: f64) -> String {
 pub struct ConsoleClientMethods {
     // 2.3. Printer(logLevel, args[, options]), https://console.spec.whatwg.org/#printer
     pub printer: for<'vm> fn(&ConsoleClient, &'vm Vm, LogLevel, PrinterArguments<'vm>) -> ThrowCompletionOr<Value>,
+    pub wants_table: fn(&ConsoleClient) -> bool,
     pub add_css_style_to_current_message: fn(&ConsoleClient, Utf16View<'_>),
     pub report_exception: fn(&ConsoleClient, Utf16View<'_>, Utf16View<'_>, &ErrorData, bool),
     pub clear: fn(&ConsoleClient),
@@ -1081,6 +1088,10 @@ impl ConsoleClient {
         // NB: The host sees what every client of its consoles is about to print, whichever client that is.
         (vm.host_console_will_print())(vm, self.console, log_level, &arguments);
         (self.methods.printer)(self, vm, log_level, arguments)
+    }
+
+    fn wants_table(&self) -> bool {
+        (self.methods.wants_table)(self)
     }
 
     pub fn add_css_style_to_current_message(&self, style: Utf16View<'_>) {
