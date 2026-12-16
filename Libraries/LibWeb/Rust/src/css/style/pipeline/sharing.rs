@@ -30,8 +30,9 @@ use super::rules::{RuleIndex, ScopeGroupID};
 use smallvec::SmallVec;
 use std::sync::Arc;
 
-/// How many recently styled elements each thread keeps to share with.
-const CAPACITY: usize = 16;
+/// One bit per candidate in a bucket.
+const CAPACITY: usize = u64::BITS as usize;
+const BUCKETS: usize = 32;
 
 #[derive(Clone, PartialEq, Eq)]
 enum Parents {
@@ -231,9 +232,21 @@ struct Candidate {
 #[derive(Default)]
 pub(super) struct SharingCache {
     candidates: Vec<Candidate>,
-    /// Candidate indices, most recently styled last. Promoting a hit moves only the indices,
-    /// leaving the sharing keys, records and revalidation matches in place.
-    order: [usize; CAPACITY],
+    buckets: [u64; BUCKETS],
+    next: usize,
+}
+
+impl SharingKey {
+    /// Avoid looking through all the candidates with other parents, tags or classes.
+    /// A collision just makes us check more keys.
+    fn bucket(&self) -> usize {
+        // A repeated subtree can give its parents a fixed stride in the identity space.
+        let parent = match &self.parents {
+            Parents::Elements { parent, .. } => parent.raw() ^ (parent.raw() >> BUCKETS.ilog2()),
+            Parents::ShadowRoot { .. } => 0,
+        };
+        (parent ^ self.tag.0 ^ self.last_class.0) as usize % BUCKETS
+    }
 }
 
 fn same_type_attribute(left: &ElementFacts, right: &ElementFacts) -> bool {
@@ -261,11 +274,13 @@ impl SharingCache {
         mut revalidate: impl FnMut() -> Option<Revalidation>,
     ) -> Option<(Arc<Record>, StyleNodeID)> {
         let mut revalidation = None;
-        let order = &mut self.order[..self.candidates.len()];
-        let position = order.iter().rposition(|&index| {
+        let mut bucket = self.buckets[key.bucket()];
+        while bucket != 0 {
+            let index = bucket.trailing_zeros() as usize;
+            bucket &= bucket - 1;
             let candidate = &self.candidates[index];
             if candidate.key != *key {
-                return false;
+                continue;
             }
             // An animation name or a position fallback can refer to the tree the declaration
             // came from. A shared record, including one of a pseudo-element, would keep it.
@@ -276,26 +291,27 @@ impl SharingCache {
                         .iter()
                         .any(|(_, record)| record.rare().declaration_scopes.name_shadow_tree()))
             {
-                return false;
+                continue;
             }
             let Some(held) = projection.facts(candidate.identity) else {
-                return false;
+                continue;
             };
             if held.classes()[..key.class_prefix_len] != facts.classes()[..key.class_prefix_len]
                 || !same_type_attribute(held, facts)
                 || held.custom_states() != facts.custom_states()
                 || held.parts() != facts.parts()
             {
-                return false;
+                continue;
             }
-            revalidation
+            if revalidation
                 .get_or_insert_with(&mut revalidate)
                 .as_ref()
                 .is_some_and(|revalidation| *revalidation == candidate.revalidation)
-        })?;
-        let candidate = &self.candidates[order[position]];
-        order[position..].rotate_left(1);
-        Some((candidate.record.clone(), candidate.identity))
+            {
+                return Some((candidate.record.clone(), candidate.identity));
+            }
+        }
+        None
     }
 
     pub(super) fn insert(
@@ -311,13 +327,16 @@ impl SharingCache {
             identity,
             revalidation,
         };
-        let count = self.candidates.len();
-        if count == CAPACITY {
-            self.candidates[self.order[0]] = candidate;
-            self.order.rotate_left(1);
+        // Keep the most recent insertions in a ring. No candidate moves on a hit.
+        let slot = self.next;
+        self.next = (slot + 1) % CAPACITY;
+        let bit = 1 << slot;
+        if self.candidates.len() == CAPACITY {
+            self.buckets[self.candidates[slot].key.bucket()] &= !bit;
+            self.candidates[slot] = candidate;
         } else {
-            self.order[count] = count;
             self.candidates.push(candidate);
         }
+        self.buckets[self.candidates[slot].key.bucket()] |= bit;
     }
 }
