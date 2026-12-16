@@ -1102,7 +1102,7 @@ impl PlaybackManagerInner {
         let clock_was_stopped_by_the_rate = self.core.playback_rate == 0.0;
         self.core.playback_rate = rate;
         self.core.clock.set_playback_rate(rate);
-        if clock_was_stopped_by_the_rate && rate != 0.0 && self.handler.is_playing() {
+        if clock_was_stopped_by_the_rate && rate != 0.0 && self.handler.state() == PlaybackState::Playing {
             self.core.notify_video_sinks_of_clock_resumption();
         }
         self.update_pipeline_state();
