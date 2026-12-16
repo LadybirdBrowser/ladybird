@@ -34,7 +34,9 @@ pub(in crate::codegen) enum CacheProbe {
     GetById {
         cache: u32,
     },
-    PutById,
+    PutById {
+        pc: u32,
+    },
     /// The runtime's `hasOwnProperty` (if `own`) or `in` helper, which
     /// takes the object in input 0 and the key in input 1.
     HasProperty {
@@ -589,6 +591,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         &mut self,
         node: NodeId,
         executable: u32,
+        pc: u32,
         cache_index: u32,
         name_index: u32,
     ) -> Result<(), CompileFailure> {
@@ -604,7 +607,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.deferred_cache_probes.push(DeferredCacheProbe {
                 node,
                 executable,
-                probe: CacheProbe::PutById,
+                probe: CacheProbe::PutById { pc },
                 entry: probe,
                 hit: stored,
                 miss: failure.0,
@@ -894,11 +897,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         for deferred in self.deferred_cache_probes.take() {
             self.emitting = Some(deferred.node);
             self.masm.bind(deferred.entry);
-            let pc = self.graph.node(deferred.node).pc;
             self.emit_cache_probe(
                 deferred.node,
                 deferred.executable,
-                pc,
                 deferred.probe,
                 deferred.hit,
                 deferred.miss,
@@ -913,7 +914,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         &mut self,
         node: NodeId,
         executable: u32,
-        pc: u32,
         probe: CacheProbe,
         resume: Label,
         slow: Label,
@@ -948,7 +948,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 self.masm.jump(hit);
                 self.masm.bind(missed);
             }
-            CacheProbe::PutById => {
+            CacheProbe::PutById { pc } => {
                 let source = self.input(node, 1);
                 let record = self.locals.record;
                 self.masm.store64(&self.local_address(record), base);

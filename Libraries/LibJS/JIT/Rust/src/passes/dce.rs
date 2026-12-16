@@ -109,20 +109,19 @@ mod tests {
     fn unused_cycles_of_pure_values_are_removed() {
         let mut graph = Graph::default();
         graph.add_block(Block::default());
-        let constant = graph.add(Op::Constant(1), &[], Some(Repr::Int32), 0);
-        let phi = graph.add(Op::Phi, &[], Some(Repr::Int32), 0);
+        let constant = graph.add(Op::Constant(1), &[], Some(Repr::Int32));
+        let phi = graph.add(Op::Phi, &[], Some(Repr::Int32));
         let add = graph.add(
             Op::Int32Binary {
                 op: BinaryOp::BitwiseOr,
             },
             &[phi, constant],
             Some(Repr::Int32),
-            0,
         );
         graph.nodes[phi.index()].inputs.assign(&[phi, add]);
         graph.blocks[0].phis.push(phi);
         graph.blocks[0].body.push(add);
-        let returned = graph.add(Op::Return, &[constant], None, 0);
+        let returned = graph.add(Op::Return, &[constant], None);
         graph.blocks[0].control = Some(returned);
         remove_dead_nodes(&mut graph, crate::test_zone());
         assert!(graph.blocks[0].phis.is_empty());
@@ -139,8 +138,8 @@ mod tests {
         let left = graph.add_block(Block::default());
         let right = graph.add_block(Block::default());
         let join = graph.add_block(Block::default());
-        let one = graph.add(Op::Constant(1), &[], Some(Repr::Int32), 0);
-        let add = graph.add(Op::Int32Binary { op: BinaryOp::Add }, &[one, one], Some(Repr::Int32), 0);
+        let one = graph.add(Op::Constant(1), &[], Some(Repr::Int32));
+        let add = graph.add(Op::Int32Binary { op: BinaryOp::Add }, &[one, one], Some(Repr::Int32));
         let frame = graph.add_frame_state(FrameState {
             executable: 0,
             pc: 0,
@@ -161,16 +160,15 @@ mod tests {
             },
             &[add, one],
             None,
-            0,
         );
         graph.blocks[entry.index()].control = Some(branch);
         for block in [left, right] {
             graph.blocks[block.index()].predecessors.push(entry);
-            let jump = graph.add(Op::Jump { target: join }, &[], None, 0);
+            let jump = graph.add(Op::Jump { target: join }, &[], None);
             graph.blocks[block.index()].control = Some(jump);
             graph.blocks[join.index()].predecessors.push(block);
         }
-        let returned = graph.add(Op::Return, &[one], None, 0);
+        let returned = graph.add(Op::Return, &[one], None);
         graph.blocks[join.index()].control = Some(returned);
 
         let sweep = run(&mut graph, crate::test_zone());
@@ -183,8 +181,8 @@ mod tests {
     fn shared_frame_states_keep_nested_virtual_object_properties_alive() {
         let mut graph = Graph::default();
         graph.add_block(Block::default());
-        let constant = graph.add(Op::Constant(1), &[], Some(Repr::Int32), 0);
-        let boxed = graph.add(Op::BoxInt32, &[constant], Some(Repr::Tagged), 0);
+        let constant = graph.add(Op::Constant(1), &[], Some(Repr::Int32));
+        let boxed = graph.add(Op::BoxInt32, &[constant], Some(Repr::Tagged));
         let object = graph.add(
             Op::VirtualObject {
                 kind: crate::ir::VirtualObjectKind::Object {
@@ -194,7 +192,6 @@ mod tests {
             },
             &[boxed],
             Some(Repr::Tagged),
-            0,
         );
         let state = FrameState {
             executable: 0,
@@ -215,11 +212,11 @@ mod tests {
         });
         graph.blocks[0].body.push(boxed);
         for _ in 0..2 {
-            let check = graph.add(Op::CheckObject, &[boxed], Some(Repr::Tagged), 0);
+            let check = graph.add(Op::CheckObject, &[boxed], Some(Repr::Tagged));
             graph.nodes[check.index()].frame_state = Some(frame);
             graph.blocks[0].body.push(check);
         }
-        let returned = graph.add(Op::Return, &[constant], None, 0);
+        let returned = graph.add(Op::Return, &[constant], None);
         graph.blocks[0].control = Some(returned);
         let sweep = run(&mut graph, crate::test_zone());
         assert!(!sweep.live_frames[unused.index()]);

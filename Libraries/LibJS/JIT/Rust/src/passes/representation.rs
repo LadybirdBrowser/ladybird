@@ -403,12 +403,7 @@ fn convert_int32(graph: &mut Graph, integer: NodeId) -> NodeId {
                 .map(|position| (index, position + 1))
         })
         .expect("values are in blocks");
-    let converted = graph.add(
-        Op::Int32ToFloat64,
-        &[integer],
-        Some(Repr::Float64),
-        graph.node(integer).pc,
-    );
+    let converted = graph.add(Op::Int32ToFloat64, &[integer], Some(Repr::Float64));
     graph.blocks[block].body.insert(position, converted);
     converted
 }
@@ -420,7 +415,7 @@ fn box_phi(graph: &mut Graph, unboxed: &Unboxed, phi: NodeId) -> NodeId {
         .iter()
         .position(|block| block.phis.contains(&phi))
         .expect("phis are in blocks");
-    let boxed = graph.add(unboxed.box_op.clone(), &[phi], Some(Repr::Tagged), graph.node(phi).pc);
+    let boxed = graph.add(unboxed.box_op.clone(), &[phi], Some(Repr::Tagged));
     graph.blocks[block].body.insert(0, boxed);
     boxed
 }

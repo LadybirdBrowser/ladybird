@@ -1090,7 +1090,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     }
 
     fn add_phi(&mut self, inputs: &[NodeId]) -> NodeId {
-        let phi = self.graph.add(Op::Phi, inputs, Some(Repr::Tagged), self.function.pc);
+        let phi = self.graph.add(Op::Phi, inputs, Some(Repr::Tagged));
         self.graph.blocks[self.block.index()].phis.push(phi);
         phi
     }
@@ -1103,8 +1103,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         inputs: &[NodeId],
         repr: Option<Repr>,
     ) -> NodeId {
-        let pc = self.graph.control(block).pc;
-        let node = self.graph.add(op, inputs, repr, pc);
+        let node = self.graph.add(op, inputs, repr);
         self.graph.blocks[block.index()].body.push(node);
         node
     }
@@ -1311,7 +1310,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
 
     fn emit(&mut self, op: Op<'z>, inputs: &[NodeId], repr: Option<Repr>) -> NodeId {
         debug_assert!(!op.is_control());
-        let node = self.graph.add(op, inputs, repr, self.function.pc);
+        let node = self.graph.add(op, inputs, repr);
         self.graph.blocks[self.block.index()].body.push(node);
         self.note_shape_changes(node);
         node
@@ -1357,7 +1356,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
 
     fn set_control(&mut self, op: Op<'z>, inputs: &[NodeId]) -> NodeId {
         debug_assert!(op.is_control());
-        let node = self.graph.add(op, inputs, None, self.function.pc);
+        let node = self.graph.add(op, inputs, None);
         let block = &mut self.graph.blocks[self.block.index()];
         assert!(block.control.is_none(), "a block has one control node");
         block.control = Some(node);

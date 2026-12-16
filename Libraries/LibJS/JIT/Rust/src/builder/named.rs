@@ -68,6 +68,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let stored = self.emit(
             Op::ProbePropertyStore {
                 executable,
+                pc: self.function.pc,
                 cache,
                 property,
             },

@@ -891,7 +891,7 @@ fn exit_locations_are_sorted_separately_for_each_frame() {
 
     let mut graph = Graph::default();
     graph.add_block(Block::default());
-    let mut constant = |n| graph.add(Op::Constant(value::int32(n)), &[], Some(Repr::Tagged), 0);
+    let mut constant = |n| graph.add(Op::Constant(value::int32(n)), &[], Some(Repr::Tagged));
     let first = constant(1);
     let second = constant(2);
     let callee = constant(3);
@@ -921,7 +921,6 @@ fn exit_locations_are_sorted_separately_for_each_frame() {
         },
         &[],
         None,
-        0,
     );
     graph.nodes[exit.index()].frame_state = Some(inner);
     graph.blocks[0].control = Some(exit);
@@ -1025,8 +1024,8 @@ fn the_verifier_finds_values_reloaded_from_frame_slots_that_do_not_hold_them() {
 
     // A store to the slot, which nothing may do, makes it hold another value.
     let mut stored = graph.clone_in(crate::test_zone());
-    let undefined = stored.add(Op::Constant(value::UNDEFINED), &[], Some(Repr::Tagged), 0);
-    let store = stored.add(Op::StoreSlot { slot: a(0).raw() }, &[undefined], None, 0);
+    let undefined = stored.add(Op::Constant(value::UNDEFINED), &[], Some(Repr::Tagged));
+    let store = stored.add(Op::StoreSlot { slot: a(0).raw() }, &[undefined], None);
     let block = stored
         .blocks
         .iter()

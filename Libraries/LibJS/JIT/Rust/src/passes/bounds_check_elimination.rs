@@ -695,13 +695,12 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
     let mut guard_nodes = ZoneVec::new_in(work);
     for (value, bound) in guards.iter().copied() {
         let count = graph.typed_constant(u64::from((bound as i32).cast_unsigned()), Repr::Int32);
-        let (frame_state, pc) = (graph.node(value).frame_state, graph.node(value).pc);
+        let frame_state = graph.node(value).frame_state;
         let guard = graph.add_node(Node {
             op: Op::CheckBounds,
             inputs: graph.list(&[value, count]),
             repr: Some(Repr::Int32),
             frame_state,
-            pc,
         });
         let block = graph
             .blocks
@@ -726,7 +725,6 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                 Op::Int32WrappingBinary { op: BinaryOp::Add },
                 &[value, offset],
                 Some(Repr::Int32),
-                graph.node(shift).pc,
             );
             let body = &mut graph.blocks[block.index()].body;
             let position = body

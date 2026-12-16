@@ -161,13 +161,13 @@ mod tests {
     fn hash_collisions_do_not_make_different_nodes_equivalent() {
         let mut graph = Graph::default();
         graph.add_block(Block::default());
-        let a = graph.add(Op::Constant(1), &[], Some(Repr::Int32), 0);
-        let b = graph.add(Op::Constant(2), &[], Some(Repr::Int32), 0);
-        let first = graph.add(Op::BoxInt32, &[a], Some(Repr::Tagged), 0);
-        let different_input = graph.add(Op::BoxInt32, &[b], Some(Repr::Tagged), 0);
-        let different_operation = graph.add(Op::Int32ToFloat64, &[a], Some(Repr::Float64), 0);
-        let duplicate = graph.add(Op::BoxInt32, &[a], Some(Repr::Tagged), 0);
-        let returned = graph.add(Op::Return, &[duplicate], None, 0);
+        let a = graph.add(Op::Constant(1), &[], Some(Repr::Int32));
+        let b = graph.add(Op::Constant(2), &[], Some(Repr::Int32));
+        let first = graph.add(Op::BoxInt32, &[a], Some(Repr::Tagged));
+        let different_input = graph.add(Op::BoxInt32, &[b], Some(Repr::Tagged));
+        let different_operation = graph.add(Op::Int32ToFloat64, &[a], Some(Repr::Float64));
+        let duplicate = graph.add(Op::BoxInt32, &[a], Some(Repr::Tagged));
+        let returned = graph.add(Op::Return, &[duplicate], None);
         graph.blocks[0]
             .body
             .assign(&[first, different_input, different_operation, duplicate]);
@@ -183,9 +183,9 @@ mod tests {
         let entry = graph.add_block(Block::default());
         let left = graph.add_block(Block::default());
         let right = graph.add_block(Block::default());
-        let a = graph.add(Op::Constant(1), &[], Some(Repr::Int32), 0);
-        let b = graph.add(Op::Constant(2), &[], Some(Repr::Int32), 0);
-        let common = graph.add(Op::BoxInt32, &[a], Some(Repr::Tagged), 0);
+        let a = graph.add(Op::Constant(1), &[], Some(Repr::Int32));
+        let b = graph.add(Op::Constant(2), &[], Some(Repr::Int32));
+        let common = graph.add(Op::BoxInt32, &[a], Some(Repr::Tagged));
         let branch = graph.add(
             Op::Branch {
                 condition: crate::ir::BranchCondition::Bool,
@@ -194,14 +194,13 @@ mod tests {
             },
             &[],
             None,
-            0,
         );
         graph.blocks[entry.index()].body.push(common);
         graph.blocks[entry.index()].control = Some(branch);
         for block in [left, right] {
-            let local = graph.add(Op::BoxInt32, &[b], Some(Repr::Tagged), 0);
-            let duplicate = graph.add(Op::BoxInt32, &[a], Some(Repr::Tagged), 0);
-            let returned = graph.add(Op::Return, &[duplicate], None, 0);
+            let local = graph.add(Op::BoxInt32, &[b], Some(Repr::Tagged));
+            let duplicate = graph.add(Op::BoxInt32, &[a], Some(Repr::Tagged));
+            let returned = graph.add(Op::Return, &[duplicate], None);
             graph.blocks[block.index()].predecessors.push(entry);
             graph.blocks[block.index()].body.assign(&[local, duplicate]);
             graph.blocks[block.index()].control = Some(returned);

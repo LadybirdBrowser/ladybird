@@ -31,7 +31,6 @@ fn node<'z>(graph: &mut Graph<'z>, op: Op<'z>, inputs: Vec<NodeId>, repr: Option
         inputs: graph.list(&inputs),
         repr,
         frame_state: None,
-        pc: 0,
     })
 }
 
@@ -1047,8 +1046,8 @@ fn uses_in_the_body_and_control_share_a_box_of_an_unboxed_phi() {
     let one = graph.constant(crate::ir::value::int32(1));
     let two = graph.constant(crate::ir::value::int32(2));
     graph.nodes[phi.index()].inputs.assign(&[one, two]);
-    let check = graph.add(Op::CheckInt32, &[phi], Some(Repr::Int32), 0);
-    let same = graph.add(Op::SameValue, &[condition, phi], Some(Repr::Bool), 0);
+    let check = graph.add(Op::CheckInt32, &[phi], Some(Repr::Int32));
+    let same = graph.add(Op::SameValue, &[condition, phi], Some(Repr::Bool));
     graph.blocks[3].body.assign(&[check, same]);
     let ret = graph.blocks[3].control.unwrap();
 
@@ -1594,20 +1593,19 @@ fn another_dead_code_sweep_depends_on_changes_to_the_graph() {
         },
         &[],
         Some(Repr::Tagged),
-        0,
     );
     graph.blocks[0].body.push(allocation);
     assert!(sweep(&mut graph, Run::EscapeAnalysis, false));
     assert!(!graph.blocks[0].body.contains(&allocation));
 
-    let guard = graph.add(Op::AssumeLegacyArgumentsUnread, &[], None, 0);
+    let guard = graph.add(Op::AssumeLegacyArgumentsUnread, &[], None);
     graph.blocks[0].body.push(guard);
     graph.legacy_arguments_guards.push((guard, graph.list(&[condition])));
     assert!(sweep(&mut graph, Run::EscapeAnalysis, false));
     assert!(!graph.blocks[0].body.contains(&guard));
 
     // Returning the condition makes both arms of the diamond redundant.
-    graph.blocks[3].control = Some(graph.add(Op::Return, &[condition], None, 0));
+    graph.blocks[3].control = Some(graph.add(Op::Return, &[condition], None));
     let needed = sweep(&mut graph, Run::DeadCodeElimination, true);
     assert!(needed);
     assert!(sweep(&mut graph, Run::EscapeAnalysis, needed));
@@ -1619,16 +1617,16 @@ fn unboxing_phis_keeps_new_checks_of_still_tagged_inputs() {
     use crate::code::ResumeMode;
     use crate::ir::{FrameState, value};
     let (mut graph, _) = diamond();
-    let mut constant = |bits| graph.add(Op::Constant(bits), &[], Some(Repr::Tagged), 0);
+    let mut constant = |bits| graph.add(Op::Constant(bits), &[], Some(Repr::Tagged));
     let half = constant(0.5f64.to_bits());
     let one = constant(value::int32(1));
     let yes = constant(value::TRUE);
     let no = constant(value::FALSE);
     let number = graph.blocks[3].phis[0];
     graph.nodes[number.index()].inputs.assign(&[half, one]);
-    let boolean = graph.add(Op::Phi, &[yes, no], Some(Repr::Tagged), 0);
+    let boolean = graph.add(Op::Phi, &[yes, no], Some(Repr::Tagged));
     graph.blocks[3].phis.push(boolean);
-    let check = graph.add(Op::CheckNumber, &[number], Some(Repr::Float64), 0);
+    let check = graph.add(Op::CheckNumber, &[number], Some(Repr::Float64));
     graph.blocks[3].body.push(check);
 
     // One arm passes the still tagged number to a phi that needs an integer.
@@ -1651,13 +1649,12 @@ fn unboxing_phis_keeps_new_checks_of_still_tagged_inputs() {
         },
         &[boolean],
         None,
-        0,
     ));
     for index in 4..=5 {
-        graph.blocks[index].control = Some(graph.add(Op::Jump { target: BlockId(7) }, &[], None, 0));
+        graph.blocks[index].control = Some(graph.add(Op::Jump { target: BlockId(7) }, &[], None));
     }
-    graph.blocks[6].control = Some(graph.add(Op::Return, &[no], None, 0));
-    let integer = graph.add(Op::Phi, &[number, one], Some(Repr::Tagged), 0);
+    graph.blocks[6].control = Some(graph.add(Op::Return, &[no], None));
+    let integer = graph.add(Op::Phi, &[number, one], Some(Repr::Tagged));
     graph.blocks[7].phis.push(integer);
     let frame = graph.add_frame_state(FrameState {
         executable: 0,
@@ -1674,10 +1671,10 @@ fn unboxing_phis_keeps_new_checks_of_still_tagged_inputs() {
         ..graph.frame_state(frame).clone()
     }));
     graph.blocks[7].start_frame_state = Some(frame);
-    let checked = graph.add(Op::CheckInt32, &[integer], Some(Repr::Int32), 0);
+    let checked = graph.add(Op::CheckInt32, &[integer], Some(Repr::Int32));
     graph.nodes[checked.index()].frame_state = Some(frame);
     graph.blocks[7].body.push(checked);
-    graph.blocks[7].control = Some(graph.add(Op::Return, &[integer], None, 0));
+    graph.blocks[7].control = Some(graph.add(Op::Return, &[integer], None));
 
     verify(&graph).unwrap();
     super::representation::run(&mut graph, crate::test_zone());

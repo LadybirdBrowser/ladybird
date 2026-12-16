@@ -168,7 +168,6 @@ pub fn run(graph: &mut Graph, layout: &FrameLayout, work: &Zone) {
         return;
     };
     graph.blocks[entry_block].body.retain(|node| *node != entry_node);
-    let entry_pc = graph.node(entry_node).pc;
 
     let block_count = graph.blocks.len();
     let osr_blocks = ZoneVec::from_iter_in(graph.osr_entries.iter().map(|(_, block)| *block), work);
@@ -244,7 +243,7 @@ pub fn run(graph: &mut Graph, layout: &FrameLayout, work: &Zone) {
     // initialization at most.
     insertions.sort_unstable_by_key(|(block, index, _)| (*block, *index));
     for (block, index, op) in insertions.into_iter().rev() {
-        let node = graph.add(op, &[], None, entry_pc);
+        let node = graph.add(op, &[], None);
         graph.blocks[block].body.insert(index, node);
     }
     graph.slow_paths_initializing_frame.assign(&slow_paths);

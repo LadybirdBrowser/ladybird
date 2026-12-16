@@ -1384,7 +1384,6 @@ mod tests {
                 inputs: ak::ZoneVec::new_in(crate::test_zone()),
                 repr: Some(repr),
                 frame_state: None,
-                pc: 0,
             });
         }
         let value = NodeId(1);
