@@ -21,7 +21,6 @@ use crate::dom::attributes::RepeatedAttributes;
 use crate::dom::attributes::append_attributes_to_new_element;
 use crate::dom::attributes::release_qualified_name;
 use crate::dom::element_factory::ElementRegistry;
-use crate::dom::element_factory::create_an_element;
 use crate::dom::element_factory::create_an_uncustomized_html_element;
 use crate::dom::element_factory::create_element_in_html_namespace;
 use crate::dom::element_interface::html_element_interface;
@@ -41,9 +40,8 @@ use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::FlyStringField;
 use crate::dom::strings::units_contain_ascii;
-use crate::html::form_controls::is_resettable;
+use crate::html::form_controls::is_resettable_html_element_class;
 use crate::html::form_controls::run_reset_algorithm_of_new_element;
-use crate::html::form_owner::is_form_associated_element;
 use crate::html::parser::insert_node_for_parser;
 use crate::html::parser::utf16_view_from_ffi;
 use crate::html::text_control::INPUT_PARSER_IS_APPENDING_ATTRIBUTES;
@@ -200,8 +198,8 @@ fn make_string(input: Utf16View<'_>, start: u32, length: u32, is_ascii: bool) ->
 /// What making the elements of a tag name of the fragment takes.
 struct TagInterface {
     qualified_name: NonNull<QualifiedNameImpl>,
-    /// The element interface for the name, or none for a name that can have a custom element definition.
-    interface: Option<NodeClassId>,
+    interface: NodeClassId,
+    resettable: bool,
     repeated_attributes: Option<RepeatedAttributes>,
 }
 
@@ -265,12 +263,14 @@ fn build(
             unsafe { qualified_name::ensure(main_thread, tag_name, 0, namespace::HTML.raw_identity()) };
         // SAFETY: The name is held.
         let local_name = unsafe { qualified_name.as_ref() }.local_name();
-        // NB: The scanner takes no custom element names, which all hold a hyphen. One that it took
-        //     regardless would get its definition looked up.
-        let interface = (!units_contain_ascii(local_name.units(), b'-')).then(|| html_element_interface(local_name));
+        // The scanner only accepts built-in tags without an is attribute. No custom element
+        // definition can apply, so the interface alone tells whether to run the reset algorithm.
+        assert!(!units_contain_ascii(local_name.units(), b'-'));
+        let interface = html_element_interface(local_name);
         tag_interfaces.push(TagInterface {
             qualified_name,
             interface,
+            resettable: is_resettable_html_element_class(interface),
             repeated_attributes: None,
         });
     }
@@ -281,16 +281,12 @@ fn build(
                 let tag_interface = &mut tag_interfaces[usize::from(tag_slot)];
                 // SAFETY: The name is held.
                 let name = unsafe { tag_interface.qualified_name.as_ref() };
-                let element = match tag_interface.interface {
-                    Some(interface) => {
-                        create_an_uncustomized_html_element(main_thread, document, interface, name, registry)
-                    }
-                    None => create_an_element(main_thread, document, name, None, false, registry),
-                };
+                let element =
+                    create_an_uncustomized_html_element(main_thread, document, tag_interface.interface, name, registry);
                 if operation.length > 0 {
                     // OPTIMIZATION: An input element leaves the steps for its checked and value attributes to the reset
                     //               algorithm, which runs below. The scanner only takes the Text and Checkbox states.
-                    let is_input = element.class_id() == NodeClassId::HTMLInputElement;
+                    let is_input = tag_interface.interface == NodeClassId::HTMLInputElement;
                     if is_input {
                         text_control_core(&element).set(INPUT_PARSER_IS_APPENDING_ATTRIBUTES, true);
                     }
@@ -372,7 +368,7 @@ fn build(
                 }
                 // OPTIMIZATION: The element is new, not connected and not styled, so the reset skips the steps that can
                 //               do nothing for it.
-                if is_form_associated_element(element) && is_resettable(element) {
+                if tag_interface.resettable {
                     run_reset_algorithm_of_new_element(main_thread, element);
                 }
                 match parent {

@@ -45,12 +45,17 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
+/// Whether the interface itself makes an HTML element resettable.
+#[inline]
+pub(crate) fn is_resettable_html_element_class(class: NodeClassId) -> bool {
+    ladybird_html_element_categories[class.index()] & HTML_ELEMENT_IS_RESETTABLE != 0
+}
+
 /// Whether `element`, a form-associated element, is resettable.
 /// https://html.spec.whatwg.org/multipage/forms.html#category-reset
 #[inline(always)]
 pub(crate) fn is_resettable(element: NodeRef) -> bool {
-    ladybird_html_element_categories[element.class_id().index()] & HTML_ELEMENT_IS_RESETTABLE != 0
-        || is_form_associated_custom_element(element)
+    is_resettable_html_element_class(element.class_id()) || is_form_associated_custom_element(element)
 }
 
 /// Invokes the reset algorithm of `element`, a resettable element, which its class defines, in Rust or in C++.
