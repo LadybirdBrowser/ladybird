@@ -4057,10 +4057,20 @@ impl<'pass> GridFormattingContext<'pass> {
                 clamp_to_max_dimension_value(context.content_inline_size(input, None))
             })
         };
-        let sizes = sizing_context::ContentSizes {
+        let mut sizes = sizing_context::ContentSizes {
             min: content_inline_size_under(AvailableSize::MinContent),
             max: content_inline_size_under(AvailableSize::MaxContent),
         };
+        let legend = self.facts(subgrid.box_).rendered_legend();
+        if !legend.is_invalid() {
+            let sizing = self.sizing();
+            let child_constraints =
+                sizing.constraints_for_child_context(subgrid.box_, &self.cells_of(subgrid), constraints);
+            let legend_sizes = sizing
+                .outer_inline_contributions(legend, AvailableSize::Indefinite, child_constraints)
+                .margin_box_contributions();
+            sizes = sizes.largest_of(legend_sizes);
+        }
         self.row_only_subgrid_content_inline_sizes
             .borrow_mut()
             .push((key, sizes));

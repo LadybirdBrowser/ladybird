@@ -34,6 +34,12 @@
     <fieldset><legend>L</legend><div></div></fieldset>
     <div></div>
 </div>
+<div id="wide" style="display: grid; grid-template: auto / max-content; width: min-content">
+    <fieldset style="grid-area: 1 / 1; grid-template: subgrid / none">
+        <legend><div style="width: 200px"></div></legend>
+        <div style="width: 20px; height: 20px"></div>
+    </fieldset>
+</div>
 <script>
     test(() => {
         const grid = document.getElementById("grid");
@@ -98,5 +104,14 @@
         measureLegend();
         fieldset.style.paddingBlock = "5px";
         measureLegend();
+
+        const wide = document.getElementById("wide");
+        const rowSubgrid = wide.firstElementChild;
+        println(`${wide.offsetWidth} ${rowSubgrid.offsetWidth}`);
+        wide.style.gridTemplateColumns = "min-content";
+        rowSubgrid.querySelector("legend").style.cssText = "margin: 0 10px; padding: 0 5px";
+        println(`${wide.offsetWidth} ${rowSubgrid.offsetWidth}`);
+        rowSubgrid.lastElementChild.style.width = "250px";
+        println(`${wide.offsetWidth} ${rowSubgrid.offsetWidth}`);
     });
 </script>
