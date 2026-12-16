@@ -66,6 +66,10 @@
 #    include "AccessibilityInterface.h"
 #endif
 
+#if defined(AK_OS_WINDOWS)
+#    include <UI/Qt/TouchpadGesturesWindows.h>
+#endif
+
 #include <QAction>
 #include <QApplication>
 #include <QCursor>
@@ -2336,6 +2340,9 @@ void WebContentView::showEvent(QShowEvent* event)
 {
     WebContentViewBase::showEvent(event);
     set_system_visibility_state(Web::HTML::VisibilityState::Visible);
+#if defined(AK_OS_WINDOWS)
+    take_touchpad_gestures_in_window_of(*this);
+#endif
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
     // A frame may have arrived before this view had a native view for the page host to attach its layer to.
     schedule_repaint();
