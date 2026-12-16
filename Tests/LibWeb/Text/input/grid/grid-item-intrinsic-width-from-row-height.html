@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { width: 1200px; }
+    .wrapper { display: inline-block; }
+    .carousel { display: grid; grid-auto-flow: column; grid-auto-columns: min-content; width: max-content; }
+    .item { display: flex; flex-direction: column; width: min-content; }
+    .card { display: grid; height: 448px; }
+    .box { width: min-content; height: 100%; aspect-ratio: 1; }
+    picture { display: inline-flex; width: 100%; height: 100%; min-width: 1px; }
+    img { display: block; width: 100%; height: 100%; }
+</style>
+<template>
+    <picture><img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1000' height='1000'/%3E"></picture>
+</template>
+<div class="wrapper" id="carousel">
+    <div class="carousel">
+        <div class="item">
+            <div class="card"><div class="box image"></div></div>
+            <div style="width: 0; min-width: 100%">Caption</div>
+        </div>
+    </div>
+</div>
+<div class="wrapper" id="flex">
+    <div class="item"><div class="card"><div class="box image"></div></div></div>
+</div>
+<div class="wrapper" id="grid">
+    <div class="carousel"><div class="card"><div class="box image"></div></div></div>
+</div>
+<div class="wrapper" id="picture"><div class="card"><div class="box image"></div></div></div>
+<div class="wrapper" id="empty"><div class="card"><div class="box"></div></div></div>
+<div class="wrapper" id="percent">
+    <div class="card"><div class="box"><div style="width: 100%; height: 100%; min-width: 1px"></div></div></div>
+</div>
+<div class="wrapper" id="block"><div style="height: 448px"><div class="box image"></div></div></div>
+<div class="wrapper" id="height"><div class="box image" style="height: 448px"></div></div>
+<div class="wrapper" id="auto"><div class="card"><div class="box image" style="width: auto"></div></div></div>
+<div class="wrapper" id="child">
+    <div class="card"><div class="box"><div style="width: 1px; height: 10px"></div></div></div>
+</div>
+<div class="card" id="definite" style="width: 600px"><div class="box"></div></div>
+<div class="wrapper" id="rows"><div class="card" style="grid-template-rows: auto auto"><div class="box"></div></div></div>
+<div class="wrapper" id="start"><div class="card" style="align-content: start"><div class="box"></div></div></div>
+<div class="wrapper" id="max"><div class="card"><div class="box" style="width: max-content"></div></div></div>
+<div class="wrapper" id="fit"><div class="card"><div class="box" style="width: fit-content"></div></div></div>
+<div class="wrapper" id="half"><div class="card"><div class="box" style="height: 50%"></div></div></div>
+<div class="wrapper" id="fixed"><div class="card" style="grid-template-rows: 300px"><div class="box"></div></div></div>
+<div class="wrapper" id="border">
+    <div class="card"><div class="box" style="box-sizing: border-box; padding: 5px 10px"></div></div>
+</div>
+<script>
+    for (const box of document.querySelectorAll(".image"))
+        box.append(document.querySelector("template").content.cloneNode(true));
+
+    asyncTest(done => {
+        window.addEventListener("load", () => {
+            for (const wrapper of document.querySelectorAll(".wrapper, #definite"))
+                println(`${wrapper.id}: ${wrapper.offsetWidth} ${wrapper.querySelector(".box").offsetWidth}`);
+            done();
+        });
+    });
+</script>
