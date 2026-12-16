@@ -26,7 +26,7 @@ use crate::runtime::generator_object::{GeneratingFunction, PendingCompletion};
 use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::native_function::NativeFunction;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
-use crate::runtime::promise::{Promise, promise_resolve};
+use crate::runtime::promise::{Promise, PromiseState, promise_resolve};
 use crate::runtime::promise_capability::PromiseCapability;
 use crate::runtime::realm::Realm;
 
@@ -181,13 +181,21 @@ impl AsyncGenerator {
         // 2. Let promise be ? PromiseResolve(%Promise%, value).
         let promise_object = promise_resolve(vm, realm.intrinsics().promise_constructor(vm).upcast(), value)?;
 
+        let promise = promise_object
+            .downcast::<Promise>()
+            .expect("PromiseResolve of %Promise% returns a Promise");
+
         // 3. Let fulfilledClosure be a new Abstract Closure with parameters (v) that captures asyncContext and performs the
         //    following steps when called:
+        // 5. Let rejectedClosure be a new Abstract Closure with parameters (reason) that captures asyncContext and performs the
+        //    following steps when called:
+        // OPTIMIZATION: Both closures differ only in the completion they resume asyncContext with, so one function does for both.
         // 4. Let onFulfilled be CreateBuiltinFunction(fulfilledClosure, 1, "", « »).
-        let on_fulfilled = NativeFunction::create_anonymous(
+        // 6. Let onRejected be CreateBuiltinFunction(rejectedClosure, 1, "", « »).
+        let on_settled = NativeFunction::create_anonymous(
             vm,
-            self.as_gc(),
-            |vm, &generator: &Gc<AsyncGenerator>| {
+            (self.as_gc(), promise),
+            |vm, &(generator, promise): &(Gc<AsyncGenerator>, Gc<Promise>)| {
                 let value = vm.argument(0);
 
                 // a. Let prevContext be the running execution context.
@@ -197,40 +205,17 @@ impl AsyncGenerator {
                 // c. Push asyncContext onto the execution context stack; asyncContext is now the running execution context.
                 vm.push_resumed_execution_context_checking_stack_space(generator.async_generator_context())?;
 
-                // d. Resume the suspended evaluation of asyncContext using NormalCompletion(value) as the result of the operation that
-                //    suspended it.
-                generator.execute(vm, Completion::normal(value));
-
-                // e. Assert: When we reach this step, asyncContext has already been removed from the execution context stack and
-                //    prevContext is the currently running execution context.
-                assert!(vm.running_execution_context() == prev_context);
-
-                // f. Return undefined.
-                Ok(Value::UNDEFINED)
-            },
-            1,
-        );
-
-        // 5. Let rejectedClosure be a new Abstract Closure with parameters (reason) that captures asyncContext and performs the
-        //    following steps when called:
-        // 6. Let onRejected be CreateBuiltinFunction(rejectedClosure, 1, "", « »).
-        let on_rejected = NativeFunction::create_anonymous(
-            vm,
-            self.as_gc(),
-            |vm, &generator: &Gc<AsyncGenerator>| {
-                let reason = vm.argument(0);
-
-                // a. Let prevContext be the running execution context.
-                let prev_context = vm.running_execution_context();
-
-                // b. Suspend prevContext.
-                // c. Push asyncContext onto the execution context stack; asyncContext is now the running execution context.
-                vm.push_resumed_execution_context_checking_stack_space(generator.async_generator_context())?;
-
-                // d. Resume the suspended evaluation of asyncContext using ThrowCompletion(reason) as the result of the operation that
-                //    suspended it.
-                crate::embedding::completion::log_exception_if_enabled(vm, reason);
-                generator.execute(vm, Completion::new(CompletionType::Throw, reason));
+                // 3.d. Resume the suspended evaluation of asyncContext using NormalCompletion(value) as the result of the operation that
+                //      suspended it.
+                // 5.d. Resume the suspended evaluation of asyncContext using ThrowCompletion(reason) as the result of the operation that
+                //      suspended it.
+                let completion = if promise.state() == PromiseState::Fulfilled {
+                    Completion::normal(value)
+                } else {
+                    crate::embedding::completion::log_exception_if_enabled(vm, value);
+                    Completion::new(CompletionType::Throw, value)
+                };
+                generator.execute(vm, completion);
 
                 // e. Assert: When we reach this step, asyncContext has already been removed from the execution context stack and
                 //    prevContext is the currently running execution context.
@@ -243,15 +228,8 @@ impl AsyncGenerator {
         );
 
         // 7. Perform PerformPromiseThen(promise, onFulfilled, onRejected).
-        let promise = promise_object
-            .downcast::<Promise>()
-            .expect("PromiseResolve of %Promise% returns a Promise");
-        promise.perform_then(
-            vm,
-            Value::from_object(on_fulfilled),
-            Value::from_object(on_rejected),
-            None,
-        );
+        let on_settled = Value::from_object(on_settled);
+        promise.perform_then(vm, on_settled, on_settled, None);
 
         // 8. Remove asyncContext from the execution context stack and restore the execution context that is at the top of the
         //    execution context stack as the running execution context.
