@@ -151,7 +151,7 @@ void ServiceWorkerScriptFetch::start(BrowsingSession& session)
     client_context.top_level_traversable_id = m_client.top_level_traversable_id;
     request->set_client_snapshot(make_ref_counted<Web::Fetch::Infrastructure::ClientContextSnapshot>(move(client_context)));
 
-    auto content_blocking = Application::the().content_blocking_enabled() ? NetworkLoader::ContentBlocking::Enabled : NetworkLoader::ContentBlocking::Disabled;
+    auto content_blocking = Application::the().content_blocking_enabled() ? NetworkLoader::ContentBlocking::EnabledWithoutRedirects : NetworkLoader::ContentBlocking::Disabled;
     auto network_loader = NetworkLoader::create(NetworkLoader::client_provider_for(session, {}), content_blocking, MayReadLocalFile::No);
 
     auto weak_fetch = make_weak_ptr();

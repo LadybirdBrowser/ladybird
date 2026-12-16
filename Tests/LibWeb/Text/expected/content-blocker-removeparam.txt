@@ -8,6 +8,10 @@ server saw original query: false
 POST ?a=1 payload
 PUT ?a=1 payload
 blocked
+script: load, original query: false
+worker: load, original query: true
+sharedworker: load, original query: true
+serviceworker: load, original query: true
 cached
 blocked
 blocked

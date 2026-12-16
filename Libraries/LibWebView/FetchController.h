@@ -79,6 +79,7 @@ public:
     enum class ContentBlocking : u8 {
         Disabled,
         Enabled,
+        EnabledWithoutRedirects,
     };
 
     static NonnullRefPtr<NetworkLoader> create(ClientProvider, ContentBlocking, MayReadLocalFile);
@@ -113,6 +114,7 @@ private:
     NetworkLoader(ClientProvider, ContentBlocking, MayReadLocalFile);
 
     virtual bool content_blocking_enabled_for_url(Optional<URL::URL> const&) const override;
+    virtual bool allows_content_blocker_redirects() const override { return m_content_blocking == ContentBlocking::Enabled; }
     RefPtr<Web::Fetch::Engine::NetworkTransportHandle> load_over_the_network(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnCachedBodyAvailable, OnComplete, Requests::RequestClient::TransferLease);
     void load_local_file(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnComplete);
     void load_local_resource(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnComplete);

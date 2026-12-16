@@ -137,7 +137,7 @@ void NetworkLoader::requester_did_close()
 
 bool NetworkLoader::content_blocking_enabled_for_url(Optional<URL::URL> const& top_level_creation_url) const
 {
-    if (m_content_blocking != ContentBlocking::Enabled)
+    if (m_content_blocking == ContentBlocking::Disabled)
         return false;
     if (!top_level_creation_url.has_value())
         return true;

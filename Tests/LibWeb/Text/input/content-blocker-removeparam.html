@@ -47,6 +47,26 @@
             internals.setContentBlockers("/target$removeparam=gclid\n/target?gclid=$important\n@@/target");
             println(await fetch(url + "?gclid=x").then(() => "allowed", () => "blocked"));
 
+            const script = await server.createEcho("GET", "/module.js", {
+                status: 200,
+                headers: { "Content-Type": "application/javascript", "Cache-Control": "no-store" },
+                body: "",
+            });
+            internals.setContentBlockers("/module.js$script,removeparam=version");
+            for (const as of ["script", "worker", "sharedworker", "serviceworker"]) {
+                const link = document.createElement("link");
+                link.rel = "modulepreload";
+                link.as = as;
+                link.href = script + "?as=" + as + "&version=2";
+                const event = await new Promise(resolve => {
+                    link.onload = link.onerror = resolve;
+                    document.head.append(link);
+                });
+                link.remove();
+                const original = await fetch(server.recordedRequestHeadersURL(script) + "?as=" + as + "&version=2");
+                println(`${as}: ${event.type}, original query: ${original.ok}`);
+            }
+
             const cached = await server.createEcho("GET", "/cached-target", {
                 status: 200,
                 headers: { "Cache-Control": "max-age=3600" },

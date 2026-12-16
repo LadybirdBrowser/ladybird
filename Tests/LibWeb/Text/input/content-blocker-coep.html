@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const url = new URL(await server.createEcho("GET", "/ads.js", {
+            status: 200,
+            headers: { "Content-Type": "application/javascript", "Cache-Control": "no-store" },
+            body: "window.executed = true;",
+        }));
+        url.hostname = uniqueLocalhostHostname("ads");
+
+        async function loadScript(name) {
+            const script = document.createElement("script");
+            script.src = url;
+            const event = await new Promise(resolve => {
+                script.onload = script.onerror = resolve;
+                document.head.append(script);
+            });
+            script.remove();
+            const requests = await fetch(server.recordedRequestCountURL(url));
+            println(`${name}: ${event.type}, requests: ${await requests.text()}`);
+        }
+
+        internals.setContentBlockers("/ads.js$script,redirect=noopjs");
+        try {
+            await loadScript("replacement");
+        } finally {
+            internals.setContentBlockers("");
+        }
+        await loadScript("network");
+        println(`executed: ${!!window.executed}`);
+    });
+</script>
