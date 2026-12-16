@@ -734,6 +734,12 @@ pub fn debugger(vm: &Vm, pc: u32) -> SlowPathControl {
     SlowPathControl::continue_at(pc + op::Debugger::LENGTH)
 }
 
+pub fn throw(vm: &Vm, pc: u32, values: &op::ThrowValues) -> SlowPathControl {
+    // A throw statement throws its value anew, even one that was thrown before and never caught by a catch clause.
+    vm.did_throw(values.src, pc);
+    handle_asm_exception(vm, pc, values.src)
+}
+
 pub fn throw_if_tdz(vm: &Vm, pc: u32, values: &op::ThrowIfTDZValues) -> SlowPathControl {
     let value = values.src;
     if value.is_empty() {
