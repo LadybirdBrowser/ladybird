@@ -6,7 +6,6 @@
 
 #include <AK/Error.h>
 #include <AK/StdLibExtras.h>
-#include <AK/StringBuilder.h>
 #include <AK/StringView.h>
 #include <UI/Qt/DownloadPresentation.h>
 
@@ -99,25 +98,23 @@ String download_status_text(WebView::FileDownloader::Download const& download)
                 unitless_download_size_text(*download.total_size, unit),
                 unit.suffix));
         }
-        return MUST(String::formatted("{} downloaded", download_size_text(download.downloaded_size)));
+        return download_size_text(download.downloaded_size);
     };
 
     switch (download.status) {
-    case DownloadStatus::InProgress: {
+    case DownloadStatus::InProgress:
         if (download.is_waiting_to_retry)
-            return MUST(String::formatted("Waiting to retry · {}", downloaded_size_text()));
+            return MUST(String::formatted("Waiting to retry, {} downloaded", downloaded_size_text()));
 
-        StringBuilder builder;
-        builder.append(downloaded_size_text());
         if (auto time_remaining = download.estimated_time_remaining(); time_remaining.has_value())
-            builder.appendff(" · {}", download_time_remaining_text(*time_remaining));
-
-        return MUST(builder.to_string());
-    }
+            return MUST(String::formatted("{}, {}", downloaded_size_text(), download_time_remaining_text(*time_remaining)));
+        if (!download.total_size.has_value() || *download.total_size == 0)
+            return MUST(String::formatted("{} downloaded", downloaded_size_text()));
+        return downloaded_size_text();
     case DownloadStatus::Paused:
         if (download.error.has_value() && !download.error->is_empty())
-            return MUST(String::formatted("Paused · {}", *download.error));
-        return MUST(String::formatted("Paused · {}", downloaded_size_text()));
+            return MUST(String::formatted("Paused: {}", *download.error));
+        return MUST(String::formatted("Paused at {}", downloaded_size_text()));
     case DownloadStatus::Completed:
         // NB: A finished download is the one with nothing else to say, so its status is just its size.
         return download_size_text(download.downloaded_size);
@@ -125,7 +122,7 @@ String download_status_text(WebView::FileDownloader::Download const& download)
         return "Canceled"_string;
     case DownloadStatus::Failed:
         if (download.error.has_value() && !download.error->is_empty())
-            return MUST(String::formatted("Failed · {}", *download.error));
+            return MUST(String::formatted("Failed: {}", *download.error));
         return "Failed"_string;
     }
     VERIFY_NOT_REACHED();
@@ -182,9 +179,9 @@ DownloadsButtonState downloads_button_state(ReadonlySpan<WebView::FileDownloader
     if (state.active_download_count > 0) {
         if (state.active_download_progress.has_value() && unknown_active_download_count == 0) {
             if (state.active_download_count == 1)
-                state.tooltip = MUST(String::formatted("Downloading · {}", download_percent_text(*state.active_download_progress)));
+                state.tooltip = MUST(String::formatted("Downloading ({})", download_percent_text(*state.active_download_progress)));
             else
-                state.tooltip = MUST(String::formatted("{} downloads · {}", state.active_download_count, download_percent_text(*state.active_download_progress)));
+                state.tooltip = MUST(String::formatted("{} downloads ({})", state.active_download_count, download_percent_text(*state.active_download_progress)));
         } else {
             state.tooltip = download_count_text(state.active_download_count, "download in progress"sv, "downloads in progress"sv);
         }
