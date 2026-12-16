@@ -30,10 +30,10 @@ describe("source map correctness after peephole optimizations", () => {
         expect(extractLineNumber(caught, "peepholeJumpElision")).toBe(22);
     });
 
-    // Optimization: JumpIf to JumpFalse conversion.
-    // When a JumpIf's true target is the very next block, it gets replaced
-    // with a JumpFalse to the false target.
-    test("jump-if to jump-false conversion", () => {
+    // JumpFalse to the false target.
+    // When the true target of a branch is the very next block, the branch
+    // only jumps if the condition is false.
+    test("jump-false to the false target", () => {
         function peepholeJumpFalse(x) {
             if (x) {
                 return 1;
@@ -49,11 +49,11 @@ describe("source map correctness after peephole optimizations", () => {
         expect(extractLineNumber(caught, "peepholeJumpFalse")).toBe(41);
     });
 
-    // Optimization: JumpIf to JumpTrue conversion.
-    // The logical OR operator generates a JumpIf where the false target
-    // is the next block (evaluate rhs), so it becomes JumpTrue
+    // JumpTrue to the short-circuit target.
+    // The false target of the logical OR operator's branch is the next block
+    // (evaluate rhs), so the branch only jumps if the condition is true
     // (to the short-circuit target).
-    test("jump-if to jump-true conversion", () => {
+    test("jump-true to the short-circuit target", () => {
         function peepholeJumpTrue(x) {
             let y = x || null;
             y.foo;
@@ -68,7 +68,7 @@ describe("source map correctness after peephole optimizations", () => {
     });
 
     // Optimization: fuse_compare_and_jump.
-    // A comparison (e.g., LessThan) immediately followed by JumpIf is fused
+    // A comparison (e.g., LessThan) immediately followed by a jump is fused
     // into a single instruction (e.g., JumpLessThan). The comparison is
     // rewound, leaving duplicate source map entries at the same offset.
     test("fused compare and jump", () => {

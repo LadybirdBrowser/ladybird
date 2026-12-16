@@ -1785,42 +1785,6 @@ inline fn truthiness_of_other_values(value: Value, if_true: Label, if_false: Lab
     goto if_true;
 }
 
-inline fn jump_if(
-    condition: in Operand,
-    true_target: BytecodeOffset,
-    false_target: BytecodeOffset
-) {
-    let value = load(condition);
-    let take_false = || {
-        jump(false_target);
-    };
-    let take_true = || {
-        jump(true_target);
-    };
-
-    match value {
-        Value<bool> => {
-            branch_bits_set(value, 1, take_true);
-            goto take_false;
-        },
-
-        Value<i32> => {
-            branch_nonzero32(value, take_true);
-            goto take_false;
-        },
-
-        _ => {
-            truthiness_of_other_values(value, take_true, take_false);
-        },
-    }
-}
-
-handler JumpIf(
-    condition: in Operand,
-    true_target: BytecodeOffset,
-    false_target: BytecodeOffset
-) @terminator = jump_if(condition, true_target, false_target);
-
 inline fn jump_true(
     condition: in Operand,
     target: BytecodeOffset

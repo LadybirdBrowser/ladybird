@@ -379,10 +379,9 @@ mod tests {
     fn if_else() {
         let program = assemble(|label| {
             vec![
-                Instruction::JumpIf {
+                Instruction::JumpFalse {
                     condition: r(5),
-                    true_target: label(1),
-                    false_target: label(3),
+                    target: label(3),
                 },
                 Instruction::Mov { dst: l(0), src: r(6) },
                 Instruction::Jump { target: label(4) },

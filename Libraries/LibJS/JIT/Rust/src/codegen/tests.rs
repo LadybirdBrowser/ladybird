@@ -1400,10 +1400,9 @@ mod execution {
                 Instruction::Mov { dst: l(0), src: c(0) },
                 Instruction::Mov { dst: r(6), src: c(0) },
                 Instruction::Jump { target: label(11) },
-                Instruction::JumpIf {
+                Instruction::JumpFalse {
                     condition: a(0),
-                    true_target: label(5),
-                    false_target: label(10),
+                    target: label(10),
                 },
                 Instruction::Mov { dst: r(5), src: c(0) },
                 add(l(0), l(0), r(5)),
@@ -1468,10 +1467,9 @@ mod execution {
     fn truthiness_branches_use_the_fast_paths_and_the_helper() {
         let program = assemble(|label| {
             vec![
-                Instruction::JumpIf {
+                Instruction::JumpFalse {
                     condition: a(0),
-                    true_target: label(1),
-                    false_target: label(2),
+                    target: label(2),
                 },
                 Instruction::Return { value: c(1) },
                 Instruction::Return { value: c(0) },
@@ -1992,17 +1990,6 @@ mod execution {
                     return ReferenceEnd::Returned(if value == value::EMPTY { value::UNDEFINED } else { value });
                 }
                 Instruction::Jump { target } => next_pc = target.0,
-                Instruction::JumpIf {
-                    condition,
-                    true_target,
-                    false_target,
-                } => {
-                    next_pc = if truthy(read(&slots, condition)) {
-                        true_target.0
-                    } else {
-                        false_target.0
-                    };
-                }
                 Instruction::JumpTrue { condition, target } => {
                     if truthy(read(&slots, condition)) {
                         next_pc = target.0;
@@ -2357,10 +2344,9 @@ fn jumps_skip_blocks_that_only_jump_on() {
     // The builder splits the edges of a truthiness branch into blocks of their own, which only jump on.
     let program = assemble(|label| {
         vec![
-            Instruction::JumpIf {
+            Instruction::JumpFalse {
                 condition: a(0),
-                true_target: label(1),
-                false_target: label(2),
+                target: label(2),
             },
             Instruction::Return { value: c(1) },
             Instruction::Return { value: c(0) },
@@ -2482,10 +2468,9 @@ fn aarch64_code_disassembles() {
                 element_count: 2,
                 elements: crate::test_zone().alloc_slice_copy(&[l(0), a(0)]),
             },
-            Instruction::JumpIf {
+            Instruction::JumpFalse {
                 condition: r(6),
-                true_target: label(5),
-                false_target: label(6),
+                target: label(6),
             },
             Instruction::Jump { target: label(2) },
             Instruction::Return { value: l(0) },

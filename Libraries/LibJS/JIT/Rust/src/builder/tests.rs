@@ -272,10 +272,9 @@ fn if_else_merges_with_phis() {
     let program = assemble(|label| {
         vec![
             Instruction::Mov { dst: l(1), src: a(0) },
-            Instruction::JumpIf {
+            Instruction::JumpFalse {
                 condition: r(5),
-                true_target: label(2),
-                false_target: label(4),
+                target: label(4),
             },
             Instruction::Mov { dst: l(0), src: c(0) },
             Instruction::Jump { target: label(5) },
@@ -299,27 +298,27 @@ fn if_else_merges_with_phis() {
         [[B1]] (pc 0) <- [[B0]]:
           BranchTruthy ([[V2]]) -> [[B2]], [[B3]], fallback [[B4]]
         [[B2]] <- [[B1]]:
-          Jump [[B8]]
-        [[B3]] <- [[B1]]:
           Jump [[B7]]
+        [[B3]] <- [[B1]]:
+          Jump [[B8]]
         [[B4]] <- [[B1]]:
           [[V6]]:bool = ToBoolean ([[V2]])
           BranchBool ([[V6]]) -> [[B5]], [[B6]]
         [[B5]] <- [[B4]]:
-          Jump [[B8]]
-        [[B6]] <- [[B4]]:
           Jump [[B7]]
-        [[B7]] (pc 21) <- [[B3]], [[B6]]:
+        [[B6]] <- [[B4]]:
+          Jump [[B8]]
+        [[B7]] (pc 9) <- [[B2]], [[B5]]:
           Jump [[B9]]
-        [[B8]] (pc 13) <- [[B2]], [[B5]]:
+        [[B8]] (pc 17) <- [[B3]], [[B6]]:
           Jump [[B9]]
-        [[B9]] (pc 24) <- [[B7]], [[B8]]:
-          [[V14]] = Phi (#10, #0)
-          [[V15]] = CallSlowPath Exp @24 ([[V14]], [[V1]]) [[[FS0]]]
+        [[B9]] (pc 20) <- [[B7]], [[B8]]:
+          [[V14]] = Phi (#0, #10)
+          [[V15]] = CallSlowPath Exp @20 ([[V14]], [[V1]]) [[[FS0]]]
           [[V16]] = EmptyToUndefined ([[V15]])
           Return ([[V16]])
         frame states:
-          [[FS0]]: pc 24 after -> r6 {} frame [r6]
+          [[FS0]]: pc 20 after -> r6 {} frame [r6]
         ",
     );
 }
@@ -435,10 +434,9 @@ fn no_feedback_exit_covers_the_rest_of_its_block_only() {
         vec![
             add(0),
             add(1),
-            Instruction::JumpIf {
+            Instruction::JumpFalse {
                 condition: r(5),
-                true_target: label(3),
-                false_target: label(5),
+                target: label(5),
             },
             add(2),
             Instruction::Return { value: r(5) },
@@ -609,10 +607,9 @@ fn truthiness_fallback_calls_stay_in_loops() {
     let program = assemble(|label| {
         vec![
             Instruction::Mov { dst: l(0), src: c(0) },
-            Instruction::JumpIf {
+            Instruction::JumpTrueLoop {
                 condition: a(0),
-                true_target: label(1),
-                false_target: label(2),
+                target: label(1),
             },
             Instruction::Return { value: a(0) },
         ]
@@ -728,10 +725,9 @@ fn strict_equality_with_constants_compares_bits_and_feeds_branches_directly() {
                 lhs: l(1),
                 rhs: c(1),
             },
-            Instruction::JumpIf {
+            Instruction::JumpFalse {
                 condition: r(5),
-                true_target: label(4),
-                false_target: label(5),
+                target: label(5),
             },
             Instruction::Return { value: a(0) },
             Instruction::Return { value: l(1) },
@@ -1387,10 +1383,9 @@ pub(crate) mod property_access {
             vec![
                 Instruction::Typeof { dst: r(5), src: a(0) },
                 Instruction::ToString { dst: r(7), value: a(0) },
-                Instruction::JumpIf {
+                Instruction::JumpFalse {
                     condition: a(0),
-                    true_target: label(3),
-                    false_target: label(4),
+                    target: label(4),
                 },
                 Instruction::Return { value: r(5) },
                 Instruction::Return { value: r(7) },
@@ -2401,10 +2396,9 @@ pub(crate) mod inlining {
         let callee = assemble(|label| {
             vec![
                 Instruction::Enter,
-                Instruction::JumpIf {
+                Instruction::JumpFalse {
                     condition: a(0),
-                    true_target: label(2),
-                    false_target: label(3),
+                    target: label(3),
                 },
                 Instruction::Jump { target: label(3) },
                 Instruction::Return { value: r(2) },
@@ -2569,10 +2563,9 @@ pub(crate) mod inlining {
                     keys: r(5),
                     cursor: r(7),
                 },
-                Instruction::JumpIf {
+                Instruction::JumpFalseLoop {
                     condition: l(1),
-                    true_target: label(5),
-                    false_target: label(3),
+                    target: label(3),
                 },
                 Instruction::Return { value: l(0) },
             ]

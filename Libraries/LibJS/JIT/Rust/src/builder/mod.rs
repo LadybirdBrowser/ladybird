@@ -1603,16 +1603,6 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 self.end_with_jump(target)?;
                 return Ok(Some(Flow::Ended));
             }
-            Instruction::JumpIf {
-                condition,
-                true_target,
-                false_target,
-            } => {
-                let if_true = self.block_for_label(true_target)?;
-                let if_false = self.block_for_label(false_target)?;
-                self.build_truthiness_branch(condition, if_true, if_false)?;
-                return Ok(Some(Flow::Ended));
-            }
             Instruction::JumpTrue { condition, target } | Instruction::JumpTrueLoop { condition, target } => {
                 let if_true = self.block_for_label(target)?;
                 let if_false = self.fallthrough_block()?;

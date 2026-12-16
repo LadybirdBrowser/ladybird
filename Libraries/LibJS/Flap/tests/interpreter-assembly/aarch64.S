@@ -30,7 +30,6 @@ asm_dispatch_table:
     .quad asm_handler_GetClassProtoParent
     .quad asm_handler_NewClass
     .quad asm_handler_Jump
-    .quad asm_handler_JumpIf
     .quad asm_handler_JumpTrue
     .quad asm_handler_JumpFalse
     .quad asm_handler_JumpNullish
@@ -237,6 +236,7 @@ asm_dispatch_table:
     .quad asm_handler_JumpStrictlyInequalsLoopRhsInt32
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32
+    .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
@@ -601,10 +601,6 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_Jump_hot_end
     .quad asm_handler_Jump_cold
     .quad asm_handler_Jump_cold_end
-    .quad asm_handler_JumpIf
-    .quad asm_handler_JumpIf_hot_end
-    .quad asm_handler_JumpIf_cold
-    .quad asm_handler_JumpIf_cold_end
     .quad asm_handler_JumpTrue
     .quad asm_handler_JumpTrue_hot_end
     .quad asm_handler_JumpTrue_cold
@@ -1557,6 +1553,10 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_fallback_hot_end
     .quad asm_handler_fallback_cold
     .quad asm_handler_fallback_cold_end
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback_hot_end
+    .quad asm_handler_fallback_cold
+    .quad asm_handler_fallback_cold_end
 
 .text
 
@@ -1964,56 +1964,6 @@ asm_handler_Jump:
     ldr x10, [x19, x9, lsl #3]
     br x10
 asm_handler_Jump_hot_end:
-
-.p2align 4
-asm_handler_JumpIf:
-    ldrb w0, [x21, #1]
-    ldr x0, [x27, x0, lsl #3]
-    lsr x1, x0, #48
-    cmp w1, w23
-    b.ne .Lasm_JumpIf.ssa_block_6
-    tbnz x0, #0, .Lasm_JumpIf.ssa_block_2
-    b .Lasm_JumpIf.ssa_block_1
-.Lasm_JumpIf.ssa_block_6:
-    cmp w1, w22
-    b.ne .Lasm_JumpIf.ssa_block_5
-    cbnz w0, .Lasm_JumpIf.ssa_block_2
-    b .Lasm_JumpIf.ssa_block_1
-.Lasm_JumpIf.ssa_block_5:
-    mov w9, #65529
-    cmp w1, w9
-    b.eq .Lasm_JumpIf.ssa_block_11
-    mov x2, x1
-    and w2, w2, #0xfffe
-    mov w9, #32766
-    cmp w2, w9
-    b.eq .Lasm_JumpIf.ssa_block_1
-    mov w9, #65530
-    cmp w1, w9
-    b.ne .Lasm_JumpIf.ssa_block_10
-    and x0, x0, #0x7ffffffff
-    add x0, x0, x24
-    ldr w0, [x0, #12]
-    cbz w0, .Lasm_JumpIf.ssa_block_1
-    b .Lasm_JumpIf.ssa_block_2
-.Lasm_JumpIf.ssa_block_11:
-    and x0, x0, #0x7ffffffff
-    add x0, x0, x24
-    ldrh w0, [x0, #12]
-    tbz x0, #13, .Lasm_JumpIf.ssa_block_2
-.Lasm_JumpIf.ssa_block_1:
-    ldur w0, [x21, #6]
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpIf.ssa_block_2:
-    ldur w0, [x21, #2]
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-asm_handler_JumpIf_hot_end:
 
 .p2align 4
 asm_handler_JumpTrue:
@@ -9707,15 +9657,6 @@ asm_handler_NewClass_cold_end:
 
 asm_handler_Jump_cold:
 asm_handler_Jump_cold_end:
-asm_handler_JumpIf_cold:
-// Cold paths for JumpIf
-.Lasm_JumpIf.ssa_block_10:
-    bl CSYM(asm_helper_to_boolean)
-    cmp x0, #2
-    b.hs .Lasm_JumpIf.assert_predicate_failure_11
-    cbnz x0, .Lasm_JumpIf.ssa_block_2
-    b .Lasm_JumpIf.ssa_block_1
-asm_handler_JumpIf_cold_end:
 asm_handler_JumpTrue_cold:
 // Cold paths for JumpTrue
 .Lasm_JumpTrue.ssa_block_10:
@@ -20858,8 +20799,6 @@ asm_assertion_failure_traps:
 .Lasm_EnterWithOwnEnvironments.assert_predicate_failure_28:
     brk #0
 .Lasm_EnterWithOwnEnvironments.assert_predicate_failure_62:
-    brk #0
-.Lasm_JumpIf.assert_predicate_failure_11:
     brk #0
 .Lasm_JumpTrue.assert_predicate_failure_13:
     brk #0

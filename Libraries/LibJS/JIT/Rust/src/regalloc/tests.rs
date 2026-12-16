@@ -233,10 +233,9 @@ fn if_else_phis_and_truthiness_fallbacks() {
     let program = assemble(|label| {
         vec![
             Instruction::Mov { dst: l(1), src: a(0) },
-            Instruction::JumpIf {
+            Instruction::JumpFalse {
                 condition: r(5),
-                true_target: label(2),
-                false_target: label(4),
+                target: label(4),
             },
             Instruction::Mov { dst: l(0), src: c(0) },
             Instruction::Jump { target: label(5) },
@@ -302,10 +301,9 @@ fn swapping_loop_phis_go_through_a_temp_slot() {
             Instruction::Enter,
             Instruction::Mov { dst: l(0), src: c(0) },
             Instruction::Mov { dst: l(1), src: c(1) },
-            Instruction::JumpIf {
+            Instruction::JumpFalse {
                 condition: l(0),
-                true_target: label(4),
-                false_target: label(8),
+                target: label(8),
             },
             Instruction::Mov { dst: r(5), src: l(0) },
             Instruction::Mov { dst: l(0), src: l(1) },
@@ -352,11 +350,11 @@ fn swapping_loop_phis_go_through_a_temp_slot() {
           moves s1 -> r1
           v20 Jump
         b8:
-          moves r1 -> r0
-          v21 Return (r0)
-        b9:
           moves r0 -> s2, r1 -> r0, s2 -> r1
-          v22 Jump
+          v21 Jump
+        b9:
+          moves r1 -> r0
+          v22 Return (r0)
         spill slots: 3
         ",
     );
@@ -385,10 +383,9 @@ fn loop_phis_share_spill_slots_with_their_inputs() {
                 arith_feedback: 0,
                 dst: r(6),
             },
-            Instruction::JumpIf {
+            Instruction::JumpFalse {
                 condition: l(0),
-                true_target: label(8),
-                false_target: label(12),
+                target: label(12),
             },
             Instruction::Increment {
                 arith_feedback: 0,
@@ -668,10 +665,9 @@ fn the_verifier_checks_the_representation_of_constants() {
     let move_source = assemble(|label| {
         vec![
             Instruction::Mov { dst: l(1), src: a(0) },
-            Instruction::JumpIf {
+            Instruction::JumpFalse {
                 condition: r(5),
-                true_target: label(2),
-                false_target: label(4),
+                target: label(4),
             },
             Instruction::Mov { dst: l(0), src: c(0) },
             Instruction::Jump { target: label(5) },
@@ -1064,7 +1060,6 @@ impl Random {
 enum Item {
     Plain(Instruction<'static>),
     Jump(usize),
-    JumpIf(Operand, usize, usize),
     JumpTrue(Operand, usize),
     JumpFalse(Operand, usize),
     JumpNullish(Operand, usize, usize),
@@ -1210,11 +1205,10 @@ impl ProgramGenerator {
         self.statements(depth);
         let end = self.items.len();
         self.items[jump_to_end] = Item::Jump(end);
-        self.items[branch] = match self.random.below(5) {
-            0 => Item::JumpIf(condition, then_start, else_start),
-            1 => Item::JumpFalse(condition, else_start),
-            2 => Item::JumpTrue(condition, else_start),
-            3 => Item::JumpNullish(condition, then_start, else_start),
+        self.items[branch] = match self.random.below(4) {
+            0 => Item::JumpFalse(condition, else_start),
+            1 => Item::JumpTrue(condition, else_start),
+            2 => Item::JumpNullish(condition, then_start, else_start),
             _ => Item::JumpLessThan(condition, self.readable(), then_start, else_start),
         };
     }
@@ -1227,9 +1221,8 @@ impl ProgramGenerator {
         self.statements(depth);
         self.items.push(Item::Jump(header));
         let end = self.items.len();
-        self.items[header] = match self.random.below(3) {
+        self.items[header] = match self.random.below(2) {
             0 => Item::JumpFalse(condition, end),
-            1 => Item::JumpIf(condition, body, end),
             _ => Item::JumpLessThan(condition, self.readable(), body, end),
         };
     }
@@ -1255,11 +1248,6 @@ impl ProgramGenerator {
                 .map(|item| match item.clone() {
                     Item::Plain(instruction) => instruction,
                     Item::Jump(target) => Instruction::Jump { target: label(target) },
-                    Item::JumpIf(condition, if_true, if_false) => Instruction::JumpIf {
-                        condition,
-                        true_target: label(if_true),
-                        false_target: label(if_false),
-                    },
                     Item::JumpTrue(condition, target) => Instruction::JumpTrue {
                         condition,
                         target: label(target),

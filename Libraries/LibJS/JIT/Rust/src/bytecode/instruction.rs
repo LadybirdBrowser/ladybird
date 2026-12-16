@@ -408,9 +408,9 @@ mod tests {
     }
 
     #[test]
-    fn decodes_hand_assembled_jump_if() {
+    fn decodes_hand_assembled_jump_nullish() {
         let mut bytes = vec![0; 16];
-        let mut jump = vec![OpCode::JumpIf as u8];
+        let mut jump = vec![OpCode::JumpNullish as u8];
         jump.push(5); // condition
         jump.extend(32u32.to_ne_bytes()); // true_target
         jump.extend(48u32.to_ne_bytes()); // false_target
@@ -422,7 +422,7 @@ mod tests {
         assert_eq!(decoded.next_pc(), 26);
         assert_eq!(
             decoded.instruction,
-            Instruction::JumpIf {
+            Instruction::JumpNullish {
                 condition: operand(5),
                 true_target: Label(32),
                 false_target: Label(48)
@@ -431,8 +431,8 @@ mod tests {
         assert_eq!(jump_targets(&decoded.instruction), [32, 48]);
         assert_eq!(operands_with_roles(&decoded.instruction), [(5, OperandRole::In)]);
         assert!(decoded.instruction.opcode().is_terminator());
-        assert!(OpCode::JumpIf.is_terminator());
-        assert!(!OpCode::JumpIf.can_fall_through());
+        assert!(OpCode::JumpNullish.is_terminator());
+        assert!(!OpCode::JumpNullish.can_fall_through());
         assert!(OpCode::JumpTrue.is_terminator());
         assert!(OpCode::JumpTrue.can_fall_through());
         assert!(!OpCode::Return.can_fall_through());
