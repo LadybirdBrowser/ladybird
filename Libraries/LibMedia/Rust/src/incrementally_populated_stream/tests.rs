@@ -422,6 +422,24 @@ fn add_overlapping_chunks() {
 }
 
 #[test]
+fn overlapping_chunks_keep_the_bytes_already_buffered() {
+    let stream = IncrementallyPopulatedStream::create_empty();
+
+    stream.add_chunk_at(0, &[0xAA; 10]);
+    stream.add_chunk_at(20, &[0xCC; 10]);
+    stream.add_chunk_at(5, &[0xBB; 20]);
+
+    let mut cursor = stream.create_cursor();
+    let mut buffer = [0u8; 30];
+    let bytes_read = cursor.read_into(&mut buffer).unwrap();
+
+    assert_eq!(bytes_read, 30);
+    assert_eq!(buffer[..10], [0xAA; 10]);
+    assert_eq!(buffer[10..20], [0xBB; 10]);
+    assert_eq!(buffer[20..], [0xCC; 10]);
+}
+
+#[test]
 fn add_chunk_at_offset() {
     let event_loop = ManuallyPumpedEventLoop::create();
 
