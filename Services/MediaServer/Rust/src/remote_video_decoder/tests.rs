@@ -1194,6 +1194,14 @@ fn install_transport_requester_on_its_own_thread() {
     });
 }
 
+#[test]
+#[should_panic(expected = "The server broker is set only once")]
+fn the_server_broker_cannot_be_replaced() {
+    let _guard = set_up();
+    let event_loop = ManuallyPumpedEventLoop::create();
+    RemoteVideoDecoder::set_server_broker(event_loop.handle(), None, None);
+}
+
 // Whether the broker launches the real server, which the tests of real_server decode through, or the server of this file.
 static THE_SERVERS_LAUNCHED_ARE_REAL: AtomicBool = AtomicBool::new(false);
 
