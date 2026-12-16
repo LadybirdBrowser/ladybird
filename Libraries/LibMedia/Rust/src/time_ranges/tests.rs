@@ -785,20 +785,31 @@ fn time_ranges_go_as_a_64_bit_count_and_their_ranges() {
 }
 
 #[test]
-fn decoded_time_ranges_are_merged_as_they_are_added() {
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(&4u64.to_ne_bytes());
-    bytes.extend(duration_bytes(0, 700_000_000));
-    bytes.extend(duration_bytes(1, 0));
-    bytes.extend(duration_bytes(0, 0));
-    bytes.extend(duration_bytes(0, 800_000_000));
-    bytes.extend(duration_bytes(3, 0));
-    bytes.extend(duration_bytes(3, 0));
-    bytes.extend(duration_bytes(2, 0));
-    bytes.extend(duration_bytes(2, 500_000_000));
+fn decoded_time_ranges_that_are_not_normalized_are_refused() {
+    let encoded_ranges = |ranges: &[(i64, i64)]| {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&(ranges.len() as u64).to_ne_bytes());
+        for &(start_seconds, end_seconds) in ranges {
+            bytes.extend(duration_bytes(start_seconds, 0));
+            bytes.extend(duration_bytes(end_seconds, 0));
+        }
+        bytes
+    };
+    let refusal = Err(DecodeError::InvalidValue("IPC: Time ranges are not normalized"));
+
+    let out_of_order = encoded_ranges(&[(3, 4), (0, 1)]);
+    assert_eq!(decode::<TimeRanges>(&out_of_order), refusal);
+    let overlapping = encoded_ranges(&[(0, 2), (1, 3)]);
+    assert_eq!(decode::<TimeRanges>(&overlapping), refusal);
+    let touching = encoded_ranges(&[(0, 1), (1, 2)]);
+    assert_eq!(decode::<TimeRanges>(&touching), refusal);
+    let empty = encoded_ranges(&[(0, 1), (2, 2)]);
+    assert_eq!(decode::<TimeRanges>(&empty), refusal);
+
+    let normalized = encoded_ranges(&[(0, 1), (2, 3)]);
     assert_eq!(
-        decode::<TimeRanges>(&bytes),
-        Ok(time_ranges(&[(ms(0), ms(1000)), (ms(2000), ms(2500))]))
+        decode::<TimeRanges>(&normalized),
+        Ok(time_ranges(&[(ms(0), ms(1000)), (ms(2000), ms(3000))]))
     );
 }
 

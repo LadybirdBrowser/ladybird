@@ -371,12 +371,17 @@ impl Decode for TimeRanges {
 
     fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         let range_count = decoder.decode::<u64>()?;
-        let mut ranges = TimeRanges::new();
+        let mut ranges = Vec::new();
         for _ in 0..range_count {
             let range = decoder.decode::<Range>()?;
-            ranges.add_range(range.start, range.end, Duration::zero());
+            let is_empty = range.start >= range.end;
+            let follows_previous_range = ranges.last().is_none_or(|previous: &Range| previous.end < range.start);
+            if is_empty || !follows_previous_range {
+                return Err(DecodeError::InvalidValue("IPC: Time ranges are not normalized"));
+            }
+            ranges.push(range);
         }
-        Ok(ranges)
+        Ok(TimeRanges { ranges })
     }
 }
 
