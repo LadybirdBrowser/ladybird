@@ -107,3 +107,18 @@ TEST_CASE(high_bit_depth_pixmaps_expand_without_mutating_native_samples)
             EXPECT_EQ(bitmap_after->get_pixel(x, y), bitmap_before->get_pixel(x, y));
     }
 }
+
+TEST_CASE(reserved_code_points_get_the_color_space_of_unspecified_ones)
+{
+    auto perceptual_quantizer = Compositor::color_space_of({ Media::ColorPrimaries::Reserved, Media::TransferCharacteristics::SMPTE2084, Media::MatrixCoefficients::BT2020NonConstantLuminance, Media::VideoFullRangeFlag::Studio });
+    auto bt2020 = Compositor::color_space_of({ Media::ColorPrimaries::BT2020, Media::TransferCharacteristics::Reserved, Media::MatrixCoefficients::Reserved, Media::VideoFullRangeFlag::Unknown });
+    EXPECT(perceptual_quantizer.data().has<Gfx::ColorSpace::CICP>());
+    EXPECT(bt2020.data().has<Gfx::ColorSpace::CICP>());
+    if (!perceptual_quantizer.data().has<Gfx::ColorSpace::CICP>() || !bt2020.data().has<Gfx::ColorSpace::CICP>())
+        return;
+
+    EXPECT_EQ(perceptual_quantizer.data().get<Gfx::ColorSpace::CICP>().color_primaries, Media::ColorPrimaries::Unspecified);
+    EXPECT_EQ(perceptual_quantizer.data().get<Gfx::ColorSpace::CICP>().transfer_characteristics, Media::TransferCharacteristics::SMPTE2084);
+    EXPECT_EQ(bt2020.data().get<Gfx::ColorSpace::CICP>().color_primaries, Media::ColorPrimaries::BT2020);
+    EXPECT_EQ(bt2020.data().get<Gfx::ColorSpace::CICP>().transfer_characteristics, Media::TransferCharacteristics::Unspecified);
+}
