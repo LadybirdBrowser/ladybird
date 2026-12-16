@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<main id="root"></main>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        internals.forceParallelLayout();
+        const root = document.getElementById("root");
+
+        // A worker planning the first section can hand the first article back to the
+        // main thread. Preparing its list of spans needs a worker again, even if the
+        // only worker is waiting for the main thread to finish the article.
+        const leaves = "<span></span>".repeat(4);
+        const chain = "<div>".repeat(16) + leaves + "</div>".repeat(16);
+        root.innerHTML = "<section><article>" + chain + "</article><article>Text</article></section>"
+            + "<section><div>Text</div></section>";
+
+        // Give both threads a chance to take the nested job.
+        for (let i = 0; i < 64; ++i) {
+            internals.requestFullLayoutTreeUpdate();
+            void root.offsetWidth;
+        }
+        println(internals.compareLayoutTreeWithFullRebuild().matches);
+    });
+</script>
