@@ -8,19 +8,18 @@ use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::codec_parameters::ParsedCodec;
 use libmedia_rust::codecs::h265;
 
-// The values of LadybirdMediaVAAPIProfile in Libraries/LibMediaCodecs/FFmpeg/FFmpegHardwareDecoderShim.h, which
-// declares the same functions.
+// The VA-API profiles that decode to the 4:2:0 formats that export.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 enum VAAPIProfile {
-    VP9Profile0 = 0,
-    VP9Profile2 = 1,
-    AV1Profile0 = 2,
-    H264ConstrainedBaseline = 3,
-    H264Main = 4,
-    H264High = 5,
-    HEVCMain = 6,
-    HEVCMain10 = 7,
+    VP9Profile0,
+    VP9Profile2,
+    AV1Profile0,
+    H264ConstrainedBaseline,
+    H264Main,
+    H264High,
+    HEVCMain,
+    HEVCMain10,
 }
 
 unsafe extern "C" {

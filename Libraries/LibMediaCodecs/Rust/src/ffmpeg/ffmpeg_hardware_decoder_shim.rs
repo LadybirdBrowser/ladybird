@@ -37,16 +37,16 @@ struct CppFFmpegHardwareFrame {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum FFmpegHardwareAcceleration {
-    D3D12VA = 0,
-    VAAPI = 1,
-    Vulkan = 2,
+    D3D12VA,
+    VAAPI,
+    Vulkan,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum FFmpegHardwareLibrary {
-    Bundled = 0,
-    System = 1,
+    Bundled,
+    System,
 }
 
 #[repr(C)]
@@ -76,9 +76,16 @@ struct FfiDmaBufPlane {
     pitch: u32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum FFmpegHardwareSurfaceKind {
+    Direct3D12Texture,
+    DmaBuf,
+}
+
 #[repr(C)]
 struct FfiHardwareSurface {
-    kind: u8,
+    kind: FFmpegHardwareSurfaceKind,
     texture: *mut c_void,
     id: u64,
     width: i32,
@@ -94,7 +101,7 @@ struct FfiHardwareSurface {
 impl FfiHardwareSurface {
     fn empty() -> Self {
         Self {
-            kind: 0,
+            kind: FFmpegHardwareSurfaceKind::Direct3D12Texture,
             texture: std::ptr::null_mut(),
             id: 0,
             width: 0,
@@ -273,13 +280,16 @@ pub enum FFmpegHardwareSurface {
 fn surface_from_ffi(surface: &FfiHardwareSurface) -> FFmpegHardwareSurface {
     match surface.kind {
         #[cfg(windows)]
-        0 => FFmpegHardwareSurface::Direct3D12Texture(surface.texture),
+        FFmpegHardwareSurfaceKind::Direct3D12Texture => FFmpegHardwareSurface::Direct3D12Texture(surface.texture),
+        #[cfg(not(windows))]
+        FFmpegHardwareSurfaceKind::Direct3D12Texture => unreachable!(),
         #[cfg(target_os = "linux")]
-        1 => FFmpegHardwareSurface::DmaBuf {
+        FFmpegHardwareSurfaceKind::DmaBuf => FFmpegHardwareSurface::DmaBuf {
             id: surface.id,
             dma_buf: dma_buf_from_ffi(surface),
         },
-        _ => unreachable!(),
+        #[cfg(not(target_os = "linux"))]
+        FFmpegHardwareSurfaceKind::DmaBuf => unreachable!(),
     }
 }
 
