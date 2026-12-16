@@ -938,6 +938,8 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
         .request_headers = request_headers.data(),
         .request_header_count = request_headers.size(),
         .status_code = request.status_code.value_or(0),
+        .status_line = bytes_of(request.status_line),
+        .ip = bytes_of(request.ip),
         .response_headers = response_headers.data(),
         .response_header_count = response_headers.size(),
         .from_cache = request.from_cache,

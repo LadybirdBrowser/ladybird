@@ -6,6 +6,6 @@ unmarked script: blocked
 the appended policy: rgb(0, 0, 0)
 hidden: top none, frame none
 unhidden in the frame: top none, frame block
-header records: {"open":0,"headers":true,"allowed":true,"rejected":true}
+header records: {"open":0,"headers":true,"loopback":true,"allowed":true,"rejected":true}
 badge: 3
 privacy: [true,"not_controllable"]

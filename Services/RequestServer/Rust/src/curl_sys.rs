@@ -86,6 +86,7 @@ typed_numbers! {
     OffsetOption,
     /// An info that libcurl writes as a long.
     LongInfo,
+    StringInfo,
     /// An info that libcurl writes as a `curl_off_t`.
     OffsetInfo,
 }
@@ -169,6 +170,7 @@ pub const CURLSSLOPT_NATIVE_CA: c_long = 1 << 4;
 
 pub const CURLINFO_ACTIVESOCKET: c_int = 0x50_002c;
 pub const CURLINFO_RESPONSE_CODE: LongInfo = LongInfo(0x20_0002);
+pub const CURLINFO_PRIMARY_IP: StringInfo = StringInfo(0x10_0020);
 pub const CURLINFO_HTTP_VERSION: LongInfo = LongInfo(0x20_002e);
 pub const CURLINFO_SIZE_UPLOAD_T: OffsetInfo = OffsetInfo(0x60_0007);
 pub const CURLINFO_SIZE_DOWNLOAD_T: OffsetInfo = OffsetInfo(0x60_0008);

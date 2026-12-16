@@ -1,9 +1,15 @@
 ready
 first load
-onHeadersReceived: false
-onResponseStarted: false
-onCompleted: false
-second load
-onHeadersReceived: true
-onResponseStarted: true
-onCompleted: true
+onHeadersReceived: 200 HTTP/1.0 200 From the test server, loopback, cached false
+onResponseStarted: 200 HTTP/1.0 200 From the test server, loopback, cached false
+onCompleted: 200 HTTP/1.0 200 From the test server, loopback, cached false
+revalidated load
+onHeadersReceived: 200 HTTP/1.1 200 From the test server, loopback, cached true
+onResponseStarted: 200 HTTP/1.1 200 From the test server, loopback, cached true
+onCompleted: 200 HTTP/1.1 200 From the test server, loopback, cached true
+If-None-Match: "stored"
+cached load
+onHeadersReceived: 200 HTTP/1.1 200 From the test server, no IP, cached true
+onResponseStarted: 200 HTTP/1.1 200 From the test server, no IP, cached true
+onCompleted: 200 HTTP/1.1 200 From the test server, no IP, cached true
+requests to the server: 2

@@ -1,15 +1,15 @@
 extension page: ready
-new tab: webRequest net::ERR_BLOCKED_BY_CLIENT, webNavigation net::ERR_ABORTED
+new tab: webRequest net::ERR_BLOCKED_BY_CLIENT (no IP), webNavigation net::ERR_ABORTED
 new tab kept about:blank: about:blank
 tab: loaded
-top-level: webRequest net::ERR_BLOCKED_BY_CLIENT, webNavigation net::ERR_ABORTED
+top-level: webRequest net::ERR_BLOCKED_BY_CLIENT (loopback), webNavigation net::ERR_ABORTED
 kept: true
-redirect: webRequest net::ERR_BLOCKED_BY_CLIENT, webNavigation net::ERR_ABORTED at redirect target
+redirect: webRequest net::ERR_BLOCKED_BY_CLIENT (no IP), webNavigation net::ERR_ABORTED at redirect target
 kept: true
 204: webNavigation net::ERR_ABORTED at its URL
 kept: true
 download: webNavigation net::ERR_ABORTED at its URL
 kept: true
-extension file: webRequest net::ERR_BLOCKED_BY_CLIENT, webNavigation net::ERR_ABORTED at its URL
+extension file: webRequest net::ERR_BLOCKED_BY_CLIENT (no IP), webNavigation net::ERR_ABORTED at its URL
 kept: true
-frame load / webRequest net::ERR_BLOCKED_BY_CLIENT, webNavigation net::ERR_FAILED
+frame load / webRequest net::ERR_BLOCKED_BY_CLIENT (no IP), webNavigation net::ERR_FAILED

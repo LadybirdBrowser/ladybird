@@ -117,20 +117,20 @@ void RequestControlClient::web_request_will_send_headers(int client_id, Optional
     on_web_request_will_send_headers(client_id, page_id, web_request_id, extension_request_id, url, method, resource_type, document_url, document_namespace_id, document_local_id, request_headers, move(decide));
 }
 
-void RequestControlClient::web_request_finished(int client_id, Optional<u64> page_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, Vector<HTTP::Header> response_headers, Optional<NetworkError> network_error, bool was_stopped, u64 awaited_web_request_id, bool from_cache)
+void RequestControlClient::web_request_finished(int client_id, Optional<u64> page_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, ByteString status_line, ByteString ip, Vector<HTTP::Header> response_headers, Optional<NetworkError> network_error, bool was_stopped, u64 awaited_web_request_id, bool from_cache)
 {
     if (on_web_request_finished)
-        on_web_request_finished(client_id, page_id, extension_request_id, url, method, resource_type, document_url, document_namespace_id, document_local_id, status_code, response_headers, network_error, was_stopped, awaited_web_request_id, from_cache);
+        on_web_request_finished(client_id, page_id, extension_request_id, url, method, resource_type, document_url, document_namespace_id, document_local_id, status_code, status_line, ip, response_headers, network_error, was_stopped, awaited_web_request_id, from_cache);
 }
 
-void RequestControlClient::web_request_headers_received(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, Vector<HTTP::Header> response_headers, bool from_cache, bool takes_supplied_credentials)
+void RequestControlClient::web_request_headers_received(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, u32 status_code, ByteString status_line, ByteString ip, Vector<HTTP::Header> response_headers, bool from_cache, bool takes_supplied_credentials)
 {
     auto decide = decide_web_request(web_request_id);
     if (!on_web_request_headers_received) {
         decide({});
         return;
     }
-    on_web_request_headers_received(client_id, page_id, web_request_id, extension_request_id, url, method, resource_type, document_url, document_namespace_id, document_local_id, status_code, response_headers, from_cache, takes_supplied_credentials, move(decide));
+    on_web_request_headers_received(client_id, page_id, web_request_id, extension_request_id, url, method, resource_type, document_url, document_namespace_id, document_local_id, status_code, status_line, ip, response_headers, from_cache, takes_supplied_credentials, move(decide));
 }
 
 // NB: The UI process only gets these for filters that it asked for, which have their handlers set up first.

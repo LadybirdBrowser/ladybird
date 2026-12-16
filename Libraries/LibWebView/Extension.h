@@ -196,6 +196,8 @@ struct ExtensionWebRequest {
     Vector<HTTP::Header> request_headers;
     // The status code and the headers of the response, for onHeadersReceived and the events after it.
     Optional<u32> status_code;
+    ByteString status_line {};
+    ByteString ip {};
     Vector<HTTP::Header> response_headers;
     // Whether the response is one that the HTTP cache stored.
     bool from_cache { false };

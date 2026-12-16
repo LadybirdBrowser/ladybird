@@ -22,8 +22,11 @@
             if (message.kind === "held" && message.url === urls.held) resolve();
         })
     );
-    let headersOfAbortedSent;
-    const headersOfAbortedWereSent = new Promise(resolve => (headersOfAbortedSent = resolve));
+    const serverReceivedRequest = new Promise(resolve =>
+        addEventListener("message", event => {
+            if (event.source === parent && event.data === "abort") resolve();
+        })
+    );
     const describe = {
         onSendHeaders: details => `${details.requestHeaders === undefined ? "no headers" : "headers"}`,
         onAuthRequired: details =>
@@ -34,7 +37,10 @@
             const contentType = details.responseHeaders?.find(header => header.name.toLowerCase() === "content-type");
             return `${details.statusCode} ${contentType?.value}`;
         },
-        onErrorOccurred: details => details.error,
+        onErrorOccurred: details => {
+            const ip = ["127.0.0.1", "::1"].includes(details.ip) ? "loopback" : details.ip;
+            return `${details.error} (${"ip" in details ? ip : "no IP"})`;
+        },
     };
     // NB: No request is of a tab or a window with such an ID.
     let otherTabRequests = 0;
@@ -55,7 +61,6 @@
                 (documentsOf[name] ??= new Set()).add(`${details.documentUrl} ${details.initiator}`);
                 if (event === "onCompleted" || event === "onErrorOccurred" || event === "onBeforeRedirect")
                     lastEventOf[name]();
-                if (event === "onSendHeaders" && name === "aborted") headersOfAbortedSent();
             },
             filter,
             extraInfoSpec
@@ -86,7 +91,7 @@
         try {
             // NB: The server holds the response to this request until the test lets it go, so the page stops it.
             const controller = new AbortController();
-            if (name === "aborted") headersOfAbortedWereSent.then(() => controller.abort());
+            if (name === "aborted") serverReceivedRequest.then(() => controller.abort());
             if (name === "held") requestWasHeld.then(() => controller.abort());
             // NB: A redirect that the page does not follow ends the request, so a later request for its target is
             //     another one.

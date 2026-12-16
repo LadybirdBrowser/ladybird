@@ -4,7 +4,12 @@ const url = decodeURIComponent(location.hash.substring(1));
 for (const name of ["onHeadersReceived", "onResponseStarted", "onCompleted"]) {
     browser.webRequest[name].addListener(
         details => {
-            if (details.url === url) opener.postMessage(`${name}: ${details.fromCache}`, "*");
+            if (details.url !== url) return;
+            const ip = ["127.0.0.1", "::1"].includes(details.ip) ? "loopback" : details.ip;
+            opener.postMessage(
+                `${name}: ${details.statusCode} ${details.statusLine}, ${ip ?? "no IP"}, cached ${details.fromCache}`,
+                "*"
+            );
         },
         { urls: ["http://*.shared.localhost/*"] }
     );

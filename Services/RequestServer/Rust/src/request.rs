@@ -399,6 +399,7 @@ pub struct Request {
     /// Whether the UI process learned how the request finished, or reports it itself, as for a request that a listener
     /// canceled.
     web_request_finish_reported: bool,
+    web_request_ip: ByteString,
     web_request_send_headers_state: WebRequestState,
     web_request_headers_state: WebRequestHeadersState,
     // NB: A webRequest listener changes what goes out on the wire and what the client sees, never what RequestServer
@@ -857,6 +858,9 @@ unsafe extern "C" fn on_header_received(
     if header_line.starts_with(b"HTTP/") {
         request.response_headers.clear();
         request.reason_phrase = None;
+        if request.web_request.is_some() {
+            request.web_request_ip = request.acquire_peer_ip();
+        }
 
         let mut parts = header_line.splitn(3, |&byte| byte == b' ');
         if let (Some(http_version), Some(_status_code)) = (parts.next(), parts.next()) {
@@ -1040,6 +1044,7 @@ impl Request {
                 web_request_state: WebRequestState::NotAsked,
                 web_request_extension_id: 0,
                 web_request_finish_reported: false,
+                web_request_ip: ByteString::default(),
                 web_request_send_headers_state: WebRequestState::NotAsked,
                 web_request_headers_state: WebRequestHeadersState::NotAsked,
                 web_request_sent_headers: None,
@@ -2281,6 +2286,8 @@ impl Request {
         }
         self.response_headers.clear();
         self.reason_phrase = None;
+        self.http_version.clear();
+        self.web_request_ip = ByteString::default();
         self.status_code = None;
         self.response_storage_state = ResponseStorageState::NotStarted;
         self.not_modified_storage_headers.clear();
@@ -3035,6 +3042,8 @@ impl Request {
                 document_local_id: hints.document_id.map(|(_, local_id)| local_id),
                 status_code,
                 response_headers: to_wire_headers(&self.response_headers),
+                status_line: self.web_request_status_line(status_code),
+                ip: self.web_request_ip.clone(),
                 from_cache: self.cache_status == CacheStatus::ReadFromCache,
                 takes_supplied_credentials: self.may_retry_with_supplied_credentials(continuation),
             });
@@ -3097,6 +3106,9 @@ impl Request {
             (None, None) => self.acquire_status_code(),
             (None, Some(_)) => 0,
         };
+        if (was_stopped || network_error.is_some()) && self.web_request_ip.0.is_empty() {
+            self.web_request_ip = self.acquire_peer_ip();
+        }
         self.server
             .post_to_control(request_server_control_client::messages::WebRequestFinished {
                 client_id: self.client.id,
@@ -3113,6 +3125,8 @@ impl Request {
                 network_error,
                 was_stopped,
                 awaited_web_request_id,
+                status_line: self.web_request_status_line(status_code),
+                ip: self.web_request_ip.clone(),
                 from_cache: self.cache_status == CacheStatus::ReadFromCache,
             });
     }
@@ -3127,6 +3141,8 @@ impl Request {
             .expect("a request that serves a redirect of a webRequest listener has its URL");
         self.web_request_client_headers = None;
         self.response_headers.clear();
+        self.http_version.clear();
+        self.web_request_ip = ByteString::default();
         let mut body = match redirect {
             WebRequestRedirect::Url(location) => {
                 self.status_code = Some(307);
@@ -4572,6 +4588,31 @@ impl Request {
                 );
             }
         });
+    }
+
+    fn web_request_status_line(&self, status_code: u32) -> ByteString {
+        let response_version: &[u8] = if self.cache_status == CacheStatus::ReadFromCache {
+            &[]
+        } else {
+            &self.http_version
+        };
+        let version = match response_version {
+            b"http/1.0" => "HTTP/1.0",
+            b"http/2" => "HTTP/2.0",
+            b"http/3" => "HTTP/3.0",
+            _ => "HTTP/1.1",
+        };
+        let reason = self.reason_phrase.as_deref().unwrap_or_default();
+        ByteString(format!("{version} {status_code} {reason}").into_bytes())
+    }
+
+    fn acquire_peer_ip(&self) -> ByteString {
+        ByteString(
+            self.easy
+                .as_ref()
+                .and_then(|easy| easy.string_info(CURLINFO_PRIMARY_IP))
+                .unwrap_or_default(),
+        )
     }
 
     fn acquire_status_code(&self) -> u32 {
