@@ -491,7 +491,7 @@ pub extern "C" fn style_engine_stage_element_declaration_delta(
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_has_recorded_input(host: &DocumentHost) -> bool {
     let memo = host.engine_memo();
-    memo.arrivals.has_pending() || memo.has_unpublished_writes()
+    memo.arrivals.has_pending() || memo.has_unpublished_element_writes()
 }
 
 /// Publishes what the host wrote of its elements since its last barrier, which the engine takes in order with the
@@ -768,12 +768,16 @@ impl EngineMemo {
     }
 
     /// Whether the host wrote anything of its elements since its last barrier.
-    pub(crate) fn has_unpublished_writes(&self) -> bool {
+    pub(super) fn has_unpublished_element_writes(&self) -> bool {
         let unpublished = self.unpublished.borrow();
-        self.projection.borrow().has_unpublished_writes()
+        self.projection.borrow().has_unpublished_element_writes()
             || !unpublished.backing_elements.is_empty()
             || !unpublished.declarations.is_empty()
             || !unpublished.inline_declarations.is_empty()
+    }
+
+    pub(crate) fn has_unpublished_writes(&self) -> bool {
+        self.has_unpublished_element_writes() || self.projection.borrow().has_unpublished_catalog_writes()
     }
 
     /// Takes what the host wrote of its elements since its last barrier, where it wrote anything, as published at

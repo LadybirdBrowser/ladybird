@@ -173,13 +173,14 @@ impl ProjectionWriter {
         super::super::super::projection_writes::ProjectionWrites { projection: self }
     }
 
-    /// Whether anything was written since the last publication.
     #[must_use]
-    pub(in crate::css::style) fn has_unpublished_writes(&self) -> bool {
-        !self.written.nodes.is_empty()
-            || self.catalogs_written
-            || self.host_facts_written
-            || !self.inline_declarations_written.is_empty()
+    pub(in crate::css::style) fn has_unpublished_catalog_writes(&self) -> bool {
+        self.catalogs_written
+    }
+
+    #[must_use]
+    pub(in crate::css::style) fn has_unpublished_element_writes(&self) -> bool {
+        !self.written.nodes.is_empty() || self.host_facts_written || !self.inline_declarations_written.is_empty()
     }
 
     /// Whether the unpublished writes in this writer may affect any element in `chain` (an element and its

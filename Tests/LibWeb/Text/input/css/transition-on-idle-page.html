@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html data-effect="none">
+<script src="../include.js"></script>
+<style>
+    body {
+        background: white;
+    }
+    :root[data-theme=dark] body {
+        background: #242424;
+        transition: background 200ms;
+    }
+    :root[data-effect^=fade] body {
+        animation: fade 100ms forwards;
+    }
+    @keyframes fade {
+        to { opacity: 0.5; }
+    }
+</style>
+<body>
+<script>
+    promiseTest(async () => {
+        async function changeAttribute(name, value, eventType) {
+            const ended = new Promise(resolve => document.body.addEventListener(eventType, resolve, { once: true }));
+            await timeout(100);
+            document.documentElement.setAttribute(name, value);
+            return ended;
+        }
+
+        await animationFrame();
+        const transition = await changeAttribute("data-theme", "dark", "transitionend");
+        const background = getComputedStyle(document.body).backgroundColor;
+        const animation = await changeAttribute("data-effect", "fade-out", "animationend");
+        println(transition.type + " " + background);
+        println(animation.type + " " + getComputedStyle(document.body).opacity);
+    });
+</script>

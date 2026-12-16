@@ -323,7 +323,7 @@ fn stage_local_feature(host: &DocumentHost, is_published: bool, delta: &FfiLocal
         return false;
     }
     let memo = host.engine_memo();
-    let first = !memo.has_unpublished_writes();
+    let first = !memo.has_unpublished_element_writes();
     memo.projection.borrow_mut().writes().record_ffi_local_feature(delta);
     first
 }
