@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        for (const path of ["/metrics/", "/list", "/embed/"]) {
+            for (const method of ["GET", "POST"])
+                await server.createEcho(method, path, {
+                    status: 200,
+                    headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" },
+                    body: method,
+                });
+        }
+
+        println(await (await fetch(server.echoURL("/metrics/"))).text());
+
+        async function check(path, options, method, exception = "") {
+            internals.setContentBlockers(`${path}$${options}\n${exception}`);
+            const response = await fetch(server.echoURL(path), { method }).catch(() => null);
+            println(`${path} ${options} ${method}: ${response ? await response.text() : "blocked"}`);
+        }
+
+        try {
+            await check("/metrics/", "xhr,method=post", "GET");
+            await check("/metrics/", "xhr,method=post", "POST");
+            await check("/list", "xhr,method=post", "POST");
+            await check("/embed/", "xhr,method=post", "POST");
+            await check("/metrics/", "method=get", "GET");
+            await check("/metrics/", "method=get", "POST");
+            await check("/metrics/", "method=~get", "GET");
+            await check("/metrics/", "method=~get", "POST");
+            await check("/metrics/", "script,method=post", "POST");
+            await check("/metrics/", "xhr,method=post,domain=example.com", "POST");
+            await check("/metrics/", "xhr", "POST", "@@/metrics/$xhr,method=post");
+            await check("/metrics/", "xhr", "GET", "@@/metrics/$xhr,method=post");
+            await check("/metrics/", "xhr,method=post,important", "POST", "@@/metrics/$xhr");
+        } finally {
+            internals.setContentBlockers("");
+        }
+    });
+</script>

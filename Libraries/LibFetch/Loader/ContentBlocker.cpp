@@ -178,12 +178,12 @@ bool ContentBlocker::is_filtered(URL::URL const& url) const
     return is_filtered(url, url, ResourceType::Other);
 }
 
-bool ContentBlocker::is_filtered(URL::URL const& url, URL::URL const& source_url, Optional<Fetch::Infrastructure::Request::Destination> const& destination, Optional<Fetch::Infrastructure::Request::InitiatorType> const& initiator_type, Fetch::Infrastructure::Request::Mode mode) const
+bool ContentBlocker::is_filtered(URL::URL const& url, URL::URL const& source_url, Optional<Fetch::Infrastructure::Request::Destination> const& destination, Optional<Fetch::Infrastructure::Request::InitiatorType> const& initiator_type, Fetch::Infrastructure::Request::Mode mode, StringView method) const
 {
-    return is_filtered(url, source_url_for_matching(source_url), resource_type_from_fetch_metadata(destination, initiator_type, mode));
+    return is_filtered(url, source_url, resource_type_from_fetch_metadata(destination, initiator_type, mode), method);
 }
 
-bool ContentBlocker::is_filtered(URL::URL const& url, URL::URL const& source_url, ResourceType resource_type) const
+bool ContentBlocker::is_filtered(URL::URL const& url, URL::URL const& source_url, ResourceType resource_type, StringView method) const
 {
     if (!has_rules())
         return false;
@@ -204,7 +204,8 @@ bool ContentBlocker::is_filtered(URL::URL const& url, URL::URL const& source_url
         engine,
         url_string.bytes(),
         source_url_string.bytes(),
-        request_type.bytes());
+        request_type.bytes(),
+        method.bytes());
 }
 
 Utf16String ContentBlocker::cosmetic_style_sheet_for_url(URL::URL const& url) const
