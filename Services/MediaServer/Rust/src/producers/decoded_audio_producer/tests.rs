@@ -13,6 +13,8 @@ use crate::tests::streams::*;
 use crate::tests::*;
 use ak::ScopeGuard;
 use libaudio_rust::channel_map::ChannelMap;
+use libmedia_rust::audio_decoder_registry::AudioDecoderRegistration;
+use libmedia_rust::decoder_capabilities::DecoderCapabilities;
 use libmedia_rust::demuxer::{DemuxerSeekResult, ScanStateChangeHandler};
 use libmedia_rust::demuxer_registry::create_demuxer;
 use libmedia_rust::demuxer_scan_state::DemuxerScanState;
@@ -751,4 +753,61 @@ fn setting_the_output_specification_waits_for_the_decode_thread_to_finish_conver
     let locked_overlap = overlap.mutex.lock().unwrap();
     assert!(!locked_overlap.setter_overlapped_a_push);
     assert!(locked_overlap.setter_was_entered);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HandlerCall {
+    Error,
+    Wake,
+}
+
+// A consumer woken by the error status must not get to act on it before the owner hears of the error.
+#[test]
+fn a_decoding_error_is_dispatched_before_the_wake_that_reports_it() {
+    let _installed_decoders = lock_installed_decoders_for_test();
+    static CORRUPTING_DECODER: [AudioDecoderRegistration; 1] = [AudioDecoderRegistration::Functions {
+        capabilities: |_| {
+            Some(DecoderCapabilities {
+                smooth: true,
+                power_efficient: true,
+            })
+        },
+        create: |_, _, _| {
+            Err(DecoderError::with_description(
+                DecoderErrorCategory::Corrupted,
+                "This decoder refuses every stream",
+            ))
+        },
+    }];
+    install_audio_decoders(vec![&CORRUPTING_DECODER]);
+
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let stream: Arc<dyn MediaStream> =
+        IncrementallyPopulatedStream::create_from_data(&read_test_file("test-webm-xiph-lacing.mka"));
+    let demuxer = create_demuxer(&stream).unwrap();
+    let tracks = demuxer.get_tracks_for_type(TrackType::Audio).unwrap();
+    let producer = DecodedAudioProducer::try_create(
+        event_loop.handle(),
+        &demuxer,
+        &tracks[0],
+        DEFAULT_AUTO_SUSPEND_IDLE_TIMEOUT,
+    )
+    .unwrap();
+    let handler_calls = Arc::new(Mutex::new(Vec::new()));
+    producer.set_error_handler(Some(Box::new({
+        let handler_calls = handler_calls.clone();
+        move |_| handler_calls.lock().unwrap().push(HandlerCall::Error)
+    })));
+    producer.set_wake_handler(Some(Box::new({
+        let handler_calls = handler_calls.clone();
+        move || handler_calls.lock().unwrap().push(HandlerCall::Wake)
+    })));
+    producer.start();
+
+    assert!(event_loop.pump_until(|| handler_calls.lock().unwrap().len() >= 2, Duration::from_seconds(5)));
+    assert_eq!(
+        handler_calls.lock().unwrap()[..2],
+        [HandlerCall::Error, HandlerCall::Wake]
+    );
+    assert_eq!(peek(&*producer).status, PipelineStatus::Error);
 }
