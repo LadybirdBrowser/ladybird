@@ -758,7 +758,6 @@ mod macro_assembler {
             "mov x16, #0x10; add x16, sp, x16; ldr x0, [x16, x2, lsl #0x3]" => |m| m.load64(X0, &indexed(SP, X2, Scale::Eight, 16));
             "mov x16, #0x3; add x16, x1, x16, uxtx; add x16, x16, x2, lsl #0x2; ldrb w0, [x16]" => |m| m.load8(X0, &indexed(X1, X2, Scale::Four, 3));
             "ldrsh x3, [x4, #0x2]" => |m| m.load16_sign_extend(X3, &base(X4, 2));
-            "ldrsw x3, [x4, #0x4]" => |m| m.load32_sign_extend(X3, &base(X4, 4));
             "str xzr, [sp, #0x8]" => |m| m.store_imm64(&base(SP, 8), 0);
             "mov w17, #0x5; str w17, [x0]" => |m| m.store_imm32(&base(X0, 0), 5);
             "mov w17, #0x41; strb w17, [x0, #0x3]" => |m| m.store_imm8(&base(X0, 3), 0x41);
@@ -782,9 +781,9 @@ mod macro_assembler {
             "mov w0, w0" => |m| m.and32_imm(X0, X0, 0xffff_ffff);
             "mvn x0, x1" => |m| m.xor64_imm(X0, X1, u64::MAX);
             "mov w0, w0" => |m| m.shl32_imm(X0, X0, 32);
-            "asr x0, x1, #0x1" => |m| m.sar64_imm(X0, X1, 65);
+            "asr w0, w1, #0x1" => |m| m.sar32_imm(X0, X1, 33);
             "cmp w1, #0x1, lsl #0xc; cset w0, hi" => |m| m.compare32_imm_set(Condition::Above, X0, X1, 4096);
-            "cmp x0, x1; csel x2, x3, x4, lt" => |m| m.select64(Condition::LessThan, X0, X1, X2, X3, X4);
+            "cmp w0, w1; csel w2, w3, w4, lt" => |m| m.select32(Condition::LessThan, X0, X1, X2, X3, X4);
             "ldr x16, 0x8; blr x16" => |m| m.call_absolute(0x1234_5678_9abc);
             "fmov d0, #1.0" => |m| m.move_double_imm(D0, 1.0);
             "fmov d0, xzr" => |m| m.move_double_imm(D0, 0.0);
@@ -814,7 +813,6 @@ mod macro_assembler {
             "ldr w16, [x1]; cmn w16, #0x2; b.ge 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch32_memory_imm(Condition::GreaterThanOrEqual, &base(X1, 0), -2, l));
             "smull x17, w1, w2; cmp x17, w17, sxtw; b.ne 0x0; mov w0, w17" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_mul32_overflow(X0, X1, X2, l));
             "subs w0, w0, #0x1; b.vs 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_add32_imm_overflow(X0, X0, -1, l));
-            "negs w3, w4; b.vs 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_neg32_overflow(X3, X4, l));
             "fcmp d0, d1; b.eq 0x0; b.vs 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_double(DoubleCondition::EqualOrUnordered, D0, D1, l));
             "fcmp d0, d1; b.mi 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_double(DoubleCondition::LessThan, D0, D1, l));
             "fcvtzs w0, d1; scvtf d31, w0; fcmp d31, d1; b.ne 0x0; cbnz w0, 0x1c; fmov x17, d1; tbnz x17, #0x3f, 0x0" => |m| {

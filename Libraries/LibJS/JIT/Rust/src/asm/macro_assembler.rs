@@ -174,7 +174,6 @@ pub trait PortableMacroAssembler: Sized {
     fn load16(&mut self, dst: Gpr, address: &Address);
     fn load16_sign_extend(&mut self, dst: Gpr, address: &Address);
     fn load32(&mut self, dst: Gpr, address: &Address);
-    fn load32_sign_extend(&mut self, dst: Gpr, address: &Address);
     fn load64(&mut self, dst: Gpr, address: &Address);
     fn store8(&mut self, address: &Address, src: Gpr);
     fn store16(&mut self, address: &Address, src: Gpr);
@@ -216,7 +215,6 @@ pub trait PortableMacroAssembler: Sized {
     fn sub64_imm(&mut self, dst: Gpr, lhs: Gpr, imm: i64);
     fn and32(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr);
     fn and32_imm(&mut self, dst: Gpr, lhs: Gpr, imm: u32);
-    fn and64(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr);
     fn and64_imm(&mut self, dst: Gpr, lhs: Gpr, imm: u64);
     fn or32(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr);
     fn or32_imm(&mut self, dst: Gpr, lhs: Gpr, imm: u32);
@@ -230,9 +228,6 @@ pub trait PortableMacroAssembler: Sized {
     fn mul32_imm(&mut self, dst: Gpr, lhs: Gpr, imm: u32);
     fn mul64(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr);
     fn neg32(&mut self, dst: Gpr, src: Gpr);
-    fn neg64(&mut self, dst: Gpr, src: Gpr);
-    fn not32(&mut self, dst: Gpr, src: Gpr);
-    fn not64(&mut self, dst: Gpr, src: Gpr);
     fn shl32(&mut self, dst: Gpr, src: Gpr, amount: Gpr);
     fn shl32_imm(&mut self, dst: Gpr, src: Gpr, amount: u8);
     fn shl64(&mut self, dst: Gpr, src: Gpr, amount: Gpr);
@@ -240,13 +235,10 @@ pub trait PortableMacroAssembler: Sized {
     /// Logical (unsigned) right shift.
     fn shr32(&mut self, dst: Gpr, src: Gpr, amount: Gpr);
     fn shr32_imm(&mut self, dst: Gpr, src: Gpr, amount: u8);
-    fn shr64(&mut self, dst: Gpr, src: Gpr, amount: Gpr);
     fn shr64_imm(&mut self, dst: Gpr, src: Gpr, amount: u8);
     /// Arithmetic (signed) right shift.
     fn sar32(&mut self, dst: Gpr, src: Gpr, amount: Gpr);
     fn sar32_imm(&mut self, dst: Gpr, src: Gpr, amount: u8);
-    fn sar64(&mut self, dst: Gpr, src: Gpr, amount: Gpr);
-    fn sar64_imm(&mut self, dst: Gpr, src: Gpr, amount: u8);
 
     // Arithmetic that branches to `overflow` on signed overflow.
     fn branch_add32_overflow(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr, overflow: Label);
@@ -254,9 +246,6 @@ pub trait PortableMacroAssembler: Sized {
     fn branch_sub32_overflow(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr, overflow: Label);
     fn branch_sub32_imm_overflow(&mut self, dst: Gpr, lhs: Gpr, imm: i32, overflow: Label);
     fn branch_mul32_overflow(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr, overflow: Label);
-    fn branch_neg32_overflow(&mut self, dst: Gpr, src: Gpr, overflow: Label);
-    fn branch_add64_overflow(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr, overflow: Label);
-    fn branch_sub64_overflow(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr, overflow: Label);
 
     // Compares, tests and branches.
     fn branch32(&mut self, condition: Condition, lhs: Gpr, rhs: Gpr, target: Label);
@@ -301,16 +290,12 @@ pub trait PortableMacroAssembler: Sized {
     fn compare32_imm_set(&mut self, condition: Condition, dst: Gpr, lhs: Gpr, imm: i32);
     fn compare64_set(&mut self, condition: Condition, dst: Gpr, lhs: Gpr, rhs: Gpr);
     fn compare64_imm_set(&mut self, condition: Condition, dst: Gpr, lhs: Gpr, imm: i64);
-    /// `dst = (lhs condition rhs) ? if_true : if_false`, comparing 64 bits.
-    fn select64(&mut self, condition: Condition, lhs: Gpr, rhs: Gpr, dst: Gpr, if_true: Gpr, if_false: Gpr);
     /// `dst = (lhs condition rhs) ? if_true : if_false`, comparing and
     /// selecting 32 bits.
     fn select32(&mut self, condition: Condition, lhs: Gpr, rhs: Gpr, dst: Gpr, if_true: Gpr, if_false: Gpr);
 
     // Control flow.
     fn jump(&mut self, target: Label);
-    /// Tail jump to an absolute address (through a scratch register).
-    fn jump_absolute(&mut self, address: u64);
     fn call(&mut self, target: Label);
     fn call_register(&mut self, target: Gpr);
     /// Calls an absolute address (through a scratch register).

@@ -101,7 +101,7 @@ fn low32(value: u64) -> u32 {
 fn integer_arithmetic_and_logic() {
     type Emit = fn(&mut MacroAssembler, Gpr, Gpr, Gpr);
     type Reference = fn(u64, u64) -> u64;
-    let operations: [(&str, Emit, Reference); 22] = [
+    let operations: [(&str, Emit, Reference); 16] = [
         (
             "add32",
             |m, d, l, r| m.add32(d, l, r),
@@ -115,7 +115,6 @@ fn integer_arithmetic_and_logic() {
         ),
         ("sub64", |m, d, l, r| m.sub64(d, l, r), |a, b| a.wrapping_sub(b)),
         ("and32", |m, d, l, r| m.and32(d, l, r), |a, b| u64::from(low32(a & b))),
-        ("and64", |m, d, l, r| m.and64(d, l, r), |a, b| a & b),
         ("or32", |m, d, l, r| m.or32(d, l, r), |a, b| u64::from(low32(a | b))),
         ("or64", |m, d, l, r| m.or64(d, l, r), |a, b| a | b),
         ("xor32", |m, d, l, r| m.xor32(d, l, r), |a, b| u64::from(low32(a ^ b))),
@@ -137,25 +136,16 @@ fn integer_arithmetic_and_logic() {
             |m, d, l, r| m.shr32(d, l, r),
             |a, b| u64::from(low32(a) >> (b & 31)),
         ),
-        ("shr64", |m, d, l, r| m.shr64(d, l, r), |a, b| a >> (b & 63)),
         (
             "sar32",
             |m, d, l, r| m.sar32(d, l, r),
             |a, b| u64::from(((low32(a) as i32) >> (b & 31)) as u32),
         ),
         (
-            "sar64",
-            |m, d, l, r| m.sar64(d, l, r),
-            |a, b| ((a as i64) >> (b & 63)) as u64,
-        ),
-        (
             "neg32",
             |m, d, l, _| m.neg32(d, l),
             |a, _| u64::from(low32(a).wrapping_neg()),
         ),
-        ("neg64", |m, d, l, _| m.neg64(d, l), |a, _| a.wrapping_neg()),
-        ("not32", |m, d, l, _| m.not32(d, l), |a, _| u64::from(!low32(a))),
-        ("not64", |m, d, l, _| m.not64(d, l), |a, _| !a),
     ];
     for (name, emit, reference) in operations {
         check_binary(name, emit, reference);
@@ -188,7 +178,7 @@ const IMMEDIATES: [i64; 13] = [
 fn integer_operations_with_immediates() {
     type Emit = fn(&mut MacroAssembler, Gpr, Gpr, i64);
     type Reference = fn(u64, i64) -> u64;
-    let operations: [(&str, Emit, Reference); 23] = [
+    let operations: [(&str, Emit, Reference); 22] = [
         (
             "add32_imm",
             |m, d, l, i| m.add32_imm(d, l, i as i32),
@@ -266,11 +256,6 @@ fn integer_operations_with_immediates() {
             |a, i| u64::from(((low32(a) as i32) >> (i & 31)) as u32),
         ),
         (
-            "sar64_imm",
-            |m, d, l, i| m.sar64_imm(d, l, i as u8),
-            |a, i| ((a as i64) >> (i & 63)) as u64,
-        ),
-        (
             "move_imm32",
             |m, d, _, i| m.move_imm32(d, i as u32),
             |_, i| u64::from(i as u32),
@@ -310,7 +295,7 @@ fn integer_operations_with_immediates() {
 fn overflow_checking_arithmetic() {
     type Emit = fn(&mut MacroAssembler, Gpr, Gpr, Gpr, super::Label);
     type Reference = fn(u64, u64) -> Option<u64>;
-    let operations: [(&str, Emit, Reference); 8] = [
+    let operations: [(&str, Emit, Reference); 5] = [
         (
             "branch_add32_overflow",
             |m, d, l, r, o| m.branch_add32_overflow(d, l, r, o),
@@ -337,21 +322,6 @@ fn overflow_checking_arithmetic() {
                     .checked_mul(low32(b) as i32)
                     .map(|v| u64::from(v as u32))
             },
-        ),
-        (
-            "branch_neg32_overflow",
-            |m, d, l, _, o| m.branch_neg32_overflow(d, l, o),
-            |a, _| (low32(a) as i32).checked_neg().map(|v| u64::from(v as u32)),
-        ),
-        (
-            "branch_add64_overflow",
-            |m, d, l, r, o| m.branch_add64_overflow(d, l, r, o),
-            |a, b| (a as i64).checked_add(b as i64).map(|v| v as u64),
-        ),
-        (
-            "branch_sub64_overflow",
-            |m, d, l, r, o| m.branch_sub64_overflow(d, l, r, o),
-            |a, b| (a as i64).checked_sub(b as i64).map(|v| v as u64),
         ),
         (
             "branch_add32_imm_overflow(-7)",
@@ -419,7 +389,7 @@ fn overflow_checking_arithmetic() {
     }
 }
 
-const ALL_CONDITIONS: [Condition; 16] = [
+const ALL_CONDITIONS: [Condition; 14] = [
     Condition::Equal,
     Condition::NotEqual,
     Condition::LessThan,
@@ -430,8 +400,6 @@ const ALL_CONDITIONS: [Condition; 16] = [
     Condition::BelowOrEqual,
     Condition::Above,
     Condition::AboveOrEqual,
-    Condition::Overflow,
-    Condition::NoOverflow,
     Condition::Zero,
     Condition::NonZero,
     Condition::Negative,
@@ -440,7 +408,7 @@ const ALL_CONDITIONS: [Condition; 16] = [
 
 /// The value of `condition` after comparing `lhs` with `rhs` at `width`.
 fn evaluate_comparison(condition: Condition, width: Width, lhs: u64, rhs: u64) -> bool {
-    let (lhs, rhs, signed_lhs, signed_rhs, difference_is_negative, overflow) = match width {
+    let (lhs, rhs, signed_lhs, signed_rhs, difference_is_negative) = match width {
         Width::W32 => {
             let (l, r) = (low32(lhs), low32(rhs));
             (
@@ -449,17 +417,9 @@ fn evaluate_comparison(condition: Condition, width: Width, lhs: u64, rhs: u64) -
                 i64::from(l as i32),
                 i64::from(r as i32),
                 (l.wrapping_sub(r) as i32) < 0,
-                (l as i32).checked_sub(r as i32).is_none(),
             )
         }
-        Width::W64 => (
-            lhs,
-            rhs,
-            lhs as i64,
-            rhs as i64,
-            (lhs.wrapping_sub(rhs) as i64) < 0,
-            (lhs as i64).checked_sub(rhs as i64).is_none(),
-        ),
+        Width::W64 => (lhs, rhs, lhs as i64, rhs as i64, (lhs.wrapping_sub(rhs) as i64) < 0),
     };
     match condition {
         Condition::Equal | Condition::Zero => lhs == rhs,
@@ -472,8 +432,6 @@ fn evaluate_comparison(condition: Condition, width: Width, lhs: u64, rhs: u64) -
         Condition::BelowOrEqual => lhs <= rhs,
         Condition::Above => lhs > rhs,
         Condition::AboveOrEqual => lhs >= rhs,
-        Condition::Overflow => overflow,
-        Condition::NoOverflow => !overflow,
         Condition::Negative => difference_is_negative,
         Condition::PositiveOrZero => !difference_is_negative,
     }
@@ -795,32 +753,6 @@ fn bit_tests_and_select() {
 
     type Select = extern "sysv64" fn(u64, u64, u64, u64) -> u64;
     let registers = [RDI, RSI, RDX, RCX];
-    for condition in [Condition::LessThan, Condition::Equal, Condition::Above] {
-        for dst in [RAX, RDI, RSI, RDX, RCX] {
-            let code = assemble(|masm| {
-                masm.select64(condition, RDI, RSI, dst, registers[2], registers[3]);
-                masm.move64(RAX, dst);
-                masm.ret();
-            });
-            // SAFETY: The code implements `Select`.
-            let function: Select = unsafe { code.function() };
-            for a in VALUES {
-                for b in VALUES {
-                    let expected = if evaluate_comparison(condition, Width::W64, a, b) {
-                        111
-                    } else {
-                        222
-                    };
-                    assert_eq!(
-                        function(a, b, 111, 222),
-                        expected,
-                        "{condition:?} {a:#x} {b:#x} dst={dst:?}"
-                    );
-                }
-            }
-        }
-    }
-
     for condition in [Condition::LessThan, Condition::GreaterThan, Condition::Below] {
         for dst in [RAX, RDI, RSI, RDX, RCX] {
             let code = assemble(|masm| {
@@ -861,13 +793,12 @@ fn loads_and_stores() {
         u64::from_le_bytes(bytes)
     };
     type Load = fn(&mut MacroAssembler, Gpr, &Address);
-    let loads: [(Load, usize, bool); 7] = [
+    let loads: [(Load, usize, bool); 6] = [
         (|m, d, a| m.load8(d, a), 1, false),
         (|m, d, a| m.load8_sign_extend(d, a), 1, true),
         (|m, d, a| m.load16(d, a), 2, false),
         (|m, d, a| m.load16_sign_extend(d, a), 2, true),
         (|m, d, a| m.load32(d, a), 4, false),
-        (|m, d, a| m.load32_sign_extend(d, a), 4, true),
         (|m, d, a| m.load64(d, a), 8, false),
     ];
     for (load, size, sign_extend) in loads {
@@ -1240,16 +1171,6 @@ fn calls_with_frames() {
             status: 42
         }
     );
-
-    // A tail jump to the helper returns straight to our caller.
-    type Six = extern "sysv64" fn(u64, u64, u64, u64, u64, u64) -> u64;
-    let code = assemble(|masm| {
-        masm.add64_imm(RDI, RDI, 100);
-        masm.jump_absolute(helper as *const () as u64);
-    });
-    // SAFETY: The code implements `Six`.
-    let function: Six = unsafe { code.function() };
-    assert_eq!(function(1, 0, 0, 0, 0, 0), 101);
 
     // Local calls through a label and a register.
     let code = assemble(|masm| {
