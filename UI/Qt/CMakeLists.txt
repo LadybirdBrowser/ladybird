@@ -230,6 +230,9 @@ if (APPLE)
             set(ladybird_swift_architecture "${CMAKE_OSX_ARCHITECTURES}")
         endif()
         set(CMAKE_Swift_COMPILER_TARGET "${ladybird_swift_architecture}-apple-macosx${CMAKE_OSX_DEPLOYMENT_TARGET}")
+        if (POLICY CMP0157)
+            cmake_policy(SET CMP0157 NEW)
+        endif()
         enable_language(Swift)
         # NB: Whatever links the library keeps linking as C++, so it keeps the link options that only apply to C and C++
         #     links.
