@@ -1,0 +1,16 @@
+On Linux, Ladybird tries Noto Color Emoji only if fontconfig finds
+no usable face for the requested emoji. It checks the glyph before
+returning the face and keeps it out of family matching.
+
+In the Linux sources, Blink uses the family emoji and the emoji
+locale in FontCache::PlatformFallbackFontForCharacter(). WebKit
+asks for a color face for the cluster when requested, through its
+FontCache::systemFallbackForCharacterCluster(). Gecko includes the
+Twemoji Mozilla family in gfxPlatformGtk::GetCommonFallbackFonts().
+Ladybird keeps the installed match for the actual character and uses
+a separate bundled font to cover missing glyphs.
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 on macOS drew
+U+1F41E in color with default fallback and with the COLRv1 font.
+Only Chrome accepted the CBDT web font. The macOS runs had system
+emoji fonts, so they only show how the glyphs were painted.
