@@ -1,0 +1,10 @@
+Ladybird shows a box for U+0097 with the test fonts and with DejaVu Sans
+on Linux without Noto. With Noto Sans Symbols 2 installed, the font
+supplies a blank glyph. This test covers the first case only.
+
+On macOS, WebKit 26.5 showed a box, Chrome 159.0.8154.58 left a blank
+one em wide and Firefox 151.0 gave the character no width in layout.
+WebKit exempts U+0097 from the controls whose glyphs it deletes in
+FontCascade::isCharacterWhoseGlyphsShouldBeDeletedForTextRendering().
+Blink’s IsControlItemCharacter() leaves it in the text run. Gecko’s
+gfxFontGroup::FindFontForChar() keeps the preceding font for controls.
