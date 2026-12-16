@@ -16,3 +16,7 @@ fit: 448 448
 half: 224 224
 fixed: 300 300
 border: 448 448
+limited: 100 100
+limited: 200 100
+limited: 200 100
+limited: 60 30
