@@ -1494,15 +1494,17 @@ static ContentBlocker::Result check_content_blocker(Infrastructure::FetchParams 
     return blocker.check_request(request.current_url(), content_blocker_source_url_for_request(request), type, request.method());
 }
 
-static RefPtr<Infrastructure::Response> content_blocker_response(Infrastructure::FetchParams const& fetch_params)
+static bool allows_content_blocker_redirects(Infrastructure::FetchParams const& fetch_params)
 {
-    auto result = check_content_blocker(fetch_params);
-    if (!result.blocked)
-        return {};
+    if (!fetch_params.engine_record()->network_loader().allows_content_blocker_redirects())
+        return false;
 
+    using Destination = Infrastructure::Request::Destination;
     auto& request = *fetch_params.request();
-    fetch_params.engine_record()->network_loader().did_block_resource(request.current_url(), request.destination());
-    return Infrastructure::Response::network_error("Request was blocked"_string);
+    auto const& destination = request.destination().has_value() ? request.destination() : request.original_destination();
+    if (destination == Destination::Worker || destination == Destination::SharedWorker || destination == Destination::ServiceWorker)
+        return false;
+    return destination != Destination::Script || !request.client_snapshot() || request.client_snapshot()->global_kind != Infrastructure::ClientContext::GlobalKind::Worker;
 }
 
 void remove_blocked_query_parameters(Infrastructure::FetchParams const& fetch_params)
@@ -1512,8 +1514,48 @@ void remove_blocked_query_parameters(Infrastructure::FetchParams const& fetch_pa
         return;
 
     auto result = check_content_blocker(fetch_params);
-    if (result.rewritten_url.has_value())
+    if (result.rewritten_url.has_value() && allows_content_blocker_redirects(fetch_params))
         url.set_query(result.rewritten_url->query());
+}
+
+static RefPtr<Infrastructure::Response> content_blocker_replacement(Infrastructure::Request const& request, ContentBlocker::Result const& result)
+{
+    if (!result.redirect.has_value() || result.redirect->scheme() != "data"sv || !request.method().is_one_of("GET"sv, "HEAD"sv))
+        return {};
+
+    auto data = Infrastructure::process_data_url(*result.redirect);
+    if (data.is_error())
+        return {};
+
+    auto response = Infrastructure::Response::create();
+    response->set_url_list(request.url_list());
+    response->set_method(request.method());
+    response->set_status_message("OK"sv);
+    response->header_list()->append(HTTP::Header::isomorphic_encode("Content-Type"sv, data.value().mime_type.serialized()));
+    response->header_list()->append({ "Cache-Control"sv, "no-store"sv });
+    response->header_list()->append({ "Cross-Origin-Resource-Policy"sv, "cross-origin"sv });
+    if (request.response_tainting() == Infrastructure::Request::ResponseTainting::CORS) {
+        response->header_list()->append({ "Access-Control-Allow-Origin"sv, request.byte_serialize_origin() });
+        response->header_list()->append({ "Access-Control-Allow-Credentials"sv, "true"sv });
+    }
+    if (request.method() == "GET"sv)
+        response->set_body(Infrastructure::byte_sequence_as_response_body(data.value().body));
+    return response;
+}
+
+static RefPtr<Infrastructure::Response> content_blocker_response(Infrastructure::FetchParams const& fetch_params)
+{
+    auto result = check_content_blocker(fetch_params);
+    if (!result.blocked)
+        return {};
+
+    auto& request = *fetch_params.request();
+    fetch_params.engine_record()->network_loader().did_block_resource(request.current_url(), request.destination());
+    if (allows_content_blocker_redirects(fetch_params)) {
+        if (auto replacement = content_blocker_replacement(request, result))
+            return replacement;
+    }
+    return Infrastructure::Response::network_error("Request was blocked"_string);
 }
 
 // https://fetch.spec.whatwg.org/#concept-http-fetch
@@ -1526,14 +1568,15 @@ static NonnullRefPtr<PendingResponse> http_fetch_after_handle_fetch(Infrastructu
     auto returned_pending_response = PendingResponse::create(fetch_params);
 
     // 4. If response is null, then:
-    if (!response) {
-        // AD-HOC: Fetch has no content-blocking step. Check the rewritten URL before sending a preflight or
-        //         using a cached response.
-        if (check_content_blocker(fetch_params).blocked) {
-            fetch_params.engine_record()->network_loader().did_block_resource(request->current_url(), request->destination());
-            return PendingResponse::create(fetch_params, Infrastructure::Response::network_error("Request was blocked"_string));
-        }
-
+    if (response) {
+        pending_actual_response = PendingResponse::create(fetch_params, Infrastructure::Response::create());
+    } else if (auto blocked_response = content_blocker_response(fetch_params)) {
+        // AD-HOC: Fetch has no content-blocking step. A local replacement needs neither a preflight nor a cache
+        //         lookup, but still goes through the response checks.
+        if (blocked_response->is_network_error())
+            return PendingResponse::create(fetch_params, blocked_response.release_nonnull());
+        pending_actual_response = PendingResponse::create(fetch_params, blocked_response.release_nonnull());
+    } else {
         // 1. If makeCORSPreflight is true and one of these conditions is true:
         RefPtr<PendingResponse> pending_preflight_response;
         if (make_cors_preflight == MakeCORSPreflight::Yes) {
@@ -1596,8 +1639,6 @@ static NonnullRefPtr<PendingResponse> http_fetch_after_handle_fetch(Infrastructu
         } else {
             pending_actual_response = fetch_main_content();
         }
-    } else {
-        pending_actual_response = PendingResponse::create(fetch_params, Infrastructure::Response::create());
     }
 
     pending_actual_response->when_loaded([fetch_params = NonnullRefPtr { fetch_params }, request, response, internal_response, returned_pending_response, response_was_null = !response](NonnullRefPtr<Infrastructure::Response> resolved_actual_response) mutable {

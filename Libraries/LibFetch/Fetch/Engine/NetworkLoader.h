@@ -45,6 +45,7 @@ public:
 
     [[nodiscard]] virtual bool can_load() const = 0;
     virtual bool content_blocking_enabled_for_url(Optional<URL::URL> const&) const { return false; }
+    virtual bool allows_content_blocker_redirects() const { return true; }
     virtual void did_block_resource(URL::URL const&, Optional<Infrastructure::Request::Destination> const&) { }
 
     virtual RefPtr<NetworkTransportHandle> load(NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnCachedBodyAvailable, OnComplete, Requests::RequestClient::TransferLease) = 0;

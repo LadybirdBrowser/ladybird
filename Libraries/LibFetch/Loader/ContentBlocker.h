@@ -49,6 +49,7 @@ public:
     struct Result {
         bool blocked { false };
         Optional<URL::URL> rewritten_url;
+        Optional<URL::URL> redirect;
     };
 
     ByteString csp_directives(URL::URL const&, URL::URL const& source_url, ResourceType, StringView method) const;

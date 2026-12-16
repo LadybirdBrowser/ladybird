@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const scriptURL = await server.createEcho("GET", "/ads.js", {
+            status: 200,
+            headers: { "Content-Type": "application/javascript", "Cache-Control": "no-store" },
+            body: "window.executed = true;",
+        });
+        async function checkScript(rules) {
+            internals.setContentBlockers(rules);
+            window.executed = false;
+            const script = document.createElement("script");
+            script.src = scriptURL;
+            const event = await new Promise(resolve => {
+                script.onload = script.onerror = resolve;
+                document.head.append(script);
+            });
+            println(`${event.type}, executed: ${window.executed}`);
+            script.remove();
+        }
+
+        const cacheWasEnabled = internals.setHttpMemoryCacheEnabled(true);
+        try {
+            await checkScript("/ads.js$script,redirect=noop.js");
+            await checkScript("/ads.js$script,redirect-rule=noopjs\n/ads.js$script");
+            await checkScript("/ads.js$script,important,redirect=noopjs\n@@/ads.js$script");
+            await checkScript("/ads.js$script,redirect=missing.js");
+            internals.setContentBlockers("");
+            println(`requests: ${await (await fetch(server.recordedRequestCountURL(scriptURL))).text()}`);
+            await checkScript("/ads.js$script,redirect-rule=noop.js");
+            await checkScript("/ads.js$script,redirect=noopjs\n@@/ads.js$script");
+            await checkScript("/ads.js$image,redirect=1x1.gif");
+            await checkScript("/ads.js$script,redirect=noopjs,domain=example.com");
+
+            const url = await server.createEcho("GET", "/frontend-metrics", { status: 200, body: "network" });
+            internals.setContentBlockers("/frontend-metrics^$xhr,redirect=nooptext");
+            const response = await fetch(url);
+            println(`${response.status} ${response.headers.get("Content-Type")} bytes: ${(await response.text()).length}`);
+
+            internals.setContentBlockers("/spacer.gif?$image,redirect=1x1.gif");
+            const image = new Image();
+            image.src = server.echoURL("/spacer.gif?x");
+            await image.decode();
+            println(`${image.naturalWidth}x${image.naturalHeight}`);
+
+            const other = new URL(await server.createEcho("OPTIONS", "/cross-origin", { status: 403 }));
+            other.hostname = location.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
+            internals.setContentBlockers("/cross-origin$xhr,redirect=nooptext");
+            for (const options of [{}, { credentials: "include", headers: { "X-Test": "1" } }]) {
+                const result = await fetch(other, options).catch(() => null);
+                println(result ? `${result.type} ${result.status} bytes: ${(await result.text()).length}` : "blocked");
+            }
+            internals.setContentBlockers("/cross-origin$xhr,redirect=1x1.gif");
+            const xhr = new XMLHttpRequest();
+            xhr.open("GET", other);
+            xhr.responseType = "arraybuffer";
+            await new Promise(resolve => {
+                xhr.onloadend = resolve;
+                xhr.send();
+            });
+            println(`XHR ${xhr.status} bytes: ${xhr.response?.byteLength}`);
+            internals.setContentBlockers("");
+            println(`cross-origin requests: ${await (await fetch(server.recordedRequestCountURL(other))).text()}`);
+
+            const cached = await server.createEcho("GET", "/cached-metrics", {
+                status: 200,
+                headers: { "Cache-Control": "max-age=3600" },
+                body: "cached",
+            });
+            await (await fetch(cached)).text();
+            internals.setContentBlockers("/cached-metrics$xhr,redirect=1x1.gif");
+            for (const method of ["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"]) {
+                const result = await fetch(cached, { method }).catch(() => null);
+                println(`${method}: ${result ? (await result.arrayBuffer()).byteLength : "blocked"}`);
+            }
+            internals.setContentBlockers("");
+            println(await (await fetch(cached)).text());
+            println(`metrics requests: ${await (await fetch(server.recordedRequestCountURL(cached))).text()}`);
+
+            internals.setContentBlockers("/ads.js$script,redirect=noopjs");
+            for (const as of ["script", "worker", "sharedworker", "serviceworker"]) {
+                const link = document.createElement("link");
+                link.rel = "modulepreload";
+                link.as = as;
+                link.href = scriptURL + "?" + as;
+                const event = await new Promise(resolve => {
+                    link.onload = link.onerror = resolve;
+                    document.head.append(link);
+                });
+                println(`${as}: ${event.type}`);
+                link.remove();
+            }
+        } finally {
+            internals.setHttpMemoryCacheEnabled(cacheWasEnabled);
+            internals.setContentBlockers("");
+        }
+    });
+</script>

@@ -41,12 +41,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"document.body.append('external')")
             return
-        if self.path == "/policy/worker.js":
+        if self.path.partition("?")[0] == "/policy/import.js":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        if self.path.partition("?")[0] == "/policy/worker.js":
             self.send_response(200)
             self.send_header("Content-Type", "text/javascript")
             self.end_headers()
             self.wfile.write(
-                b"""self.addEventListener("fetch", event => {
+                b"""importScripts("/policy/import.js?version=2");
+                self.addEventListener("fetch", event => {
                     if (new URL(event.request.url).pathname === "/policy/forward") {
                         event.respondWith(fetch(event.request).then(response =>
                             response.headers.has("Content-Security-Policy") ? new Response("already filtered") : response
@@ -293,6 +300,8 @@ with tempfile.TemporaryDirectory() as directory:
         command("window", {"handle": settings_window})
         settings(
             "setCustomContentBlockerFilters",
+            "/policy/blocked.js$script,redirect=noopjs\n"
+            "/policy/$script,removeparam=version\n"
             "/policy/forward$csp=script-src 'none'\n"
             "/policy/synthetic$csp=script-src 'none'\n"
             "/policy/main$csp=script-src 'none'\n"
@@ -322,8 +331,25 @@ with tempfile.TemporaryDirectory() as directory:
                 {
                     "script": """
                     const done = arguments[0];
-                    navigator.serviceWorker.register("/policy/worker.js")
+                    navigator.serviceWorker.register("/policy/blocked.js")
+                        .then(registration => registration.unregister().then(() => done("registered")),
+                              () => done("blocked"));
+                """,
+                    "args": [],
+                },
+            )
+            == "blocked"
+        )
+        assert "/policy/blocked.js" not in hits
+        assert (
+            command(
+                "execute/async",
+                {
+                    "script": """
+                    const done = arguments[0];
+                    navigator.serviceWorker.register("/policy/worker.js?version=2")
                         .then(() => navigator.serviceWorker.ready)
+                        .then(registration => registration.update())
                         .then(() => done(true), error => done(String(error)));
                 """,
                     "args": [],
@@ -331,6 +357,8 @@ with tempfile.TemporaryDirectory() as directory:
             )
             is True
         )
+        for script in ["/policy/worker.js", "/policy/import.js"]:
+            assert hits.count(script + "?version=2") >= 2 and script not in hits, hits
         for path, expected in [("unrestricted", "workerinline"), ("forward", "loaded"), ("synthetic", "worker")]:
             command("url", {"url": f"http://127.0.0.1:{server.server_port}/policy/{path}"})
             text = command("execute/sync", {"script": "return document.body.innerText", "args": []})
@@ -342,6 +370,16 @@ with tempfile.TemporaryDirectory() as directory:
                 "args": [],
             },
         )
+        command("window", {"handle": settings_window})
+        settings("setCustomContentBlockerFilters", "/policy/frame$frame,redirect=noopframe")
+        frame_hits = hits.count("/policy/frame")
+        command("window", {"handle": page_window})
+        command("url", {"url": f"http://127.0.0.1:{server.server_port}/policy/main"})
+        assert hits.count("/policy/frame") == frame_hits
+        assert command(
+            "execute/sync",
+            {"script": "return [frames[0].document.contentType, frames[0].document.body.innerText]", "args": []},
+        ) == ["text/html", ""]
         command("window", {"handle": settings_window})
         settings("setCustomContentBlockerFilters", "")
         command(

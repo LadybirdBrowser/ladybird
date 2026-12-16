@@ -1,0 +1,27 @@
+load, executed: false
+load, executed: false
+load, executed: false
+error, executed: false
+requests: 0
+load, executed: true
+load, executed: true
+load, executed: true
+load, executed: true
+200 text/plain bytes: 0
+1x1
+cors 200 bytes: 0
+cors 200 bytes: 0
+XHR 200 bytes: 43
+cross-origin requests: 0
+GET: 43
+HEAD: 0
+POST: blocked
+PUT: blocked
+DELETE: blocked
+OPTIONS: blocked
+cached
+metrics requests: 1
+script: load
+worker: error
+sharedworker: error
+serviceworker: error

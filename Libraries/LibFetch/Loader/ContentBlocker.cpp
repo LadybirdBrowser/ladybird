@@ -224,12 +224,14 @@ ContentBlocker::Result ContentBlocker::check_request(URL::URL const& url, URL::U
         return ContentBlocking::FFI::rust_content_blocker_check(m_engine.load(), url_string.bytes(), source_url_string.bytes(), request_type.bytes(), method.bytes());
     }();
 
-    Optional<URL::URL> rewritten_url;
-    if (auto& rewritten = result.rewritten_url; rewritten.data) {
-        rewritten_url = URL::Parser::basic_parse(StringView { reinterpret_cast<char const*>(rewritten.data), rewritten.length });
-        ContentBlocking::FFI::rust_content_blocker_free_string(rewritten.data, rewritten.length);
-    }
-    return { result.blocked, move(rewritten_url) };
+    auto take_url = [](ContentBlocking::FFI::ContentBlockerString string) -> Optional<URL::URL> {
+        if (!string.data)
+            return {};
+        auto parsed = URL::Parser::basic_parse(StringView { reinterpret_cast<char const*>(string.data), string.length });
+        ContentBlocking::FFI::rust_content_blocker_free_string(string.data, string.length);
+        return parsed;
+    };
+    return { result.blocked, take_url(result.rewritten_url), take_url(result.redirect) };
 }
 
 Utf16String ContentBlocker::cosmetic_style_sheet_for_url(URL::URL const& url) const
