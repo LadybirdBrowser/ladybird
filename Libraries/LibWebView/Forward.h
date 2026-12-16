@@ -67,6 +67,7 @@ class NotificationBackend;
 class NotificationManager;
 class PageHost;
 class PageTranslation;
+class PartitionedRequestServerClient;
 class PictureInPictureManager;
 class RecordingNotificationBackend;
 class PictureInPictureWindow;

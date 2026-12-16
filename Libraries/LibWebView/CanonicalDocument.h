@@ -133,6 +133,9 @@ public:
     RefPtr<WebContentPage> const& host() const { return m_host; }
     void set_host(RefPtr<WebContentPage>);
 
+    RefPtr<PartitionedRequestServerClient> const& navigation_client() const { return m_navigation_client; }
+    void set_navigation_client(RefPtr<PartitionedRequestServerClient>);
+
     bool is_top_level() const;
 
     // Whether this top-level document may be hosted by one process with the tabs of its origin. A cross-origin isolated
@@ -193,6 +196,7 @@ private:
     u64 m_extension_load_serial { 0 };
     Optional<HashTable<u64>> m_extensions_with_content_scripts;
     RefPtr<WebContentPage> m_host;
+    RefPtr<PartitionedRequestServerClient> m_navigation_client;
 };
 
 }

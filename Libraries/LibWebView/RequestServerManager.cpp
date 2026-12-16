@@ -51,6 +51,12 @@ RequestServerInstance::RequestServerInstance(NonnullRefPtr<BrowsingSession> sess
 
 RequestServerInstance::~RequestServerInstance() = default;
 
+bool RequestServerInstance::navigation_client_matches(int client_id, Optional<u64> performance_owner, Optional<NavigationFrame> frame) const
+{
+    auto client = m_navigation_clients.get(client_id);
+    return client.has_value() && client->performance_owner == performance_owner && client->frame == frame;
+}
+
 bool RequestServerInstance::navigation_client_may_use_cookies_under(int client_id, Utf16String const& top_level_site) const
 {
     auto client = m_navigation_clients.get(client_id);

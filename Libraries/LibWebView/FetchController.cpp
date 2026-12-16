@@ -113,12 +113,18 @@ NetworkLoader::NetworkLoader(ClientProvider client_provider, ContentBlocking con
 {
 }
 
-NetworkLoader::ClientProvider NetworkLoader::client_provider_for(BrowsingSession& session, Optional<u64> performance_owner, Optional<NavigationFrame> frame)
+NetworkLoader::ClientProvider NetworkLoader::client_provider_for(BrowsingSession& session, Optional<u64> performance_owner, Optional<NavigationFrame> frame, RefPtr<PartitionedRequestServerClient> previous_client)
 {
-    return [weak_session = session.make_weak_ptr(), performance_owner, frame](Optional<NavigationRequestSites> const& sites) -> ErrorOr<NonnullRefPtr<PartitionedRequestServerClient>> {
+    return [weak_session = session.make_weak_ptr(), performance_owner, frame, previous_client = move(previous_client)](Optional<NavigationRequestSites> const& sites) -> ErrorOr<NonnullRefPtr<PartitionedRequestServerClient>> {
         auto session = weak_session.strong_ref();
         if (!session)
             return Error::from_string_literal("The browsing session has ended");
+        if (previous_client && sites.has_value() && previous_client->sites() == sites && previous_client->client().is_open()) {
+            auto id = previous_client->client_id();
+            auto instance = RequestServerManager::the().instance_for_client(id);
+            if (instance && &instance->session() == session.ptr() && instance->navigation_client_matches(id, performance_owner, frame))
+                return NonnullRefPtr { *previous_client };
+        }
         return PartitionedRequestServerClient::connect(*session, sites, performance_owner, frame);
     };
 }
