@@ -807,9 +807,9 @@ const ASCII_ALPHANUMERIC: u128 = {
     (LETTERS << b'a') | (LETTERS << b'A') | (DIGITS << b'0')
 };
 
-/// Between two ASCII letters or digits in the first font there's no font change, grapheme continuation
-/// or soft wrap opportunity (see ascii_line_break_at()). An ASCII character after the word can't change
-/// its last character's font or join its grapheme. Otherwise leave that character to the chunker.
+/// Two ASCII letters or digits in the first font have no font change or grapheme continuation between
+/// them. An ASCII character after the word can't change its last character's font or join its grapheme.
+/// Otherwise leave that character to the chunker.
 fn ascii_word_prefix_to_skip(text: &[u16], word_characters: u128) -> usize {
     for (index, &unit) in text.iter().enumerate() {
         if unit >= 128 {
@@ -1250,7 +1250,7 @@ struct TextChunker<'text> {
     fonts: Vec<FontHandle>,
     first_font_and_ascii_code_points_it_resolves: Option<(&'text FontHandle, u128)>,
     first_font_covers_text: std::cell::OnceCell<bool>,
-    /// ASCII letters and digits that can stay in a single chunk in the first font.
+    /// ASCII letters and digits we can take together in the first font.
     word_characters: u128,
 }
 
@@ -1260,11 +1260,7 @@ impl<'text> TextChunker<'text> {
             .frozen_font_list
             .first_font_and_ascii_code_points_it_resolves_in_text_presentation()
             .filter(|_| inputs.font_variant_emoji != font_variant_emoji::EMOJI);
-        let word_characters = if inputs.bidi_levels.is_some()
-            || inputs.splits_at_orientation_changes
-            || (inputs.should_wrap_lines
-                && (inputs.line_break == line_break::ANYWHERE || inputs.word_break == word_break::BREAK_ALL))
-        {
+        let word_characters = if inputs.bidi_levels.is_some() || inputs.splits_at_orientation_changes {
             0
         } else {
             first_font_and_ascii_code_points_it_resolves.map_or(0, |(_, covered)| covered & ASCII_ALPHANUMERIC)
@@ -1566,7 +1562,24 @@ impl<'text> TextChunker<'text> {
                 continue;
             }
 
-            self.current_index += ascii_word_prefix_to_skip(&self.text[self.current_index..], self.word_characters);
+            let word_end =
+                self.current_index + ascii_word_prefix_to_skip(&self.text[self.current_index..], self.word_characters);
+            // ASCII letters and digits are AL and NU. With break-all or anywhere they break at every
+            // interior boundary, otherwise at none. Leave the break after the word to the usual checks.
+            if self.should_wrap_lines
+                && (self.line_breaker.line_break == line_break::ANYWHERE
+                    || self.line_breaker.word_break == word_break::BREAK_ALL)
+            {
+                while self.current_index + 1 < word_end {
+                    self.current_index += 1;
+                    chunks.push(
+                        self.try_commit_chunk_at_cursor(&pending, true)
+                            .expect("a letter is not empty"),
+                    );
+                    pending.start = self.current_index;
+                }
+            }
+            self.current_index = word_end;
             // The skipped word uses the first font with a single orientation and no bidi
             // levels. A space in that font ends the word without a change of run.
             if self.current_index != pending.start
