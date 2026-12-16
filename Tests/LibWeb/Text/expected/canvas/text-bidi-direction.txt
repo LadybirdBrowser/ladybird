@@ -1,0 +1,9 @@
+fillText painted: true
+fillText rtl matches !Hello world: true
+fillText inherit matches !Hello world: true
+fillText ltr matches !Hello world: false
+strokeText painted: true
+strokeText rtl matches !Hello world: true
+strokeText inherit matches !Hello world: true
+strokeText ltr matches !Hello world: false
+empty width: 0
