@@ -800,6 +800,8 @@ pub struct ExecutableJitState {
     /// The loads and stores of bindings of the environments of the executable's closure (see `jit::snapshot`). The
     /// bytecode never changes, so snapshots find them once.
     pub(crate) captured_binding_accesses: OnceCell<CapturedBindingAccesses>,
+    /// The same, for the imports of a module.
+    pub(crate) import_loads: OnceCell<ImportLoads>,
     /// How the executable finds the hint of its function and what it learns for it, unless the "no-hints" option is given (see
     /// `jit::hints`).
     pub(crate) hint: OnceCell<Box<super::hints::ExecutableHint>>,
@@ -826,6 +828,15 @@ pub(crate) struct CapturedBindingAccesses {
     pub loads: Box<[(EnvironmentCoordinate, u32)]>,
     /// The coordinate of each store to a binding of a lexical environment.
     pub stores: Box<[EnvironmentCoordinate]>,
+}
+
+/// The imports that an executable reads, each once.
+#[derive(Default)]
+pub(crate) struct ImportLoads {
+    /// The import indices that its GetImport instructions read.
+    pub(crate) imports: Vec<u32>,
+    /// The import index and the property key index of the GetById instructions that read a property of an import.
+    pub(crate) members: Vec<(u32, u32)>,
 }
 
 /// After this many exits, JIT code is discarded so that the executable can be recompiled with what the exits taught
