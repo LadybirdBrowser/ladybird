@@ -4470,6 +4470,21 @@ impl<'context> InlineFormattingContext<'context> {
         }
     }
 
+    /// Lay out the markers on an otherwise empty first line, with the usual alignment,
+    /// indentation and avoidance of floats. Return the first child after them.
+    pub(super) fn place_leading_static_position_markers(self, mut child: Node) -> Node {
+        let mut line_builder = line_builder::LineBuilder::new(&self);
+        let mut boxes = smallvec::SmallVec::<[Node; 2]>::new();
+        while !child.is_invalid() && self.facts(child).is_leading_static_position_marker() {
+            line_builder.append_static_position_marker(child, false);
+            boxes.push(child);
+            child = self.pass.next_sibling(child);
+        }
+        line_builder.update_last_line(false);
+        self.register_contained_abspos_children(&boxes, false);
+        child
+    }
+
     fn register_contained_abspos_children(&self, absolute_boxes: &[Node], lines_are_fragmented: bool) {
         if absolute_boxes.is_empty() || self.run.fragments.is_none() {
             return;

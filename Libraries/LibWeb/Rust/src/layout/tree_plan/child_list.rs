@@ -14,7 +14,7 @@
 use super::{
     OneByOneRowSource, PlanNode, PlanTree, PlannedBox, RowCommittedOneByOne, anonymous_wrapper_facts, box_fact,
 };
-use crate::layout::node_data::{NodeFlag, NodeKind};
+use crate::layout::node_data::{AncestorFact, NodeFlag, NodeKind};
 use crate::layout::node_facts;
 use libcompositing_rust::node_slot_id::NodeSlotId;
 
@@ -155,6 +155,27 @@ impl PlanTree {
         self.edge_child_creating_anonymous_wrapper_if_needed(parent, position)
     }
 
+    /// Inline layout can place a line of static position markers without a wrapper.
+    /// Keep the wrapper in multi-column containers, where the line affects fragmentation,
+    /// and if the ancestor facts aren't available yet.
+    fn can_lay_out_markers_without_wrapper(&self, parent: &PlannedBox<'_>) -> bool {
+        if !node_facts::node_can_position_leading_abspos_children(parent.row) {
+            return false;
+        }
+        let mut child = parent.first_child();
+        while !child.is_invalid() {
+            let box_ = self.node(child);
+            if !box_.is_inline_level_absolutely_positioned_box_in_flow_layout(parent)
+                || box_.has_fact(box_fact::DERIVED_ON_COMMIT)
+                || node_facts::has_ancestor_fact(box_.row, AncestorFact::InsideMulticolContainer)
+            {
+                return false;
+            }
+            child = box_.next_sibling();
+        }
+        true
+    }
+
     fn insertion_parent_for_block_node(
         &mut self,
         parent: NodeSlotId,
@@ -218,6 +239,11 @@ impl PlanTree {
 
         // If the parent block has block-level children, insert this block into parent.
         if !new_parent_box.has_flag(NodeFlag::ChildrenAreInline) {
+            return new_parent;
+        }
+
+        // A float or any other inline content still needs the whole run wrapped.
+        if position == ChildPosition::Append && self.can_lay_out_markers_without_wrapper(&new_parent_box) {
             return new_parent;
         }
 
@@ -378,8 +404,8 @@ impl PlanTree {
         self.attach(insertion_point, node, before);
         if is_inline_outside {
             // NB: An absolutely positioned box that would be inline-level in flow is blockified, so attaching it
-            //     doesn't count it as an inline-level child. It is one all the same: a block-level sibling that
-            //     follows has to wrap it in an anonymous block, where a line gives it its static position.
+            //     doesn't count it as an inline-level child. A following block still needs to know that
+            //     it belongs to a line, where it gets its static position.
             *self.facts_mut(insertion_point) |= box_fact::HAS_INLINE_OR_IN_FLOW_CHILDREN;
         }
 
@@ -419,6 +445,14 @@ mod tests {
 
     fn inline() -> u32 {
         display(display_outside::INLINE, display_inside::FLOW)
+    }
+
+    fn inline_abspos(tree: &mut PlanTree) -> NodeSlotId {
+        element(
+            tree,
+            NodeKind::BlockContainer,
+            block() | box_fact::ABSOLUTELY_POSITIONED | box_fact::INLINE_OUTSIDE_BEFORE_BLOCKIFICATION,
+        )
     }
 
     fn element(tree: &mut PlanTree, kind: NodeKind, facts: u32) -> NodeSlotId {
@@ -780,14 +814,24 @@ mod tests {
         let parent = root(&mut tree, NodeKind::BlockContainer, block());
         let block_child = element(&mut tree, NodeKind::BlockContainer, block());
         append(&mut tree, parent, block_child);
-        let abspos = element(
-            &mut tree,
-            NodeKind::BlockContainer,
-            block() | box_fact::ABSOLUTELY_POSITIONED | box_fact::INLINE_OUTSIDE_BEFORE_BLOCKIFICATION,
-        );
+        let abspos = inline_abspos(&mut tree);
         let wrapper = append(&mut tree, parent, abspos);
         assert!(is_wrapper(&tree, wrapper));
         assert!(tree.node(wrapper).has_flag(NodeFlag::ChildrenAreInline));
+    }
+
+    #[test]
+    fn inline_level_abspos_boxes_need_no_wrapper_before_a_block() {
+        let mut tree = PlanTree::default();
+        let parent = root(&mut tree, NodeKind::BlockContainer, block());
+        let first = inline_abspos(&mut tree);
+        let second = inline_abspos(&mut tree);
+        let child = element(&mut tree, NodeKind::BlockContainer, block());
+        assert_eq!(append(&mut tree, parent, first), parent);
+        assert_eq!(append(&mut tree, parent, second), parent);
+        assert_eq!(append(&mut tree, parent, child), parent);
+        assert_eq!(children(&tree, parent), [first, second, child]);
+        assert!(!tree.node(parent).has_flag(NodeFlag::ChildrenAreInline));
     }
 
     #[test]
@@ -796,11 +840,7 @@ mod tests {
         let parent = root(&mut tree, NodeKind::BlockContainer, block());
         let float = element(&mut tree, NodeKind::BlockContainer, out_of_flow(block()));
         assert_eq!(append(&mut tree, parent, float), parent);
-        let abspos = element(
-            &mut tree,
-            NodeKind::BlockContainer,
-            block() | box_fact::ABSOLUTELY_POSITIONED | box_fact::INLINE_OUTSIDE_BEFORE_BLOCKIFICATION,
-        );
+        let abspos = inline_abspos(&mut tree);
         assert_eq!(append(&mut tree, parent, abspos), parent);
         assert!(tree.node(parent).has_flag(NodeFlag::ChildrenAreInline));
         let child = element(&mut tree, NodeKind::BlockContainer, block());

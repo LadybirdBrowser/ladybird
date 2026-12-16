@@ -583,6 +583,27 @@ pub(crate) fn node_display(style: Option<ComputedValuesView<'_>>) -> crate::css:
     style.map_or_else(crate::css::display::FfiDisplay::none, |style| style.display())
 }
 
+/// Only ordinary block containers can keep leading static position markers among their
+/// block children. List items can still prepend an inside marker, and buttons and anonymous
+/// boxes have their own rules for wrapping their contents.
+pub(crate) fn node_can_position_leading_abspos_children(data: &impl NodeShape) -> bool {
+    data.kind() == NodeKind::BlockContainer
+        && !has_flag(data, NodeFlag::Anonymous)
+        && !has_flag(data, NodeFlag::UsesButtonLayout)
+}
+
+/// The tree builder can leave inline-level abspos boxes before the first block.
+/// Their markers still form the first line for static positioning and propagation.
+pub(super) fn node_is_leading_static_position_marker(
+    parent: &impl NodeShape,
+    style: Option<ComputedValuesView<'_>>,
+) -> bool {
+    style.is_some_and(|style| {
+        style.is_absolutely_positioned() && style.display_before_box_type_transformation().is_inline_outside()
+    }) && !has_flag(parent, NodeFlag::ChildrenAreInline)
+        && node_can_position_leading_abspos_children(parent)
+}
+
 pub(crate) fn node_can_have_children(data: &impl NodeShape) -> bool {
     match data.kind() {
         NodeKind::BreakNode | NodeKind::WordBreakOpportunityNode => false,
@@ -1369,6 +1390,11 @@ impl<'pass> NodeFacts<'pass> {
     pub(crate) fn is_absolutely_positioned(&self) -> bool {
         self.computed_values_view_if_styled()
             .is_some_and(|style| style.is_absolutely_positioned())
+    }
+
+    pub(super) fn is_leading_static_position_marker(&self) -> bool {
+        self.parent_data()
+            .is_some_and(|parent| node_is_leading_static_position_marker(parent, self.style))
     }
 
     pub(crate) fn is_fixed_position(&self) -> bool {

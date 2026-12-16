@@ -296,6 +296,8 @@ pub(crate) enum AncestorFact {
     ParentLaysOutInColumns = 1 << 5,
     /// The parent lays out its children with a MathML layout algorithm.
     ParentUsesMathLayout = 1 << 6,
+    /// An ancestor establishes a multi-column container.
+    InsideMulticolContainer = 1 << 7,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

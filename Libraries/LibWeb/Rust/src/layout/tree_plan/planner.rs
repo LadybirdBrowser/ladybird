@@ -2276,6 +2276,10 @@ impl<'a> Planner<'a> {
             && !marks.generated_content_changed(element)
             && !marks.list_item_changed(element)
             && arena.node_style_record_is_stamped(row)
+            // Keeping this box can also keep its grandchildren. Their marker wrappers
+            // depend on whether this box lays out its descendants in columns.
+            && arena.style_view(row).is_some_and(|style| node_facts::node_lays_out_in_columns(data, style))
+                == engine.published_style_view(element, None).is_some_and(|style| node_facts::node_lays_out_in_columns(data, style))
             && engine.shadow_root_of(element).is_none()
             && engine.element_construction_facts(element) & element_construction_fact::IS_IN_USER_AGENT_SHADOW_TREE == 0
             && engine.element_adjustment_facts(element)

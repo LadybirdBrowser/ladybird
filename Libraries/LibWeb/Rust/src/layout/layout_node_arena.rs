@@ -7301,8 +7301,9 @@ pub(crate) fn ancestor_facts_of_children(
         facts |= AncestorFact::ParentIsFlexOrGridContainer as u8;
     }
     if parent_style.is_some_and(|style| super::node_facts::node_lays_out_in_columns(parent_data, style)) {
-        facts |= AncestorFact::ParentLaysOutInColumns as u8;
+        facts |= AncestorFact::ParentLaysOutInColumns as u8 | AncestorFact::InsideMulticolContainer as u8;
     }
+    facts |= parent_data.ancestor_facts & AncestorFact::InsideMulticolContainer as u8;
     if parent_style.is_some_and(|style| style.display().is_math_inside())
         && parent_math_layout_kind().uses_math_layout()
     {
