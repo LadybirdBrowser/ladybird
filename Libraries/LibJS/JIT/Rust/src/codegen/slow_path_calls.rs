@@ -79,7 +79,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.emit_deferred_direct_calls()?;
         self.emit_deferred_allocations();
         self.emit_deferred_storage_growths();
-        self.emit_deferred_same_value_calls();
+        self.emit_deferred_equality_calls();
         Ok(())
     }
 

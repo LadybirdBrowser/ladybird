@@ -1217,13 +1217,15 @@ define_ops! {
         /// The VM's string of the code unit input 0, a `Repr::Int32` below 128
         /// (see `RuntimeInfo::fast_paths.single_ascii_character_strings`).
         SingleCharacterString,
-        /// Whether the strings 0 and 1 are equal, as a tagged boolean, or the
-        /// empty value where only the slow path can tell: for strings with the
-        /// same length whose characters are not in a word of their own.
-        StringsEqual,
-        /// Whether string 0 equals value 1, as a tagged boolean. A non-string
-        /// compares unequal. Calls the SameValue helper for the contents if needed.
-        StringEqualsValue,
+        /// Equality of the strings 0 and 1, or inequality if not `equal`, as a
+        /// `Repr::Bool`. May compare their contents through the runtime.
+        StringsEqual {
+            equal: bool,
+        },
+        /// `StringsEqual` for string 0 and value 1, which need not be a string.
+        StringEqualsValue {
+            equal: bool,
+        },
         /// The concatenation of the strings 0 and 1, or the empty value where
         /// only the slow path makes it. An empty string concatenates to the
         /// other one; a rope string is allocated inline, or by the runtime where

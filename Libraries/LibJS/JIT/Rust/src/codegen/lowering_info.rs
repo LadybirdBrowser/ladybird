@@ -531,10 +531,9 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::Uint32ShiftRight => plain.with_shift_amount(1),
         Op::Uint32ToFloat64 | Op::StringAddress | Op::StringLength | Op::LoadStringCodeUnit => plain,
         Op::SingleCharacterString => plain,
-        // Both string addresses, then their storage words.
-        Op::StringsEqual => plain.with_temps(2),
         Op::SameValue | Op::StrictlyEquals { .. } => plain.saving_registers(),
-        Op::StringEqualsValue => plain.with_temps(2).saving_registers(),
+        // Both string addresses, then their storage words.
+        Op::StringsEqual { .. } | Op::StringEqualsValue { .. } => plain.with_temps(2).saving_registers(),
         // The new rope string, its length and a temp.
         Op::ConcatenateStrings { .. } => plain.with_temps(3).saving_registers(),
         Op::IntegerToString => plain,

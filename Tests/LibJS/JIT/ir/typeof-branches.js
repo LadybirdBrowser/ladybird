@@ -73,6 +73,8 @@ function mixedName(x, other) {
 function sameType(x, y) {
     return typeof x == typeof y;
 }
+// Feedback for typeName lets mergedName inline it.
+jit.prepare(typeName);
 jit.prepare(mergedName);
 jit.prepare(mixedName);
 jit.prepare(sameType);
@@ -87,8 +89,8 @@ jit.compile(sameType);
 
 // CHECK-FUNCTION: mergedName
 // CHECK-PASS: graph building
-// CHECK: Phi
-// CHECK: TaggedEquals
+// CHECK: [[NAME:v[0-9]+]] = Phi
+// CHECK: = TaggedEquals ({{#0x[0-9a-f]+}}, [[NAME]])
 // CHECK-NOT: StringsEqual
 // CHECK-NOT: StringEqualsValue
 

@@ -1176,6 +1176,15 @@ fn compare_jump_instruction(
     }
 }
 
+/// Whether the out-of-line path of `comparison` is the strict equality helper.
+fn calls_strict_equality(comparison: Comparison, lhs: u64, rhs: u64) -> bool {
+    match comparison {
+        Comparison::StrictlyEquals | Comparison::StrictlyInequals => true,
+        Comparison::LooselyEquals | Comparison::LooselyInequals => tag(lhs) == STRING_TAG && tag(rhs) == STRING_TAG,
+        _ => false,
+    }
+}
+
 /// What a comparison results in: its boolean, or for the slow path, what it
 /// makes of the `MARKER` the fake writes, which is no `true`.
 fn boolean(result: Option<bool>) -> u64 {
@@ -1195,7 +1204,8 @@ fn comparisons() {
                  expected: Option<bool>,
                  comparison: Comparison| {
         let context = format!("{instruction:?} {lhs:#x} {rhs:#x}: got {result:#x}");
-        let found_equal = comparison == Comparison::StrictlyEquals;
+        let found_equal = calls_strict_equality(comparison, lhs, rhs)
+            && matches!(comparison, Comparison::StrictlyEquals | Comparison::LooselyEquals);
         assert_eq!(result, boolean(expected.or(Some(found_equal))), "{context}");
         assert_eq!(slow_calls, u64::from(expected.is_none()), "{context}");
     };
@@ -1266,7 +1276,10 @@ fn conditional_jumps() {
                             }
                             None => {
                                 assert_eq!(slow_jumps, 1, "{context}");
-                                let value = if comparison == Comparison::StrictlyInequals {
+                                let found_equal = calls_strict_equality(comparison, *lhs, rhs_bits);
+                                let is_inequality =
+                                    matches!(comparison, Comparison::StrictlyInequals | Comparison::LooselyInequals);
+                                let value = if found_equal && is_inequality {
                                     false_value
                                 } else {
                                     true_value

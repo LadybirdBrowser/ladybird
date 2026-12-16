@@ -579,9 +579,9 @@ impl Op<'_> {
             Op::StringLength => OpInfo::pure(I::POINTER),
             Op::LoadStringCodeUnit => OpInfo::pure(I::POINTER_INT32),
             Op::SingleCharacterString => OpInfo::pure(I::INT32),
-            // NB: A cache miss and strings whose characters only the slow
-            //     path reads stay that way until the slow path ran.
-            Op::StringsEqual | Op::StringEqualsValue => OpInfo::pure(I::TAGGED_2),
+            Op::StringsEqual { .. } | Op::StringEqualsValue { .. } => OpInfo::pure(I::TAGGED_2),
+            // NB: Where these result in the empty value, they do so until the
+            //     slow path ran.
             Op::ConcatenateStrings { .. } => OpInfo::pure(I::TAGGED_2).with_properties(P {
                 allocates: true,
                 ..P::PURE
