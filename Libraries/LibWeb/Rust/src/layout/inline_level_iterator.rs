@@ -3102,7 +3102,9 @@ pub(crate) struct InlineLevelIterator {
 
 impl InlineLevelIterator {
     pub(crate) fn new(context: &mut inline_formatting_context::InlineFormattingContext<'_>) -> Self {
-        Self::reuse_or_generate(context, AtomicInlineSizing::Layout)
+        let inline_basis = context.input.containing_block_constraints.inline_basis();
+        PreparedInlineContent::for_block_container(context.pass, context.containing_block, inline_basis)
+            .resolve_items_for_run(context, AtomicInlineSizing::Layout)
     }
 
     pub(crate) fn new_sharing_items(
@@ -3164,21 +3166,6 @@ impl InlineLevelIterator {
             },
         );
         Self { items, ..iterator }
-    }
-
-    pub(crate) fn for_intrinsic_inline_size(
-        context: &mut inline_formatting_context::InlineFormattingContext<'_>,
-    ) -> Self {
-        Self::reuse_or_generate(context, AtomicInlineSizing::Contributions)
-    }
-
-    fn reuse_or_generate(
-        context: &mut inline_formatting_context::InlineFormattingContext<'_>,
-        atomic_sizing: AtomicInlineSizing,
-    ) -> Self {
-        let inline_basis = context.input.containing_block_constraints.inline_basis();
-        PreparedInlineContent::for_block_container(context.pass, context.containing_block, inline_basis)
-            .resolve_items_for_run(context, atomic_sizing)
     }
 
     /// The next index among the original `item_count` items, unless all that remains
