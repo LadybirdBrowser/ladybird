@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/css/text-decoration-dotted-ends-ref.html">
+<script>
+    if (window.internals)
+        internals.setDevicePixelRatio(2);
+</script>
+<style>
+    div {
+        font: 16px/32px Ahem;
+        color: transparent;
+        text-decoration: underline dotted green 4px;
+        text-decoration-skip-ink: none;
+    }
+</style>
+<div style="letter-spacing: 49px">X</div>
+<div style="letter-spacing: 47px">X</div>
