@@ -71,7 +71,6 @@ pub fn unimplemented_runtime_function(symbol: &str, pc: u32) -> ! {
 
 /// Unwraps a ThrowCompletionOr in a slow path, or returns the control word that hands its exception to the
 /// interpreter.
-#[allow(unused_macros)] // Until the first slow path that calls a throwing operation lands.
 macro_rules! asm_try {
     ($vm:expr, $pc:expr, $expression:expr) => {
         match $expression {
@@ -82,7 +81,6 @@ macro_rules! asm_try {
         }
     };
 }
-#[allow(unused_imports)]
 pub(crate) use asm_try;
 
 mod generated {
