@@ -173,6 +173,7 @@ void Application::show_extension_install_prompt(WebView::ExtensionInstallPrompt 
         .kept_intro = prompt.kept_intro,
         .kept_groups = groups_of(prompt.kept_groups),
         .notice = prompt.notice,
+        .is_signed = prompt.is_signed,
         .replaces_folder_copy = prompt.replaces_folder_copy,
     });
 }

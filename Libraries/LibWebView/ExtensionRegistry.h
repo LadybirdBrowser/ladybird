@@ -46,6 +46,7 @@ struct ExtensionInstallPrompt {
     Vector<ExtensionPermissionGroup> kept_groups;
     String notice;
     // Whether the extension replaces one with the same ID that is loaded from a folder, whose data is deleted.
+    bool is_signed { false };
     bool replaces_folder_copy { false };
 };
 
@@ -159,6 +160,7 @@ public:
     void find_orphaned_origins(ReadonlySpan<String> storage_keys);
     // The warnings about the list of installed extensions, given once. See installed.rs.
     Vector<String> take_installed_warnings();
+    void set_allow_unsigned(bool);
     // Gives the IDs of the installed extensions that load at the start. The browser that owns the profile first deletes
     // those that the user removed, and the packages of installs that were never answered.
     Vector<String> prepare_installed_for_start(ProfileOwnership, Vector<String>& warnings);

@@ -217,6 +217,7 @@ struct Hub::ExtensionInstallPrompt {
     Optional<String> kept_intro;
     Vector<Hub::ExtensionPermissionGroup> kept_groups;
     String notice;
+    bool is_signed;
     bool replaces_folder_copy;
 }
 

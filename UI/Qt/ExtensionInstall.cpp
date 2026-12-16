@@ -9,6 +9,7 @@
 #include <UI/Qt/StringUtils.h>
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -147,6 +148,12 @@ void show_extension_install_prompt(Hub::ExtensionInstallPrompt const& prompt)
     auto* buttons = new QDialogButtonBox(dialog);
     auto* cancel_button = buttons->addButton(QDialogButtonBox::Cancel);
     auto* accept_button = buttons->addButton(prompt.is_update ? "Update" : "Add", QDialogButtonBox::AcceptRole);
+    if (!prompt.is_signed) {
+        auto* confirm = new QCheckBox("I trust this extension", dialog);
+        layout->addWidget(confirm);
+        accept_button->setEnabled(false);
+        QObject::connect(confirm, &QCheckBox::toggled, accept_button, &QPushButton::setEnabled);
+    }
     // NB: The default answer installs nothing, so that a key pressed by mistake as the prompt appears adds nothing.
     //     Escape declines, as it rejects the dialog.
     accept_button->setAutoDefault(false);
