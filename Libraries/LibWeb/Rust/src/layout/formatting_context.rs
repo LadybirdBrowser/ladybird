@@ -1863,18 +1863,22 @@ impl<'pass> FormattingContextAlgorithms<'pass> {
         &mut self,
         run: &FormattingContextRun<'pass>,
         root_cells_in_own_frame: used_values::RootInputCells,
-        subgrid_parent: Option<&grid_formatting_context::SubgridParent<'pass>>,
+        subgrid_parent: Option<&'pass grid_formatting_context::SubgridParent<'pass>>,
         fc_type: FormattingContextType,
         previous_line_data: Option<std::sync::Arc<inline_content::InlineContent>>,
         inline_layout_of_child_table_box: Option<std::sync::Arc<table_formatting_context::TableInlineLayout>>,
     ) -> &mut dyn FormattingContextAlgorithm<'pass> {
         match fc_type {
-            FormattingContextType::Block => self.block.insert(block_formatting_context::BlockFormattingContext::new(
-                run,
-                root_cells_in_own_frame,
-                previous_line_data,
-                inline_layout_of_child_table_box,
-            )),
+            FormattingContextType::Block => {
+                let block = self.block.insert(block_formatting_context::BlockFormattingContext::new(
+                    run,
+                    root_cells_in_own_frame,
+                    previous_line_data,
+                    inline_layout_of_child_table_box,
+                ));
+                block.fieldset_subgrid_parent = subgrid_parent;
+                block
+            }
             FormattingContextType::Flex => self.flex.insert(flex_formatting_context::FlexFormattingContext::new(
                 run,
                 root_cells_in_own_frame,
@@ -3689,8 +3693,11 @@ pub(crate) fn layout_inside_child_with_input_cells(
         percentage_block_insets_of_containing_block_have_definite_basis,
     );
     let subgrid_parent = parent_grid
-        .filter(|_| plan.fc_type == FormattingContextType::Grid)
-        .and_then(|grid| grid.subgrid_parent_of(child));
+        .filter(|_| {
+            plan.fc_type == FormattingContextType::Grid || facts.is_fieldset_box() && facts.display().is_grid_inside()
+        })
+        .and_then(|grid| grid.subgrid_parent_of(child))
+        .or_else(|| parent_block?.subgrid_parent_for_fieldset_content(child));
     let side = RunSideInputs {
         subgrid_parent: subgrid_parent.as_ref(),
         table_inline_layout,

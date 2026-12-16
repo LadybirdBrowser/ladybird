@@ -1450,6 +1450,7 @@ impl LaidOutOutsideMarker {
 
 // https://www.w3.org/TR/css-display/#block-formatting-context
 pub(crate) struct BlockFormattingContext<'pass> {
+    pub(super) fieldset_subgrid_parent: Option<&'pass grid_formatting_context::SubgridParent<'pass>>,
     run: FormattingContextRun<'pass>,
     /// The cells of the run's root, in the frame its contents are laid out in. The root does not change while its
     /// contents are laid out.
@@ -1671,6 +1672,28 @@ impl<'pass> formatting_context::FormattingContextAlgorithm<'pass> for BlockForma
     }
 }
 
+pub(super) fn measure_fieldset_block_start_border(
+    pass: LayoutPass<'_>,
+    shape: formatting_context::ChildRunShape,
+    legend: Node,
+) -> CssPixels {
+    RunState::with_root(pass, shape.node, shape.root_containing_block, None, |state, pass| {
+        let run = FormattingContextRun::new(
+            state,
+            shape.node,
+            pass,
+            formatting_context::RunMode::Measure,
+            false,
+            None,
+        );
+        let flow = BlockFormattingContext::new(&run, shape.key.root_cells, None, None);
+        let fieldset = flow.root_block_container();
+        let available_space = shape.key.input.available_space;
+        let child_input = flow.child_layout_input(fieldset, shape.key.input, available_space);
+        flow.layout_fieldset_legend(fieldset, legend, child_input).1
+    })
+}
+
 impl<'pass> BlockFormattingContext<'pass> {
     pub(crate) fn new(
         run: &FormattingContextRun<'pass>,
@@ -1686,6 +1709,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         let clamped_content_is_scrollable_overflow =
             is_line_clamp_container && computed_continue == continue_value::_WEBKIT_LEGACY;
         Self {
+            fieldset_subgrid_parent: None,
             run: run.clone(),
             root_cells,
             previous_line_data: previous_line_data
@@ -4629,6 +4653,24 @@ impl<'pass> BlockFormattingContext<'pass> {
         marker_block_offset
             + marker_block_size
             + marker_metrics.border_box_bottom(marker_metrics.uses_collapsing_borders_model())
+    }
+
+    pub(super) fn subgrid_parent_for_fieldset_content(
+        &self,
+        child: Node,
+    ) -> Option<grid_formatting_context::SubgridParent<'pass>> {
+        let parent = self.fieldset_subgrid_parent?;
+        if self.facts(self.run.box_).fieldset_content_wrapper() != Some(child) {
+            return None;
+        }
+        let cells = &self.root_cells;
+        let edges = geometry::Sides {
+            top: cells.margin_box_top(false) + self.block_offset_of_current_block_container.get().unwrap_or_default(),
+            right: cells.margin_right + cells.border_box_right(false),
+            bottom: cells.margin_box_bottom(false),
+            left: cells.margin_left + cells.border_box_left(false),
+        };
+        Some(parent.for_fieldset_content(self.run.pass.frame, edges))
     }
 
     /// Lays out the contents of `node`, a child with a formatting context of its own, and returns its layout.
@@ -8447,6 +8489,38 @@ impl<'pass> BlockFormattingContext<'pass> {
         summary
     }
 
+    fn layout_fieldset_legend(
+        &self,
+        fieldset: BlockContainer,
+        legend: Node,
+        child_input: LayoutInput,
+    ) -> (BlockLevelBoxOutcome, CssPixels) {
+        let saved = self
+            .block_offset_of_current_block_container
+            .replace(Some(CssPixels::default()));
+        let outcome = self
+            .layout_block_level_box(
+                &self.run,
+                legend,
+                fieldset,
+                child_input,
+                FfiCssPixelPoint::default(),
+                None,
+            )
+            .expect("the rendered legend is laid out in its fieldset");
+        self.block_offset_of_current_block_container.set(saved);
+
+        // https://html.spec.whatwg.org/multipage/rendering.html#the-fieldset-and-legend-elements
+        // The space allocated for the element's border on the block-start side is expected to be the element's
+        // 'border-block-start-width' or the rendered legend's margin box size in the fieldset's block-flow direction,
+        // whichever is greater.
+        let effective_border = fieldset
+            .cells
+            .border_top
+            .max(outcome.cells.margin_box_block_size(false));
+        (outcome, effective_border)
+    }
+
     // https://html.spec.whatwg.org/multipage/rendering.html#the-fieldset-and-legend-elements
     fn layout_fieldset_with_rendered_legend(
         &self,
@@ -8460,34 +8534,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         let legend = self.facts(fieldset).rendered_legend();
         assert!(!legend.is_invalid());
 
-        // Lay out the legend to determine its dimensions.
-        let mut legend_outcome = {
-            let saved = self
-                .block_offset_of_current_block_container
-                .replace(Some(CssPixels::default()));
-            let legend_outcome = self.layout_block_level_box(
-                run,
-                legend,
-                fieldset_block_container,
-                child_input.clone(),
-                FfiCssPixelPoint::default(),
-                None,
-            );
-            self.block_offset_of_current_block_container.set(saved);
-            legend_outcome
-        };
-
-        // The space allocated for the element's border on the block-start side is expected to be the element's
-        // 'border-block-start-width' or the rendered legend's margin box size in the fieldset's block-flow direction,
-        // whichever is greater.
-        let legend_cells = legend_outcome
-            .as_ref()
-            .expect("the rendered legend is laid out in its fieldset")
-            .cells;
-        let effective_border = fieldset_block_container
-            .cells
-            .border_top
-            .max(legend_cells.margin_box_block_size(false));
+        let (mut legend_outcome, effective_border) =
+            self.layout_fieldset_legend(fieldset_block_container, legend, child_input.clone());
+        let legend_cells = legend_outcome.cells;
         let extra_top = effective_border - fieldset_block_container.cells.border_top;
 
         // Lay out non-legend children below the legend accommodation.
@@ -8502,13 +8551,10 @@ impl<'pass> BlockFormattingContext<'pass> {
             let saved = self.block_offset_of_current_block_container.replace(Some(extra_top));
             for child in self.children(fieldset) {
                 // NB: The legend keeps its place among the root's children, and its offset once it is placed.
-                if child == legend
-                    && fieldset_is_root
-                    && let Some(legend_outcome) = legend_outcome.as_ref()
-                {
+                if child == legend && fieldset_is_root {
                     let mut root_flow_children = self.root_flow_children.borrow_mut();
                     index_of_legend_in_root_flow_children = Some(root_flow_children.len());
-                    root_flow_children.push(RootFlowChild::of(legend, legend_outcome));
+                    root_flow_children.push(RootFlowChild::of(legend, &legend_outcome));
                 }
                 if child != legend {
                     let invisible = self.line_clamp_reached() && !self.facts(child).is_absolutely_positioned();
@@ -8546,8 +8592,8 @@ impl<'pass> BlockFormattingContext<'pass> {
             placed_child: placed_legend,
             fragment_arrival: legend_fragment_arrival,
         }) = legend_outcome
-            .as_mut()
-            .and_then(|outcome| outcome.deferred_legend.take())
+            .deferred_legend
+            .take()
             .map(|deferred_legend| *deferred_legend)
         {
             formatting_context::place_child(
@@ -8561,9 +8607,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 None,
                 legend_fragment_arrival,
             );
-            if let Some(index) = index_of_legend_in_root_flow_children
-                && let Some(legend_outcome) = legend_outcome.as_ref()
-            {
+            if let Some(index) = index_of_legend_in_root_flow_children {
                 self.root_flow_children.borrow_mut()[index].border_box_block_end = legend_content_block_offset
                     + legend_outcome.content_block_size()
                     + legend_outcome.border_box_bottom();
