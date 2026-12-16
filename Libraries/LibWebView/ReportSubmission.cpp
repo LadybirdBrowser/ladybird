@@ -20,11 +20,8 @@
 #include <LibCore/Timer.h>
 #include <LibCrypto/Hash/Hash.h>
 #include <LibHTTP/HeaderList.h>
-#include <LibRequests/Request.h>
-#include <LibRequests/RequestClient.h>
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
-#include <LibWebView/Application.h>
 #include <LibWebView/ReportSubmission.h>
 #include <LibWebView/SystemDescription.h>
 
@@ -286,8 +283,6 @@ void ReportSubmission::cancel()
         m_request_timeout->stop();
         m_request_timeout = nullptr;
     }
-    if (auto request = move(m_request))
-        request->stop();
     cancel_post();
     m_self_while_in_flight = nullptr;
 
@@ -448,59 +443,22 @@ void ReportSubmission::post(StringView path, StringView activity, StringView con
         headers->set({ "X-Ladybird-Nonce"sv, ByteString::number(proof->nonce) });
     }
 
-    if (s_post_function) {
-        // NB: The hook may answer before it returns, and that answer can end this submission or start a retry.
-        NonnullRefPtr protector = *this;
-        auto serial = ++m_post_serial;
-        arm_request_timeout();
-        auto cancel_post = s_post_function(*url, headers->headers(), move(body),
-            [weak_this = make_weak_ptr<ReportSubmission>(), serial, activity = ByteString { activity },
-                on_success = move(on_success)](PostResponse response) {
-                auto self = weak_this.strong_ref();
-                if (!self || self->m_post_serial != serial)
-                    return;
-                self->m_cancel_post = nullptr;
-                self->did_receive_response(activity, response.had_network_error, response.response_code,
-                    *HTTP::HeaderList::create(move(response.headers)), response.body.bytes(), on_success);
-            });
-        if (m_post_serial == serial && m_request_timeout)
-            m_cancel_post = move(cancel_post);
-        return;
-    }
-
-    auto request_client = Application::request_server_client(IsPrivate::No);
-    if (request_client.is_error()) {
-        fail("Could not start the report request."_string, ShouldRetry::Yes);
-        return;
-    }
-    m_request = request_client.value()->start_request("POST"sv, *url, {}, *headers, body.bytes(),
-        HTTP::CacheMode::NoStore, HTTP::Cookie::IncludeCredentials::No);
-    if (!m_request) {
-        fail("Could not connect to the report server."_string, ShouldRetry::Yes);
-        return;
-    }
-
+    // NB: The hook may answer before it returns, and that answer can end this submission or start a retry.
+    NonnullRefPtr protector = *this;
+    auto serial = ++m_post_serial;
     arm_request_timeout();
-
-    m_request->set_buffered_request_finished_callback(
-        [weak_this = make_weak_ptr<ReportSubmission>(), activity = ByteString { activity },
-            on_success = move(on_success)](u64, Requests::RequestTimingInfo const&,
-            Optional<Requests::NetworkError> const& network_error, HTTP::HeaderList const& response_headers,
-            Optional<u32> response_code, Optional<String> const&,
-            Requests::CacheState,
-            Core::ImmutableBytes payload) {
+    auto cancel_post = s_post_function(*url, headers->headers(), move(body),
+        [weak_this = make_weak_ptr<ReportSubmission>(), serial, activity = ByteString { activity },
+            on_success = move(on_success)](PostResponse response) {
             auto self = weak_this.strong_ref();
-            if (!self || !self->m_request)
+            if (!self || self->m_post_serial != serial)
                 return;
-
-            // A request cannot be destroyed from inside its own callback.
-            Core::deferred_invoke([weak_this] {
-                if (auto self = weak_this.strong_ref())
-                    self->m_request = nullptr;
-            });
-
-            self->did_receive_response(activity, network_error.has_value(), response_code, response_headers, payload.bytes(), on_success);
+            self->m_cancel_post = nullptr;
+            self->did_receive_response(activity, response.had_network_error, response.response_code,
+                *HTTP::HeaderList::create(move(response.headers)), response.body.bytes(), on_success);
         });
+    if (m_post_serial == serial && m_request_timeout)
+        m_cancel_post = move(cancel_post);
 }
 
 void ReportSubmission::arm_request_timeout()
@@ -510,11 +468,8 @@ void ReportSubmission::arm_request_timeout()
             auto self = weak_this.strong_ref();
             if (!self)
                 return;
-            auto request = move(self->m_request);
             self->m_request_timeout = nullptr;
             ++self->m_post_serial;
-            if (request)
-                request->stop();
             self->cancel_post();
             self->fail("The report server did not respond in time."_string, ShouldRetry::Yes);
         });
