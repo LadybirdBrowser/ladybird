@@ -1,0 +1,15 @@
+Ladybird skips force dark when dark backgrounds show at more than
+half of 64 points across the initial containing block. Each document
+decides for its own viewport. A box counts only inside its background
+painting area and the overflow clips along its containing block chain.
+
+Chrome 159, run headless with “--enable-features=WebContentsForceDark”,
+darkened the white panel beside the sidebar, the half-page panel and
+the white iframe. It also darkened the white page behind a dark header
+or sidebar, and left the dark backgrounds alone. Blink checks each
+element with ComputedStyle::ForceDark(), and DarkModeFilter decides
+which colors to invert in InvertColorIfNeeded().
+
+Ladybird deliberately skips the whole document when the page has a
+dark theme of its own, since force dark also tells the page the user
+prefers dark colors. Gecko and WebKit have no force dark mode.
