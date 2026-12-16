@@ -281,17 +281,19 @@ impl TestChannel {
 }
 
 // An edge asked for before its handle is registered waits for the registration, and is created when the host reports
-// one.
+// the registration of its handle.
 #[test]
 fn pending_video_edges_wait_for_their_handle_to_be_registered() {
     let manager = TestPlaybackManager::create();
     let mut channel = TestChannel::create(&manager);
 
     let unregistered_handle = allocate_video_sink_handle();
+    let other_unregistered_handle = allocate_video_sink_handle();
     channel.client.create_edge(unregistered_handle).unwrap();
-    assert!(channel.spin_until(|channel| channel.server.state.pending_edge_handles_by_edge_id.len() == 1));
-    channel.server.retry_pending_video_edges();
-    assert_eq!(channel.server.state.pending_edge_handles_by_edge_id.len(), 1);
+    channel.client.create_edge(other_unregistered_handle).unwrap();
+    assert!(channel.spin_until(|channel| channel.server.state.pending_edge_ids_by_handle.len() == 2));
+    channel.server.retry_pending_video_edge(unregistered_handle);
+    assert_eq!(channel.server.state.pending_edge_ids_by_handle.len(), 2);
     assert!(channel.ready_sinks.is_empty());
 
     manager.state.lock().unwrap().tracks.insert(
@@ -302,10 +304,22 @@ fn pending_video_edges_wait_for_their_handle_to_be_registered() {
             video_sink: None,
         },
     );
-    channel.server.retry_pending_video_edges();
-    assert!(channel.server.state.pending_edge_handles_by_edge_id.is_empty());
+    channel.server.retry_pending_video_edge(other_unregistered_handle);
+    assert_eq!(channel.server.state.pending_edge_ids_by_handle.len(), 2);
+    channel.server.retry_pending_video_edge(unregistered_handle);
+    assert_eq!(
+        channel
+            .server
+            .state
+            .pending_edge_ids_by_handle
+            .keys()
+            .collect::<Vec<_>>(),
+        [&other_unregistered_handle]
+    );
+    assert_eq!(channel.server.state.pending_edge_handles_by_edge_id.len(), 1);
     assert!(channel.spin_until(|channel| channel.ready_sinks.contains_key(&unregistered_handle)));
     assert!(manager.track_is_enabled(unregistered_handle));
+    assert!(!channel.ready_sinks.contains_key(&other_unregistered_handle));
 }
 
 #[test]
@@ -315,7 +329,7 @@ fn pending_video_edges_are_not_created_after_the_connection_dies() {
 
     let unregistered_handle = allocate_video_sink_handle();
     channel.client.create_edge(unregistered_handle).unwrap();
-    assert!(channel.spin_until(|channel| channel.server.state.pending_edge_handles_by_edge_id.len() == 1));
+    assert!(channel.spin_until(|channel| channel.server.state.pending_edge_ids_by_handle.len() == 1));
     channel.server.shutdown();
 
     manager.state.lock().unwrap().tracks.insert(
@@ -326,7 +340,7 @@ fn pending_video_edges_are_not_created_after_the_connection_dies() {
             video_sink: None,
         },
     );
-    channel.server.retry_pending_video_edges();
+    channel.server.retry_pending_video_edge(unregistered_handle);
     assert!(!manager.track_is_enabled(unregistered_handle));
 }
 
