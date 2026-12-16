@@ -166,6 +166,8 @@ pub struct RequestInfo<'a> {
     pub request_headers: &'a [Header],
     /// The status code and the headers of the response, for onHeadersReceived and the events after it.
     pub status_code: Option<u32>,
+    pub status_line: &'a str,
+    pub ip: &'a str,
     pub response_headers: &'a [Header],
     /// Whether the response is one that the HTTP cache stored.
     pub from_cache: bool,
@@ -790,12 +792,18 @@ impl WebRequestListeners {
                 details.insert("initiator".to_owned(), json!(initiator));
             }
         }
-        if RESPONSE_HEADERS_EVENTS.contains(&event)
-            && let Some(status_code) = request.status_code
-        {
+        let has_response_headers = RESPONSE_HEADERS_EVENTS.contains(&event);
+        if has_response_headers && let Some(status_code) = request.status_code {
             details.insert("statusCode".to_owned(), json!(status_code));
-            // FIXME: Give the HTTP version and the reason phrase of the response.
-            details.insert("statusLine".to_owned(), json!(format!("HTTP/1.1 {status_code}")));
+            let status_line = if request.status_line.is_empty() {
+                json!(format!("HTTP/1.1 {status_code}"))
+            } else {
+                json!(request.status_line)
+            };
+            details.insert("statusLine".to_owned(), status_line);
+        }
+        if (has_response_headers || event == "onErrorOccurred") && !request.ip.is_empty() {
+            details.insert("ip".to_owned(), json!(request.ip));
         }
         if matches!(
             event,
@@ -836,7 +844,7 @@ impl WebRequestListeners {
         let details_without_headers = Value::Object(details.clone());
         if REQUEST_HEADERS_EVENTS.contains(&event) {
             details.insert("requestHeaders".to_owned(), headers_json(request.request_headers));
-        } else if RESPONSE_HEADERS_EVENTS.contains(&event) {
+        } else if has_response_headers {
             details.insert("responseHeaders".to_owned(), headers_json(request.response_headers));
         }
         let details_with_headers = Value::Object(details);
@@ -1179,6 +1187,8 @@ mod tests {
             document_url,
             request_headers: &[],
             status_code: None,
+            status_line: "",
+            ip: "",
             from_cache: false,
             response_headers: &[],
             tab_id: 3,

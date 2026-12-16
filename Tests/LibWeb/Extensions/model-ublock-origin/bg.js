@@ -98,6 +98,14 @@ for (const event of ["onBeforeRedirect", "onCompleted", "onErrorOccurred"])
         { urls: ourURLs }
     );
 
+let documentIP;
+browser.webRequest.onResponseStarted.addListener(
+    details => {
+        if (fileName(details) === "target.html") documentIP = details.ip;
+    },
+    { urls: ourURLs, types: ["sub_frame"] }
+);
+
 browser.webNavigation.onBeforeNavigate.addListener(details => {
     if (!details.url.includes(modelPath)) return;
     const { hostname, pathname } = new URL(details.url);
@@ -131,7 +139,13 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
         return reply(
             (async () => {
                 if (sentHeaders.size) await new Promise(resolve => (everyRequestEnded = resolve));
-                return { open: sentHeaders.size, headers: observed, allowed, rejected };
+                return {
+                    open: sentHeaders.size,
+                    headers: observed,
+                    loopback: ["127.0.0.1", "::1"].includes(documentIP),
+                    allowed,
+                    rejected,
+                };
             })()
         );
     if (message.type === "badge") return reply(browser.browserAction.getBadgeText({ tabId: sender.tab.id }));

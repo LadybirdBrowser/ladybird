@@ -9,7 +9,11 @@ const cancelIn = phase => details => {
 };
 browser.webRequest.onBeforeRequest.addListener(cancelIn("onBeforeRequest"), filter, ["blocking"]);
 browser.webRequest.onHeadersReceived.addListener(cancelIn("onHeadersReceived"), filter, ["blocking"]);
-browser.webRequest.onErrorOccurred.addListener(details => note(details.url, `webRequest ${details.error}`), filter);
+browser.webRequest.onErrorOccurred.addListener(details => {
+    const ip = ["127.0.0.1", "::1"].includes(details.ip) ? "loopback" : details.ip;
+    note(details.url, `webRequest ${details.error} (${"ip" in details ? ip : "no IP"})`);
+    if ("statusCode" in details || "statusLine" in details) note(details.url, "unexpected HTTP status");
+}, filter);
 browser.webNavigation.onCommitted.addListener(details => note(details.url, "committed"));
 browser.webNavigation.onErrorOccurred.addListener(details => {
     if (!seen.has(details.url)) return;

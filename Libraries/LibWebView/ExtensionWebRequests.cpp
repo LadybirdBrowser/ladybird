@@ -772,6 +772,8 @@ static void dispatch_for_request_server(StringView event_name, DecisionID web_re
                 // NB: RequestServer answers a redirect to a data: URL with its body, which the client then sees as the
                 //     response of the request. The redirect is told of as RequestServer would tell of one to a URL.
                 request.status_code = 307;
+                request.status_line = "HTTP/1.1 307 Temporary Redirect"sv;
+                request.ip = {};
                 request.response_headers = { { "Location"sv, decision.redirect_url->serialize().to_byte_string() } };
                 request.redirect_url = decision.redirect_url;
                 notify("onBeforeRedirect"sv, request);

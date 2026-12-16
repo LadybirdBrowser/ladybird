@@ -25,15 +25,15 @@ auth: 401
     onResponseStarted 401 false
     onCompleted 401 text/plain
 blocked: TypeError
-    onErrorOccurred net::ERR_BLOCKED_BY_CLIENT
+    onErrorOccurred net::ERR_BLOCKED_BY_CLIENT (no IP)
 refused: TypeError
     onSendHeaders headers
-    onErrorOccurred net::ERR_CONNECTION_FAILED
+    onErrorOccurred net::ERR_CONNECTION_FAILED (no IP)
 aborted: AbortError
     onSendHeaders headers
-    onErrorOccurred net::ERR_ABORTED
+    onErrorOccurred net::ERR_ABORTED (loopback)
 held: AbortError
-    onErrorOccurred net::ERR_ABORTED
+    onErrorOccurred net::ERR_ABORTED (no IP)
 manual: 0
     onSendHeaders headers
     onBeforeRedirect 302 to manualTarget
@@ -43,7 +43,7 @@ manual: 0
     another requestId for it: true
 manualStopped: 0
     onSendHeaders headers
-    onErrorOccurred net::ERR_ABORTED
+    onErrorOccurred net::ERR_ABORTED (loopback)
 frame:
     onSendHeaders headers
     onBeforeRedirect 302 to frameTarget

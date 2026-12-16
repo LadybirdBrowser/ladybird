@@ -295,6 +295,17 @@ impl Easy {
         (result == CURLE_OK).then_some(value)
     }
 
+    pub fn string_info(&self, info: StringInfo) -> Option<Vec<u8>> {
+        let mut value: *mut core::ffi::c_char = std::ptr::null_mut();
+        // SAFETY: The handle is alive, and the info is written as a pointer to a string that libcurl owns.
+        let result = unsafe { curl_easy_getinfo(self.as_ptr(), info.number(), &raw mut value) };
+        if result != CURLE_OK || value.is_null() {
+            return None;
+        }
+        // SAFETY: The string is NUL-terminated and copied before the handle is used again.
+        Some(unsafe { std::ffi::CStr::from_ptr(value) }.to_bytes().to_vec())
+    }
+
     /// Makes another socket for what the handle is connected to, which stays open however long libcurl keeps its own
     /// open.
     pub fn duplicate_active_socket(&self) -> Option<Socket> {

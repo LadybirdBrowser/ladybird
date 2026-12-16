@@ -4,10 +4,12 @@
     // The webRequest events of a request say fromCache: true only when the HTTP cache gave the response.
     promiseTest(async () => {
         const server = httpTestServer();
+        const path = `/from-cache-${crypto.randomUUID()}`;
         const url = new URL(
-            await server.createEcho("GET", `/from-cache-${crypto.randomUUID()}`, {
+            await server.createEcho("GET", path, {
                 status: 200,
-                headers: { "Cache-Control": "max-age=3600", "Content-Type": "text/html" },
+                reason_phrase: "From the test server",
+                headers: { "Cache-Control": "no-cache", "Content-Type": "text/html", ETag: '"stored"' },
                 body: "<!DOCTYPE html>",
             })
         );
@@ -29,13 +31,24 @@
         // NB: In test mode, the disk cache stores the responses to navigations only once a test asks for it.
         const diskCacheWasEnabledForNavigations = internals.setDiskCacheEnabledForNavigations(true);
         try {
-            for (const load of ["first", "second"]) {
+            const load = async label => {
                 const iframe = document.createElement("iframe");
                 iframe.src = url.href;
                 document.body.append(iframe);
-                println(`${load} load`);
+                println(`${label} load`);
                 for (let i = 0; i < 3; ++i) println(await next());
-            }
+            };
+            await load("first");
+            await server.createEcho("GET", path, {
+                status: 304,
+                headers: { "Cache-Control": "max-age=3600", ETag: '"stored"' },
+                replace: true,
+            });
+            await load("revalidated");
+            const headers = await (await fetch(server.recordedRequestHeadersURL(url))).json();
+            println(`If-None-Match: ${new Headers(headers).get("If-None-Match")}`);
+            await load("cached");
+            println(`requests to the server: ${await (await fetch(server.recordedRequestCountURL(url))).json()}`);
         } finally {
             internals.setDiskCacheEnabledForNavigations(diskCacheWasEnabledForNavigations);
         }
