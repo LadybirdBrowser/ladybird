@@ -12,7 +12,7 @@ use crate::display_list::commands::{
     DisplayListPaintStyleType, DrawCompositedContext, DrawGlyphRun, DrawIsolatedGroup, DrawRepeatedTile,
     EffectNodeIndex, FillPath, FillRect, FillRectWithRoundedCorners, InlineClipKind, LayerColorFilter,
     OptionalFloatRect, PaintCaret, PaintScrollBar, PaintVectorImage, PathPaintKind, ReplayClip, ReplayLayer,
-    SpatialNodeIndex, StrokePath,
+    SpatialNodeIndex, StrokePath, command_types_played_as_recorded,
 };
 use crate::display_list::depth_sorted_plan::{
     DepthSortedReplayPlan, DepthSortedReplayStep, build_depth_sorted_replay_plan,
@@ -994,28 +994,6 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             };
             play_command_with_tile(header, payload, &tile, tile_records, context, canvas);
         }
-        DisplayListCommandType::FillPath => {
-            let command = read_command::<FillPath>(payload);
-            play_path_command(
-                command.paint_kind,
-                &command.paint_style,
-                header,
-                payload,
-                context,
-                canvas,
-            );
-        }
-        DisplayListCommandType::StrokePath => {
-            let command = read_command::<StrokePath>(payload);
-            play_path_command(
-                command.paint_kind,
-                &command.paint_style,
-                header,
-                payload,
-                context,
-                canvas,
-            );
-        }
         DisplayListCommandType::PaintVectorImage => {
             let command = read_command::<PaintVectorImage>(payload);
             let placement = VectorImagePlacement {
@@ -1052,7 +1030,59 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 replay_vector_image_in_place(&placement, records, &vector_image_context, canvas);
             }
         }
-        _ => canvas.painter.play_command(header.command_type, payload),
+        // The backdrop filter is applied by the layer of the effect the command records under.
+        DisplayListCommandType::BackdropFilterRegion => {}
+        command_type @ command_types_played_as_recorded!() => match command_type {
+            DisplayListCommandType::FillPath => {
+                let command = read_command::<FillPath>(payload);
+                play_path_command(
+                    command.paint_kind,
+                    &command.paint_style,
+                    header,
+                    payload,
+                    context,
+                    canvas,
+                );
+            }
+            DisplayListCommandType::StrokePath => {
+                let command = read_command::<StrokePath>(payload);
+                play_path_command(
+                    command.paint_kind,
+                    &command.paint_style,
+                    header,
+                    payload,
+                    context,
+                    canvas,
+                );
+            }
+            _ => canvas.painter.play_command(command_type, payload),
+        },
+        DisplayListCommandType::DeclareMaskContent
+        | DisplayListCommandType::CompositorWheelHitTestTarget
+        | DisplayListCommandType::CompositorWheelHitTestTargetWithCornerRadii
+        | DisplayListCommandType::CompositorMainThreadWheelEventRegion
+        | DisplayListCommandType::CompositorScrollbar
+        | DisplayListCommandType::CompositorBlockingWheelEventRegion
+        | DisplayListCommandType::CompositorNestedContextWheelRegion => {
+            unreachable!("the replay skips declarations of mask content and compositor metadata")
+        }
+        DisplayListCommandType::Canvas2DFillPath
+        | DisplayListCommandType::Canvas2DStrokePath
+        | DisplayListCommandType::Canvas2DDrawGlyphRuns
+        | DisplayListCommandType::Canvas2DClearRect
+        | DisplayListCommandType::Canvas2DDrawImageFrame
+        | DisplayListCommandType::Canvas2DDrawCanvas
+        | DisplayListCommandType::Canvas2DDrawVideoFrame
+        | DisplayListCommandType::Canvas2DSetTransform
+        | DisplayListCommandType::Canvas2DSave
+        | DisplayListCommandType::Canvas2DRestore
+        | DisplayListCommandType::Canvas2DClipPath
+        | DisplayListCommandType::Canvas2DReset
+        | DisplayListCommandType::Canvas2DClearCanvas
+        | DisplayListCommandType::Canvas2DPutImageFrame
+        | DisplayListCommandType::Canvas2DPutPixels => {
+            unreachable!("validation keeps the commands of the canvas 2D stream out of a display list")
+        }
     }
 }
 

@@ -117,6 +117,30 @@ impl DisplayListCommandType {
     }
 }
 
+macro_rules! command_types_played_as_recorded {
+    () => {
+        DisplayListCommandType::DrawScaledDecodedImageFrame
+            | DisplayListCommandType::DrawRepeatedDecodedImageFrame
+            | DisplayListCommandType::DrawTiledDecodedImageFrame
+            | DisplayListCommandType::DrawCanvas
+            | DisplayListCommandType::DrawVideoFrame
+            | DisplayListCommandType::PaintLinearGradient
+            | DisplayListCommandType::PaintRadialGradient
+            | DisplayListCommandType::PaintConicGradient
+            | DisplayListCommandType::PaintOuterBoxShadow
+            | DisplayListCommandType::PaintInnerBoxShadow
+            | DisplayListCommandType::PaintPathBoxShadow
+            | DisplayListCommandType::PaintTextShadow
+            | DisplayListCommandType::FillRoundedRectRing
+            | DisplayListCommandType::FillPath
+            | DisplayListCommandType::StrokePath
+            | DisplayListCommandType::DrawEllipse
+            | DisplayListCommandType::DrawLine
+            | DisplayListCommandType::DrawRect
+    };
+}
+pub(crate) use command_types_played_as_recorded;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Encode, Decode)]
 #[repr(transparent)]
 pub struct SpatialNodeIndex(pub u32);

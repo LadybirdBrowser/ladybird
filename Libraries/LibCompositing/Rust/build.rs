@@ -167,6 +167,25 @@ fn display_list_command_type_variants(path: &Path) -> Result<Vec<String>, Box<dy
     Ok(variants)
 }
 
+fn display_list_commands_played_as_recorded(path: &Path, variants: &[String]) -> Result<Vec<String>, Box<dyn Error>> {
+    let source = std::fs::read_to_string(path)?;
+    let (_, body) = source
+        .split_once("macro_rules! command_types_played_as_recorded {")
+        .ok_or("command_types_played_as_recorded not found")?;
+    let (body, _) = body
+        .split_once("\n}")
+        .ok_or("unterminated command_types_played_as_recorded")?;
+    let names: Vec<String> = body
+        .split("DisplayListCommandType::")
+        .skip(1)
+        .map(|rest| rest.chars().take_while(|c| c.is_alphanumeric()).collect())
+        .collect();
+    if names.is_empty() || names.iter().any(|name| !variants.contains(name)) {
+        return Err(format!("unparsable command_types_played_as_recorded: {names:?}").into());
+    }
+    Ok(names)
+}
+
 fn display_list_payload_alignment(path: &Path) -> Result<String, Box<dyn Error>> {
     let source = std::fs::read_to_string(path)?;
     let value = source
@@ -476,28 +495,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     .collect();
     // The commands of the canvas 2D stream go into a list of their own, as only the canvas player plays them.
     let variants = display_list_command_type_variants(&commands_source)?;
+    let played_as_recorded = display_list_commands_played_as_recorded(&commands_source, &variants)?;
     let mut after_includes = String::new();
-    // The replay resolves these commands for the frame and hands the painter what they draw, or plays them itself.
-    let commands_the_replay_resolves = [
-        "DrawGlyphRun",
-        "FillRect",
-        "FillRectWithRoundedCorners",
-        "PaintCaret",
-        "PaintScrollBar",
-        "DrawCompositedContext",
-        "DeclareMaskContent",
-        "DrawIsolatedGroup",
-        "DrawRepeatedTile",
-        "PaintVectorImage",
-    ];
     let belongs_to_list = |macro_name: &str, name: &str| {
         let is_canvas_2d_command = name.starts_with("Canvas2D");
         match macro_name {
             "ENUMERATE_CANVAS_2D_COMMANDS" => is_canvas_2d_command,
             "ENUMERATE_DISPLAY_LIST_COMMANDS_PLAYED_AS_RECORDED" => {
-                !is_canvas_2d_command
-                    && !name.starts_with("Compositor")
-                    && !commands_the_replay_resolves.contains(&name)
+                played_as_recorded.iter().any(|played| played == name)
             }
             _ => !is_canvas_2d_command,
         }
