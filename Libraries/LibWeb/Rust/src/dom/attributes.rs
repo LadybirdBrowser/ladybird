@@ -1302,7 +1302,8 @@ impl RepeatedAttributes {
         }
         let core = element.element_core().expect("only an element has attributes");
         core.data().adopt(&self.list);
-        add_to_subtree_name_filter(element, self.filter_bits);
+        // The parser adopts the list before linking the element or adding any children.
+        core.subtree_name_filter_cell().set(self.filter_bits);
         if self.run_last_steps {
             // The reference we hold to the list keeps both the name and the value alive,
             // even if the steps change the element's attributes.
@@ -1384,7 +1385,7 @@ pub(crate) unsafe fn append_attributes_to_new_element(
         })
         .flatten();
     if let Some((filter_bits, names_need_no_changes)) = adopted {
-        add_to_subtree_name_filter(element, filter_bits);
+        core.subtree_name_filter_cell().set(filter_bits);
         let no_steps = skip == count || (!class_has_steps && names_need_no_changes && adoption_is_unobserved(element));
         // OPTIMIZATION: The same run on the tape can skip building and looking up the list
         //               altogether. If just the last attribute has steps, get its name and

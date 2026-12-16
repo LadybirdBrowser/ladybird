@@ -22,5 +22,12 @@
             const all = Array.from(root.querySelectorAll(selector), element => element.id);
             println(`${selector} -> ${first?.id} / ${all.join(", ")}`);
         }
+
+        // Use a div context so the fragment parser can take the fast path.
+        const host = document.createElement("div");
+        host.innerHTML = '<div><span><input class="check" data-nested="a"><br id="break"></span></div><b class="tail"></b>';
+        root.append(host);
+        for (const selector of [".check", "[data-nested]", "#break", "span input + br", ".tail"])
+            println(`${selector} -> ${root.querySelector(selector)?.localName}`);
     });
 </script>

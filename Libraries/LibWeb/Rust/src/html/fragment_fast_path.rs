@@ -27,6 +27,7 @@ use crate::dom::element_interface::html_element_interface;
 use crate::dom::insert::parser_insert;
 use crate::dom::links::append_new_child_for_parser;
 use crate::dom::links::append_new_text_for_parser;
+use crate::dom::links::finish_element_for_parser;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_IS_HTML_DOCUMENT;
@@ -276,6 +277,7 @@ fn build(
     }
     let attributes = fragment.attributes();
     for operation in fragment.operations() {
+        let mut close_count = usize::from(operation.close_count);
         match operation.kind {
             RustFfiHtmlFragmentOperationKind::AppendElement { tag_slot, is_void } => {
                 let tag_interface = &mut tag_interfaces[usize::from(tag_slot)];
@@ -375,9 +377,8 @@ fn build(
                     None => top_level_nodes.push(element),
                     Some(parent) => append_new_child_for_parser(parent, element),
                 }
-                if !is_void {
-                    parent = Some(element);
-                }
+                parent = Some(element);
+                close_count += usize::from(is_void);
             }
             RustFfiHtmlFragmentOperationKind::AppendText {
                 is_ascii,
@@ -399,10 +400,11 @@ fn build(
                 }
             }
         }
-        for _ in 0..operation.close_count {
-            parent = parent.expect("the scanner matched every end tag").parent();
+        for _ in 0..close_count {
+            parent = finish_element_for_parser(parent.expect("the scanner matched every end tag"));
         }
     }
+    debug_assert!(parent.is_none());
     for tag_interface in tag_interfaces {
         release_qualified_name(main_thread, tag_interface.qualified_name);
         if let Some(run) = tag_interface.repeated_attributes {
