@@ -42,3 +42,10 @@ fn flac_isobmff_configuration_rejects_invalid_wrapper() {
     assert!(codec_initialization_data_from_isobmff_configuration(&unsupported_flags).is_err());
     assert!(codec_initialization_data_from_isobmff_configuration(&configuration[..3]).is_err());
 }
+
+#[test]
+fn frame_crc_continues_over_each_part_of_a_frame() {
+    // The CRC-16/UMTS check value: https://reveng.sourceforge.io/crc-catalogue/16.htm
+    assert_eq!(update_frame_crc(0, b"123456789"), 0xFEE8);
+    assert_eq!(update_frame_crc(update_frame_crc(0, b"1234"), b"56789"), 0xFEE8);
+}
