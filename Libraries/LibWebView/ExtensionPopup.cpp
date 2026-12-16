@@ -150,9 +150,11 @@ public:
     virtual ViewImplementation& view() override { return *m_view; }
 
 private:
+    // NB: The size is in the pixels of the UI, of which a device pixel is a fraction, as in a window that a UI shows.
     virtual void did_resize(Gfx::IntSize size) override
     {
-        m_view->reset_viewport_size(size.to_type<Web::DevicePixels>());
+        auto device_size = size.to_type<double>() * m_view->device_pixel_ratio();
+        m_view->reset_viewport_size(device_size.to_type<int>().to_type<Web::DevicePixels>());
     }
 
     NonnullOwnPtr<HeadlessExtensionPopupView> m_view;

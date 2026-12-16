@@ -1,0 +1,7 @@
+Opened: ""
+Just over a pixel: 301x100
+Zoomed content: 600x240
+As tall as its viewport: 400x240
+Viewport in CSS pixels: 200x120
+Still: 400x240
+Closed: null
