@@ -5,8 +5,8 @@ interface ElementInternals {
     [ImplementedIn=Rust] readonly attribute ShadowRoot? shadowRoot;
 
     // Form-associated custom elements
-    undefined setFormValue((File or USVString or FormData)? value,
-                            optional (File or USVString or FormData)? state);
+    [ImplementedIn=Rust] undefined setFormValue((File or USVString or FormData)? value,
+                                                optional (File or USVString or FormData)? state);
 
     [ImplementedIn=Rust] readonly attribute HTMLFormElement? form;
 

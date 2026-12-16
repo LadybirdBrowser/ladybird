@@ -36,6 +36,7 @@ pub mod drag_and_drop;
 pub(crate) mod field_set;
 pub(crate) mod focus;
 pub(crate) mod form;
+pub(crate) mod form_associated_custom_element;
 pub(crate) mod form_controls;
 pub(crate) mod form_owner;
 pub(crate) mod form_submission;

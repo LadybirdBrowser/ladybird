@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<form id="form"><value-face id="face" name="field"></value-face></form>
+<script>
+    test(() => {
+        customElements.define("value-face", class extends HTMLElement {
+            static formAssociated = true;
+            internals = this.attachInternals();
+        });
+
+        const internals = document.getElementById("face").internals;
+        const describe = value => (value instanceof File ? `File(${value.name}, ${value.type}, ${value.size})` : value);
+        const printEntries = label => {
+            const entries = [...new FormData(document.getElementById("form"))];
+            println(`${label}: [${entries.map(([name, value]) => `${name}=${describe(value)}`).join(", ")}]`);
+        };
+
+        printEntries("initially");
+
+        internals.setFormValue("text");
+        printEntries("string");
+
+        const file = new File(["contents"], "file.txt", { type: "text/plain" });
+        internals.setFormValue(file, "state");
+        printEntries("File");
+        println(`same File: ${new FormData(document.getElementById("form")).get("field") === file}`);
+
+        let formData = new FormData();
+        formData.append("a", "1");
+        formData.append("a", "2");
+        formData.append("b", new File(["contents"], "entry.txt"));
+        internals.setFormValue(formData, formData);
+        printEntries("FormData");
+        formData.append("c", "3");
+        printEntries("FormData changed afterwards");
+        formData = null;
+        window.internals.gc();
+        printEntries("FormData after garbage collection");
+
+        document.getElementById("face").removeAttribute("name");
+        printEntries("FormData without a name");
+        internals.setFormValue("text");
+        printEntries("string without a name");
+        document.getElementById("face").setAttribute("name", "field");
+
+        internals.setFormValue(new FormData());
+        printEntries("empty FormData");
+
+        internals.setFormValue("text", null);
+        printEntries("string with a null state");
+
+        internals.setFormValue(null, "state");
+        printEntries("null");
+    });
+</script>

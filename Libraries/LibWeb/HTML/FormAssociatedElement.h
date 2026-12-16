@@ -11,7 +11,6 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
 #include <AK/Utf16View.h>
-#include <LibGC/RootVector.h>
 #include <LibGC/Weak.h>
 #include <LibWeb/Bindings/ElementInternals.h>
 #include <LibWeb/Bindings/HTMLFormElement.h>
@@ -19,7 +18,6 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/TextAffinity.h>
-#include <LibWeb/XHR/FormDataEntry.h>
 #include <LibWebCommon/HTML/FocusTrigger.h>
 #include <LibWebCommon/PixelUnits.h>
 #include <LibWebCommon/WebIDL/Types.h>
@@ -38,9 +36,6 @@ enum class SelectionDirection : u8 {
 //               and adds no vtable pointer to every HTML element.
 class WEB_API FormAssociatedElement {
 public:
-    // NB: FACE stands for form-associated custom element.
-    using FACESubmissionValue = Variant<GC::Ref<FileAPI::File>, Utf16String, GC::RootVector<XHR::FormDataEntry>, Empty>;
-
     HTMLFormElement* form();
     HTMLFormElement const* form() const;
 
@@ -66,43 +61,28 @@ public:
 
     void set_face_validation_anchor(Badge<ElementInternals>, GC::Ptr<HTMLElement> value);
 
-    FACESubmissionValue const& face_submission_value() const;
-    void set_face_submission_value(Badge<ElementInternals>, FACESubmissionValue const& value);
-
-    void set_face_state(Badge<ElementInternals>, FACESubmissionValue const& value);
-
 protected:
     FormAssociatedElement() = default;
     ~FormAssociatedElement() = default;
 
     void submit_button_state_changed();
 
+    // NB: FACE stands for form-associated custom element.
     struct FACERareData {
         AK_ALLOC_WITH_KMALLOC;
 
         // NB: libweb_rust keeps the validity flags and the validation message, see
-        //     Rust/src/html/constraint_validation.rs.
+        //     Rust/src/html/constraint_validation.rs, and the submission value and the state, see
+        //     Rust/src/html/form_associated_custom_element.rs.
 
         // https://html.spec.whatwg.org/multipage/custom-elements.html#face-validation-anchor
         // Each form-associated custom element has a validation anchor element. It is null initially.
         GC::Weak<HTMLElement> validation_anchor;
-
-        // https://html.spec.whatwg.org/multipage/custom-elements.html#face-submission-value
-        // Each form-associated custom element has submission value. It is used to provide one or more entries on form
-        // submission. The initial value is null, and it can be null, a string, a File, or a list of entries.
-        FACESubmissionValue submission_value;
-
-        // https://html.spec.whatwg.org/multipage/custom-elements.html#face-state
-        // Each form-associated custom element has state. The initial value is null, and it can be null, a string, a File,
-        // or a list of entries.
-        FACESubmissionValue state;
     };
 
     // NB: libweb_rust keeps the form owner, the parser inserted flag and the custom validity error message, see
     //     Rust/src/html/form_owner.rs and Rust/src/html/constraint_validation.rs.
     struct RareData {
-        void visit_edges(GC::Cell::Visitor&);
-
         // State used only by form-associated custom elements.
         OwnPtr<FACERareData> face_rare_data;
     };

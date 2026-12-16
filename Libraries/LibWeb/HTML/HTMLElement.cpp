@@ -87,7 +87,6 @@ struct HTMLElement::RareData final
 void HTMLElement::RareData::visit_edges(Cell::Visitor& visitor)
 {
     DOM::Element::RareData::visit_edges(visitor);
-    FormAssociatedElement::RareData::visit_edges(visitor);
     visitor.visit(labels);
     visitor.visit(attached_internals);
 }

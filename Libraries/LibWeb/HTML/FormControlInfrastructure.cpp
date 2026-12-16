@@ -25,7 +25,6 @@ extern "C" {
 void web_html_form_element_submittable_elements(HTMLFormElement&, void* elements, void (*on_element)(void*, DOM::Element*));
 
 // Defined in Bindings/Rust/src/html/form_submission.rs.
-void web_html_entry_list_append_entry(void* list, XHR::FormDataEntryABI entry);
 void web_html_entry_list_take(void* list, void* context, void (*on_entry)(void*, XHR::FormDataEntryABI));
 }
 
@@ -36,30 +35,6 @@ void fire_formdata_event(HTMLFormElement& form, XHR::FormData& form_data)
     //    and the bubbles attribute initialized to true.
     auto form_data_event = create_form_data_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(form)), HTML::EventNames::formdata, { .bubbles = true }, form_data);
     form.dispatch_event(form_data_event);
-}
-
-// https://html.spec.whatwg.org/multipage/custom-elements.html#face-submission-value
-// NB: The entries of a submission value that is a list of entries are appended to entry_list here.
-DOM::RustFFI::FaceSubmissionValue face_submission_value(HTMLElement const& element, void* entry_list)
-{
-    using Kind = DOM::RustFFI::FaceSubmissionValueKind;
-    DOM::RustFFI::FaceSubmissionValue result { .kind = Kind::Null, .file = nullptr, .string = 0 };
-    element.face_submission_value().visit(
-        [&](GC::Ref<FileAPI::File> file) {
-            result.kind = Kind::File;
-            result.file = file.ptr();
-        },
-        [&](Utf16String const& string) {
-            result.kind = Kind::String;
-            result.string = Utf16String { string }.into_raw();
-        },
-        [&](GC::RootVector<XHR::FormDataEntry> const& entries) {
-            result.kind = Kind::Entries;
-            for (auto const& entry : entries)
-                web_html_entry_list_append_entry(entry_list, XHR::form_data_entry_to_abi(entry));
-        },
-        [](Empty) { });
-    return result;
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-submit

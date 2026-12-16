@@ -3493,11 +3493,6 @@ public:
             on_file(context, files.item(index).ptr());
     }
 
-    static RustFFI::FaceSubmissionValue face_submission_value(Node* element, void* entry_list)
-    {
-        return HTML::face_submission_value(as<HTML::HTMLElement>(*element), entry_list);
-    }
-
     static RustFFI::ChosenNavigable choose_a_navigable_for_form(Node* form, Node* form_document, size_t form_target, void const* rust_url)
     {
         return HTML::choose_a_navigable_for_form(as<HTML::HTMLFormElement>(*form), as<Document>(*form_document), form_target, rust_url);
@@ -4521,7 +4516,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .fire_formdata_event = RustDOMHooks::fire_formdata_event,
         .selected_file_count = RustDOMHooks::selected_file_count,
         .selected_files = RustDOMHooks::selected_files,
-        .face_submission_value = RustDOMHooks::face_submission_value,
         .choose_a_navigable_for_form = RustDOMHooks::choose_a_navigable_for_form,
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
         .create_form_controls_collection = RustDOMHooks::create_form_controls_collection,
