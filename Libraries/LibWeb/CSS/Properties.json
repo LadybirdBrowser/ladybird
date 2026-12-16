@@ -4050,6 +4050,7 @@
   },
   "mask-mode": {
     "style-group": "MaskValues",
+    "affects-accumulated-visual-contexts": true,
     "animation-type": "discrete",
     "inherited": false,
     "affects-layout": false,

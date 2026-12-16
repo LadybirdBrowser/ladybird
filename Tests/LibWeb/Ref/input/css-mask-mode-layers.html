@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/css-mask-mode-layers-ref.html">
+<svg width="40" height="60">
+    <mask id="alpha" mask-type="alpha">
+        <rect width="20" height="20" fill="white"/>
+        <rect x="20" width="20" height="20"/>
+    </mask>
+    <mask id="luminance">
+        <rect y="20" width="20" height="20"/>
+    </mask>
+    <mask id="black">
+        <rect y="40" width="20" height="20"/>
+    </mask>
+    <rect width="40" height="20" fill="green" style="mask-image: url(#alpha); mask-mode: luminance"/>
+    <rect y="20" width="40" height="20" fill="green" style="mask-image: url(#luminance); mask-mode: alpha"/>
+    <rect id="changed" y="40" width="40" height="20" fill="green" style="mask-image: url(#black); mask-mode: luminance"/>
+</svg>
+<script>
+    addEventListener("load", () => {
+        internals.updateVisualContextsForTesting();
+        document.getElementById("changed").style.maskMode = "alpha";
+    });
+</script>
