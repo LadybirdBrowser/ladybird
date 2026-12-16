@@ -48,7 +48,7 @@ struct SessionCallbackContext {
 
 struct Session {
     session: VTDecompressionSessionRef,
-    format_description: RetainedRef,
+    format_description: CfRetained,
     // The output callback's context. Session's drop waits for the callback's last call, so this outlives every call.
     _callback_context: Box<SessionCallbackContext>,
 }
@@ -177,7 +177,7 @@ fn codec_type_from_codec_id(codec_id: CodecID) -> CMVideoCodecType {
 // How a stream's format is described to VideoToolbox, which is both what a session is created against and what a
 // change in the stream is recognised by.
 struct DecoderFormat {
-    description: RetainedRef,
+    description: CfRetained,
     destination_attributes: RetainedRef,
     cicp: CodingIndependentCodePoints,
     reorder_frame_count: u8,
@@ -186,21 +186,21 @@ struct DecoderFormat {
     requires_hardware_decoder: bool,
 }
 
-unsafe fn boolean_value(value: CFTypeRef) -> Option<bool> {
-    // SAFETY: The caller passes null or a live object.
-    if value.is_null() || unsafe { CFGetTypeID(value) != CFBooleanGetTypeID() } {
+fn boolean_value(value: &CfRetained) -> Option<bool> {
+    // SAFETY: `value` holds a reference to the object.
+    if unsafe { CFGetTypeID(value.as_ptr()) != CFBooleanGetTypeID() } {
         return None;
     }
     // SAFETY: The value is a CFBoolean.
-    Some(unsafe { CFBooleanGetValue(value) } != 0)
+    Some(unsafe { CFBooleanGetValue(value.as_ptr()) } != 0)
 }
 
 // The parameter sets of H.264 and H.265 describe the stream's colours in their video usability information, which the
 // format description made from them carries as extensions.
-unsafe fn cicp_of_format_description(description: CMVideoFormatDescriptionRef) -> CodingIndependentCodePoints {
+fn cicp_of_format_description(description: &CfRetained) -> CodingIndependentCodePoints {
     let string_extension = |key: CFStringRef| -> CFStringRef {
-        // SAFETY: The caller holds a reference to the description, and the key is a constant string.
-        let value = unsafe { CMFormatDescriptionGetExtension(description, key) };
+        // SAFETY: `description` holds a reference to the description, and the key is a constant string.
+        let value = unsafe { CMFormatDescriptionGetExtension(description.as_ptr(), key) };
         // SAFETY: The value is null or an extension that the description owns.
         if value.is_null() || unsafe { CFGetTypeID(value) != CFStringGetTypeID() } {
             return std::ptr::null();
@@ -208,13 +208,14 @@ unsafe fn cicp_of_format_description(description: CMVideoFormatDescriptionRef) -
         value
     };
     let mut full_range_flag = VideoFullRangeFlag::Unspecified;
-    // SAFETY: The caller holds a reference to the description, which owns the extension. The key is constant.
-    if let Some(value) = unsafe {
-        boolean_value(CMFormatDescriptionGetExtension(
-            description,
+    // SAFETY: `description` holds a reference to the description, which owns the extension. The key is constant.
+    let full_range_video = unsafe {
+        CfRetained::retain(CMFormatDescriptionGetExtension(
+            description.as_ptr(),
             kCMFormatDescriptionExtension_FullRangeVideo,
         ))
-    } {
+    };
+    if let Some(value) = full_range_video.as_ref().and_then(boolean_value) {
         full_range_flag = if value {
             VideoFullRangeFlag::Full
         } else {
@@ -249,22 +250,24 @@ fn subsampling_of_chroma_format(chroma_format_idc: u8) -> Subsampling {
 
 // A format description cannot express an identity matrix, so the colour description of the sequence parameter set is
 // taken over it.
-unsafe fn cicp_of_parameter_sets(
-    description: CMVideoFormatDescriptionRef,
+fn cicp_of_parameter_sets(
+    description: &CfRetained,
     sequence_cicp: CodingIndependentCodePoints,
 ) -> CodingIndependentCodePoints {
-    // SAFETY: The caller holds a reference to the description.
-    let mut cicp = unsafe { cicp_of_format_description(description) };
+    let mut cicp = cicp_of_format_description(description);
     cicp.adopt_specified_values(sequence_cicp);
     cicp
 }
 
-unsafe fn format_description_contains_alpha(description: CMVideoFormatDescriptionRef) -> bool {
-    // SAFETY: The caller holds a reference to the description, and the key is a constant string.
-    let contains_alpha =
-        unsafe { CMFormatDescriptionGetExtension(description, kCMFormatDescriptionExtension_ContainsAlphaChannel) };
-    // SAFETY: The extension is null or one that the description owns.
-    unsafe { boolean_value(contains_alpha) == Some(true) }
+fn format_description_contains_alpha(description: &CfRetained) -> bool {
+    // SAFETY: `description` holds a reference to the description, which owns the extension. The key is constant.
+    let contains_alpha = unsafe {
+        CfRetained::retain(CMFormatDescriptionGetExtension(
+            description.as_ptr(),
+            kCMFormatDescriptionExtension_ContainsAlphaChannel,
+        ))
+    };
+    contains_alpha.as_ref().and_then(boolean_value) == Some(true)
 }
 
 fn new_mutable_dictionary(capacity: isize) -> RetainedRef {
@@ -400,7 +403,7 @@ fn create_decompression_session(
     }
 
     // SAFETY: `format.description` holds a reference to the description.
-    let dimensions = unsafe { CMVideoFormatDescriptionGetDimensions(format.description.reference()) };
+    let dimensions = unsafe { CMVideoFormatDescriptionGetDimensions(format.description.as_ptr()) };
     if dimensions.width < 1
         || dimensions.height < 1
         || video_frame_exceeds_limits(dimensions.width as u64, dimensions.height as u64)
@@ -442,7 +445,7 @@ fn create_decompression_session(
     if unsafe {
         VTDecompressionSessionCreate(
             std::ptr::null(),
-            format.description.reference(),
+            format.description.as_ptr(),
             specification.reference(),
             format.destination_attributes.reference(),
             callback,
@@ -459,21 +462,24 @@ fn create_decompression_session(
 }
 
 unsafe fn session_uses_hardware_decoder(session: VTDecompressionSessionRef) -> bool {
-    let mut uses_hardware = RetainedRef::null();
-    // SAFETY: The caller holds the session, and the property is written as one reference that this takes.
+    let mut uses_hardware: CFTypeRef = std::ptr::null();
+    // SAFETY: The caller holds the session, and the property is written as one reference.
     if unsafe {
         VTSessionCopyProperty(
             session,
             kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
             std::ptr::null(),
-            uses_hardware.out().cast(),
+            (&raw mut uses_hardware).cast(),
         )
     } != NO_ERR
     {
         return false;
     }
-    // SAFETY: The property is null or held by `uses_hardware`.
-    unsafe { boolean_value(uses_hardware.reference()) == Some(true) }
+    // SAFETY: The property is null or one reference that this takes.
+    let Some(uses_hardware) = (unsafe { CfRetained::adopt(uses_hardware) }) else {
+        return false;
+    };
+    boolean_value(&uses_hardware) == Some(true)
 }
 
 // What a stream has said about its format, tracked across the frames that say it.
@@ -599,11 +605,11 @@ fn h264_decoder_format(tracker: &H264StreamFormatTracker) -> Option<DecoderForma
         return None;
     }
 
-    // SAFETY: The description was just created, and this holds its reference.
-    let cicp = unsafe { cicp_of_parameter_sets(description, sequence_cicp) };
+    // SAFETY: The description is new, and this takes its reference.
+    let description = unsafe { CfRetained::adopt(description) }?;
+    let cicp = cicp_of_parameter_sets(&description, sequence_cicp);
     Some(DecoderFormat {
-        // SAFETY: The description is new, and this takes its reference.
-        description: unsafe { RetainedRef::adopt(description) },
+        description,
         destination_attributes: destination_attributes(bit_depth, subsampling.unwrap(), &cicp, false),
         cicp,
         reorder_frame_count,
@@ -707,18 +713,17 @@ fn h265_decoder_format(tracker: &H265StreamFormatTracker) -> Option<DecoderForma
         return None;
     }
 
-    // SAFETY: The description was just created, and this holds its reference.
-    let cicp = unsafe { cicp_of_parameter_sets(description, sequence_cicp) };
+    // SAFETY: The description is new, and this takes its reference.
+    let description = unsafe { CfRetained::adopt(description) }?;
+    let cicp = cicp_of_parameter_sets(&description, sequence_cicp);
     let attributes = destination_attributes(
         bit_depth,
         subsampling.unwrap(),
         &cicp,
-        // SAFETY: The description was just created, and this holds its reference.
-        unsafe { format_description_contains_alpha(description) },
+        format_description_contains_alpha(&description),
     );
     Some(DecoderFormat {
-        // SAFETY: The description is new, and this takes its reference.
-        description: unsafe { RetainedRef::adopt(description) },
+        description,
         destination_attributes: attributes,
         cicp,
         reorder_frame_count,
@@ -780,7 +785,7 @@ fn vp9_decoder_format(header: &vp9::FrameHeader) -> Option<DecoderFormat> {
 
     Some(DecoderFormat {
         // SAFETY: The description is new, and this takes its reference.
-        description: unsafe { RetainedRef::adopt(description) },
+        description: unsafe { CfRetained::adopt(description) }?,
         destination_attributes: destination_attributes(
             header.bit_depth,
             Subsampling::yuv420(),
@@ -822,7 +827,7 @@ fn av1_decoder_format(sequence_header: &av1::SequenceHeader) -> Option<DecoderFo
 
     Some(DecoderFormat {
         // SAFETY: The description is new, and this takes its reference.
-        description: unsafe { RetainedRef::adopt(description) },
+        description: unsafe { CfRetained::adopt(description) }?,
         destination_attributes: destination_attributes(
             parameters.bit_depth,
             Subsampling::yuv420(),
@@ -1272,7 +1277,7 @@ impl VideoToolboxVideoDecoder {
         if let Some(session) = &self.session
             // SAFETY: `format.description` and `session.format_description` each hold a reference.
             && unsafe {
-                CMFormatDescriptionEqual(format.description.reference(), session.format_description.reference())
+                CMFormatDescriptionEqual(format.description.as_ptr(), session.format_description.as_ptr())
             } != 0
         {
             self.format_state.dirty = false;
@@ -1483,7 +1488,7 @@ impl VideoDecoder for VideoToolboxVideoDecoder {
                     1,
                     std::ptr::null(),
                     std::ptr::null_mut(),
-                    session.format_description.reference(),
+                    session.format_description.as_ptr(),
                     1,
                     1,
                     &raw const timing,
