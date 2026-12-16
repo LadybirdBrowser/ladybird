@@ -7480,6 +7480,20 @@ fn begin_animation_sample(
         return finished(Evaluated);
     }
 
+    // A single transition between computed values can often be sampled without resolving
+    // declarations or preparing keyframes. Leave clearing any former inheritance dependency
+    // to the full sample.
+    if let [effect] = composed.as_slice()
+        && description(effect).is_some()
+        && !engine.keyframes_read_parent_reset_values(node)
+        && let Some((property, value)) = effect.simple_transition_value()
+    {
+        mutated_overlay.animation_preparation = None;
+        mutated_overlay.keyframe_conversions = None;
+        mutated_overlay.set_owned(property, value, false, true);
+        return finished(Evaluated);
+    }
+
     // A preparation the overlay already holds for exactly these effects needs no declarations and
     // no keyframe values at all.
     if anim::animation_preparation_matches(Some(mutated_overlay), &composed, input.custom_property_environments) {

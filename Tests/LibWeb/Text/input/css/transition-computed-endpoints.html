@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<style>
+    div {
+        color: rgb(0, 0, 0);
+        background-color: rgb(0, 0, 0);
+        opacity: 0;
+        transition: 1s linear -250ms;
+    }
+    #color { transition-property: color; }
+    #background { transition-property: background-color; }
+    #opacity { transition-property: opacity; }
+    .changed {
+        color: rgb(200, 100, 0) !important;
+        background-color: rgb(0, 100, 200);
+        opacity: 1;
+    }
+</style>
+<div id="color"></div>
+<div id="background"></div>
+<div id="opacity"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        document.body.offsetWidth;
+        for (const element of document.querySelectorAll("div"))
+            element.classList.add("changed");
+
+        for (const element of document.querySelectorAll("div")) {
+            const [transition] = element.getAnimations();
+            const style = getComputedStyle(element);
+            const property = transition.transitionProperty;
+            println(property + " at 25%: " + style.getPropertyValue(property));
+            transition.pause();
+            transition.currentTime = 500;
+            println(property + " at 75%: " + style.getPropertyValue(property));
+        }
+
+        const element = document.getElementById("color");
+        const [transition] = element.getAnimations();
+        transition.effect.setKeyframes([{ color: "red" }, { color: "blue", offset: 0.75 }, { color: "green" }]);
+        println("After setKeyframes: " + getComputedStyle(element).color);
+    });
+</script>

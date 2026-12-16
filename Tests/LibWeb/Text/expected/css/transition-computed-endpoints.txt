@@ -1,0 +1,7 @@
+color at 25%: rgb(50, 25, 0)
+color at 75%: rgb(150, 75, 0)
+background-color at 25%: rgb(0, 25, 50)
+background-color at 75%: rgb(0, 75, 150)
+opacity at 25%: 0.25
+opacity at 75%: 0.75
+After setKeyframes: rgb(0, 0, 255)

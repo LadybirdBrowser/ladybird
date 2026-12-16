@@ -1152,10 +1152,14 @@ impl RetainedState {
         sheet
     }
 
+    pub(crate) fn keyframes_read_parent_reset_values(&self, node: StyleNodeID) -> bool {
+        self.keyframes_reading_parent_reset_values.contains(&node)
+    }
+
     /// Keep whether the keyframes of the animations of `node`, as the host sampled them, say
     /// `inherit` for a property that does not inherit.
     pub(crate) fn note_keyframes_read_parent_reset_values(&mut self, node: StyleNodeID, reads: bool) {
-        if reads == self.keyframes_reading_parent_reset_values.contains(&node) {
+        if reads == self.keyframes_read_parent_reset_values(node) {
             return;
         }
         match reads {
