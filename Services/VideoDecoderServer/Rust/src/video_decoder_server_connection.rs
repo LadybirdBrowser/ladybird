@@ -422,7 +422,9 @@ impl DecoderSessionThread {
                 .take_next_output(&ColorMetadata::default(), self.output_target)
             {
                 Ok(frame) => {
-                    self.send_frame(frame);
+                    if !self.send_frame(frame) {
+                        return false;
+                    }
                     continue;
                 }
                 Err(error) => error,
@@ -463,7 +465,8 @@ impl DecoderSessionThread {
         }
     }
 
-    fn send_frame(&mut self, frame: Arc<VideoFrame>) {
+    // Returns whether the client was sent the frame, rather than the decoder failing.
+    fn send_frame(&mut self, frame: Arc<VideoFrame>) -> bool {
         let metadata = VideoFrameMetadata::for_frame(&frame);
         let pixels = frame
             .storage()
@@ -471,21 +474,28 @@ impl DecoderSessionThread {
             .duplicate()
             .expect("A decoded frame's pixels can be sent");
 
+        let mut frame_was_sent = false;
         let mut should_close_connection = false;
         let mut should_stall = false;
         self.connection.with_target(|connection| {
-            // The frame is held before the client hears of it, so that its release cannot arrive first.
-            let frame_id = connection.hold_frame_until_released(frame);
-            connection.post(video_decoder_client::messages::FrameDecoded {
-                decoder_id: self.decoder_id,
-                generation: self.generation,
-                frame_id,
-                metadata,
-                pixels,
+            frame_was_sent = connection.send_frame_held_until_released(frame, |frame_id| {
+                video_decoder_client::messages::FrameDecoded {
+                    decoder_id: self.decoder_id,
+                    generation: self.generation,
+                    frame_id,
+                    metadata,
+                    pixels,
+                }
             });
             should_close_connection = connection.should_close_after_decoding_frame();
             should_stall = connection.should_stall_after_decoding_frame();
         });
+        if !frame_was_sent {
+            self.fail(DecoderError::with_description(
+                DecoderErrorCategory::IO,
+                "A decoded frame could not be sent",
+            ));
+        }
         if should_close_connection {
             self.close_connection();
         }
@@ -495,6 +505,7 @@ impl DecoderSessionThread {
                 wait_state = self.wait_state.condition.wait(wait_state).unwrap();
             }
         }
+        frame_was_sent
     }
 
     fn close_connection(&self) {
@@ -645,6 +656,23 @@ impl VideoDecoderServerConnection {
         held_frames.next_held_frame_id = held_frames.next_held_frame_id.wrapping_add(1);
         held_frames.frames.insert(frame_id, frame);
         frame_id
+    }
+
+    // Callable from the decoder threads. Returns whether the client was sent the frame, which is held until the client
+    // releases it if so.
+    fn send_frame_held_until_released(
+        &self,
+        frame: Arc<VideoFrame>,
+        message_for_frame_id: impl FnOnce(u64) -> video_decoder_client::messages::FrameDecoded,
+    ) -> bool {
+        // The frame is held before the client hears of it, so that its release cannot arrive first.
+        let frame_id = self.hold_frame_until_released(frame);
+        if self.connection.post(message_for_frame_id(frame_id)).is_ok() {
+            return true;
+        }
+        let frame = self.held_frames.lock().unwrap().frames.remove(&frame_id);
+        drop(frame);
+        false
     }
 
     // Likewise, a decoder stops making progress once it has decoded this many frames, until the connection closes.
