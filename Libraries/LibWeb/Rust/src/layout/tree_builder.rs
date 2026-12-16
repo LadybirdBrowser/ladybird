@@ -1407,6 +1407,14 @@ impl<'a> TreeBuilderHost<'a> {
         let derived = self
             .arena_mut()
             .derive_anonymous_style_record(parent_style_record, style_kind, overrides);
+        self.create_anonymous_box_with_style(derived, node_kind)
+    }
+
+    fn create_anonymous_box_with_style(
+        &mut self,
+        derived: DerivedStyleRecord,
+        node_kind: NodeKind,
+    ) -> UnplacedLayoutNode {
         let slot = self.arena.allocate_unbound();
         self.arena_mut().stamp_anonymous_box(slot, node_kind, derived);
         self.arena_mut().refresh_insets_use_anchor_functions_flag(slot);

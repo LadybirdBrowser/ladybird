@@ -205,6 +205,7 @@ pub(super) fn commit_plan(
     plan.for_each_plan(&mut |plan| remove_generated_items(host, &plan.content.removed_items));
     let RowsCommittedOneByOne {
         elements_cleared_by_their_backdrop: _,
+        wrapper_styles: _,
         new_children_of_root: _,
         rows_derived_on_commit,
         absolutely_positioned_rows,
@@ -281,6 +282,9 @@ pub(super) fn commit_plan(
 /// What committing rows one by one collects for after the rows are committed.
 #[derive(Default)]
 struct RowsCommittedOneByOne {
+    /// The anonymous block style derived from each parent style record in this plan.
+    /// The rows that took the styles keep them pinned until after the walk.
+    wrapper_styles: HashMap<u64, u64>,
     /// The elements a top layer member's backdrop, which goes before it, cleared the pseudo-element boxes of.
     elements_cleared_by_their_backdrop: Vec<StyleNodeID>,
     new_children_of_root: u32,
@@ -476,14 +480,20 @@ fn commit_row_one_by_one(
         OneByOneRowSource::AnonymousWrapper { style_parent } => {
             let kind = host.data(slot).kind.get();
             let taken = host.arena_mut().allocate_preallocated_row(slot);
-            let wrapper = host
-                .create_anonymous_box(
-                    style_parent,
+            let parent = host.arena().node_style_record(style_parent);
+            let derived = if let Some(&record) = one_by_one.wrapper_styles.get(&parent) {
+                host.arena_mut()
+                    .with_style_engine(|engine| DerivedStyleRecord::pin(engine, record))
+            } else {
+                let derived = host.arena_mut().derive_anonymous_style_record(
+                    parent,
                     AnonymousStyleKind::Wrapper,
                     AnonymousStyleOverrides::default(),
-                    kind,
-                )
-                .into_slot();
+                );
+                one_by_one.wrapper_styles.insert(parent, derived.record);
+                derived
+            };
+            let wrapper = host.create_anonymous_box_with_style(derived, kind).into_slot();
             assert_eq!(wrapper, slot, "the builder stamps the row the plan made");
             host.arena_mut().give_back_planned_row(slot, taken, !derived_on_commit);
         }
