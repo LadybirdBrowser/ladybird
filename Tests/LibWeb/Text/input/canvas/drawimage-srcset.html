@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const source = document.createElement("canvas");
+        source.width = source.height = 216;
+        const paint = source.getContext("2d");
+        const colors = ["red", "lime", "blue", "yellow"];
+        colors.forEach((color, i) => {
+            paint.fillStyle = color;
+            paint.fillRect((i % 2) * 108, Math.floor(i / 2) * 108, 108, 108);
+        });
+
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 216;
+        const ctx = canvas.getContext("2d");
+        function corners(size) {
+            const pixel = (x, y) => {
+                const [r, g, b, a] = ctx.getImageData(x, y, 1, 1).data;
+                return [r, g, b, a].join(",");
+            };
+            const far = size - 8;
+            const samples = [pixel(8, 8), pixel(far, 8), pixel(8, far), pixel(far, far)];
+            ctx.clearRect(0, 0, 216, 216);
+            return samples.join(" ");
+        }
+
+        const png = source.toDataURL();
+        for (const density of [1, 2, 3]) {
+            const image = new Image();
+            image.srcset = `${png} ${density}x`;
+            await image.decode();
+            println(`${density}x natural size: ${image.naturalWidth}x${image.naturalHeight}`);
+            ctx.drawImage(image, 0, 0, 108, 108);
+            println(`scaled: ${corners(108)}`);
+            ctx.drawImage(image, 0, 0);
+            println(`default: ${corners(216)}`);
+            ctx.drawImage(image, 54, 0, 54, 54, 0, 0, 108, 108);
+            println(`crop: ${corners(108)}`);
+            if (density === 2) {
+                const bitmap = await createImageBitmap(image);
+                ctx.drawImage(bitmap, 0, 0, 108, 108);
+                println(`bitmap ${bitmap.width}x${bitmap.height}: ${corners(108)}`);
+                ctx.fillStyle = ctx.createPattern(image, "no-repeat");
+                ctx.fillRect(0, 0, 216, 216);
+                println(`pattern: ${corners(216)}`);
+            }
+        }
+        const svg = new Image();
+        const data = `<svg xmlns="http://www.w3.org/2000/svg" width="216" height="216">
+            <rect width="216" height="216" fill="red"/>
+            <rect x="108" width="108" height="216" fill="lime"/>
+        </svg>`;
+        svg.srcset = `data:image/svg+xml,${encodeURIComponent(data)} 2x`;
+        await svg.decode();
+        const bitmap = await createImageBitmap(svg);
+        ctx.drawImage(bitmap, 0, 0, 108, 108);
+        println(`SVG bitmap ${bitmap.width}x${bitmap.height}: ${corners(108)}`);
+        ctx.drawImage(svg, 0, 0, 0, 54, 0, 0, 108, 108);
+        println(`zero width: ${corners(108)}`);
+        done();
+    });
+</script>
