@@ -1,0 +1,50 @@
+Ladybird interpolates transform parameters and adds the final values
+of completed repeats to them. It appends an additive transform to the
+list beneath it, so the matrices multiply in animation order.
+
+On Text/input/SVG/animate-transform.html, Chrome 159, Firefox 151 and
+WebKit 26.5 all give Ladybird’s matrices for rotations about a center,
+skews, accumulated and frozen scales, invalid values, and “to”-only
+scales. For a paced translation, Ladybird and Firefox pace by distance
+(8, 4 halfway), where Chrome and WebKit split the time evenly (3, 4).
+And an SVGTransform read from animVal before the time changes follows
+the animation in Ladybird and Firefox (9), but not in Chrome or WebKit.
+
+Blink computes the repeated transform in SVGTransformList::Calculate-
+AnimatedValue() and appends it after clearing the list for a
+replacement. WebKit does the same in SVGAnimationTransformList-
+Function::animate(). Gecko uses SVGTransformListSMILType::Add() for
+adding parameters, and appends the transform to the list in
+SVGTransformListSMILType::SandwichAdd().
+
+Ladybird rejects an incomplete number in an optional transform
+argument. A single number still suffices for a translation, scale
+or rotation, even when whitespace follows it.
+
+In Blink’s source, ParseTransformArgumentsForType() advances the
+position only on success, so SVGTransformList sees a stray sign.
+Gecko’s ParseParameterList() rejects a token that fails to parse.
+WebKit’s parseTransformParamList() rejects an invalid argument,
+but SVGAnimationTransformListFunction::setFromAndToValues() can
+ignore a failure to parse the starting transform.
+
+Ladybird interpolates a “to” transform from the first transform in
+the underlying list when their types match. A lower animation can
+replace that transform. Appending a second transform leaves the
+first one in place, so two translations don’t become one.
+
+SVG 1.1 leaves this case undefined. In Blink’s source, the “to”
+case of SVGAnimateElement::CalculateAnimationValue() passes the
+animated value to SVGTransformList::CalculateAnimatedValue(), which
+uses the first transform if its type matches the endpoint. Gecko’s
+SVGTransformListSMILType::Interpolate() needs a single item. WebKit’s
+SVGAnimationTransformListFunction::animate() reads the first item of
+m_from and uses a zero transform when that list is empty.
+
+A to-only translate animation that replaces a translate(10 0) base
+starts from that base: 25 at the halfway point to 30 in Ladybird,
+Chrome 159, and Firefox 151, and 15 in WebKit 26.5. Over an additive
+animation that starts at 0, Ladybird and Chrome give 20, while Firefox
+and WebKit give 15; SVG leaves to-animation combined with additive
+animation undefined. A malformed optional argument such as “10-”
+rejects the whole value in Ladybird, Chrome, and Firefox.
