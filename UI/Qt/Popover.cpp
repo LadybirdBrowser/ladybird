@@ -243,8 +243,37 @@ void Popover::point_arrow_at(QPoint global_tip, bool card_is_below_tip)
 {
     set_anchor_point(global_tip);
     m_card_is_below_arrow_tip = card_is_below_tip;
+#if defined(AK_OS_LINUX)
+    keep_card_in_place_on_wayland();
+#endif
     place_arrow();
 }
+
+#if defined(AK_OS_LINUX)
+// A Wayland compositor keeps the whole popup on the screen, including the clear room for its shadow, which would move a
+// card near the edge of the screen away from its anchor.
+void Popover::keep_card_in_place_on_wayland()
+{
+    if (!parentWidget())
+        return;
+    auto card_rect = rect().marginsRemoved(layout()->contentsMargins()).translated(pos());
+    auto const* window = parentWidget()->window();
+    QRect window_rect { window->mapToGlobal(QPoint(0, 0)), window->size() };
+
+    // These are the values of xdg_positioner.constraint_adjustment.
+    static constexpr uint SLIDE_X = 1;
+    static constexpr uint SLIDE_Y = 2;
+    uint adjustment = 0;
+    if (card_rect.left() < window_rect.left() || card_rect.right() > window_rect.right())
+        adjustment |= SLIDE_X;
+    if (card_rect.top() < window_rect.top() || card_rect.bottom() > window_rect.bottom())
+        adjustment |= SLIDE_Y;
+
+    // Qt reads the property as it shows the popup, so the native window has to exist before that.
+    winId();
+    windowHandle()->setProperty("_q_waylandPopupConstraintAdjustment", adjustment);
+}
+#endif
 
 void Popover::place_arrow()
 {

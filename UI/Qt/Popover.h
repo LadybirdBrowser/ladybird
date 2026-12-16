@@ -79,6 +79,9 @@ protected:
 
 private:
     void place_arrow();
+#if defined(AK_OS_LINUX)
+    void keep_card_in_place_on_wayland();
+#endif
 
     QFrame* m_card { nullptr };
     Optional<QPoint> m_anchor_point;
