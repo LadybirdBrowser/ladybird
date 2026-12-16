@@ -108,8 +108,8 @@ pub(crate) struct RarerExtras {
     pub(crate) top_layer: TopLayerField,
     /// The list of pending fullscreen events of a document.
     pub(crate) pending_fullscreen_events: PendingFullscreenEventsField,
-    /// The custom validity error message of a submittable element, and the validity flags and the validation message
-    /// of a form-associated custom element.
+    /// The custom validity error message of a submittable element, and the validity flags, the validation message and
+    /// the validation anchor of a form-associated custom element.
     pub(crate) constraint_validation: ConstraintValidationState,
     /// The submission value and the state of a form-associated custom element.
     pub(crate) form_values: FormValuesField,

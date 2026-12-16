@@ -199,11 +199,6 @@ private:
     RareData* html_element_rare_data();
     RareData const* html_element_rare_data() const;
 
-    friend class FormAssociatedElement;
-    FormAssociatedElement::RareData* form_associated_rare_data();
-    FormAssociatedElement::RareData const* form_associated_rare_data() const;
-    FormAssociatedElement::RareData& ensure_form_associated_rare_data();
-
     virtual void did_receive_focus() override;
 };
 

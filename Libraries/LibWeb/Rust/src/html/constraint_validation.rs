@@ -7,13 +7,16 @@
 //! The constraint validation of submittable elements,
 //! https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constraints
 //!
-//! An element keeps its custom validity error message, and a form-associated custom element its validity flags and its
-//! validation message, in its rarer extras. Input elements work out whether they suffer from a pattern mismatch in C++,
-//! which the steps here reach through hooks::constraint_flags().
+//! An element keeps its custom validity error message, and a form-associated custom element its validity flags, its
+//! validation message and its validation anchor, in its rarer extras. Input elements work out whether they suffer from
+//! a pattern mismatch in C++, which the steps here reach through hooks::constraint_flags().
 
+use crate::dom::bindings;
 use crate::dom::dispatch::{EVENT_INIT_CANCELABLE, INVALID, fire_an_event};
 use core::cell::Cell;
+use core::ptr::NonNull;
 
+use libgc_api::WeakImpl;
 use libwebcommon_rust::infra::strings::normalize_newlines;
 
 use crate::dom::element::as_element;
@@ -49,6 +52,7 @@ use crate::html::select;
 use crate::html::text_area;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
+use crate::stage::OnMainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -92,6 +96,8 @@ pub(crate) struct ConstraintValidationState {
     face_validity_flags: Cell<u16>,
     /// https://html.spec.whatwg.org/multipage/custom-elements.html#face-validation-message
     face_validation_message: Cell<Option<ak::Utf16String>>,
+    /// https://html.spec.whatwg.org/multipage/custom-elements.html#face-validation-anchor
+    face_validation_anchor: Cell<Option<WeakImpl>>,
 }
 
 /// A copy of the string in `cell`, which stays there.
@@ -146,29 +152,49 @@ pub(crate) fn face_validation_message(element: NodeRef) -> ak::Utf16String {
         .unwrap_or_else(|| ak::Utf16String::from_ascii(b""))
 }
 
-/// Sets the validity flags of `element`, a form-associated custom element, to `flags`, VALIDITY_* bits.
-pub(crate) fn set_face_validity_flags(main_thread: &mut MainThread<'_>, element: NodeRef, flags: u16) {
+pub fn set_face_validity_flags(cx: impl OnMainThread, this: &NodeCell, flags: u16) {
+    let (mut main_thread, element) = bindings::main_thread_and_node(cx, this);
     if flags == 0 && state(element).is_none() {
         return;
     }
-    ensure_state(main_thread, element).face_validity_flags.set(flags);
+    ensure_state(&mut main_thread, element).face_validity_flags.set(flags);
 }
 
-/// Sets the validation message of `element`, a form-associated custom element, to `message`.
-pub(crate) fn set_face_validation_message(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    message: ak::Utf16String,
-) {
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#face-validation-message
+pub fn set_face_validation_message(cx: impl OnMainThread, this: &NodeCell, message: ak::Utf16String) {
+    let (mut main_thread, element) = bindings::main_thread_and_node(cx, this);
     if message.is_empty() {
         if let Some(state) = state(element) {
             drop(state.face_validation_message.take());
         }
         return;
     }
-    ensure_state(main_thread, element)
+    ensure_state(&mut main_thread, element)
         .face_validation_message
         .set(Some(message));
+}
+
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#face-validation-anchor
+fn face_validation_anchor(element: NodeRef) -> Option<NodeRef> {
+    // SAFETY: Only this module writes the field, never while it is read, and on the main thread.
+    let anchor = unsafe { &*state(element)?.face_validation_anchor.as_ptr() };
+    // SAFETY: The cell of a live weak reference is a live element.
+    anchor
+        .as_ref()?
+        .cell()
+        .map(|cell| unsafe { NodeRef::from_cell_unchecked(cell.cast()) })
+}
+
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#face-validation-anchor
+pub fn set_face_validation_anchor(cx: impl OnMainThread, this: &NodeCell, anchor: &NodeCell) {
+    let (mut main_thread, element) = bindings::main_thread_and_node(cx, this);
+    // SAFETY: The anchor is a live cell, and this runs on the main thread, which owns the heap.
+    let anchor = unsafe { WeakImpl::for_cell(NonNull::from(anchor).cast()) };
+    drop(
+        ensure_state(&mut main_thread, element)
+            .face_validation_anchor
+            .replace(Some(anchor)),
+    );
 }
 
 /// Which of the VALIDITY_* bits in `wanted` `element`, a submittable element, is suffering from. Only what is wanted
@@ -500,33 +526,12 @@ pub unsafe extern "C" fn rust_html_validation_message_to_show(element: &NodeCell
     validation_message(&mut main_thread, element).into_raw()
 }
 
-/// Steps 6 to 8 of the setValidity() method of ElementInternals, for `element`, a form-associated custom element, with
-/// the VALIDITY_* bits of the flags that are true.
-/// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setvalidity
-pub(crate) fn set_face_validity(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    flags: u16,
-    message: ak::Utf16String,
-) {
-    // 6. For each entry flag → value of flags, set element's validity flag with the name flag to value.
-    set_face_validity_flags(main_thread, element, flags);
-
-    // 7. Set element's validation message to the empty string if all of element's validity flags are false; otherwise
-    //    to message.
-    let message = if flags == 0 {
-        ak::Utf16String::from_ascii(b"")
-    } else {
-        message
-    };
-    set_face_validation_message(main_thread, element, message.clone());
-
-    // 8. If element's customError validity flag is true, then set element's custom validity error message to element's
-    //    validation message. Otherwise, set element's custom validity error message to the empty string.
-    let custom_validity_error_message = if flags & VALIDITY_CUSTOM_ERROR != 0 {
-        message
-    } else {
-        ak::Utf16String::from_ascii(b"")
-    };
-    set_custom_validity_error_message(main_thread, element, custom_validity_error_message);
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_face_validation_anchor(element: &NodeCell) -> *const NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let (_, element) = unsafe { main_thread_and_node(element) };
+    face_validation_anchor(element).map_or(core::ptr::null(), |anchor| anchor.cell() as *const NodeCell)
 }

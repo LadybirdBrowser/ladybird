@@ -34,9 +34,6 @@ class ElementInternals final : public Bindings::GCAllocatedWrappable {
 public:
     static GC::Ref<ElementInternals> create(HTMLElement& target_element);
 
-    // Sets the validation anchor of the form-associated custom element to the anchor.
-    static void set_validation_anchor(HTMLElement& element, HTMLElement& anchor);
-
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#explicitly-set-attr-element
 #define __ENUMERATE_ARIA_ATTRIBUTE(attribute, referencing_attribute) \
     GC::Ptr<DOM::Element> attribute() const;                         \

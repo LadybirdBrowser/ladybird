@@ -68,9 +68,7 @@
 
 namespace Web::HTML {
 
-struct HTMLElement::RareData final
-    : DOM::Element::RareData
-    , FormAssociatedElement::RareData {
+struct HTMLElement::RareData final : DOM::Element::RareData {
     AK_ALLOC_WITH_KMALLOC;
 
     virtual void visit_edges(Cell::Visitor&) override;
@@ -109,21 +107,6 @@ HTMLElement::RareData* HTMLElement::html_element_rare_data()
 HTMLElement::RareData const* HTMLElement::html_element_rare_data() const
 {
     return static_cast<RareData const*>(rare_data());
-}
-
-FormAssociatedElement::RareData* HTMLElement::form_associated_rare_data()
-{
-    return html_element_rare_data();
-}
-
-FormAssociatedElement::RareData const* HTMLElement::form_associated_rare_data() const
-{
-    return html_element_rare_data();
-}
-
-FormAssociatedElement::RareData& HTMLElement::ensure_form_associated_rare_data()
-{
-    return ensure_html_element_rare_data();
 }
 
 // https://w3c.github.io/webdriver/#dfn-clear-algorithm

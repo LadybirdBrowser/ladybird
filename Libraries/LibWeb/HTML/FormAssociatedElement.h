@@ -7,12 +7,10 @@
 
 #pragma once
 
-#include <AK/OwnPtr.h>
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
 #include <AK/Utf16View.h>
 #include <LibGC/Weak.h>
-#include <LibWeb/Bindings/ElementInternals.h>
 #include <LibWeb/Bindings/HTMLFormElement.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/Export.h>
@@ -59,37 +57,11 @@ public:
 
     bool show_validation_message();
 
-    void set_face_validation_anchor(Badge<ElementInternals>, GC::Ptr<HTMLElement> value);
-
 protected:
     FormAssociatedElement() = default;
     ~FormAssociatedElement() = default;
 
     void submit_button_state_changed();
-
-    // NB: FACE stands for form-associated custom element.
-    struct FACERareData {
-        AK_ALLOC_WITH_KMALLOC;
-
-        // NB: libweb_rust keeps the validity flags and the validation message, see
-        //     Rust/src/html/constraint_validation.rs, and the submission value and the state, see
-        //     Rust/src/html/form_associated_custom_element.rs.
-
-        // https://html.spec.whatwg.org/multipage/custom-elements.html#face-validation-anchor
-        // Each form-associated custom element has a validation anchor element. It is null initially.
-        GC::Weak<HTMLElement> validation_anchor;
-    };
-
-    // NB: libweb_rust keeps the form owner, the parser inserted flag and the custom validity error message, see
-    //     Rust/src/html/form_owner.rs and Rust/src/html/constraint_validation.rs.
-    struct RareData {
-        // State used only by form-associated custom elements.
-        OwnPtr<FACERareData> face_rare_data;
-    };
-
-private:
-    FACERareData const& face_rare_data() const;
-    FACERareData& ensure_face_rare_data();
 };
 
 // NB: libweb_rust has these in the same order, see Rust/src/html/text_control.rs.
