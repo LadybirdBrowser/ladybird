@@ -54,15 +54,13 @@ pub enum BindingLocation {
     Import(u32),
 }
 
-/// Where instructions find a binding at `location`: by name, unless they can hold its coordinate.
-pub(super) fn location_for_instructions(location: Option<BindingLocation>) -> Option<BindingLocation> {
-    match location {
-        Some(BindingLocation::Mutable(coordinate) | BindingLocation::Immutable(coordinate))
-            if !coordinate.fits_in_instruction() =>
-        {
-            None
+impl BindingLocation {
+    /// Bindings whose location does not fit are looked up by name.
+    fn fits_in_instruction(&self) -> bool {
+        match self {
+            Self::Mutable(coordinate) | Self::Immutable(coordinate) => coordinate.fits_in_instruction(),
+            Self::Import(_) => true,
         }
-        location => location,
     }
 }
 
@@ -368,17 +366,29 @@ impl Generator<'_> {
         &mut self,
         identifier: IdentifierTableIndex,
     ) -> Option<EnvironmentCoordinate> {
-        match location_for_instructions(self.binding_location_for_identifier(identifier))? {
+        match self.binding_location_for_identifier(identifier)? {
             BindingLocation::Mutable(coordinate) | BindingLocation::Immutable(coordinate) => Some(coordinate),
             BindingLocation::Import(_) => None,
         }
     }
 
+    /// The location to use in an instruction, or None if it has to look the binding up by name.
     #[inline(always)]
     pub(super) fn binding_location_for_identifier(
         &mut self,
         identifier: IdentifierTableIndex,
     ) -> Option<BindingLocation> {
+        self.known_binding_location(identifier)
+            .filter(BindingLocation::fits_in_instruction)
+    }
+
+    /// Whether the binding is known, even if its location does not fit in an instruction.
+    pub(super) fn knows_binding_of_identifier(&mut self, identifier: IdentifierTableIndex) -> bool {
+        self.known_binding_location(identifier).is_some()
+    }
+
+    #[inline(always)]
+    fn known_binding_location(&mut self, identifier: IdentifierTableIndex) -> Option<BindingLocation> {
         let generation = self.context.environment_generation;
         if let Some((memo_generation, location)) = self.context.binding_locations.get(identifier.0 as usize)
             && *memo_generation == generation
@@ -410,5 +420,6 @@ impl Generator<'_> {
     ) -> Option<BindingLocation> {
         let name = &self.context.names.identifier_fly_string(self.tree, identifier);
         self.binding_location_for_from_scope_index(name, Some(self.variable_environment_coordinate_scope_index?))
+            .filter(BindingLocation::fits_in_instruction)
     }
 }

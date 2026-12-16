@@ -54,7 +54,6 @@ use super::emitter::BlockEncoder;
 use super::emitter::FIRST_WIDE_SLOT;
 use super::emitter::FrameLayout;
 use super::emitter::OperandPosition;
-use super::environment::location_for_instructions;
 use super::generators::emit_dispose_resources;
 use super::generators::generate_await_of_value;
 use super::generators::generate_yield_of_value;
@@ -2126,7 +2125,7 @@ impl Generator<'_> {
             self.current_source_offset = position;
             let callee = self.temporary();
             let identifier = self.intern_identifier(ident.name);
-            let location = location_for_instructions(self.binding_location_for_identifier(identifier));
+            let location = self.binding_location_for_identifier(identifier);
             if location.is_some() {
                 emit_get_binding_at(self, callee, identifier, location, ident.is_known_initialized());
                 let undefined = self.context.constants.add_undefined();

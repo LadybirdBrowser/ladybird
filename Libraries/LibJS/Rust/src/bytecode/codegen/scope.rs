@@ -1433,7 +1433,7 @@ impl Generator<'_> {
                 let identifier = self.intern_identifier(name);
                 !self.has_direct_eval()
                     && !self.tree.script.is_global_name_used_in_with(name)
-                    && self.binding_location_for_identifier(identifier).is_none()
+                    && !self.knows_binding_of_identifier(identifier)
             }
         };
         self.context.scope.add_binding(Binding {

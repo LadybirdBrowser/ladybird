@@ -50,7 +50,7 @@ pub struct CodegenContext {
     pub(super) environment_coordinate_scope_stack: Vec<EnvironmentCoordinateScope>,
     pub(super) annexb_function_names: Vec<Name>,
 
-    /// The memo of what `binding_location_for_identifier()` found, by identifier, while `environment_generation` stays.
+    /// Caches `known_binding_location()` by identifier, with the `environment_generation` it is valid for.
     pub(super) binding_locations: Vec<(u32, Option<BindingLocation>)>,
     /// What moves on whenever an environment or a binding of one comes or goes.
     pub(super) environment_generation: u32,
