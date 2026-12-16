@@ -381,7 +381,7 @@ fn video_tracks_with_an_invalid_track_are_refused() {
     bytes.push(0);
     assert_eq!(
         decode::<VideoTrackDebugInfo>(&bytes).unwrap_err(),
-        DecodeError::InvalidValue("IPC: Invalid track type")
+        DecodeError::InvalidValue("TrackType")
     );
 }
 

@@ -187,7 +187,7 @@ fn tracks_with_an_invalid_type_are_refused() {
     bytes[0] = 4;
     assert_eq!(
         decode::<Track>(&bytes).unwrap_err(),
-        DecodeError::InvalidValue("IPC: Invalid track type")
+        DecodeError::InvalidValue("TrackType")
     );
 }
 
@@ -195,10 +195,51 @@ fn tracks_with_an_invalid_type_are_refused() {
 fn tracks_with_an_invalid_kind_are_refused() {
     let mut bytes = video_track_bytes();
     bytes[9] = 11;
-    assert_eq!(
-        decode::<Track>(&bytes).unwrap_err(),
-        DecodeError::InvalidValue("IPC: Invalid track kind")
-    );
+    assert_eq!(decode::<Track>(&bytes).unwrap_err(), DecodeError::InvalidValue("Kind"));
+}
+
+#[test]
+fn track_types_go_as_their_byte() {
+    let types = [
+        TrackType::Video,
+        TrackType::Audio,
+        TrackType::Subtitles,
+        TrackType::Unknown,
+    ];
+    for (byte, r#type) in (0u8..).zip(types) {
+        assert_eq!(encode(&r#type), [byte]);
+        assert_eq!(decode::<TrackType>(&[byte]), Ok(r#type));
+    }
+    for byte in 4..=u8::MAX {
+        assert_eq!(
+            decode::<TrackType>(&[byte]),
+            Err(DecodeError::InvalidValue("TrackType"))
+        );
+    }
+}
+
+#[test]
+fn track_kinds_go_as_their_byte() {
+    let kinds = [
+        Kind::None,
+        Kind::Alternative,
+        Kind::Captions,
+        Kind::Descriptions,
+        Kind::Main,
+        Kind::MainDesc,
+        Kind::Metadata,
+        Kind::Sign,
+        Kind::Subtitles,
+        Kind::Translation,
+        Kind::Commentary,
+    ];
+    for (byte, kind) in (0u8..).zip(kinds) {
+        assert_eq!(encode(&kind), [byte]);
+        assert_eq!(decode::<Kind>(&[byte]), Ok(kind));
+    }
+    for byte in 11..=u8::MAX {
+        assert_eq!(decode::<Kind>(&[byte]), Err(DecodeError::InvalidValue("Kind")));
+    }
 }
 
 #[test]
