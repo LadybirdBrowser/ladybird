@@ -273,3 +273,41 @@ fn live_audio_sink_can_be_started_again_after_its_output_failed_to_open() {
     assert_eq!(error_count.load(Ordering::SeqCst), 1);
     assert_eq!(outputs.stream_count(), 1);
 }
+
+#[test]
+fn live_audio_sink_drops_an_output_whose_format_its_input_refused() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let clock = AnchoredClock::new(milliseconds(1000), MediaTimeProgression::Advancing);
+    let outputs = FakeOutputs::create();
+    let sink = LiveAudioSink::try_create(
+        event_loop.handle(),
+        clock.reader(),
+        None,
+        FakeOutputs::factory_for(outputs.clone(), event_loop.handle()),
+    )
+    .unwrap();
+    let error_count = Arc::new(AtomicUsize::new(0));
+    sink.set_on_audio_output_error(Some(Box::new({
+        let error_count = error_count.clone();
+        move |_| {
+            error_count.fetch_add(1, Ordering::SeqCst);
+        }
+    })));
+    let producer = RecordingAudioProducer::create();
+    let input: Arc<dyn AudioProducer> = producer.clone();
+    sink.connect_input(&input).unwrap();
+
+    producer.refuses_sample_specifications.store(true, Ordering::SeqCst);
+    sink.start();
+    assert_eq!(error_count.load(Ordering::SeqCst), 1);
+    assert_eq!(outputs.stream_count(), 1);
+    assert!(sink.debug_info().stream_sample_specification.is_none());
+    sink.clock_resumed();
+    assert!(!outputs.stream().is_playing());
+
+    producer.refuses_sample_specifications.store(false, Ordering::SeqCst);
+    sink.start();
+    assert_eq!(error_count.load(Ordering::SeqCst), 1);
+    assert_eq!(outputs.stream_count(), 2);
+    assert!(sink.debug_info().stream_sample_specification.is_some());
+}
