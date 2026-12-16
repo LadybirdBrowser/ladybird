@@ -1,0 +1,18 @@
+Ladybird looks up a window’s screen on the next event-loop turn,
+once for both Qt’s screen changes and NSApp’s screen-parameters
+notifications. It gets the view from the live platform window.
+
+Qt filters on NSApplication.sharedApplication and calls QCocoaScreen::
+updateScreens() synchronously. QCocoaWindow::windowDidChangeScreen()
+also delivers the screen change synchronously, so deferring only
+the notification would still let us query AppKit during a move.
+
+Chromium’s ScreenMac::OnNSScreensMayHaveChanged() calls UpdateDisplays()
+right away. It can delay notifying observers of HDR headroom changes.
+Gecko’s ScreenHelperCocoa::RefreshScreens() reads the screens in the
+notification handler too.
+
+WebKit’s WebProcessPool::screenPropertiesChanged() updates at most
+once every 250ms by default. When an update is due, WebCore calls
+collectScreenPropertiesAsync(), which reads screens synchronously,
+then collects HDR state on a separate queue.
