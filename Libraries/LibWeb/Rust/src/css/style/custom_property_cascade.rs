@@ -536,13 +536,14 @@ pub(super) fn value_reads_inherited_values(value: &StyleValueData) -> bool {
     )
 }
 
-/// Whether a written value may substitute `if()`, directly or through an attribute's value.
-/// Its conditions read the document's media features and the element's lengths beside its
-/// custom-property environment.
+/// Whether a written value may substitute `if()`, directly or through an attribute's value, which
+/// an `attr()` of no type takes as a string and does not substitute. Its conditions read the
+/// document's media features and the element's lengths beside its custom-property environment.
 pub(super) fn value_reads_conditions(value: &StyleValueData) -> bool {
     matches!(
         substituted_tokens(value),
-        StyleValueData::Unresolved(unresolved) if unresolved.presence().if_ || unresolved.presence().attr
+        StyleValueData::Unresolved(unresolved)
+            if unresolved.presence().if_ || unresolved.facts().may_substitute_an_attribute_value()
     )
 }
 
