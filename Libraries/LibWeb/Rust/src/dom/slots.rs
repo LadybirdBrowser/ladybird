@@ -513,15 +513,13 @@ pub(super) fn find_a_slot(slottable: NodeRef, open: bool) -> Option<NodeRef> {
 
     // 6. Return the first slot in tree order in shadow's descendants whose name is slottable's name, if any; otherwise
     //    null.
-    let name = slottable_name(&slottable);
-    (0..slots.len()).map(|index| slots.get(index)).find(|slot| {
-        let name = match &name {
-            Utf16StringUnits::Ascii(units) => Utf16StringUnits::Ascii(units),
-            Utf16StringUnits::Latin1(units) => Utf16StringUnits::Latin1(units),
-            Utf16StringUnits::Utf16(units) => Utf16StringUnits::Utf16(units),
-        };
-        units_equal(slot_core(slot).name(), name)
-    })
+    first_slot_with_name(slots, slottable_name(&slottable))
+}
+
+fn first_slot_with_name(slots: &NodeListField, name: Utf16StringUnits<'_>) -> Option<NodeRef> {
+    (0..slots.len())
+        .map(|index| slots.get(index))
+        .find(|slot| units_equal(slot_core(slot).name(), name))
 }
 
 /// https://dom.spec.whatwg.org/#find-slotables
@@ -544,7 +542,8 @@ fn find_slottables(slot: NodeRef, mut append: impl FnMut(NodeRef)) {
     let host = root.host().expect("a shadow root has a host");
 
     // 5. If root's slot assignment is "manual":
-    if core_of(&root).is_manual() {
+    let core = core_of(&root);
+    if core.is_manual() {
         // 1. For each slottable slottable of slot's manually assigned nodes, if slottable's parent is host, append
         //    slottable to result.
         let manually_assigned_nodes = slot_core(&slot).manually_assigned_nodes();
@@ -558,6 +557,15 @@ fn find_slottables(slot: NodeRef, mut append: impl FnMut(NodeRef)) {
     // 6. Otherwise, for each slottable child slottable of host, in tree order:
     else {
         let mut child = host.first_child();
+        // OPTIMIZATION: Every child looks in the same shadow tree, where only the first slot of a given name
+        //               receives children. Check that once, then compare each child's name with the slot's.
+        if child.is_none() || host.shadow_root() != Some(root) {
+            return;
+        }
+        let name = slot_core(&slot).name();
+        if first_slot_with_name(core.slots(), name) != Some(slot) {
+            return;
+        }
         while let Some(slottable) = child {
             child = slottable.next_sibling();
             if !is_slottable(slottable) {
@@ -565,10 +573,8 @@ fn find_slottables(slot: NodeRef, mut append: impl FnMut(NodeRef)) {
             }
 
             // 1. Let foundSlot be the result of finding a slot given slottable.
-            let found_slot = find_a_slot(slottable, false);
-
             // 2. If foundSlot is slot, then append slottable to result.
-            if found_slot == Some(slot) {
+            if units_equal(slottable_name(&slottable), name) {
                 append(slottable);
             }
         }

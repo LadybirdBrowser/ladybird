@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const host = document.createElement("div");
+        host.innerHTML = '<i slot="café">one</i>default<b slot="café">two</b>';
+        const root = host.attachShadow({ mode: "closed" });
+        root.innerHTML = '<slot name="café">first</slot><slot name="café"><slot>fallback</slot></slot>';
+        const [first, second] = root.children;
+        const flatten = slot => slot.assignedNodes({ flatten: true }).map(node => node.textContent).join(", ");
+        const report = () => println(`${flatten(first)} | ${flatten(second)}`);
+
+        report();
+        root.prepend(second);
+        report();
+        second.name = "other";
+        report();
+        host.firstChild.slot = "other";
+        report();
+    });
+</script>
