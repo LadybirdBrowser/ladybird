@@ -9,7 +9,6 @@
 #include <LibGC/WeakInlines.h>
 #include <LibWeb/Bindings/ElementInternals.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/ElementInternals.h>
@@ -30,16 +29,6 @@ ElementInternals::ElementInternals(HTMLElement& target_element)
 {
     // NB: The Rust bindings of ElementInternals find the target element at this offset into the cell.
     static_assert(offsetof(ElementInternals, m_target_element) == DOM::RustFFI::ELEMENT_INTERNALS_TARGET_ELEMENT_OFFSET);
-}
-
-// NB: Step 11 of the setValidity() method, whose spec text the Rust bindings of ElementInternals have, see
-//     Bindings/Rust/src/html/element_internals.rs.
-void ElementInternals::set_validation_anchor(HTMLElement& element, HTMLElement& anchor)
-{
-    element.set_face_validation_anchor({}, anchor);
-
-    // AD-HOC: Updating the validity flags changes which validity pseudo-classes match.
-    CSS::Invalidation::invalidate_style_after_validity_change(element);
 }
 
 // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#get-the-content-attribute
@@ -175,14 +164,6 @@ extern "C" {
 bool web_html_element_internals_reflected_attribute(Wrappable* wrappable, FlatPtr content_attribute, FlatPtr* value);
 HTML::ElementInternals* web_html_element_internals_of_wrappable(Wrappable* wrappable);
 void web_html_element_internals_set_reflected_attribute(HTML::ElementInternals*, FlatPtr content_attribute, FlatPtr value);
-
-// Called by Bindings/Rust/src/html/element_internals.rs.
-WEB_API void web_html_element_internals_set_validation_anchor(HTML::HTMLElement* element, HTML::HTMLElement* anchor);
-
-void web_html_element_internals_set_validation_anchor(HTML::HTMLElement* element, HTML::HTMLElement* anchor)
-{
-    HTML::ElementInternals::set_validation_anchor(*element, *anchor);
-}
 
 bool web_html_element_internals_reflected_attribute(Wrappable* wrappable, FlatPtr content_attribute, FlatPtr* value)
 {

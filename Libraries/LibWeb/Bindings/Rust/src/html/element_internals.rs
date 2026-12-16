@@ -16,7 +16,6 @@ use libweb_rust::dom::bindings::{
     VALIDITY_PATTERN_MISMATCH, VALIDITY_RANGE_OVERFLOW, VALIDITY_RANGE_UNDERFLOW, VALIDITY_STEP_MISMATCH,
     VALIDITY_TOO_LONG, VALIDITY_TOO_SHORT, VALIDITY_TYPE_MISMATCH, VALIDITY_VALUE_MISSING,
 };
-use libweb_rust::dom::node::NodeCell;
 use libwebcommon_rust::infra::strings::normalize_newlines;
 
 use super::custom_state_set::CustomStateSet;
@@ -88,10 +87,6 @@ fn form_value(cx: &BrandedCallContext<'_>, value: Option<FileOrUSVStringOrFormDa
             FormValue::Entries(cell(cell_into_abi(clone)))
         }
     }
-}
-
-unsafe extern "C" {
-    fn web_html_element_internals_set_validation_anchor(element: *const NodeCell, anchor: *const NodeCell);
 }
 
 /// The target element of the ElementInternals that the wrapper `this` wraps.
@@ -205,11 +200,21 @@ pub(crate) fn set_validity(
     let message = normalize_newlines(&message.to_utf16());
 
     // 6. For each entry flag → value of flags, set element's validity flag with the name flag to value.
+    dom_bindings::set_face_validity_flags(cx, element.cell(), flags);
+
     // 7. Set element's validation message to the empty string if all of element's validity flags are false; otherwise
     //    to message.
+    let validation_message = if flags == 0 { Utf16String::default() } else { message };
+    dom_bindings::set_face_validation_message(cx, element.cell(), validation_message.clone());
+
     // 8. If element's customError validity flag is true, then set element's custom validity error message to element's
     //    validation message. Otherwise, set element's custom validity error message to the empty string.
-    dom_bindings::set_face_validity(cx, element.cell(), flags, message);
+    let custom_validity_error_message = if flags & VALIDITY_CUSTOM_ERROR != 0 {
+        validation_message
+    } else {
+        Utf16String::default()
+    };
+    dom_bindings::set_custom_validity_error_message(cx, element.cell(), custom_validity_error_message);
 
     // 9. If anchor is not given, then set it to element.
     let anchor = match anchor {
@@ -227,8 +232,10 @@ pub(crate) fn set_validity(
     };
 
     // 11. Set element's validation anchor to anchor.
-    // SAFETY: The element is a live form-associated custom element, and the anchor is a live HTML element.
-    unsafe { web_html_element_internals_set_validation_anchor(element.cell(), anchor.cell()) };
+    dom_bindings::set_face_validation_anchor(cx, element.cell(), anchor.cell());
+
+    // AD-HOC: Updating the validity flags changes which validity pseudo-classes match.
+    dom_bindings::invalidate_style_after_validity_change(cx, element.cell());
     Ok(())
 }
 

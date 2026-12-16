@@ -179,7 +179,8 @@ use crate::html::constraint_validation::ELEMENT_INTERNALS_TARGET_ELEMENT_OFFSET;
 pub use crate::html::constraint_validation::{
     VALIDITY_ALL, VALIDITY_BAD_INPUT, VALIDITY_CUSTOM_ERROR, VALIDITY_PATTERN_MISMATCH, VALIDITY_RANGE_OVERFLOW,
     VALIDITY_RANGE_UNDERFLOW, VALIDITY_STEP_MISMATCH, VALIDITY_STOP_AT_FIRST, VALIDITY_TOO_LONG, VALIDITY_TOO_SHORT,
-    VALIDITY_TYPE_MISMATCH, VALIDITY_VALUE_MISSING,
+    VALIDITY_TYPE_MISMATCH, VALIDITY_VALUE_MISSING, set_face_validation_anchor, set_face_validation_message,
+    set_face_validity_flags,
 };
 use crate::html::custom_element_algorithms;
 pub use crate::html::custom_element_algorithms::AutonomousCustomElementError;
@@ -1257,12 +1258,15 @@ pub fn face_validation_message(cx: impl OnMainThread, this: &NodeCell) -> ak::Ut
     constraint_validation::face_validation_message(element)
 }
 
-/// Steps 6 to 8 of the setValidity() method of ElementInternals, with the VALIDITY_* bits of
-/// html/constraint_validation.rs of the flags that are true.
-/// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setvalidity
-pub fn set_face_validity(cx: impl OnMainThread, this: &NodeCell, flags: u16, message: ak::Utf16String) {
+/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#custom-validity-error-message
+pub fn set_custom_validity_error_message(cx: impl OnMainThread, this: &NodeCell, message: ak::Utf16String) {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
-    constraint_validation::set_face_validity(&mut main_thread, element, flags, message);
+    constraint_validation::set_custom_validity_error_message(&mut main_thread, element, message);
+}
+
+pub fn invalidate_style_after_validity_change(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    hooks::invalidate_style_after_validity_change(&mut main_thread, element);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-setcustomvalidity

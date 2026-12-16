@@ -6,7 +6,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/NeverDestroyed.h>
 #include <AK/Utf16StringBuilder.h>
 #include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
@@ -35,21 +34,6 @@
 #include <LibWebCommon/Infra/Strings.h>
 
 namespace Web::HTML {
-
-FormAssociatedElement::FACERareData& FormAssociatedElement::ensure_face_rare_data()
-{
-    auto& face_rare_data = form_associated_element_to_html_element().ensure_form_associated_rare_data().face_rare_data;
-    if (!face_rare_data)
-        face_rare_data = make<FACERareData>();
-    return *face_rare_data;
-}
-
-FormAssociatedElement::FACERareData const& FormAssociatedElement::face_rare_data() const
-{
-    static NeverDestroyed<FACERareData> empty_data;
-    auto const* rare_data = form_associated_element_to_html_element().form_associated_rare_data();
-    return rare_data && rare_data->face_rare_data ? *rare_data->face_rare_data : *empty_data;
-}
 
 // NB: libweb_rust keeps the form owner, see Rust/src/html/form_owner.rs.
 HTMLFormElement* FormAssociatedElement::form()
@@ -116,8 +100,8 @@ bool FormAssociatedElement::is_mutable() const
 bool FormAssociatedElement::show_validation_message()
 {
     auto& element = form_associated_element_to_html_element();
-    auto validation_anchor = face_rare_data().validation_anchor.ptr();
-    auto& anchor = validation_anchor ? *validation_anchor : element;
+    auto* validation_anchor = const_cast<DOM::Node*>(DOM::RustFFI::rust_html_face_validation_anchor(&element));
+    auto& anchor = validation_anchor ? as<HTMLElement>(*validation_anchor) : element;
     if (!anchor.check_visibility({}))
         return false;
     DOM::RustFFI::rust_html_run_focusing_steps(&anchor, nullptr, DOM::RustFFI::FocusTrigger::Other, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
@@ -142,11 +126,6 @@ bool FormAssociatedElement::show_validation_message()
     auto position = navigable->to_page_position(CSSPixelPoint { rect.left(), rect.bottom() });
     document.page().client().page_did_show_validation_message(navigable->local_root()->id(), position, move(message));
     return true;
-}
-
-void FormAssociatedElement::set_face_validation_anchor(Badge<ElementInternals>, GC::Ptr<HTMLElement> value)
-{
-    ensure_face_rare_data().validation_anchor = value;
 }
 
 // NB: libweb_rust keeps the selection and runs the APIs of the selection, see Rust/src/html/text_control.rs.
