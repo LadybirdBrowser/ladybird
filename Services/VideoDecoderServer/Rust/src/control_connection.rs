@@ -16,6 +16,9 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
+// Not 1, which is also the status of a process that Core::Process::terminate() ends on Windows.
+const MISBEHAVING_CLIENT_EXIT_STATUS: i32 = 2;
+
 type ControlDispatcherSlot =
     DispatcherSlot<video_decoder_server_control::Endpoint, video_decoder_server_control_client::Endpoint>;
 
@@ -84,8 +87,13 @@ impl video_decoder_server_control::Handler for Rc<ControlConnection> {
         let client =
             VideoDecoderServerConnection::construct(local_transport, self.event_loop.clone(), self.hosted_decoders);
         let terminate_immediately = self.terminate_immediately;
-        client.set_on_death(Some(Box::new(move || {
-            terminate_immediately(0);
+        client.set_on_death(Some(Box::new(move |client_misbehavior| {
+            let Some(client_misbehavior) = client_misbehavior else {
+                terminate_immediately(0);
+                return;
+            };
+            ak::report_main_returned_error(&format!("The client misbehaved: {client_misbehavior}"));
+            terminate_immediately(MISBEHAVING_CLIENT_EXIT_STATUS);
         })));
         *self.client.borrow_mut() = Some(client);
         Ok(messages::ConnectNewClientResponse {

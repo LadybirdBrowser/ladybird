@@ -280,8 +280,28 @@ fn a_message_the_server_cannot_take_closes_the_connection() {
         server.dispatch_until_closed(&mut handler);
         assert_eq!(handler.events, [Event::PeerDisconnected]);
         assert!(!server.connection.is_open());
+        assert!(server.connection.peer_misbehavior().is_some());
         assert!(client.receive().is_none());
     }
+}
+
+#[test]
+fn the_connection_tells_what_the_peer_did_to_close_it() {
+    let (server, client) = transports();
+    let mut server = ServerEnd::new(server);
+    let mut handler = Server::new(Arc::clone(&server.connection));
+    assert_eq!(server.connection.peer_misbehavior(), None);
+    let refused_note = Note {
+        number: Server::REFUSED_NOTE,
+    };
+    client
+        .post_message(refused_note.encode_message().unwrap().0, vec![])
+        .unwrap();
+    server.dispatch_until_closed(&mut handler);
+    assert_eq!(
+        server.connection.peer_misbehavior().as_deref(),
+        Some("a note the server refuses")
+    );
 }
 
 #[test]
@@ -319,6 +339,7 @@ fn the_peer_leaving_is_told_to_the_handler_once() {
     );
     assert_eq!(handler.peer_disconnected_count, 1);
     assert!(!client.connection.is_open());
+    assert_eq!(client.connection.peer_misbehavior(), None);
 }
 
 fn dispatch_until_noted(end: &mut ServerEnd, handler: &mut Server, note_count: usize) {
@@ -443,6 +464,10 @@ fn a_message_waited_for_that_does_not_decode_closes_the_connection() {
         Err(RequestError::Decode(_))
     ));
     assert!(!server.connection.is_open());
+    assert_eq!(
+        server.connection.peer_misbehavior().as_deref(),
+        Some("Message does not decode: UnexpectedEnd")
+    );
     assert!(client.receive().is_none());
 }
 

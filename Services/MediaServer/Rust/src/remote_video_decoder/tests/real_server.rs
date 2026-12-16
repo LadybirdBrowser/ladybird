@@ -78,7 +78,7 @@ pub(super) fn launch_in_process_real_server() -> ErrorOr<Transport> {
             connection.set_on_death(Some(Box::new({
                 let died = died.clone();
                 let dying_connection = Arc::downgrade(&connection);
-                move || {
+                move |_| {
                     let mut running_server = RUNNING_REAL_SERVER.lock().unwrap();
                     if running_server
                         .connection
