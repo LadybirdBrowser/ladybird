@@ -13,6 +13,7 @@ use crate::media_source_extensions::source_buffer_processor::{Command, commands}
 use crate::media_support::{file_media_support, trim_whitespace};
 use crate::playback_manager::{PlaybackManager, PlaybackManagerVideoEdgeRegistry};
 use crate::playback_session::PlaybackSession;
+use crate::query_workers::query_workers;
 use crate::sinks::audio_output_factory::AudioOutputFactory;
 use crate::thread_pool;
 use crate::video_presentation::video_presentation_server_connection::VideoPresentationServerConnection;
@@ -455,17 +456,27 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         let codecs_parameter = message
             .codecs_parameter
             .map(|codecs_parameter| codecs_parameter.into_string().unwrap_or_default());
-        std::thread::Builder::new()
-            .name("MediaSupport".to_owned())
-            .spawn(move || {
+        let is_wanted = Box::new({
+            let connection = connection.clone();
+            move || connection.is_open()
+        });
+        let submitted = query_workers().submit(
+            is_wanted,
+            Box::new(move || {
                 let info = file_media_support_for(r#type, subtype, codecs_parameter);
                 main_thread_event_loop.deferred_invoke(move || {
                     if connection.is_open() {
                         let _ = connection.post(client_messages::FileMediaSupportReported { request_id, info });
                     }
                 });
-            })
-            .unwrap();
+            }),
+        );
+        if submitted.is_err() {
+            let _ = self.connection.post(client_messages::FileMediaSupportReported {
+                request_id,
+                info: MediaSupportInfo::default(),
+            });
+        }
         Ok(())
     }
 
@@ -477,9 +488,13 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         let main_thread_event_loop = self.event_loop.clone();
         let request_id = message.request_id;
         let codecs_parameter = message.codecs_parameter.into_string().unwrap_or_default();
-        std::thread::Builder::new()
-            .name("Capabilities".to_owned())
-            .spawn(move || {
+        let is_wanted = Box::new({
+            let connection = connection.clone();
+            move || connection.is_open()
+        });
+        let submitted = query_workers().submit(
+            is_wanted,
+            Box::new(move || {
                 let capabilities = decoder_capabilities_for_codecs(&codecs_parameter);
                 main_thread_event_loop.deferred_invoke(move || {
                     if connection.is_open() {
@@ -489,8 +504,14 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
                         });
                     }
                 });
-            })
-            .unwrap();
+            }),
+        );
+        if submitted.is_err() {
+            let _ = self.connection.post(client_messages::DecoderCapabilitiesReported {
+                request_id,
+                capabilities: None,
+            });
+        }
         Ok(())
     }
 
