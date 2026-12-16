@@ -30,6 +30,11 @@ ExtensionRegistry::ExtensionRegistry(Optional<ByteString> uuids_path, StringView
 {
 }
 
+void ExtensionRegistry::set_allow_unsigned(bool allow)
+{
+    FFI::web_extensions_registry_allow_unsigned(m_registry, allow);
+}
+
 ExtensionRegistry::~ExtensionRegistry()
 {
     unload_all_for_exit();
@@ -213,6 +218,7 @@ ErrorOr<ExtensionInstallPrompt, ExtensionError> ExtensionRegistry::begin_install
         prompt.kept_intro = *kept_intro;
     prompt.kept_groups = permission_groups_of(object, "keptGroups"sv);
     prompt.notice = object.get_string("notice"sv).value_or({});
+    prompt.is_signed = object.get_bool("signed"sv).value_or(false);
     prompt.replaces_folder_copy = object.get_bool("replacesFolderCopy"sv).value_or(false);
     return prompt;
 }
