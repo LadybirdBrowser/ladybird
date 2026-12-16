@@ -41,6 +41,7 @@ use crate::html::input_state::INPUT_FACT_VALUE_MODE_DEFAULT_ON;
 use crate::html::input_state::INPUT_FACT_VALUE_MODE_FILENAME;
 use crate::html::input_state::INPUT_FACT_VALUE_MODE_VALUE;
 use crate::html::input_state::facts;
+use crate::html::input_state::may_have_value_or_checked_attribute;
 use crate::html::input_state::sanitize_value;
 use crate::html::input_state::type_state;
 use crate::html::presentational_hints::attribute_in_no_namespace;
@@ -344,6 +345,9 @@ fn value_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef) -> 
 //     The reset algorithm then sets the value, the checkedness, their dirty flags and the user validity as the steps it
 //     replaces would have, which only ever leave those flags false on a new element.
 fn run_attribute_change_steps_left_to_reset(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    if !may_have_value_or_checked_attribute(main_thread, input) {
+        return;
+    }
     if input_has_attribute(main_thread, input, "value") {
         value_attribute_changed(main_thread, input);
     }
