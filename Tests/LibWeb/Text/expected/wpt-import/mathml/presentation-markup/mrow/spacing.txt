@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 12 tests
 
-11 Pass
-1 Fail
+12 Pass
 Pass	operator spacing inside Mrow
 Pass	operator spacing inside Sqrt
 Pass	operator spacing inside Style
@@ -15,4 +14,4 @@ Pass	operator spacing inside Mpadded
 Pass	operator spacing inside Unknown
 Pass	operator spacing inside Fenced
 Pass	operator spacing inside A
-Fail	operator spacing inside Mtd
+Pass	operator spacing inside Mtd

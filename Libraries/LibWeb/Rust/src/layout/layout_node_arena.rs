@@ -6300,7 +6300,10 @@ impl LayoutNodeArena {
         let Some(facts) = self.math_layout_facts.get(&id) else {
             return false;
         };
-        if !facts.kind.uses_math_layout() {
+        if !facts.kind.uses_math_layout()
+            || (facts.kind != super::math_formatting_context::MathLayoutKind::Mtd
+                && self.style_view(id).is_some_and(|style| style.display().is_table_cell()))
+        {
             return false;
         }
         let data = self.data(id);
@@ -7422,9 +7425,13 @@ pub(crate) fn ancestor_facts_of_children(
         facts |= AncestorFact::ParentLaysOutInColumns as u8 | AncestorFact::InsideMulticolContainer as u8;
     }
     facts |= parent_data.ancestor_facts & AncestorFact::InsideMulticolContainer as u8;
-    if parent_style.is_some_and(|style| style.display().is_math_inside())
-        && parent_math_layout_kind().uses_math_layout()
-    {
+    if parent_style.is_some_and(|style| {
+        let display = style.display();
+        if display.is_table_cell() {
+            return parent_math_layout_kind() == super::math_formatting_context::MathLayoutKind::Mtd;
+        }
+        display.is_math_inside() && parent_math_layout_kind().uses_math_layout()
+    }) {
         facts |= AncestorFact::ParentUsesMathLayout as u8;
     }
     if parent_style.is_none_or(|style| {

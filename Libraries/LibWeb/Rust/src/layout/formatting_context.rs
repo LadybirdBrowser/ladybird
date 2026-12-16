@@ -1727,7 +1727,9 @@ pub(crate) fn formatting_context_type_created_by_node_data(
     // https://w3c.github.io/mathml-core/#new-display-math-value
     // MathML elements with a computed display value equal to block math or inline math control box generation and
     // layout according to their tag name.
-    if display.is_some_and(|display| display.is_math_inside()) {
+    // https://w3c.github.io/mathml-core/#entry-in-table-or-matrix-mtd
+    // The <mtd> element generates an anonymous <mrow> box.
+    if display.is_some_and(|display| display.is_math_inside() || display.is_table_cell()) {
         return Some(if uses_math_layout() {
             FormattingContextType::Math
         } else {

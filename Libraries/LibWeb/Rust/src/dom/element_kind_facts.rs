@@ -351,6 +351,7 @@ fn table_cell_facts(element: Element<'_>) -> Facts {
 const MATH_LAYOUT_KINDS: &[(&str, MathLayoutKind)] = &[
     ("math", MathLayoutKind::Math),
     ("mtext", MathLayoutKind::Mtext),
+    ("mtd", MathLayoutKind::Mtd),
     ("mi", MathLayoutKind::Token),
     ("mn", MathLayoutKind::Token),
     ("ms", MathLayoutKind::Token),

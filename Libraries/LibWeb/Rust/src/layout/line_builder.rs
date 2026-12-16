@@ -2630,6 +2630,24 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
     }
 }
 
+pub(super) fn text_alignment_offset(align: u8, direction: u8, excess: CssPixels) -> CssPixels {
+    if excess < CssPixels::default() {
+        return if direction == direction::RTL {
+            excess
+        } else {
+            CssPixels::default()
+        };
+    }
+    match align {
+        text_align::CENTER | text_align::_WEBKIT_CENTER | text_align::_LIBWEB_INHERIT_OR_CENTER => excess / 2,
+        text_align::START if direction == direction::RTL => excess,
+        text_align::END if direction == direction::LTR => excess,
+        text_align::RIGHT | text_align::_WEBKIT_RIGHT => excess,
+        text_align::MATCH_PARENT => unreachable!("match-parent must be resolved"),
+        _ => CssPixels::default(),
+    }
+}
+
 // https://drafts.csswg.org/css2/#propdef-vertical-align
 /// Where the line starts within the space left by floats, after applying text alignment.
 pub(super) fn aligned_line_start(
@@ -2639,23 +2657,7 @@ pub(super) fn aligned_line_start(
     line_direction: u8,
     text_align: u8,
 ) -> CssPixels {
-    let excess = available.to_px_or_zero() - inline_length;
-    if excess < CssPixels::default() {
-        return if line_direction == direction::RTL {
-            start_inline_offset + excess
-        } else {
-            start_inline_offset
-        };
-    }
-    start_inline_offset
-        + match text_align {
-            text_align::CENTER | text_align::_WEBKIT_CENTER | text_align::_LIBWEB_INHERIT_OR_CENTER => excess / 2,
-            text_align::START if line_direction == direction::RTL => excess,
-            text_align::END if line_direction == direction::LTR => excess,
-            text_align::RIGHT | text_align::_WEBKIT_RIGHT => excess,
-            text_align::MATCH_PARENT => unreachable!("match-parent must be resolved"),
-            _ => CssPixels::default(),
-        }
+    start_inline_offset + text_alignment_offset(text_align, line_direction, available.to_px_or_zero() - inline_length)
 }
 
 // https://drafts.csswg.org/css-text-3/#text-align-last-property
