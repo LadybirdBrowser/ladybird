@@ -749,8 +749,7 @@ public:
     // held one can skip the removal-time bookkeeping that only such an element makes necessary.
     // NB: The flag is in the document's core, where libweb_rust reads it.
     bool has_element_with_auto_directionality() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_ELEMENT_WITH_AUTO_DIRECTIONALITY; }
-    bool has_form_or_fieldset_element() const { return m_has_form_or_fieldset_element; }
-    void set_has_form_or_fieldset_element() { m_has_form_or_fieldset_element = true; }
+    bool has_form_or_fieldset_element() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_HAS_FORM_OR_FIELDSET_ELEMENT; }
 
     SubtreeInsertionScope* subtree_insertion_scope() const { return m_subtree_insertion_scope; }
     void set_subtree_insertion_scope(Badge<SubtreeInsertionScope>, SubtreeInsertionScope* scope) { m_subtree_insertion_scope = scope; }
@@ -2007,7 +2006,6 @@ private:
     bool m_decoded_svg_holds_foreign_content { false };
 
     bool m_needs_mathml_and_svg_user_agent_style_sheets { false };
-    bool m_has_form_or_fieldset_element { false };
     SubtreeInsertionScope* m_subtree_insertion_scope { nullptr };
 
     bool m_parser_cannot_change_the_mode { false };
