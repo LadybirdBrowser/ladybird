@@ -1,0 +1,24 @@
+In quirks mode, Ladybird resolves percentage heights against a block
+whose definite width and preferred aspect ratio give it a definite
+height, even when its computed height is auto.
+
+On Text/input/css/quirks-percentage-height-aspect-ratio.html, Chrome
+159 and Firefox 151 give every height Ladybird gives, in both modes,
+including 100px in quirks mode for a percentage height that reaches
+the aspect-ratio box through a plain auto-height wrapper. WebKit 26.5
+skips the aspect-ratio box in quirks mode for a block child (500px),
+but not for an iframe or an img (100px).
+
+In the source, Blink’s ComputeBlockSizeForFragmentInternal() uses
+BlockSizeFromAspectRatio(). AdjustChildPercentageSize() passes the
+parent’s size through only when the block size is indefinite.
+
+Gecko’s nsIFrame::ComputeSize() computes the ratio-dependent size.
+ReflowInput::ComputeContainingBlockRectangle() calls the helper
+CalcQuirkContainingBlockHeight() only for an indefinite block size.
+
+WebKit’s RenderBox::skipContainingBlockForPercentHeightCalculation()
+checks for an auto logical height. For replaced elements, though,
+RenderReplaced::computeReplacedLogicalHeightUsingGeneric() gets the
+available height from RenderBox::availableLogicalHeightUsing(),
+which takes the aspect ratio into account.
