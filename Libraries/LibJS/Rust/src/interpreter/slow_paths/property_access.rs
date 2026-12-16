@@ -20,7 +20,7 @@ use crate::bytecode::executable::{
 };
 use crate::bytecode::feedback::keyed_feedback_bits;
 use crate::bytecode::op;
-use crate::bytecode::operand::UNCACHED_SITE;
+use crate::bytecode::operand::{NO_CACHE_INDEX, UNCACHED_SITE};
 use crate::bytecode::property_access::{
     self, GetByIdMode, Strict, base_object_for_get, get_by_value_with_keyed_cache, get_cached_property_value,
     get_with_property_lookup_cache, object_can_cache_property_additions, property_addition_is_cacheable,
@@ -867,7 +867,7 @@ pub fn create_data_property_or_throw(
 pub fn new_object(vm: &Vm, pc: u32, instruction: &op::NewObject, values: &mut op::NewObjectValues) -> SlowPathControl {
     let realm = vm.current_realm().expect("there is a current realm");
 
-    if u32::from(instruction.cache) != UNCACHED_SITE {
+    if instruction.cache != NO_CACHE_INDEX {
         let executable = vm.current_executable();
         let cache = executable.object_shape_cache(instruction.cache.into());
         if let Some(cached_shape) = cache.shape.get() {
@@ -929,7 +929,7 @@ pub fn init_object_literal_property(
         property_offsets.set(property_slot, metadata.offset);
 
         // NB: The last property has slot 0. Sites without a cache of their own share an entry that stays empty.
-        if property_slot == 0 && cached_shape.is_none() && u32::from(instruction.shape_cache_index) != UNCACHED_SITE {
+        if property_slot == 0 && cached_shape.is_none() && instruction.shape_cache_index != UNCACHED_SITE {
             cache.shape.set(Some(object.shape()));
         }
     }

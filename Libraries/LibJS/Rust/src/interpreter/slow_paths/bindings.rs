@@ -135,7 +135,7 @@ impl EnvironmentCoordinateCacheSlot {
 
     /// Remembers where a binding was resolved from `environment`, unless this is the slot that sites share.
     fn update(&self, environment: Gc<Environment>, coordinate: Option<EnvironmentCoordinate>) {
-        if self.index != UNCACHED_SITE {
+        if self.index != u32::from(UNCACHED_SITE) {
             update_environment_coordinate_cache(environment, coordinate, self.get());
         }
     }
@@ -300,7 +300,7 @@ fn update_dynamic_global_variable_cache(
     reference: &Reference,
     cache: &EnvironmentCoordinateCacheSlot,
 ) {
-    if cache.index == UNCACHED_SITE || cache.get().get().is_valid() || reference.is_unresolvable() {
+    if cache.index == u32::from(UNCACHED_SITE) || cache.get().get().is_valid() || reference.is_unresolvable() {
         return;
     }
     let base_environment = reference.base_environment();
@@ -528,7 +528,7 @@ fn global_variable_value(
     cache_index: u32,
 ) -> ThrowCompletionOr<Option<Value>> {
     // NB: Sites past the last slot share it, and what one of them remembers means nothing for the others.
-    let _forget = (cache_index == UNCACHED_SITE).then(|| ScopeGuard::new(|| cache.reset()));
+    let _forget = (cache_index == u32::from(UNCACHED_SITE)).then(|| ScopeGuard::new(|| cache.reset()));
     let binding_object = vm.global_object();
     let declarative_record = vm.global_declarative_environment();
 
@@ -598,7 +598,7 @@ pub fn set_global(vm: &Vm, pc: u32, instruction: &op::SetGlobal, values: &mut op
     let executable = vm.current_executable();
     let cache = || executable.global_variable_cache(instruction.cache.into());
     // NB: Sites past the last slot share it, and what one of them remembers means nothing for the others.
-    let _forget = (u32::from(instruction.cache) == UNCACHED_SITE).then(|| ScopeGuard::new(|| cache().reset()));
+    let _forget = (instruction.cache == UNCACHED_SITE).then(|| ScopeGuard::new(|| cache().reset()));
     let shape = binding_object.shape();
     let src = values.src;
     let strict = strict_at(vm, pc);

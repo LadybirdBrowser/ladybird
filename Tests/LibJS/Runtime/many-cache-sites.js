@@ -46,3 +46,14 @@ test("the shared slot outlives the functions that use it", () => {
         expect(f({ x: 1, y: 2 })).toBe(count * 2);
     }
 });
+
+test("object literals past the last cache slot", () => {
+    const count = 70000;
+    const f = new Function(
+        "k",
+        "let o;" + "o = { x: 1 };".repeat(count) + "return [o, { y: 2, z: 3 }, {}, { [k]: 4 }, { z: 5, y: 6 }];"
+    );
+    for (let i = 0; i < 5; ++i) {
+        expect(JSON.stringify(f("k" + i))).toBe(`[{"x":1},{"y":2,"z":3},{},{"k${i}":4},{"z":5,"y":6}]`);
+    }
+});
