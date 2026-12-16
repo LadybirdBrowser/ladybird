@@ -2002,11 +2002,6 @@ impl Generator<'_> {
 
     /// `super(...)` without spread arguments, whose arguments are on top of the stack above the super constructor.
     pub(super) fn super_call_with_operands(&mut self, argument_count: usize) {
-        if argument_count > MAX_OPERAND_LIST_LENGTH {
-            self.array(argument_count);
-            self.super_call();
-            return;
-        }
         self.with_operands(argument_count, |generator, arguments| {
             let (super_constructor, first_temporary) = generator.pop_operand();
             let call_feedback = generator.next_call_feedback();
@@ -2132,16 +2127,6 @@ impl Generator<'_> {
         }
     }
 
-    /// Replaces the `count` values on top of the stack with an array of them, for a list too long for an instruction.
-    fn replace_operands_with_array(&mut self, count: usize) {
-        let first_temporary = self.first_temporary_of_values(count);
-        self.with_operands(count, |generator, operands| {
-            let array = generator.temporary();
-            generator.put_new_array(array, operands);
-            generator.push_result(first_temporary, |generator, dst| generator.emit_mov(dst, array));
-        });
-    }
-
     /// What to call on what for the callee on top of the stack, and where its registers start.
     fn pop_callee(&mut self) -> (Operand, Operand, u32) {
         let value = self.pop_value();
@@ -2165,11 +2150,6 @@ impl Generator<'_> {
             });
             return;
         }
-        if argument_count > MAX_OPERAND_LIST_LENGTH {
-            self.replace_operands_with_array(argument_count);
-            self.call_with_array();
-            return;
-        }
         self.with_operands(argument_count, |generator, arguments| {
             let (callee, this_value, first_temporary) = generator.pop_callee();
             let call_feedback = generator.next_call_feedback();
@@ -2184,11 +2164,6 @@ impl Generator<'_> {
     }
 
     pub(super) fn construct(&mut self, argument_count: usize) {
-        if argument_count > MAX_OPERAND_LIST_LENGTH {
-            self.replace_operands_with_array(argument_count);
-            self.construct_with_array();
-            return;
-        }
         self.with_operands(argument_count, |generator, arguments| {
             let (callee, first_temporary) = generator.pop_operand();
             let call_feedback = generator.next_call_feedback();
@@ -2203,11 +2178,6 @@ impl Generator<'_> {
 
     /// A call of the name `eval`, which is a direct eval if that is what the name means by then.
     pub(super) fn direct_eval(&mut self, argument_count: usize) {
-        if argument_count > MAX_OPERAND_LIST_LENGTH {
-            self.replace_operands_with_array(argument_count);
-            self.direct_eval_with_array();
-            return;
-        }
         self.with_operands(argument_count, |generator, arguments| {
             let (callee, this_value, first_temporary) = generator.pop_callee();
             let call_feedback = generator.next_call_feedback();
