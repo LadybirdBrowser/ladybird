@@ -976,10 +976,13 @@ impl LayerTiles {
             let largest_raster_margin_if_every_one_is_known = batch_tiles.iter().try_fold(0i32, |largest, tile| {
                 Some(largest.max(tile.raster_margin_in_device_pixels?))
             });
-            let was_rastered = if largest_raster_margin_if_every_one_is_known == Some(0) && batch_tiles.len() == 1 {
-                pooled_tile(batch_tiles[0]).raster_directly(raster, clear_color, |surface| {
-                    replay_tiles(surface, &batch_tiles, headroom);
-                });
+            let was_rastered = if largest_raster_margin_if_every_one_is_known == Some(0) {
+                // Each tile can be replayed independently when no backdrop filter reads past its cell.
+                for &tile in &batch_tiles {
+                    pooled_tile(tile).raster_directly(raster, clear_color, |surface| {
+                        replay_tiles(surface, &[tile], headroom);
+                    });
+                }
                 true
             } else {
                 // A backdrop filter reading by an unknown reach needs every shown tile of the layer replayed.
