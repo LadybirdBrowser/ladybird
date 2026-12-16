@@ -9,6 +9,7 @@
 #include <LibURL/URL.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/MixedContent/ProhibitsMixedSecurityContexts.h>
 
 namespace Web::HTML {
 
@@ -48,12 +49,17 @@ public:
 
     bool outside_settings_is_part_of_the_browser() const { return m_outside_settings_is_part_of_the_browser; }
 
+    // Whether the outside settings prohibited mixed security contexts as the worker was set up. A service worker has
+    // no outside settings, and none that prohibit.
+    MixedContent::ProhibitsMixedSecurityContexts outside_settings_prohibits_mixed_security_contexts() const { return m_outside_settings_prohibits_mixed_security_contexts; }
+
 private:
     virtual void visit_edges(GC::Cell::Visitor&) override;
 
     URL::Origin m_origin;
     bool m_outside_settings_has_cross_site_ancestor;
     bool m_outside_settings_is_part_of_the_browser;
+    MixedContent::ProhibitsMixedSecurityContexts m_outside_settings_prohibits_mixed_security_contexts { MixedContent::ProhibitsMixedSecurityContexts::DoesNotRestrictMixedSecurityContexts };
 
     GC::Ref<WorkerGlobalScope> m_global_scope;
 

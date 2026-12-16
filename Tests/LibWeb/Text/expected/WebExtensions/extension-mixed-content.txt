@@ -1,0 +1,6 @@
+this page is a secure context: false
+extension page, insecure URL of a granted host: 200 granted
+extension page, insecure URL of another host: TypeError: Request with 'cors' response tainting failed CORS check
+worker of an extension page, insecure URL of a granted host: 200 granted
+extension page in a secure frame, insecure URL of a granted host: TypeError: Request was blocked
+worker of an extension page in a secure frame, insecure URL of a granted host: TypeError: Request was blocked
