@@ -1442,7 +1442,9 @@ impl PlaybackManagerCore {
                 this.core.preferred_audio_track = preferred_audio_track;
             }
 
-            this.core.start_time_realtime = start_time_realtime;
+            if this.core.start_time_realtime.is_none() {
+                this.core.start_time_realtime = start_time_realtime;
+            }
 
             if this.core.demuxers.is_empty() {
                 this.core.timeline.earliest_possible_position = earliest_possible_position;
