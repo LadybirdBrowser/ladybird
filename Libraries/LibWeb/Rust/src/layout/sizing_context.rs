@@ -3119,6 +3119,18 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
                 //     precedence over a smaller maximum.
                 let block_size = match self.definite_block_size_of_replaced_box_in_held_metrics(sized) {
                     Some(held) => self.clamp_block_size_to_min_max(sized, held, available, constraints),
+                    None if !facts.is_replaced_box()
+                        && (style.min_height().is_intrinsic_sizing_constraint()
+                            || style.max_height().is_intrinsic_sizing_constraint()) =>
+                    {
+                        let height = self.calculate_inner_block_size(sized, available, style.height(), constraints);
+                        let width = self.content_inline_size_from_aspect_ratio(sized, height);
+                        let space = AvailableSpace {
+                            inline_size: AvailableSize::definite(clamp_to_max_dimension_value(width)),
+                            ..available
+                        };
+                        self.clamp_block_size_to_min_max(sized, height, space, constraints)
+                    }
                     None => self.compute_block_size_for_replaced_element(sized, available, constraints),
                 };
                 return Some(self.content_inline_size_from_aspect_ratio(sized, block_size));

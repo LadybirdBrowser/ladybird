@@ -48,6 +48,11 @@
 <div class="wrapper" id="border">
     <div class="card"><div class="box" style="box-sizing: border-box; padding: 5px 10px"></div></div>
 </div>
+<div style="display: grid; grid-template: 200px / max-content; height: 200px">
+    <div id="limited" class="box" style="height: 50%; max-height: min-content; min-width: 0">
+        <div style="width: 20px; height: 300px"></div>
+    </div>
+</div>
 <script>
     for (const box of document.querySelectorAll(".image"))
         box.append(document.querySelector("template").content.cloneNode(true));
@@ -56,6 +61,18 @@
         window.addEventListener("load", () => {
             for (const wrapper of document.querySelectorAll(".wrapper, #definite"))
                 println(`${wrapper.id}: ${wrapper.offsetWidth} ${wrapper.querySelector(".box").offsetWidth}`);
+            const limited = document.getElementById("limited");
+            function measureLimit() {
+                println(`limited: ${limited.offsetWidth} ${limited.offsetHeight}`);
+            }
+            measureLimit();
+            limited.replaceChildren();
+            limited.style.aspectRatio = "2";
+            measureLimit();
+            limited.style.maxHeight = "max-content";
+            measureLimit();
+            limited.style.maxHeight = "30px";
+            measureLimit();
             done();
         });
     });
