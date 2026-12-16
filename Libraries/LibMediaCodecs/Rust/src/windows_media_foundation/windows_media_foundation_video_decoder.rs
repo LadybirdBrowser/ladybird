@@ -239,15 +239,11 @@ fn coded_size_from_configuration(codec_id: CodecID, configuration: &[u8]) -> Opt
     None
 }
 
-// The HEVC decoder decodes pictures narrower or shorter than this in software, and handing those out as textures leaves
-// the Direct3D 12 device removed with an internal driver error.
-const MINIMUM_HEVC_TEXTURE_DIMENSION: u32 = 144;
+// Drivers remove the device when pictures narrower or shorter than this are decoded into textures.
+const MINIMUM_TEXTURE_DIMENSION: u32 = 144;
 
 fn refuse_size_that_cannot_be_decoded_into_textures(codec_id: CodecID, size: Size<u32>) -> DecoderErrorOr<()> {
-    if codec_id != CodecID::H265 {
-        return Ok(());
-    }
-    if size.width() >= MINIMUM_HEVC_TEXTURE_DIMENSION && size.height() >= MINIMUM_HEVC_TEXTURE_DIMENSION {
+    if size.width() >= MINIMUM_TEXTURE_DIMENSION && size.height() >= MINIMUM_TEXTURE_DIMENSION {
         return Ok(());
     }
     Err(DecoderError::format(
@@ -684,23 +680,21 @@ impl WindowsMediaFoundationVideoDecoder {
         &self,
         format_tracking: &DecoderErrorOr<bool>,
     ) -> DecoderErrorOr<()> {
-        if self.codec_id != CodecID::H265 {
-            return Ok(());
-        }
         // The transform may decode pictures whose size cannot be read here, so those are refused too.
         if let Err(error) = format_tracking {
             return Err(DecoderError::format(
                 DecoderErrorCategory::NotImplemented,
                 format_args!(
-                    "Could not follow the format of the HEVC stream: {}",
+                    "Could not follow the format of the {} stream: {}",
+                    self.codec_id,
                     error.description()
                 ),
             ));
         }
         let Some(size) = self.format_tracker.picture_size() else {
-            return Err(DecoderError::with_description(
+            return Err(DecoderError::format(
                 DecoderErrorCategory::NotImplemented,
-                "The HEVC stream names no picture size",
+                format_args!("Could not read the picture size of the {} stream", self.codec_id),
             ));
         };
         refuse_size_that_cannot_be_decoded_into_textures(self.codec_id, size.to_type())

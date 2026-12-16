@@ -147,15 +147,31 @@ fn h265_10_bit_frames_are_shared() {
 }
 
 #[test]
-fn h264_size_change_keeps_reordered_frames() {
-    expect_every_frame_across_a_size_change(
+fn h264_stream_that_shrinks_below_the_texture_size_needs_another_decoder() {
+    let Some(mut decoding) = open_hardware_decoding(
         "Media Foundation",
         "./h264_keyframe_resize.mkv",
         CodecID::H264,
         create_media_foundation_decoder,
-        20,
-        Size::new(320, 240),
-        Size::new(160, 120),
+    ) else {
+        return;
+    };
+
+    let mut frames: Vec<HardwareDecodedFrame> = Vec::new();
+    let error = decoding.decode_all(&mut frames);
+    assert_eq!(error.category(), DecoderErrorCategory::NotImplemented);
+    assert!(!frames.is_empty());
+    for frame in &frames {
+        assert_eq!(frame.size, Size::new(320, 240));
+    }
+
+    expect_every_frame_exported(
+        "Media Foundation",
+        "./avc.mp4",
+        CodecID::H264,
+        create_media_foundation_decoder,
+        8,
+        DXGI_FORMAT_NV12.0 as u32,
     );
 }
 
