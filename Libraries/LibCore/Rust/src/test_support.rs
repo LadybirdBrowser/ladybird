@@ -110,9 +110,10 @@ impl ManuallyPumpedEventLoop {
 }
 
 impl EventLoop for ManuallyPumpedEventLoop {
-    fn post(&self, task: EventLoopTask) {
+    fn post(&self, task: EventLoopTask) -> bool {
         self.state.lock().unwrap().tasks.push_back(task);
         self.task_posted.notify_all();
+        true
     }
 
     fn post_after(&self, delay: Duration, task: EventLoopTask) {

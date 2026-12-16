@@ -169,8 +169,8 @@ impl ClientEventLoop {
 }
 
 impl EventLoop for ClientEventLoop {
-    fn post(&self, task: EventLoopTask) {
-        self.event_loop.post(self.task_handing_over_effects(task));
+    fn post(&self, task: EventLoopTask) -> bool {
+        self.event_loop.post(self.task_handing_over_effects(task))
     }
 
     fn post_after(&self, delay: Duration, task: EventLoopTask) {
