@@ -382,6 +382,9 @@ impl WebRequestListeners {
         let Some(Value::Array(urls)) = filter.get("urls") else {
             return Err("The filter has no list of URLs".to_owned());
         };
+        if urls.is_empty() {
+            return Err("The filter has no URLs".to_owned());
+        }
         if urls.len() > MAX_FILTER_URLS {
             return Err("The filter has too many URLs".to_owned());
         }
@@ -1370,6 +1373,7 @@ mod tests {
             r#"["onNothing",1,{"urls":["<all_urls>"]},null]"#,
             r#"["onBeforeRequest",-1,{"urls":["<all_urls>"]},null]"#,
             r#"["onBeforeRequest",1,{},null]"#,
+            r#"["onBeforeRequest",1,{"urls":[]},null]"#,
             r#"["onBeforeRequest",1,{"urls":["not a pattern"]},null]"#,
             r#"["onBeforeRequest",1,{"urls":["<all_urls>"],"types":["nothing"]},null]"#,
             r#"["onBeforeRequest",1,{"urls":["<all_urls>"]},["nothing"]]"#,

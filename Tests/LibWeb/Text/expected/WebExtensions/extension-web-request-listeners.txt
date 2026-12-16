@@ -1,0 +1,19 @@
+missing filter: Incorrect argument types for webRequest.onBeforeRequest.addListener. registered false
+missing urls: Type error for parameter filter (Property "urls" is required) for webRequest.onBeforeRequest.addListener. registered false
+non-array urls: Type error for parameter filter (Error processing urls: Expected array instead of "bad") for webRequest.onBeforeRequest.addListener. registered false
+non-string url: Type error for parameter filter (Error processing urls.0: Expected string instead of 42) for webRequest.onBeforeRequest.addListener. registered false
+non-array types: Type error for parameter filter (Error processing types: Expected array instead of "image") for webRequest.onBeforeRequest.addListener. registered false
+bad tab: Type error for parameter filter (Error processing tabId: Expected integer instead of "one") for webRequest.onBeforeRequest.addListener. registered false
+bad window: Type error for parameter filter (Error processing windowId: Expected integer instead of 1.5) for webRequest.onBeforeRequest.addListener. registered false
+bad incognito: Type error for parameter filter (Error processing incognito: Expected boolean instead of 1) for webRequest.onBeforeRequest.addListener. registered false
+non-array options: Incorrect argument types for webRequest.onBeforeRequest.addListener. registered false
+non-string option: Type error for parameter extraInfoSpec (Error processing 0: Expected string instead of 42) for webRequest.onBeforeRequest.addListener. registered false
+empty urls: Type error for parameter filter (Error processing urls: Array requires at least 1 items; you have 0) for webRequest.onBeforeRequest.addListener. registered false
+empty types: registered true
+unknown type: Type error for parameter filter (Error processing types: Array requires at least 1 items; you have 0) for webRequest.onBeforeRequest.addListener. registered false
+unknown option: Type error for parameter extraInfoSpec (Error processing 1: Invalid enumeration value "unknown") for webRequest.onBeforeRequest.addListener. registered false
+wrong event: registered true
+extra headers: registered true
+blocking: Using webRequest.addListener with the blocking option requires the 'webRequestBlocking' permission. registered false
+mixed types: true, seen true, input unknown,xmlhttprequest
+removed: false
