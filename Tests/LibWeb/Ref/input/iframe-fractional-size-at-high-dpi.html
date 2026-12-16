@@ -1,0 +1,27 @@
+<!doctype html>
+<html class="reftest-wait">
+<script>
+    if (window.internals)
+        internals.setDevicePixelRatio(2);
+</script>
+<link rel="match" href="../expected/iframe-fractional-size-at-high-dpi-ref.html">
+<style>
+    body { margin: 0; }
+    div { height: 60px; overflow: hidden; }
+    iframe { display: block; border: 0; width: 300px; height: 60px; }
+</style>
+<div><iframe style="width: 300.25px"></iframe></div>
+<div><iframe style="height: 60.1875px"></iframe></div>
+<div><iframe style="width: 300.25px; height: 13000px"></iframe></div>
+<script>
+    for (const frame of document.querySelectorAll("iframe")) {
+        frame.srcdoc = `<!doctype html>
+            <body style="margin: 0; overflow: auto">
+            <div style="width: 305px; font: 16px/25px serif">
+                <span style="margin-left: 140px; border-right: 1px solid">Comment text 0123</span>
+            </div>`;
+    }
+    window.onload = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.documentElement.classList.remove("reftest-wait");
+    }));
+</script>
