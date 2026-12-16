@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+
+        // The callback of the replaced transition runs when the second transition is about to be set up.
+        let second;
+        const first = document.startViewTransition(() => {
+            println("first callback");
+            second.skipTransition();
+        });
+        first.ready.catch(() => {});
+        second = document.startViewTransition(() => println("second callback"));
+        second.ready.catch(error => println(`second ready: ${error.name}`));
+
+        await second.finished;
+        println("second finished");
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        println("animation frame");
+        done();
+    });
+</script>

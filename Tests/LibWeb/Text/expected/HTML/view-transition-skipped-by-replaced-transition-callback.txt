@@ -1,0 +1,5 @@
+first callback
+second ready: AbortError
+second callback
+second finished
+animation frame

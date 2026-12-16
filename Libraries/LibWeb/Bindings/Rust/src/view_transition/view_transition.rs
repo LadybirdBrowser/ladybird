@@ -250,6 +250,12 @@ impl ViewTransition {
         //         (see https://github.com/w3c/csswg-drafts/issues/11986 )
         document.flush_the_update_callback_queue(vm);
 
+        // AD-HOC: One of the callbacks may have skipped transition.
+        //         (see https://github.com/w3c/csswg-drafts/issues/11943 )
+        if this.phase() == Phase::Done {
+            return;
+        }
+
         // 3. Capture the old state for transition.
         //    If failure is returned, then skip the view transition for transition with an "InvalidStateError"
         //    DOMException in transition’s relevant Realm, and return.
