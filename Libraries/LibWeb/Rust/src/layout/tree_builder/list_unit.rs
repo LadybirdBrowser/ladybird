@@ -1128,11 +1128,9 @@ fn reconcile(
         host.arena_mut().derive_flex_or_grid_item_flags(wrapper);
     }
 
-    let mut old_parents_of_list: HashSet<NodeSlotId> = taken.clone();
-    old_parents_of_list.insert(root);
     let unit = UnitCommit {
         taken_over: &taken_over,
-        old_parents: &old_parents_of_list,
+        reused_wrappers: &taken,
         kept: &|slot| plan.tree.stands_in_for(slot),
     };
     commit_plan(host, state, root, &plan, descendant_count, false, Some(&unit));
@@ -1176,7 +1174,7 @@ fn reconcile(
         .filter(|row| {
             row.role != PlannedRole::Kept
                 && !taken_over.contains_key(&row.slot)
-                && old_parents_of_list.contains(&map(row.parent))
+                && (row.parent == root || taken_over.contains_key(&row.parent))
         })
         .map(|row| row.slot)
         .collect();
