@@ -156,8 +156,8 @@ impl<'w> Cfg<'w> {
             result?;
             // NB: Compiled code enters handlers after their Catch, which the
             //     interpreter runs (see `build_catch_entries()`).
-            let ends_block =
-                instruction.instruction.is_terminator() || instruction.instruction.opcode() == OpCode::Catch;
+            let opcode = instruction.instruction.opcode();
+            let ends_block = opcode.is_terminator() || opcode == OpCode::Catch;
             if ends_block && index + 1 < instructions.len() {
                 is_leader[index + 1] = true;
             }
