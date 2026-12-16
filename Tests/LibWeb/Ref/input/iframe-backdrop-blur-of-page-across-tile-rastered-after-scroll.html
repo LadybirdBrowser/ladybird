@@ -7,10 +7,10 @@
 </style>
 <iframe></iframe>
 <script>
-    // The box blurs the page itself, so it is composited over the tiles of the page. A row of tiles ends 512px down
-    // the page of the iframe, inside the box. The first frames show the row above it only. The scroll then shows the
-    // row below, and the box has to blur the stripes of both rows. Its top and bottom edges are in the middle of
-    // stripes, where a blur that mirrors at the edge shows what a blur of the page shows.
+    // The box blurs the page itself, so it is composited over the tiles of the page. The first row of tiles ends
+    // inside the box. Only that row is visible at first. After scrolling, the box has to blur the stripes of both
+    // rows. Its top and bottom edges are in the middle of stripes, where a blur that mirrors at the edge shows
+    // what a blur of the page shows.
     const iframe = document.querySelector("iframe");
     iframe.srcdoc = `<!DOCTYPE html>
         <style>

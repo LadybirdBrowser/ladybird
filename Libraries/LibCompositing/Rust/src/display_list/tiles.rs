@@ -4,12 +4,19 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgfx_rust::IntRect;
+use libgfx_rust::{IntRect, IntSize};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-pub const TILE_WIDTH_IN_DEVICE_PIXELS: i32 = 1024;
-pub const TILE_HEIGHT_IN_DEVICE_PIXELS: i32 = 512;
+/// Keep the sampling border inside the surface. Adding it outside can cost a whole extra row and column of GPU tiles.
+pub const SIZE_OF_TILE_SURFACE: IntSize = IntSize {
+    width: 1024,
+    height: 512,
+};
+
+pub const TILE_WIDTH_IN_DEVICE_PIXELS: i32 = SIZE_OF_TILE_SURFACE.width - 2 * TILE_BORDER_IN_DEVICE_PIXELS;
+pub const TILE_HEIGHT_IN_DEVICE_PIXELS: i32 = SIZE_OF_TILE_SURFACE.height - 2 * TILE_BORDER_IN_DEVICE_PIXELS;
+
 /// How far past its part of a cell a tile holds what lies around it, so that a tile shown scaled or at a fraction of a
 /// pixel blends its edges with the pixels of the tiles beside it instead of repeating its own edge.
 pub const TILE_BORDER_IN_DEVICE_PIXELS: i32 = 1;
