@@ -290,9 +290,9 @@ fn is_form_control(form: NodeRef, element: NodeRef) -> bool {
 }
 
 /// The insertion steps of form elements.
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, form: NodeRef) {
+pub(crate) fn insertion_steps(_main_thread: &mut MainThread<'_>, form: NodeRef) {
     if form.is_connected() {
-        hooks::set_has_form_or_fieldset_element(main_thread, form.document());
+        form.document_core().set_has_form_or_fieldset_element();
     }
     let core = form_core(form);
     set_default_button_for_style(core, default_button(form));
