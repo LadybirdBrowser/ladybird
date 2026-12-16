@@ -216,7 +216,6 @@ TEST_CASE(estimated_time_remaining)
         .total_size = 1000,
         .error = {},
         .can_resume = true,
-        .connection_count = 1,
         .bytes_per_second = {},
         .is_waiting_to_retry = false,
         .created_time = {},

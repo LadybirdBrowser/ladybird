@@ -29,7 +29,6 @@ static RemoteDownloads::Download download_from(Hub::DownloadState const& state)
         .error = state.error,
         .can_resume = state.can_resume,
         .can_retry = state.can_retry,
-        .connection_count = state.connection_count,
         .bytes_per_second = state.bytes_per_second,
         .is_waiting_to_retry = state.is_waiting_to_retry,
         .created_time = state.created_time,
