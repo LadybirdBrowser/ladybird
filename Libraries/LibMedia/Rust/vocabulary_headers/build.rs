@@ -10,9 +10,10 @@ use std::path::{Path, PathBuf};
 
 // The files that define the vocabulary that C++ shares: libmedia_rust's, and the limits of audio that LibAudio's crate
 // defines.
-const SOURCES: [&str; 6] = [
+const SOURCES: [&str; 7] = [
     "../src/codec_id.rs",
     "../src/decoder_capabilities.rs",
+    "../src/decoder_error.rs",
     "../src/frame_flags.rs",
     "../src/limits.rs",
     "../src/track_type.rs",
@@ -39,9 +40,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         namespaces: Some(vec!["Media".to_string()]),
         ..cbindgen::Config::default()
     };
-    config.export.include = ["CodecID", "DecoderCapabilities", "FrameFlags", "TrackType"]
-        .map(String::from)
-        .to_vec();
+    config.export.include = [
+        "CodecID",
+        "DecoderCapabilities",
+        "DecoderErrorCategory",
+        "FrameFlags",
+        "TrackType",
+    ]
+    .map(String::from)
+    .to_vec();
     config.export.exclude = ["MAX_DEMUXED_VIDEO_FRAME_COUNT", "MAXIMUM_MEDIA_DATA_BYTES"]
         .map(String::from)
         .to_vec();

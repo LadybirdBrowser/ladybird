@@ -12,33 +12,13 @@
 #include <AK/SourceLocation.h>
 #include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/Forward.h>
+#include <LibMediaCodecs/VocabularyRustFFI.h>
 #include <errno.h>
 
 namespace Media {
 
 template<typename T>
 using DecoderErrorOr = ErrorOr<T, DecoderError>;
-
-enum class DecoderErrorCategory : u8 {
-    Aborted,
-    PermanentlyUnavailable,
-    Unknown,
-    IO,
-    NeedsMoreInput,
-    TryAgain,
-    EndOfStream,
-    Memory,
-    // The input is corrupted.
-    Corrupted,
-    // Invalid call.
-    Invalid,
-    // The input uses features that are not yet implemented.
-    NotImplemented,
-    // A reader doesn't recognize the provided data.
-    UnrecognizedFormat,
-    // The decoder lost its state, so coded data must be submitted to it again starting from a keyframe.
-    NeedsResubmission,
-};
 
 inline bool is_stream_control_flow(DecoderErrorCategory category)
 {

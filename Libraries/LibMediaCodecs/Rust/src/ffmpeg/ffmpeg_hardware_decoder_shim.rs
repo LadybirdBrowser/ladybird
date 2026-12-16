@@ -4,14 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::ffi::decoder_error_category_from_ffi;
 use crate::ffmpeg::ffmpeg_decoder_shim::{FFmpegPacket, FFmpegStatus};
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::color::coding_independent_code_points::{
     CodingIndependentCodePoints, color_primaries_from_code_point, matrix_coefficients_from_code_point,
     transfer_characteristics_from_code_point, video_full_range_flag_from_code_point,
 };
-use libmedia_rust::decoder_error::{DecoderError, DecoderErrorOr};
+use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 #[cfg(target_os = "linux")]
 use libmedia_rust::video_surface::LinuxDmaBufHandle;
 use std::ffi::c_void;
@@ -53,7 +52,7 @@ pub enum FFmpegHardwareLibrary {
 #[repr(C)]
 struct FfiHardwareResult {
     status: u8,
-    category: u8,
+    category: DecoderErrorCategory,
     error_code: i32,
     description: *mut u8,
     description_length: usize,
@@ -259,10 +258,7 @@ impl FFmpegHardwareResult {
             // SAFETY: The description holds this many bytes until this result is dropped.
             description = unsafe { ak::slice_from_raw_parts(self.0.description, self.0.description_length) };
         }
-        DecoderError::with_description(
-            decoder_error_category_from_ffi(self.0.category),
-            String::from_utf8_lossy(description),
-        )
+        DecoderError::with_description(self.0.category, String::from_utf8_lossy(description))
     }
 
     // Fails with the error of a result whose status is not Success.

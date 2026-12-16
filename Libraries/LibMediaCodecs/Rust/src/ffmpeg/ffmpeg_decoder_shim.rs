@@ -4,14 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::ffi::decoder_error_category_from_ffi;
 use libaudio_rust::channel_map::ChannelMap;
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::color::coding_independent_code_points::{
     CodingIndependentCodePoints, color_primaries_from_code_point, matrix_coefficients_from_code_point,
     transfer_characteristics_from_code_point, video_full_range_flag_from_code_point,
 };
-use libmedia_rust::decoder_error::DecoderError;
+use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory};
 use std::mem::{MaybeUninit, offset_of};
 use std::ptr::NonNull;
 
@@ -51,7 +50,7 @@ pub enum FFmpegStatus {
 #[derive(Clone, Copy)]
 pub struct FFmpegResult {
     status: u8,
-    category: u8,
+    category: DecoderErrorCategory,
     error_code: i32,
     message: ak::Span<'static, u8>,
 }
@@ -80,10 +79,7 @@ impl FFmpegResult {
     // The error of a result whose status is Failed.
     pub fn to_decoder_error(self) -> DecoderError {
         assert!(self.status() == FFmpegStatus::Failed);
-        DecoderError::with_description(
-            decoder_error_category_from_ffi(self.category),
-            String::from_utf8_lossy(self.message.as_slice()),
-        )
+        DecoderError::with_description(self.category, String::from_utf8_lossy(self.message.as_slice()))
     }
 }
 
