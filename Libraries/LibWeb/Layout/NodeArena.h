@@ -42,8 +42,9 @@ public:
     DOM::Document* document() const { return m_document.ptr(); }
 
     // The size that the content of the document asks for, for a page that is as big as its content, as the popup of an
-    // extension is, if the last full layout measured it: as wide as the content's max-content width, and as tall as the
-    // content is at the width the page has. The layout of the document has to be up to date.
+    // extension is, if the last full layout measured it: as wide as the content's max-content width, or as its
+    // positioned boxes reach at that width, and as tall as the content is at the width the page has. The layout of the
+    // document has to be up to date.
     Optional<CSSPixelSize> size_of_content() const;
     void set_document(Badge<DOM::Document>, DOM::Document* document) { m_document = document; }
     void visit_edges(GC::Cell::Visitor&) const;
