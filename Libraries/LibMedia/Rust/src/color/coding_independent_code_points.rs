@@ -469,16 +469,12 @@ impl Decode for CodingIndependentCodePoints {
     const MIN_ENCODED_SIZE: usize = 4;
 
     fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let cicp = CodingIndependentCodePoints::new(
+        Ok(CodingIndependentCodePoints::new(
             decoder.decode::<ColorPrimaries>()?,
             decoder.decode::<TransferCharacteristics>()?,
             decoder.decode::<MatrixCoefficients>()?,
             decoder.decode::<VideoFullRangeFlag>()?,
-        );
-        if !cicp.is_valid_or_unspecified() {
-            return Err(DecodeError::InvalidValue("IPC: Invalid CICP metadata"));
-        }
-        Ok(cicp)
+        ))
     }
 }
 
@@ -511,21 +507,39 @@ mod tests {
     }
 
     #[test]
-    fn reserved_code_points_are_refused() {
-        for bytes in [
-            [0u8, 1, 1, 0],
-            [1, 3, 1, 0],
-            [1, 1, 3, 0],
-            [1, 1, 1, 3],
-            [23, 1, 1, 0],
-            [1, 19, 1, 0],
-            [1, 1, 15, 0],
-        ] {
+    fn reserved_code_points_are_decoded_as_the_reserved_value() {
+        let reserved = CodingIndependentCodePoints::new(
+            ColorPrimaries::Reserved,
+            TransferCharacteristics::Reserved,
+            MatrixCoefficients::Reserved,
+            VideoFullRangeFlag::Unknown,
+        );
+        for bytes in [[0u8, 3, 3, 3], [3, 19, 15, 255], [23, 255, 255, 3]] {
             assert_eq!(
                 Decoder::new(&bytes, []).decode::<CodingIndependentCodePoints>(),
-                Err(DecodeError::InvalidValue("IPC: Invalid CICP metadata"))
+                Ok(reserved)
             );
         }
+
+        let mut encoder = Encoder::new();
+        encoder.encode(&reserved).unwrap();
+        let (bytes, _) = encoder.finish();
+        assert_eq!(bytes, [3u8, 3, 3, 3]);
+        assert_eq!(
+            Decoder::new(&bytes, []).decode::<CodingIndependentCodePoints>(),
+            Ok(reserved)
+        );
+
+        let partly_reserved = [9u8, 16, 3, 0];
+        assert_eq!(
+            Decoder::new(&partly_reserved, []).decode::<CodingIndependentCodePoints>(),
+            Ok(CodingIndependentCodePoints::new(
+                ColorPrimaries::BT2020,
+                TransferCharacteristics::SMPTE2084,
+                MatrixCoefficients::Reserved,
+                VideoFullRangeFlag::Studio,
+            ))
+        );
         assert_eq!(
             Decoder::new(&[1, 1, 1], []).decode::<CodingIndependentCodePoints>(),
             Err(DecodeError::UnexpectedEnd)

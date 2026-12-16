@@ -109,7 +109,7 @@ impl VideoFrameMetadata {
                 return false;
             }
         }
-        self.color_metadata.cicp.is_valid_or_unspecified()
+        true
     }
 
     pub fn for_frame(frame: &VideoFrame) -> Self {

@@ -430,9 +430,9 @@ TEST_CASE(received_frames_must_be_ones_a_decoder_could_produce)
     negative_duration.duration = AK::Duration::from_milliseconds(-20);
     EXPECT(receive(negative_duration).is_error());
 
-    auto unknown_primaries = make_metadata();
-    unknown_primaries.color_metadata.cicp.set_color_primaries(Media::ColorPrimaries::Reserved);
-    EXPECT(receive(unknown_primaries).is_error());
+    auto reserved_color = make_metadata();
+    reserved_color.color_metadata.cicp = { Media::ColorPrimaries::Reserved, Media::TransferCharacteristics::Reserved, Media::MatrixCoefficients::Reserved, Media::VideoFullRangeFlag::Unknown };
+    EXPECT(!receive(reserved_color).is_error());
 
     auto too_wide = make_metadata();
     too_wide.size = { static_cast<int>(Media::MAX_VIDEO_FRAME_DIMENSION) + 1, 1 };
@@ -458,6 +458,23 @@ TEST_CASE(frames_keep_an_identity_matrix_only_without_subsampling)
     EXPECT_EQ(make_frame(Media::Subsampling::yuv444())->cicp().matrix_coefficients(), Media::MatrixCoefficients::Identity);
     EXPECT_EQ(make_frame(Media::Subsampling::yuv420())->cicp().matrix_coefficients(), Media::MatrixCoefficients::Unspecified);
     EXPECT_EQ(make_frame(Media::Subsampling::yuv422())->cicp().matrix_coefficients(), Media::MatrixCoefficients::Unspecified);
+}
+
+TEST_CASE(metadata_with_reserved_color_code_points_goes_over_ipc)
+{
+    auto metadata = make_metadata();
+    metadata.color_metadata.cicp = { Media::ColorPrimaries::Reserved, Media::TransferCharacteristics::Reserved, Media::MatrixCoefficients::Reserved, Media::VideoFullRangeFlag::Unknown };
+
+    IPC::MessageBuffer message;
+    IPC::Encoder encoder { message };
+    MUST(encoder.encode(metadata));
+    Queue<IPC::Attachment> attachments;
+    FixedMemoryStream stream { message.data().span() };
+    IPC::Decoder decoder { stream, attachments };
+    auto decoded = decoder.decode<Media::VideoFrameMetadata>();
+    EXPECT(!decoded.is_error());
+    if (!decoded.is_error())
+        EXPECT(decoded.value().color_metadata.cicp == metadata.color_metadata.cicp);
 }
 
 TEST_CASE(metadata_that_could_not_have_been_decoded_is_refused_over_ipc)

@@ -5,7 +5,9 @@
  */
 
 use super::*;
-use crate::color::coding_independent_code_points::{ColorPrimaries, TransferCharacteristics};
+use crate::color::coding_independent_code_points::{
+    CodingIndependentCodePoints, ColorPrimaries, MatrixCoefficients, TransferCharacteristics, VideoFullRangeFlag,
+};
 use crate::frame_flags::FrameFlags;
 use ak::time::Duration;
 
@@ -594,10 +596,20 @@ fn av1_parameters_go_as_their_fields() {
     assert_eq!(decode(&expected), Ok(codec));
 
     assert!(decode(&av1_bytes(2, [1, 1, 1, 1])).is_err());
-    assert_eq!(
-        decode(&av1_bytes(1, [3, 1, 1, 1])),
-        Err(DecodeError::InvalidValue("IPC: Invalid CICP metadata"))
+
+    let mut reserved_color = *codec.av1_parameters().unwrap();
+    reserved_color.optional_fields.cicp = CodingIndependentCodePoints::new(
+        ColorPrimaries::Reserved,
+        TransferCharacteristics::Reserved,
+        MatrixCoefficients::Reserved,
+        VideoFullRangeFlag::Full,
     );
+    let reserved_color = ParsedCodec::from_av1(reserved_color);
+    let expected = av1_bytes(1, [3, 3, 3, 1]);
+    assert_eq!(encode(&reserved_color), expected);
+    assert_eq!(decode(&expected), Ok(reserved_color));
+    assert_eq!(decode(&av1_bytes(1, [200, 255, 15, 1])), Ok(reserved_color));
+
     let mut invalid_monochrome = av1_bytes(1, [1, 1, 1, 1]);
     invalid_monochrome[6] = 2;
     assert_eq!(decode(&invalid_monochrome), Err(DecodeError::InvalidBoolean(2)));
@@ -624,11 +636,16 @@ fn vp9_parameters_go_as_their_fields() {
     invalid_level_flag[3] = 2;
     assert_eq!(decode(&invalid_level_flag), Err(DecodeError::InvalidBoolean(2)));
 
-    let mut invalid_cicp = expected;
-    invalid_cicp[10] = 3;
+    let mut unknown_range = expected;
+    unknown_range[10] = 3;
+    let mut parameters_with_unknown_range = *without_level.vp9_parameters().unwrap();
+    parameters_with_unknown_range
+        .color_parameters
+        .cicp
+        .set_video_full_range_flag(VideoFullRangeFlag::Unknown);
     assert_eq!(
-        decode(&invalid_cicp),
-        Err(DecodeError::InvalidValue("IPC: Invalid CICP metadata"))
+        decode(&unknown_range),
+        Ok(ParsedCodec::from_vp9(parameters_with_unknown_range))
     );
 }
 

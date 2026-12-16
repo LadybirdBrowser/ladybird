@@ -332,13 +332,6 @@ fn color_metadata_with_an_impossible_scene_luminance_is_refused() {
 #[test]
 fn color_metadata_with_invalid_parts_is_refused() {
     let mut bytes = metadata_bytes(250.0);
-    bytes[0] = 3;
-    assert_eq!(
-        Decoder::new(&bytes, []).decode::<ColorMetadata>(),
-        Err(DecodeError::InvalidValue("IPC: Invalid CICP metadata"))
-    );
-
-    let mut bytes = metadata_bytes(250.0);
     bytes[4] = 2;
     assert_eq!(
         Decoder::new(&bytes, []).decode::<ColorMetadata>(),

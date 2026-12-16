@@ -152,15 +152,36 @@ fn metadata_of_a_frame_that_could_not_have_been_decoded_is_refused() {
 }
 
 #[test]
+fn metadata_with_reserved_color_code_points_is_accepted() {
+    let mut metadata = valid_metadata();
+    metadata.color_metadata.cicp = CodingIndependentCodePoints::new(
+        ColorPrimaries::Reserved,
+        TransferCharacteristics::Reserved,
+        MatrixCoefficients::Reserved,
+        VideoFullRangeFlag::Unknown,
+    );
+    assert!(metadata.is_valid());
+    assert_eq!(
+        Decoder::new(&encode(&metadata), []).decode::<VideoFrameMetadata>(),
+        Ok(metadata)
+    );
+
+    // Matrix coefficients that are undefined.
+    let mut bytes = valid_metadata_bytes();
+    bytes[12 + 12 + 8 + 3 + 2] = 200;
+    let mut expected = valid_metadata();
+    expected
+        .color_metadata
+        .cicp
+        .set_matrix_coefficients(MatrixCoefficients::Reserved);
+    assert_eq!(Decoder::new(&bytes, []).decode::<VideoFrameMetadata>(), Ok(expected));
+}
+
+#[test]
 fn bytes_that_name_no_value_are_refused() {
     let alpha_type_offset = valid_metadata_bytes().len() - 3;
     let mut bytes = valid_metadata_bytes();
     bytes[alpha_type_offset] = 2;
-    assert!(Decoder::new(&bytes, []).decode::<VideoFrameMetadata>().is_err());
-
-    // Matrix coefficients that are reserved.
-    let mut bytes = valid_metadata_bytes();
-    bytes[12 + 12 + 8 + 3 + 2] = 3;
     assert!(Decoder::new(&bytes, []).decode::<VideoFrameMetadata>().is_err());
 
     let bytes = valid_metadata_bytes();
