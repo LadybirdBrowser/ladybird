@@ -1,0 +1,12 @@
+Ladybird collapses a selection on a click in the margin, an empty block
+or the space below the body. Chrome 159.0.8154.58, Firefox 151.0 and
+WebKit 26.5 on macOS all cleared a selection in the same document, and
+all preserved a child frame’s selection when clicking in its parent.
+
+Blink handles clicks in SelectionController::HandleSingleClick(). Gecko
+uses nsFrameSelection::HandleClick() for the same operation. WebKit’s
+EventHandler::handleMousePressEventSingleClick() handles the press.
+
+On a click in unselectable text, Ladybird follows CSS UI and
+preserves the selection, as Chrome and Firefox did in the same test.
+WebKit cleared it in that case.
