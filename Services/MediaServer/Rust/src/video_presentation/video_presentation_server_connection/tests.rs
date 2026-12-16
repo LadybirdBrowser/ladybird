@@ -452,5 +452,32 @@ fn video_presentation_server_closes_the_connection_of_a_peer_that_repeats_an_edg
     }
 }
 
+struct VideoEdgesThatCannotBeCreated;
+
+impl PlaybackManagerVideoEdges for VideoEdgesThatCannotBeCreated {
+    fn has_video_sink_handle(&self, _: VideoSinkHandle) -> bool {
+        true
+    }
+
+    fn create_video_edge(&self, _: VideoSinkHandle, _: Delegates) -> ErrorOr<RemoteVideoEdge> {
+        Err(Error::from_string_literal("Unable to start the pump"))
+    }
+
+    fn attach_video_edge(&self, _: VideoSinkHandle, _: &Arc<RemoteVideoSink>) {}
+
+    fn release_video_edge(&self, _: VideoSinkHandle, _: &Arc<RemoteVideoSink>) {}
+}
+
+#[test]
+#[should_panic(expected = "the edge of a registered video sink handle is created")]
+fn a_video_edge_that_cannot_be_created_is_fatal() {
+    let mut channel = TestChannel::create_for(
+        ManuallyPumpedEventLoop::create(),
+        Box::new(VideoEdgesThatCannotBeCreated),
+    );
+    channel.client.create_edge(allocate_video_sink_handle()).unwrap();
+    channel.spin_until(|_| false);
+}
+
 #[cfg(cpp_media_libraries)]
 mod with_cpp_media_libraries;
