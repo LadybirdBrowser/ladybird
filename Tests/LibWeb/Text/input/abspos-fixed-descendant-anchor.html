@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    #root { position: relative; transform: translateX(0); width: 300px; height: 100px; }
+    #parent { position: absolute; left: 80px; top: 10px; }
+    #anchor { position: fixed; left: 17px; top: 25px; width: 40px; height: 15px; anchor-name: --a; }
+    #target { position: absolute; left: anchor(--a right, 2px); top: anchor(--a bottom, 3px); }
+</style>
+<div id="root"><span id="parent"><span id="anchor"></span></span><span id="target"></span><div></div></div>
+<script>
+    test(() => {
+        const root = document.getElementById("root");
+        const parent = document.getElementById("parent");
+        const anchor = document.getElementById("anchor");
+        const target = document.getElementById("target");
+        function report() {
+            const origin = root.getBoundingClientRect();
+            const rect = target.getBoundingClientRect();
+            println([rect.left - origin.left, rect.top - origin.top].join(", "));
+        }
+
+        // Laying out the parent gives the root another positioned box. Its
+        // fixed child has to be placed before the target can use it as an anchor.
+        report();
+        anchor.style.left = "23px";
+        report();
+        parent.style.transform = "translateX(0)";
+        report();
+        parent.style.transform = "none";
+        report();
+    });
+</script>
