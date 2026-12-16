@@ -1466,3 +1466,115 @@ pub(crate) fn parse_private_key_info(data: &[u8]) -> Result<PrivateKeyInfo, &'st
         key: decoded_key,
     })
 }
+
+owned!(Certificate, X509, X509_free);
+owned!(CertificateStore, X509_STORE, X509_STORE_free);
+owned!(Cms, CMS_ContentInfo, CMS_ContentInfo_free);
+owned!(Bio, BIO, BIO_free_all);
+
+// XPIs have no trusted timestamp. Like Firefox's VerifyCertificate in AppSignatureVerification.cpp,
+// tolerate date errors only on the signing leaf. Issuers and the trust anchor must still be valid.
+unsafe extern "C" fn verify_xpi_certificate(ok: c_int, ctx: *mut sys::X509_STORE_CTX) -> c_int {
+    const X509_V_ERR_CERT_NOT_YET_VALID: c_int = 9;
+    const X509_V_ERR_CERT_HAS_EXPIRED: c_int = 10;
+    if ok != 0 {
+        return ok;
+    }
+    // SAFETY: OpenSSL supplies the live verification context for the duration of this callback.
+    unsafe {
+        c_int::from(
+            sys::X509_STORE_CTX_get_error_depth(ctx) == 0
+                && matches!(
+                    sys::X509_STORE_CTX_get_error(ctx),
+                    X509_V_ERR_CERT_NOT_YET_VALID | X509_V_ERR_CERT_HAS_EXPIRED
+                ),
+        )
+    }
+}
+
+/// Verify detached XPI CMS SignedData with one SHA-256 signer under the given DER trust anchor.
+/// The signer's validity dates are ignored. The rest of the chain is checked at the current time.
+/// Returns the code signing certificate's sole common name as UTF-8.
+pub fn verify_detached_xpi_signature(signature: &[u8], content: &[u8], root: &[u8]) -> Result<String, CryptoError> {
+    const CMS_BINARY: u32 = 0x80;
+    const X509_PURPOSE_ANY: c_int = 7;
+    const KU_DIGITAL_SIGNATURE: u32 = 0x80;
+    const XKU_CODE_SIGN: u32 = 8;
+    const NID_SHA256: c_int = 672;
+    const NID_COMMON_NAME: c_int = 13;
+    let length = |bytes: &[u8]| c_long::try_from(bytes.len()).map_err(|_| CryptoError::Backend);
+    let mut input = signature.as_ptr();
+    let mut anchor = root.as_ptr();
+    // SAFETY: Each decoder has the length of its input and allocates a fresh object. The read-only BIO
+    // borrows content for this call. The store takes its own reference to the certificate.
+    let cms = unsafe {
+        let cms = Cms::new(sys::d2i_CMS_ContentInfo(
+            ptr::null_mut(),
+            &raw mut input,
+            length(signature)?,
+        ))?;
+        if input != signature.as_ptr_range().end || sys::CMS_is_detached(cms.as_ptr()) != 1 {
+            return failed();
+        }
+        let cert = Certificate::new(sys::d2i_X509(ptr::null_mut(), &raw mut anchor, length(root)?))?;
+        let store = CertificateStore::new(sys::X509_STORE_new())?;
+        check(sys::X509_STORE_add_cert(store.as_ptr(), cert.as_ptr()))?;
+        // CMS_verify defaults to S/MIME. Check code signing usage below instead.
+        sys::X509_STORE_set_verify_cb(store.as_ptr(), verify_xpi_certificate);
+        check(sys::X509_STORE_set_purpose(store.as_ptr(), X509_PURPOSE_ANY))?;
+        let data = Bio::new(sys::BIO_new_mem_buf(
+            content.as_ptr().cast(),
+            int_length(content.len())?,
+        ))?;
+        check(sys::CMS_verify(
+            cms.as_ptr(),
+            ptr::null_mut(),
+            store.as_ptr(),
+            data.as_ptr(),
+            ptr::null_mut(),
+            CMS_BINARY,
+        ))?;
+        cms
+    };
+
+    // SAFETY: After verification the signer info borrows the certificate and algorithms from the live CMS.
+    // The subject owns its entries. Copy the name using its explicit length, including any embedded NUL.
+    unsafe {
+        let infos = sys::CMS_get0_SignerInfos(cms.as_ptr());
+        if infos.is_null() || sys::OPENSSL_sk_num(infos) != 1 {
+            return failed();
+        }
+        let info = sys::OPENSSL_sk_value(infos, 0).cast();
+        let mut signer = ptr::null_mut();
+        let mut digest = ptr::null_mut();
+        sys::CMS_SignerInfo_get0_algs(info, ptr::null_mut(), &raw mut signer, &raw mut digest, ptr::null_mut());
+        if signer.is_null()
+            || digest.is_null()
+            || sys::X509_check_ca(signer) != 0
+            // OpenSSL returns all bits set when KeyUsage is absent.
+            || sys::X509_get_key_usage(signer) & KU_DIGITAL_SIGNATURE == 0
+            || sys::X509_get_extended_key_usage(signer) != XKU_CODE_SIGN
+        {
+            return failed();
+        }
+        let mut object = ptr::null();
+        sys::X509_ALGOR_get0(&raw mut object, ptr::null_mut(), ptr::null_mut(), digest);
+        if sys::OBJ_obj2nid(object) != NID_SHA256 {
+            return failed();
+        }
+        let subject = sys::X509_get_subject_name(signer);
+        let index = sys::X509_NAME_get_index_by_NID(subject, NID_COMMON_NAME, -1);
+        if index < 0 || sys::X509_NAME_get_index_by_NID(subject, NID_COMMON_NAME, index) != -1 {
+            return failed();
+        }
+        let name = sys::X509_NAME_ENTRY_get_data(sys::X509_NAME_get_entry(subject, index));
+        let mut utf8 = ptr::null_mut();
+        let length = sys::ASN1_STRING_to_UTF8(&raw mut utf8, name);
+        if length < 0 {
+            return failed();
+        }
+        let bytes = ak::slice_from_raw_parts(utf8, length as usize).to_vec();
+        sys::CRYPTO_free(utf8.cast(), ptr::null(), 0);
+        String::from_utf8(bytes).map_err(|_| CryptoError::Backend)
+    }
+}
