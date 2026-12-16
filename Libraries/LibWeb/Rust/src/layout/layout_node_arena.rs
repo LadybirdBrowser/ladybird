@@ -613,7 +613,7 @@ impl SlotMetadata {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum AncestorInvalidation {
-    StructuralChange,
+    StructuralChanges(u32),
     ContentChange,
 }
 
@@ -6538,9 +6538,13 @@ impl LayoutNodeArena {
         reset_intrinsic_sizes: bool,
     ) {
         let epoch = self.unpublished_facts_mut(node).fragment_cache_epoch;
-        *epoch = epoch.wrapping_add(1);
-        let epoch = *epoch;
-        if epoch == 0 {
+        let changes = match invalidation {
+            AncestorInvalidation::ContentChange => 1,
+            AncestorInvalidation::StructuralChanges(count) => count,
+        };
+        let (next_epoch, wrapped) = epoch.overflowing_add(changes);
+        *epoch = next_epoch;
+        if wrapped {
             self.paintable_rows.invalidate_committed_geometry(node.slot_index());
         }
         assert!(
@@ -6654,7 +6658,7 @@ impl LayoutNodeArena {
         parent_may_be_seen_by_layout: bool,
     ) {
         if parent_may_be_seen_by_layout {
-            self.note_child_attached_to_built_parent(parent);
+            self.note_children_attached_to_built_parent(parent, 1);
         }
         self.derive_facts_of_attached_node_with(
             child,
@@ -6664,8 +6668,8 @@ impl LayoutNodeArena {
         );
     }
 
-    /// Notes what attaching a child to `parent`, a box a layout pass may have seen, changes for the boxes above.
-    fn note_child_attached_to_built_parent(&mut self, parent: NodeSlotId) {
+    /// Notes what attaching children to `parent`, a box a layout pass may have seen, changes for the boxes above.
+    pub(super) fn note_children_attached_to_built_parent(&mut self, parent: NodeSlotId, count: u32) {
         // OPTIMIZATION: A parent in a slot the arena grew by since the layout stage last took the memo invalidations
         //               was made since: no layout pass has seen it, so the stage's memos hold no entry of it and
         //               nothing holds its fragment cache epoch. Linking it into the tree notes, or noted, the change
@@ -6675,7 +6679,7 @@ impl LayoutNodeArena {
             // NB: The list's change marks the parent for layout, which resets its intrinsic sizes.
             self.invalidate_self_and_ancestors(
                 parent,
-                AncestorInvalidation::StructuralChange,
+                AncestorInvalidation::StructuralChanges(count),
                 AncestorIntrinsicSizes::Kept,
             );
         }
@@ -6752,7 +6756,7 @@ impl LayoutNodeArena {
         self.unlink_child(parent, child);
         self.invalidate_self_and_ancestors(
             parent,
-            AncestorInvalidation::StructuralChange,
+            AncestorInvalidation::StructuralChanges(1),
             AncestorIntrinsicSizes::Reset,
         );
     }
@@ -8206,6 +8210,14 @@ mod tests {
         *arena.unpublished_facts_mut(node).fragment_cache_epoch = u32::MAX;
         arena.invalidate_fragments_of_self_and_ancestors_for_change_that_sizes_no_box(node);
         assert_eq!(arena.data(node).fragment_cache_epoch, 0);
+        assert_eq!(current(&arena), None);
+
+        // A batch can cross zero without ending at zero.
+        *arena.unpublished_facts_mut(node).fragment_cache_epoch = 1;
+        commit_from_layout(&mut arena);
+        *arena.unpublished_facts_mut(node).fragment_cache_epoch = u32::MAX;
+        arena.invalidate_one(node, super::AncestorInvalidation::StructuralChanges(2), false);
+        assert_eq!(arena.data(node).fragment_cache_epoch, 1);
         assert_eq!(current(&arena), None);
     }
 

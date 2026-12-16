@@ -95,8 +95,8 @@ impl MemoInvalidations {
         if !notes.run_cache_entries_dropped {
             notes.fragment_cache_epoch_bumped = true;
             notes.generation = node.generation();
-            if invalidation == AncestorInvalidation::StructuralChange {
-                notes.structural_inline_changes += 1;
+            if let AncestorInvalidation::StructuralChanges(count) = invalidation {
+                notes.structural_inline_changes += count;
             }
         }
     }

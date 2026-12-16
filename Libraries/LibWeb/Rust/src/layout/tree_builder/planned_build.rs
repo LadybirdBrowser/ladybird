@@ -184,6 +184,10 @@ pub(super) fn commit_plan(
             commit_row_one_by_one(host, state, root, row, unit, &mut one_by_one);
         }
     });
+    if one_by_one.new_children_of_root > 1 {
+        host.arena_mut()
+            .note_children_attached_to_built_parent(root, one_by_one.new_children_of_root - 1);
+    }
     host.arena_mut()
         .note_planned_style_may_have_facts(plan.style_may_have_facts());
     // NB: The texts of the generated content go to their rows once the boxes they are in are stamped.
@@ -201,6 +205,7 @@ pub(super) fn commit_plan(
     plan.for_each_plan(&mut |plan| remove_generated_items(host, &plan.content.removed_items));
     let RowsCommittedOneByOne {
         elements_cleared_by_their_backdrop: _,
+        new_children_of_root: _,
         rows_derived_on_commit,
         absolutely_positioned_rows,
     } = one_by_one;
@@ -278,6 +283,7 @@ pub(super) fn commit_plan(
 struct RowsCommittedOneByOne {
     /// The elements a top layer member's backdrop, which goes before it, cleared the pseudo-element boxes of.
     elements_cleared_by_their_backdrop: Vec<StyleNodeID>,
+    new_children_of_root: u32,
     rows_derived_on_commit: Vec<NodeSlotId>,
     absolutely_positioned_rows: Vec<NodeSlotId>,
 }
@@ -504,6 +510,17 @@ fn commit_row_one_by_one(
         return;
     }
     let parent_is_planned = parent_slot != root && unit.is_none_or(|unit| !unit.reused_wrappers.contains(&parent_slot));
+    if !parent_is_planned {
+        // The first child makes the root's and its ancestors' committed geometry stale.
+        // No layout pass runs or changes that ancestry during commit. Account for the
+        // rest of these structural changes in a single walk after committing the rows.
+        if parent_slot == root {
+            one_by_one.new_children_of_root += 1;
+        }
+        if parent_slot != root || one_by_one.new_children_of_root == 1 {
+            host.arena_mut().note_children_attached_to_built_parent(parent_slot, 1);
+        }
+    }
     if host.arena_mut().note_planned_child_attached_with_derived_facts(
         parent_slot,
         slot,
