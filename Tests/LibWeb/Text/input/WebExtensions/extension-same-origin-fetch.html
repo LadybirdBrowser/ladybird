@@ -1,0 +1,80 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A page of an extension fetches the hosts that the extension has permissions for in "same-origin" mode, as its
+    // own origin, and no other host. Its frames that load those hosts stay cross-site. A web page gets nothing more.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("cors"));
+        const server = httpTestServer();
+        const url = async (name, host, options) => {
+            const url = new URL(await server.createEcho("GET", `/same-origin-${name}-${id}`, options));
+            url.hostname = host;
+            return url.href;
+        };
+        const granted = await url("granted", "a.cors-granted.localhost", {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+            reflect_headers_in_body: true,
+        });
+        const other = await url("other", "a.cors-other.localhost", {
+            status: 200,
+            headers: { "Content-Type": "text/plain" },
+            body: "other",
+        });
+        const framed = await url("framed", "a.cors-granted.localhost", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!doctype html>",
+        });
+        const redirect = await url("redirect", "a.cors-granted.localhost", {
+            status: 302,
+            headers: { Location: other },
+            body: "",
+        });
+
+        const answers = [];
+        let waiter = null;
+        addEventListener("message", event => {
+            if (event.data?.answer === undefined) return;
+            answers.push(event.data.answer);
+            waiter?.();
+        });
+        const nextAnswer = async () => {
+            while (answers.length === 0) await new Promise(resolve => (waiter = resolve));
+            return answers.shift();
+        };
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://${uuid}/cors-page.html`;
+        document.body.appendChild(iframe);
+        await nextAnswer();
+        const init = { mode: "same-origin", credentials: "omit", cache: "no-cache" };
+        const extensionFetch = async url => {
+            iframe.contentWindow.postMessage({ url, init }, "*");
+            return await nextAnswer();
+        };
+
+        const headersOf = json =>
+            Object.fromEntries(
+                Object.entries(JSON.parse(json)).map(([name, values]) => [name.toLowerCase(), values.join(", ")])
+            );
+        const answer = await extensionFetch(granted);
+        const status = answer.split(" ", 1)[0];
+        const headers = headersOf(answer.slice(status.length + 1));
+        println(`extension page, granted host: ${status}`);
+        for (const name of ["sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest"])
+            println(`extension page, granted host, ${name}: ${headers[name]}`);
+        println(`extension page, other host: ${await extensionFetch(other)}`);
+        println(`extension page, redirect to another host: ${await extensionFetch(redirect)}`);
+        iframe.contentWindow.postMessage({ frame: framed }, "*");
+        await nextAnswer();
+        const frameHeaders = headersOf(await (await fetch(server.recordedRequestHeadersURL(framed))).text());
+        println(`extension page, frame of granted host, sec-fetch-site: ${frameHeaders["sec-fetch-site"]}`);
+        try {
+            await fetch(granted, init);
+            println("web page, granted host: read");
+        } catch (error) {
+            println(`web page, granted host: ${error.name}: ${error.message}`);
+        }
+    });
+</script>
