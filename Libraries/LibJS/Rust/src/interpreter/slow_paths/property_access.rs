@@ -1537,7 +1537,7 @@ pub fn try_inline_get_by_id_accessor(vm: &Vm, pc: u32, instruction: &op::GetById
 }
 
 // Fast cache-only PutById. Returns whether the cache handled the put; if not, the caller uses the full slow path.
-pub fn try_put_by_id_cache(vm: &Vm, instruction: &op::PutById, values: &op::PutByIdValues) -> bool {
+pub fn try_put_by_id_cache(vm: &Vm, _pc: u32, instruction: &op::PutById, values: &op::PutByIdValues) -> bool {
     let base = values.base;
     if !base.is_object() {
         return false;

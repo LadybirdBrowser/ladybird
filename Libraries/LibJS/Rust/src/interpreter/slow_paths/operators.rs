@@ -217,14 +217,28 @@ pub fn jump_loosely_inequals_values(
     SlowPathControl::dispatch_at(false_target)
 }
 
-pub fn jump_strictly_equals_values(lhs: Value, rhs: Value, true_target: u32, false_target: u32) -> SlowPathControl {
+pub fn jump_strictly_equals_values(
+    _vm: &Vm,
+    _pc: u32,
+    lhs: Value,
+    rhs: Value,
+    true_target: u32,
+    false_target: u32,
+) -> SlowPathControl {
     if strictly_equals(lhs, rhs) {
         return SlowPathControl::dispatch_at(true_target);
     }
     SlowPathControl::dispatch_at(false_target)
 }
 
-pub fn jump_strictly_inequals_values(lhs: Value, rhs: Value, true_target: u32, false_target: u32) -> SlowPathControl {
+pub fn jump_strictly_inequals_values(
+    _vm: &Vm,
+    _pc: u32,
+    lhs: Value,
+    rhs: Value,
+    true_target: u32,
+    false_target: u32,
+) -> SlowPathControl {
     if !strictly_equals(lhs, rhs) {
         return SlowPathControl::dispatch_at(true_target);
     }
@@ -360,6 +374,7 @@ fn strictly_equals(lhs: Value, rhs: Value) -> bool {
 }
 
 pub fn strictly_equals_values(
+    _vm: &Vm,
     pc: u32,
     destination: &Cell<Value>,
     lhs: Value,
@@ -370,6 +385,7 @@ pub fn strictly_equals_values(
 }
 
 pub fn strictly_inequals_values(
+    _vm: &Vm,
     pc: u32,
     destination: &Cell<Value>,
     lhs: Value,
@@ -466,7 +482,7 @@ pub fn unary_plus(vm: &Vm, pc: u32, values: &mut op::UnaryPlusValues) -> SlowPat
     SlowPathControl::continue_at(pc + op::UnaryPlus::LENGTH)
 }
 
-pub fn is_constructor(pc: u32, values: &mut op::IsConstructorValues) -> SlowPathControl {
+pub fn is_constructor(_vm: &Vm, pc: u32, values: &mut op::IsConstructorValues) -> SlowPathControl {
     values.dst = Value::from_bool(values.value.is_constructor());
     SlowPathControl::continue_at(pc + op::IsConstructor::LENGTH)
 }

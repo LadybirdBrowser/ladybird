@@ -785,7 +785,7 @@ pub fn throw_const_assignment(vm: &Vm, pc: u32) -> SlowPathControl {
     throw_error(vm, pc, ErrorKind::TypeError, ErrorType::InvalidAssignToConst, &[])
 }
 
-pub fn r#await(vm: &Vm, instruction: &op::Await, values: &op::AwaitValues) -> SlowPathControl {
+pub fn r#await(vm: &Vm, _pc: u32, instruction: &op::Await, values: &op::AwaitValues) -> SlowPathControl {
     let context = vm.running_execution_context_ref();
     context.yield_continuation.set(instruction.continuation_label.0);
     context.yield_is_await.set(true);
@@ -794,7 +794,7 @@ pub fn r#await(vm: &Vm, instruction: &op::Await, values: &op::AwaitValues) -> Sl
     SlowPathControl::EXIT
 }
 
-pub fn r#yield(vm: &Vm, instruction: &op::Yield, values: &op::YieldValues) -> SlowPathControl {
+pub fn r#yield(vm: &Vm, _pc: u32, instruction: &op::Yield, values: &op::YieldValues) -> SlowPathControl {
     let context = vm.running_execution_context_ref();
     context.yield_continuation.set(instruction.continuation_label.0);
     context.yield_is_await.set(false);
@@ -805,6 +805,7 @@ pub fn r#yield(vm: &Vm, instruction: &op::Yield, values: &op::YieldValues) -> Sl
 
 pub fn yield_iterator_result(
     vm: &Vm,
+    _pc: u32,
     instruction: &op::YieldIteratorResult,
     values: &op::YieldIteratorResultValues,
 ) -> SlowPathControl {

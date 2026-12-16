@@ -1020,7 +1020,7 @@ pub fn enter_object_environment(vm: &Vm, pc: u32, values: &mut op::EnterObjectEn
     SlowPathControl::continue_at(pc + op::EnterObjectEnvironment::LENGTH)
 }
 
-pub fn create_lexical_environment_slow_path(
+pub fn create_lexical_environment(
     vm: &Vm,
     pc: u32,
     instruction: &op::CreateLexicalEnvironment,
@@ -1044,7 +1044,7 @@ pub fn create_private_environment(vm: &Vm, pc: u32) -> SlowPathControl {
     SlowPathControl::continue_at(pc + op::CreatePrivateEnvironment::LENGTH)
 }
 
-pub fn create_variable_environment_slow_path(
+pub fn create_variable_environment(
     vm: &Vm,
     pc: u32,
     instruction: &op::CreateVariableEnvironment,
