@@ -685,7 +685,9 @@ fn platform_info() -> Value {
     } else if cfg!(target_arch = "x86") {
         "x86-32"
     } else if cfg!(target_arch = "aarch64") {
-        "aarch64"
+        "arm64"
+    } else if cfg!(target_arch = "riscv64") {
+        "riscv64"
     } else if cfg!(target_arch = "arm") {
         "arm"
     } else {
@@ -795,6 +797,14 @@ mod tests {
         let info: Value = serde_json::from_str(&info).unwrap();
         assert!(info["os"].is_string());
         assert!(info["arch"].is_string());
+        assert!(info.get("nacl_arch").is_none());
+        if cfg!(target_arch = "aarch64") {
+            assert_eq!(info["arch"], "arm64");
+        } else if cfg!(target_arch = "x86_64") {
+            assert_eq!(info["arch"], "x86-64");
+        } else if cfg!(target_arch = "riscv64") {
+            assert_eq!(info["arch"], "riscv64");
+        }
         assert!(!is_error(&handle_request(
             context(None),
             "runtime",
