@@ -1039,9 +1039,19 @@ void PageClient::report_preferred_size_if_changed()
     if (!size_of_content.has_value())
         return;
 
-    // NB: The browser keeps a popup within 800x600 CSS pixels, so nothing larger is worth asking for. Clamping first also
-    //     keeps rounding up from overflowing on a huge size.
-    auto clamped = [](Web::CSSPixels length, int maximum) { return ceil(clamp(length, Web::CSSPixels(0), Web::CSSPixels(maximum))).to_int(); };
+    // NB: The browser sizes the popup in the pixels of its own UI, in which the page's CSS pixels are as big as the
+    //     zoom level makes them, so the size is zoomed as well. Otherwise a page as tall as its viewport shrinks it at
+    //     every layout. Such a page measures what the zoomed size gives back in CSS pixels, which are rounded to the
+    //     smallest CSS length, so a size less than that length, zoomed, over a whole pixel is taken as that pixel, or
+    //     the popup grows a pixel at every layout. The browser keeps a popup within 800x600 such pixels, so nothing
+    //     larger is worth asking for. Clamping first also keeps rounding up from overflowing on a huge size.
+    auto clamped = [&](Web::CSSPixels length, int maximum) {
+        auto zoomed = clamp(length.to_double() * m_zoom_level, 0.0, static_cast<double>(maximum));
+        auto rounding_error = Web::CSSPixels::smallest_positive_value().to_double() * m_zoom_level;
+        if (zoomed - floor(zoomed) < rounding_error)
+            return static_cast<int>(floor(zoomed));
+        return static_cast<int>(ceil(zoomed));
+    };
     Gfx::IntSize size { clamped(size_of_content->width(), 800), clamped(size_of_content->height(), 600) };
     if (m_last_reported_preferred_size == size)
         return;
