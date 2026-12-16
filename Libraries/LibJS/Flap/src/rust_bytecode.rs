@@ -330,21 +330,6 @@ pub fn generate_opcode_method(mut w: impl Write, ops: &[InstructionDefinition]) 
     Ok(())
 }
 
-/// Emit `Instruction::is_terminator()`. Must be called inside an `impl Instruction`.
-pub fn generate_is_terminator_method(mut w: impl Write, ops: &[InstructionDefinition]) -> GeneratorResult {
-    writeln!(w, "    pub fn is_terminator(&self) -> bool {{")?;
-    writeln!(w, "        matches!(self, ")?;
-    let terminators: Vec<&InstructionDefinition> = ops.iter().filter(|op| op.is_terminator).collect();
-    for (i, op) in terminators.iter().enumerate() {
-        let sep = if i + 1 < terminators.len() { " |" } else { "" };
-        writeln!(w, "            {}{}", wildcard_pattern(op), sep)?;
-    }
-    writeln!(w, "        )")?;
-    writeln!(w, "    }}")?;
-    writeln!(w)?;
-    Ok(())
-}
-
 /// Emit `Instruction::encoded_size()`. Must be called inside an `impl Instruction`.
 pub fn generate_encoded_size_method(mut w: impl Write, ops: &[InstructionDefinition]) -> GeneratorResult {
     writeln!(w, "    /// Returns the encoded size of this instruction in bytes.")?;

@@ -397,7 +397,7 @@ mod tests {
             operands_with_roles(&decoded.instruction),
             [(7, OperandRole::Out), (12, OperandRole::In)]
         );
-        assert!(!decoded.instruction.is_terminator());
+        assert!(!decoded.instruction.opcode().is_terminator());
         assert!(OpCode::Mov.can_fall_through());
     }
 
@@ -424,7 +424,7 @@ mod tests {
         );
         assert_eq!(jump_targets(&decoded.instruction), [32, 48]);
         assert_eq!(operands_with_roles(&decoded.instruction), [(5, OperandRole::In)]);
-        assert!(decoded.instruction.is_terminator());
+        assert!(decoded.instruction.opcode().is_terminator());
         assert!(OpCode::JumpIf.is_terminator());
         assert!(!OpCode::JumpIf.can_fall_through());
         assert!(OpCode::JumpTrue.is_terminator());
@@ -460,7 +460,7 @@ mod tests {
                 (21, OperandRole::In),
             ]
         );
-        assert!(!decoded.instruction.is_terminator());
+        assert!(!decoded.instruction.opcode().is_terminator());
     }
 
     #[test]
@@ -545,7 +545,7 @@ mod tests {
         );
         assert_eq!(jump_targets(&decoded[8].instruction), [0]);
         assert!(jump_targets(&decoded[9].instruction).is_empty());
-        assert!(decoded[9].instruction.is_terminator());
+        assert!(decoded[9].instruction.opcode().is_terminator());
     }
 
     #[test]

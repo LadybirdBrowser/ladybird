@@ -24,7 +24,6 @@ use flapc::rust_bytecode::generate_encoded_size_method;
 use flapc::rust_bytecode::generate_field_reads;
 use flapc::rust_bytecode::generate_instruction_enum;
 use flapc::rust_bytecode::generate_instruction_length_from_bytes;
-use flapc::rust_bytecode::generate_is_terminator_method;
 use flapc::rust_bytecode::generate_num_opcodes_const;
 use flapc::rust_bytecode::generate_opcode_enum;
 use flapc::rust_bytecode::generate_opcode_method;
@@ -454,7 +453,6 @@ fn generate_rust_code(mut w: impl Write, ops: &[InstructionDefinition], record_f
 
     writeln!(w, "impl Instruction<'_> {{")?;
     generate_opcode_method(&mut w, ops)?;
-    generate_is_terminator_method(&mut w, ops)?;
     generate_for_each_operand_method(&mut w, ops)?;
     generate_for_each_jump_target_method(&mut w, ops)?;
     generate_feedback_slots_method(&mut w, ops)?;

@@ -278,7 +278,7 @@ fn calls_super_once_before_returning(callee: &Function<'_>, work: &Zone) -> bool
                 | OpCode::BindThisFromSuperCall
                 | OpCode::ResolveThisBinding
                 | OpCode::CreateArguments => return false,
-                _ if instruction.instruction.is_terminator() => return false,
+                _ if instruction.instruction.opcode().is_terminator() => return false,
                 _ => {}
             }
             continue;
