@@ -20,11 +20,11 @@ use super::canvas::{Canvas, TexImageSourceKind, texture_canvas_2d_source, textur
 use super::constants::{
     GL_BROWSER_DEFAULT_WEBGL, GL_BYTE, GL_CONTEXT_LOST_WEBGL, GL_DRAW_FRAMEBUFFER, GL_FLOAT, GL_HALF_FLOAT,
     GL_HALF_FLOAT_OES, GL_INT, GL_INT_2_10_10_10_REV, GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_INVALID_VALUE,
-    GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS, GL_MAX_UNIFORM_BUFFER_BINDINGS,
-    GL_MAX_VERTEX_ATTRIBS, GL_NO_ERROR, GL_READ_FRAMEBUFFER, GL_SHORT, GL_TEXTURE_2D, GL_TEXTURE_2D_ARRAY,
-    GL_TEXTURE_3D, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_CUBE_MAP_NEGATIVE_Z, GL_TEXTURE_CUBE_MAP_POSITIVE_X,
-    GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, GL_UNSIGNED_BYTE, GL_UNSIGNED_INT, GL_UNSIGNED_INT_2_10_10_10_REV,
-    GL_UNSIGNED_SHORT,
+    GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, GL_MAX_DRAW_BUFFERS, GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS,
+    GL_MAX_UNIFORM_BUFFER_BINDINGS, GL_MAX_VERTEX_ATTRIBS, GL_NO_ERROR, GL_READ_FRAMEBUFFER, GL_SHORT, GL_TEXTURE_2D,
+    GL_TEXTURE_2D_ARRAY, GL_TEXTURE_3D, GL_TEXTURE_CUBE_MAP, GL_TEXTURE_CUBE_MAP_NEGATIVE_Z,
+    GL_TEXTURE_CUBE_MAP_POSITIVE_X, GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, GL_UNSIGNED_BYTE, GL_UNSIGNED_INT,
+    GL_UNSIGNED_INT_2_10_10_10_REV, GL_UNSIGNED_SHORT,
 };
 use super::extensions::{EnabledEmptyExtension, EnabledExtension};
 use super::host::{Frame, RemoteContext};
@@ -255,6 +255,8 @@ pub(crate) struct ContextState {
     #[gc(untraced)]
     max_combined_texture_image_units: Cell<Option<u32>>,
     #[gc(untraced)]
+    max_draw_buffers: Cell<Option<u32>>,
+    #[gc(untraced)]
     max_uniform_buffer_bindings: Cell<Option<u32>>,
     #[gc(untraced)]
     max_transform_feedback_separate_attribs: Cell<Option<u32>>,
@@ -321,6 +323,7 @@ impl ContextState {
             current_vertex_attrib_value_types: RefCell::new(HashMap::new()),
             max_vertex_attribs: Cell::new(None),
             max_combined_texture_image_units: Cell::new(None),
+            max_draw_buffers: Cell::new(None),
             max_uniform_buffer_bindings: Cell::new(None),
             max_transform_feedback_separate_attribs: Cell::new(None),
             uniform_buffer_offset_alignment: Cell::new(None),
@@ -471,6 +474,10 @@ impl ContextState {
             &self.max_combined_texture_image_units,
             GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS,
         )
+    }
+
+    pub(crate) fn max_draw_buffers(&self) -> u32 {
+        self.limit(&self.max_draw_buffers, GL_MAX_DRAW_BUFFERS)
     }
 
     pub(crate) fn max_uniform_buffer_bindings(&self) -> u32 {
@@ -897,6 +904,7 @@ impl ContextState {
         self.current_vertex_attrib_value_types.borrow_mut().clear();
         self.max_vertex_attribs.set(None);
         self.max_combined_texture_image_units.set(None);
+        self.max_draw_buffers.set(None);
         self.max_uniform_buffer_bindings.set(None);
         self.max_transform_feedback_separate_attribs.set(None);
         self.uniform_buffer_offset_alignment.set(None);
