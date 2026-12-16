@@ -9,7 +9,8 @@ no answer: undefined
 function answer: error: A function cannot be sent
 own ID: "answered with a promise"
 other ID: error: Could not establish connection. Receiving end does not exist.
-function message: error: A function cannot be sent
+callback without a message: TypeError
+browser callback: answered with a promise
 no arguments: TypeError
 chrome callback: answered with a promise, lastError: undefined
 hasListeners: true

@@ -50,7 +50,17 @@
     report(`function answer: ${await describe(send({ kind: "function" }))}`);
     report(`own ID: ${await describe(browser.runtime.sendMessage(browser.runtime.id, { kind: "promise" }))}`);
     report(`other ID: ${await describe(browser.runtime.sendMessage("other@example.org", { kind: "promise" }))}`);
-    report(`function message: ${await describe(browser.runtime.sendMessage(() => {}))}`);
+    try {
+        browser.runtime.sendMessage(() => {});
+    } catch (error) {
+        report(`callback without a message: ${error.name}`);
+    }
+    await new Promise(resolve => {
+        browser.runtime.sendMessage({ kind: "promise" }, response => {
+            report(`browser callback: ${response}`);
+            resolve();
+        });
+    });
     try {
         browser.runtime.sendMessage();
     } catch (error) {
