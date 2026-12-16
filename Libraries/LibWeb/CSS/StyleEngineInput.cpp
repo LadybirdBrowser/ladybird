@@ -412,19 +412,19 @@ void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node
     if (asks & ARRIVAL_ASKS_NOTE_VALIDITY_WITHHELD)
         style_engine.note_validity_state_withheld();
     // NB: libweb_rust works out the other states, see Rust/src/css/element_states.rs.
-    auto set = [&](FfiStateFact fact) {
-        if (web_css_element_matches_state_fact(&element, to_underlying(fact)))
+    auto set = [&](FfiStateFact fact, bool matches) {
+        if (matches)
             facts->states |= static_cast<u64>(1) << to_underlying(fact);
     };
-    set(FfiStateFact::Target);
-    set(FfiStateFact::PictureInPicture);
+    set(FfiStateFact::Target, element.is_target());
+    set(FfiStateFact::PictureInPicture, element.is_picture_in_picture_element());
     if (asks & ARRIVAL_ASKS_FOCUS_VISIBLE)
-        set(FfiStateFact::FocusVisible);
+        set(FfiStateFact::FocusVisible, element.should_indicate_focus());
     if (asks & ARRIVAL_ASKS_LOCAL_LINK)
-        set(FfiStateFact::LocalLink);
+        set(FfiStateFact::LocalLink, element.matches_local_link_pseudo_class());
     if (asks & ARRIVAL_ASKS_MEDIA_STATES) {
         for (auto fact : { FfiStateFact::Buffering, FfiStateFact::Muted, FfiStateFact::Paused, FfiStateFact::Playing, FfiStateFact::Seeking, FfiStateFact::Stalled })
-            set(fact);
+            set(fact, web_css_element_matches_state_fact(&element, to_underlying(fact)));
     }
 
     facts->associated_pseudo_kind_plus_one = associated_pseudo_kind_plus_one(element);
