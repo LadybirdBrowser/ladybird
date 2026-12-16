@@ -638,7 +638,7 @@ void Heap::will_allocate(size_t size, TriggersCollection triggers_collection)
     m_allocated_bytes_since_last_gc += size;
     m_total_allocated_bytes += size;
 
-    if (m_block_sweeps_in_progress == 0 && triggers_collection == TriggersCollection::Yes)
+    if (m_incremental_sweep_active && m_block_sweeps_in_progress == 0 && triggers_collection == TriggersCollection::Yes) [[unlikely]]
         sweep_in_step_with_allocation();
 
     // Keep the idle GC timer armed while allocation is happening, so a proactive collection runs once the mutator's
@@ -2427,7 +2427,7 @@ void Heap::finish_pending_incremental_sweep()
 
 void Heap::sweep_in_step_with_allocation()
 {
-    if (!m_incremental_sweep_active || is_gc_deferred())
+    if (is_gc_deferred())
         return;
 
     // Keep the share of blocks swept ahead of the share of the allocation allowance used since the collection. The
