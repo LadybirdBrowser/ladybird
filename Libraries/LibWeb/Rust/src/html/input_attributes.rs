@@ -118,6 +118,12 @@ fn input_has_attribute(main_thread: &MainThread<'_>, input: NodeRef, name: &str)
     has_attribute(as_element(main_thread, input), name)
 }
 
+/// Whether the parser leaves the steps for this attribute of an input element to its reset algorithm.
+#[inline]
+pub(crate) fn waits_for_parser_reset(input: NodeRef, local_name: &[u8]) -> bool {
+    matches!(local_name, b"checked" | b"value") && text_control_core(&input).has(INPUT_PARSER_IS_APPENDING_ATTRIBUTES)
+}
+
 /// The attribute change steps of input elements.
 pub(crate) fn attribute_change_steps(
     main_thread: &mut MainThread<'_>,
@@ -146,7 +152,7 @@ pub(crate) fn attribute_change_steps(
     //               and value attributes are left to the reset algorithm that it runs right after, which sets the
     //               checkedness and the value from those attributes once more, see
     //               run_attribute_change_steps_left_to_reset().
-    if core.has(INPUT_PARSER_IS_APPENDING_ATTRIBUTES) && (local_name == b"checked" || local_name == b"value") {
+    if waits_for_parser_reset(input, local_name) {
         return;
     }
 

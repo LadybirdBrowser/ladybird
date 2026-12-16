@@ -81,6 +81,7 @@ use crate::css::style::dom_inputs;
 use crate::dom::element::as_element;
 use crate::editing::history;
 use crate::html::custom_element_reactions::enqueue_an_attribute_changed_callback_reaction;
+use crate::html::input_attributes;
 use crate::html::reflected_token_lists;
 use crate::stage::MainThread;
 use crate::svg::reflected_objects;
@@ -1496,6 +1497,8 @@ pub(crate) unsafe fn append_attributes_to_new_element(
 /// The attribute change steps of a class can read the other attributes, as an input's type
 /// change steps read its value. Such an element can still adopt a complete list if only
 /// the last attribute has steps to run. The list already supplies the ID and classes.
+/// The fragment parser leaves an input's value and checked attributes to its reset algorithm.
+/// A type attribute after them still sees them when it runs its steps.
 ///
 /// # Safety
 ///
@@ -1510,7 +1513,16 @@ unsafe fn leading_attributes_without_steps(element: NodeRef, names: &[*mut Quali
         .take_while(|&&name| {
             // SAFETY: Guaranteed by the caller.
             let name = unsafe { &*name };
-            name.namespace().is_none() && name.local_name_facts() & (LOCAL_NAME_IS_ID | LOCAL_NAME_IS_CLASS) != 0
+            if name.namespace().is_some() {
+                return false;
+            }
+            if name.local_name_facts() & (LOCAL_NAME_IS_ID | LOCAL_NAME_IS_CLASS) != 0 {
+                return true;
+            }
+            element.class_id() == NodeClassId::HTMLInputElement
+                && matches!(name.local_name().units(), Utf16StringUnits::Ascii(local) if input_attributes::waits_for_parser_reset(element, local))
+                && name_needs_no_attribute_changes_on_adoption(name)
+                && !has_own_cxx_attribute_change_steps(element, name)
         })
         .count()
 }
