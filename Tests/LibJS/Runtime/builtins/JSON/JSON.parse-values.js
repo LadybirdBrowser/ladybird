@@ -71,6 +71,12 @@ test("string values of every short length", () => {
     ]);
 });
 
+test("short non-ASCII strings keep all their code units", () => {
+    const values = ["☃", "é", "☺", "☃☃", "☃é", "é☃", "☃☃☃", "☃é☃", "☃☃é", "é☃☃"];
+    const repeated = values.concat(values);
+    expect(JSON.parse(JSON.stringify(repeated))).toEqual(repeated);
+});
+
 test("UTF-16 string values with the same first and last four code units", () => {
     const values = [];
     for (let length = 4; length <= 32; ++length) {

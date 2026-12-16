@@ -42,6 +42,9 @@ trait CodeUnit: Copy + Eq + Into<u32> + 'static {
     fn make_fly_string(units: &[Self]) -> Utf16FlyString;
     fn equals_utf16_view(units: &[Self], view: Utf16View<'_>) -> bool;
 
+    /// Read the ends of a string value in whole words, including any numeric suffix.
+    fn fingerprint(units: &[Self]) -> [u64; 2];
+
     /// The position of the first unit at or after `position` that is a quotation mark, a reverse solidus or a
     /// control character, or the length of `units` if there is none.
     fn skip_ordinary_string_units(units: &[Self], position: usize) -> usize;
@@ -126,6 +129,19 @@ impl CodeUnit for u8 {
         }
     }
 
+    fn fingerprint(units: &[u8]) -> [u64; 2] {
+        if let (Some(first), Some(last)) = (units.first_chunk(), units.last_chunk()) {
+            return [u64::from_ne_bytes(*first), u64::from_ne_bytes(*last)];
+        }
+        if let (Some(first), Some(last)) = (units.first_chunk(), units.last_chunk()) {
+            return [
+                u64::from(u32::from_ne_bytes(*first)),
+                u64::from(u32::from_ne_bytes(*last)),
+            ];
+        }
+        short_fingerprint(units)
+    }
+
     fn skip_ordinary_string_units(units: &[u8], mut position: usize) -> usize {
         let (chunks, remainder) = units[position..].as_chunks::<8>();
         for (index, chunk) in chunks.iter().enumerate() {
@@ -183,10 +199,30 @@ impl CodeUnit for u16 {
         }
     }
 
+    fn fingerprint(units: &[u16]) -> [u64; 2] {
+        let word = |&[a, b, c, d]: &[u16; 4]| {
+            u64::from(a) | (u64::from(b) << 16) | (u64::from(c) << 32) | (u64::from(d) << 48)
+        };
+        if let (Some(first), Some(last)) = (units.first_chunk(), units.last_chunk()) {
+            return [word(first), word(last)];
+        }
+        short_fingerprint(units)
+    }
+
     fn skip_ordinary_string_units(units: &[u16], position: usize) -> usize {
         utf16_json_special_code_unit_position::<false>(&units[position..])
             .map_or(units.len(), |offset| position + offset)
     }
+}
+
+/// Pack up to three code units in a single word.
+fn short_fingerprint<C: CodeUnit>(units: &[C]) -> [u64; 2] {
+    debug_assert!(units.len() < 4);
+    let mut word = 0;
+    for &unit in units {
+        word = (word << 16) | u64::from(Into::<u32>::into(unit));
+    }
+    [word, 0]
 }
 
 /// What JSON.parse keeps between the texts it parses: the property keys and the shapes of the objects of the texts it
@@ -263,8 +299,8 @@ enum CachedStringLength {
     Utf16(u8),
 }
 
-/// For ASCII text the two words hold the entire value, padded with zeros. For UTF-16 text they
-/// hold the first and last four code units, which may overlap.
+/// The two words hold the first and last bytes of the value, which may overlap.
+/// The length distinguishes ASCII and UTF-16 inputs with the same fingerprint.
 #[derive(Clone, Copy, Default)]
 struct StringValueEntry {
     units: [u64; 2],
@@ -301,8 +337,6 @@ impl Default for StringValueCache {
 
 impl StringValueCache {
     const ENTRY_COUNT: usize = 512;
-    /// NB: Longer values rarely repeat, and cost more to look up than they save.
-    const MAX_CACHED_LENGTH: usize = 16;
 
     fn get_or_create<C: CodeUnit>(&self, vm: &Vm, units: &[C]) -> Gc<PrimitiveString> {
         if units.is_empty() {
@@ -314,62 +348,31 @@ impl StringValueCache {
                 return vm.single_ascii_character_string(unit as u8);
             }
         }
-        if size_of::<C>() == 2 && (4..=32).contains(&units.len()) {
-            // Use the first and last four code units as a fingerprint. This also distinguishes values
-            // that differ only by a numeric suffix, without packing each UTF-16 code unit into a byte.
-            let word = |units: &[C]| {
-                let unit = |i: usize| u64::from(Into::<u32>::into(units[i]));
-                unit(0) | (unit(1) << 16) | (unit(2) << 32) | (unit(3) << 48)
-            };
-            let packed = [word(units), word(&units[units.len() - 4..])];
-            let entry = self.entry(packed, units.len());
-            let cached = entry.get();
-            // The first and last four code units together hold the whole string up to length eight.
-            let length = CachedStringLength::Utf16(units.len() as u8);
-            if cached.units == packed
-                && cached.length == length
-                && let Some(string) = cached.string
-                && (units.len() <= 8 || C::equals_utf16_view(units, string.utf16_string_view()))
-            {
-                return string;
-            }
-
-            let string = C::make_primitive_string(vm, units);
-            entry.set(StringValueEntry {
-                units: packed,
-                length,
-                string: Some(string),
-            });
-            return string;
-        }
-        if units.len() > Self::MAX_CACHED_LENGTH {
+        // NB: Longer byte strings rarely repeat and are cheap to create, so only cache the
+        //     ones the fingerprint holds in full. UTF-16 values cost more to convert.
+        let max_length = if size_of::<C>() == 1 { 16 } else { 32 };
+        if units.len() > max_length {
             return C::make_primitive_string(vm, units);
         }
 
-        let mut bytes = [0u8; Self::MAX_CACHED_LENGTH];
-        let mut all_units = 0u32;
-        for (byte, &unit) in bytes.iter_mut().zip(units) {
-            let unit: u32 = unit.into();
-            all_units |= unit;
-            *byte = unit as u8;
-        }
-        if all_units >= 0x80 {
-            return C::make_primitive_string(vm, units);
-        }
-        let packed = u128::from_le_bytes(bytes);
-        let packed = [packed as u64, (packed >> 64) as u64];
-        let length = CachedStringLength::Ascii(units.len() as u8);
-
+        let packed = C::fingerprint(units);
+        let length = if size_of::<C>() == 1 {
+            CachedStringLength::Ascii(units.len() as u8)
+        } else {
+            CachedStringLength::Utf16(units.len() as u8)
+        };
         let entry = self.entry(packed, units.len());
         let cached = entry.get();
         if cached.units == packed
             && cached.length == length
             && let Some(string) = cached.string
+            // The fingerprint covers the whole value up to 16 bytes.
+            && (core::mem::size_of_val(units) <= 16 || C::equals_utf16_view(units, string.utf16_string_view()))
         {
             return string;
         }
 
-        let string = PrimitiveString::create_from_ascii(vm, &bytes[..units.len()]);
+        let string = C::make_primitive_string(vm, units);
         entry.set(StringValueEntry {
             units: packed,
             length,
