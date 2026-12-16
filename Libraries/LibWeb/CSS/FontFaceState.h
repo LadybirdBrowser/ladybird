@@ -12,10 +12,8 @@
 #include <AK/Time.h>
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
-#include <AK/Utf16View.h>
 #include <AK/Weakable.h>
 #include <LibGC/HeapVector.h>
-#include <LibGC/RootVector.h>
 #include <LibGC/Weak.h>
 #include <LibGfx/Font/Typeface.h>
 #include <LibGfx/FontCascadeList.h>
@@ -25,35 +23,31 @@
 #include <LibWeb/CSS/FontFaceSnapshot.h>
 #include <LibWeb/CSS/RustDescriptorBlock.h>
 #include <LibWeb/CSS/StyleValues/ComputationContext.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::CSS {
 
 class FontLoader;
 using FontFaceLoadStatus = Bindings::FontFaceLoadStatus;
-using FontFaceDescriptors = Bindings::FontFaceDescriptors;
 
 class FontFaceState final : public RefCounted<FontFaceState>
     , public Weakable<FontFaceState> {
 
 public:
-    // NB: A BinaryData source is the copy of the bytes it holds that the bindings get, which fails if there is not
-    //     enough memory for it.
-    using FontFaceSource = Variant<Utf16String, ErrorOr<ByteBuffer>>;
-
-    [[nodiscard]] static GC::Ref<FontFace> create_for_constructor(HTML::EnvironmentSettingsObject&, Utf16String family, FontFaceSource source, Bindings::FontFaceDescriptors const& descriptors);
+    [[nodiscard]] static NonnullRefPtr<FontFaceState> create(HTML::EnvironmentSettingsObject&);
     [[nodiscard]] static NonnullRefPtr<FontFaceState> create_css_connected(HTML::EnvironmentSettingsObject&, u64 rule_identity, StyleSheetState&);
     ~FontFaceState();
     FontFace& cssom_font_face() const;
+    GC::Ptr<FontFace> existing_cssom_font_face() const { return m_cssom_font_face.ptr(); }
+    HTML::EnvironmentSettingsObject& relevant_settings_object() const { return *m_environment; }
     void visit_edges(GC::Cell::Visitor&);
     GC::Ref<GC::HeapVector<NonnullRefPtr<FontFaceState>>> keep_alive_during_load();
-    void load_for_style();
 
     Utf16FlyString const& family_name() const { return m_family; }
 
     // The serialization of the @font-face descriptor a FontFace attribute reflects.
     Utf16String const& descriptor_text(DescriptorID) const;
-    WebIDL::ExceptionOr<void> set_descriptor(DescriptorID, Utf16View);
+    void set_descriptor(DescriptorID, StyleValue const&);
+    void apply_descriptor(DescriptorID, StyleValue const&);
     static constexpr size_t attribute_count = 12;
 
     bool is_css_connected() const { return m_css_font_face_rule_identity.has_value(); }
@@ -68,6 +62,7 @@ public:
     void reparse_connected_css_font_face_rule_descriptors();
 
     RefPtr<Gfx::Typeface const> typeface() const { return m_parsed_font; }
+    void set_parsed_font(RefPtr<Gfx::Typeface const>);
 
     // The number this face is known by in the process, which only its agent can look up. A style update that must not mutate the face names it by this
     // number and leaves the mutation for the drain below.
@@ -103,6 +98,9 @@ public:
 
     Vector<Gfx::UnicodeRange> const& unicode_ranges() const { return m_unicode_ranges; }
     bool has_urls() const { return !m_urls.is_empty(); }
+    void set_urls(StyleValue const& src);
+    void load_urls();
+    void did_finish_loading_urls() { m_font_loader = nullptr; }
     // Its font-display period failed or its load errored, so it contributes nothing to a cascade.
     bool is_unusable_for_rendering() const { return m_font_display_failed || m_status == FontFaceLoadStatus::Error; }
     bool is_pending_rendering_from_cache() const;
@@ -120,33 +118,24 @@ public:
     }
 
     FontFaceLoadStatus status() const { return m_status; }
+    void set_status(FontFaceLoadStatus status) { m_status = status; }
 
-    GC::Ref<WebIDL::Promise> load();
-    GC::Ref<WebIDL::Promise> loaded() const;
-
-    GC::Ref<WebIDL::Promise> font_status_promise() { return loaded(); }
-
+    HashTable<GC::Ref<FontFaceSet>> const& containing_sets() const { return m_containing_sets; }
     void add_to_set(FontFaceSet&);
     void remove_from_set(FontFaceSet&);
+
+    Optional<FontComputer&> font_computer() const;
+    void invalidate_font_display();
 
 private:
     explicit FontFaceState(GC::Ref<HTML::EnvironmentSettingsObject>);
 
-    void reject_status_promise(WebIDL::Exception);
-    void did_load(RefPtr<Gfx::Typeface const>);
-    void did_finish_loading_in_containing_sets(bool succeeded);
-    void set_parsed_font(RefPtr<Gfx::Typeface const>);
-
-    Optional<FontComputer&> font_computer() const;
-    GC::RootVector<GC::Ref<FontFaceSet>> containing_sets() const;
     void update_font_display_period();
     i64 font_download_elapsed_time() const;
-    void invalidate_font_display();
     CSSFontFaceRule& cssom_rule() const;
     RustDescriptorBlock connected_descriptors() const;
 
     [[nodiscard]] ComputationContext computation_context() const;
-    void apply_descriptor(DescriptorID, StyleValue const&);
 
     u64 m_id { 0 };
 
@@ -183,20 +172,16 @@ private:
     // https://drafts.csswg.org/css-font-loading/#dom-fontface-status
     FontFaceLoadStatus m_status;
 
-    mutable GC::Ptr<WebIDL::Promise> m_font_status_promise; // [[FontStatusPromise]]
-    Vector<FontLoader::Source> m_urls;                      // [[Urls]]
-    ByteBuffer m_binary_data {};                            // [[Data]]
+    Vector<FontLoader::Source> m_urls; // [[Urls]]
 
     RefPtr<Gfx::Typeface const> m_parsed_font;
     NonnullRefPtr<FontFaceRenderingTypeface> m_rendering_typeface { FontFaceRenderingTypeface::create() };
-    RefPtr<Core::Promise<NonnullRefPtr<Gfx::Typeface const>>> m_font_load_promise;
 
     Optional<u64> m_css_font_face_rule_identity;
     bool m_is_from_injected_style_sheet { false };
     RefPtr<StyleSheetState> m_source_style_sheet;
     HashTable<GC::Ref<FontFaceSet>> m_containing_sets;
     mutable GC::Weak<FontFace> m_cssom_font_face;
-    GC::Ptr<WebIDL::DOMException> m_load_error;
     bool m_visiting_edges { false };
 };
 

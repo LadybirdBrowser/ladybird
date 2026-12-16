@@ -44,6 +44,7 @@
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/FontFace.h>
+#include <LibWeb/CSS/FontFaceState.h>
 #include <LibWeb/CSS/InstalledStyle.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PseudoElement.h>
@@ -494,7 +495,7 @@ bool Internals::has_pending_image_loads() const
 
 void Internals::set_font_display_time(CSS::FontFace& font_face, u32 milliseconds)
 {
-    font_face.set_font_display_time_for_testing(milliseconds);
+    font_face.state().set_font_display_time_for_testing(milliseconds);
 }
 
 WebIDL::ExceptionOr<Utf16String> Internals::set_time_zone(Utf16String const& time_zone)

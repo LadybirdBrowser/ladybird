@@ -15,22 +15,19 @@ use core::ptr::NonNull;
 use std::collections::{HashMap, HashSet};
 
 use ak::Utf16String;
-use libjs_rust::api::{Array, Gc, GcRefCell, MarkedVec, Object, Realm, Set, Trace, Value, Visitor, Vm, wrappable_of};
+use libjs_rust::api::{Array, Gc, GcRefCell, MarkedVec, Object, Realm, Set, Trace, Value, Vm};
 use libweb_rust::dom::strings::equals_ignoring_ascii_case;
 use libweb_rust::typed_om::font_family_names;
 
-use super::css_rule::wrap_cpp_cell;
+use super::font_face::{CppFontFaceState, FontFace, FontFaceLoadStatus};
 use super::font_face_set_load_event::FontFaceSetLoadEvent;
-use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{
-    Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context,
+    Ref, Wrappable, allocate, cell_into_abi, implementation_of, with_temporary_execution_context,
     with_temporary_execution_context_and_callbacks,
 };
-use crate::bindings::promise::{
-    TaskSource, WebIdlPromise, get_promise_for_wait_for_all, promise_from_abi, queue_a_task,
-};
+use crate::bindings::promise::{TaskSource, get_promise_for_wait_for_all, queue_a_task};
 use crate::bindings::setlike::with_context_of_set;
 use crate::bindings::setlike::{Setlike, WorldEntries};
 use crate::bindings::world::with_call_context;
@@ -39,21 +36,6 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::EventInit;
 
 unsafe extern "C" {
-    fn web_css_font_face_state_of(font_face: *mut c_void) -> *mut c_void;
-    fn web_css_font_face_ref(font_face: *mut c_void);
-    fn web_css_font_face_unref(font_face: *mut c_void);
-    fn web_css_font_face_visit_edges(font_face: *mut c_void, visitor: *mut c_void);
-    fn web_css_font_face_cssom_font_face(font_face: *mut c_void) -> *mut c_void;
-    fn web_css_font_face_is_css_connected(font_face: *mut c_void) -> bool;
-    fn web_css_font_face_is_from_injected_style_sheet(font_face: *mut c_void) -> bool;
-    fn web_css_font_face_css_rule_identity(font_face: *mut c_void, identity: *mut u64) -> bool;
-    fn web_css_font_face_is_loading(font_face: *mut c_void) -> bool;
-    fn web_css_font_face_is_loaded(font_face: *mut c_void) -> bool;
-    fn web_css_font_face_family_name(font_face: *mut c_void) -> usize;
-    fn web_css_font_face_unicode_ranges_include_any_of(font_face: *mut c_void, text: usize) -> bool;
-    fn web_css_font_face_load(font_face: *mut c_void) -> *mut c_void;
-    fn web_css_font_face_did_join_set(font_face: *mut c_void, set: *mut c_void);
-    fn web_css_font_face_did_leave_set(font_face: *mut c_void, set: *mut c_void);
     fn web_css_font_face_set_record_loading_fonts(set: *mut c_void, count: usize);
     fn web_css_font_face_set_update_layout(set: *mut c_void, skip_if_running: bool);
     fn web_css_font_face_set_for_each_font_face_rule(
@@ -69,116 +51,6 @@ unsafe extern "C" {
 pub(crate) enum FontFaceSetLoadStatus {
     Loading,
     Loaded,
-}
-
-/// The reference-counted state of a font face, which LibWeb implements in C++. The FontFace object that script sees is
-/// only made from it when something wraps it.
-pub(crate) struct CppFontFaceState(NonNull<c_void>);
-
-impl Clone for CppFontFaceState {
-    fn clone(&self) -> Self {
-        // SAFETY: This holds a reference, so the state is live.
-        unsafe { Self::from_raw(self.as_ptr()) }
-    }
-}
-
-impl Drop for CppFontFaceState {
-    fn drop(&mut self) {
-        // SAFETY: This holds a reference.
-        unsafe { web_css_font_face_unref(self.as_ptr()) };
-    }
-}
-
-// SAFETY: The state visits every cell it can reach.
-unsafe impl Trace for CppFontFaceState {
-    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        let Some(raw) = visitor.as_raw() else {
-            return;
-        };
-        // SAFETY: This holds a reference, and the visitor is live.
-        unsafe { web_css_font_face_visit_edges(self.as_ptr(), raw.as_ptr().cast()) };
-    }
-}
-
-impl CppFontFaceState {
-    /// # Safety
-    ///
-    /// `font_face` must be a live FontFaceState, which this takes a reference to.
-    pub(crate) unsafe fn from_raw(font_face: *mut c_void) -> Self {
-        let font_face = NonNull::new(font_face).expect("C++ passes a font face");
-        // SAFETY: The caller passes a live state.
-        unsafe { web_css_font_face_ref(font_face.as_ptr()) };
-        Self(font_face)
-    }
-
-    pub(crate) fn of_wrapper(wrapper: Gc<Object>) -> Self {
-        let font_face = wrappable_of(&wrapper).expect("a wrapper of a FontFace wraps one");
-        // SAFETY: The caller passes a wrapper of a FontFace, whose state is live.
-        unsafe { Self::from_raw(web_css_font_face_state_of(font_face.as_ptr())) }
-    }
-
-    fn as_ptr(&self) -> *mut c_void {
-        self.0.as_ptr()
-    }
-
-    fn is(&self, other: &Self) -> bool {
-        self.as_ptr() == other.as_ptr()
-    }
-
-    pub(crate) fn interface(&self, cx: &BrandedCallContext<'_>) -> CppInterface {
-        // SAFETY: This holds a reference, and LibWeb returns a live FontFace.
-        let font_face = unsafe { CppCell::from_raw(web_css_font_face_cssom_font_face(self.as_ptr())) };
-        wrap_cpp_cell(cx, &font_face)
-    }
-
-    fn wrapper(&self, cx: &BrandedCallContext<'_>) -> Value {
-        Value::from_object(self.interface(cx).wrapper())
-    }
-
-    fn is_css_connected(&self) -> bool {
-        // SAFETY: The FontFace is live.
-        unsafe { web_css_font_face_is_css_connected(self.as_ptr()) }
-    }
-
-    /// Whether the face comes from a style sheet that was injected into the document, as by a WebExtension. The set
-    /// keeps it for the fonts of the document, but no script of the document sees it: it is not in the set entries
-    /// that script can reach, matches nothing for load() and check(), and takes no part in the set's loading status.
-    fn is_hidden(&self) -> bool {
-        // SAFETY: The FontFace is live.
-        unsafe { web_css_font_face_is_from_injected_style_sheet(self.as_ptr()) }
-    }
-
-    fn css_rule_identity(&self) -> Option<u64> {
-        let mut identity = 0;
-        // SAFETY: The FontFace is live, and the identity outlives the call.
-        unsafe { web_css_font_face_css_rule_identity(self.as_ptr(), &raw mut identity) }.then_some(identity)
-    }
-
-    fn is_loading(&self) -> bool {
-        // SAFETY: The FontFace is live.
-        unsafe { web_css_font_face_is_loading(self.as_ptr()) }
-    }
-
-    fn is_loaded(&self) -> bool {
-        // SAFETY: The FontFace is live.
-        unsafe { web_css_font_face_is_loaded(self.as_ptr()) }
-    }
-
-    fn family_name(&self) -> Utf16String {
-        // SAFETY: The FontFace is live, and LibWeb hands over the string.
-        unsafe { Utf16String::from_raw_owned(web_css_font_face_family_name(self.as_ptr())) }
-    }
-
-    fn unicode_ranges_include_any_of(&self, text: &Utf16String) -> bool {
-        // SAFETY: The FontFace is live, and this hands over a reference to the string.
-        unsafe { web_css_font_face_unicode_ranges_include_any_of(self.as_ptr(), text.clone().into_raw()) }
-    }
-
-    /// Calls load() on the FontFace, and returns its [[FontStatusPromise]].
-    fn load(&self) -> WebIdlPromise {
-        // SAFETY: The FontFace is live, and LibWeb returns a live promise.
-        unsafe { promise_from_abi(web_css_font_face_load(self.as_ptr())) }
-    }
 }
 
 fn contains(font_faces: &[CppFontFaceState], font_face: &CppFontFaceState) -> bool {
@@ -295,8 +167,8 @@ impl FontFaceSet {
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontfaceset-add
-    pub(crate) fn add(&self, cx: &BrandedCallContext<'_>, font: CppInterface) -> WebIdlResult<Ref<FontFaceSet>> {
-        let font = CppFontFaceState::of_wrapper(font.wrapper());
+    pub(crate) fn add(&self, cx: &BrandedCallContext<'_>, font: Ref<FontFace>) -> WebIdlResult<Ref<FontFaceSet>> {
+        let font = font.state().clone();
 
         // 1. If font is already in the FontFaceSet’s set entries, skip to the last step of this algorithm immediately.
         if contains(&self.font_faces.borrow(), &font) {
@@ -333,11 +205,10 @@ impl FontFaceSet {
                 });
             });
         }
-        // SAFETY: The FontFace and the set are live.
-        unsafe { web_css_font_face_did_join_set(font.as_ptr(), self.as_abi()) };
+        font.did_join_set(self.this());
 
         // 4. If font’s status attribute is "loading"
-        if font.is_loading() {
+        if font.status() == FontFaceLoadStatus::Loading {
             self.font_started_loading(vm, font);
         }
     }
@@ -485,8 +356,8 @@ impl FontFaceSet {
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontfaceset-delete
-    pub(crate) fn delete(&self, cx: &BrandedCallContext<'_>, font: CppInterface) -> WebIdlResult<bool> {
-        let font = CppFontFaceState::of_wrapper(font.wrapper());
+    pub(crate) fn delete(&self, cx: &BrandedCallContext<'_>, font: Ref<FontFace>) -> WebIdlResult<bool> {
+        let font = font.state().clone();
         Ok(self.remove_font_face(cx.vm(), &font, AllowCSSConnected::No))
     }
 
@@ -527,8 +398,7 @@ impl FontFaceSet {
                 });
             });
         }
-        // SAFETY: The FontFace and the set are live.
-        unsafe { web_css_font_face_did_leave_set(font.as_ptr(), self.as_abi()) };
+        font.did_leave_set(self.this());
     }
 
     // https://drafts.csswg.org/css-font-loading/#dom-fontfaceset-clear
@@ -673,7 +543,7 @@ impl FontFaceSet {
             with_call_context(vm, realm, |cx| {
                 for font_face in font_face_list.values().iter() {
                     wrappers.push(font_face.wrapper(cx));
-                    promises.push(font_face.load());
+                    promises.push(font_face.font_face().load_font_face(vm).raw());
                 }
                 let font_face_list = Array::create_from_list(vm, realm, &wrappers);
 
@@ -715,7 +585,10 @@ impl FontFaceSet {
         // 3. If font face list is empty, or all fonts in the font face list either have a status attribute of "loaded"
         //    or are system fonts, return true. Otherwise, return false.
         // FIXME: We should check if the font face is a system font here.
-        Ok(font_face_list.values().iter().all(CppFontFaceState::is_loaded))
+        Ok(font_face_list
+            .values()
+            .iter()
+            .all(|font_face| font_face.status() == FontFaceLoadStatus::Loaded))
     }
 
     // https://drafts.csswg.org/css-font-loading/#font-face-set-ready
@@ -883,7 +756,7 @@ impl Setlike for FontFaceSet {
     }
 
     fn set_entries_contain(&self, value: Value) -> bool {
-        let font_face = CppFontFaceState::of_wrapper(value.as_object());
+        let font_face = implementation_of::<FontFace>(value.as_object()).state().clone();
         !font_face.is_hidden() && contains(&self.font_faces.borrow(), &font_face)
     }
 }
