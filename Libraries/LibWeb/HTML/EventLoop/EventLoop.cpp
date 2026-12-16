@@ -1193,6 +1193,11 @@ void EventLoop::update_the_rendering()
     note_script_ran_beside_rendering_update_in_flight();
     finish_ended_rendering_update_in_flight();
 
+    // AD-HOC: The rest of the last rendering update may have suppressed the rendering of a doc that step 3 kept.
+    docs.remove_all_matching([](auto const& document) {
+        return document->rendering_suppression_for_view_transitions();
+    });
+
     // AD-HOC: A doc the update took the lanes of in, which was not renderable or which script left unrenderable since,
     //         seals no plan: its lanes present nothing more, and hold none of its tasks. The plan the last rendering
     //         update sealed as it finished goes before.

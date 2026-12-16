@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    #box { width: 100px; height: 10px; }
+    #box.wide { width: 200px; }
+</style>
+<div id="box">text</div>
+<script>
+    // The end of the last rendering update sets the transition up, which suppresses the rendering of the document for the
+    // update that runs beside it.
+    asyncTest(async done => {
+        await twoFramesLanded();
+        internals.setManualRenderingOpportunities(true);
+        let transition;
+        requestAnimationFrame(() => {
+            internals.holdNextFrame("layout");
+            box.classList.add("wide");
+            requestAnimationFrame(() => {
+                println(`animation frame: ${internals.frameSchedulerState()}`);
+                transition = document.startViewTransition(() => println("update callback"));
+                internals.releaseHeldFrame();
+            });
+        });
+        internals.injectRenderingOpportunity(performance.now());
+        while (internals.frameSchedulerState() !== "laying-out")
+            await nextTask();
+        internals.injectRenderingOpportunity(performance.now());
+        while (!transition)
+            await nextTask();
+        internals.setManualRenderingOpportunities(false);
+        await transition.ready;
+        println("ready");
+        requestAnimationFrame(() => {});
+        await transition.finished;
+        println("finished");
+        done();
+    });
+</script>
