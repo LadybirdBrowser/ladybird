@@ -1,0 +1,10 @@
+Ladybird checks layout again after deciding to exclude an element
+from the accessibility tree. Its role can depend on focusability,
+which can require style work. The walk can update layout in place.
+
+The other engines also keep accessibility updates out of unfinished
+layout. Gecko’s NotificationController::WillRefresh() returns when
+reflow was interrupted. WebKit’s AXObjectCache checks for pending
+layout in performDeferredCacheUpdate(). Blink’s AXObjectCacheImpl
+checks for clean layout in SerializeAXUpdatesIfNeeded() before it
+freezes the cache and serializes the tree.
