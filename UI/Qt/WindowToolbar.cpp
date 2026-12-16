@@ -964,20 +964,16 @@ public:
         };
 
         m_pause_button = make_action(ChromeIcon::Pause, "Pause", [](DownloadRow& row) {
-            if (row.m_is_paused) {
-                if (row.on_resume_download)
-                    row.on_resume_download(row.m_download_id);
-            } else if (row.on_pause_download) {
-                row.on_pause_download(row.m_download_id);
-            }
+            if (row.m_is_paused)
+                RemoteDownloads::the().resume_download(row.m_download_id);
+            else
+                RemoteDownloads::the().pause_download(row.m_download_id);
         });
         m_cancel_button = make_action(ChromeIcon::Close, "Cancel", [](DownloadRow& row) {
-            if (row.on_cancel_download)
-                row.on_cancel_download(row.m_download_id);
+            RemoteDownloads::the().cancel_download(row.m_download_id);
         });
         m_retry_button = make_action(ChromeIcon::Reload, "Retry", [](DownloadRow& row) {
-            if (row.on_retry_download)
-                row.on_retry_download(row.m_download_id);
+            RemoteDownloads::the().retry_download(row.m_download_id);
         });
 #if defined(AK_OS_MACOS)
         auto show_in_folder_name = "Show in Finder";
@@ -987,8 +983,7 @@ public:
         auto show_in_folder_name = "Show in Files";
 #endif
         m_show_in_folder_button = make_action(ChromeIcon::Folder, show_in_folder_name, [](DownloadRow& row) {
-            if (row.on_show_in_folder)
-                row.on_show_in_folder(row.m_download_id);
+            RemoteDownloads::the().show_in_folder(row.m_download_id);
         });
 
         (void)update_download(download);
@@ -1041,12 +1036,6 @@ public:
 
         return geometry_changed;
     }
-
-    Function<void(u64)> on_cancel_download;
-    Function<void(u64)> on_pause_download;
-    Function<void(u64)> on_resume_download;
-    Function<void(u64)> on_retry_download;
-    Function<void(u64)> on_show_in_folder;
 
 private:
     u64 m_download_id { 0 };
@@ -1201,11 +1190,6 @@ public:
             m_scroll_area->setFixedHeight(max(height - overflow, 0));
     }
 
-    Function<void(u64)> on_cancel_download;
-    Function<void(u64)> on_pause_download;
-    Function<void(u64)> on_resume_download;
-    Function<void(u64)> on_retry_download;
-    Function<void(u64)> on_show_in_folder;
     Function<void()> on_clear_finished;
     Function<void()> on_open_all_downloads;
     Function<void()> on_window_geometry_change;
@@ -1275,26 +1259,6 @@ private:
 
         for (auto* download : downloads) {
             auto* row = new DownloadRow(*download, m_rows_widget);
-            row->on_cancel_download = [this](u64 id) {
-                if (on_cancel_download)
-                    on_cancel_download(id);
-            };
-            row->on_pause_download = [this](u64 id) {
-                if (on_pause_download)
-                    on_pause_download(id);
-            };
-            row->on_resume_download = [this](u64 id) {
-                if (on_resume_download)
-                    on_resume_download(id);
-            };
-            row->on_retry_download = [this](u64 id) {
-                if (on_retry_download)
-                    on_retry_download(id);
-            };
-            row->on_show_in_folder = [this](u64 id) {
-                if (on_show_in_folder)
-                    on_show_in_folder(id);
-            };
             m_rows_layout->addWidget(row);
             m_download_rows.append(row);
         }
@@ -2661,27 +2625,6 @@ void WindowToolbar::show_downloads_popover(TakesKeyboard takes_keyboard)
         m_downloads_popover = new DownloadsPopover(this);
         m_downloads_popover->on_visibility_change = [this](bool visible) {
             m_downloads_button->setChecked(visible);
-        };
-        m_downloads_popover->on_cancel_download = [this](u64 id) {
-            auto& file_downloader = RemoteDownloads::the();
-            if (auto download = file_downloader.download(id); download.has_value() && WebView::FileDownloader::status_is_active(download->status))
-                file_downloader.cancel_download(id);
-            update_downloads_popover();
-        };
-        m_downloads_popover->on_pause_download = [this](u64 id) {
-            RemoteDownloads::the().pause_download(id);
-            update_downloads_popover();
-        };
-        m_downloads_popover->on_resume_download = [this](u64 id) {
-            RemoteDownloads::the().resume_download(id);
-            update_downloads_popover();
-        };
-        m_downloads_popover->on_retry_download = [](u64 id) {
-            RemoteDownloads::the().retry_download(id);
-        };
-        m_downloads_popover->on_show_in_folder = [](u64 id) {
-            if (auto download = RemoteDownloads::the().download(id); download.has_value())
-                RemoteDownloads::the().show_in_folder(id);
         };
         m_downloads_popover->on_clear_finished = [this] {
             RemoteDownloads::the().prune_inactive_downloads(m_is_private);
