@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #grid { display: grid; grid-template: 30px 70px / 20px 80px; }
+    fieldset {
+        display: grid;
+        grid-area: 1 / 1 / 3 / 3;
+        grid-template: subgrid / subgrid;
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+        border: 0;
+    }
+    #intrinsic { display: grid; width: max-content; grid-template: 20px min-content / min-content 40px; }
+    legend { height: 10px; padding: 0; }
+    #sizer { grid-row: 2; width: 55px; height: 35px; }
+    #item { grid-area: 2 / 2; }
+    #parent { display: grid; grid-template-columns: 100px; width: 100px; }
+    #parent fieldset { grid-area: auto; grid-template: none / subgrid; }
+    #parent legend { height: 50px; }
+    #parent fieldset div { height: 20px; }
+    #parent > div { height: 10px; }
+</style>
+<div id="grid">
+    <fieldset><div id="item"></div></fieldset>
+</div>
+<div id="intrinsic">
+    <fieldset>
+        <legend></legend>
+        <div id="sizer"></div>
+    </fieldset>
+</div>
+<div id="parent">
+    <fieldset><legend>L</legend><div></div></fieldset>
+    <div></div>
+</div>
+<script>
+    test(() => {
+        const grid = document.getElementById("grid");
+        const item = document.getElementById("item");
+        function measure() {
+            const outer = grid.getBoundingClientRect();
+            const inner = item.getBoundingClientRect();
+            println(`${inner.x - outer.x},${inner.y - outer.y} ${inner.width}x${inner.height}`);
+        }
+        measure();
+        grid.style.gridTemplate = "40px 60px / 50px 50px";
+        measure();
+
+        const intrinsic = document.getElementById("intrinsic").getBoundingClientRect();
+        const sizer = document.getElementById("sizer").getBoundingClientRect();
+        println(`${intrinsic.width}x${intrinsic.height} at ${sizer.y - intrinsic.y}`);
+
+        const parent = document.getElementById("parent");
+        const fieldset = parent.firstElementChild;
+        const next = parent.lastElementChild;
+        function measureLegend() {
+            println(`${fieldset.offsetHeight} ${next.offsetTop - parent.offsetTop}`);
+        }
+        measureLegend();
+        fieldset.style.borderTop = "10px solid";
+        measureLegend();
+        fieldset.style.borderTop = "60px solid";
+        measureLegend();
+
+        fieldset.style.borderTop = "";
+        parent.style.gridTemplateRows = "50px auto";
+        fieldset.style.gridRow = "1 / 3";
+        fieldset.style.gridTemplateRows = "subgrid";
+        fieldset.lastElementChild.style.gridRow = "2";
+        measureLegend();
+        fieldset.style.gridTemplateColumns = "none";
+        measureLegend();
+
+        parent.style.gridTemplateRows = "auto auto";
+        fieldset.style.gridRow = "1";
+        fieldset.lastElementChild.style.gridRow = "auto";
+        const legend = fieldset.querySelector("legend");
+        legend.style.height = "40px";
+        measureLegend();
+        fieldset.style.gridTemplateColumns = "subgrid";
+        measureLegend();
+        fieldset.style.borderTop = "10px solid";
+        measureLegend();
+        fieldset.style.borderTop = "60px solid";
+        measureLegend();
+        fieldset.style.borderTop = "";
+        legend.style.cssText = "height: auto; line-height: 30px";
+        measureLegend();
+
+        legend.style.cssText = "";
+        parent.style.gridTemplate = "auto / 30px 70px";
+        fieldset.style.gridTemplate = "none / subgrid";
+        fieldset.style.gridArea = "auto / span 2";
+        fieldset.lastElementChild.style.cssText = "width: 100%; height: auto; aspect-ratio: 1; min-width: 0";
+        measureLegend();
+        parent.style.gridTemplateColumns = "60px 40px";
+        measureLegend();
+        fieldset.style.paddingBlock = "5px";
+        measureLegend();
+    });
+</script>

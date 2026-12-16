@@ -1651,19 +1651,19 @@ impl<'pass> NodeFacts<'pass> {
     }
 
     pub(crate) fn has_fieldset_content_wrapper(&self) -> bool {
-        let data = self.data();
-        if data.kind.get() != NodeKind::FieldSetBox {
-            return false;
+        self.fieldset_content_wrapper().is_some()
+    }
+
+    pub(crate) fn fieldset_content_wrapper(&self) -> Option<Node> {
+        if !self.is_fieldset_box() {
+            return None;
         }
-        let mut child = data.first_child.get();
-        while !child.is_invalid() {
-            let child_data = self.pass.node_data(child);
-            if node_is_fieldset_content_wrapper(child_data, self.pass.computed_values_view_if_styled(child)) {
-                return true;
-            }
-            child = child_data.next_sibling.get();
-        }
-        false
+        self.pass.children(self.node).find(|&child| {
+            node_is_fieldset_content_wrapper(
+                self.pass.node_data(child),
+                self.pass.computed_values_view_if_styled(child),
+            )
+        })
     }
 
     pub(crate) fn list_item_marker(&self) -> Node {

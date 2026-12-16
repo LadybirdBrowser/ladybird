@@ -1424,15 +1424,24 @@ pub(crate) struct SubgridParent<'pass> {
     block_size_memo: SubgridBlockSizeMemo,
 }
 
+impl SubgridParent<'_> {
+    pub(super) fn for_fieldset_content(&self, frame: geometry::Frame, edges: geometry::Sides) -> Self {
+        let mut parent = self.clone();
+        if let Some(placement) = &mut parent.grid.placement_of_this_container {
+            let edges = edges.in_frame(frame, parent.grid.frame);
+            placement.extra_margin_top += edges.top;
+            placement.extra_margin_right += edges.right;
+            placement.extra_margin_bottom += edges.bottom;
+            placement.extra_margin_left += edges.left;
+        }
+        parent
+    }
+}
+
 /// Conservative superset of is_subgridded() for callers outside a live grid run
 /// (the fc-run-cache probe): a declared subgrid axis counts regardless of the
 /// parent-grid placement check only a run in progress can make.
 pub(super) fn grid_template_declares_a_subgrid_axis(pass: &LayoutPass<'_>, box_: Node) -> bool {
-    // NB: A grid fieldset lays out its grid in its anonymous fieldset content box, which isn't an item of the
-    //     fieldset's parent grid, so neither box is a subgrid.
-    if NodeFacts::new(pass, box_).is_fieldset_box() {
-        return false;
-    }
     let grid_style = pass.style_view(box_).grid_values();
     grid_style.template_columns.is_subgrid || grid_style.template_rows.is_subgrid
 }
@@ -1587,9 +1596,11 @@ impl<'pass> GridFormattingContext<'pass> {
     /// What `child`, an item of this grid laid out in a grid formatting context of its own, takes from this grid as
     /// its parent grid, where it declares a subgrid axis.
     pub(crate) fn subgrid_parent_of(&self, child: Node) -> Option<SubgridParent<'pass>> {
-        grid_template_declares_a_subgrid_axis(&self.run.pass, child).then(|| SubgridParent {
-            grid: ParentGridData::for_child_container(self, child),
-            block_size_memo: self.subgrid_block_size_memo().clone(),
+        (grid_template_declares_a_subgrid_axis(&self.run.pass, child) && self.can_be_subgrid(child)).then(|| {
+            SubgridParent {
+                grid: ParentGridData::for_child_container(self, child),
+                block_size_memo: self.subgrid_block_size_memo().clone(),
+            }
         })
     }
 
@@ -1750,14 +1761,11 @@ impl<'pass> GridFormattingContext<'pass> {
     /// Whether a grid container with a subgrid track list is a subgrid, rather than being forced to establish an
     /// independent formatting context, which makes its track list none.
     fn can_be_subgrid(&self, node: Node) -> bool {
-        // NB: A grid fieldset lays out its grid in its anonymous fieldset content box, which isn't an item of the
-        //     fieldset's parent grid, so neither box is a subgrid.
-        !self.facts(node).is_fieldset_box()
-            && !self
-                .run
-                .pass
-                .style_view(node)
-                .is_forced_to_establish_independent_formatting_context()
+        !self
+            .run
+            .pass
+            .style_view(node)
+            .is_forced_to_establish_independent_formatting_context()
     }
 
     fn container_is_subgridded(&self, axis: Axis) -> bool {
@@ -3987,11 +3995,15 @@ impl<'pass> GridFormattingContext<'pass> {
             is_collapsed_borders_table_box: false,
             ..live
         };
-        let containing_block = self.run.pass.in_flow_containing_block(subgrid.box_);
-        RunState::with_root(self.run.pass, subgrid.box_, containing_block, None, |state, pass| {
+        let container = self
+            .facts(subgrid.box_)
+            .fieldset_content_wrapper()
+            .unwrap_or(subgrid.box_);
+        let containing_block = self.run.pass.in_flow_containing_block(container);
+        RunState::with_root(self.run.pass, container, containing_block, None, |state, pass| {
             let scratch_run = FormattingContextRun::new(
                 state,
-                subgrid.box_,
+                container,
                 pass,
                 formatting_context::RunMode::Measure,
                 false,
@@ -4099,11 +4111,24 @@ impl<'pass> GridFormattingContext<'pass> {
         if let Some(size) = self.subgrid_block_size_memo().borrow().get(&key) {
             return *size;
         }
-        let size = self.measure_subgrid(subgrid, |context, _| {
-            // This grid's columns are already sized, so the subgrid's content is laid out in those final widths.
-            context.inherits_resolved_parent_columns = true;
-            context.measure_content_block_size(inline_size, constraints)
-        });
+        let size = if self.facts(subgrid.box_).rendered_legend().is_invalid() {
+            self.measure_subgrid(subgrid, |context, _| {
+                // This grid's columns are already sized, so the subgrid's content is laid out in those final widths.
+                context.inherits_resolved_parent_columns = true;
+                context.measure_content_block_size(inline_size, constraints)
+            })
+        } else {
+            let request = formatting_context::RunRequest::of_shape(self.item_run_shape(subgrid));
+            let parent = self.subgrid_parent_of(subgrid.box_);
+            let side = formatting_context::RunSideInputs {
+                subgrid_parent: parent.as_ref(),
+                ..Default::default()
+            };
+            formatting_context::run_formatting_context(self.run.pass, request, side)
+                .result()
+                .expect("the fieldset establishes a block formatting context")
+                .automatic_content_block_size
+        };
         self.subgrid_block_size_memo().borrow_mut().insert(key, size);
         size
     }
@@ -4160,6 +4185,17 @@ impl<'pass> GridFormattingContext<'pass> {
             // NB: The parent grid sizes `axis`, which may be the other axis of a subgrid in an orthogonal frame.
             let parent_axis = axis;
             let axis = context.axis_along_parent_axis(parent_axis);
+            if axis == Axis::Row {
+                let legend = self.facts(subgrid.box_).rendered_legend();
+                if !legend.is_invalid() {
+                    context.container_cells.get_mut().border_top =
+                        block_formatting_context::measure_fieldset_block_start_border(
+                            self.run.pass,
+                            self.item_run_shape(subgrid),
+                            legend,
+                        );
+                }
+            }
             let axis_along_parent_columns = context.axis_along_parent_axis(Axis::Column);
             let grid_style = context.grid_style(context.run.box_);
             context.cache_subgrid_axes(grid_style);
