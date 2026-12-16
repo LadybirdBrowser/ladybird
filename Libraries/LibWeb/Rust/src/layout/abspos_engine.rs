@@ -4071,7 +4071,9 @@ pub(crate) fn drain_abspos_with_placed_containing_blocks(
         if batch.is_empty() {
             break;
         }
-        formatting_context::lay_out_pending_abspos_children(&run, batch);
+        for entry in batch {
+            formatting_context::lay_out_pending_abspos_child(&run, entry);
+        }
     }
 }
 
