@@ -1,0 +1,6 @@
+error: QuotaExceededError, is a QuotaExceededError: true
+sourceBuffers when refused: 64
+sourceBuffers after removing one and adding another: 64
+buffered ranges of the added SourceBuffer: 1
+readyState: open
+media element error: null

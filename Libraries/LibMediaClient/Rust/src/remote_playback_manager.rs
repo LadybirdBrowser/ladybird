@@ -17,6 +17,7 @@ use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libmedia_rust::decoder_error::DecoderError;
 use libmedia_rust::demuxer_scan_state::{CombinedScanState, DemuxerScanState};
 use libmedia_rust::gfx::Size;
+use libmedia_rust::media_source_extensions::MAXIMUM_SOURCE_BUFFERS_PER_PLAYBACK_SESSION;
 use libmedia_rust::media_source_extensions::source_buffer_processor::PublishedState;
 use libmedia_rust::media_time::MediaTimeReader;
 use libmedia_rust::media_timeline::MediaTimeline;
@@ -167,7 +168,7 @@ impl RemotePlaybackManager {
         let weak_playback_manager = Rc::downgrade(&playback_manager);
         current_event_loop().deferred_invoke_local(move || {
             if let Some(playback_manager) = weak_playback_manager.upgrade() {
-                playback_manager.handle_connection_lost();
+                playback_manager.handle_connection_lost(media_server_gone_error());
             }
         });
         playback_manager
@@ -767,6 +768,11 @@ impl RemotePlaybackManager {
         })
     }
 
+    // Source buffers count until dropped, as MediaServer counts them until they are destroyed.
+    pub fn can_create_source_buffer(&self) -> bool {
+        self.source_buffers.borrow().len() < MAXIMUM_SOURCE_BUFFERS_PER_PLAYBACK_SESSION
+    }
+
     pub(crate) fn register_source_buffer(&self, source_buffer: &Rc<RemoteSourceBuffer>) {
         self.source_buffers.borrow_mut().insert(
             source_buffer.id(),
@@ -796,10 +802,17 @@ impl RemotePlaybackManager {
     }
 
     pub(crate) fn connection_lost(&self) {
-        self.handle_connection_lost();
+        self.handle_connection_lost(media_server_gone_error());
     }
 
-    fn handle_connection_lost(&self) {
+    pub(crate) fn session_refused(&self, error: DecoderError) {
+        if let Some(client) = self.client() {
+            client.unregister_playback_manager(self.session_id);
+        }
+        self.handle_connection_lost(error);
+    }
+
+    fn handle_connection_lost(&self, error: DecoderError) {
         let was_settled = self.playback_state_is_settled();
         let lost_client = self.client.borrow_mut().take();
         drop(lost_client);
@@ -825,9 +838,9 @@ impl RemotePlaybackManager {
         }
         let pending_media_stream_sources = std::mem::take(&mut *self.pending_media_stream_sources.borrow_mut());
         for promise in pending_media_stream_sources.values() {
-            promise.reject(media_server_gone_error());
+            promise.reject(error.clone());
         }
-        self.dispatch_error(media_server_gone_error());
+        self.dispatch_error(error);
     }
 
     fn dispatch_error(&self, error: DecoderError) {

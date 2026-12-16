@@ -844,6 +844,16 @@ impl media_client::Handler for MessagesFromServer {
         Ok(())
     }
 
+    fn playback_session_refused(
+        &mut self,
+        message: media_client::messages::PlaybackSessionRefused,
+    ) -> Result<(), Misbehavior> {
+        if let Some(playback_manager) = self.client.find_playback_manager(message.session_id) {
+            playback_manager.session_refused(message.error);
+        }
+        Ok(())
+    }
+
     fn playback_session_video_resized(
         &mut self,
         message: media_client::messages::PlaybackSessionVideoResized,

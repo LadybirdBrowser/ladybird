@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<video id="video"></video>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        function append(sourceBuffer, data) {
+            return new Promise((resolve, reject) => {
+                sourceBuffer.addEventListener("updateend", resolve, { once: true });
+                sourceBuffer.addEventListener("error", () => reject(new Error("error event on SourceBuffer")), { once: true });
+                sourceBuffer.appendBuffer(data);
+            });
+        }
+
+        const mimeType = 'video/webm;codecs="vp9,opus"';
+        const video = document.getElementById("video");
+        const mediaSource = new MediaSource();
+        video.src = URL.createObjectURL(mediaSource);
+
+        mediaSource.addEventListener("sourceopen", async () => {
+            try {
+                let error = null;
+                while (mediaSource.sourceBuffers.length < 1000) {
+                    try {
+                        mediaSource.addSourceBuffer(mimeType);
+                    } catch (e) {
+                        error = e;
+                        break;
+                    }
+                }
+                println(`error: ${error?.name}, is a QuotaExceededError: ${error instanceof QuotaExceededError}`);
+                println(`sourceBuffers when refused: ${mediaSource.sourceBuffers.length}`);
+
+                mediaSource.removeSourceBuffer(mediaSource.sourceBuffers[0]);
+                const sourceBuffer = mediaSource.addSourceBuffer(mimeType);
+                println(`sourceBuffers after removing one and adding another: ${mediaSource.sourceBuffers.length}`);
+
+                const response = await fetch("../../../Assets/test-webm.webm");
+                await append(sourceBuffer, new Uint8Array(await response.arrayBuffer()));
+                println(`buffered ranges of the added SourceBuffer: ${sourceBuffer.buffered.length}`);
+                println(`readyState: ${mediaSource.readyState}`);
+                println(`media element error: ${video.error}`);
+            } catch (e) {
+                println(`FAIL: ${e}`);
+            }
+            done();
+        }, { once: true });
+    });
+</script>

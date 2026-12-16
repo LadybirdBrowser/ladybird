@@ -5,9 +5,12 @@
  */
 
 use super::*;
-use crate::connection::scripted_peer::{close_connection_unnoticed, take_posted, take_posted_message_ids};
-use crate::event_loop::testing::pump;
+use crate::connection::scripted_peer::{
+    close_connection_unnoticed, send_from_server, take_posted, take_posted_message_ids,
+};
+use crate::event_loop::testing::{pump, pump_until};
 use libipc_rust::wire::Utf16String;
+use libmedia_rust::decoder_error::DecoderErrorCategory;
 use libmedia_rust::media_time::MediaTimeProgression;
 use libmedia_rust::test_support::AnchoredClock;
 use libmedia_rust::time_ranges::{TimeRanges, TrackBufferedRanges};
@@ -321,6 +324,32 @@ fn a_lost_connection_rejects_the_media_sources_being_added() {
     close_connection_unnoticed();
     playback_manager.connection_lost();
     assert!(promise.is_rejected());
+}
+
+#[test]
+fn a_refused_session_fails_what_waits_on_it() {
+    let playback_manager = create_playback_manager();
+    let errors = Rc::new(RefCell::new(Vec::new()));
+    let errors_of_handler = Rc::clone(&errors);
+    playback_manager.set_on_error(Some(Rc::new(move |error: DecoderError| {
+        errors_of_handler.borrow_mut().push(error.description().to_string());
+    })));
+    let stream = RemoteMediaStream::create();
+    let media_source = playback_manager.add_media_source(&stream);
+    let live_source = RemoteLiveSource::create_for_video(&playback_manager, Utf16String::from("label"));
+    take_posted_message_ids();
+
+    send_from_server(media_client::messages::PlaybackSessionRefused {
+        session_id: playback_manager.session_id(),
+        error: DecoderError::with_description(DecoderErrorCategory::Memory, "Too many playback sessions"),
+    });
+    assert!(pump_until(|| media_source.is_rejected()));
+    assert!(live_source.added().is_rejected());
+    assert_eq!(*errors.borrow(), ["Too many playback sessions"]);
+
+    drop(live_source);
+    drop(playback_manager);
+    assert!(take_posted_message_ids().is_empty());
 }
 
 #[test]
