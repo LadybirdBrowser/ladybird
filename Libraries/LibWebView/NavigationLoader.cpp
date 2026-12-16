@@ -572,6 +572,10 @@ void NavigationLoader::populate_document(Web::HTML::NavigationDocumentContent co
         return;
     }
     auto placed = placed_or_error.release_value();
+    // The RequestServer keeps a connection pool per client. Keep the one that fetched the top-level
+    // document alive so the next navigation in this tab can reuse its connections.
+    if (placed.document->is_top_level() && m_response_body_client && m_response_body_client->sites().has_value())
+        placed.document->set_navigation_client(m_response_body_client);
     if (placed.document->is_top_level() && !m_inline_document_params.has_value() && m_result->history_entry_updates.url.has_value()) {
         auto const& response = m_result->navigation_params.get<NavigationParams>().response;
         placed.document->set_favicon_redirect_sources(favicon_redirect_sources(m_requested_url, response->url_list()));

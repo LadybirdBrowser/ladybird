@@ -39,6 +39,8 @@ struct NavigationRequestSites {
 struct NavigationFrame {
     u64 frame_id { 0 };
     i64 parent_frame_id { -1 };
+
+    bool operator==(NavigationFrame const&) const = default;
 };
 
 // One RequestServer process. The UI process speaks its control endpoint and holds a data client of its own on it, and
@@ -65,6 +67,7 @@ public:
 
     // Whether the client is one this RequestServer handed out for a navigation that the UI process fetches.
     bool has_navigation_client(int client_id) const { return m_navigation_clients.contains(client_id); }
+    bool navigation_client_matches(int client_id, Optional<u64> performance_owner, Optional<NavigationFrame>) const;
     Optional<u64> navigation_client_performance_owner(int client_id) const;
     Optional<NavigationFrame> navigation_client_frame(int client_id) const;
     // A navigation's client uses the cookies of its own top-level site alone.
