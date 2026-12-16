@@ -58,8 +58,8 @@ struct Entry {
     uuid: String,
     /// The canonical path of the directory the extension was first loaded from, as the platform encodes it, if it was
     /// loaded since IDs were bound to directories.
-    // FIXME: Once the browser checks the signatures of packages, the key that signed a package should be what proves
-    //        that it is the extension with its ID, in place of the directory it is in.
+    // Keep path bindings even for verified installs so that a developer load with the same ID cannot reuse
+    // the installed extension's storage.
     directory: Option<Vec<u8>>,
     /// Whether the extension is yet to be told that it was installed, which it is once its background page loaded. This
     /// is kept apart from the binding, so that an extension whose binding was written before the browser closed is

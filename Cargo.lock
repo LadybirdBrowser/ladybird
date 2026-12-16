@@ -2449,6 +2449,7 @@ name = "libwebview_rust"
 version = "0.1.0"
 dependencies = [
  "ak",
+ "base64",
  "getrandom 0.4.2",
  "ladybird_allocator",
  "ladybird_build_support",

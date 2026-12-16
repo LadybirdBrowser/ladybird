@@ -111,6 +111,13 @@ pub unsafe extern "C" fn web_extensions_registry_create(
 }
 
 /// # Safety
+/// `registry` must be live and exclusively borrowed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_allow_unsigned(registry: &mut ExtensionRegistry, allow: bool) {
+    registry.allow_unsigned = allow;
+}
+
+/// # Safety
 /// `registry` must come from `web_extensions_registry_create()`, and not have been destroyed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_registry_destroy(registry: *mut ExtensionRegistry) {
@@ -660,6 +667,7 @@ fn prompt_json(request: u64, prompt: &InstallPrompt) -> String {
         "keptIntro": text.kept_intro,
         "keptGroups": permission_text::groups_json(&prompt.kept_groups),
         "notice": text.notice,
+        "signed": prompt.signed,
         "replacesFolderCopy": prompt.replaces_folder_copy,
     })
     .to_string()
@@ -1040,6 +1048,13 @@ pub unsafe extern "C" fn web_extensions_extension_for_each_warning(
     on_warning: OnString,
 ) {
     abort_on_panic(|| {
+        if !extension.extension.signed {
+            report(
+                ctx,
+                on_warning,
+                "This extension is unsigned. Only load it if you trust its source.",
+            );
+        }
         let manifest = &extension.extension.manifest;
         if let Some(error) = &manifest.content_security_policy_error {
             report(

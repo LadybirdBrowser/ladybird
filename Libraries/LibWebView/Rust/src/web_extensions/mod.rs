@@ -36,6 +36,7 @@ pub mod resource_path;
 pub mod response_filters;
 pub mod scripting;
 pub mod sessions;
+mod signature;
 pub mod storage;
 pub mod tabs;
 pub mod toolbar;

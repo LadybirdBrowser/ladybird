@@ -18,9 +18,9 @@ use serde_json::{Map, Value, json};
 use super::extension_uuids::{generate_uuid, is_valid_uuid};
 use super::manifest::{MAX_MATCH_PATTERNS, MAX_VERSION_LENGTH, Manifest, Permissions, is_valid_extension_id};
 use super::permission_text::{Grants, PermissionGroup, describe_permissions, describe_update, has_all_websites};
-use super::permissions;
 use super::profile_files::{self, MissingDirectory};
 use super::ui_text::{MAX_NAME_LENGTH, sanitize_ui_text};
+use super::{permissions, resource_path, signature, zip_archive};
 
 /// The file that lists the installed extensions, in the directory of the profile's extensions.
 pub const LIST_FILE_NAME: &str = "InstalledExtensions.json";
@@ -28,10 +28,16 @@ pub const LIST_FILE_NAME: &str = "InstalledExtensions.json";
 pub const PACKAGES_DIRECTORY_NAME: &str = "Installed";
 // The start of the name of a package that waits for the user to accept its install.
 const PENDING_PACKAGE_PREFIX: &str = ".pending-";
+// Older browsers delete all .pending- files on startup, including those they do not recognize.
+const BACKUP_PREFIX: &str = ".rollback-";
 
 /// An installed extension, as the list keeps it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InstalledExtension {
+    /// The verified signer of a signed install. Its local ID may differ after migration.
+    pub verified_id: Option<String>,
+    /// SHA-256 of exactly the package the user approved. Older profiles have no recorded approval.
+    pub package_digest: Option<String>,
     pub id: String,
     /// The name of the extension in the user's locale when it was installed, for when it is not loaded.
     pub name: String,
@@ -62,6 +68,8 @@ impl InstalledExtension {
     fn to_json(&self) -> Value {
         json!({
             "id": self.id,
+            "packageDigest": self.package_digest,
+            "verifiedId": self.verified_id,
             "name": self.name,
             "version": self.version,
             "uuid": self.uuid,
@@ -133,6 +141,8 @@ impl InstalledExtension {
             install_time: field(object, &id, "installTime", Value::as_u64, 0)?,
             update_time: field(object, &id, "updateTime", Value::as_u64, 0)?,
             removed: field(object, &id, "removed", Value::as_bool, false)?,
+            verified_id: field(object, &id, "verifiedId", optional_text, None)?,
+            package_digest: field(object, &id, "packageDigest", optional_text, None)?,
             first_load_pending: field(object, &id, "firstLoadPending", Value::as_bool, false)?,
             previous_version: field(object, &id, "previousVersion", optional_text, None)?.filter(is_version),
             approved_hosts: field(object, &id, "approvedHosts", hosts, None)?,
@@ -146,6 +156,10 @@ impl InstalledExtension {
         })
     }
 
+    fn backup_file_name(&self) -> String {
+        format!("{BACKUP_PREFIX}{}.{}.xpi", self.uuid, self.update_time)
+    }
+
     fn package_file_name(&self) -> String {
         format!("{}.xpi", self.uuid)
     }
@@ -154,6 +168,9 @@ impl InstalledExtension {
 /// What the user is asked before an extension is installed. All the text is fit to show in the browser's UI.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct InstallPrompt {
+    pub verified_id: Option<String>,
+    pub signed: bool,
+    pub package_digest: String,
     pub id: String,
     pub name: String,
     pub version: String,
@@ -219,10 +236,14 @@ impl InstallPrompt {
             version_line,
             intro: intro.to_owned(),
             kept_intro: (!self.kept_groups.is_empty()).then(|| "Already allowed".to_owned()),
-            notice: if self.installed_version.is_some() {
-                "Ladybird can\u{2019}t verify this extension. Update it only if you trust its source."
+            notice: if self.verified_id.is_some() {
+                "Mozilla signed this extension. This update can access the extension’s saved data."
+            } else if self.signed {
+                "Mozilla signed this extension."
+            } else if self.installed_version.is_some() {
+                "This unsigned update will inherit the extension’s permissions and can access its saved data."
             } else {
-                "Ladybird can\u{2019}t verify this extension. Add it only if you trust its source."
+                "Ladybird can’t verify who made this unsigned extension."
             },
         }
     }
@@ -268,19 +289,14 @@ pub fn install_prompt(
         kept_groups,
         all_websites,
         installed_version: installed.map(|installed| installed.version.clone()),
+        signed: false,
+        verified_id: None,
+        package_digest: String::new(),
         replaces_folder_copy: false,
         hosts: manifest.permissions.hosts.clone(),
         permissions: manifest.permissions.clone(),
         optional_permissions: manifest.optional_permissions.clone(),
     })
-}
-
-/// Judges the package of an extension before the user is asked to install it. Only a package that this accepts is
-/// installed.
-// FIXME: Check the signature of the package, once the browser knows whose signatures it trusts. Until then, unsigned
-//        packages are accepted, as the user picked the file.
-pub fn judge_package(_package: &[u8]) -> Result<(), String> {
-    Ok(())
 }
 
 // Puts a copy of the package at the other path, but leaves it where it is, so that it can be replaced in one step.
@@ -291,20 +307,29 @@ fn keep_aside(package: &Path, aside: &Path) -> std::io::Result<()> {
         _ => {}
     }
     // NB: A link to the same file needs no copy, but not every file system has them.
-    std::fs::hard_link(package, aside).or_else(|_| std::fs::copy(package, aside).map(|_| ()))
+    if std::fs::hard_link(package, aside).is_ok() {
+        return Ok(());
+    }
+    let metadata = std::fs::symlink_metadata(package)?;
+    if !metadata.is_file() {
+        return Err(std::io::Error::other("The previous package is not a regular file"));
+    }
+    let bytes = resource_path::read_at_most(package, zip_archive::MAX_ARCHIVE_LENGTH)
+        .map_err(|_| std::io::Error::other("Could not read the previous package"))?;
+    profile_files::replace_with_temporary_prefix(aside, &bytes, MissingDirectory::Fail, PENDING_PACKAGE_PREFIX)
 }
 
-// Puts the new package back where it was staged, and the installed one, if any, back in its place, in one step.
-fn put_back(package: &Path, staged_package: &Path, previous_package: Option<&Path>) {
-    match previous_package {
-        Some(previous_package) => {
-            keep_aside(package, staged_package).ok();
-            std::fs::rename(previous_package, package).ok();
-        }
-        None => {
-            std::fs::rename(package, staged_package).ok();
-        }
+fn put_back(package: &Path, previous_package: Option<&Path>) {
+    if let Some(previous) = previous_package {
+        std::fs::rename(previous, package).ok();
+    } else {
+        std::fs::remove_file(package).ok();
     }
+}
+
+pub(super) fn approved_package(path: &Path, digest: &str) -> Option<Vec<u8>> {
+    let bytes = resource_path::read_at_most(path, zip_archive::MAX_ARCHIVE_LENGTH).ok()?;
+    (signature::digest(&bytes).ok()? == digest).then_some(bytes)
 }
 
 /// The installed extensions of a profile.
@@ -340,8 +365,8 @@ impl InstalledExtensions {
         (installed, warnings)
     }
 
-    /// Deletes the packages that waited for an answer that never came, as the browser stopped before. Only the browser
-    /// that owns the profile does this, as another one may wait for an answer right then.
+    /// Reconcile interrupted updates before discarding unanswered prompts. Only the profile owner
+    /// does this at startup, before it accepts any installs.
     pub fn delete_pending_packages(&self) {
         let Some(directory) = &self.directory else {
             return;
@@ -350,15 +375,65 @@ impl InstalledExtensions {
             return;
         };
         for package in packages.flatten() {
-            if package
-                .file_name()
-                .to_string_lossy()
-                .starts_with(PENDING_PACKAGE_PREFIX)
-            {
-                // NB: Another one is made for the next install, so a package that stays changes nothing.
-                std::fs::remove_file(package.path()).ok();
+            let name = package.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            if let Some((uuid, _)) = name.strip_prefix(BACKUP_PREFIX).and_then(|name| name.split_once('.')) {
+                // The list rename may have survived a process crash without a directory
+                // sync. Make that approval durable before retiring its recovery copy.
+                if profile_files::sync_directory(directory).is_err() || !self.recover_update(uuid, &package.path()) {
+                    continue;
+                }
+            } else if !name.starts_with(PENDING_PACKAGE_PREFIX) {
+                continue;
             }
+            std::fs::remove_file(package.path()).ok();
         }
+    }
+
+    // A crash between replacing the package and committing the list leaves the old digest
+    // in the list. Keep the backup until the approved package is in place.
+    fn recover_update(&self, uuid: &str, backup: &Path) -> bool {
+        let Some(entry) = self.entries().iter().find(|entry| entry.uuid == uuid) else {
+            return false;
+        };
+        let Some(path) = self.package_path(entry) else {
+            return false;
+        };
+        let Some(directory) = path.parent() else {
+            return false;
+        };
+        let previous = match &entry.package_digest {
+            Some(digest) if approved_package(&path, digest).is_some() => {
+                return profile_files::sync_directory(directory).is_ok();
+            }
+            Some(digest) => approved_package(backup, digest),
+            // The first approval never committed. Restore the original unapproved bytes.
+            // The list still has no digest, so this cannot grant permission to run.
+            None if backup == path.with_file_name(entry.backup_file_name()) => {
+                resource_path::read_at_most(backup, zip_archive::MAX_ARCHIVE_LENGTH).ok()
+            }
+            // An older writer updated the legacy entry since this backup was made.
+            None => return false,
+        };
+        let Some(bytes) = previous else {
+            return false;
+        };
+        profile_files::replace_with_temporary_prefix(&path, &bytes, MissingDirectory::Fail, PENDING_PACKAGE_PREFIX)
+            .is_ok()
+            && profile_files::sync_directory(directory).is_ok()
+    }
+
+    // Wait for a concurrent package replacement to commit or roll back before
+    // retrying a load against the list that belongs to it.
+    pub(super) fn reread_after_update(&mut self, warnings: &mut Vec<String>) -> Result<(), String> {
+        let directory = self.directory()?;
+        let path = Self::list_path(directory);
+        let _lock = profile_files::lock(&path.with_extension("json.lock"), MissingDirectory::Fail)?;
+        let entries = Self::read(directory, warnings, &mut Vec::new())?;
+        self.entries = Ok(entries);
+        Ok(())
     }
 
     fn list_path(directory: &Path) -> PathBuf {
@@ -383,7 +458,10 @@ impl InstalledExtensions {
         let Ok(Value::Object(object)) = serde_json::from_str::<Value>(&text) else {
             return Err(format!("{} is not a JSON object", path.display()));
         };
-        let Some(Value::Array(values)) = object.get("extensions") else {
+        // Old writers drop signer and digest fields when changing even one entry. Use a
+        // distinct list key so they refuse to edit a profile once it records approvals.
+        // Only a successful list write commits the new format.
+        let Some(Value::Array(values)) = object.get("extensionsV2").or_else(|| object.get("extensions")) else {
             return Err(format!("{} has no list of extensions", path.display()));
         };
         let mut entries: Vec<InstalledExtension> = Vec::new();
@@ -440,6 +518,18 @@ impl InstalledExtensions {
         Ok(entries.into_iter().map(|entry| entry.uuid).collect())
     }
 
+    // A migrated extension keeps its generated ID for storage but also owns the ID from
+    // its signing certificate. Neither ID may belong to a different installation.
+    pub(super) fn identity_conflicts(entries: &[InstalledExtension], id: &str, verified_id: Option<&str>) -> bool {
+        entries.iter().any(|entry| {
+            !entry.removed
+                && entry.id != id
+                && (entry.verified_id.as_deref() == Some(id)
+                    || verified_id
+                        .is_some_and(|signer| entry.id == signer || entry.verified_id.as_deref() == Some(signer)))
+        })
+    }
+
     pub fn find(&self, id: &str) -> Option<&InstalledExtension> {
         self.entries().iter().find(|entry| entry.id == id)
     }
@@ -481,7 +571,7 @@ impl InstalledExtensions {
         let result = change(&mut changed_entries).and_then(|value| {
             let values = changed_entries.iter().map(InstalledExtension::to_json).chain(skipped);
             let list = Value::Object(Map::from_iter([(
-                "extensions".to_owned(),
+                "extensionsV2".to_owned(),
                 Value::Array(values.collect()),
             )]));
             let written = serde_json::to_string_pretty(&list)
@@ -502,7 +592,7 @@ impl InstalledExtensions {
     }
 
     /// Copies the package of an extension, which the user picked, to where it waits for the user's answer. Returns the
-    /// path of the copy, which is what gets judged and installed, so that a change to the picked file meanwhile changes
+    /// path of the copy, which is checked again on acceptance, so that a change to the picked file meanwhile changes
     /// nothing.
     pub fn stage_package(&self, package: &[u8]) -> Result<PathBuf, String> {
         if let Err(error) = &self.entries {
@@ -510,21 +600,21 @@ impl InstalledExtensions {
         }
         let packages = self.directory()?.join(PACKAGES_DIRECTORY_NAME);
         let path = packages.join(format!("{PENDING_PACKAGE_PREFIX}{}.xpi", generate_uuid()));
-        profile_files::replace(&path, package, MissingDirectory::Create)
+        profile_files::replace_with_temporary_prefix(&path, package, MissingDirectory::Create, PENDING_PACKAGE_PREFIX)
             .map_err(|error| format!("Could not copy the extension into the profile: {error}"))?;
         Ok(path)
     }
 
-    /// Installs the staged package of the extension that the prompt is about, which the user accepted, in place of the
-    /// installed extension with the same ID, if any, which keeps its UUID. Returns the path of the installed package.
-    /// If the install fails, the staged package and the installed one are where they were.
+    /// Installs the verified package bytes. An update keeps the extension's UUID and replaces
+    /// the package at its existing path.
     pub fn install(
         &mut self,
-        staged_package: &Path,
+        package: &[u8],
         prompt: &InstallPrompt,
         now: u64,
     ) -> Result<(InstalledExtension, PathBuf), String> {
-        let packages = self.directory()?.join(PACKAGES_DIRECTORY_NAME);
+        let directory = self.directory()?.to_owned();
+        let packages = directory.join(PACKAGES_DIRECTORY_NAME);
         // NB: A copy of the package that is installed already is kept aside until the list names the new one, so that a
         //     list that fails to be written still names the package that is in place. The new package replaces the
         //     installed one in one step, so a package is at its path wherever the browser stops.
@@ -535,7 +625,9 @@ impl InstalledExtensions {
                 .iter()
                 .find(|entry| entry.id == prompt.id && !entry.removed)
                 .map(|entry| &entry.version);
-            if installed_version != prompt.installed_version.as_ref() {
+            if installed_version != prompt.installed_version.as_ref()
+                || Self::identity_conflicts(entries, &prompt.id, prompt.verified_id.as_deref())
+            {
                 return Err(format!(
                     "{} was installed or updated meanwhile, so it was not changed. Install it again to see what it \
                      asks for now",
@@ -560,6 +652,8 @@ impl InstalledExtensions {
                         install_time: now,
                         update_time: now,
                         removed: false,
+                        verified_id: None,
+                        package_digest: None,
                         first_load_pending: true,
                         previous_version: None,
                         approved_hosts: None,
@@ -592,27 +686,56 @@ impl InstalledExtensions {
             if entry.removed || entry.version == prompt.version {
                 entry.enabled = true;
             }
+            let aside = packages.join(entry.backup_file_name());
+            let previous_digest = entry.package_digest.take();
+            entry.verified_id = prompt.verified_id.clone();
+            entry.package_digest = Some(prompt.package_digest.clone());
             entry.name = prompt.name.clone();
             entry.version = prompt.version.clone();
             entry.approved_hosts = Some(prompt.hosts.clone());
             entry.update_time = now;
             entry.removed = false;
             let path = packages.join(entry.package_file_name());
-            let aside = packages.join(format!("{PENDING_PACKAGE_PREFIX}{}.previous.xpi", entry.uuid));
-            let previous_package = match keep_aside(&path, &aside) {
-                Ok(()) => Some(aside),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-                Err(error) => return Err(format!("Could not install the extension: {error}")),
+            // Startup may have retained the only good copy after a failed recovery.
+            // Never replace it with an unapproved or missing active package.
+            let retained = aside.is_file()
+                && previous_digest.as_ref().is_none_or(|digest| {
+                    approved_package(&path, digest).is_none() && approved_package(&aside, digest).is_some()
+                });
+            let previous_package = if retained {
+                Some(aside)
+            } else {
+                // Two operations may share a timestamp. Before reusing a backup name,
+                // make sure the list cannot roll back to the approval that needs it.
+                if aside.try_exists().map_err(|error| error.to_string())? {
+                    profile_files::sync_directory(&directory)
+                        .map_err(|error| format!("Could not save the installed list: {error}"))?;
+                }
+                match keep_aside(&path, &aside) {
+                    Ok(()) => Some(aside),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(error) => return Err(format!("Could not install the extension: {error}")),
+                }
             };
-            if let Err(error) = std::fs::rename(staged_package, &path) {
-                if let Some(previous_package) = previous_package {
+            // Make the recovery copy durable before replacing the package.
+            if previous_package.is_some() {
+                profile_files::sync_directory(&packages)
+                    .map_err(|error| format!("Could not save the previous extension: {error}"))?;
+            }
+            if let Err(error) = profile_files::replace_with_temporary_prefix(
+                &path,
+                package,
+                MissingDirectory::Create,
+                PENDING_PACKAGE_PREFIX,
+            ) {
+                if !retained && let Some(previous_package) = previous_package {
                     std::fs::remove_file(previous_package).ok();
                 }
                 return Err(format!("Could not install the extension: {error}"));
             }
             // NB: The list may only name the package once its new name is on the disk.
             if let Err(error) = profile_files::sync_directory(&packages) {
-                put_back(&path, staged_package, previous_package.as_deref());
+                put_back(&path, previous_package.as_deref());
                 return Err(format!("Could not install the extension: {error}"));
             }
             Ok((entry.clone(), path, previous_package))
@@ -621,8 +744,11 @@ impl InstalledExtensions {
         let finish = |(_, path, previous_package): &(InstalledExtension, PathBuf, Option<PathBuf>),
                       is_written: bool| {
             if !is_written {
-                put_back(path, staged_package, previous_package.as_deref());
-            } else if let Some(previous_package) = previous_package {
+                put_back(path, previous_package.as_deref());
+            } else if let Some(previous_package) = previous_package
+                && profile_files::sync_directory(&directory).is_ok()
+            {
+                // Keep the recovery copy until the list's new directory entry is durable.
                 std::fs::remove_file(previous_package).ok();
             }
         };
@@ -700,11 +826,23 @@ impl InstalledExtensions {
                 .position(|entry| entry.id == id && entry.removed && entry.uuid == uuid)
                 .ok_or_else(|| format!("The extension {id} is no longer to be removed"))?;
             delete_what_was_kept()?;
-            match std::fs::remove_file(packages.join(entries[index].package_file_name())) {
-                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                    return Err(format!("Could not delete the package of {id}: {error}"));
+            let prefix = format!("{BACKUP_PREFIX}{uuid}.");
+            let files = match std::fs::read_dir(&packages) {
+                Ok(files) => Some(files),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => return Err(format!("Could not list packages of {id}: {error}")),
+            };
+            for file in files.into_iter().flatten() {
+                let file = file.map_err(|error| error.to_string())?;
+                if file.file_name().to_string_lossy().starts_with(&prefix) {
+                    std::fs::remove_file(file.path())
+                        .map_err(|error| format!("Could not remove backup of {id}: {error}"))?;
                 }
-                _ => {}
+            }
+            if let Err(error) = std::fs::remove_file(packages.join(entries[index].package_file_name()))
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                return Err(format!("Could not delete the package of {id}: {error}"));
             }
             entries.remove(index);
             Ok(())
@@ -738,6 +876,9 @@ pub(crate) mod tests {
             kept_groups: Vec::new(),
             all_websites: false,
             installed_version: None,
+            signed: false,
+            verified_id: None,
+            package_digest: String::new(),
             replaces_folder_copy: false,
             hosts: vec!["https://example.com/*".to_owned()],
             permissions: Permissions::default(),
@@ -782,6 +923,8 @@ pub(crate) mod tests {
             install_time: 1,
             update_time: 1,
             removed: false,
+            verified_id: None,
+            package_digest: None,
             first_load_pending: false,
             previous_version: None,
             approved_hosts: None,
@@ -916,9 +1059,9 @@ pub(crate) mod tests {
         let (mut installed, warnings) = InstalledExtensions::open(Some(&profile.path));
         assert!(warnings.is_empty());
 
-        let staged = installed.stage_package(b"version 1").unwrap();
-        let (entry, path) = installed.install(&staged, &prompt("t@example.com", "1"), 10).unwrap();
-        assert!(!staged.exists());
+        let (entry, path) = installed
+            .install(b"version 1", &prompt("t@example.com", "1"), 10)
+            .unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"version 1");
         assert_eq!(path, installed.package_path(&entry).unwrap());
         installed.set_enabled("t@example.com", false).unwrap();
@@ -930,10 +1073,9 @@ pub(crate) mod tests {
             .set_granted_permissions("t@example.com", &granted(&["cookies", "tabs"]))
             .unwrap();
 
-        let staged = installed.stage_package(b"version 2").unwrap();
         let (updated, updated_path) = installed
             .install(
-                &staged,
+                b"version 2",
                 &InstallPrompt {
                     optional_permissions: granted(&["tabs"]),
                     ..update_prompt("t@example.com", "2", "1")
@@ -996,7 +1138,10 @@ pub(crate) mod tests {
         assert!(staged.exists());
         let (reopened, _) = InstalledExtensions::open(Some(&profile.path));
         assert!(staged.exists());
+        let interrupted = staged.with_file_name(format!("{PENDING_PACKAGE_PREFIX}{}.xpi.tmp-1-2", generate_uuid()));
+        std::fs::write(&interrupted, b"partial").unwrap();
         reopened.delete_pending_packages();
+        assert!(!interrupted.exists());
         assert!(!staged.exists());
         assert!(reopened.entries().is_empty());
         assert!(!profile.path.join(LIST_FILE_NAME).exists());
@@ -1006,37 +1151,110 @@ pub(crate) mod tests {
     fn an_update_whose_list_is_not_written_keeps_the_installed_package() {
         let profile = TemporaryDirectory::new("profile");
         let (mut installed, _) = InstalledExtensions::open(Some(&profile.path));
-        let staged = installed.stage_package(b"version 1").unwrap();
-        let (_, path) = installed.install(&staged, &prompt("t@example.com", "1"), 1).unwrap();
+        let (_, path) = installed
+            .install(b"version 1", &prompt("t@example.com", "1"), 1)
+            .unwrap();
 
-        let staged = installed.stage_package(b"version 2").unwrap();
-        let fresh_staged = installed.stage_package(b"fresh").unwrap();
         installed.fail_list_writes = true;
-        let update = installed.install(&staged, &update_prompt("t@example.com", "2", "1"), 2);
-        let fresh = installed.install(&fresh_staged, &prompt("fresh@example.com", "1"), 2);
+        let update = installed.install(b"version 2", &update_prompt("t@example.com", "2", "1"), 2);
+        let fresh = installed.install(b"fresh", &prompt("fresh@example.com", "1"), 2);
         installed.fail_list_writes = false;
         assert!(update.unwrap_err().starts_with("Could not write"));
         assert!(fresh.unwrap_err().starts_with("Could not write"));
 
         assert_eq!(std::fs::read(&path).unwrap(), b"version 1");
-        assert_eq!(std::fs::read(&staged).unwrap(), b"version 2");
-        assert_eq!(std::fs::read(&fresh_staged).unwrap(), b"fresh");
         let packages = profile.path.join(PACKAGES_DIRECTORY_NAME);
-        assert_eq!(std::fs::read_dir(&packages).unwrap().count(), 3);
+        assert_eq!(std::fs::read_dir(&packages).unwrap().count(), 1);
         assert_eq!(installed.entries().len(), 1);
         assert_eq!(installed.entries()[0].version, "1");
+    }
+
+    #[test]
+    fn a_failed_repair_keeps_the_approved_copy_and_removal_cleans_up_its_backup() {
+        let profile = TemporaryDirectory::new("profile");
+        let (mut installed, _) = InstalledExtensions::open(Some(&profile.path));
+        let mut initial = prompt("t@example.com", "1");
+        initial.package_digest = signature::digest(b"approved").unwrap();
+        let (entry, path) = installed.install(b"approved", &initial, 1).unwrap();
+        let backup = path.with_file_name(entry.backup_file_name());
+        std::fs::rename(&path, &backup).unwrap();
+        std::fs::write(&path, b"interrupted").unwrap();
+        installed.fail_list_writes = true;
+        assert!(
+            installed
+                .install(b"repair", &update_prompt(&entry.id, "2", "1"), 2)
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"approved");
+        installed.fail_list_writes = false;
+        std::fs::create_dir(&backup).unwrap();
+        assert!(installed.remove(&entry.id, None, || Ok(())).is_err());
+        assert!(installed.entries()[0].removed);
+        std::fs::remove_dir(&backup).unwrap();
+        std::fs::write(&backup, b"old").unwrap();
+        installed.remove(&entry.id, Some(&entry.uuid), || Ok(())).unwrap();
+        assert!(!backup.exists());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_failed_change_preserves_the_legacy_list_and_a_newer_legacy_package() {
+        let profile = TemporaryDirectory::new("profile");
+        let uuid = generate_uuid();
+        let list = json!({"extensions":[{"id":"a@example.com","uuid":uuid,"updateTime":2,"version":"1"}]}).to_string();
+        profile.write(LIST_FILE_NAME, &list);
+        let (mut installed, _) = InstalledExtensions::open(Some(&profile.path));
+        let path = installed.package_path(&installed.entries()[0]).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"later update").unwrap();
+        std::fs::write(path.with_file_name(format!("{BACKUP_PREFIX}{uuid}.1.xpi")), b"older").unwrap();
+        installed.delete_pending_packages();
+        assert_eq!(std::fs::read(&path).unwrap(), b"later update");
+        installed.fail_list_writes = true;
+        assert!(
+            installed
+                .install(b"new", &update_prompt("a@example.com", "2", "1"), 3)
+                .is_err()
+        );
+        assert_eq!(
+            std::fs::read_to_string(profile.path.join(LIST_FILE_NAME)).unwrap(),
+            list
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"later update");
+    }
+
+    #[test]
+    fn an_interrupted_first_approval_restores_the_unapproved_package() {
+        let profile = TemporaryDirectory::new("profile");
+        let (mut installed, _) = InstalledExtensions::open(Some(&profile.path));
+        let (entry, path) = installed.install(b"old", &prompt("t@example.com", "1"), 1).unwrap();
+        installed
+            .update(|entries| {
+                entries[0].package_digest = None;
+                Ok(())
+            })
+            .unwrap();
+        let backup = path.with_file_name(entry.backup_file_name());
+        keep_aside(&path, &backup).unwrap();
+        profile_files::replace(&path, b"replacement", MissingDirectory::Fail).unwrap();
+        let (reopened, _) = InstalledExtensions::open(Some(&profile.path));
+        reopened.delete_pending_packages();
+        assert_eq!(std::fs::read(&path).unwrap(), b"old");
+        assert!(reopened.entries()[0].package_digest.is_none());
+        assert!(!backup.exists());
     }
 
     #[test]
     fn an_update_that_stops_midway_leaves_the_installed_package_in_place() {
         let profile = TemporaryDirectory::new("profile");
         let (mut installed, _) = InstalledExtensions::open(Some(&profile.path));
-        let staged = installed.stage_package(b"version 1").unwrap();
-        let (entry, path) = installed.install(&staged, &prompt("t@example.com", "1"), 1).unwrap();
+        let mut initial = prompt("t@example.com", "1");
+        initial.package_digest = signature::digest(b"version 1").unwrap();
+        let (entry, path) = installed.install(b"version 1", &initial, 1).unwrap();
         let aside = profile
             .path
             .join(PACKAGES_DIRECTORY_NAME)
-            .join(format!("{PENDING_PACKAGE_PREFIX}{}.previous.xpi", entry.uuid));
+            .join(entry.backup_file_name());
 
         // The browser stops right after an update keeps the installed package aside, twice, and starts again.
         for _ in 0..2 {
@@ -1048,9 +1266,30 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"version 1");
         assert!(!aside.exists());
 
-        let staged = reopened.stage_package(b"version 2").unwrap();
+        // The new bytes reached disk but the list still approves version 1.
+        std::fs::write(&aside, b"version 1").unwrap();
+        std::fs::write(&path, b"version 2").unwrap();
+        reopened.delete_pending_packages();
+        assert_eq!(std::fs::read(&path).unwrap(), b"version 1");
+        assert!(!aside.exists());
+
+        // A backup that does not match the approval cannot repair a missing package.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&aside, b"unapproved").unwrap();
+        reopened.delete_pending_packages();
+        assert!(!path.exists());
+        std::fs::write(&aside, b"version 1").unwrap();
+        reopened.delete_pending_packages();
+        assert_eq!(std::fs::read(&path).unwrap(), b"version 1");
+
+        // A stale backup must never replace a package that matches the committed list.
+        std::fs::write(&aside, b"older").unwrap();
+        reopened.delete_pending_packages();
+        assert_eq!(std::fs::read(&path).unwrap(), b"version 1");
+        assert!(!aside.exists());
+
         reopened
-            .install(&staged, &update_prompt("t@example.com", "2", "1"), 2)
+            .install(b"version 2", &update_prompt("t@example.com", "2", "1"), 2)
             .unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"version 2");
         assert!(!aside.exists());
@@ -1060,24 +1299,25 @@ pub(crate) mod tests {
     fn an_answer_installs_only_what_its_prompt_showed() {
         let profile = TemporaryDirectory::new("profile");
         let (mut installed, _) = InstalledExtensions::open(Some(&profile.path));
-        let first = installed.stage_package(b"version 1").unwrap();
-        let second = installed.stage_package(b"version 2").unwrap();
         // Both prompts say "Add", and the second is accepted first.
-        let (_, path) = installed.install(&second, &prompt("t@example.com", "2"), 1).unwrap();
-        let error = installed.install(&first, &prompt("t@example.com", "1"), 2).unwrap_err();
+        let (_, path) = installed
+            .install(b"version 2", &prompt("t@example.com", "2"), 1)
+            .unwrap();
+        let error = installed
+            .install(b"version 1", &prompt("t@example.com", "1"), 2)
+            .unwrap_err();
         assert!(error.contains("meanwhile"), "{error}");
         assert_eq!(std::fs::read(&path).unwrap(), b"version 2");
         assert_eq!(installed.entries()[0].version, "2");
 
         // An update that showed another installed version than the one there now is refused too.
-        let third = installed.stage_package(b"version 3").unwrap();
         assert!(
             installed
-                .install(&third, &update_prompt("t@example.com", "3", "1"), 3)
+                .install(b"version 3", &update_prompt("t@example.com", "3", "1"), 3)
                 .is_err()
         );
         installed
-            .install(&third, &update_prompt("t@example.com", "3", "2"), 3)
+            .install(b"version 3", &update_prompt("t@example.com", "3", "2"), 3)
             .unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"version 3");
     }
@@ -1086,9 +1326,8 @@ pub(crate) mod tests {
     fn a_failed_change_leaves_the_list_as_it_was() {
         let profile = TemporaryDirectory::new("profile");
         let (mut installed, _) = InstalledExtensions::open(Some(&profile.path));
-        let staged = installed.stage_package(b"package").unwrap();
-        std::fs::remove_file(&staged).unwrap();
-        assert!(installed.install(&staged, &prompt("t@example.com", "1"), 1).is_err());
+        std::fs::write(profile.path.join(PACKAGES_DIRECTORY_NAME), "not a directory").unwrap();
+        assert!(installed.install(b"package", &prompt("t@example.com", "1"), 1).is_err());
         assert!(installed.entries().is_empty());
         let (reopened, _) = InstalledExtensions::open(Some(&profile.path));
         assert!(reopened.entries().is_empty());
@@ -1098,8 +1337,7 @@ pub(crate) mod tests {
     fn a_removed_extension_loses_its_package_unless_what_was_kept_stays() {
         let profile = TemporaryDirectory::new("installed");
         let (mut installed, _) = InstalledExtensions::open(Some(&profile.path));
-        let staged = installed.stage_package(b"package").unwrap();
-        let (_, path) = installed.install(&staged, &prompt("t@example.com", "1"), 1).unwrap();
+        let (_, path) = installed.install(b"package", &prompt("t@example.com", "1"), 1).unwrap();
 
         installed.mark_removed("t@example.com").unwrap();
         let entry = &installed.entries()[0];
@@ -1123,8 +1361,7 @@ pub(crate) mod tests {
     fn a_removal_that_fails_is_marked_for_the_next_start() {
         let profile = TemporaryDirectory::new("installed");
         let (mut installed, _) = InstalledExtensions::open(Some(&profile.path));
-        let staged = installed.stage_package(b"package").unwrap();
-        let (entry, path) = installed.install(&staged, &prompt("t@example.com", "1"), 1).unwrap();
+        let (entry, path) = installed.install(b"package", &prompt("t@example.com", "1"), 1).unwrap();
         assert!(
             installed
                 .remove("t@example.com", None, || Err("busy".to_owned()))
@@ -1135,8 +1372,7 @@ pub(crate) mod tests {
         assert!(reopened.entries()[0].removed);
 
         // An extension that was installed again meanwhile is not removed by a removal that was asked for before.
-        let staged = installed.stage_package(b"package").unwrap();
-        installed.install(&staged, &prompt("t@example.com", "2"), 2).unwrap();
+        installed.install(b"package", &prompt("t@example.com", "2"), 2).unwrap();
         assert!(installed.remove("t@example.com", Some(&entry.uuid), || Ok(())).is_err());
         assert!(path.exists());
         assert!(!installed.entries()[0].removed);
@@ -1222,7 +1458,8 @@ pub(crate) mod tests {
         assert!(!reopened.entries()[0].enabled);
         let list: Value =
             serde_json::from_str(&std::fs::read_to_string(profile.path.join(LIST_FILE_NAME)).unwrap()).unwrap();
-        let extensions = list["extensions"].as_array().unwrap();
+        assert!(list.get("extensions").is_none());
+        let extensions = list["extensionsV2"].as_array().unwrap();
         assert!(extensions.contains(&serde_json::from_str(&skipped).unwrap()));
         // An entry with the UUID of another is damaged, so it is kept as it is too.
         assert!(extensions.contains(&serde_json::from_str(&same_uuid).unwrap()));
