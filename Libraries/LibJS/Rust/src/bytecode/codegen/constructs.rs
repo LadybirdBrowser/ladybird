@@ -1195,15 +1195,7 @@ impl Generator<'_> {
             let held = self.hold_registers();
             let result = self.held_register();
             // NB: A result that is not an object only throws once it is awaited.
-            let call_feedback = self.next_call_feedback();
-            self.put(op::Call {
-                call_feedback,
-                dst: result,
-                callee: next,
-                this_value: object,
-                argument_count: 0,
-                arguments: &[],
-            });
+            self.put_call(result, next, object, &[]);
             let awaited = generate_await_of_value(self, result);
             self.put(op::ThrowIfNotObject { src: awaited });
             let done_key = self.intern_property_key_text(crate::utf16::Utf16View::Ascii(b"done"));

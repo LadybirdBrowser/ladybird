@@ -13,7 +13,6 @@ use crate::bytecode::constant::WellKnownSymbolKind;
 use crate::bytecode::executable_data::ConstantValue;
 use crate::bytecode::instruction::typed as op;
 use crate::bytecode::operand::*;
-use crate::u32_from_usize;
 use crate::utf16::Utf16View;
 
 use super::context::Generator;
@@ -110,7 +109,7 @@ impl Generator<'_> {
                 });
             }
             [callee, this_value, rest @ ..] if is(utf16!("Call")) => {
-                self.put_builtin_call(dst, *callee, *this_value, rest);
+                self.put_call(dst, *callee, *this_value, rest);
             }
             _ => {
                 let &(_, operation) = INTRINSIC_OPERATIONS
@@ -119,21 +118,9 @@ impl Generator<'_> {
                     .expect("a builtin operation takes the arguments it is declared with");
                 let callee = self.add_constant_abstract_operation(operation);
                 let undefined = self.context.constants.add_undefined();
-                self.put_builtin_call(dst, callee, undefined, arguments);
+                self.put_call(dst, callee, undefined, arguments);
             }
         }
-    }
-
-    fn put_builtin_call(&mut self, dst: Operand, callee: Operand, this_value: Operand, arguments: &[Operand]) {
-        let call_feedback = self.next_call_feedback();
-        self.put(op::Call {
-            call_feedback,
-            dst,
-            callee,
-            this_value,
-            argument_count: u32_from_usize(arguments.len()),
-            arguments,
-        });
     }
 
     /// The constant that the global `name` stands for in the JavaScript of the engine, if it is one.

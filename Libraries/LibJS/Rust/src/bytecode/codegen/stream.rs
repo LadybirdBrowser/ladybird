@@ -42,6 +42,7 @@ use crate::bytecode::source_map::encode_source_map;
 use crate::slice_block::SliceBlock;
 use crate::slice_block::SliceBlockBuilder;
 use crate::u32_from_usize;
+use crate::utf16::Utf16View;
 
 use libjs_abi::ArgumentsKind;
 use libjs_abi::FunctionNamePrefix;
@@ -1290,37 +1291,54 @@ impl Generator<'_> {
     /// Calls the `return` method of an async iterator and awaits what that gives, if it has one, and returns what it gave.
     pub(super) fn put_async_iterator_return(&mut self, iterator: OpenIterator, after_return: Label) -> Operand {
         let method = self.held_register();
-        let key = self.intern_property_key_text(crate::utf16::Utf16View::Ascii(b"return"));
-        let cache = self.next_property_lookup_cache();
-        self.put(op::GetMethod {
-            dst: method,
-            object: iterator.object,
-            property: key,
-            cache,
-        });
         let call = self.new_label();
-        self.put(op::JumpUndefined {
-            condition: method,
-            true_target: after_return,
-            false_target: call,
-        });
+        self.put_get_method(method, iterator.object, utf16!("return").into(), after_return, call);
         self.bind_label(call);
         let result = self.held_register();
-        let call_feedback = self.next_call_feedback();
-        self.put(op::Call {
-            call_feedback,
-            dst: result,
-            callee: method,
-            this_value: iterator.object,
-            argument_count: 0,
-            arguments: &[],
-        });
+        self.put_call(result, method, iterator.object, &[]);
         // NB: The method is dead after the call, and the result once the await takes it.
         let received = CompletionRegisters {
             completion_type: method,
             value: result,
         };
         generate_await_with_completions(self, result, received)
+    }
+
+    /// Reads the method `name` of `object` into `dst` and jumps by whether there is one.
+    pub(super) fn put_get_method(
+        &mut self,
+        dst: Operand,
+        object: Operand,
+        name: Utf16View<'_>,
+        if_undefined: Label,
+        if_defined: Label,
+    ) {
+        let property = self.intern_property_key_text(name);
+        let cache = self.next_property_lookup_cache();
+        self.put(op::GetMethod {
+            dst,
+            object,
+            property,
+            cache,
+        });
+        self.put(op::JumpUndefined {
+            condition: dst,
+            true_target: if_undefined,
+            false_target: if_defined,
+        });
+    }
+
+    /// Calls `callee` with `arguments` and puts the result in `dst`.
+    pub(super) fn put_call(&mut self, dst: Operand, callee: Operand, this_value: Operand, arguments: &[Operand]) {
+        let call_feedback = self.next_call_feedback();
+        self.put(op::Call {
+            call_feedback,
+            dst,
+            callee,
+            this_value,
+            argument_count: operand_list_count(arguments.len()),
+            arguments,
+        });
     }
 
     fn close_iterator_on_exit(&mut self, iterator: OpenIterator, done: Option<Operand>) {
