@@ -253,6 +253,10 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         Op::SameValue => inputs.after(f, format_args!("SameValue")),
         Op::StrictlyEquals { equal: true } => inputs.after(f, format_args!("StrictlyEquals")),
         Op::StrictlyEquals { equal: false } => inputs.after(f, format_args!("StrictlyInequals")),
+        Op::StringsEqual { equal: true } => inputs.after(f, format_args!("StringsEqual")),
+        Op::StringsEqual { equal: false } => inputs.after(f, format_args!("StringsNotEqual")),
+        Op::StringEqualsValue { equal: true } => inputs.after(f, format_args!("StringEqualsValue")),
+        Op::StringEqualsValue { equal: false } => inputs.after(f, format_args!("StringNotEqualsValue")),
         Op::TaggedEquals { equal: true } => inputs.after(f, format_args!("TaggedEquals")),
         Op::TaggedEquals { equal: false } => inputs.after(f, format_args!("TaggedNotEquals")),
         Op::ToBoolean => inputs.after(f, format_args!("ToBoolean")),
@@ -461,8 +465,6 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         | Op::CheckFloat64Int32
         | Op::Uint32ShiftRight
         | Op::Uint32ToFloat64
-        | Op::StringsEqual
-        | Op::StringEqualsValue
         | Op::IntegerToString
         | Op::CheckAppendableArray
         | Op::LoadElementsLength

@@ -211,8 +211,13 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                 //     iterations skip, stay there rather than run whenever the
                 //     loop is entered.
                 let rarely_runs = is_cold || (matches!(data.op, Op::ToBoolean) && !runs_every_iteration);
+                let may_call = properties.is_call
+                    || matches!(
+                        data.op,
+                        Op::StrictlyEquals { .. } | Op::StringsEqual { .. } | Op::StringEqualsValue { .. }
+                    );
                 let movable = !matches!(data.op, Op::Refine { .. })
-                    && !((properties.is_call || matches!(data.op, Op::StrictlyEquals { .. })) && rarely_runs)
+                    && !(may_call && rarely_runs)
                     && !properties.can_lazy_exit
                     && !properties.allocates
                     && properties.writes.is_empty()

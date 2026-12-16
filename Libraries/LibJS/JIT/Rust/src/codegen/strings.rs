@@ -16,31 +16,28 @@ use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
 use crate::ir::NodeId;
+use crate::ir::Op;
 use crate::ir::TypeofKind;
 use crate::ir::value;
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
-    /// `StringsEqual`: strings with the same bits are equal. Others are not
-    /// if both are interned (two interned strings are equal only if they are
-    /// the same string, like the interpreter's `string_compare`) or if their
-    /// lengths differ, and short strings (whose ASCII bytes are in their
-    /// storage word, so that equal ones have equal words) compare their
-    /// words. The others result in the empty value for `StringsEqual`.
-    /// `StringEqualsValue` checks the second operand's tag and compares
-    /// contents out of line, keeping each literal comparison in one block.
-    pub(in crate::codegen) fn emit_strings_equal(&mut self, node: NodeId, check_rhs: bool) {
+    /// Strings with the same bits are equal. Other strings are unequal if both
+    /// are interned or if their lengths differ. Short strings, whose ASCII bytes
+    /// are in their storage word, compare those words. The rest compare out of
+    /// line. With `check_rhs`, input 1 need not be a string.
+    pub(in crate::codegen) fn emit_strings_equal(&mut self, node: NodeId, equal: bool, check_rhs: bool) {
         let (lhs, rhs, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
         let left = self.temp(node, 0);
         let right = self.temp(node, 1);
-        let (equal, not_equal, slow, done) = (
+        let (same, different, slow, done) = (
             self.masm.new_label(),
             self.masm.new_label(),
             self.masm.new_label(),
             self.masm.new_label(),
         );
-        self.masm.branch64(Condition::Equal, lhs, rhs, equal);
+        self.masm.branch64(Condition::Equal, lhs, rhs, same);
         if check_rhs {
-            self.branch_on_tag(Condition::NotEqual, rhs, value::STRING_TAG, right, not_equal);
+            self.branch_on_tag(Condition::NotEqual, rhs, value::STRING_TAG, right, different);
         }
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
@@ -54,13 +51,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .branch_test32(Condition::Zero, scratch, interned_mask, contents);
         self.masm.load8(scratch, &Address::new(right, is_interned));
         self.masm
-            .branch_test32(Condition::NonZero, scratch, interned_mask, not_equal);
+            .branch_test32(Condition::NonZero, scratch, interned_mask, different);
 
         self.masm.bind(contents);
         let length = layout.primitive_string_length as i32;
         self.masm.load32(scratch, &Address::new(left, length));
         self.masm
-            .branch32_memory(Condition::NotEqual, &Address::new(right, length), scratch, not_equal);
+            .branch32_memory(Condition::NotEqual, &Address::new(right, length), scratch, different);
         // NB: Strings without storage yet (deferred ones) have no short flag.
         let storage = layout.primitive_string_storage as i32;
         let short_flag = u32::from(layout.utf16_short_string_flag);
@@ -68,21 +65,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.load64(string, &Address::new(string, storage));
             self.masm.branch_test32(Condition::Zero, string, short_flag, slow);
         }
-        self.masm.branch64(Condition::NotEqual, left, right, not_equal);
-        self.masm.bind(equal);
-        self.masm.move_imm64(output, value::TRUE);
+        self.masm.branch64(Condition::NotEqual, left, right, different);
+        self.masm.bind(same);
+        self.masm.move_imm64(output, u64::from(equal));
         self.masm.jump(done);
-
-        if check_rhs {
-            self.deferred_same_value_calls.push((node, slow, done));
-        } else {
-            self.masm.bind(slow);
-            self.masm.move_imm64(output, value::EMPTY);
-            self.masm.jump(done);
-        }
-        self.masm.bind(not_equal);
-        self.masm.move_imm64(output, value::FALSE);
+        self.masm.bind(different);
+        self.masm.move_imm64(output, u64::from(!equal));
         self.masm.bind(done);
+        self.deferred_equality_calls.push((node, slow, done));
     }
 
     /// Object.is of unchanged values needs only a bit comparison. Different objects and
@@ -107,34 +97,38 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(equal);
         self.masm.move_imm64(output, 1);
         self.masm.bind(done);
-        self.deferred_same_value_calls.push((node, slow, done));
+        self.deferred_equality_calls.push((node, slow, done));
+    }
+
+    pub(super) fn emit_deferred_equality_calls(&mut self) {
+        for (node, slow, done) in self.deferred_equality_calls.take() {
+            self.annotate(super::CodeAnnotation::Deferred(node));
+            self.masm.bind(slow);
+            match self.graph.node(node).op {
+                // Loosely equal strings are strictly equal too.
+                Op::StringsEqual { equal } | Op::StringEqualsValue { equal } => self.emit_strictly_equals(node, equal),
+                _ => self.emit_same_value_call(node),
+            }
+            self.masm.jump(done);
+        }
     }
 
     /// SameValue cannot run JavaScript or collect.
-    pub(super) fn emit_deferred_same_value_calls(&mut self) {
-        for (node, slow, done) in self.deferred_same_value_calls.take() {
-            self.annotate(super::CodeAnnotation::Deferred(node));
-            self.masm.bind(slow);
-            let output = self.output(node);
-            let saved = self.registers_live_across_call(node);
-            self.emit_save_registers(&saved);
-            // Either input may be in an argument register.
-            let args = M::ARGUMENT_GPRS;
-            self.masm.move64(self.pinned.scratch, self.input(node, 1));
-            self.masm.move64(args[2], self.input(node, 0));
-            self.masm.move64(args[3], self.pinned.scratch);
-            self.masm.move64(args[0], self.pinned.vm);
-            self.masm.move_imm64(args[1], value::UNDEFINED);
-            let helper = (self.runtime.helper_calls.0)(crate::snapshot::Intrinsic::ObjectIs);
-            self.masm.call_absolute(helper);
-            if matches!(self.graph.node(node).op, crate::ir::Op::SameValue) {
-                self.masm.move32(output, M::RETURN_GPRS[0]);
-            } else {
-                self.emit_box_bool(output, M::RETURN_GPRS[0]);
-            }
-            self.emit_restore_registers(&saved, None);
-            self.masm.jump(done);
-        }
+    fn emit_same_value_call(&mut self, node: NodeId) {
+        let output = self.output(node);
+        let saved = self.registers_live_across_call(node);
+        self.emit_save_registers(&saved);
+        // Either input may be in an argument register.
+        let args = M::ARGUMENT_GPRS;
+        self.masm.move64(self.pinned.scratch, self.input(node, 1));
+        self.masm.move64(args[2], self.input(node, 0));
+        self.masm.move64(args[3], self.pinned.scratch);
+        self.masm.move64(args[0], self.pinned.vm);
+        self.masm.move_imm64(args[1], value::UNDEFINED);
+        let helper = (self.runtime.helper_calls.0)(crate::snapshot::Intrinsic::ObjectIs);
+        self.masm.call_absolute(helper);
+        self.masm.move32(output, M::RETURN_GPRS[0]);
+        self.emit_restore_registers(&saved, None);
     }
 
     /// Strict equality cannot run JavaScript or collect.
