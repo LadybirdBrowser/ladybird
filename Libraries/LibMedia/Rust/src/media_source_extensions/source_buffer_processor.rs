@@ -7,10 +7,10 @@
 use crate::demuxer_scan_state::BufferedRangesPolicy;
 use crate::time_ranges::TrackBufferedRanges;
 use ak::time::Duration;
-use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
+use libipc_rust::wire::{Decode, Encode};
 
 // https://w3c.github.io/media-source/#dom-appendmode
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Encode, Decode)]
 #[repr(u8)]
 pub enum AppendMode {
     Segments,
@@ -18,7 +18,7 @@ pub enum AppendMode {
 }
 
 // https://w3c.github.io/media-source/#dfn-append-state
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Encode, Decode)]
 #[repr(u8)]
 pub enum AppendState {
     WaitingForSegment,
@@ -67,43 +67,6 @@ impl Default for PublishedState {
             capacity_bytes: 0,
             evictable_bytes: 0,
             evictable_bytes_position: Duration::zero(),
-        }
-    }
-}
-
-impl Encode for AppendMode {
-    fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        encoder.encode(&(*self as u8))
-    }
-}
-
-impl Decode for AppendMode {
-    const MIN_ENCODED_SIZE: usize = size_of::<u8>();
-
-    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        match decoder.decode::<u8>()? {
-            0 => Ok(Self::Segments),
-            1 => Ok(Self::Sequence),
-            _ => Err(DecodeError::InvalidValue("IPC: Invalid append mode")),
-        }
-    }
-}
-
-impl Encode for AppendState {
-    fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        encoder.encode(&(*self as u8))
-    }
-}
-
-impl Decode for AppendState {
-    const MIN_ENCODED_SIZE: usize = size_of::<u8>();
-
-    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        match decoder.decode::<u8>()? {
-            0 => Ok(Self::WaitingForSegment),
-            1 => Ok(Self::ParsingInitSegment),
-            2 => Ok(Self::ParsingMediaSegment),
-            _ => Err(DecodeError::InvalidValue("IPC: Invalid append state")),
         }
     }
 }
