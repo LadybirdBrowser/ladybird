@@ -4484,13 +4484,26 @@ impl<'context> InlineFormattingContext<'context> {
             }
         }
 
-        for line_index in 0..self.line_data().line_boxes.len() {
-            if self.line_data().line_boxes[line_index].has_block_level_box {
+        self.place_atomic_inlines();
+        self.register_contained_abspos_children(&absolute_boxes, lines_are_fragmented);
+        // Every piece belongs to an inline box the iterator entered. Without one there are
+        // no edges to collect and no inline containing block to find for a positioned box.
+        if self.run.fragments.is_some() && !iterator.entered_inline_boxes().is_empty() {
+            self.compute_inline_box_pieces();
+        }
+        line_builder.remove_last_line_if_empty();
+        self.parent.append_floating_boxes(floating_boxes_after_clamp_point);
+    }
+
+    fn place_atomic_inlines(&self) {
+        if self.placed_atomic_inlines.borrow().is_empty() {
+            return;
+        }
+        for (line_index, line) in self.line_data().line_boxes.iter().enumerate() {
+            if line.has_block_level_box {
                 continue;
             }
-            let fragment_count = self.line_data().line_boxes[line_index].fragments.len();
-            for fragment_index in 0..fragment_count {
-                let fragment = &self.line_data().line_boxes[line_index].fragments[fragment_index];
+            for fragment in &line.fragments {
                 if !fragment.is_atomic_inline {
                     continue;
                 }
@@ -4514,13 +4527,6 @@ impl<'context> InlineFormattingContext<'context> {
                 );
             }
         }
-
-        self.register_contained_abspos_children(&absolute_boxes, lines_are_fragmented);
-        if self.run.fragments.is_some() {
-            self.compute_inline_box_pieces();
-        }
-        line_builder.remove_last_line_if_empty();
-        self.parent.append_floating_boxes(floating_boxes_after_clamp_point);
     }
 
     fn register_contained_abspos_children(&self, absolute_boxes: &[Node], lines_are_fragmented: bool) {
@@ -4612,7 +4618,8 @@ impl<'context> InlineFormattingContext<'context> {
         if self.text_box_trim_sides.end && self.fragmentainer_stop_token.borrow().is_none() {
             self.trim_block_end_of_last_formatted_line();
         }
-        if self.run.fragments.is_some() {
+        // Every inline box that parents fragments gets a piece.
+        if !self.line_data.get_mut().inline_box_pieces.is_empty() {
             self.fold_inline_ancestor_relative_insets_into_line_data();
             self.register_inline_anchor_candidates();
         }
@@ -4950,11 +4957,6 @@ impl<'context> InlineFormattingContext<'context> {
     /// so everything that reads static offsets has already read them.
     fn fold_inline_ancestor_relative_insets_into_line_data(&self) {
         let mut data = self.line_data_mut();
-        // Every inline box that parents fragments gets a piece, so no pieces
-        // means no fragment has an inline ancestor and every chain is empty.
-        if data.inline_box_pieces.is_empty() {
-            return;
-        }
         let mut accumulated_relative_offset_by_chain_start = HashMap::<Node, FfiCssPixelPoint>::default();
         let mut accumulated_relative_offset_from = |first_ancestor: Node| -> FfiCssPixelPoint {
             *accumulated_relative_offset_by_chain_start
