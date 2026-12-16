@@ -2586,7 +2586,6 @@ void Page::invalidate_style_for_preference_change()
 
     auto invalidate_document = [](DOM::Document& document) {
         document.record_style_environment_change(DOM::StyleEnvironmentChange::ColorScheme | DOM::StyleEnvironmentChange::MediaFeatures);
-        document.set_needs_media_query_evaluation();
         document.update_favicon(HTML::FaviconChangeCause::MediaQuery);
     };
 

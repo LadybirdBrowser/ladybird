@@ -2882,6 +2882,8 @@ void Document::set_needs_mathml_and_svg_user_agent_style_sheets()
 void Document::record_style_environment_change(StyleEnvironmentChange changes)
 {
     bump_style_environment_version();
+    if (has_flag(changes, StyleEnvironmentChange::MediaFeatures))
+        set_needs_media_query_evaluation();
     // NB: An engine created later starts from the environment as it is then.
     if (auto* style_computer = style_computer_if_created())
         CSS::StyleEngineFFI::style_engine_record_environment_change(style_computer->style_engine().host(), to_underlying(changes));
