@@ -14,7 +14,7 @@ use ak::time::MonotonicTime;
 use crate::response_router::{ResponseKey, ResponseRouter, ResponseSlot, WaitError};
 use crate::transport::{ReceivedMessage, Transport, lock};
 use crate::wire::{
-    Decode, DecodeError, Decoder, DispatchError, EncodeError, Endpoint, EndpointMessage, SyncMessage,
+    Decode, DecodeError, Decoder, DispatchError, EncodeError, Endpoint, EndpointMessage, Misbehavior, SyncMessage,
     decode_message_header,
 };
 
@@ -76,6 +76,7 @@ pub struct Connection<Local: Endpoint, Peer: Endpoint> {
     // Held from making a request's response slot until the request is posted, so that slots queue in wire order.
     request_order: Mutex<()>,
     was_closed: AtomicBool,
+    peer_misbehavior: Mutex<Option<String>>,
     endpoints: PhantomData<fn() -> (Local, Peer)>,
 }
 
@@ -104,6 +105,7 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
             messages_taken_for_dispatch: Mutex::new(VecDeque::new()),
             request_order: Mutex::new(()),
             was_closed: AtomicBool::new(false),
+            peer_misbehavior: Mutex::new(None),
             endpoints: PhantomData,
         });
         let dispatcher = Dispatcher {
@@ -177,6 +179,12 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
         self.transport.is_open()
     }
 
+    /// What the peer did that closed the connection: send a message that did not decode, or one that the handler
+    /// refused. None if the connection is open, or was closed for another reason.
+    pub fn peer_misbehavior(&self) -> Option<String> {
+        lock(&self.peer_misbehavior).clone()
+    }
+
     /// Whether a thread is blocked in `wait_for_message()`. Tests use this to act once a wait is under way.
     #[doc(hidden)]
     pub fn has_blocked_wait_for_message(&self) -> bool {
@@ -195,6 +203,11 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
         self.transport.close();
         drop(self.transport.take_incoming());
         drop(std::mem::take(&mut *lock(&self.messages_taken_for_dispatch)));
+    }
+
+    fn close_over_peer_misbehavior(&self, what_the_peer_did: String) {
+        *lock(&self.peer_misbehavior) = Some(what_the_peer_did);
+        self.close();
     }
 
     /// As `close()`, once every message posted so far is sent.
@@ -241,7 +254,7 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
         let decoded = decode_message_header(&mut decoder).and_then(|_| decoder.decode());
         decoded.map_err(|error| {
             ak::warnln!("IPC: Closing a connection that sent a malformed response: {error:?}");
-            self.close();
+            self.close_over_peer_misbehavior(format!("Message does not decode: {error:?}"));
             RequestError::Decode(error)
         })
     }
@@ -282,7 +295,15 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
                 }
                 Err(error) => {
                     ak::warnln!("IPC: Closing a connection over a message: {error:?}");
-                    self.connection.close();
+                    match error {
+                        DispatchError::Decode(error) => self
+                            .connection
+                            .close_over_peer_misbehavior(format!("Message does not decode: {error:?}")),
+                        DispatchError::Misbehavior(Misbehavior(what_the_peer_did)) => self
+                            .connection
+                            .close_over_peer_misbehavior(what_the_peer_did.to_string()),
+                        DispatchError::EncodeResponse(_) => self.connection.close(),
+                    }
                     self.finish(handler);
                 }
             }
@@ -374,7 +395,8 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
     fn decode_or_close(&mut self, message: ReceivedMessage) -> Option<Result<Local::Message, ConnectionClosed>> {
         Some(self.decode(message)?.map_err(|error| {
             ak::warnln!("IPC: Closing a connection that sent a malformed message: {error:?}");
-            self.connection.close();
+            self.connection
+                .close_over_peer_misbehavior(format!("Message does not decode: {error:?}"));
             self.is_closed = true;
             ConnectionClosed
         }))

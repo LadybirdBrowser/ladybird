@@ -34,6 +34,8 @@ use std::thread::JoinHandle;
 
 type ClientConnection = Connection<video_decoder_server::Endpoint, video_decoder_client::Endpoint>;
 type ClientDispatcherSlot = DispatcherSlot<video_decoder_server::Endpoint, video_decoder_client::Endpoint>;
+// Told what the client did, if the connection was closed over a message of the client.
+type OnDeath = Box<dyn FnOnce(Option<String>) + Send>;
 
 struct Submission {
     generation: u32,
@@ -522,7 +524,7 @@ pub struct VideoDecoderServerConnection {
     dispatcher: ClientDispatcherSlot,
     died: AtomicBool,
     weakable: Mutex<Option<ThreadSafeWeakable<VideoDecoderServerConnection>>>,
-    on_death: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    on_death: Mutex<Option<OnDeath>>,
 
     event_loop: EventLoopHandle,
     hosted_decoders: &'static [VideoDecoderRegistration],
@@ -574,7 +576,7 @@ impl VideoDecoderServerConnection {
         connection
     }
 
-    pub fn set_on_death(&self, on_death: Option<Box<dyn FnOnce() + Send>>) {
+    pub fn set_on_death(&self, on_death: Option<OnDeath>) {
         *self.on_death.lock().unwrap() = on_death;
     }
 
@@ -614,7 +616,7 @@ impl VideoDecoderServerConnection {
         // A process that exits here does not wait for its decoders, which may be stuck on their device for good.
         let on_death = self.on_death.lock().unwrap().take();
         if let Some(on_death) = on_death {
-            on_death();
+            on_death(self.connection.peer_misbehavior());
         }
         // The client may still be showing frames in the slots held for it, so nothing may decode into them anymore.
         let sessions = std::mem::take(&mut *self.sessions.lock().unwrap());
