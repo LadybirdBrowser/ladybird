@@ -1,0 +1,75 @@
+Ladybird moves a collapsed caret visually inside an Arabic run in
+an input, textarea or editable element. In Firefox 151.0 and WebKit
+26.5 on macOS, Left advanced the offset even in an LTR field. Chrome
+159.0.8154.58 followed the field direction. All three agreed on the RTL
+override across a nested span.
+
+Gecko chooses visual movement in nsFrameSelection::MoveCaret(). WebKit
+uses the visual position in FrameSelection::modifyMovingRight(). Blink’s
+SelectionModifier::ModifyMovingRight() can use the line direction.
+Ladybird follows the enclosing direction for Shift selection like Chrome
+and WebKit, so extending across a run boundary keeps the same anchor.
+
+Ladybird scrolls the focus into view when Left or Right moves the
+caret through a run whose direction differs from the editing host.
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 all scrolled an
+RTL host to show the caret in Latin text on macOS. Blink calls
+FrameSelection::RevealSelection(), WebKit calls FrameSelection::
+revealSelection() and Gecko scrolls the focus region into view in
+nsFrameSelection::MoveCaret().
+
+Ladybird checks the whole rendered line when moving across a run
+whose direction differs from the editing host. With Hebrew and Latin
+in adjacent spans, repeated arrow keys reached the far end of the
+Latin span in Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5
+on macOS. Their intermediate offsets differed.
+
+Ladybird follows the visual order within the Hebrew span, as WebKit
+does in FrameSelection::modifyMovingRight(). In Blink, the line
+direction can determine which way to move in SelectionModifier::
+ModifyMovingRight(). Gecko uses the frame at the focus to resolve
+the movement in nsFrameSelection::MoveCaret().
+
+Ladybird checks that the focus is editable before moving the caret
+directly to a visual offset in an editing host. This keeps the same
+restriction as the editing host’s logical character movement.
+
+In source, Blink’s SelectionModifier::ModifyMovingForward() can skip
+editing boundaries and WebKit’s FrameSelection::modifyMovingForward()
+restricts crossing them. Gecko’s nsFrameSelection::MoveCaret() passes
+an ancestor limiter to SelectionMovementUtils::PeekOffsetForCaretMove().
+Ladybird rejects a non-editable starting point before applying the
+step, even when the destination is in the same text node.
+
+Ladybird collapses a range according to the direction at each end.
+In an LTR editor, Left takes the end of the range if both offsets
+are inside RTL runs, even separate ones. At the edges of an embedded
+run, Left takes the start. Shift+Right extends backward in an RTL
+editor, even in Latin text. Chrome 159 and WebKit 26.5 agree.
+
+Blink compares both ends in SelectionModifier::DirectionOfSelection()
+and uses the block direction in ModifyExtendingRightInternal() and
+ModifyExtendingLeftInternal() when visual movement is off. WebKit
+uses FrameSelection::directionOfSelection(), modifyExtendingRight()
+and modifyExtendingLeft(). Firefox 151 differed on both operations.
+In Gecko, Selection::Modify() collapses to the focus before calling
+nsFrameSelection::MoveCaret() for a move, and requests visual movement
+for both physical directions.
+
+Ladybird uses the visual order of a Hebrew run even when it fills
+an LTR paragraph. For three letters, Right visits offsets 0, 2, 1
+and 3, then enters the next editable text. Left visits 3, 1, 2 and
+0, then stops at the start of the editor. Both the arrow keys and
+Selection.modify() take the same steps in character_arrow_step().
+
+WebKit 26.5 took those steps in FrameSelection::modifyMovingRight()
+and modifyMovingLeft(), which use VisiblePosition::right() and left().
+Chrome 159.0.8154.59 agreed on both exits but used offsets 1 and 2
+in logical order on the way right. Blink uses LineDirectionOfFocus()
+in SelectionModifier::ModifyMovingRight() and ModifyMovingLeft().
+
+Firefox 151.0 moved from 0 to the next editor on Right and to 1
+on Left. From 3 it moved to 2 on Right and stayed at 3 on Left.
+Gecko requests visual movement in Selection::Modify(). Its call
+to nsFrameSelection::MoveCaret() passes the resolved direction on
+to SelectionMovementUtils::PeekOffsetForCaretMove().
