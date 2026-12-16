@@ -124,9 +124,11 @@ static StringView exception_name(u32 code)
     }
 }
 
-static bool is_crash(int exit_status)
+static bool is_crash(int exit_status, FailureKind recorded_failure)
 {
-    return exit_status != 0 && exit_status != 1 && static_cast<u32>(exit_status) != static_cast<u32>(STATUS_CONTROL_C_EXIT);
+    if (exit_status == 1)
+        return recorded_failure == FailureKind::MainReturnedError;
+    return exit_status != 0 && static_cast<u32>(exit_status) != static_cast<u32>(STATUS_CONTROL_C_EXIT);
 }
 
 static void append_termination(StringBuilder& builder, int exit_status)
@@ -220,10 +222,12 @@ static StringView signal_name(int signal)
 }
 
 // A process that was interrupted, asked to stop or killed did not crash.
-static bool is_crash(int wait_status)
+static bool is_crash(int wait_status, FailureKind recorded_failure)
 {
     if (WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == 0)
         return false;
+    if (WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == 1)
+        return recorded_failure == FailureKind::MainReturnedError;
     return !WIFSIGNALED(wait_status) || (WTERMSIG(wait_status) != SIGINT && WTERMSIG(wait_status) != SIGTERM && WTERMSIG(wait_status) != SIGKILL);
 }
 
@@ -351,7 +355,9 @@ static Optional<StringView> assertion_prefix(FailureKind kind)
 // launch that formats and stores it.
 ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optional<UnixDateTime> crashed_at)
 {
-    if (!is_crash(exit_status))
+    ReportHeader header;
+    auto has_header = read_record(*m_file, &header, sizeof(header), 0) && header.magic == report_magic;
+    if (!is_crash(exit_status, has_header ? header.assertion.kind : FailureKind::None))
         return {};
 
     auto crashed_time = crashed_at.value_or(UnixDateTime::now());
@@ -401,8 +407,6 @@ ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optiona
         builder.append('\n');
     };
 
-    ReportHeader header;
-    auto has_header = read_record(*m_file, &header, sizeof(header), 0) && header.magic == report_magic;
     if (has_header) {
         append_captured_reason(builder, header);
 #if !defined(AK_OS_WINDOWS)

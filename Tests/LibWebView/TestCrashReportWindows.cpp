@@ -128,7 +128,24 @@ TEST_CASE(exits_that_are_not_crashes_leave_no_report)
         auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
         MUST(report->save(static_cast<int>(exit_code), test_directory()));
     }
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
+    auto exit_code = crash_child(*report, "exit-with-1"sv);
+    EXPECT_EQ(exit_code, 1u);
+    MUST(report->save(static_cast<int>(exit_code), test_directory()));
     EXPECT(report_paths().is_empty());
+}
+
+TEST_CASE(an_error_returned_from_main_is_reported_with_its_text)
+{
+    cleanup();
+    ScopeGuard guard = cleanup;
+
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
+    auto exit_code = crash_child(*report, "main-error"sv);
+    EXPECT_EQ(exit_code, 1u);
+    auto text = saved_report_text(*report, exit_code);
+    EXPECT(text.contains("\nExit code: 1\n"sv));
+    EXPECT(text.contains("\nMain returned error: CreateFileW: Access is denied. (error=5)\n"sv));
 }
 
 TEST_CASE(a_crash_without_a_record_leaves_a_minimal_report)

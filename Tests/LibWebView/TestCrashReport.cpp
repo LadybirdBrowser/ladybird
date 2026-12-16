@@ -335,6 +335,15 @@ TEST_CASE(intentional_termination_does_not_create_a_report)
     }
 }
 
+TEST_CASE(exit_with_code_1_without_an_error_from_main_does_not_create_a_report)
+{
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
+    auto status = crash_child_running(*report, [] { _exit(1); });
+    EXPECT(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 1);
+    EXPECT(!saved_report_text(*report, status).has_value());
+}
+
 TEST_CASE(missing_or_malformed_capture_produces_a_minimal_report)
 {
     auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
