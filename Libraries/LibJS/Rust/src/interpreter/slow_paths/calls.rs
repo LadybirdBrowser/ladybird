@@ -172,12 +172,10 @@ pub fn new_class(
     let element_keys = element_keys.values();
     let element_keys = &*element_keys;
 
-    let outer_environment = vm.running_execution_context_ref().lexical_environment.get();
-
-    let class_environment = instruction
-        .class_environment
-        .get()
-        .map_or(outer_environment, |_| Some(values.class_environment.as_environment()));
+    let class_environment = instruction.class_environment.get().map_or_else(
+        || vm.lexical_environment(),
+        |_| Some(values.class_environment.as_environment()),
+    );
     let executable = vm.current_executable();
     let blueprint = executable.class_blueprint(instruction.class_blueprint_index);
 
@@ -204,7 +202,6 @@ pub fn new_class(
             blueprint,
             executable,
             class_environment,
-            outer_environment,
             heritage,
             element_keys,
             binding_name.as_ref(),
