@@ -596,14 +596,7 @@ fn call_from_jit_or_generic(
     if let Some(control) = call_from_jit(vm, site, callee, this_value, arguments, unwrap_depth) {
         return control;
     }
-    match execute_asm_call(
-        CallType::Call,
-        vm,
-        callee,
-        this_value,
-        arguments,
-        crate::bytecode::property_access::Strict::No,
-    ) {
+    match execute_asm_call(CallType::Call, vm, callee, this_value, arguments) {
         Ok(result) => site.store_result(result),
         Err(throw) => handle_asm_exception(vm, site.pc, throw.value()),
     }

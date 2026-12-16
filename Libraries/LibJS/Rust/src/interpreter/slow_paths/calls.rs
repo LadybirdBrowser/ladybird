@@ -53,16 +53,16 @@ use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::shared_function_instance_data::{ClassFieldInitializerName, ConstructorKind, FunctionKind};
 
-/// Op::CallType: how a call instruction calls its callee.
+/// How a call instruction calls its callee.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CallType {
     Call,
     Construct,
-    DirectEval,
+    DirectEval(CallerMode),
 }
 
-fn caller_mode_of(strict: Strict) -> CallerMode {
-    if strict == Strict::Yes {
+fn caller_mode_at(vm: &Vm, pc: u32) -> CallerMode {
+    if strict_at(vm, pc) == Strict::Yes {
         CallerMode::Strict
     } else {
         CallerMode::NonStrict
@@ -233,13 +233,13 @@ fn throw_type_error_for_asm_callee(vm: &Vm, callee: Value, callee_type: &str) ->
 }
 
 pub(crate) fn throw_if_needed_for_asm_call(vm: &Vm, callee: Value, call_type: CallType) -> ThrowCompletionOr<()> {
-    if (call_type == CallType::Call || call_type == CallType::DirectEval) && !callee.is_function() {
-        return throw_type_error_for_asm_callee(vm, callee, "function");
+    match call_type {
+        CallType::Call | CallType::DirectEval(_) if !callee.is_function() => {
+            throw_type_error_for_asm_callee(vm, callee, "function")
+        }
+        CallType::Construct if !callee.is_constructor() => throw_type_error_for_asm_callee(vm, callee, "constructor"),
+        _ => Ok(()),
     }
-    if call_type == CallType::Construct && !callee.is_constructor() {
-        return throw_type_error_for_asm_callee(vm, callee, "constructor");
-    }
-    Ok(())
 }
 
 /// Whether `callee` is the realm's %eval%, which makes a direct eval call evaluate its argument.
@@ -306,21 +306,23 @@ fn execute_call(
     this_value: Value,
     argument_count: u32,
     fill_arguments: impl FnOnce(&[Cell<Value>]),
-    strict: Strict,
 ) -> ThrowCompletionOr<Value> {
     throw_if_needed_for_asm_call(vm, callee, call_type)?;
 
     let function = callee.as_function();
-    with_callee_context(vm, function, argument_count, fill_arguments, |callee_context| {
-        if call_type == CallType::DirectEval && is_intrinsic_eval_function(vm, callee) {
-            return perform_eval(vm, callee_context.argument(0), caller_mode_of(strict), EvalMode::Direct);
-        }
-        if call_type == CallType::Construct {
-            let result = internal_construct(vm, function, callee_context, function)?;
-            return Ok(Value::from_object(result));
-        }
-        internal_call(vm, function, callee_context, this_value)
-    })
+    with_callee_context(
+        vm,
+        function,
+        argument_count,
+        fill_arguments,
+        |callee_context| match call_type {
+            CallType::DirectEval(caller_mode) if is_intrinsic_eval_function(vm, callee) => {
+                perform_eval(vm, callee_context.argument(0), caller_mode, EvalMode::Direct)
+            }
+            CallType::Call | CallType::DirectEval(_) => internal_call(vm, function, callee_context, this_value),
+            CallType::Construct => internal_construct(vm, function, callee_context, function).map(Value::from_object),
+        },
+    )
 }
 
 #[inline(never)]
@@ -330,7 +332,6 @@ pub(crate) fn execute_asm_call(
     callee: Value,
     this_value: Value,
     arguments: &[Value],
-    strict: Strict,
 ) -> ThrowCompletionOr<Value> {
     execute_call(
         call_type,
@@ -339,7 +340,6 @@ pub(crate) fn execute_asm_call(
         this_value,
         argument_count_of(arguments.len()),
         |slots| fill_from_values(slots, arguments),
-        strict,
     )
 }
 
@@ -390,14 +390,7 @@ pub fn call(
     values.dst = asm_try!(
         vm,
         pc,
-        execute_asm_call(
-            CallType::Call,
-            vm,
-            values.callee,
-            values.this_value,
-            arguments,
-            strict_at(vm, pc),
-        )
+        execute_asm_call(CallType::Call, vm, values.callee, values.this_value, arguments)
     );
     feedback::record_call_value(vm, instruction.call_feedback, values.dst);
     SlowPathControl::continue_at(pc + instruction.length())
@@ -415,12 +408,11 @@ pub fn call_direct_eval(
         vm,
         pc,
         execute_asm_call(
-            CallType::DirectEval,
+            CallType::DirectEval(caller_mode_at(vm, pc)),
             vm,
             values.callee,
             values.this_value,
             arguments,
-            strict_at(vm, pc),
         )
     );
     feedback::record_call_value(vm, instruction.call_feedback, values.dst);
@@ -433,7 +425,6 @@ fn call_with_argument_array_impl(
     callee: Value,
     this_value: Value,
     arguments: Value,
-    strict: Strict,
 ) -> ThrowCompletionOr<Value> {
     let arguments = as_array_exotic_object(arguments);
     execute_call(
@@ -443,7 +434,6 @@ fn call_with_argument_array_impl(
         this_value,
         arguments.indexed_array_like_size(),
         |slots| fill_from_array(slots, arguments),
-        strict,
     )
 }
 
@@ -457,14 +447,7 @@ pub fn call_with_argument_array(
     values.dst = asm_try!(
         vm,
         pc,
-        call_with_argument_array_impl(
-            CallType::Call,
-            vm,
-            values.callee,
-            values.this_value,
-            values.arguments,
-            strict_at(vm, pc),
-        )
+        call_with_argument_array_impl(CallType::Call, vm, values.callee, values.this_value, values.arguments)
     );
     feedback::record_call_value(vm, instruction.call_feedback, values.dst);
     SlowPathControl::continue_at(pc + op::CallWithArgumentArray::LENGTH)
@@ -536,7 +519,7 @@ pub fn call_with_rest_arguments(
         *dst = asm_try!(
             vm,
             pc,
-            execute_asm_call(CallType::Call, vm, callee, this_value, arguments, strict_at(vm, pc))
+            execute_asm_call(CallType::Call, vm, callee, this_value, arguments)
         );
         feedback::record_call_value(vm, instruction.call_feedback, *dst);
         SlowPathControl::continue_at(return_pc)
@@ -554,12 +537,11 @@ pub fn call_direct_eval_with_argument_array(
         vm,
         pc,
         call_with_argument_array_impl(
-            CallType::DirectEval,
+            CallType::DirectEval(caller_mode_at(vm, pc)),
             vm,
             values.callee,
             values.this_value,
             values.arguments,
-            strict_at(vm, pc),
         )
     );
     feedback::record_call_value(vm, instruction.call_feedback, values.dst);
@@ -620,14 +602,7 @@ pub fn call_construct(
     values.dst = asm_try!(
         vm,
         pc,
-        execute_asm_call(
-            CallType::Construct,
-            vm,
-            values.callee,
-            Value::UNDEFINED,
-            arguments,
-            strict_at(vm, pc),
-        )
+        execute_asm_call(CallType::Construct, vm, values.callee, Value::UNDEFINED, arguments)
     );
     feedback::record_call_value(vm, instruction.call_feedback, values.dst);
     SlowPathControl::continue_at(pc + instruction.length())
@@ -654,7 +629,6 @@ pub fn call_construct_with_argument_array(
             values.callee,
             Value::UNDEFINED,
             values.arguments,
-            strict_at(vm, pc),
         )
     );
     feedback::record_call_value(vm, instruction.call_feedback, values.dst);
