@@ -373,7 +373,6 @@
                 }
 
                 element.replaceChildren(...children);
-                element.title = download.url;
             }
 
             function updateProgress(progress, download) {
@@ -534,6 +533,7 @@
                     downloadRows.set(download.id, row);
                 }
                 row.className = `download-entry ${download.status}`;
+                row.title = download.url;
                 const openable = isOpenable(download);
                 row.classList.toggle("missing", download.fileIsMissing);
                 row.classList.toggle("openable", openable);
