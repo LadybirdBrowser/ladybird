@@ -74,8 +74,8 @@ describe("Object.prototype.hasOwnProperty", () => {
 
         // Dictionaries change their properties without changing their shape.
         const dictionary = {};
-        for (let i = 0; i < 100; ++i) dictionary["p" + i] = i;
-        for (let i = 0; i < 100; ++i) delete dictionary["p" + i];
+        for (let i = 0; i < 200; ++i) dictionary["p" + i] = i;
+        for (let i = 0; i < 200; ++i) delete dictionary["p" + i];
         for (let i = 0; i < iterations; ++i) {
             expect(has(dictionary, "late")).toBeFalse();
             dictionary.late = i;
@@ -175,8 +175,8 @@ describe("the in operator", () => {
             return key in object;
         }
         const dictionary = {};
-        for (let i = 0; i < 100; ++i) dictionary["p" + i] = i;
-        for (let i = 0; i < 100; ++i) delete dictionary["p" + i];
+        for (let i = 0; i < 200; ++i) dictionary["p" + i] = i;
+        for (let i = 0; i < 200; ++i) delete dictionary["p" + i];
         const base = { inherited: 1 };
         const child = Object.create(base);
         child.own = 2;

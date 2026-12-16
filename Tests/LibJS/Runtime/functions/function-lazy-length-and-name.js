@@ -201,11 +201,11 @@ describe("own properties of functions that never had them looked at", () => {
 
     test("many added properties", () => {
         const f = () => {};
-        for (let i = 0; i < 100; ++i) f["p" + i] = i;
+        for (let i = 0; i < 200; ++i) f["p" + i] = i;
         const names = Object.getOwnPropertyNames(f);
-        expect(names.length).toBe(102);
+        expect(names.length).toBe(202);
         expect(names.slice(0, 3)).toEqual(["length", "name", "p0"]);
-        for (let i = 0; i < 100; ++i) expect(f["p" + i]).toBe(i);
+        for (let i = 0; i < 200; ++i) expect(f["p" + i]).toBe(i);
     });
 
     test("accessors and changed attributes of added properties survive", () => {

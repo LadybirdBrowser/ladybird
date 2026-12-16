@@ -60,7 +60,7 @@ describe("polymorphic property caches", () => {
             },
         };
         const dictionary = {};
-        for (let i = 0; i < 100; ++i) dictionary["p" + i] = i;
+        for (let i = 0; i < 200; ++i) dictionary["p" + i] = i;
         dictionary.value = "dictionary";
         const objects = [{ value: 1 }, withGetter, { missing: true }, dictionary];
         for (let round = 0; round < 3; ++round) {

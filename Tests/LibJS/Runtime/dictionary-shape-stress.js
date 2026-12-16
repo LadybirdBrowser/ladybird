@@ -11,53 +11,53 @@ describe("basic dictionary transition", () => {
         expect(sum).toBe(45);
     });
 
-    test("object transitions to dictionary after 64 properties", () => {
+    test("object transitions to dictionary after 128 properties", () => {
         const obj = {};
-        for (let i = 0; i < 100; i++) {
+        for (let i = 0; i < 200; i++) {
             obj["prop" + i] = i;
         }
         let sum = 0;
-        for (let i = 0; i < 100; i++) {
+        for (let i = 0; i < 200; i++) {
             sum += obj["prop" + i];
         }
-        expect(sum).toBe(4950);
+        expect(sum).toBe(19900);
     });
 
     test("property access works after dictionary transition", () => {
         const obj = {};
-        for (let i = 0; i < 65; i++) {
+        for (let i = 0; i < 129; i++) {
             obj["p" + i] = i;
         }
-        for (let i = 65; i < 100; i++) {
+        for (let i = 129; i < 200; i++) {
             obj["p" + i] = i;
         }
-        for (let i = 0; i < 100; i++) {
+        for (let i = 0; i < 200; i++) {
             expect(obj["p" + i]).toBe(i);
         }
     });
 
-    test("exact threshold (64 properties)", () => {
+    test("exact threshold (128 properties)", () => {
         const obj = {};
-        for (let i = 0; i < 64; i++) {
+        for (let i = 0; i < 128; i++) {
             obj["prop" + i] = i;
         }
         let sum = 0;
-        for (let i = 0; i < 64; i++) {
+        for (let i = 0; i < 128; i++) {
             sum += obj["prop" + i];
         }
-        expect(sum).toBe(2016);
+        expect(sum).toBe(8128);
 
-        obj.prop64 = 64;
-        expect(obj.prop64).toBe(64);
+        obj.prop128 = 128;
+        expect(obj.prop128).toBe(128);
         expect(obj.prop0).toBe(0);
-        expect(obj.prop63).toBe(63);
+        expect(obj.prop127).toBe(127);
     });
 });
 
 describe("IC caching with dictionary objects", () => {
     test("IC works with dictionary object (cacheable)", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -76,7 +76,7 @@ describe("IC caching with dictionary objects", () => {
 
     test("IC invalidation when dictionary is modified", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -98,7 +98,7 @@ describe("IC caching with dictionary objects", () => {
 
     test("IC invalidation when adding property to dictionary", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -115,7 +115,7 @@ describe("IC caching with dictionary objects", () => {
 
         const obj1 = {};
         const obj2 = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj1["p" + i] = i;
             obj2["p" + i] = i * 2;
         }
@@ -143,19 +143,19 @@ describe("property deletion (uncacheable dictionary)", () => {
 
     test("delete from dictionary makes it uncacheable", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
         delete obj.p50;
         expect(obj.p50).toBeUndefined();
         expect(obj.p0).toBe(0);
-        expect(obj.p69).toBe(69);
+        expect(obj.p139).toBe(139);
     });
 
     test("access after delete still works", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -164,17 +164,17 @@ describe("property deletion (uncacheable dictionary)", () => {
         delete obj.p30;
 
         let sum = 0;
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             if (obj["p" + i] !== undefined) {
                 sum += obj["p" + i];
             }
         }
-        expect(sum).toBe(2355);
+        expect(sum).toBe(9670);
     });
 
     test("re-add deleted property", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -187,15 +187,15 @@ describe("property deletion (uncacheable dictionary)", () => {
 
     test("delete all properties from dictionary", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             delete obj["p" + i];
         }
 
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             expect(obj["p" + i]).toBeUndefined();
         }
 
@@ -212,7 +212,7 @@ describe("mixed dictionary and non-dictionary access", () => {
 
         const small = { x: 1 };
         const large = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             large["p" + i] = i;
         }
         large.x = 100;
@@ -236,7 +236,7 @@ describe("mixed dictionary and non-dictionary access", () => {
         }
 
         const large = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             large["p" + i] = i;
         }
         large.value = 100;
@@ -260,7 +260,7 @@ describe("mixed dictionary and non-dictionary access", () => {
         }
         expect(sum).toBe(100);
 
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -275,22 +275,22 @@ describe("mixed dictionary and non-dictionary access", () => {
 describe("setters with dictionary objects", () => {
     test("set property on dictionary object", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
         obj.p0 = 999;
         expect(obj.p0).toBe(999);
 
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i * 2;
         }
 
         let sum = 0;
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             sum += obj["p" + i];
         }
-        expect(sum).toBe(4830);
+        expect(sum).toBe(19460);
     });
 
     test("setter IC on dictionary", () => {
@@ -299,7 +299,7 @@ describe("setters with dictionary objects", () => {
         }
 
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
         obj.target = 0;
@@ -316,26 +316,26 @@ describe("setters with dictionary objects", () => {
         }
 
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
-        for (let i = 70; i < 100; i++) {
+        for (let i = 140; i < 200; i++) {
             addProp(obj, "p" + i, i);
         }
 
         let sum = 0;
-        for (let i = 0; i < 100; i++) {
+        for (let i = 0; i < 200; i++) {
             sum += obj["p" + i];
         }
-        expect(sum).toBe(4950);
+        expect(sum).toBe(19900);
     });
 });
 
 describe("Object.defineProperty on dictionaries", () => {
     test("defineProperty on dictionary object", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -351,7 +351,7 @@ describe("Object.defineProperty on dictionaries", () => {
 
     test("reconfigure property on dictionary", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -367,7 +367,7 @@ describe("Object.defineProperty on dictionaries", () => {
 
     test("getter/setter on dictionary object", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -406,7 +406,7 @@ describe("dictionary objects with prototype chain", () => {
         const proto = { inherited: 42 };
         const obj = Object.create(proto);
 
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -418,7 +418,7 @@ describe("dictionary objects with prototype chain", () => {
         const grandparent = { deep: "value" };
         const parent = Object.create(grandparent);
 
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             parent["p" + i] = i;
         }
 
@@ -432,7 +432,7 @@ describe("dictionary objects with prototype chain", () => {
         const proto = { x: 1, y: 2 };
         const obj = Object.create(proto);
 
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -446,7 +446,7 @@ describe("dictionary objects with prototype chain", () => {
 describe("dictionary objects in different contexts", () => {
     test("dictionary object as 'this'", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
         obj.getValue = function () {
@@ -458,25 +458,25 @@ describe("dictionary objects in different contexts", () => {
 
     test("dictionary object with method calls", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
         obj.sum = function () {
             let s = 0;
-            for (let i = 0; i < 70; i++) {
+            for (let i = 0; i < 140; i++) {
                 s += this["p" + i];
             }
             return s;
         };
 
-        expect(obj.sum()).toBe(2415);
+        expect(obj.sum()).toBe(9730);
     });
 
     test("dictionary in array", () => {
         const arr = [];
         for (let j = 0; j < 5; j++) {
             const obj = {};
-            for (let i = 0; i < 70; i++) {
+            for (let i = 0; i < 140; i++) {
                 obj["p" + i] = i + j * 100;
             }
             obj.id = j;
@@ -491,14 +491,14 @@ describe("dictionary objects in different contexts", () => {
 
     test("dictionary object spread", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
         const copy = { ...obj };
 
         expect(copy.p0).toBe(0);
-        expect(copy.p69).toBe(69);
+        expect(copy.p139).toBe(139);
 
         copy.p0 = 999;
         expect(obj.p0).toBe(0);
@@ -506,47 +506,47 @@ describe("dictionary objects in different contexts", () => {
 
     test("Object.keys on dictionary", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
         const keys = Object.keys(obj);
-        expect(keys.length).toBe(70);
+        expect(keys.length).toBe(140);
         expect(keys[0]).toBe("p0");
-        expect(keys[69]).toBe("p69");
+        expect(keys[139]).toBe("p139");
     });
 
     test("Object.values on dictionary", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
         const values = Object.values(obj);
-        expect(values.length).toBe(70);
+        expect(values.length).toBe(140);
 
         let sum = 0;
         for (const v of values) {
             sum += v;
         }
-        expect(sum).toBe(2415);
+        expect(sum).toBe(9730);
     });
 
     test("Object.entries on dictionary", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
         const entries = Object.entries(obj);
-        expect(entries.length).toBe(70);
+        expect(entries.length).toBe(140);
         expect(entries[0][0]).toBe("p0");
         expect(entries[0][1]).toBe(0);
     });
 
     test("for...in on dictionary", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -554,14 +554,14 @@ describe("dictionary objects in different contexts", () => {
         for (const key in obj) {
             count++;
         }
-        expect(count).toBe(70);
+        expect(count).toBe(140);
     });
 });
 
 describe("stress tests", () => {
     test("rapid property addition/deletion", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -581,7 +581,7 @@ describe("stress tests", () => {
         const objects = [];
         for (let j = 0; j < 100; j++) {
             const obj = {};
-            for (let i = 0; i < 70; i++) {
+            for (let i = 0; i < 140; i++) {
                 obj["p" + i] = i + j;
             }
             objects.push(obj);
@@ -596,7 +596,7 @@ describe("stress tests", () => {
 
     test("dictionary with symbol properties", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -629,7 +629,7 @@ describe("stress tests", () => {
         obj.second = 2;
         obj.third = 3;
 
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -643,7 +643,7 @@ describe("stress tests", () => {
 describe("edge cases", () => {
     test("dictionary with frozen properties", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -658,7 +658,7 @@ describe("edge cases", () => {
 
     test("seal dictionary object", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -673,7 +673,7 @@ describe("edge cases", () => {
 
     test("freeze dictionary object", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -688,7 +688,7 @@ describe("edge cases", () => {
 
     test("dictionary with __proto__ property", () => {
         const obj = Object.create(null);
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -699,19 +699,19 @@ describe("edge cases", () => {
     test("hasOwnProperty on dictionary", () => {
         const proto = { inherited: 1 };
         const obj = Object.create(proto);
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
         expect(obj.hasOwnProperty("p0")).toBeTrue();
-        expect(obj.hasOwnProperty("p69")).toBeTrue();
+        expect(obj.hasOwnProperty("p139")).toBeTrue();
         expect(obj.hasOwnProperty("inherited")).toBeFalse();
         expect("inherited" in obj).toBeTrue();
     });
 
     test("propertyIsEnumerable on dictionary", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -726,7 +726,7 @@ describe("edge cases", () => {
 
     test("getOwnPropertyDescriptor on dictionary", () => {
         const obj = {};
-        for (let i = 0; i < 70; i++) {
+        for (let i = 0; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -742,7 +742,7 @@ describe("edge cases", () => {
         for (let i = 0; i < 5; i++) {
             obj["p" + i] = i;
         }
-        for (let i = 5; i < 70; i++) {
+        for (let i = 5; i < 140; i++) {
             obj["p" + i] = i;
         }
 
@@ -750,7 +750,7 @@ describe("edge cases", () => {
         const parsed = JSON.parse(json);
 
         expect(parsed.p0).toBe(0);
-        expect(parsed.p69).toBe(69);
+        expect(parsed.p139).toBe(139);
     });
 });
 
@@ -758,13 +758,13 @@ describe("constructor patterns with dictionaries", () => {
     test("class instance becoming dictionary", () => {
         class BigObject {
             constructor() {
-                for (let i = 0; i < 70; i++) {
+                for (let i = 0; i < 140; i++) {
                     this["p" + i] = i;
                 }
             }
             sum() {
                 let s = 0;
-                for (let i = 0; i < 70; i++) {
+                for (let i = 0; i < 140; i++) {
                     s += this["p" + i];
                 }
                 return s;
@@ -772,12 +772,12 @@ describe("constructor patterns with dictionaries", () => {
         }
 
         const obj = new BigObject();
-        expect(obj.sum()).toBe(2415);
+        expect(obj.sum()).toBe(9730);
     });
 
     test("multiple instances with same structure", () => {
         function BigThing(id) {
-            for (let i = 0; i < 70; i++) {
+            for (let i = 0; i < 140; i++) {
                 this["p" + i] = i * id;
             }
             this.id = id;

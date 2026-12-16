@@ -52,7 +52,7 @@ describe("stable shapes in JIT code", () => {
             return x + object.y;
         }
         const grow = object => {
-            for (let i = 0; i < 100; ++i) object["key" + i] = i;
+            for (let i = 0; i < 200; ++i) object["key" + i] = i;
             delete object.key0;
             object.y = 5;
         };

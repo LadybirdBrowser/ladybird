@@ -63,7 +63,7 @@ describe("objects sharing a shape", () => {
     test("dictionary objects", () => {
         const object = {};
         const expected = [];
-        for (let i = 0; i < 100; ++i) {
+        for (let i = 0; i < 200; ++i) {
             object["p" + i] = i;
             expected.push("p" + i);
         }
@@ -138,9 +138,9 @@ test("keys stay right as objects of the same shape change", () => {
     expect(Object.keys(withIndices)).toEqual(["0", "1", "b", "a"]);
 
     const dictionary = {};
-    for (let i = 0; i < 100; ++i) dictionary["k" + i] = i;
-    for (let i = 0; i < 98; ++i) delete dictionary["k" + i];
-    expect(Object.keys(dictionary)).toEqual(["k98", "k99"]);
+    for (let i = 0; i < 200; ++i) dictionary["k" + i] = i;
+    for (let i = 0; i < 198; ++i) delete dictionary["k" + i];
+    expect(Object.keys(dictionary)).toEqual(["k198", "k199"]);
     dictionary.z = 1;
-    expect(Object.keys(dictionary)).toEqual(["k98", "k99", "z"]);
+    expect(Object.keys(dictionary)).toEqual(["k198", "k199", "z"]);
 });
