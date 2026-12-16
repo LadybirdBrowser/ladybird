@@ -664,7 +664,6 @@ fn runtime() -> RuntimeInfo {
         create_arguments: create_arguments as *const () as u64,
         call_forwarding_arguments: call_forwarding_arguments as *const () as u64,
         finish_direct_call: direct_calls::finish_direct_call as *const () as u64,
-        no_yield_continuation: u32::MAX,
         heap_region_offset_mask: (1 << 48) - 1,
         primitive_storage_cage_base: PRIMITIVE_STORAGE_CAGE_BASE,
         shifted_is_cell_pattern: 0xFFF8 << 48,

@@ -12901,7 +12901,7 @@ asm_handler_Yield:
     mov x0, x20
     sub w1, w21, w26
     str w1, [x28, #64]
-    ldrb w9, [x21, #6]
+    ldrb w9, [x21, #5]
     ldr x10, [x27, x9, lsl #3]
 .Lasm_Yield.scalar_value_ready_0:
     mov x3, x10

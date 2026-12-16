@@ -17,7 +17,7 @@ block0:
   [  2b] End value:reg5
 
 
-disposeThenClose$b5369c8e async-disposal-iterator-close.js:2:22
+disposeThenClose$c3e13e79 async-disposal-iterator-close.js:2:22
   Registers: 16
   Blocks:    27
   Locals:    value~0, held~1
@@ -128,7 +128,7 @@ block25:
   [ 105] Throw src:reg9
 
 block26:
-  [ 107] Yield value:Undefined
+  [ 107] End value:Undefined
 
 Exception handlers:
   [  48 ..   4d] => handler block18
@@ -137,7 +137,7 @@ Exception handlers:
   [  c8 ..  101] => handler block24
 
 
-closeOnBreak$accc4c72 async-disposal-iterator-close.js:9:22
+closeOnBreak$db3e14d9 async-disposal-iterator-close.js:9:22
   Registers: 13
   Blocks:    21
   Locals:    value~0
@@ -220,7 +220,7 @@ block19:
   [  c7] Throw src:reg9
 
 block20:
-  [  c9] Yield value:Undefined
+  [  c9] End value:Undefined
 
 Exception handlers:
   [  48 ..   4b] => handler block12

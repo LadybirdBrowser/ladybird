@@ -13,7 +13,7 @@ block0:
   [  18] End value:reg5
 
 
-f$129f5343 async-await-in-try-catch.js:2:5
+f$03241076 async-await-in-try-catch.js:2:5
   Registers: 8
   Blocks:    7
   Locals:    e~0
@@ -49,7 +49,7 @@ block5:
   [  35] Mov dst:e~0, src:reg5
 
 block6:
-  [  38] Yield value:Undefined
+  [  38] End value:Undefined
 
 Exception handlers:
   [   3 ..   2c] => handler block5

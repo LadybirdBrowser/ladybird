@@ -38,7 +38,6 @@ fn rust_type(ty: &str) -> String {
         "Operand" => "Operand".to_string(),
         "Optional<Operand>" => "OptionalOperand".to_string(),
         "Label" => "Label".to_string(),
-        "Optional<Label>" => "OptionalLabel".to_string(),
         "IdentifierTableIndex" | "PropertyKeyTableIndex" | "StringTableIndex" => ty.to_string(),
         "Optional<IdentifierTableIndex>" => "OptionalIndex<IdentifierTableIndex>".to_string(),
         "Optional<StringTableIndex>" => "OptionalIndex<StringTableIndex>".to_string(),

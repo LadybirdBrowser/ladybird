@@ -17,7 +17,6 @@ use crate::debugger::PauseReason;
 use crate::interpreter::runtime_functions::{SlowPathControl, asm_try, handle_asm_exception};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
-use crate::layout::execution_context::ExecutionContext;
 use crate::layout::function_object::FunctionObject;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
@@ -795,10 +794,7 @@ pub fn r#await(vm: &Vm, instruction: &op::Await, values: &op::AwaitValues) -> Sl
 
 pub fn r#yield(vm: &Vm, instruction: &op::Yield, values: &op::YieldValues) -> SlowPathControl {
     let context = vm.running_execution_context_ref();
-    match instruction.continuation_label.get() {
-        Some(continuation_label) => context.yield_continuation.set(continuation_label.0),
-        None => context.yield_continuation.set(ExecutionContext::NO_YIELD_CONTINUATION),
-    }
+    context.yield_continuation.set(instruction.continuation_label.0);
     context.yield_is_await.set(false);
     context.yield_value_is_iterator_result.set(false);
     vm.do_return(values.value);

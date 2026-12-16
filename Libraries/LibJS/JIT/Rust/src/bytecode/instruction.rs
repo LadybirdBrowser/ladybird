@@ -509,13 +509,10 @@ mod tests {
                 src: operand(6),
             },
             Instruction::Yield {
-                continuation_label: Some(Label(0)),
+                continuation_label: Label(0),
                 value: operand(5),
             },
-            Instruction::Yield {
-                continuation_label: None,
-                value: operand(5),
-            },
+            Instruction::Return { value: operand(5) },
         ];
         let mut bytes = Vec::new();
         for instruction in &instructions {

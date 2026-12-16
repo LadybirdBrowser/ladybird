@@ -225,10 +225,7 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
                 SuspendKind::YieldIteratorResult => " iterator-result",
                 SuspendKind::Await => " await",
             };
-            match continuation {
-                Some(pc) => inputs.after(f, format_args!("Suspend pc {pc}{kind}")),
-                None => inputs.after(f, format_args!("Suspend completed{kind}")),
-            }
+            inputs.after(f, format_args!("Suspend pc {continuation}{kind}"))
         }
         Op::BoxCell => inputs.after(f, format_args!("BoxCell")),
         Op::LoadOuterEnvironment => inputs.after(f, format_args!("LoadOuterEnvironment")),

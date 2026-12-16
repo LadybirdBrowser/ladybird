@@ -16,7 +16,7 @@ block0:
   [  24] End value:reg5
 
 
-awaitValue$4b3254ec await-completion.js:2:5
+awaitValue$5aad97b9 await-completion.js:2:5
   Registers: 7
   Blocks:    4
 
@@ -33,10 +33,10 @@ block2:
 
 block3:
   [  1d] Mov dst:reg5, src:reg6
-  [  20] Yield value:reg5
+  [  20] Return value:reg5
 
 
-disposeResource$dba7ad05 await-completion.js:6:5
+disposeResource$eb22efd2 await-completion.js:6:5
   Registers: 12
   Blocks:    8
   Locals:    resource~0
@@ -75,7 +75,7 @@ block6:
   [  3a] JumpLoop target:block4
 
 block7:
-  [  3f] Yield value:Undefined
+  [  3f] End value:Undefined
 
 Exception handlers:
   [   3 ..   15] => handler block2

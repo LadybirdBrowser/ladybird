@@ -179,14 +179,6 @@ fn generate_instruction_dump_from_bytes(
                     w,
                     "            dumper.append_piece(|dumper| dumper.append_label(\"{rname}\", {rname}.0));"
                 )?,
-                "Optional<Label>" => {
-                    writeln!(w, "            if let Some({rname}) = {rname} {{")?;
-                    writeln!(
-                        w,
-                        "                dumper.append_piece(|dumper| dumper.append_label(\"{rname}\", {rname}.0));"
-                    )?;
-                    writeln!(w, "            }}")?;
-                }
                 "PropertyKeyTableIndex" => {
                     writeln!(
                         w,
@@ -339,11 +331,7 @@ fn generate_visit_labels_from_bytes(
     writeln!(w, "    match opcode {{")?;
 
     for (i, op) in ops.iter().enumerate() {
-        let label_fields: Vec<&Field> = op
-            .fields
-            .iter()
-            .filter(|f| f.ty == "Label" || f.ty == "Optional<Label>")
-            .collect();
+        let label_fields: Vec<&Field> = op.fields.iter().filter(|f| f.ty == "Label").collect();
         if label_fields.is_empty() {
             continue;
         }
@@ -351,14 +339,7 @@ fn generate_visit_labels_from_bytes(
         generate_field_reads(&mut w, op, READER)?;
         for f in label_fields {
             let rname = rust_field_name(&f.name);
-            if f.ty == "Label" {
-                writeln!(w, "            visitor({rname}.0);")?;
-            } else {
-                writeln!(
-                    w,
-                    "            if let Some({rname}) = {rname} {{ visitor({rname}.0); }}"
-                )?;
-            }
+            writeln!(w, "            visitor({rname}.0);")?;
         }
         writeln!(w, "        }}")?;
     }

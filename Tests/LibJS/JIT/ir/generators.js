@@ -18,8 +18,8 @@ jit.compile(counter);
 // CHECK: InitializeFrame
 // CHECK-NEXT: Suspend pc [[START:[0-9]+]]
 // CHECK-NEXT: Return (#undefined)
-// CHECK: Suspend completed
-// CHECK-NEXT: Return (#undefined)
+// CHECK-NOT: Suspend
+// CHECK: Return (#undefined)
 // CHECK: StoreSlot l0 ([[VALUE:v[0-9]+]])
 // CHECK-NEXT: Suspend pc [[NEXT:[0-9]+]]
 // CHECK-NEXT: Return ([[VALUE]])

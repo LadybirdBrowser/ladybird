@@ -539,7 +539,7 @@ mod tests {
         let program = assemble(|label| {
             vec![
                 Instruction::Yield {
-                    continuation_label: Some(label(1)),
+                    continuation_label: label(1),
                     value: r(5),
                 },
                 Instruction::Return { value: r(5) },

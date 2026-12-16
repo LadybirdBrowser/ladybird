@@ -1686,7 +1686,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 value,
             } => {
                 return self
-                    .build_suspend(Some(continuation_label), value, SuspendKind::YieldIteratorResult)
+                    .build_suspend(continuation_label, value, SuspendKind::YieldIteratorResult)
                     .map(Some);
             }
             Instruction::Await {
@@ -1694,7 +1694,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 argument,
             } => {
                 return self
-                    .build_suspend(Some(continuation_label), argument, SuspendKind::Await)
+                    .build_suspend(continuation_label, argument, SuspendKind::Await)
                     .map(Some);
             }
             Instruction::GetInitializedBinding { dst, cache, .. } => {
@@ -2059,7 +2059,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// the frame like the interpreter's instruction.
     fn build_suspend(
         &mut self,
-        continuation: Option<Label>,
+        continuation: Label,
         value: Operand,
         kind: SuspendKind,
     ) -> Result<Flow, CompileFailure> {
@@ -2071,15 +2071,13 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         }
         let value = self.read(value)?;
         self.check_not_returning_virtual_arguments(value)?;
-        if let Some(continuation) = continuation {
-            let block = self.block_for_label(continuation)?;
-            let start = self.function.cfg.blocks[block].instructions.start;
-            let live = self.live_in(start);
-            for slot in live.iter() {
-                self.sync_slot(slot);
-            }
-            self.release_slot_set(live);
+        let block = self.block_for_label(continuation)?;
+        let start = self.function.cfg.blocks[block].instructions.start;
+        let live = self.live_in(start);
+        for slot in live.iter() {
+            self.sync_slot(slot);
         }
+        self.release_slot_set(live);
         // NB: Like the interpreter's Yield and Await, an empty value yields
         //     `undefined`.
         let layout = self.function.layout;
@@ -2091,7 +2089,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         };
         self.emit(
             Op::Suspend {
-                continuation: continuation.map(|label| label.0),
+                continuation: continuation.0,
                 kind,
             },
             &[],

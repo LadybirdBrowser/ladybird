@@ -94,7 +94,7 @@ Exception handlers:
   [  35 ..   38] => handler block3
 
 
-forAwaitOfBreak$8c092721 for-of-iterator-close.js:16:22
+forAwaitOfBreak$7c8de454 for-of-iterator-close.js:16:22
   Registers: 13
   Blocks:    23
   Locals:    x~0
@@ -183,7 +183,7 @@ block21:
   [  dc] Throw src:reg9
 
 block22:
-  [  de] Yield value:Undefined
+  [  de] End value:Undefined
 
 Exception handlers:
   [  48 ..   5b] => handler block14

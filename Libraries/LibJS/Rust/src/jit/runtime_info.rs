@@ -399,11 +399,6 @@ fn runtime_layout() -> RuntimeLayout {
     }
 }
 
-const _: () = assert!(
-    libjs_jit::bytecode::NO_YIELD_CONTINUATION
-        == crate::layout::execution_context::ExecutionContext::NO_YIELD_CONTINUATION
-);
-
 // NB: JIT code takes an offset of 0 to mean that there is no such field for it to read.
 const _: () = assert!(offset_of!(ObjectMethods, is_cacheable_for_property_absence) != 0);
 
@@ -564,7 +559,6 @@ pub fn runtime_info(
         array_prototype: CellId::from_address(realm.array_prototype().as_ptr() as u64),
         object_prototype: CellId::from_address(realm.object_prototype().as_ptr() as u64),
         array_constructor: CellId::from_address(realm.intrinsics().array_constructor(vm).as_ptr() as u64),
-        no_yield_continuation: ExecutionContext::NO_YIELD_CONTINUATION,
         heap_region_base: vm.head.heap_region_base.get() as u64,
         heap_region_offset_mask: HEAP_REGION_OFFSET_MASK,
         primitive_storage_cage_base: vm.head.primitive_storage_cage_base.get() as u64,

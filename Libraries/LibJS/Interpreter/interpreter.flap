@@ -2729,7 +2729,7 @@ handler Await(
 ) @terminator @cold = call_slow_path(await);
 
 handler Yield(
-    continuation_label: Optional<Label>,
+    continuation_label: BytecodeOffset,
     value: Operand
 ) @terminator @cold = call_slow_path(yield);
 
