@@ -10,6 +10,8 @@ Clipped: 200x100
 Below a margin: 100x80
 Right of a margin: 330x40
 Not clipped by a box outside its containing blocks: 150x200
+At the right of the popup: 120x40
+Sticking out to the right: 150x40
 Only a fixed box: 25x25
 Under fixed boxes that cover it: 120x40
 Above a fixed box: 120x300

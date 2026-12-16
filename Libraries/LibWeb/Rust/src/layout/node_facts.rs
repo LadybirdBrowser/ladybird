@@ -2111,15 +2111,15 @@ mod node_facts_tests {
     }
 }
 
-/// Writes the max-content inline size of the document's content, as the last full layout measured it, in raw CSS
-/// pixels to `size` and returns true, or returns false if no layout measured it.
+/// Writes the inline size that the document's content asks for, as the last full layout measured it, in raw CSS pixels
+/// to `size` and returns true, or returns false if no layout measured it.
 #[unsafe(no_mangle)]
-pub extern "C" fn render_state_max_content_inline_size(
+pub extern "C" fn render_state_content_inline_size(
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
     size: &mut i32,
 ) -> bool {
-    let measured = super::shell_reads::read_arena(host, read, (), |arena, ()| arena.max_content_inline_size());
+    let measured = super::shell_reads::read_arena(host, read, (), |arena, ()| arena.content_inline_size());
     let Some(measured) = measured else {
         return false;
     };

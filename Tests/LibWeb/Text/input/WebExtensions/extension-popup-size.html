@@ -69,6 +69,14 @@
             `Not clipped by a box outside its containing blocks: ${sizeOf(await popupState(state => sizeOf(state) === "150x200"))}`
         );
 
+        // A popup that is wider than its content takes the size of the content at once, rather than a little at a time as
+        // the box that is placed from the right moves with the edge of the popup.
+        send({ type: "align right" });
+        println(`At the right of the popup: ${sizeOf(await popupState(state => sizeOf(state) !== "150x200"))}`);
+        send({ type: "stick out" });
+        println(`Sticking out to the right: ${sizeOf(await popupState(state => sizeOf(state) !== "120x40"))}`);
+        send({ type: "stop aligning" });
+
         // NB: A fixed box that the viewport contains is not part of the content, nor is what it contains, so a
         //     popup whose content is only that is as small as a popup can be, and any other content sizes it alone.
         send({ type: "fixed clip" });

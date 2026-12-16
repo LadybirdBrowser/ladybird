@@ -122,6 +122,25 @@ channel.onmessage = async event => {
             document.body.replaceChildren(outer);
             return;
         }
+        case "align right": {
+            // Content at the right of the page, whose absolutely positioned box is thus further right in a wider popup.
+            document.documentElement.style.cssText = "display: flex; justify-content: flex-end";
+            const content = document.createElement("div");
+            content.style.cssText = "position: relative; width: 120px; height: 40px";
+            const positioned = document.createElement("div");
+            positioned.style.cssText = "position: absolute; top: 0; right: 3px; width: 20px; height: 20px";
+            content.append(positioned);
+            document.body.replaceChildren(content);
+            return;
+        }
+        case "stick out": {
+            // The same, with a box that reaches out of the content.
+            document.body.firstChild.firstChild.style.right = "-30px";
+            return;
+        }
+        case "stop aligning":
+            document.documentElement.style.cssText = "margin: 0";
+            return;
         case "fixed clip": {
             // NB: A fixed box that clips its overflow, whose chain of containing blocks reaches the viewport without the
             //     root.

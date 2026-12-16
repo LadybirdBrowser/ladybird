@@ -4140,7 +4140,7 @@ pub(crate) fn lay_out_root(
     root: NodeSlotId,
     stage: LayoutStageFacts,
     should_collect_devtools_layout_data: bool,
-    measures_max_content_inline_size: bool,
+    measures_content_inline_size: bool,
 ) -> commit::CommitNotifications {
     assert!(!root.is_invalid());
     // The style rewrites enroll the affected boxes' text children for content sync, so the sync
@@ -4156,7 +4156,7 @@ pub(crate) fn lay_out_root(
     LayoutStageJob {
         kind: LayoutStageKind::Root {
             should_collect_devtools_layout_data,
-            measures_max_content_inline_size,
+            document_element_to_measure: measures_content_inline_size.then_some(facts.root_layout_node),
         },
         root,
         stage,
@@ -4196,6 +4196,7 @@ pub(crate) struct LayoutStageFacts {
 /// What a layout stage computes from: the arena and the layout stage's scratch, borrowed for the
 /// pass, and the facts of the round. It holds no main thread token, so nothing the stage calls can
 /// reach the rest of the host.
+#[derive(Clone, Copy)]
 struct LayoutStageInput<'a> {
     arena: &'a LayoutNodeArena,
     scratch: &'a super::run_state::LayoutScratch,
@@ -4223,9 +4224,9 @@ struct LayoutStageJob {
 enum LayoutStageKind {
     Root {
         should_collect_devtools_layout_data: bool,
-        /// Whether the stage measures the max-content inline size of the document's content, as for a page that is
-        /// as big as its content.
-        measures_max_content_inline_size: bool,
+        /// The box of the document element, or the invalid slot if it has none, where the stage measures the inline
+        /// size of the document's content, as for a page that is as big as its content.
+        document_element_to_measure: Option<NodeSlotId>,
     },
     Boundary {
         containing_block: NodeSlotId,
@@ -4246,15 +4247,21 @@ impl LayoutStageJob {
             root,
             stage,
         };
+        let mut content_inline_size = None;
         let output = match kind {
             LayoutStageKind::Root {
                 should_collect_devtools_layout_data,
-                measures_max_content_inline_size,
-            } => compute_root_layout(
-                input,
-                should_collect_devtools_layout_data,
-                measures_max_content_inline_size,
-            ),
+                document_element_to_measure,
+            } => {
+                let output = compute_root_layout(
+                    input,
+                    should_collect_devtools_layout_data,
+                    document_element_to_measure.is_some(),
+                );
+                content_inline_size = document_element_to_measure
+                    .map(|document_element| measure_content_inline_size(input, &output, document_element));
+                output
+            }
             LayoutStageKind::Boundary { containing_block } => compute_subtree_layout_fragments(input, containing_block),
         };
         let mut notifications = commit::commit_replacing(root, state.arena_mut(), &output.fragments);
@@ -4273,9 +4280,7 @@ impl LayoutStageJob {
             .note_container_bases_read_by_committed_layout(container_length_reads);
         notifications.prepend_layout_messages(messages);
         if matches!(kind, LayoutStageKind::Root { .. }) {
-            state
-                .arena_mut()
-                .note_max_content_inline_size(output.max_content_inline_size);
+            state.arena_mut().note_content_inline_size(content_inline_size);
         }
         let (arena, scratch) = state.arena_mut_and_layout_scratch();
         scratch.layout_trace.hand_back_to(&mut arena.layout_trace);
@@ -4437,6 +4442,39 @@ fn compute_root_layout(
             output
         },
     )
+}
+
+/// The inline size that the content of the document asks for, which does not depend on the viewport that `output` lays it
+/// out in: the max-content inline size of the content, widened to where its absolutely positioned boxes show in a
+/// viewport of that size.
+fn measure_content_inline_size(
+    input: LayoutStageInput<'_>,
+    output: &LayoutStageOutput,
+    document_element: NodeSlotId,
+) -> CssPixels {
+    let max_content_inline_size = output
+        .max_content_inline_size
+        .expect("the stage measured the max-content inline size");
+    if document_element.is_invalid() {
+        return max_content_inline_size;
+    }
+    let widened_to_positioned_boxes = |fragments| {
+        content_inline_size::right_edge_of_positioned_boxes(input.arena, fragments, document_element, input.root)
+            .max(max_content_inline_size)
+    };
+    let size = widened_to_positioned_boxes(&output.fragments);
+    if size == max_content_inline_size || input.stage.viewport_inline_size <= max_content_inline_size {
+        return size;
+    }
+    // In a viewport that is wider than the content, a box placed from the right is further right than the content needs it
+    // to be. A page that took the size that this gives would move the box, and ask for a little less each time. So the
+    // boxes are measured in a layout of their own, which is not committed.
+    let stage = LayoutStageFacts {
+        viewport_inline_size: max_content_inline_size,
+        ..input.stage
+    };
+    let output = compute_root_layout(LayoutStageInput { stage, ..input }, false, false);
+    widened_to_positioned_boxes(&output.fragments)
 }
 
 /// Brings the arena up to date for a stage before the stage borrows it: a root stage covers whatever kept pending

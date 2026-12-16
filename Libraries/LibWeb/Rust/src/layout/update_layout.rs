@@ -243,9 +243,9 @@ pub struct FfiLayoutUpdateDocumentFacts {
     pub suppresses_viewport_scrolling: bool,
     pub viewport_inline_size_raw: i32,
     pub viewport_block_size_raw: i32,
-    /// Whether a full layout measures the max-content inline size of the document's content, as for a page that is as
-    /// big as its content.
-    pub measures_max_content_inline_size: bool,
+    /// Whether layout measures the inline size of the document's content, as for a page that is as big as its content.
+    /// Only a full layout does, so every layout of such a document is one.
+    pub measures_content_inline_size: bool,
     /// The document's style node, which a layout tree build walks from.
     pub document_style_node: u32,
     /// The document holds list owners whose item counters went stale without changing what they
@@ -991,6 +991,7 @@ impl LayoutRoundJob {
         };
         let arena = state.arena();
         if self.layout == RoundLayout::PartialIfPlanned
+            && !facts.measures_content_inline_size
             && arena.partial_relayout_may_be_attempted(
                 arena.layout_root(),
                 arena.partial_relayout_boundary_roots.roots(),
@@ -1059,7 +1060,7 @@ impl LayoutRoundJob {
             layout_root,
             stage,
             facts.should_collect_devtools_layout_data,
-            facts.measures_max_content_inline_size,
+            facts.measures_content_inline_size,
         );
         answer.commits.push(commit);
         answer
@@ -1497,7 +1498,7 @@ mod tests {
             suppresses_viewport_scrolling: false,
             viewport_inline_size_raw: 0,
             viewport_block_size_raw: 0,
-            measures_max_content_inline_size: false,
+            measures_content_inline_size: false,
             document_style_node: 0,
             has_stale_list_item_counters: false,
         }
