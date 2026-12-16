@@ -184,7 +184,7 @@ impl AudioTimeStretchProcessor {
         state.next_emit_media_time =
             Duration::from_time_units(prerolled_target_frame, 1, state.sample_specification.sample_rate());
         state.next_output_frame =
-            output_frame.wrapping_sub(clamp_to::<i64, _>(actual_preroll_delta as f32 / state.playback_rate));
+            output_frame.saturating_sub(clamp_to::<i64, _>(actual_preroll_delta as f32 / state.playback_rate));
         stretcher.flush(state.next_emit_media_time, state.next_output_frame);
     }
 

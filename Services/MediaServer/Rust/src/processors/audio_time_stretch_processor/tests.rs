@@ -102,6 +102,19 @@ fn audio_time_stretch_processor_seeks_its_input_to_the_start_for_the_earliest_ti
     assert_eq!(producer.seeks().last().unwrap().timestamp, Duration::zero());
 }
 
+#[test]
+fn audio_time_stretch_processor_output_frame_does_not_wrap_for_the_earliest_time() {
+    let producer = RecordingAudioProducer::create();
+    let stretcher = AudioTimeStretchProcessor::create();
+    stretcher
+        .set_output_sample_specification(SampleSpecification::new(44_100, ChannelMap::stereo()))
+        .unwrap();
+    stretcher.connect_input(&(producer as Arc<dyn AudioProducer>)).unwrap();
+
+    stretcher.seek_continuing_at_output_frame(Duration::min(), i64::MAX);
+    assert_eq!(stretcher.state.lock().unwrap().next_output_frame, i64::MAX);
+}
+
 #[cfg(cpp_media_libraries)]
 #[test]
 fn audio_time_stretch_processor_forwards_a_suspended_input() {
