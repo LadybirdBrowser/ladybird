@@ -220,13 +220,15 @@ static String status_to_error_string(Optional<Requests::NetworkError> const& net
 
 u64 FileDownloader::download_file(IsPrivate is_private, URL::URL const& url, LexicalPath destination, MayReplaceDestination may_replace_destination)
 {
-    auto download_id = start_download(is_private, url, move(destination), {}, may_replace_destination, RetryRequest { .same_site_context = HTTP::Cookie::SameSiteContext::same_site() });
+    HTTP::Cookie::SameSiteContext same_site_context { .status = HTTP::Cookie::SameSiteStatus::SameSite, .is_safe_method = true };
+    auto download_id = start_download(is_private, url, move(destination), {}, may_replace_destination, RetryRequest { .same_site_context = same_site_context, .may_replace_destination = may_replace_destination });
     auto* active = active_download(download_id);
     if (!active)
         return download_id;
 
     active->can_issue_own_requests = true;
     active->can_restart_from_zero = true;
+    active->same_site_context = same_site_context;
     start_download_request(download_id, url);
 
     return download_id;
@@ -967,10 +969,8 @@ u64 FileDownloader::start_download(IsPrivate is_private, URL::URL const& url, Le
         .bytes_per_second = {},
         .created_time = UnixDateTime::now(),
     });
-    if (retry_request.has_value() && url.scheme().is_one_of("http"sv, "https"sv)) {
-        retry_request->may_replace_destination = may_replace_destination;
+    if (retry_request.has_value() && url.scheme().is_one_of("http"sv, "https"sv))
         m_retry_requests.set(download_id, retry_request.release_value());
-    }
 
     auto& download = m_downloads.last();
     notify_download_added(download);
@@ -1566,6 +1566,10 @@ bool FileDownloader::restore_persisted_download(DownloadRecord& record)
 
     auto& download = m_downloads.last();
     refresh_download_progress(download, *active);
+
+    // Only downloads whose requests include credentials are persisted.
+    if (record.same_site_context.is_safe_method)
+        m_retry_requests.set(id, { .same_site_context = record.same_site_context, .may_replace_destination = active->may_replace_destination ? MayReplaceDestination::Yes : MayReplaceDestination::No });
 
     m_active_downloads.set(id, move(active));
     notify_download_added(download);
