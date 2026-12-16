@@ -28,10 +28,6 @@ public:
 
 GC::Ptr<CustomElementRegistry> look_up_a_custom_element_registry(DOM::Node const&);
 
-// The result of looking up a custom element definition given the custom element registry, the namespace and the local
-// name of the element, and null.
-GC::Ptr<CustomElementDefinition> look_up_a_custom_element_definition(DOM::Element const&);
-
 bool is_a_global_custom_element_registry(GC::Ptr<CustomElementRegistry>);
 
 }

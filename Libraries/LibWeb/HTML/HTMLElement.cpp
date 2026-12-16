@@ -24,9 +24,7 @@
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/SubtreeInsertionScope.h>
 #include <LibWeb/HTML/BrowsingContext.h>
-#include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
-#include <LibWeb/HTML/ElementInternals.h>
 #include <LibWeb/HTML/HTMLAnchorElement.h>
 #include <LibWeb/HTML/HTMLBaseElement.h>
 #include <LibWeb/HTML/HTMLBodyElement.h>
@@ -75,9 +73,6 @@ struct HTMLElement::RareData final : DOM::Element::RareData {
 
     GC::Ptr<DOM::NodeList> labels;
 
-    // https://html.spec.whatwg.org/multipage/custom-elements.html#attached-internals
-    GC::Ptr<ElementInternals> attached_internals;
-
     // https://html.spec.whatwg.org/multipage/custom-elements.html#internal-content-attribute-map
     OrderedHashMap<Utf16FlyString, Utf16String> internal_content_attribute_map;
 };
@@ -86,7 +81,6 @@ void HTMLElement::RareData::visit_edges(Cell::Visitor& visitor)
 {
     DOM::Element::RareData::visit_edges(visitor);
     visitor.visit(labels);
-    visitor.visit(attached_internals);
 }
 
 OwnPtr<DOM::Node::RareData> HTMLElement::create_rare_data() const
@@ -638,17 +632,31 @@ bool HTMLElement::input_element_is_devolvable_widget() const
     }
 }
 
-OrderedHashMap<Utf16FlyString, Utf16String>& HTMLElement::internal_content_attribute_map()
-{
-    return ensure_html_element_rare_data().internal_content_attribute_map;
-}
-
 Optional<Utf16String> HTMLElement::internal_content_attribute(Utf16FlyString const& name) const
 {
     auto const* rare_data = html_element_rare_data();
     if (!rare_data)
         return {};
     return rare_data->internal_content_attribute_map.get(name).copy();
+}
+
+void HTMLElement::set_internal_content_attribute(Utf16FlyString const& name, Optional<Utf16String> value)
+{
+    auto& internal_content_attribute_map = ensure_html_element_rare_data().internal_content_attribute_map;
+    if (value.has_value())
+        internal_content_attribute_map.set(name, value.release_value());
+    else
+        internal_content_attribute_map.remove(name);
+
+    // AD-HOC: A change to the internal content attribute map changes the default ARIA semantics of the element, so ask
+    //         the client to rebuild the accessibility tree, as a DOM mutation does in the mutation_side_effects hook of
+    //         DOM/Node.cpp.
+    auto& page = document().page();
+    if (page.accessibility_interested()) {
+        // Default ARIA semantics can change the element's role, and so its descendants' roles, as its role attribute can.
+        document().invalidate_cached_accessibility_data(*this, ARIA::AttributeNames::role);
+        page.client().page_did_change_accessibility_tree();
+    }
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#wai-aria
@@ -671,19 +679,41 @@ Optional<Utf16String> HTMLElement::default_aria_state_or_property_value(Utf16Fly
     //       result of running it.
     // NB: The associated elements are given by default_aria_state_or_property_elements(). They are also stored with an
     //     empty string value in the internal content attribute map, so we return no value for them here.
-    if (auto const* rare_data = html_element_rare_data(); rare_data && rare_data->attached_internals) {
 #define __ENUMERATE_ARIA_ATTRIBUTE(attribute, referencing_attribute)      \
     if (state_or_property == ARIA::AttributeNames::referencing_attribute) \
         return {};
-        ENUMERATE_ARIA_ELEMENT_REFERENCING_ATTRIBUTES
-        ENUMERATE_ARIA_ELEMENT_LIST_REFERENCING_ATTRIBUTES
+    ENUMERATE_ARIA_ELEMENT_REFERENCING_ATTRIBUTES
+    ENUMERATE_ARIA_ELEMENT_LIST_REFERENCING_ATTRIBUTES
 #undef __ENUMERATE_ARIA_ATTRIBUTE
-    }
 
     // 2. If element's internal content attribute map[stateOrProperty] exists, then return it.
     // 3. Return the default value for stateOrProperty.
     // NB: The caller falls back to the default value when we return no value.
     return internal_content_attribute(state_or_property);
+}
+
+extern "C" {
+// Defined in Bindings/Rust/src/html/element_internals.rs.
+DOM::Element* web_html_element_internals_attr_associated_element(void* internals, FlatPtr content_attribute);
+bool web_html_element_internals_attr_associated_elements(void* internals, FlatPtr content_attribute, GC::RootVector<GC::Ref<DOM::Element>>& elements, void (*append)(GC::RootVector<GC::Ref<DOM::Element>>&, DOM::Element&));
+
+// Called by Bindings/Rust/src/html/element_internals.rs.
+FlatPtr web_html_element_internal_content_attribute(HTMLElement const*, FlatPtr name);
+void web_html_element_set_internal_content_attribute(HTMLElement*, FlatPtr name, FlatPtr value);
+
+FlatPtr web_html_element_internal_content_attribute(HTMLElement const* element, FlatPtr name)
+{
+    auto value = element->internal_content_attribute(Utf16FlyString::from_raw(name));
+    return value.has_value() ? value.release_value().into_raw() : 0;
+}
+
+void web_html_element_set_internal_content_attribute(HTMLElement* element, FlatPtr name, FlatPtr value)
+{
+    Optional<Utf16String> new_value;
+    if (value)
+        new_value = Utf16String::adopt_raw(value);
+    element->set_internal_content_attribute(Utf16FlyString::from_raw(name), move(new_value));
+}
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#wai-aria
@@ -695,28 +725,31 @@ Optional<GC::RootVector<GC::Ref<DOM::Element>>> HTMLElement::default_aria_state_
         return {};
 
     // 1. If element's attached internals is non-null:
-    auto const* rare_data = html_element_rare_data();
-    if (!rare_data || !rare_data->attached_internals)
+    auto* internals = DOM::RustFFI::rust_html_attached_internals(this);
+    if (!internals)
         return {};
-    auto const& internals = *rare_data->attached_internals;
 
     //    1. If element's attached internals's get the stateOrProperty-associated element exists, then return the
     //       result of running it.
-#define __ENUMERATE_ARIA_ATTRIBUTE(attribute, referencing_attribute)                                                 \
-    if (state_or_property == ARIA::AttributeNames::referencing_attribute) {                                          \
-        GC::RootVector<GC::Ref<DOM::Element>> elements;                                                              \
-        if (auto element = internals.get_the_attribute_associated_element(state_or_property, internals.attribute())) \
-            elements.append(*element);                                                                               \
-        return elements;                                                                                             \
+    GC::RootVector<GC::Ref<DOM::Element>> elements;
+#define __ENUMERATE_ARIA_ATTRIBUTE(attribute, referencing_attribute)                                                         \
+    if (state_or_property == ARIA::AttributeNames::referencing_attribute) {                                                  \
+        if (auto* element = web_html_element_internals_attr_associated_element(internals, state_or_property.raw_identity())) \
+            elements.append(*element);                                                                                       \
+        return elements;                                                                                                     \
     }
     ENUMERATE_ARIA_ELEMENT_REFERENCING_ATTRIBUTES
 #undef __ENUMERATE_ARIA_ATTRIBUTE
 
     //    2. If element's attached internals's get the stateOrProperty-associated elements exists, then return the
     //       result of running it.
-#define __ENUMERATE_ARIA_ATTRIBUTE(attribute, referencing_attribute)      \
-    if (state_or_property == ARIA::AttributeNames::referencing_attribute) \
-        return internals.get_the_attribute_associated_elements(state_or_property, internals.attribute());
+    auto append_element = [](GC::RootVector<GC::Ref<DOM::Element>>& elements, DOM::Element& element) { elements.append(element); };
+#define __ENUMERATE_ARIA_ATTRIBUTE(attribute, referencing_attribute)                                                                     \
+    if (state_or_property == ARIA::AttributeNames::referencing_attribute) {                                                              \
+        if (!web_html_element_internals_attr_associated_elements(internals, state_or_property.raw_identity(), elements, append_element)) \
+            return {};                                                                                                                   \
+        return elements;                                                                                                                 \
+    }
     ENUMERATE_ARIA_ELEMENT_LIST_REFERENCING_ATTRIBUTES
 #undef __ENUMERATE_ARIA_ATTRIBUTE
 
@@ -773,42 +806,6 @@ u8 HTMLElement::rust_aria_step(DOM::Node* node, DOM::RustFFI::AriaStep step)
         return element.has_global_aria_attribute();
     }
     VERIFY_NOT_REACHED();
-}
-
-// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-attachinternals
-WebIDL::ExceptionOr<GC::Ref<ElementInternals>> HTMLElement::attach_internals()
-{
-    // 1. If this's is value is not null, then throw a "NotSupportedError" DOMException.
-    if (is_value().has_value())
-        return WebIDL::NotSupportedError::create("ElementInternals cannot be attached to a customized built-in element"_utf16);
-
-    // 2. Let definition be the result of looking up a custom element definition given this's custom element registry,
-    //    this's namespace, this's local name, and null.
-    auto definition = look_up_a_custom_element_definition(*this);
-
-    // 3. If definition is null, then throw an "NotSupportedError" DOMException.
-    if (!definition)
-        return WebIDL::NotSupportedError::create("ElementInternals cannot be attached to an element that is not a custom element"_utf16);
-
-    // 4. If definition's disable internals is true, then throw a "NotSupportedError" DOMException.
-    if (definition->disable_internals())
-        return WebIDL::NotSupportedError::create("ElementInternals are disabled for this custom element"_utf16);
-
-    // 5. If this's attached internals is non-null, then throw an "NotSupportedError" DOMException.
-    if (auto* rare_data = html_element_rare_data(); rare_data && rare_data->attached_internals)
-        return WebIDL::NotSupportedError::create("ElementInternals already attached"_utf16);
-
-    // 6. If this's custom element state is not "precustomized" or "custom", then throw a "NotSupportedError" DOMException.
-    if (!first_is_one_of(custom_element_state(), DOM::CustomElementState::Precustomized, DOM::CustomElementState::Custom))
-        return WebIDL::NotSupportedError::create("Custom element is in an invalid state to attach ElementInternals"_utf16);
-
-    // 7. Set this's attached internals to a new ElementInternals instance whose target element is this.
-    auto internals = ElementInternals::create(*this);
-
-    ensure_html_element_rare_data().attached_internals = internals;
-
-    // 8. Return this's attached internals.
-    return { internals };
 }
 
 void HTMLElement::did_receive_focus()

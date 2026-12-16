@@ -120,10 +120,8 @@ public:
     Optional<GC::RootVector<GC::Ref<DOM::Element>>> default_aria_state_or_property_elements(Utf16FlyString const&) const;
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#internal-content-attribute-map
-    OrderedHashMap<Utf16FlyString, Utf16String>& internal_content_attribute_map();
     Optional<Utf16String> internal_content_attribute(Utf16FlyString const&) const;
-
-    WebIDL::ExceptionOr<GC::Ref<ElementInternals>> attach_internals();
+    void set_internal_content_attribute(Utf16FlyString const&, Optional<Utf16String>);
 
     virtual void removed_from(IsSubtreeRoot, Node* old_ancestor, Node& old_root) override;
     virtual void moved_from(IsSubtreeRoot, GC::Ptr<DOM::Node> old_ancestor) override;

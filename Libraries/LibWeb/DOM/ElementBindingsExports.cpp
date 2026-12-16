@@ -13,7 +13,6 @@
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/Geometry/DOMRect.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
-#include <LibWeb/HTML/ElementInternals.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/MathML/MathMLElement.h>
 #include <LibWeb/SVG/SVGElement.h>
@@ -102,7 +101,6 @@ void web_html_or_svg_element_set_nonce(Element*, FlatPtr);
 i32 web_dom_element_tab_index(Element*);
 void web_dom_element_set_tab_index(Element*, i32);
 void web_html_or_svg_element_focus(Element*, FocusSteps, bool prevent_scroll, bool has_focus_visible, bool focus_visible);
-bool web_html_element_attach_internals(RustFFI::HookException*, HTML::HTMLElement*, HTML::ElementInternals** result);
 
 double web_dom_element_metric(Element* element, ElementMetric metric)
 {
@@ -291,16 +289,6 @@ void web_html_or_svg_element_focus(Element* element, FocusSteps steps, bool prev
             options.focus_visible = focus_visible;
         element.focus(options);
     });
-}
-
-bool web_html_element_attach_internals(RustFFI::HookException* exception, HTML::HTMLElement* element, HTML::ElementInternals** result)
-{
-    *result = nullptr;
-    auto internals = element->attach_internals();
-    if (!completed_normally(*exception, internals))
-        return false;
-    *result = internals.release_value().ptr();
-    return true;
 }
 }
 

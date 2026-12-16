@@ -81,6 +81,7 @@ pub(super) use member_fields;
 
 /// A field that holds a GC-allocated wrappable that is no node, such as a DOMTokenList, or null, laid out as C++'s
 /// GC::Member: a compressed cell pointer in 32 bits, with 0 for null.
+#[derive(Default)]
 #[repr(transparent)]
 pub(crate) struct WrappableMember(core::cell::Cell<u32>);
 

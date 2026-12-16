@@ -56,10 +56,6 @@ use crate::stage::OnMainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// The offset of the target element of an ElementInternals into its cell, which ElementInternals.cpp asserts.
-/// https://html.spec.whatwg.org/multipage/custom-elements.html#internals-target
-pub const ELEMENT_INTERNALS_TARGET_ELEMENT_OFFSET: usize = 24;
-
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-being-missing
 pub const VALIDITY_VALUE_MISSING: u16 = 1 << 0;
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-a-type-mismatch

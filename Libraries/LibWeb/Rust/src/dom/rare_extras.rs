@@ -14,11 +14,11 @@
 //! (see html/popover.rs), the open dialogs lists of documents (see html/dialog.rs), the top layers of documents (see
 //! top_layer.rs), the lists of pending fullscreen events of documents (see fullscreen.rs), and the constraint
 //! validation state of submittable elements (see html/constraint_validation.rs), the submission value and the state of
-//! form-associated custom elements (see html/form_associated_custom_element.rs), the DOMTokenLists of the reflected
-//! IDL attributes of elements (see html/reflected_token_lists.rs), the state of SVG script elements and the scripts
-//! that documents are going to execute (see html/script.rs), and the lists of speculative fetch URLs of documents (see
-//! html/speculative_html_parser.rs). Most nodes have none of these, so a node spends no more than the one pointer of
-//! its rare data on them.
+//! form-associated custom elements (see html/form_associated_custom_element.rs), the attached internals of custom
+//! elements, the DOMTokenLists of the reflected IDL attributes of elements (see html/reflected_token_lists.rs), the
+//! state of SVG script elements and the scripts that documents are going to execute (see html/script.rs), and the lists
+//! of speculative fetch URLs of documents (see html/speculative_html_parser.rs). Most nodes have none of these, so a
+//! node spends no more than the one pointer of its rare data on them.
 //!
 //! Only Rust reads and writes the extras, and frees them as C++ destroys the rare data, which happens as the node is
 //! destroyed, never in a finalizer.
@@ -35,6 +35,7 @@ use super::fullscreen::PendingFullscreenEventsField;
 use super::hooks;
 use super::node_ref::NodeRef;
 use super::top_layer::TopLayerField;
+use super::trace::WrappableMember;
 use crate::css::scroll_state::DocumentScrollStateField;
 use crate::css::style::element_parts::PartNamesField;
 use crate::html::attr_associated::ExplicitlySetAttrElements;
@@ -113,6 +114,8 @@ pub(crate) struct RarerExtras {
     pub(crate) constraint_validation: ConstraintValidationState,
     /// The submission value and the state of a form-associated custom element.
     pub(crate) form_values: FormValuesField,
+    /// https://html.spec.whatwg.org/multipage/custom-elements.html#attached-internals
+    pub(crate) attached_internals: WrappableMember,
     /// The radio button groups of a form, document or shadow root.
     pub(crate) radio_button_groups: RadioButtonGroupsField,
     /// The DOMTokenLists of the reflected IDL attributes of an element, and the objects of the reflecting IDL
@@ -174,6 +177,7 @@ unsafe impl Trace for RareExtrasField {
                 rarer.top_layer.trace(visitor);
                 rarer.pending_fullscreen_events.trace(visitor);
                 rarer.form_values.trace(visitor);
+                rarer.attached_internals.trace(visitor);
                 rarer.radio_button_groups.trace(visitor);
                 rarer.reflected_objects.trace(visitor);
                 rarer.date_time_fields.trace(visitor);

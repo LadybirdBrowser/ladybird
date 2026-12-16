@@ -57,8 +57,7 @@ pub enum DefinitionName {
 #[derive(Clone, Copy)]
 pub enum DefinitionFlag {
     FormAssociated = 0,
-    DisableInternals = 1,
-    DisableShadow = 2,
+    DisableShadow = 1,
 }
 
 /// The lifecycle callbacks of a custom element definition.
@@ -655,23 +654,6 @@ pub(crate) fn initialize(
     }
 
     Ok(())
-}
-
-/// The result of looking up a custom element definition given the custom element registry, the namespace and the local
-/// name of `element`, and null, for C++.
-/// https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
-///
-/// # Safety
-///
-/// `element` must be a live element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_look_up_a_custom_element_definition_of_element(
-    element: &NodeCell,
-) -> RawCustomElementDefinition {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
-    let core = element.element_core().expect("an element has an element core");
-    look_up_a_custom_element_definition(custom_element_registry(element), core.qualified_name().parts(), None).into()
 }
 
 /// The custom element definition of `element`, or null, for C++.

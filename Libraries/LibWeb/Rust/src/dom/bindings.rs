@@ -58,6 +58,8 @@ use super::dispatch::retarget_node;
 use super::document as document_steps;
 pub use super::document::CreateElementError;
 pub use super::document::ImportNodeError;
+use super::element;
+pub use super::element::CustomElementState;
 pub use super::event::EventCell;
 use super::event::EventRef;
 use super::event_listeners::callback_object_identity;
@@ -143,6 +145,7 @@ pub use super::range::range_stringify;
 pub use super::range_contents::RangeContentsMethod;
 pub use super::range_contents::RangeOutcome;
 pub use super::range_contents::range_change_contents;
+use super::rare_extras::ensure_rare_extras;
 use super::remove::pre_remove as remove_pre_remove;
 use super::remove::remove;
 use super::replace::replace;
@@ -175,7 +178,6 @@ pub use crate::html::close_watcher::destroy_for_script as close_watcher_destroy;
 pub use crate::html::close_watcher::establish_for_script as close_watcher_establish;
 pub use crate::html::close_watcher::request_to_close_for_script as close_watcher_request_close;
 use crate::html::constraint_validation;
-use crate::html::constraint_validation::ELEMENT_INTERNALS_TARGET_ELEMENT_OFFSET;
 pub use crate::html::constraint_validation::{
     VALIDITY_ALL, VALIDITY_BAD_INPUT, VALIDITY_CUSTOM_ERROR, VALIDITY_PATTERN_MISMATCH, VALIDITY_RANGE_OVERFLOW,
     VALIDITY_RANGE_UNDERFLOW, VALIDITY_STEP_MISMATCH, VALIDITY_STOP_AT_FIRST, VALIDITY_TOO_LONG, VALIDITY_TOO_SHORT,
@@ -1224,25 +1226,6 @@ pub unsafe fn create_document_type<'a>(
     Some(cell_of(document, doctype))
 }
 
-/// The target element of the ElementInternals whose cell starts at `internals`.
-/// https://html.spec.whatwg.org/multipage/custom-elements.html#internals-target
-///
-/// # Safety
-///
-/// `internals` must be the start of the cell of a live ElementInternals.
-#[inline(always)]
-pub unsafe fn element_internals_target_element<'a>(internals: NonNull<c_void>) -> &'a NodeCell {
-    // SAFETY: An ElementInternals holds a pointer to its target element ELEMENT_INTERNALS_TARGET_ELEMENT_OFFSET bytes
-    //         into its cell, which keeps the element alive, and the caller passes a live one.
-    unsafe {
-        &**internals
-            .as_ptr()
-            .cast_const()
-            .byte_add(ELEMENT_INTERNALS_TARGET_ELEMENT_OFFSET)
-            .cast::<*const NodeCell>()
-    }
-}
-
 /// Whether the element is a form-associated custom element.
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#form-associated-custom-element
 #[inline(always)]
@@ -1550,6 +1533,27 @@ pub unsafe fn attr_associated_element(
     let (main_thread, element) = main_thread_and_node(cx, this);
     let associated = attr_associated::get_the_attr_associated_element(&main_thread, element, attribute)?;
     Some(cell_of(this, associated))
+}
+
+pub fn is_descendant_of_any_shadow_including_ancestor(
+    cx: impl OnMainThread,
+    attr_element: &NodeCell,
+    this: &NodeCell,
+) -> bool {
+    attr_associated::is_descendant_of_any_shadow_including_ancestor(node(cx, attr_element), node(cx, this))
+}
+
+/// # Safety
+///
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
+pub unsafe fn first_element_with_id_in_the_same_tree<'a>(
+    cx: impl OnMainThread,
+    this: &'a NodeCell,
+    id: ak::Utf16StringUnits<'_>,
+) -> Option<&'a NodeCell> {
+    let candidate = get_an_element_by_id(node(cx, this).root(), id)?;
+    Some(cell_of(this, candidate))
 }
 
 /// The setter steps of the IDL attribute of type Element? of the element that reflects `attribute`, given `value`.
@@ -3870,7 +3874,7 @@ pub fn set_attribute_ns<E>(
 
 /// The content attribute of an element that an IDL attribute reflects, whose namespace is null: the raw word of its
 /// interned local name, which lives for as long as the program does.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ReflectedAttribute(usize);
 
 impl ReflectedAttribute {
@@ -4501,6 +4505,41 @@ pub fn custom_element_registry_of_element(cx: impl OnMainThread, element: &NodeC
 /// The custom element definition of `element`, or null.
 pub fn custom_element_definition_of_element(cx: impl OnMainThread, element: &NodeCell) -> RawCustomElementDefinition {
     custom_element_registry::custom_element_definition(node(cx, element)).into()
+}
+
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
+pub fn look_up_a_custom_element_definition_of_element(
+    cx: impl OnMainThread,
+    element: &NodeCell,
+) -> RawCustomElementDefinition {
+    let element = node(cx, element);
+    let core = element.element_core().expect("an element has an element core");
+    let registry = custom_element_registry::look_up_a_custom_element_registry(element);
+    custom_element_registry::look_up_a_custom_element_definition(registry, core.qualified_name().parts(), None).into()
+}
+
+/// https://dom.spec.whatwg.org/#concept-element-is-value
+pub fn is_value(cx: impl OnMainThread, element: &NodeCell) -> Option<ak::Utf16FlyString> {
+    custom_element_registry::is_value(node(cx, element))
+}
+
+/// https://dom.spec.whatwg.org/#concept-element-custom-element-state
+pub fn custom_element_state(cx: impl OnMainThread, element: &NodeCell) -> CustomElementState {
+    element::custom_element_state(node(cx, element))
+}
+
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#attached-internals
+pub fn attached_internals(cx: impl OnMainThread, element: &NodeCell) -> Option<NonNull<c_void>> {
+    html_element::attached_internals(node(cx, element))
+}
+
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#attached-internals
+pub fn set_attached_internals(cx: impl OnMainThread, element: &NodeCell, internals: NonNull<c_void>) {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    ensure_rare_extras(&mut main_thread, element)
+        .ensure_rarer()
+        .attached_internals
+        .set(internals);
 }
 
 /// Step 9.2 of https://html.spec.whatwg.org/multipage/custom-elements.html#concept-upgrade-an-element
