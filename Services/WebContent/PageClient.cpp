@@ -743,7 +743,10 @@ void PageClient::device_pixels_per_css_pixel_did_change()
     for (auto const& navigable : page().hosted_navigables()) {
         if (!navigable->is_local_root())
             navigable->set_viewport_size(navigable->viewport_rect().size(), Web::InvalidateDisplayList::PaintCommandsAndHitTestList);
+        if (auto document = navigable->active_document())
+            document->record_style_environment_change(Web::DOM::StyleEnvironmentChange::DevicePixelRatio | Web::DOM::StyleEnvironmentChange::MediaFeatures);
     }
+    request_frame();
 }
 
 void PageClient::set_hosted_root_viewport(Web::HTML::CrossProcessId navigable_id, Web::DevicePixelSize const& size, Web::DevicePixelRect const& viewport_intersection, double device_pixel_ratio)
