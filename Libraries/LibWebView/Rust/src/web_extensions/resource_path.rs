@@ -107,9 +107,8 @@ pub fn resolve(root: &Path, url_path: &str) -> Result<ResolvedResource, Resource
     })
 }
 
-/// Reads the file at the path, which resolve() found, if it is a regular file of at most the length. Its type and
-/// length are checked before it is opened, since opening a FIFO waits for a writer, and again once it is open.
-pub fn read_at_most(path: &Path, max_length: u64) -> Result<Vec<u8>, ResourcePathError> {
+// Check the type before opening (a FIFO can block), and check the open file again.
+fn open_regular_file(path: &Path, max_length: u64) -> Result<(File, u64), ResourcePathError> {
     let check = |metadata: std::fs::Metadata| {
         if !metadata.is_file() {
             return Err(ResourcePathError::NotFound);
@@ -122,6 +121,31 @@ pub fn read_at_most(path: &Path, max_length: u64) -> Result<Vec<u8>, ResourcePat
     check(std::fs::symlink_metadata(path).map_err(|_| ResourcePathError::NotFound)?)?;
     let file = File::open(path).map_err(|_| ResourcePathError::NotFound)?;
     let length = check(file.metadata().map_err(|_| ResourcePathError::NotFound)?)?;
+    Ok((file, length))
+}
+
+/// Compare a legacy package with an incoming one without buffering a second archive.
+pub(super) fn matches_contents(path: &Path, contents: &[u8]) -> bool {
+    let Ok((mut file, length)) = open_regular_file(path, contents.len() as u64) else {
+        return false;
+    };
+    if length != contents.len() as u64 {
+        return false;
+    }
+    let mut buffer = [0; 8192];
+    for chunk in contents.chunks(buffer.len()) {
+        let bytes = &mut buffer[..chunk.len()];
+        if file.read_exact(bytes).is_err() || bytes != chunk {
+            return false;
+        }
+    }
+    matches!(file.read(&mut buffer[..1]), Ok(0))
+}
+
+/// Reads the file at the path, which resolve() found, if it is a regular file of at most the length. Its type and
+/// length are checked before it is opened, since opening a FIFO waits for a writer, and again once it is open.
+pub fn read_at_most(path: &Path, max_length: u64) -> Result<Vec<u8>, ResourcePathError> {
+    let (file, length) = open_regular_file(path, max_length)?;
     let mut contents = Vec::with_capacity(usize::try_from(length).unwrap_or(0));
     // NB: The file can grow while it is read.
     file.take(max_length.saturating_add(1))
@@ -175,6 +199,19 @@ pub(crate) mod tests {
         directory.write("secret.txt", "secret");
         let root = directory.path.join("extension");
         (directory, root)
+    }
+
+    #[test]
+    fn comparing_contents_checks_the_last_partial_chunk_and_length() {
+        let directory = TemporaryDirectory::new("compare");
+        let path = directory.path.join("file");
+        let mut bytes = vec![1; 8193];
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(matches_contents(&path, &bytes));
+        assert!(!matches_contents(&path, &bytes[..8192]));
+        bytes[8192] = 2;
+        assert!(!matches_contents(&path, &bytes));
+        assert!(!matches_contents(&directory.path, &[]));
     }
 
     #[test]

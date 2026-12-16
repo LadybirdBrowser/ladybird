@@ -202,7 +202,7 @@ ErrorOr<void> Application::load_test_extensions()
             warnln("Unable to pin the UUID of the test extension {}: {}", test_extension.id, result.error());
             return Error::from_string_literal("Unable to pin the UUID of a test extension");
         }
-        auto extension = load_extension(path);
+        auto extension = load_extension_with_new_id_for_testing(path);
         if (extension.is_error()) {
             warnln("Unable to load the test extension in {}: {}", path, extension.error());
             return Error::from_string_literal("Unable to load a test extension");
