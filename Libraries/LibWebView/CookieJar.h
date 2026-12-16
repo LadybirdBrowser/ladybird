@@ -58,7 +58,13 @@ public:
 
     static ErrorOr<Database::MigrationOutcome> migrate_schema(Database::Database&, Database::MigrationMode = Database::MigrationMode::Apply);
 
-    static ErrorOr<NonnullOwnPtr<CookieJar>> create(Database::Database&);
+    enum class PreviousSessionCookies {
+        Discard,
+        Restore,
+        Ignore,
+    };
+
+    static ErrorOr<NonnullOwnPtr<CookieJar>> create(Database::Database&, PreviousSessionCookies = PreviousSessionCookies::Discard);
     static NonnullOwnPtr<CookieJar> create(IsPrivate = IsPrivate::No);
 
     ~CookieJar();
@@ -90,7 +96,7 @@ private:
     struct Statements {
         Database::StatementID insert_cookie { 0 };
         Database::StatementID expire_cookie { 0 };
-        Database::StatementID select_all_cookies { 0 };
+        Database::StatementID select_cookies { 0 };
     };
 
     class WEBVIEW_API TransientStorage {
@@ -143,10 +149,12 @@ private:
 
     struct WEBVIEW_API PersistedStorage {
         ErrorOr<void> insert_cookie(HTTP::Cookie::Cookie const& cookie);
-        TransientStorage::Cookies select_all_cookies();
+        bool discard_previous_session_cookies_if_needed();
+        TransientStorage::Cookies select_cookies();
 
         NonnullRefPtr<Database::Database> database;
         Statements statements;
+        PreviousSessionCookies previous_session_cookies;
         RefPtr<Core::Timer> synchronization_timer {};
     };
 
