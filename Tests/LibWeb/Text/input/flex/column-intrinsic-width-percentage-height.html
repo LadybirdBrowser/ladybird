@@ -5,7 +5,7 @@
 <style>
     .wrapper { display: inline-block; vertical-align: top; }
     .column { display: flex; flex-direction: column; }
-    .ratio { height: 100%; aspect-ratio: 1; }
+    .ratio { height: 100%; aspect-ratio: var(--ratio, 1); }
 </style>
 <script>
     test(() => {
@@ -29,5 +29,15 @@
         measure("specified height", "height: 100px; flex: none");
         measure("sibling", "flex: 0 0 100px", "", 50);
         measure("wrapping", "flex: 0 0 100px", "flex-wrap: wrap");
+
+        const definite = "height: 300px; --ratio: 2";
+        measure("flexible", "flex: 1", definite);
+        measure("remaining space", "flex: 1", definite, 100);
+        measure("definite basis", "flex: 0 0 100px", definite);
+        measure("grow from height", "height: 100px; flex: auto", definite);
+        measure("percentage height", "height: 50%; flex: none", definite);
+        measure("reverse", "flex: 1", definite + "; flex-direction: column-reverse");
+        measure("border box", "flex: 1; box-sizing: border-box; padding: 10px", definite);
+        measure("zero height", "flex: 1", "height: 0");
     });
 </script>

@@ -4648,7 +4648,7 @@ impl<'pass> FlexFormattingContext<'pass> {
         // Whether an item needs its flexed main size depends on the item and the container's
         // main axis. The two measurements of the cross axis can share that decision.
         let needs_main_sizes = self.main_axis_is_horizontal()
-            || ((!self.is_single_line() || available_block_size != AvailableSize::Indefinite)
+            || (!self.is_single_line()
                 && (0..self.flex_items.len())
                     .any(|index| self.cross_content_contribution_observes_used_main_size(index)));
         // Flexing changes the items. When we only read their cross-size contributions, keep
