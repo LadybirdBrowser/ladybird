@@ -1,0 +1,10 @@
+Ladybird reads an element’s accessibility bounds directly from its
+principal box, mapping the rect to the viewport. The other engines
+also read the geometry of the boxes that layout produced.
+
+Blink’s AXObject::GetRelativeBounds() takes the layout object’s
+LocalBoundingBoxRectForAccessibility() and its transform to the
+container. Gecko’s LocalAccessible::RelativeBounds() takes the
+union of the frame’s in-flow rects, accounting for transforms.
+WebKit’s AccessibilityRenderObject::boundingBoxRect() uses the
+renderer’s absolute quads or focus ring quads for element boxes.
