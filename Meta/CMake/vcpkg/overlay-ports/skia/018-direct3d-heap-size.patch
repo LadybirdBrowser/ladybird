@@ -1,0 +1,8 @@
+diff --git a/src/gpu/ganesh/d3d/GrD3DAMDMemoryAllocator.cpp b/src/gpu/ganesh/d3d/GrD3DAMDMemoryAllocator.cpp
+--- a/src/gpu/ganesh/d3d/GrD3DAMDMemoryAllocator.cpp
++++ b/src/gpu/ganesh/d3d/GrD3DAMDMemoryAllocator.cpp
+@@ -15,2 +15,4 @@
+     allocatorDesc.pDevice = device;
++    // Large transient heaps can stall the compositor during scrolling.
++    allocatorDesc.PreferredBlockSize = 64ull * 1024 * 1024;
+     allocatorDesc.Flags = D3D12MA::ALLOCATOR_FLAG_SINGLETHREADED; // faster if we're single-threaded
