@@ -423,6 +423,14 @@ impl ZipArchive {
         Ok(archive)
     }
 
+    pub(super) fn file_names(&self) -> impl Iterator<Item = &str> {
+        self.files.keys().map(String::as_str)
+    }
+
+    pub(super) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
     /// The length that the file with the name decompresses to, if there is one.
     pub fn file_length(&self, name: &str) -> Option<u64> {
         self.files.get(name).map(|entry| entry.length)

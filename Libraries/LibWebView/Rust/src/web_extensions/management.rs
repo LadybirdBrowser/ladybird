@@ -135,6 +135,8 @@ mod tests {
                 install_time: 0,
                 update_time: 0,
                 removed,
+                verified_id: None,
+                package_digest: None,
                 first_load_pending: false,
                 previous_version: None,
                 approved_hosts: None,
