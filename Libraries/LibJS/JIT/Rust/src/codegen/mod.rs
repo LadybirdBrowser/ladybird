@@ -2092,10 +2092,11 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::ProbeGlobalStore { cache } => self.emit_probe_global_store(node_id, *cache)?,
             Op::ProbePropertyStore {
                 executable,
+                pc,
                 cache,
                 property,
             } => {
-                self.emit_probe_property_store(node_id, *executable, *cache, *property)?;
+                self.emit_probe_property_store(node_id, *executable, *pc, *cache, *property)?;
             }
             Op::CallSlowPath {
                 opcode,

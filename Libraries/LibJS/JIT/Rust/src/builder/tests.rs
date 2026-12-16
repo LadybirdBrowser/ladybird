@@ -455,7 +455,7 @@ fn no_feedback_exit_covers_the_rest_of_its_block_only() {
         .filter_map(|node| match node.op {
             Op::Exit {
                 kind: crate::code::ExitKind::NoFeedback,
-            } => Some(node.pc),
+            } => node.frame_state.map(|state| graph.frame_state(state).pc),
             _ => None,
         })
         .collect::<Vec<_>>();

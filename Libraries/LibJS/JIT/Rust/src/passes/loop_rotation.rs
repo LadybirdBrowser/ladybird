@@ -200,7 +200,7 @@ fn rotate(graph: &mut Graph, test: BlockId, region: &ZoneBitSet, sources: &[Bloc
             inputs[0]
         } else {
             let data = graph.node(phi);
-            let copy = graph.add(Op::Phi, &inputs, data.repr, data.pc);
+            let copy = graph.add(Op::Phi, &inputs, data.repr);
             graph.blocks[test_copy.index()].phis.push(copy);
             copy
         });

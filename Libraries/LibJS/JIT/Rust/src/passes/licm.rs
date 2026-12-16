@@ -95,7 +95,7 @@ fn add_preheaders(graph: &mut Graph, dominators: &Dominators, work: &Zone) -> bo
             let entering = if entry_inputs.iter().all(|input| *input == entry_inputs[0]) {
                 entry_inputs[0]
             } else {
-                let merged = graph.add(Op::Phi, &entry_inputs, graph.node(phi).repr, graph.node(phi).pc);
+                let merged = graph.add(Op::Phi, &entry_inputs, graph.node(phi).repr);
                 graph.blocks[preheader.index()].phis.push(merged);
                 merged
             };
@@ -104,7 +104,7 @@ fn add_preheaders(graph: &mut Graph, dominators: &Dominators, work: &Zone) -> bo
             inputs.push(entering);
             inputs.extend_from_slice(&back_inputs);
         }
-        let jump = graph.add(Op::Jump { target: header }, &[], None, graph.control(header).pc);
+        let jump = graph.add(Op::Jump { target: header }, &[], None);
         graph.blocks[preheader.index()].control = Some(jump);
         let header_predecessors = &mut graph.blocks[header.index()].predecessors;
         header_predecessors.clear();

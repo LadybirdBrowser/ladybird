@@ -463,7 +463,7 @@ mod tests {
             graph.osr_entries.push((0, BlockId(1)));
             for (index, target) in [2, target, 3, 4, 3].into_iter().enumerate() {
                 let target = BlockId(target);
-                let jump = graph.add(Op::Jump { target }, &[], None, 0);
+                let jump = graph.add(Op::Jump { target }, &[], None);
                 graph.blocks[index].control = Some(jump);
                 graph.blocks[target.index()]
                     .predecessors
@@ -500,7 +500,7 @@ mod tests {
             for block in 0..count {
                 let first = if forward { (block + 1).max(2) } else { 2 };
                 if first == count {
-                    let control = graph.add(Op::Return, &[], None, 0);
+                    let control = graph.add(Op::Return, &[], None);
                     graph.blocks[block].control = Some(control);
                     break;
                 }
@@ -517,7 +517,6 @@ mod tests {
                     },
                     &[],
                     None,
-                    0,
                 );
                 graph.blocks[block].control = Some(control);
                 for successor in [a, b] {

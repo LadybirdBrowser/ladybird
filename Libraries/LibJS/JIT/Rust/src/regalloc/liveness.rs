@@ -479,7 +479,7 @@ mod tests {
     fn shared_frames_and_duplicate_uses_have_one_last_use_per_value() {
         let mut graph = Graph::default();
         graph.add_block(Block::default());
-        let value = graph.add(Op::LoadSlot { slot: 0 }, &[], Some(Repr::Tagged), 0);
+        let value = graph.add(Op::LoadSlot { slot: 0 }, &[], Some(Repr::Tagged));
         graph.blocks[0].body.push(value);
         let frame = graph.add_frame_state(FrameState {
             executable: 0,
@@ -493,13 +493,13 @@ mod tests {
         });
         let mut checks = Vec::new();
         for _ in 0..2 {
-            let check = graph.add(Op::CheckObject, &[value], Some(Repr::Tagged), 0);
+            let check = graph.add(Op::CheckObject, &[value], Some(Repr::Tagged));
             graph.nodes[check.index()].frame_state = Some(frame);
             graph.blocks[0].body.push(check);
             checks.push(check);
         }
-        let constant = graph.add(Op::Constant(0), &[], Some(Repr::Tagged), 0);
-        let returned = graph.add(Op::Return, &[constant], None, 0);
+        let constant = graph.add(Op::Constant(0), &[], Some(Repr::Tagged));
+        let returned = graph.add(Op::Return, &[constant], None);
         graph.blocks[0].control = Some(returned);
         let size = Size::of(&graph).unwrap();
         let liveness = ValueLiveness::compute(&graph, &size, crate::test_zone()).unwrap();
@@ -513,7 +513,7 @@ mod tests {
     fn frame_state_referencing_the_output_preserves_its_later_last_use() {
         let mut graph = Graph::default();
         graph.add_block(Block::default());
-        let value = graph.add(Op::LoadSlot { slot: 0 }, &[], Some(Repr::Tagged), 0);
+        let value = graph.add(Op::LoadSlot { slot: 0 }, &[], Some(Repr::Tagged));
         graph.blocks[0].body.push(value);
         let frame = graph.add_frame_state(FrameState {
             executable: 0,
@@ -526,7 +526,7 @@ mod tests {
             legacy_arguments: 0..0,
         });
         graph.nodes[value.index()].frame_state = Some(frame);
-        let returned = graph.add(Op::Return, &[value], None, 0);
+        let returned = graph.add(Op::Return, &[value], None);
         graph.blocks[0].control = Some(returned);
 
         let size = Size::of(&graph).unwrap();
@@ -544,10 +544,10 @@ mod tests {
                 ..Block::default()
             });
         }
-        let input = graph.add(Op::LoadSlot { slot: 0 }, &[], Some(Repr::Tagged), 0);
+        let input = graph.add(Op::LoadSlot { slot: 0 }, &[], Some(Repr::Tagged));
         graph.blocks[0].body.push(input);
-        graph.blocks[0].control = Some(graph.add(Op::Jump { target: BlockId(1) }, &[], None, 0));
-        let phi = graph.add(Op::Phi, &[input], Some(Repr::Tagged), 0);
+        graph.blocks[0].control = Some(graph.add(Op::Jump { target: BlockId(1) }, &[], None));
+        let phi = graph.add(Op::Phi, &[input], Some(Repr::Tagged));
         graph.blocks[1].phis.push(phi);
         let call = graph.add(
             Op::Generic {
@@ -557,11 +557,10 @@ mod tests {
             },
             &[],
             None,
-            0,
         );
         graph.blocks[1].body.push(call);
-        graph.blocks[1].control = Some(graph.add(Op::Jump { target: BlockId(2) }, &[], None, 0));
-        graph.blocks[2].control = Some(graph.add(Op::Return, &[phi], None, 0));
+        graph.blocks[1].control = Some(graph.add(Op::Jump { target: BlockId(2) }, &[], None));
+        graph.blocks[2].control = Some(graph.add(Op::Return, &[phi], None));
         let size = Size::of(&graph).unwrap();
         let liveness = ValueLiveness::compute(&graph, &size, crate::test_zone()).unwrap();
         assert!(liveness.is_live_in(BlockId(2), phi));
@@ -574,15 +573,15 @@ mod tests {
         let mut graph = Graph::default();
         let entry = graph.add_block(Block::default());
         let target = graph.add_block(Block::default());
-        let value = graph.add(Op::LoadSlot { slot: 0 }, &[], Some(Repr::Tagged), 0);
-        let check = graph.add(Op::CheckObject, &[value], Some(Repr::Tagged), 0);
-        let jump = graph.add(Op::Jump { target }, &[], None, 0);
+        let value = graph.add(Op::LoadSlot { slot: 0 }, &[], Some(Repr::Tagged));
+        let check = graph.add(Op::CheckObject, &[value], Some(Repr::Tagged));
+        let jump = graph.add(Op::Jump { target }, &[], None);
         graph.blocks[entry.index()].body.extend_from_slice(&[value, check]);
         graph.blocks[entry.index()].control = Some(jump);
 
-        let phi = graph.add(Op::Phi, &[value], Some(Repr::Tagged), 0);
-        let unused = graph.add(Op::Phi, &[check], Some(Repr::Tagged), 0);
-        let returned = graph.add(Op::Return, &[phi], None, 0);
+        let phi = graph.add(Op::Phi, &[value], Some(Repr::Tagged));
+        let unused = graph.add(Op::Phi, &[check], Some(Repr::Tagged));
+        let returned = graph.add(Op::Return, &[phi], None);
         graph.blocks[target.index()].predecessors.push(entry);
         graph.blocks[target.index()].phis.extend_from_slice(&[phi, unused]);
         graph.blocks[target.index()].control = Some(returned);
@@ -605,15 +604,15 @@ mod tests {
         for index in 0..block_count {
             let mut block = Block::default();
             let value = if index == 0 {
-                graph.add(Op::LoadSlot { slot: 0 }, &[], Some(Repr::Tagged), 0)
+                graph.add(Op::LoadSlot { slot: 0 }, &[], Some(Repr::Tagged))
             } else {
                 block.predecessors.push(BlockId::from_index(index - 1));
-                graph.add(Op::CheckObject, &[values[index - 1]], Some(Repr::Tagged), 0)
+                graph.add(Op::CheckObject, &[values[index - 1]], Some(Repr::Tagged))
             };
             values.push(value);
             block.body.push(value);
             block.control = Some(if index + 1 == block_count {
-                graph.add(Op::Return, &[value], None, 0)
+                graph.add(Op::Return, &[value], None)
             } else {
                 graph.add(
                     Op::Jump {
@@ -621,7 +620,6 @@ mod tests {
                     },
                     &[],
                     None,
-                    0,
                 )
             });
             graph.add_block(block);

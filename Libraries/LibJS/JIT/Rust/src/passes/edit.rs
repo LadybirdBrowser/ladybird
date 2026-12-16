@@ -331,7 +331,6 @@ pub fn check_at_end<'z>(
         op,
         inputs: graph.list(&[value]),
         repr: Some(repr),
-        pc: state.pc,
         frame_state: Some(graph.add_frame_state(state)),
     };
     let id = graph.add_node(check);
@@ -505,12 +504,12 @@ mod tests {
     fn removing_a_trivial_phi_can_make_another_one_trivial() {
         let mut graph = Graph::default();
         graph.add_block(crate::ir::Block::default());
-        let a = graph.add(Op::Constant(1), &[], Some(Repr::Int32), 0);
-        let b = graph.add(Op::Constant(2), &[], Some(Repr::Int32), 0);
-        let first = graph.add(Op::Phi, &[a, a], Some(Repr::Int32), 0);
-        let second = graph.add(Op::Phi, &[a, first], Some(Repr::Int32), 0);
-        let third = graph.add(Op::Phi, &[b, second], Some(Repr::Int32), 0);
-        let boxed = graph.add(Op::BoxInt32, &[second], Some(Repr::Tagged), 0);
+        let a = graph.add(Op::Constant(1), &[], Some(Repr::Int32));
+        let b = graph.add(Op::Constant(2), &[], Some(Repr::Int32));
+        let first = graph.add(Op::Phi, &[a, a], Some(Repr::Int32));
+        let second = graph.add(Op::Phi, &[a, first], Some(Repr::Int32));
+        let third = graph.add(Op::Phi, &[b, second], Some(Repr::Int32));
+        let boxed = graph.add(Op::BoxInt32, &[second], Some(Repr::Tagged));
         // Visit the phis in reverse so we must come back to `second` after replacing `first`.
         graph.blocks[0].phis.assign(&[third, second, first]);
         graph.blocks[0].body.push(boxed);
@@ -527,7 +526,7 @@ mod tests {
     fn replacements_allocate_lazily_and_follow_updated_chains() {
         let mut graph = Graph::default();
         for _ in 0..4 {
-            graph.add(Op::Constant(0), &[], Some(Repr::Tagged), 0);
+            graph.add(Op::Constant(0), &[], Some(Repr::Tagged));
         }
         let mut replacements = Replacements::new(&graph, crate::test_zone());
         assert_eq!(replacements.map.capacity(), 0);
@@ -538,7 +537,7 @@ mod tests {
         assert_eq!(replacements.resolve(NodeId(0)), NodeId(2));
         replacements.replace(NodeId(1), NodeId(3));
         assert_eq!(replacements.resolve(NodeId(0)), NodeId(3));
-        let added = graph.add(Op::Constant(0), &[], Some(Repr::Tagged), 0);
+        let added = graph.add(Op::Constant(0), &[], Some(Repr::Tagged));
         replacements.replace(added, NodeId(0));
         assert_eq!(replacements.resolve(added), NodeId(3));
         assert!(!replacements.is_empty());
