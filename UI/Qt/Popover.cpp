@@ -66,6 +66,9 @@ static constexpr int POPOVER_ARROW_HALF_WIDTH = 9;
 static constexpr int POPOVER_ARROW_HEIGHT = 8;
 // The arrow's tip stays this far from the anchor.
 static constexpr int POPOVER_ARROW_ANCHOR_GAP = 2;
+static constexpr int POPOVER_ARROW_TIP_INSET = static_cast<int>(POPOVER_CARD_CORNER_RADIUS) + POPOVER_ARROW_HALF_WIDTH;
+// Qt on Wayland can place a popup a pixel off.
+static constexpr int POPOVER_ARROW_TIP_SLACK = 2;
 // A window that takes longer than this to be activated is taken not to be.
 static constexpr int OTHER_WINDOW_ACTIVATION_TIMEOUT_MS = 1000;
 
@@ -235,8 +238,7 @@ static bool popovers_fade()
 #endif
 
 // A popover fades in quickly as it opens, growing out of its anchor.
-// The arrow points at the tip from the edge of the card nearest it, as far along that edge as the card's rounded corners
-// allow. The popover grows out of the tip.
+// The arrow points at the tip from the edge of the card nearest it. The popover grows out of the tip.
 void Popover::point_arrow_at(QPoint global_tip, bool card_is_below_tip)
 {
     set_anchor_point(global_tip);
@@ -252,16 +254,15 @@ void Popover::place_arrow()
 
     auto card_rect = rect().marginsRemoved(layout()->contentsMargins());
     auto tip = *m_anchor_point - pos();
-    auto corner_room = static_cast<int>(POPOVER_CARD_CORNER_RADIUS);
-    auto x = clamp(tip.x() - POPOVER_ARROW_HALF_WIDTH, card_rect.left() + corner_room, card_rect.right() + 1 - corner_room - m_arrow->width());
     auto y = m_card_is_below_arrow_tip ? card_rect.top() - POPOVER_ARROW_HEIGHT : card_rect.bottom();
-    m_arrow->move(x, y);
+    m_arrow->move(tip.x() - POPOVER_ARROW_HALF_WIDTH, y);
     m_arrow->raise();
 
-    // NB: A card that ended up further from the tip than the arrow reaches, as one that a Wayland compositor slid up or
-    //     down to keep its shadow on the screen, has no arrow, which would point at nothing.
+    // NB: The arrow cannot reach the tip if a Wayland compositor slid the card or the anchor is partly off the screen.
     auto distance_to_tip = m_card_is_below_arrow_tip ? card_rect.top() - tip.y() : tip.y() - card_rect.bottom();
-    m_arrow_reaches_tip = abs(distance_to_tip - POPOVER_ARROW_HEIGHT) <= 1;
+    m_arrow_reaches_tip = abs(distance_to_tip - POPOVER_ARROW_HEIGHT) <= 1
+        && tip.x() >= card_rect.left() + POPOVER_ARROW_TIP_INSET
+        && tip.x() <= card_rect.right() + 1 - POPOVER_ARROW_TIP_INSET;
 #if defined(AK_OS_MACOS)
     m_arrow->setVisible(m_arrow_reaches_tip);
 #else
@@ -836,6 +837,27 @@ int room_for_popover_above(Popover const& popover, QWidget const& anchor)
     return anchor_top_left.y() - popover_anchor_gap(popover) - screen->availableGeometry().top();
 }
 
+static QRect anchor_rect_on_screen(QWidget const& anchor, QRect rect)
+{
+    return { anchor.mapToGlobal(rect.topLeft()), rect.size() };
+}
+
+static QPoint popover_arrow_tip(QRect anchor_on_screen, bool card_is_below_tip)
+{
+    auto y = card_is_below_tip ? anchor_on_screen.bottom() + 1 + POPOVER_ARROW_ANCHOR_GAP : anchor_on_screen.top() - POPOVER_ARROW_ANCHOR_GAP;
+    return { anchor_on_screen.left() + (anchor_on_screen.width() / 2), y };
+}
+
+static int popover_card_x(Popover const& popover, PopoverAlignment alignment, QRect anchor_on_screen, int card_width)
+{
+    auto x = alignment == PopoverAlignment::Leading ? anchor_on_screen.left() : anchor_on_screen.right() - card_width;
+    if (!popover.shows_arrow())
+        return x;
+    auto tip_x = popover_arrow_tip(anchor_on_screen, true).x();
+    static constexpr int tip_inset = POPOVER_ARROW_TIP_INSET + POPOVER_ARROW_TIP_SLACK;
+    return clamp(x, tip_x + tip_inset - card_width, tip_x - tip_inset);
+}
+
 // Places the popover's card below the anchor with their left or right edges aligned, kept on the anchor's screen, and
 // above the anchor when there is no room below it. Only the shadow around the card may reach past the edge of the screen.
 void move_popover_below(Popover& popover, QWidget& anchor, PopoverAlignment alignment, Optional<QRect> anchor_rect)
@@ -843,10 +865,9 @@ void move_popover_below(Popover& popover, QWidget& anchor, PopoverAlignment alig
     auto rect = anchor_rect.value_or(anchor.rect());
     auto margins = popover.layout()->contentsMargins();
     auto card_size = popover.size().shrunkBy(margins);
-    auto anchor_position = anchor.mapToGlobal(rect.bottomRight());
+    auto anchor_on_screen = anchor_rect_on_screen(anchor, rect);
     auto gap = popover_anchor_gap(popover);
-    auto card_x = alignment == PopoverAlignment::Leading ? anchor.mapToGlobal(rect.topLeft()).x() : anchor_position.x() - card_size.width();
-    auto card_position = QPoint(card_x, anchor_position.y() + gap);
+    QPoint card_position { popover_card_x(popover, alignment, anchor_on_screen, card_size.width()), anchor_on_screen.bottom() + gap };
 
     if (auto* screen = screen_for_popover_below(anchor, rect)) {
         auto available_geometry = screen->availableGeometry();
@@ -855,7 +876,7 @@ void move_popover_below(Popover& popover, QWidget& anchor, PopoverAlignment alig
         if (card_position.x() + card_size.width() > available_geometry.right())
             card_position.setX(available_geometry.right() - card_size.width() + 1);
         if (card_position.y() + card_size.height() > available_geometry.bottom())
-            card_position.setY(anchor.mapToGlobal(rect.topRight()).y() - card_size.height() - gap);
+            card_position.setY(anchor_on_screen.top() - card_size.height() - gap);
         if (card_position.y() < available_geometry.top())
             card_position.setY(available_geometry.top());
     }
@@ -863,10 +884,8 @@ void move_popover_below(Popover& popover, QWidget& anchor, PopoverAlignment alig
     popover.move(card_position - QPoint(margins.left(), margins.top()));
 
     if (popover.shows_arrow()) {
-        auto anchor_rect_in_screen = QRect(anchor.mapToGlobal(rect.topLeft()), rect.size());
-        auto card_is_below = card_position.y() > anchor_rect_in_screen.center().y();
-        auto tip_y = card_is_below ? anchor_rect_in_screen.bottom() + 1 + POPOVER_ARROW_ANCHOR_GAP : anchor_rect_in_screen.top() - POPOVER_ARROW_ANCHOR_GAP;
-        popover.point_arrow_at({ anchor_rect_in_screen.center().x(), tip_y }, card_is_below);
+        auto card_is_below = card_position.y() > anchor_on_screen.center().y();
+        popover.point_arrow_at(popover_arrow_tip(anchor_on_screen, card_is_below), card_is_below);
         return;
     }
 
@@ -880,10 +899,9 @@ void move_popover_above(Popover& popover, QWidget& anchor, PopoverAlignment alig
     auto rect = anchor_rect.value_or(anchor.rect());
     auto margins = popover.layout()->contentsMargins();
     auto card_size = popover.size().shrunkBy(margins);
-    auto anchor_top_left = anchor.mapToGlobal(rect.topLeft());
+    auto anchor_on_screen = anchor_rect_on_screen(anchor, rect);
     auto gap = popover_anchor_gap(popover);
-    auto card_x = alignment == PopoverAlignment::Leading ? anchor_top_left.x() : anchor.mapToGlobal(rect.topRight()).x() - card_size.width();
-    auto card_position = QPoint(card_x, anchor_top_left.y() - gap - card_size.height());
+    QPoint card_position { popover_card_x(popover, alignment, anchor_on_screen, card_size.width()), anchor_on_screen.top() - gap - card_size.height() };
 
     if (auto* screen = screen_for_popover_above(anchor, rect)) {
         auto available_geometry = screen->availableGeometry();
@@ -898,7 +916,7 @@ void move_popover_above(Popover& popover, QWidget& anchor, PopoverAlignment alig
     popover.move(card_position - QPoint(margins.left(), margins.top()));
 
     if (popover.shows_arrow()) {
-        popover.point_arrow_at({ anchor_top_left.x() + rect.width() / 2, anchor_top_left.y() - POPOVER_ARROW_ANCHOR_GAP }, false);
+        popover.point_arrow_at(popover_arrow_tip(anchor_on_screen, false), false);
         return;
     }
 
