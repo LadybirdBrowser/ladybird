@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::container_id::ContainerMediaType;
+use libipc_rust::wire::{DecodeError, Decoder, Encoder};
 
 fn decode(bytes: &[u8]) -> Result<MediaSupportInfo, DecodeError> {
     let mut decoder = Decoder::new(bytes, []);
@@ -49,10 +50,24 @@ fn media_support_info_goes_as_its_support_and_capabilities() {
 
 #[test]
 fn media_support_info_with_an_invalid_support_value_is_refused() {
-    assert_eq!(
-        decode(&[3, 1, 1]),
-        Err(DecodeError::InvalidValue("IPC: Invalid media support value"))
-    );
+    assert_eq!(decode(&[3, 1, 1]), Err(DecodeError::InvalidValue("MediaSupport")));
+}
+
+#[test]
+fn media_support_values_go_as_their_byte() {
+    let values = [MediaSupport::NotSupported, MediaSupport::Maybe, MediaSupport::Probably];
+    for (byte, value) in (0u8..).zip(values) {
+        let mut encoder = Encoder::new();
+        encoder.encode(&value).unwrap();
+        assert_eq!(encoder.finish().0, [byte]);
+        assert_eq!(Decoder::new(&[byte], []).decode::<MediaSupport>(), Ok(value));
+    }
+    for byte in 3..=u8::MAX {
+        assert_eq!(
+            Decoder::new(&[byte], []).decode::<MediaSupport>(),
+            Err(DecodeError::InvalidValue("MediaSupport"))
+        );
+    }
 }
 
 #[test]
