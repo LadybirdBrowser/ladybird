@@ -67,6 +67,8 @@ use super::qualified_name::LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT;
 use crate::html::directionality::has_auto_directionality;
 use crate::html::inertness::nearest_html_element_is_inert;
 use crate::html::radio_button_group;
+use crate::html::text_control::INPUT_PICKER_IS_OPEN;
+use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
 
 /// Whether the node's class has no insertion or removing steps beyond those of every node, which is so for the nodes
@@ -247,6 +249,16 @@ pub(super) fn note_connected_auto_directionality(main_thread: &MainThread<'_>, n
     }
 }
 
+/// Whether `node` is a button or input with no previous form owner or radio group to update.
+/// A control keeps its previous form owner and parser-inserted flag in rare data.
+#[inline]
+fn is_unowned_control_outside_radio_group(node: NodeRef) -> bool {
+    let class = node.class_id();
+    matches!(class, NodeClassId::HTMLInputElement | NodeClassId::HTMLButtonElement)
+        && node.rare_data().is_null()
+        && (class != NodeClassId::HTMLInputElement || !radio_button_group::needs_registration_update(node))
+}
+
 /// Whether the insertion steps with `node`, which is in a subtree that has just connected and whose insertion steps the
 /// callback for the DOM's insertions into a connected parent serves (see
 /// RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp), have nothing to do because it is a plain HTML
@@ -298,20 +310,15 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(
     if steps & NODE_CLASS_HAS_POST_CONNECTION_STEPS != 0 || class_id.is_a(NodeClassId::HTMLSlotElement) {
         return false;
     }
-    if steps & NODE_CLASS_HAS_INSERTION_STEPS != 0 {
-        // OPTIMIZATION: Only a form owner or an ancestor fieldset needs to hear about the validity
-        //               of a control whose initial states (including :placeholder-shown) have yet
-        //               to be published. A form or fieldset records its presence before the steps
-        //               reach the controls inside it. The control keeps any previous form owner and
-        //               parser-inserted flag in rare data. The attribute check below rules out a
-        //               form attribute. Keep this in sync with HTMLInputElement::inserted().
-        if !matches!(class_id, NodeClassId::HTMLInputElement | NodeClassId::HTMLButtonElement)
-            || node.document_core().has_form_or_fieldset_element()
-            || !node.rare_data().is_null()
-            || (class_id == NodeClassId::HTMLInputElement && radio_button_group::needs_registration_update(node))
-        {
-            return false;
-        }
+    // OPTIMIZATION: Only a form owner or an ancestor fieldset needs to hear about the validity
+    //               of a control whose initial states (including :placeholder-shown) have yet
+    //               to be published. A form or fieldset records its presence before the steps
+    //               reach the controls inside it. The attribute check below rules out a form
+    //               attribute. Keep this in sync with HTMLInputElement::inserted().
+    if steps & NODE_CLASS_HAS_INSERTION_STEPS != 0
+        && (node.document_core().has_form_or_fieldset_element() || !is_unowned_control_outside_radio_group(node))
+    {
+        return false;
     }
     let Some(core) = node.element_core() else {
         return false;
@@ -379,17 +386,28 @@ pub(super) fn removing_steps_do_nothing(node: NodeRef, parent: NodeRef, parent_r
     true
 }
 
-/// Whether removing an HTML element below the removed root only needs to clear the editable flag.
+/// Finish removing an HTML element below the removed root where we can account for all its steps.
 /// The node has already been disconnected. Only the root checks for a pointer lock target in the subtree.
 /// Keep in sync with Node::removed_from(), Element::removed_from() and HTMLElement::removed_from().
 /// https://dom.spec.whatwg.org/#concept-node-remove-ext
 #[inline]
-pub(super) fn descendant_removing_steps_do_nothing(node: NodeRef) -> bool {
+pub(super) fn try_finish_descendant_removing_steps(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    old_parent: NodeRef,
+) -> bool {
     // Slots affect dir=auto. Of the HTML elements that can block rendering, link and style
     // have removing steps of their own and script has post-connection steps.
     let class = node.class_id();
-    if class.steps() & (NODE_CLASS_HAS_REMOVING_STEPS | NODE_CLASS_HAS_POST_CONNECTION_STEPS) != 0
-        || class == NodeClassId::HTMLSlotElement
+    let steps = class.steps();
+    if steps & NODE_CLASS_HAS_POST_CONNECTION_STEPS != 0 || class == NodeClassId::HTMLSlotElement {
+        return false;
+    }
+    // HTMLInputElement::removed_from() also closes any open data list suggestions.
+    let is_control = steps & NODE_CLASS_HAS_REMOVING_STEPS != 0;
+    if is_control
+        && (!is_unowned_control_outside_radio_group(node)
+            || (class == NodeClassId::HTMLInputElement && text_control_core(&node).has(INPUT_PICKER_IS_OPEN)))
     {
         return false;
     }
@@ -421,6 +439,10 @@ pub(super) fn descendant_removing_steps_do_nothing(node: NodeRef) -> bool {
         return false;
     }
     node.core().set_in_editable_subtree(false);
+    // Even an unowned control can have contributed to an ancestor fieldset's validity.
+    if is_control && document.has_form_or_fieldset_element() {
+        super::hooks::invalidate_style_after_form_control_left(main_thread, old_parent);
+    }
     true
 }
 

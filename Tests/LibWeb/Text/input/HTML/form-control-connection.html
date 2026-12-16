@@ -2,6 +2,7 @@
 <style>
     input:placeholder-shown { margin-left: 12px; }
     fieldset:invalid, form:invalid { margin-right: 34px; }
+    fieldset:valid { margin-right: 0; }
 </style>
 <div id="container"></div>
 <script src="../include.js"></script>
@@ -28,5 +29,12 @@
         println(`Invalid: ${getComputedStyle(fieldset).marginRight}, ${getComputedStyle(form).marginRight}`);
         row.remove();
         println(`Removed: ${input.form === null}, ${button.form === null}, ${form.matches(":valid")}`);
+
+        const standalone = document.createElement("fieldset");
+        standalone.innerHTML = '<div hidden><div><input required></div></div>';
+        container.append(standalone);
+        println(`Hidden control: ${getComputedStyle(standalone).marginRight}`);
+        standalone.firstChild.firstChild.remove();
+        println(`After removal: ${getComputedStyle(standalone).marginRight}`);
     });
 </script>
