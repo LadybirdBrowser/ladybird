@@ -730,6 +730,8 @@ static constexpr int TOOLBAR_LOCATION_EDIT_MARGIN = 6;
 // downloads button 6 px after the field.
 static constexpr int TOOLBAR_LOCATION_FOCUS_RING_ROOM = 4;
 static constexpr int UPDATE_POPOVER_WIDTH = 400;
+// The logomark is shorter than its tile, which only shows under the pointer.
+static constexpr int UPDATE_POPOVER_LADYBIRD_TILE_OVERLAP = 4;
 // In the open sidebar, the navigation buttons have a row of their own, above the address field, and the toolbar's other
 // buttons sit in a footer at its bottom.
 static constexpr QSize SIDEBAR_NAVIGATION_BUTTON_SIZE { 26, 28 };
@@ -2754,7 +2756,7 @@ void WindowToolbar::open_update_popover(QWidget& anchor, QString const& title, Q
         }
         auto& ladybird_button = browser_window().ladybird_button();
         auto is_on_trailing_side = ladybird_button.mapTo(&browser_window(), ladybird_button.rect().center()).x() > browser_window().width() / 2;
-        move_popover_below(*m_update_popover, ladybird_button, is_on_trailing_side ? PopoverAlignment::Trailing : PopoverAlignment::Leading, ladybird_button.tile_rect());
+        move_popover_below(*m_update_popover, ladybird_button, is_on_trailing_side ? PopoverAlignment::Trailing : PopoverAlignment::Leading, ladybird_button.tile_rect().adjusted(0, 0, 0, -UPDATE_POPOVER_LADYBIRD_TILE_OVERLAP));
     };
     position();
     m_update_popover->show();
