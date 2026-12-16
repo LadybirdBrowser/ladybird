@@ -56,6 +56,33 @@ const MAX_URL_LENGTH: usize = 2 * 1024 * 1024;
 const MAX_TAB_IDS: usize = 1024;
 const MAX_QUERY_URL_PATTERNS: usize = 1024;
 
+pub(super) const QUERY_KEYS: &[&str] = &[
+    "active",
+    "attention",
+    "audible",
+    "autoDiscardable",
+    "camera",
+    "cookieStoreId",
+    "currentWindow",
+    "discarded",
+    "frozen",
+    "groupId",
+    "hidden",
+    "highlighted",
+    "index",
+    "lastFocusedWindow",
+    "microphone",
+    "muted",
+    "pinned",
+    "screen",
+    "splitViewId",
+    "status",
+    "title",
+    "url",
+    "windowId",
+    "windowType",
+];
+
 /// The most characters of the title of a tab that extensions see, and of a pattern that a query matches titles with.
 pub const MAX_TITLE_LENGTH: usize = 4096;
 
@@ -81,6 +108,8 @@ pub struct Tab<'a> {
     pub pinned: bool,
     pub audible: bool,
     pub muted: bool,
+    pub camera: bool,
+    pub microphone: bool,
     pub loading: bool,
     /// The zoom factor of the tab, where 1 is no zoom.
     pub zoom: f64,
@@ -89,6 +118,12 @@ pub struct Tab<'a> {
     pub url: &'a str,
     pub title: &'a str,
     pub fav_icon_url: Option<&'a str>,
+}
+
+impl Tab<'_> {
+    fn sharing_state(&self) -> Value {
+        json!({ "camera": self.camera, "microphone": self.microphone })
+    }
 }
 
 /// The left, top, width and height of a window, each if it is given.
@@ -325,6 +360,7 @@ pub struct Changes {
     pub pinned: bool,
     pub audible: bool,
     pub muted: bool,
+    pub sharing_state: bool,
 }
 
 /// What an extension may see of tabs and open in them.
@@ -658,6 +694,7 @@ impl TabAccess {
         object.insert("pinned".to_owned(), json!(tab.pinned));
         object.insert("audible".to_owned(), json!(tab.audible));
         object.insert("mutedInfo".to_owned(), json!({ "muted": tab.muted }));
+        object.insert("sharingState".to_owned(), tab.sharing_state());
         // NB: The browser hides no tab, has no reader mode, draws no attention to a tab, and keeps no successor of one.
         object.insert("hidden".to_owned(), json!(false));
         object.insert("isArticle".to_owned(), json!(false));
@@ -700,6 +737,9 @@ impl TabAccess {
         }
         if changes.muted {
             change_info.insert("mutedInfo".to_owned(), json!({ "muted": tab.muted }));
+        }
+        if changes.sharing_state {
+            change_info.insert("sharingState".to_owned(), tab.sharing_state());
         }
         if self.sees_details_of(tab.url, tab.id) {
             if changes.url {
@@ -889,8 +929,7 @@ impl TabAccess {
             ("query", [query_info]) => {
                 let query_info = properties(query_info, "query properties")?;
                 let empty = Map::new();
-                let last_focused_window = windows::last_focused_window_id(windows);
-                let matching = self.query(query_info.unwrap_or(&empty), tabs, current_window, last_focused_window)?;
+                let matching = self.query(query_info.unwrap_or(&empty), tabs, windows, current_window)?;
                 Ok(Action::Result(Value::Array(matching).to_string()))
             }
             ("get", [id]) => Ok(Action::Result(self.tab_json(find(tab_id_of(id)?)?).to_string())),
@@ -1259,9 +1298,15 @@ impl TabAccess {
         &self,
         query_info: &Map<String, Value>,
         tabs: &[Tab],
+        windows: &[Window],
         current_window_id: Option<u64>,
-        last_focused_window_id: Option<u64>,
     ) -> Result<Vec<Value>, String> {
+        for key in query_info.keys() {
+            if !QUERY_KEYS.contains(&key.as_str()) {
+                return Err(format!("Unknown tab query property: {key}"));
+            }
+        }
+        let last_focused_window_id = windows::last_focused_window_id(windows);
         let active = optional_bool(query_info, "active")?;
         let highlighted = optional_bool(query_info, "highlighted")?;
         let current_window = optional_bool(query_info, "currentWindow")?;
@@ -1269,7 +1314,8 @@ impl TabAccess {
         let pinned = optional_bool(query_info, "pinned")?;
         let audible = optional_bool(query_info, "audible")?;
         let muted = optional_bool(query_info, "muted")?;
-        let discarded = optional_bool(query_info, "discarded")?;
+        let camera = optional_bool(query_info, "camera")?;
+        let microphone = optional_bool(query_info, "microphone")?;
         let title = optional_string(query_info, "title")?;
         if title.is_some_and(|title| title.chars().nth(MAX_TITLE_LENGTH).is_some()) {
             return Err("title is too long".to_owned());
@@ -1303,6 +1349,21 @@ impl TabAccess {
             .map(|urls| MatchPatternSet::parse_tab_query(urls, &self.uuid))
             .transpose()?;
 
+        let window_type = match optional_string(query_info, "windowType")? {
+            None => None,
+            Some(kind @ ("normal" | "popup" | "panel" | "app" | "devtools" | "custom-tab")) => Some(kind),
+            Some(kind) => return Err(format!("{kind} is not a window type")),
+        };
+        if !matches_shared_tab_properties(query_info)? {
+            return Ok(Vec::new());
+        }
+        let matching_windows = window_type.map(|kind| {
+            windows
+                .iter()
+                .filter(|window| windows::type_name(window) == kind)
+                .map(|window| window.id)
+                .collect::<HashSet<_>>()
+        });
         let is_in_current_window = |tab: &Tab| Some(tab.window_id) == current_window_id;
         let is_in_window = |tab: &Tab, id: i64| {
             if id == WINDOW_ID_CURRENT {
@@ -1320,11 +1381,12 @@ impl TabAccess {
                 last_focused_window.is_none_or(|focused| (Some(tab.window_id) == last_focused_window_id) == focused)
             })
             .filter(|tab| window_id.is_none_or(|id| is_in_window(tab, id)))
+            .filter(|tab| matching_windows.as_ref().is_none_or(|ids| ids.contains(&tab.window_id)))
             .filter(|tab| pinned.is_none_or(|pinned| tab.pinned == pinned))
             .filter(|tab| audible.is_none_or(|audible| tab.audible == audible))
             .filter(|tab| muted.is_none_or(|muted| tab.muted == muted))
-            // FIXME: Tell extensions which tabs are discarded.
-            .filter(|_| discarded.is_none_or(|discarded| !discarded))
+            .filter(|tab| camera.is_none_or(|camera| tab.camera == camera))
+            .filter(|tab| microphone.is_none_or(|microphone| tab.microphone == microphone))
             .filter(|tab| index.is_none_or(|index| u64::from(tab.index) == index))
             .filter(|tab| loading.is_none_or(|loading| tab.loading == loading))
             // NB: A tab whose URL and title the extension does not see matches no query for them.
@@ -1339,6 +1401,34 @@ impl TabAccess {
             .map(|tab| self.tab_json(tab))
             .collect())
     }
+}
+
+fn matches_shared_tab_properties(query: &Map<String, Value>) -> Result<bool, String> {
+    let mut matches = optional_bool(query, "autoDiscardable")? != Some(false);
+    // FIXME: Tell extensions which tabs are discarded.
+    for key in ["attention", "discarded", "frozen", "hidden"] {
+        matches &= optional_bool(query, key)? != Some(true);
+    }
+    for key in ["groupId", "splitViewId"] {
+        if let Some(value) = query.get(key).filter(|value| !value.is_null()) {
+            let id = value
+                .as_i64()
+                .filter(|id| *id >= -1)
+                .ok_or_else(|| format!("{key} is not an integer of at least -1"))?;
+            matches &= id == -1;
+        }
+    }
+    matches &= match query.get("screen") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(sharing)) => !sharing,
+        Some(Value::String(kind)) if matches!(kind.as_str(), "Screen" | "Window" | "Application") => false,
+        Some(_) => return Err("screen is not a boolean or a screen sharing type".to_owned()),
+    };
+    matches &= match query.get("cookieStoreId") {
+        Some(Value::String(id)) => id == DEFAULT_STORE_ID,
+        _ => optional_strings(query, "cookieStoreId")?.is_none_or(|ids| ids.contains(&DEFAULT_STORE_ID)),
+    };
+    Ok(matches)
 }
 
 #[cfg(test)]
@@ -1518,6 +1608,99 @@ mod tests {
         assert!(query(&with_tabs, json!({"status": "done"})).is_err());
         assert!(query(&with_tabs, json!({"active": 1})).is_err());
         assert!(query(&with_tabs, json!([])).is_err());
+    }
+
+    #[test]
+    fn every_query_key_given_to_the_binding_is_checked() {
+        let access = access(&[]);
+        for &key in QUERY_KEYS {
+            assert_eq!(ids(&query(&access, json!({(key): null})).unwrap()), [1, 2, 3], "{key}");
+            assert!(query(&access, json!({(key): {}})).is_err(), "{key}");
+        }
+        assert!(query(&access, json!({"openerTabId": 5})).is_err());
+    }
+
+    #[test]
+    fn queries_match_tab_and_window_state() {
+        let mut tabs = tabs();
+        tabs[0].pinned = true;
+        tabs[1].audible = true;
+        tabs[2].muted = true;
+        tabs[0].camera = true;
+        tabs[1].microphone = true;
+        tabs[2].camera = true;
+        tabs[2].microphone = true;
+        let mut windows = windows();
+        windows[1].is_popup = true;
+        let access = access(&["tabs"]);
+        for (filter, expected) in [
+            (json!({"highlighted": false}), vec![2]),
+            (json!({"pinned": true}), vec![1]),
+            (json!({"audible": true}), vec![2]),
+            (json!({"muted": true}), vec![3]),
+            (json!({"camera": true}), vec![1, 3]),
+            (json!({"microphone": true}), vec![2, 3]),
+            (json!({"camera": false, "microphone": true}), vec![2]),
+            (json!({"camera": true, "microphone": false}), vec![1]),
+            (json!({"camera": true, "microphone": true}), vec![3]),
+            (json!({"lastFocusedWindow": false}), vec![3]),
+            (json!({"windowType": "normal"}), vec![1, 2]),
+            (json!({"windowType": "popup"}), vec![3]),
+            (json!({"windowType": "popup", "windowId": 1}), vec![]),
+            (json!({"windowType": "panel"}), vec![]),
+        ] {
+            let result = access
+                .query(filter.as_object().unwrap(), &tabs, &windows, Some(1))
+                .unwrap();
+            assert_eq!(ids(&result), expected, "{filter}");
+        }
+    }
+
+    #[test]
+    fn queries_match_properties_shared_by_all_tabs() {
+        let access = access(&[]);
+        for key in [
+            "attention",
+            "discarded",
+            "frozen",
+            "hidden",
+            "screen",
+            "autoDiscardable",
+        ] {
+            let value = key == "autoDiscardable";
+            assert_eq!(ids(&query(&access, json!({(key): value})).unwrap()), [1, 2, 3], "{key}");
+            assert!(query(&access, json!({(key): !value})).unwrap().is_empty(), "{key}");
+        }
+        for key in ["groupId", "splitViewId"] {
+            assert_eq!(ids(&query(&access, json!({(key): -1})).unwrap()), [1, 2, 3]);
+            assert!(query(&access, json!({(key): 0})).unwrap().is_empty());
+            assert!(query(&access, json!({(key): -2})).is_err());
+            assert!(query(&access, json!({(key): 1.5})).is_err());
+        }
+        for kind in ["Screen", "Window", "Application"] {
+            assert!(query(&access, json!({"screen": kind})).unwrap().is_empty());
+        }
+        for stores in [json!("firefox-default"), json!(["other", "firefox-default"])] {
+            assert_eq!(
+                ids(&query(&access, json!({"cookieStoreId": stores})).unwrap()),
+                [1, 2, 3]
+            );
+        }
+        for stores in [json!("other"), json!(["other"]), json!([])] {
+            assert!(query(&access, json!({"cookieStoreId": stores})).unwrap().is_empty());
+        }
+        for invalid in [
+            json!({"cookieStoreId": ["firefox-default", 1]}),
+            json!({"windowType": "unknown"}),
+            json!({"screen": "screen"}),
+            json!({"hidden": true, "microphone": 1}),
+            json!({"hidden": true, "status": "unknown"}),
+            json!({"hidden": true, "windowId": "x"}),
+            json!({"hidden": true, "index": "x"}),
+            json!({"hidden": true, "url": 1}),
+        ] {
+            assert!(query(&access, invalid.clone()).is_err(), "{invalid}");
+        }
     }
 
     #[test]

@@ -22,6 +22,7 @@ use super::permissions;
 use super::registered_content_scripts::{ExtensionFileSource, RegisteredContentScripts};
 use super::registry::Extension;
 use super::storage::{self, AccessLevel, AreaName, ExtensionStorage, Outcome};
+use super::tabs;
 use super::web_navigation::WebNavigationListeners;
 use super::web_request::{DocumentKey, WebRequestListeners};
 
@@ -103,6 +104,7 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -
         "messages": extension.messages.bootstrap_catalog(),
         "uiLanguage": extension.messages.ui_locale(),
         "storage": storage,
+        "tabQueryKeys": tabs::QUERY_KEYS,
         "webRequest": permissions.has("webRequest"),
         "alarms": permissions.has("alarms"),
         "webNavigation": permissions.has("webNavigation"),

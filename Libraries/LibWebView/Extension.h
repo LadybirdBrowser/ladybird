@@ -258,6 +258,8 @@ struct ExtensionTab {
     bool pinned { false };
     bool audible { false };
     bool muted { false };
+    bool camera { false };
+    bool microphone { false };
     bool loading { false };
     double zoom { 1 };
     double default_zoom { 1 };
@@ -276,8 +278,9 @@ struct ExtensionTabChanges {
     bool pinned { false };
     bool audible { false };
     bool muted { false };
+    bool sharing_state { false };
 
-    bool is_empty() const { return !status && !url && !title && !favicon_url && !pinned && !audible && !muted; }
+    bool is_empty() const { return !status && !url && !title && !favicon_url && !pinned && !audible && !muted && !sharing_state; }
 };
 
 // What the Hub does for a request of the tabs API.

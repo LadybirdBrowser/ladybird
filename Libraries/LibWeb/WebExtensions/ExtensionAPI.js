@@ -33,6 +33,8 @@
     const ArrayPrototypeShift = Array.prototype.shift;
     const ArrayPrototypePush = Array.prototype.push;
     const ArrayPrototypeIncludes = Array.prototype.includes;
+    const ArrayPrototypeJoin = Array.prototype.join;
+    const ArrayPrototypeSort = Array.prototype.sort;
     const ErrorConstructor = Error;
     const FunctionPrototypeToString = Function.prototype.toString;
     const JSONParse = JSON.parse;
@@ -1668,6 +1670,26 @@
         return [target || null, args[1], null];
     }
 
+    function normalizeTabQuery(args) {
+        const query = args[0];
+        if (args.length !== 1 || query === null || typeof query !== "object" || ArrayIsArray(query))
+            throw new TypeErrorConstructor("Incorrect argument types for tabs.query.");
+        const keys = ObjectKeys(query);
+        const unexpected = [];
+        for (let i = 0; i < keys.length; ++i) {
+            if (!call(ArrayPrototypeIncludes, bootstrap.tabQueryKeys, keys[i]))
+                call(ArrayPrototypePush, unexpected, keys[i]);
+        }
+        if (unexpected.length !== 0) {
+            const reason =
+                unexpected.length === 1
+                    ? `Unexpected property "${unexpected[0]}"`
+                    : `Unexpected properties: ${call(ArrayPrototypeJoin, call(ArrayPrototypeSort, unexpected), ", ")}`;
+            throw new TypeErrorConstructor(`Type error for parameter queryInfo (${reason}) for tabs.query.`);
+        }
+        return [query];
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/update
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/reload
     // The arguments are ([tabId,] properties), where the tab is the current one without an ID.
@@ -2670,7 +2692,7 @@
         };
         const tabs = {
             TAB_ID_NONE: -1,
-            query: tabsFunction("query"),
+            query: tabsFunction("query", normalizeTabQuery),
             get: tabsFunction("get"),
             getCurrent: tabsFunction("getCurrent", () => []),
             create: tabsFunction("create"),

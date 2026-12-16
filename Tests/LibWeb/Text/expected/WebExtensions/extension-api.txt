@@ -25,6 +25,12 @@ callback return: undefined
 callback: true, lastError: undefined
 failed callback: 0, lastError: Invalid tab ID: 999999999
 after callback: undefined
+invalid query: TypeError: Incorrect argument types for tabs.query.
+invalid query: TypeError: Type error for parameter queryInfo (Unexpected property "unknown") for tabs.query.
+invalid query: TypeError: Type error for parameter queryInfo (Unexpected properties: a, z) for tabs.query.
+invalid query: TypeError: Type error for parameter queryInfo (Unexpected property "openerTabId") for tabs.query.
+invalid query: TypeError: Incorrect argument types for tabs.query.
+visible tabs: true, hidden tabs: 0
 unexpected callback: TypeError
 unexpected callback: TypeError
 runtime.nothing: undefined

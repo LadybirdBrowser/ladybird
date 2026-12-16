@@ -147,6 +147,8 @@ struct TabState {
     bool pinned { false };
     bool audible { false };
     bool muted { false };
+    bool camera { false };
+    bool microphone { false };
     double zoom { 1 };
 };
 
@@ -180,6 +182,8 @@ static TabState state_of(ViewImplementation const& view)
         .pinned = view.is_pinned(),
         .audible = view.is_playing_audio(),
         .muted = view.page_mute_state() == Web::HTML::MuteState::Muted,
+        .camera = view.is_capturing_video(),
+        .microphone = view.is_capturing_audio(),
         .zoom = view.zoom_level(),
     };
 }
@@ -236,6 +240,8 @@ static ExtensionTab tab_of(ViewImplementation const& view, FFI::FfiPlacement pla
         .pinned = state.pinned,
         .audible = state.audible,
         .muted = state.muted,
+        .camera = state.camera,
+        .microphone = state.microphone,
         .loading = state.loading,
         .zoom = state.zoom,
         .default_zoom = Application::settings().zoom_for_host({}, IsPrivate::No),
@@ -980,6 +986,7 @@ void view_did_change(ViewImplementation const& view)
         .pinned = state.pinned != previous->pinned,
         .audible = state.audible != previous->audible,
         .muted = state.muted != previous->muted,
+        .sharing_state = state.camera != previous->camera || state.microphone != previous->microphone,
     };
     auto old_zoom = previous->zoom;
     auto new_zoom = state.zoom;

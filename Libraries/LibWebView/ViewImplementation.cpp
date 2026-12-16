@@ -4013,6 +4013,7 @@ void ViewImplementation::update_microphone_capture()
         return IterationDecision::Continue;
     });
     m_tab_indicators.set_active(TabIndicator::UsingMicrophone, capturing, MonotonicTime::now());
+    ExtensionTabs::view_did_change(*this);
 }
 
 void ViewImplementation::update_camera_capture()
@@ -4039,6 +4040,7 @@ void ViewImplementation::update_camera_capture()
         return IterationDecision::Continue;
     });
     m_tab_indicators.set_active(TabIndicator::UsingCamera, capturing, MonotonicTime::now());
+    ExtensionTabs::view_did_change(*this);
 }
 
 void ViewImplementation::did_release_page(Badge<CanonicalTraversable>)

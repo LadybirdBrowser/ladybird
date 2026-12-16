@@ -58,6 +58,16 @@
         });
     });
     report(`after callback: ${browser.runtime.lastError}`);
+    for (const args of [[], [{ unknown: true }], [{ z: 1, a: 2 }], [{ openerTabId: 5 }], [() => {}]]) {
+        try {
+            browser.tabs.query(...args);
+            report("accepted query");
+        } catch (error) {
+            report(`invalid query: ${error.name}: ${error.message}`);
+        }
+    }
+    const visible = await browser.tabs.query({ hidden: false, groupId: -1, screen: false });
+    report(`visible tabs: ${visible.length > 0}, hidden tabs: ${(await browser.tabs.query({ hidden: true })).length}`);
     for (const invoke of [
         () => browser.runtime.getManifest(() => {}),
         () => browser.contentScripts.register({}, () => {}),
