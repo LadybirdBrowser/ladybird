@@ -2943,7 +2943,7 @@ void Document::invalidate_style_for_viewport_change(CSSPixelSize previous_viewpo
         auto element = style_computer().element_for_style_node(style_node.value());
         if (!element || !element->is_connected() || &element->document() != this)
             continue;
-        style_engine.record_derived_element_style_input_change(style_node, CSS::StyleEngine::PublishedStyle | CSS::StyleEngine::RecomputeStyle);
+        style_engine.record_derived_element_style_input_change(style_node, CSS::StyleEngine::PublishedStyle | CSS::StyleEngine::ViewportMoved);
     }
 
     // Descendants that inherit changed values are reached by the normal inherited-style reaction path.

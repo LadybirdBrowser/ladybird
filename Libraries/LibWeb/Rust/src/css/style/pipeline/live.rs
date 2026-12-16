@@ -14,7 +14,7 @@ use super::super::index::subtree_key_bits;
 use super::super::input_types::TransactionFactSide;
 use super::super::input_types::{
     STYLE_REACTION_FONT_INPUTS_CHANGED, STYLE_REACTION_PUBLISHED_STYLE, STYLE_REACTION_RECOMPUTE_DESCENDANT_STYLES,
-    StyleEnvironment, StyleUpdate,
+    STYLE_REACTION_VIEWPORT_MOVED, StyleEnvironment, StyleUpdate,
 };
 use super::super::selector_evaluation::StructuralRead;
 use super::super::*;
@@ -1322,9 +1322,12 @@ impl Live {
             self.hints.mark(node, RESTYLE_SELF | RECOMPUTE_SELF);
         }
         for &(node, input) in &transaction.style_inputs {
-            // No selector reads a font: an element whose font environment moved, and nothing else
-            // it owes, is computed again from the matches it holds.
-            if input.reaction & !(STYLE_REACTION_PUBLISHED_STYLE | STYLE_REACTION_FONT_INPUTS_CHANGED) == 0 {
+            // No selector reads a font or the viewport: an element whose font environment or viewport
+            // moved, and nothing else it owes, is computed again from the matches it holds.
+            if input.reaction
+                & !(STYLE_REACTION_PUBLISHED_STYLE | STYLE_REACTION_FONT_INPUTS_CHANGED | STYLE_REACTION_VIEWPORT_MOVED)
+                == 0
+            {
                 self.hints.mark(node, RESTYLE_SELF | RECOMPUTE_SELF);
                 continue;
             }

@@ -140,6 +140,10 @@ pub enum InputKey {
 pub const STYLE_REACTION_PUBLISHED_STYLE: u8 = 1 << 0;
 pub const STYLE_REACTION_RECOMPUTE_STYLE: u8 = 1 << 1;
 pub const STYLE_REACTION_RECOMPUTE_DESCENDANT_STYLES: u8 = 1 << 4;
+/// The viewport moved along an axis that the style of the element, or of one of its pseudo-elements, resolves against.
+/// No selector reads the viewport, so the element computes again from the rules it matched: alone, this asks for no
+/// rematch, unlike `STYLE_REACTION_RECOMPUTE_STYLE`.
+pub const STYLE_REACTION_VIEWPORT_MOVED: u8 = 1 << 5;
 pub const STYLE_REACTION_PSEUDO_INPUTS_MAY_HAVE_CHANGED: u8 = 1 << 6;
 /// The element's font environment moved: a face its font cascade names became available, failed
 /// or changed. The `@font-face` table that decides the cascade is published to the engine and
