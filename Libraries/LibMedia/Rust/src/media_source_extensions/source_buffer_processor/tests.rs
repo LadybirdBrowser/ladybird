@@ -79,7 +79,7 @@ fn published_states_with_an_unknown_policy_are_refused() {
     bytes[POLICY_OFFSET] = 2;
     assert_eq!(
         decode::<PublishedState>(&bytes).unwrap_err(),
-        DecodeError::InvalidValue("IPC: Invalid buffered ranges policy")
+        DecodeError::InvalidValue("BufferedRangesPolicy")
     );
 }
 

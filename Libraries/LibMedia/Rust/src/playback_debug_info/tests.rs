@@ -416,7 +416,7 @@ fn demuxers_with_an_invalid_scan_state_are_refused() {
     bytes[4 + "Matroska".len() + 4] = 2;
     assert_eq!(
         decode::<DemuxerDebugInfo>(&bytes).unwrap_err(),
-        DecodeError::InvalidValue("IPC: Invalid buffered ranges policy")
+        DecodeError::InvalidValue("BufferedRangesPolicy")
     );
 }
 

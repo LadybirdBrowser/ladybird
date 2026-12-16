@@ -5,6 +5,7 @@
  */
 
 use super::*;
+use libipc_rust::wire::{DecodeError, Decoder, Encoder};
 
 fn duration_bytes(seconds: i64, nanoseconds: u32) -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -63,8 +64,25 @@ fn scan_states_go_as_their_tracks_policy_flags_and_duration() {
 fn scan_states_with_an_unknown_policy_are_refused() {
     assert_eq!(
         decode::<DemuxerScanState>(&scan_state_bytes(2, 1)),
-        Err(DecodeError::InvalidValue("IPC: Invalid buffered ranges policy"))
+        Err(DecodeError::InvalidValue("BufferedRangesPolicy"))
     );
+}
+
+#[test]
+fn buffered_ranges_policies_go_as_their_byte() {
+    let policies = [BufferedRangesPolicy::EnabledTracks, BufferedRangesPolicy::AllTracks];
+    for (byte, policy) in (0u8..).zip(policies) {
+        let mut encoder = Encoder::new();
+        encoder.encode(&policy).unwrap();
+        assert_eq!(encoder.finish().0, [byte]);
+        assert_eq!(decode::<BufferedRangesPolicy>(&[byte]), Ok(policy));
+    }
+    for byte in 2..=u8::MAX {
+        assert_eq!(
+            decode::<BufferedRangesPolicy>(&[byte]),
+            Err(DecodeError::InvalidValue("BufferedRangesPolicy"))
+        );
+    }
 }
 
 #[test]
