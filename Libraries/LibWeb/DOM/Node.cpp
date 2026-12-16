@@ -1695,25 +1695,25 @@ ParentNode* Node::flat_tree_parent()
 
     //     If no slottables were found for pending node, instead append its children to pending nodes, with pending
     //     node as their associated parent.
-    if (auto* slot = as_if<HTML::HTMLSlotElement>(parent()))
+    auto* parent = this->parent();
+    if (auto* slot = as_if<HTML::HTMLSlotElement>(parent))
         return RustFFI::rust_dom_slot_finds_slottables(slot) ? nullptr : slot;
 
     // pending node is a shadow host
     //     Append the child nodes of the shadow root of the shadow tree it hosts to pending nodes, with pending node as
     //     their associated parent.
-    auto* parent = as<ParentNode>(this->parent());
     if (auto* shadow_root = as_if<ShadowRoot>(parent))
         return shadow_root->host();
 
     // NB: Only the first matching step applies, so a shadow host does not append its own children: a child of one that
     //     no slot found above is not part of the flat tree.
-    if (auto* element = as_if<Element>(parent); element && element->is_shadow_host())
-        return nullptr;
+    if (auto* element = as_if<Element>(parent))
+        return element->shadow_root() ? nullptr : element;
 
     // Otherwise,
     //     Append the child nodes of pending node’s light tree to pending nodes, with pending node as their associated
     //     parent.
-    return parent;
+    return as<ParentNode>(parent);
 }
 
 Element* Node::flat_tree_parent_element()
