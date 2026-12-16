@@ -596,19 +596,17 @@ fn call_from_jit_or_generic(
     if let Some(control) = call_from_jit(vm, site, callee, this_value, arguments, unwrap_depth) {
         return control;
     }
-    let mut result = Value::UNDEFINED;
-    if let Err(throw) = execute_asm_call(
+    match execute_asm_call(
         CallType::Call,
         vm,
         callee,
         this_value,
         arguments,
-        &mut result,
         crate::bytecode::property_access::Strict::No,
     ) {
-        return handle_asm_exception(vm, site.pc, throw.value());
+        Ok(result) => site.store_result(result),
+        Err(throw) => handle_asm_exception(vm, site.pc, throw.value()),
     }
-    site.store_result(result)
 }
 
 /// Runs the generic slow path of a call instruction, and stores its result in the frame if the call returned normally.
