@@ -316,7 +316,7 @@ impl Generator<'_> {
                                     tree.node_tag(NodeId(tree.node_a(tree.skip_parens(NodeId(a))))),
                                     tag::MEMBER_DELETE | tag::INDEX_DELETE
                                 ) => {}
-                            _ if self.top_value_kind() == ValKind::Value => self.delete_value(),
+                            _ if !self.is_top_value_target() => self.delete_value(),
                             _ => self.delete_target(),
                         },
                         _ => self.unary(operator),

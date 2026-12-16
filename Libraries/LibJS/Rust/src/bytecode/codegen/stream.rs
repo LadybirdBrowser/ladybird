@@ -71,27 +71,47 @@ pub enum ValKind {
     Value,
     /// `a` holds a function and `b` what it gets called on.
     Callee,
+    /// An object literal in `a` whose members are all plain properties, also once it is complete.
+    ObjectLiteral {
+        shape_cache: u32,
+        properties_left: u32,
+    },
+    /// A list in the array `a`, for something at `position`, also once it is complete.
+    ArrayList {
+        position: SourceOffset,
+    },
     /// A local that is about to be written: `a`.
-    LocalTarget,
-    /// A global or a binding of an environment that is about to be written.
-    NameTarget,
-    /// `a.name`, about to be written.
-    MemberTarget,
+    LocalTarget {
+        name: Name,
+        is_const: bool,
+        known_initialized: bool,
+        /// Whether this write of a declaration gives the local its first value.
+        initializes: bool,
+    },
+    /// A global or a binding of an environment that is about to be written. `a` is what it resolved to, if it had to be
+    /// resolved first, and `cache` is the one that did that for a global.
+    NameTarget {
+        name: Name,
+        cache: u32,
+        is_global: bool,
+        known_initialized: bool,
+        initializes: bool,
+    },
+    /// The property of `a` with this name, about to be written.
+    MemberTarget(Name),
     /// `a[b]`, about to be written.
     IndexTarget,
-    /// A property of `super`, about to be written. `a` is the base, `b` the key unless `name` says what it is.
-    SuperTarget,
-    /// `a.#name`, about to be written.
-    PrivateTarget,
+    /// A property of `super`, about to be written. `a` is the base, and `b` the key if there is no name.
+    SuperTarget(Option<Name>),
+    /// The private member of `a` with this name, about to be written.
+    PrivateTarget(Name),
     /// `this`, on its way to being what a property of `super` gets looked up for.
     SuperThis,
     /// What code got to the point of writing to something that it cannot write to, which it does not get past.
     InvalidTarget,
-    /// The abstract operation `name` of the engine, about to be called.
-    BuiltinCallee,
-    /// `arguments`, which the frame answers for, about to be the base of `arguments.length` or `arguments[key]`. `name`
-    /// is the ArgumentsKind of the arguments object that it stands for.
-    FrameArguments,
+    BuiltinCallee(Name),
+    /// `arguments`, about to be the base of `arguments.length` or `arguments[key]`.
+    FrameArguments(ArgumentsKind),
 }
 
 /// Whether the binding of an identifier that gets written can come into being after the reference to it is made.
@@ -114,16 +134,6 @@ pub struct Val {
     pub first_temporary: u32,
     pub a: Operand,
     pub b: Operand,
-    /// The name of a target, and the number of simple properties left of an object literal being built.
-    pub name: u32,
-    /// The shape cache of an object literal being built, and where a member target is in the source.
-    pub cache: u32,
-    pub is_global: bool,
-    pub is_const: bool,
-    /// A binding that is known to be initialized, like a `var`.
-    pub known_initialized: bool,
-    /// The binding of a declaration, which this write gives its first value. An assignment to a binding doesn't.
-    pub initializes: bool,
 }
 
 impl Val {
@@ -131,13 +141,18 @@ impl Val {
     fn is_target(&self) -> bool {
         matches!(
             self.kind,
-            ValKind::LocalTarget
-                | ValKind::NameTarget
-                | ValKind::MemberTarget
+            ValKind::LocalTarget { .. }
+                | ValKind::NameTarget { .. }
+                | ValKind::MemberTarget(_)
                 | ValKind::IndexTarget
-                | ValKind::SuperTarget
-                | ValKind::PrivateTarget
+                | ValKind::SuperTarget(_)
+                | ValKind::PrivateTarget(_)
         )
+    }
+
+    #[inline(always)]
+    fn is_writable_local(&self) -> bool {
+        matches!(self.kind, ValKind::LocalTarget { is_const: false, .. })
     }
 }
 
@@ -1383,12 +1398,6 @@ impl Generator<'_> {
             first_temporary,
             a: operand,
             b: Operand::invalid(),
-            name: 0,
-            cache: u32::MAX,
-            is_global: false,
-            is_const: false,
-            known_initialized: false,
-            initializes: false,
         });
     }
 
@@ -1418,15 +1427,13 @@ impl Generator<'_> {
     #[inline(always)]
     pub(super) fn pop_operand(&mut self) -> (Operand, u32) {
         let value = self.pop_value();
-        if value.kind == ValKind::FrameArguments {
-            let kind = if value.name == ArgumentsKind::Mapped as u32 {
-                ArgumentsKind::Mapped
-            } else {
-                ArgumentsKind::Unmapped
-            };
+        if let ValKind::FrameArguments(kind) = value.kind {
             return (self.create_arguments_for_frame(kind), value.first_temporary);
         }
-        debug_assert!(matches!(value.kind, ValKind::Value | ValKind::Callee));
+        debug_assert!(matches!(
+            value.kind,
+            ValKind::Value | ValKind::Callee | ValKind::ObjectLiteral { .. } | ValKind::ArrayList { .. }
+        ));
         (value.a, value.first_temporary)
     }
 
@@ -1453,10 +1460,12 @@ impl Generator<'_> {
     /// `arguments`, which the frame answers for as an arguments object of `kind` would.
     pub(super) fn value_of_arguments_from_frame(&mut self, kind: ArgumentsKind) {
         let first_temporary = self.next_temporary();
-        self.push_value(Operand::invalid(), first_temporary);
-        let value = self.context.stream.values.last_mut().expect("it was just pushed");
-        value.kind = ValKind::FrameArguments;
-        value.name = kind as u32;
+        self.context.stream.values.push(Val {
+            kind: ValKind::FrameArguments(kind),
+            first_temporary,
+            a: Operand::invalid(),
+            b: Operand::invalid(),
+        });
     }
 
     /// Takes a copy of `local` for everything on the stack that holds it, right before something writes it.
@@ -1471,7 +1480,7 @@ impl Generator<'_> {
         let mut copy = None;
         for index in 0..self.context.stream.values.len() {
             let value = self.context.stream.values[index];
-            if value.kind == ValKind::LocalTarget {
+            if matches!(value.kind, ValKind::LocalTarget { .. }) {
                 continue;
             }
             if value.a == local || value.b == local {
@@ -1500,7 +1509,7 @@ impl Generator<'_> {
         copies.clear();
         for index in 0..self.context.stream.values.len() {
             let value = self.context.stream.values[index];
-            if value.kind == ValKind::LocalTarget {
+            if matches!(value.kind, ValKind::LocalTarget { .. }) {
                 continue;
             }
             let a = self.copy_local_before_branch(value.a, &mut copies);
@@ -1786,12 +1795,10 @@ impl Generator<'_> {
             }
         } else if !initialized && self.context.scope.is_local_lexical(local.index()) {
             // NB: The initializer of a local sees it in its dead zone, whatever the iteration before left in there.
-            let is_being_initialized = self
-                .context
-                .stream
-                .values
-                .iter()
-                .any(|value| value.kind == ValKind::LocalTarget && value.initializes && value.a == local);
+            let is_being_initialized =
+                self.context.stream.values.iter().any(|value| {
+                    matches!(value.kind, ValKind::LocalTarget { initializes: true, .. }) && value.a == local
+                });
             if is_being_initialized {
                 let empty = self.context.constants.add_empty();
                 self.emit_mov(local, empty);
@@ -1879,7 +1886,7 @@ impl Generator<'_> {
     /// `value.name`, for the value on top of the stack.
     #[inline(always)]
     pub(super) fn value_of_member(&mut self, name: Name) {
-        if self.top_value_kind() == ValKind::FrameArguments {
+        if matches!(self.top_value_kind(), ValKind::FrameArguments(_)) {
             let key = self.intern_property_key(name);
             if self.context.names.is_length_property_key(key) {
                 let first_temporary = self.pop_value().first_temporary;
@@ -1929,13 +1936,15 @@ impl Generator<'_> {
     /// `base[key]`, for the two values on top of the stack.
     pub(super) fn value_of_index(&mut self) {
         let values = &self.context.stream.values;
-        if values.len() >= 2 && values[values.len() - 2].kind == ValKind::FrameArguments {
+        if values.len() >= 2
+            && let ValKind::FrameArguments(kind) = values[values.len() - 2].kind
+        {
             let (key, _) = self.pop_operand();
             let base = self.pop_value();
             self.push_result_of(base.first_temporary, |dst| op::GetArgument {
                 dst,
                 index: key,
-                kind: base.name as u8,
+                kind: kind as u8,
             });
             return;
         }
@@ -2014,16 +2023,10 @@ impl Generator<'_> {
         };
         let (base, first_temporary) = self.pop_super_base();
         self.context.stream.values.push(Val {
-            kind: ValKind::SuperTarget,
+            kind: ValKind::SuperTarget(name),
             first_temporary,
             a: base,
             b: key,
-            name: name.map_or(0, |name| name.0),
-            cache: u32::MAX,
-            is_global: false,
-            is_const: false,
-            known_initialized: false,
-            initializes: false,
         });
     }
 
@@ -2108,8 +2111,7 @@ impl Generator<'_> {
 
     pub(super) fn target_of_private_member(&mut self, name: Name) {
         let value = self.context.stream.values.last_mut().expect("something was evaluated");
-        value.kind = ValKind::PrivateTarget;
-        value.name = name.0;
+        value.kind = ValKind::PrivateTarget(name);
     }
 
     pub(super) fn value_of_new_target(&mut self) {
@@ -2148,16 +2150,10 @@ impl Generator<'_> {
     pub(super) fn callee_of_builtin_operation(&mut self, name: Name) {
         let first_temporary = self.next_temporary();
         self.context.stream.values.push(Val {
-            kind: ValKind::BuiltinCallee,
+            kind: ValKind::BuiltinCallee(name),
             first_temporary,
             a: Operand::invalid(),
             b: Operand::invalid(),
-            name: name.0,
-            cache: u32::MAX,
-            is_global: false,
-            is_const: false,
-            known_initialized: false,
-            initializes: false,
         });
     }
 
@@ -2167,12 +2163,6 @@ impl Generator<'_> {
             first_temporary,
             a: callee,
             b: this_value,
-            name: 0,
-            cache: u32::MAX,
-            is_global: false,
-            is_const: false,
-            known_initialized: false,
-            initializes: false,
         });
     }
 
@@ -2272,11 +2262,11 @@ impl Generator<'_> {
     pub(super) fn call(&mut self, argument_count: usize) {
         let values = &self.context.stream.values;
         let callee = values[values.len() - argument_count - 1];
-        if callee.kind == ValKind::BuiltinCallee {
+        if let ValKind::BuiltinCallee(name) = callee.kind {
             self.with_operands(argument_count, |generator, arguments| {
                 generator.pop_value();
                 generator.push_result(callee.first_temporary, |generator, dst| {
-                    generator.builtin_operation(Name(callee.name), arguments, dst);
+                    generator.builtin_operation(name, arguments, dst);
                 });
             });
             return;
@@ -2405,9 +2395,14 @@ impl Generator<'_> {
         let dst = self.temporary();
         self.with_operands(count, |generator, elements| generator.put_new_array(dst, elements));
         self.release_temporaries_from(dst.index() + 1);
-        self.push_value(dst, first_temporary);
-        let position = self.current_source_offset.0;
-        self.context.stream.values.last_mut().expect("a value was pushed").cache = position;
+        self.context.stream.values.push(Val {
+            kind: ValKind::ArrayList {
+                position: self.current_source_offset,
+            },
+            first_temporary,
+            a: dst,
+            b: Operand::invalid(),
+        });
     }
 
     /// Appends the value on top of the stack to the array below it, or all that it iterates over if `is_spread`.
@@ -2415,7 +2410,10 @@ impl Generator<'_> {
         let (src, _) = self.pop_operand();
         let array = *self.context.stream.values.last().expect("an array is being built");
         // NB: Going through what gets spread is up to what the list belongs to.
-        self.current_source_offset = SourceOffset(array.cache);
+        let ValKind::ArrayList { position } = array.kind else {
+            unreachable!("an array is being built");
+        };
+        self.current_source_offset = position;
         let array = array.a;
         self.put(op::ArrayAppend {
             dst: array,
@@ -2672,8 +2670,8 @@ impl Generator<'_> {
         let target = self.pop_value();
         let base = target.a;
         match target.kind {
-            ValKind::MemberTarget => {
-                let property = self.intern_property_key(Name(target.name));
+            ValKind::MemberTarget(name) => {
+                let property = self.intern_property_key(name);
                 self.push_result_of(target.first_temporary, |dst| op::DeleteById { dst, base, property });
             }
             ValKind::IndexTarget => self.push_result_of(target.first_temporary, |dst| op::DeleteByValue {
@@ -2681,7 +2679,7 @@ impl Generator<'_> {
                 base,
                 property: target.b,
             }),
-            ValKind::SuperTarget => {
+            ValKind::SuperTarget(_) => {
                 let error_string = self.intern_string_text(utf16!("Can't delete a property on 'super'").into());
                 self.push_result(target.first_temporary, |generator, dst| {
                     generator.put(op::NewReferenceError { dst, error_string });
@@ -2705,12 +2703,6 @@ impl Generator<'_> {
             first_temporary,
             a: dst,
             b: Operand::invalid(),
-            name: 0,
-            cache: u32::MAX,
-            is_global: false,
-            is_const: false,
-            known_initialized: false,
-            initializes: false,
         });
     }
 
@@ -2890,20 +2882,18 @@ impl Generator<'_> {
     /// `ident` as a reference that gets written.
     pub(super) fn target_of_identifier(&mut self, ident: Identifier, binding: TargetBinding) {
         let first_temporary = self.next_temporary();
-        let is_const = ident.declaration_kind == Some(DeclarationKind::Const);
         if ident.is_local() {
             let local = self.local_operand(&ident);
             self.context.stream.values.push(Val {
-                kind: ValKind::LocalTarget,
+                kind: ValKind::LocalTarget {
+                    name: ident.name,
+                    is_const: ident.declaration_kind == Some(DeclarationKind::Const),
+                    known_initialized: ident.initialized,
+                    initializes: false,
+                },
                 first_temporary,
                 a: local,
                 b: Operand::invalid(),
-                name: ident.name.0,
-                cache: u32::MAX,
-                is_global: false,
-                is_const,
-                known_initialized: ident.initialized,
-                initializes: false,
             });
             return;
         }
@@ -2935,16 +2925,16 @@ impl Generator<'_> {
             }
         }
         self.context.stream.values.push(Val {
-            kind: ValKind::NameTarget,
+            kind: ValKind::NameTarget {
+                name: ident.name,
+                cache,
+                is_global: ident.is_global,
+                known_initialized: ident.is_known_initialized(),
+                initializes: false,
+            },
             first_temporary,
             a: resolved,
             b: Operand::invalid(),
-            name: ident.name.0,
-            cache,
-            is_global: ident.is_global,
-            is_const,
-            known_initialized: ident.is_known_initialized(),
-            initializes: false,
         });
     }
 
@@ -2952,8 +2942,7 @@ impl Generator<'_> {
     #[inline(always)]
     pub(super) fn target_of_member(&mut self, name: Name) {
         let value = self.context.stream.values.last_mut().expect("something was evaluated");
-        value.kind = ValKind::MemberTarget;
-        value.name = name.0;
+        value.kind = ValKind::MemberTarget(name);
     }
 
     pub(super) fn target_of_index(&mut self) {
@@ -2966,12 +2955,18 @@ impl Generator<'_> {
     /// Stores `value` to `target`.
     pub(super) fn store_to_target(&mut self, target: Val, value: Operand) {
         match target.kind {
-            ValKind::LocalTarget => self.store_to_local(target.a, value, target.is_const),
-            ValKind::NameTarget => {
-                let identifier = self.intern_identifier(Name(target.name));
+            ValKind::LocalTarget { is_const, .. } => self.store_to_local(target.a, value, is_const),
+            ValKind::NameTarget {
+                name,
+                cache,
+                is_global,
+                known_initialized,
+                initializes,
+            } => {
+                let identifier = self.intern_identifier(name);
                 if target.a != Operand::invalid() {
-                    if target.is_global {
-                        emit_set_resolved_global(self, identifier, target.a, target.cache, value);
+                    if is_global {
+                        emit_set_resolved_global(self, identifier, target.a, cache, value);
                     } else {
                         self.put(op::SetResolvedBinding {
                             environment: target.a,
@@ -2979,35 +2974,30 @@ impl Generator<'_> {
                             src: value,
                         });
                     }
-                } else if target.is_global {
+                } else if is_global {
                     let cache = self.next_global_variable_cache();
                     self.put(op::SetGlobal {
                         identifier,
                         src: value,
                         cache,
                     });
-                } else if target.initializes {
+                } else if initializes {
                     emit_initialize_lexical_binding(self, identifier, value);
                 } else {
-                    emit_set_lexical_binding(self, identifier, value, target.known_initialized);
+                    emit_set_lexical_binding(self, identifier, value, known_initialized);
                 }
             }
-            ValKind::MemberTarget => {
-                let key = self.intern_property_key(Name(target.name));
+            ValKind::MemberTarget(name) => {
+                let key = self.intern_property_key(name);
                 emit_put_by_id(self, target.a, key, value, libjs_abi::PutKind::Normal);
             }
             ValKind::IndexTarget => {
                 emit_put_by_value(self, target.a, target.b, value, libjs_abi::PutKind::Normal);
             }
-            ValKind::SuperTarget => {
-                if target.b != Operand::invalid() {
-                    emit_put_by_value_with_this(self, target.a, target.b, value);
-                } else {
-                    emit_put_by_id_with_this(self, target.a, Name(target.name), value);
-                }
-            }
-            ValKind::PrivateTarget => {
-                let property = intern_private_name(self, Name(target.name));
+            ValKind::SuperTarget(Some(name)) => emit_put_by_id_with_this(self, target.a, name, value),
+            ValKind::SuperTarget(None) => emit_put_by_value_with_this(self, target.a, target.b, value),
+            ValKind::PrivateTarget(name) => {
+                let property = intern_private_name(self, name);
                 let cache = self.next_property_lookup_cache();
                 self.put(op::PutPrivateById {
                     base: target.a,
@@ -3019,15 +3009,26 @@ impl Generator<'_> {
             ValKind::InvalidTarget => {}
             ValKind::Value
             | ValKind::Callee
+            | ValKind::ObjectLiteral { .. }
+            | ValKind::ArrayList { .. }
             | ValKind::SuperThis
-            | ValKind::BuiltinCallee
-            | ValKind::FrameArguments => {
+            | ValKind::BuiltinCallee(_)
+            | ValKind::FrameArguments(_) => {
                 unreachable!("this is no target")
             }
         }
-        if target.initializes {
-            debug_assert!(matches!(target.kind, ValKind::LocalTarget | ValKind::NameTarget));
-            self.context.scope.mark_initialized(Name(target.name));
+        if let ValKind::LocalTarget {
+            name,
+            initializes: true,
+            ..
+        }
+        | ValKind::NameTarget {
+            name,
+            initializes: true,
+            ..
+        } = target.kind
+        {
+            self.context.scope.mark_initialized(name);
         }
     }
 
@@ -3042,8 +3043,8 @@ impl Generator<'_> {
     }
 
     pub(super) fn check_target_is_initialized(&mut self, target: Val) {
-        if target.kind == ValKind::LocalTarget {
-            self.check_local_is_initialized(target.a, target.known_initialized);
+        if let ValKind::LocalTarget { known_initialized, .. } = target.kind {
+            self.check_local_is_initialized(target.a, known_initialized);
         }
     }
 
@@ -3060,11 +3061,7 @@ impl Generator<'_> {
         let target = self.pop_value();
         self.check_target_is_initialized(target);
         self.store_to_target(target, value);
-        let result = if target.kind == ValKind::LocalTarget && !target.is_const {
-            target.a
-        } else {
-            value
-        };
+        let result = if target.is_writable_local() { target.a } else { value };
         // NB: A value in a temporary stays where it is, and the registers above it stay taken with it.
         if result.is_register() && result.index() >= target.first_temporary {
             self.release_temporaries_from(result.index() + 1);
@@ -3079,14 +3076,19 @@ impl Generator<'_> {
         let target = *self.context.stream.values.last().expect("a target was evaluated");
         let first_temporary = self.next_temporary();
         match target.kind {
-            ValKind::LocalTarget => {
-                self.check_local_is_initialized(target.a, target.known_initialized);
+            ValKind::LocalTarget { known_initialized, .. } => {
+                self.check_local_is_initialized(target.a, known_initialized);
                 // NB: Whatever the right side does to the local, the old value is what counts.
                 self.push_value(target.a, first_temporary);
             }
-            ValKind::NameTarget => self.push_result(first_temporary, |generator, dst| {
-                let identifier = generator.intern_identifier(Name(target.name));
-                if target.is_global {
+            ValKind::NameTarget {
+                name,
+                is_global,
+                known_initialized,
+                ..
+            } => self.push_result(first_temporary, |generator, dst| {
+                let identifier = generator.intern_identifier(name);
+                if is_global {
                     let cache = generator.next_global_variable_cache();
                     let value_feedback = generator.next_value_feedback();
                     generator.put(op::GetGlobal {
@@ -3102,7 +3104,7 @@ impl Generator<'_> {
                         identifier,
                     });
                 } else {
-                    emit_get_binding(generator, dst, identifier, target.known_initialized);
+                    emit_get_binding(generator, dst, identifier, known_initialized);
                     // A successful read proves the binding is initialized for the following write.
                     let target = generator
                         .context
@@ -3110,11 +3112,13 @@ impl Generator<'_> {
                         .values
                         .last_mut()
                         .expect("a target was evaluated");
-                    target.known_initialized = true;
+                    if let ValKind::NameTarget { known_initialized, .. } = &mut target.kind {
+                        *known_initialized = true;
+                    }
                 }
             }),
-            ValKind::MemberTarget => self.push_result(first_temporary, |generator, dst| {
-                generator.put_get_by_id(dst, target.a, Name(target.name));
+            ValKind::MemberTarget(name) => self.push_result(first_temporary, |generator, dst| {
+                generator.put_get_by_id(dst, target.a, name);
                 generator.context.stream.current.last_destination = None;
             }),
             ValKind::IndexTarget => {
@@ -3125,19 +3129,19 @@ impl Generator<'_> {
                     generator.put_get_by_value(dst, target.a, key);
                 });
             }
-            ValKind::SuperTarget => {
+            ValKind::SuperTarget(name) => {
                 let dst = self.temporary();
-                if target.b != Operand::invalid() {
+                if let Some(name) = name {
+                    emit_get_by_id_with_this(self, dst, target.a, name);
+                } else {
                     let key = self.read_modify_write_key(target.a, target.b);
                     self.context.stream.values.last_mut().expect("a target was evaluated").b = key;
                     emit_get_by_value_with_this(self, dst, target.a, key);
-                } else {
-                    emit_get_by_id_with_this(self, dst, target.a, Name(target.name));
                 }
                 self.push_value(dst, first_temporary);
             }
-            ValKind::PrivateTarget => self.push_result(first_temporary, |generator, dst| {
-                let property = intern_private_name(generator, Name(target.name));
+            ValKind::PrivateTarget(name) => self.push_result(first_temporary, |generator, dst| {
+                let property = intern_private_name(generator, name);
                 let cache = generator.next_property_lookup_cache();
                 generator.put(op::GetPrivateById {
                     dst,
@@ -3149,9 +3153,11 @@ impl Generator<'_> {
             ValKind::InvalidTarget
             | ValKind::Value
             | ValKind::Callee
+            | ValKind::ObjectLiteral { .. }
+            | ValKind::ArrayList { .. }
             | ValKind::SuperThis
-            | ValKind::BuiltinCallee
-            | ValKind::FrameArguments => {
+            | ValKind::BuiltinCallee(_)
+            | ValKind::FrameArguments(_) => {
                 unreachable!("this is no target")
             }
         }
@@ -3204,7 +3210,7 @@ impl Generator<'_> {
         let target = self.context.stream.values[target_index];
         let (rhs, _) = self.pop_operand();
         let (lhs, _) = self.pop_operand();
-        let dst = if target.kind == ValKind::LocalTarget && !target.is_const {
+        let dst = if target.is_writable_local() {
             self.before_write_to_local(target.a);
             target.a
         } else {
@@ -3212,7 +3218,7 @@ impl Generator<'_> {
         };
         emit_binary_op(self, operator, dst, lhs, rhs);
         let target = self.pop_value();
-        if target.kind != ValKind::LocalTarget || target.is_const {
+        if !target.is_writable_local() {
             self.store_to_target(target, dst);
         }
         if dst.is_register() {
@@ -3228,9 +3234,9 @@ impl Generator<'_> {
     pub(super) fn update(&mut self, operator: UpdateOp, prefixed: bool, value_is_used: bool) {
         let (old_value, _) = self.pop_operand();
         let target = self.pop_value();
-        if target.kind == ValKind::LocalTarget {
+        if let ValKind::LocalTarget { is_const, .. } = target.kind {
             let local = target.a;
-            if target.is_const {
+            if is_const {
                 // NB: The value gets converted to a number before the write fails, and stays what it is.
                 let copy = self.temporary();
                 self.emit_mov(copy, local);
@@ -3341,39 +3347,48 @@ impl Generator<'_> {
     pub(super) fn object_begin(&mut self, simple_property_count: u32) {
         let first_temporary = self.next_temporary();
         let dst = self.temporary();
-        let cache = if simple_property_count != 0 {
-            self.next_object_shape_cache()
+        let (cache, kind) = if simple_property_count != 0 {
+            let shape_cache = self.next_object_shape_cache();
+            let kind = ValKind::ObjectLiteral {
+                shape_cache,
+                properties_left: simple_property_count,
+            };
+            (shape_cache, kind)
         } else {
-            u32::MAX
+            (u32::MAX, ValKind::Value)
         };
         self.put(op::NewObject { dst, cache });
-        self.push_value(dst, first_temporary);
-        let object = self
-            .context
-            .stream
-            .values
-            .last_mut()
-            .expect("the object was just pushed");
-        object.cache = cache;
-        object.name = simple_property_count;
+        self.context.stream.values.push(Val {
+            kind,
+            first_temporary,
+            a: dst,
+            b: Operand::invalid(),
+        });
     }
 
     /// `name: value`, with the value and the object on top of the stack.
     pub(super) fn object_property(&mut self, key: PropertyKeyTableIndex) {
         let (value, _) = self.pop_operand();
         let object = self.context.stream.values.last_mut().expect("an object is being built");
-        let (dst, cache) = (object.a, object.cache);
-        object.name = object.name.saturating_sub(1);
+        let dst = object.a;
+        let shape_cache_and_slot = if let ValKind::ObjectLiteral {
+            shape_cache,
+            properties_left,
+        } = &mut object.kind
+        {
+            *properties_left -= 1;
+            u16::try_from(*properties_left).ok().map(|slot| (*shape_cache, slot))
+        } else {
+            None
+        };
         // NB: The slots count down to 0 for the last property, which is how the runtime tells that the shape is complete.
         //     All but the last 65536 properties of a literal are put like those of a literal that is not simple.
-        if let Ok(slot) = u16::try_from(object.name)
-            && cache != u32::MAX
-        {
+        if let Some((shape_cache_index, slot)) = shape_cache_and_slot {
             self.put(op::InitObjectLiteralProperty {
                 object: dst,
                 property: key,
                 src: value,
-                shape_cache_index: cache,
+                shape_cache_index,
                 property_slot: slot,
             });
         } else {
@@ -3790,22 +3805,32 @@ impl Generator<'_> {
             return;
         }
         let first_temporary = self.next_temporary();
-        let (target_kind, local) = if ident.is_local() {
-            (ValKind::LocalTarget, self.local_operand(&ident))
+        let name = ident.name;
+        let known_initialized = ident.is_known_initialized();
+        let initializes = kind != DeclarationKind::Var;
+        let (kind, a) = if ident.is_local() {
+            let kind = ValKind::LocalTarget {
+                name,
+                is_const: false,
+                known_initialized,
+                initializes,
+            };
+            (kind, self.local_operand(&ident))
         } else {
-            (ValKind::NameTarget, Operand::invalid())
+            let kind = ValKind::NameTarget {
+                name,
+                cache: u32::MAX,
+                is_global: ident.is_global,
+                known_initialized,
+                initializes,
+            };
+            (kind, Operand::invalid())
         };
         self.context.stream.values.push(Val {
-            kind: target_kind,
+            kind,
             first_temporary,
-            a: local,
+            a,
             b: Operand::invalid(),
-            name: ident.name.0,
-            cache: u32::MAX,
-            is_global: ident.is_global,
-            is_const: false,
-            known_initialized: ident.is_known_initialized(),
-            initializes: kind != DeclarationKind::Var,
         });
     }
 
