@@ -170,32 +170,27 @@ void republish_presentational_hints(DOM::Element& element)
 }
 
 // Whether the element has hints to publish that come from beside its own presentational attributes.
-static bool element_has_presentational_hints_from_context(DOM::Element const& element)
+static bool element_has_presentational_hints_from_context(DOM::Element const& element, bool is_link)
 {
-    bool is_body = is<HTML::HTMLBodyElement>(element);
-    if (is_body || is<HTML::HTMLInputElement>(element) || element.publishes_presentational_hints_on_arrival() || element.supports_dimension_attributes()
-        || (element.namespace_uri() == Namespace::HTML && first_is_one_of(element.local_name(), HTML::TagNames::td, HTML::TagNames::th, HTML::TagNames::img))) {
-        if (element.publishes_presentational_hints_on_arrival())
+    if (element.publishes_presentational_hints_on_arrival())
+        return true;
+    // A table cell can take hints from its table's border and cellpadding, and an image from its
+    // <picture>'s <source>, without a presentational attribute of its own.
+    if (element.namespace_uri() == Namespace::HTML && first_is_one_of(element.local_name(), HTML::TagNames::td, HTML::TagNames::th, HTML::TagNames::img))
+        return true;
+    // The cascade also reads the width and height attributes of an element that supports them.
+    if (element.supports_dimension_attributes()
+        && (element.has_attribute(HTML::AttributeNames::width) || element.has_attribute(HTML::AttributeNames::height)))
+        return true;
+    // A body takes its margins from its frame's marginwidth and marginheight.
+    if (is<HTML::HTMLBodyElement>(element)) {
+        if (auto navigable = element.document().navigable(); navigable && navigable->container()
+            && (navigable->container()->has_attribute(HTML::AttributeNames::marginwidth) || navigable->container()->has_attribute(HTML::AttributeNames::marginheight)))
             return true;
-        // A table cell can take hints from its table's border and cellpadding, and an image from its
-        // <picture>'s <source>, without a presentational attribute of its own.
-        if (element.namespace_uri() == Namespace::HTML && first_is_one_of(element.local_name(), HTML::TagNames::td, HTML::TagNames::th, HTML::TagNames::img))
-            return true;
-        // The cascade also reads the width and height attributes of an element that supports them.
-        if (element.supports_dimension_attributes()
-            && (element.has_attribute(HTML::AttributeNames::width) || element.has_attribute(HTML::AttributeNames::height)))
-            return true;
-        // A body takes its margins from its frame's marginwidth and marginheight.
-        if (is_body) {
-            if (auto navigable = element.document().navigable(); navigable && navigable->container()
-                && (navigable->container()->has_attribute(HTML::AttributeNames::marginwidth) || navigable->container()->has_attribute(HTML::AttributeNames::marginheight)))
-                return true;
-        }
     }
     // A body's link, vlink and alink attributes are presentational hints on every link, by the
     // link's :link, :visited and :active state.
-    return (element.matches_link_pseudo_class() || element.matches_visited_pseudo_class())
-        && (element.document().normal_link_color().has_value() || element.document().visited_link_color().has_value() || element.document().active_link_color().has_value());
+    return is_link && (element.document().normal_link_color().has_value() || element.document().visited_link_color().has_value() || element.document().active_link_color().has_value());
 }
 
 static void set_replaced_content_input(StyleEngine& style_engine, StyleNodeID node, StyleEngineFFI::FfiReplacedContentInputKind kind, u8 present, u32 first, u32 second = 0, u32 third = 0, u32 fourth = 0)
@@ -436,7 +431,9 @@ void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node
     // NB: Whether scripting is enabled is asked here, as the facts are, rather than across the boundary once more.
     if (element.local_name() == HTML::TagNames::noscript && element.document().is_scripting_enabled())
         facts->answers |= ARRIVAL_ANSWERS_NOSCRIPT_WITHOUT_BOX;
-    if (element_has_presentational_hints_from_context(element))
+    // arrival_states() has already tested :link and :visited for this element.
+    bool const is_link = facts->states & (static_cast<u64>(1) << to_underlying(FfiStateFact::AnyLink));
+    if (element_has_presentational_hints_from_context(element, is_link))
         facts->answers |= ARRIVAL_ANSWERS_HINTS_FROM_CONTEXT;
     if (element.has_inline_style_declarations())
         facts->answers |= ARRIVAL_ANSWERS_HAS_INLINE_STYLE;
