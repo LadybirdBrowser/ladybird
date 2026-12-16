@@ -1811,6 +1811,15 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_save_as_ended(extens
     abort_on_panic(|| extension.downloads.save_as_ended())
 }
 
+/// The version of the manifest of the extension.
+///
+/// # Safety
+/// `extension` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_manifest_version(extension: &FfiExtension) -> u64 {
+    extension.extension.manifest.manifest_version
+}
+
 /// Whether the extension has the cookies permission, which it needs to hear of changes of cookies.
 ///
 /// # Safety

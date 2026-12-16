@@ -454,6 +454,7 @@ public:
     // The save dialog of a download closed. Whether the download may start.
     bool download_save_as_ended() const;
     bool has_cookie_access() const;
+    u64 manifest_version() const;
 
     bool has_api_permission(StringView name) const;
     // What a call of history.search() with the arguments asks the UI for, see ExtensionPlaces.h, or the error of the call.
