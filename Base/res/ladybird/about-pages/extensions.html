@@ -10,7 +10,7 @@
         <style>
             .extension {
                 display: flex;
-                align-items: center;
+                align-items: flex-start;
                 gap: 12px;
                 padding: 12px 16px;
             }
@@ -21,24 +21,28 @@
 
             .extension-text {
                 flex: 1;
-                min-width: 0;
+                overflow-wrap: anywhere;
             }
 
             .extension-name {
                 font-weight: 500;
-                overflow-wrap: anywhere;
             }
 
             .extension-detail {
                 margin-top: 2px;
                 font-size: 12px;
                 color: var(--secondary-text-color);
-                overflow-wrap: anywhere;
             }
 
             #empty {
                 padding: 16px;
                 color: var(--secondary-text-color);
+            }
+
+            .extension-controls {
+                display: flex;
+                align-items: center;
+                gap: 12px;
             }
 
             .extension-enabled-label {
@@ -65,11 +69,6 @@
             .extension-permissions ul {
                 margin: 0;
                 padding-left: 20px;
-                overflow-wrap: anywhere;
-            }
-
-            .hidden {
-                display: none;
             }
         </style>
     </head>
@@ -95,15 +94,16 @@
                     <div class="extension-detail extension-state"></div>
                     <details class="extension-permissions">
                         <summary class="extension-permissions-summary">Permissions</summary>
-                        <div class="extension-permission-groups"></div>
                     </details>
                 </div>
-                <label class="extension-enabled-label">
-                    <input type="checkbox" class="extension-enabled" />
-                    Enabled
-                </label>
-                <button class="secondary-button extension-options hidden">Options</button>
-                <button class="secondary-button extension-remove">Remove</button>
+                <div class="extension-controls">
+                    <label class="extension-enabled-label">
+                        <input type="checkbox" class="extension-enabled" />
+                        Enabled
+                    </label>
+                    <button class="secondary-button extension-options">Options</button>
+                    <button class="secondary-button extension-remove">Remove</button>
+                </div>
             </section>
         </template>
 
@@ -159,7 +159,6 @@
             //     is set as text.
             function renderPermissions(row, extension) {
                 const details = row.querySelector(".extension-permissions");
-                const container = row.querySelector(".extension-permission-groups");
                 details.open = openPermissions.has(extension.id);
                 details.addEventListener("toggle", () => {
                     if (details.open) openPermissions.add(extension.id);
@@ -168,13 +167,13 @@
                 if (!extension.permissions) {
                     const error = document.createElement("p");
                     error.textContent = "Permissions unavailable.";
-                    container.append(error);
+                    details.append(error);
                     return;
                 }
                 if (extension.permissions.length === 0) {
                     const none = document.createElement("p");
                     none.textContent = "No permissions needed.";
-                    container.append(none);
+                    details.append(none);
                     return;
                 }
                 for (const group of extension.permissions) {
@@ -186,7 +185,7 @@
                         item.textContent = line;
                         list.append(item);
                     }
-                    container.append(heading, list);
+                    details.append(heading, list);
                 }
             }
 
