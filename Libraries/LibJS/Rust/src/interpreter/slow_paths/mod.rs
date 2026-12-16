@@ -72,6 +72,23 @@ pub(crate) use property_access::{
     try_put_by_value_typed_array,
 };
 
+/// Values lent by their storage.
+pub(crate) enum ValueSlice<'a> {
+    Borrowed(&'a [Value]),
+    Rooted(MarkedValues<'a, Value>),
+}
+
+impl Deref for ValueSlice<'_> {
+    type Target = [Value];
+
+    fn deref(&self) -> &[Value] {
+        match self {
+            Self::Borrowed(values) => values,
+            Self::Rooted(values) => values,
+        }
+    }
+}
+
 /// An operand list, whose values are in an array when the list is too long for the instruction.
 pub(super) enum OperandList<'a> {
     Inline(&'a [Value]),
@@ -79,28 +96,10 @@ pub(super) enum OperandList<'a> {
 }
 
 impl OperandList<'_> {
-    /// Lends the values of the list.
-    pub(super) fn values(&self) -> OperandListValues<'_> {
+    pub(super) fn values(&self) -> ValueSlice<'_> {
         match self {
-            Self::Inline(values) => OperandListValues::Inline(values),
-            Self::InArray(values) => OperandListValues::InArray(values.values()),
-        }
-    }
-}
-
-/// The values of an OperandList, which it lends.
-pub(super) enum OperandListValues<'a> {
-    Inline(&'a [Value]),
-    InArray(MarkedValues<'a, Value>),
-}
-
-impl Deref for OperandListValues<'_> {
-    type Target = [Value];
-
-    fn deref(&self) -> &[Value] {
-        match self {
-            Self::Inline(values) => values,
-            Self::InArray(values) => values,
+            Self::Inline(values) => ValueSlice::Borrowed(values),
+            Self::InArray(values) => ValueSlice::Rooted(values.values()),
         }
     }
 }
