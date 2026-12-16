@@ -171,6 +171,16 @@ impl ConstantTable {
         }
     }
 
+    /// Adds the constant once and caches its index in `slot`.
+    #[inline(always)]
+    fn add_singleton(values: &mut Vec<ConstantValue>, slot: &mut Option<u32>, value: ConstantValue) -> Operand {
+        Operand::constant(*slot.get_or_insert_with(|| {
+            let index = u32_from_usize(values.len());
+            values.push(value);
+            index
+        }))
+    }
+
     #[inline(always)]
     pub fn add_boolean(&mut self, value: bool) -> Operand {
         let slot = if value {
@@ -178,43 +188,22 @@ impl ConstantTable {
         } else {
             &mut self.false_constant
         };
-        if let Some(index) = *slot {
-            return Operand::constant(index);
-        }
-        let index = u32_from_usize(self.values.len());
-        *slot = Some(index);
-        self.values.push(ConstantValue::Boolean(value));
-        Operand::constant(index)
+        Self::add_singleton(&mut self.values, slot, ConstantValue::Boolean(value))
     }
 
     #[inline(always)]
     pub(super) fn add_null(&mut self) -> Operand {
-        if let Some(index) = self.null_constant {
-            return Operand::constant(index);
-        }
-        let index = self.append(ConstantValue::Null);
-        self.null_constant = Some(index);
-        Operand::constant(index)
+        Self::add_singleton(&mut self.values, &mut self.null_constant, ConstantValue::Null)
     }
 
     #[inline(always)]
     pub(super) fn add_undefined(&mut self) -> Operand {
-        if let Some(index) = self.undefined_constant {
-            return Operand::constant(index);
-        }
-        let index = self.append(ConstantValue::Undefined);
-        self.undefined_constant = Some(index);
-        Operand::constant(index)
+        Self::add_singleton(&mut self.values, &mut self.undefined_constant, ConstantValue::Undefined)
     }
 
     #[inline(always)]
     pub(super) fn add_empty(&mut self) -> Operand {
-        if let Some(index) = self.empty_constant {
-            return Operand::constant(index);
-        }
-        let index = self.append(ConstantValue::Empty);
-        self.empty_constant = Some(index);
-        Operand::constant(index)
+        Self::add_singleton(&mut self.values, &mut self.empty_constant, ConstantValue::Empty)
     }
 
     /// A string whose value is `text`, which is only looked at if the table does not have it yet: a text that gets
