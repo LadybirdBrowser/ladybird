@@ -650,6 +650,7 @@ impl PlaybackManagerInner {
         }
         let track_data = &mut self.core.video_track_datas[index];
         track_data.handle = Some(handle);
+        track_data.sink_status = PipelineStatus::Pending;
         track_data.ticking = VideoSinkTicking::Undecided;
         register_video_sink_handle(handle, self.core.weak());
         self.apply_track_change_to_ended_state(resume_ended_playback);
