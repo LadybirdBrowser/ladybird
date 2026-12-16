@@ -58,9 +58,13 @@ pub(crate) fn paint_foreground<O: Observer>(
     let converter = recorder.converter;
     for rule in &data.rules {
         let rect = rule.translated_by(content_box.location());
+        let mut device_rect = converter.rounded_device_rect(rect);
+        if rect.height > Default::default() {
+            device_rect.height = device_rect.height.max(1);
+        }
         recorder
             .recorder
-            .fill_rect(converter.rounded_device_rect(rect), color, ForceDarkRole::Foreground);
+            .fill_rect(device_rect, color, ForceDarkRole::Foreground);
     }
     let scale = recorder.inputs.device_pixels_per_css_pixel;
     let origin = FloatPoint {
