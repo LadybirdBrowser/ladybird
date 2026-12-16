@@ -1226,8 +1226,10 @@ private:
                 on_press_outside(static_cast<QMouseEvent*>(event)->globalPosition().toPoint());
             break;
         case QEvent::KeyPress:
-            if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape)
+            if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape) {
                 close();
+                return true;
+            }
             break;
         case QEvent::Move:
         case QEvent::Resize:
