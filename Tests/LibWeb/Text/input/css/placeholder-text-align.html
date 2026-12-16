@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    input, textarea { text-align: right; }
+    .center::placeholder { text-align: center; }
+</style>
+<input placeholder="Hint">
+<textarea placeholder="Hint"></textarea>
+<script>
+    test(() => {
+        for (const control of document.querySelectorAll("input, textarea")) {
+            const alignment = () => getComputedStyle(control, "::placeholder").textAlign;
+            println(`${control.localName} inherited: ${alignment()}`);
+            control.classList.add("center");
+            println(`${control.localName} override: ${alignment()}`);
+            println(`${control.localName} host: ${getComputedStyle(control).textAlign}`);
+        }
+    });
+</script>

@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/css/placeholder-text-align-ref.html">
+<style>
+    input, textarea { display: block; width: 240px; }
+    .center::placeholder { text-align: center; }
+    .right::placeholder { text-align: right; }
+    .start::placeholder { text-align: start; }
+    .end::placeholder { text-align: end; }
+</style>
+<input class="center" placeholder="Center">
+<input class="right" placeholder="Right" style="text-align: center">
+<input class="start" dir="rtl" placeholder="Start" style="text-align: left">
+<input class="end" dir="rtl" placeholder="End">
+<textarea class="center" placeholder="First&#10;Second"></textarea>
+<input class="right" placeholder="Right" value="Value">
