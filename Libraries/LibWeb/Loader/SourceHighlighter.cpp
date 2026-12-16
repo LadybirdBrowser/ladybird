@@ -49,12 +49,11 @@ SourceDocument::SourceDocument(String const& source)
         m_source = builder.to_string_without_validation();
     }
 
-    m_source.code_points().for_each_split_view(
-        [](u32 it) { return it == '\n'; },
-        SplitBehavior::KeepEmpty,
-        [&](auto line) {
-            m_lines.append(Syntax::TextDocumentLine { *this, line.as_string() });
-        });
+    if (m_source.is_empty())
+        m_lines.empend(*this);
+    m_source.bytes_as_string_view().for_each_split_view('\n', SplitBehavior::KeepEmpty, [&](StringView line) {
+        m_lines.empend(*this, line);
+    });
 }
 
 Syntax::TextDocumentLine& SourceDocument::line(size_t line_index)
@@ -326,17 +325,18 @@ String SourceHighlighterClient::to_html_string(Optional<URL::URL> const& url, UR
     size_t span_index = 0;
     for (size_t line_index = 0; line_index < document().line_count(); ++line_index) {
         auto& line = document().line(line_index);
-        auto line_view = line.view();
+        auto remaining = line.view();
         builder.append("<div class=\"line\">"sv);
 
         size_t next_column = 0;
 
-        auto draw_text_helper = [&](size_t start, size_t end, Optional<Syntax::TextDocumentSpan const&> span) {
-            size_t length = end - start;
-            if (length == 0)
+        auto draw_until = [&](size_t end, Optional<Syntax::TextDocumentSpan const&> span) {
+            if (end == next_column)
                 return;
 
-            auto text = line_view.unicode_substring_view(start, length);
+            auto text = remaining.unicode_substring_view(0, end - next_column);
+            remaining = remaining.substring_view(text.byte_length());
+            next_column = end;
 
             if (span.has_value()) {
                 bool append_anchor_close = false;
@@ -389,12 +389,8 @@ String SourceHighlighterClient::to_html_string(Optional<URL::URL> const& url, UR
                 span_consumed = true;
             }
 
-            if (span_start != next_column) {
-                // Draw unspanned text between spans
-                draw_text_helper(next_column, span_start, {});
-            }
-            draw_text_helper(span_start, span_end, span);
-            next_column = span_end;
+            draw_until(span_start, {});
+            draw_until(span_end, span);
             if (!span_consumed) {
                 // Continue with same span on next line
                 break;
@@ -402,10 +398,7 @@ String SourceHighlighterClient::to_html_string(Optional<URL::URL> const& url, UR
                 ++span_index;
             }
         }
-        // Draw unspanned text after last span
-        if (next_column < line.length()) {
-            draw_text_helper(next_column, line.length(), {});
-        }
+        append_escaped(remaining);
 
         builder.append("</div>"sv);
     }
