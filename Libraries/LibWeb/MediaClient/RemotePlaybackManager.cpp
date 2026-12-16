@@ -174,29 +174,6 @@ void RemotePlaybackManager::set_playback_rate(float rate) const
     RustFFI::media_client_playback_manager_set_playback_rate(m_playback_manager, rate);
 }
 
-NonnullRefPtr<PlaybackDebugInfo> PlaybackDebugInfo::adopt(RustFFI::PlaybackDebugInfo* info)
-{
-    VERIFY(info);
-    return adopt_ref(*new PlaybackDebugInfo(info));
-}
-
-PlaybackDebugInfo::~PlaybackDebugInfo()
-{
-    RustFFI::media_client_playback_debug_info_destroy(m_info);
-}
-
-void RemotePlaybackManager::set_debug_info_reporter(Function<void(NonnullRefPtr<PlaybackDebugInfo>)> reporter) const
-{
-    using Reporter = Function<void(NonnullRefPtr<PlaybackDebugInfo>)>;
-    auto* context = reporter ? new Reporter(move(reporter)) : nullptr;
-    RustFFI::media_client_playback_manager_set_debug_info_reporter(
-        m_playback_manager, context,
-        [](void* context, RustFFI::PlaybackDebugInfo* info) {
-            (*static_cast<Reporter*>(context))(PlaybackDebugInfo::adopt(info));
-        },
-        [](void* context) { delete static_cast<Reporter*>(context); });
-}
-
 void RemotePlaybackManager::set_audio_group(Audio::PlaybackGroupId audio_group) const
 {
     RustFFI::media_client_playback_manager_set_audio_group(m_playback_manager, audio_group.value());

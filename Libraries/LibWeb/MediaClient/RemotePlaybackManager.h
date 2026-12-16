@@ -45,27 +45,6 @@ struct BufferedRanges {
     bool resource_is_complete { false };
 };
 
-// A report of how a playback decodes and plays its media, which the client in Rust describes.
-class WEB_API PlaybackDebugInfo : public RefCounted<PlaybackDebugInfo> {
-    AK_MAKE_NONCOPYABLE(PlaybackDebugInfo);
-    AK_MAKE_NONMOVABLE(PlaybackDebugInfo);
-
-public:
-    // Takes the report over.
-    static NonnullRefPtr<PlaybackDebugInfo> adopt(RustFFI::PlaybackDebugInfo*);
-    ~PlaybackDebugInfo();
-
-    RustFFI::PlaybackDebugInfo const& rust_info() const { return *m_info; }
-
-private:
-    explicit PlaybackDebugInfo(RustFFI::PlaybackDebugInfo* info)
-        : m_info(info)
-    {
-    }
-
-    RustFFI::PlaybackDebugInfo* m_info { nullptr };
-};
-
 // A reference to a playback manager, which is let go of as this is destroyed unless it is leaked first.
 class WEB_API OwnedRemotePlaybackManager {
     AK_MAKE_NONCOPYABLE(OwnedRemotePlaybackManager);
@@ -134,8 +113,6 @@ public:
     void set_volume(double) const;
     void set_playback_rate(float) const;
 
-    // While a reporter is set, the server describes the playback to it at an interval.
-    void set_debug_info_reporter(Function<void(NonnullRefPtr<PlaybackDebugInfo>)>) const;
     void set_audio_group(Audio::PlaybackGroupId) const;
 
 private:

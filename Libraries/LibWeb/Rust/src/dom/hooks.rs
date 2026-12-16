@@ -2286,6 +2286,9 @@ pub enum MediaStep {
     StartOrStopPlaybackPositionUpdateTimer,
     // Tells the media controls of the element, if any, that its seekable ranges changed.
     SeekableRangesChanged,
+    // Tells the media controls that show the statistics of the element that its playback manager reported how it
+    // decodes and plays the media.
+    PlaybackDebugInfoReported,
     /// Invalidates the style of the element after its paused attribute changed to the argument.
     InvalidateStyleAfterPausedChange,
     /// Invalidates the style of the element after its seeking attribute changed to the argument.

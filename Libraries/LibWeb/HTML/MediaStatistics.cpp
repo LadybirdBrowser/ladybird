@@ -18,7 +18,7 @@ static_assert(to_underlying(HTMLMediaElement::ReadyState::HaveEnoughData) == 4);
 static_assert(to_underlying(HTMLMediaElement::NetworkState::Empty) == 0);
 static_assert(to_underlying(HTMLMediaElement::NetworkState::NoSource) == 3);
 
-Vector<MediaStatisticsSection> describe_media_statistics(HTMLMediaElement const& media_element, MediaClient::PlaybackDebugInfo const* info)
+Vector<MediaStatisticsSection> describe_media_statistics(HTMLMediaElement const& media_element)
 {
     MediaClient::RustFFI::FfiMediaElementState element_state {};
     element_state.ready_state = to_underlying(media_element.ready_state());
@@ -38,9 +38,13 @@ Vector<MediaStatisticsSection> describe_media_statistics(HTMLMediaElement const&
         element_state.dropped_video_frame_count = frame_counts.dropped;
     }
 
+    MediaClient::RustFFI::RemotePlaybackManager const* playback_manager = nullptr;
+    if (media_element.has_playback_manager())
+        playback_manager = &media_element.playback_manager().rust_playback_manager();
+
     Vector<MediaStatisticsSection> sections;
     MediaClient::RustFFI::media_client_describe_media_statistics(
-        &element_state, info ? &info->rust_info() : nullptr, &sections,
+        &element_state, playback_manager, &sections,
         [](void* context, MediaClient::RustFFI::FfiMediaStatisticsEntry entry, ReadonlyBytes first, ReadonlyBytes second) {
             auto& sections = *static_cast<Vector<MediaStatisticsSection>*>(context);
             auto first_string = MUST(String::from_utf8(StringView { first }));

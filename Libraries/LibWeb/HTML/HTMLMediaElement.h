@@ -230,6 +230,7 @@ public:
     // Picture-in-Picture player's controls rather than this element's own.
     void add_playback_debug_info_listener(MediaControls&);
     void remove_playback_debug_info_listener(MediaControls&);
+    void clear_playback_debug_info() { DOM::RustFFI::rust_html_media_clear_playback_debug_info(&m_media_core); }
 
     CORSSettingAttribute crossorigin() const { return m_crossorigin; }
 
@@ -276,6 +277,7 @@ protected:
 private:
     bool has_playback_debug_info_listener() const;
     void install_playback_debug_info_reporter();
+    void playback_debug_info_reported();
 
     bool has_media_flag(u32 flag) const { return m_media_core.flags & flag; }
     void set_media_flag(u32 flag, bool value) const

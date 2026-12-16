@@ -619,6 +619,9 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         if (self.m_controls)
             self.m_controls->seekable_ranges_changed();
         return false;
+    case Step::PlaybackDebugInfoReported:
+        self.playback_debug_info_reported();
+        return false;
     case Step::InvalidateStyleAfterPausedChange:
         CSS::Invalidation::invalidate_style_after_media_paused_state_change(self, argument != 0);
         return false;
@@ -3052,22 +3055,17 @@ void HTMLMediaElement::remove_playback_debug_info_listener(MediaControls& contro
 
 void HTMLMediaElement::install_playback_debug_info_reporter()
 {
-    if (!has_playback_manager())
-        return;
-    if (!has_playback_debug_info_listener()) {
-        playback_manager().set_debug_info_reporter(nullptr);
-        return;
+    DOM::RustFFI::rust_html_media_report_playback_debug_info(this, has_playback_debug_info_listener());
+}
+
+void HTMLMediaElement::playback_debug_info_reported()
+{
+    // A listener may stop listening in response.
+    auto listeners = playback_debug_info_listeners();
+    for (auto const& listener : listeners) {
+        if (listener.element.ptr().ptr() == this && listener.controls)
+            listener.controls->playback_debug_info_reported();
     }
-    playback_manager().set_debug_info_reporter([weak_element = GC::Weak { *this }](NonnullRefPtr<MediaClient::PlaybackDebugInfo> info) {
-        if (!weak_element)
-            return;
-        // A listener may stop listening in response.
-        auto listeners = playback_debug_info_listeners();
-        for (auto const& listener : listeners) {
-            if (listener.element.ptr() == weak_element.ptr() && listener.controls)
-                listener.controls->playback_debug_info_reported(info);
-        }
-    });
 }
 
 void HTMLMediaElement::set_picture_in_picture_window_controls_in_use(bool in_use)

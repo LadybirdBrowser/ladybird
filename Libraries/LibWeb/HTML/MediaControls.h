@@ -35,7 +35,7 @@ public:
 
     void update_visibility();
     void set_picture_in_picture_window_controls_in_use(bool);
-    void playback_debug_info_reported(NonnullRefPtr<MediaClient::PlaybackDebugInfo>);
+    void playback_debug_info_reported();
 
     // No event announces a change of the seekable ranges alone, so whoever changes them says so.
     void seekable_ranges_changed() { update_timeline(); }
@@ -153,7 +153,6 @@ private:
     Optional<i64> m_last_timestamp_duration;
 
     Vector<MediaStatisticsSection> m_statistics_sections;
-    RefPtr<MediaClient::PlaybackDebugInfo> m_playback_debug_info;
     bool m_statistics_refresh_is_held_for_selection { false };
 
     struct BufferedRange {
