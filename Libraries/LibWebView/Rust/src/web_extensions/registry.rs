@@ -4335,6 +4335,30 @@ mod tests {
     }
 
     #[test]
+    fn management_reports_the_install_type_of_a_package() {
+        use crate::web_extensions::management::{LoadedExtension, handle};
+
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "self.xpi", INSTALLED_V1))
+            .unwrap();
+        let (id, _) = registry.answer_install(request, true, 1).unwrap().unwrap();
+        let extension = registry.load_installed(&id).unwrap();
+        let loaded = LoadedExtension {
+            extension: &extension,
+            base_url: &extension.base_url(),
+            options_url_path: None,
+            is_installed: registry.is_loaded_from_installed_package(&id),
+        };
+        let info = handle(&id, "getSelf", &[], &[loaded], &registry.installed()).unwrap();
+        assert_eq!(info["installType"], "normal");
+        assert!(info.get("icons").is_none());
+        assert!(info.get("updateUrl").is_none());
+    }
+
+    #[test]
     fn the_installed_list_tells_what_runs_from_the_installed_package() {
         let profile = TemporaryDirectory::new("profile");
         let downloads = TemporaryDirectory::new("downloads");
