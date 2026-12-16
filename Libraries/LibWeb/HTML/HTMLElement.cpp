@@ -869,7 +869,10 @@ void HTMLElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor
     //    no longer in the same tree, then reset the form owner of removedNode.
     // FIXME: Follow the spec here.
     if (is_form_associated_element()) {
-        DOM::RustFFI::rust_html_form_associated_element_was_removed(this);
+        // A form owner lives in the element's rare data. Only a form-associated
+        // custom element also needs to update its disabled state here.
+        if (rare_data() || is_form_associated_custom_element())
+            DOM::RustFFI::rust_html_form_associated_element_was_removed(this);
 
         // The control took its constraints out of the form and fieldsets it was under, and they
         // answer for `:valid`/`:invalid` on behalf of what is left.
