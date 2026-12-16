@@ -149,6 +149,7 @@ pub struct JSHostObjectHooks {
     pub is_cacheable_for_inherited_property: Option<unsafe extern "C" fn(object: *mut JSObject) -> bool>,
     pub error_data: Option<unsafe extern "C" fn(object: *mut JSObject) -> *mut c_void>,
     pub get_indexed_value: Option<unsafe extern "C" fn(object: *mut JSObject, index: u32) -> JSCompletion>,
+    pub has_own_index: Option<unsafe extern "C" fn(object: *mut JSObject, index: u32) -> bool>,
     pub preserve_identity: Option<unsafe extern "C" fn(object: *mut JSObject)>,
 }
 

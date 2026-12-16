@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<div id="container"><span></span><i id="4"></i></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.getElementById("container");
+        const children = container.children;
+        const nodes = container.childNodes;
+        const snapshot = container.querySelectorAll("*");
+        const first = children[0];
+        const second = children[1];
+        for (const list of [children, nodes, snapshot]) {
+            println(`${0 in list} ${Object.hasOwn(list, "1")} ${Object.hasOwn(list, 2)}`);
+            println(Array.prototype.slice.call(list).map(node => node.localName).join(","));
+            println(Object.getOwnPropertyDescriptor(list, 1).value === second);
+        }
+
+        // A numeric name does not make an unsupported index present.
+        println(`${children.namedItem("4") === second} ${4 in children} ${Object.hasOwn(children, "4")}`);
+        first.remove();
+        for (const list of [children, nodes, snapshot]) {
+            println(`${1 in list} ${Object.hasOwn(list, "1")} ${list[0] === first}`);
+        }
+
+        // Ordinary prototype lookup continues past unsupported indices.
+        Object.defineProperty(NodeList.prototype, 3, { value: "inherited", configurable: true });
+        println(`${3 in nodes} ${Object.hasOwn(nodes, 3)} ${nodes[3]}`);
+        delete NodeList.prototype[3];
+
+        const tokens = container.classList;
+        tokens.add("a", "b");
+        println(`${0 in tokens} ${Object.hasOwn(tokens, 1)} ${2 in tokens}`);
+        tokens.remove("a");
+        println(`${tokens[0]} ${1 in tokens} ${Object.hasOwn(tokens, 1)}`);
+    });
+</script>

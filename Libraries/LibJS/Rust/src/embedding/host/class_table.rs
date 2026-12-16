@@ -55,6 +55,7 @@ static HOST_OBJECT_HOOKS_THAT_ARE_ALL_ORDINARY: JSHostObjectHooks = JSHostObject
     is_cacheable_for_inherited_property: None,
     error_data: None,
     get_indexed_value: None,
+    has_own_index: None,
     preserve_identity: None,
 };
 
