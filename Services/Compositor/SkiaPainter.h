@@ -37,8 +37,6 @@ namespace Compositor {
 // take — as a Skia runtime effect. Exposed so a benchmark can time the shipped effect, rather than a copy of it.
 sk_sp<SkColorFilter> force_dark_image_color_filter();
 
-using PresentedScrollbar = Compositing::RustFFI::PresentedScrollbar;
-
 // What a painting draws with: the fonts, and the caches of what the painter makes from them and from the rest. It draws
 // no image frame without `image_frames`, no canvas without `canvas_surfaces`, and no video without
 // `current_video_frame`. Whoever keeps the resources keeps them for longer than the painters that draw with them.
@@ -118,7 +116,7 @@ private:
     void push_device_space_plane_clip(ReadonlySpan<Gfx::FloatVector3> polygon_vertices);
     void fill_rect(Compositing::RustFFI::ResolvedFillRect const&);
     void fill_rect_with_rounded_corners(Compositing::RustFFI::ResolvedFillRectWithRoundedCorners const&);
-    void paint_scrollbar(PresentedScrollbar const&);
+    void stroke_rect(Compositing::RustFFI::ResolvedStrokeRect const&);
     void draw_composited_context(Compositing::RustFFI::CompositedContextDraw const&);
     // Has the Rust replay paint a raster, through the painter that is made for the raster.
     struct RasterContent {

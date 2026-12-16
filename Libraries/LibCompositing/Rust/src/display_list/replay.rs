@@ -27,7 +27,7 @@ use crate::display_list::placement::{
 };
 use crate::display_list::storage::{ChunkIndexInList, DisplayListStorage, ListSpan};
 use crate::host::{
-    CanvasAtStart, CompositedContextDraw, PresentedScrollbar, ResolvedFillRect, ResolvedFillRectWithRoundedCorners,
+    CanvasAtStart, CompositedContextDraw, ResolvedFillRect, ResolvedFillRectWithRoundedCorners, ResolvedStrokeRect,
     SurfaceDraw, TileRaster, VectorImagePlacement,
 };
 use crate::visual_context::queries::TreeCullingScratch;
@@ -66,7 +66,7 @@ pub trait ReplayPainter {
     fn draw_glyph_run(&mut self, payload: &[u8], lcd_antialiased: bool);
     fn fill_rect(&mut self, fill: &ResolvedFillRect);
     fn fill_rect_with_rounded_corners(&mut self, fill: &ResolvedFillRectWithRoundedCorners);
-    fn paint_scrollbar(&mut self, scrollbar: &PresentedScrollbar);
+    fn stroke_rect(&mut self, stroke: &ResolvedStrokeRect);
     fn draw_composited_context(&mut self, draw: &CompositedContextDraw);
     /// Plays a command that draws with a raster of `tile`: one that repeats the tile, or one that paints a path with a
     /// pattern. A painter that holds no raster of the tile makes one, of the size of the tile scaled by its raster
@@ -300,6 +300,8 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
     fn fill_rect_remembering_opaque_text_background(&mut self, fill: &ResolvedFillRect) {
         self.painter.fill_rect(fill);
         if fill.color.alpha() == 255
+            && fill.opacity >= 1.0
+            && fill.corner_radius == 0.0
             && fill.compositing_and_blending_operator == CompositingAndBlendingOperator::Normal
             && self.saved.is_empty()
             && self.level.draws_onto_lcd_text_target
@@ -307,7 +309,7 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
         {
             // This fill passed through only the compositor's damage clip, which also clips the text. Store the fill's
             // bounds independent of that clip so partial repaints use the same edging.
-            let whole_pixels = enclosed_int_rect(fill.rect.to_float().translated(translation.x, translation.y));
+            let whole_pixels = enclosed_int_rect(fill.rect.translated(translation.x, translation.y));
             if self.opaque_text_background.is_empty() || whole_pixels.contains_rect(self.opaque_text_background) {
                 self.opaque_text_background = whole_pixels;
             }
@@ -539,6 +541,60 @@ pub(crate) fn scrollbar_presented_by_frame(
         track_color: command.track_color,
         opacity: 1.0,
     }
+}
+
+/// A scrollbar as it is painted, somewhere between its thin and its expanded geometry.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PresentedScrollbar {
+    pub gutter_rect: FloatRect,
+    pub thumb_rect: FloatRect,
+    pub thumb_color: Color,
+    pub thumb_outline_color: Color,
+    pub track_color: Color,
+    pub opacity: f32,
+}
+
+fn paint_scrollbar<Painter: ReplayPainter + ?Sized>(painter: &mut Painter, scrollbar: &PresentedScrollbar) {
+    let opacity = scrollbar.opacity;
+    if opacity <= 0.0 {
+        return;
+    }
+    let lies_on_whole_pixels = |rect: FloatRect| {
+        [rect.x, rect.y, rect.right(), rect.bottom()]
+            .iter()
+            .all(|edge| *edge == edge.round())
+    };
+    if scrollbar.track_color.alpha() != 0 {
+        painter.fill_rect(&ResolvedFillRect {
+            rect: scrollbar.gutter_rect,
+            corner_radius: 0.0,
+            color: scrollbar.track_color,
+            opacity,
+            compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
+            anti_aliased: !lies_on_whole_pixels(scrollbar.gutter_rect),
+        });
+    }
+    let thumb = scrollbar.thumb_rect;
+    if thumb.is_empty() {
+        return;
+    }
+    let corner_radius = (thumb.right() - thumb.x) / 2.0;
+    painter.fill_rect(&ResolvedFillRect {
+        rect: thumb,
+        corner_radius,
+        color: scrollbar.thumb_color,
+        opacity,
+        compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
+        // A thumb that is growing or shrinking has edges between pixels.
+        anti_aliased: !lies_on_whole_pixels(thumb),
+    });
+    painter.stroke_rect(&ResolvedStrokeRect {
+        rect: scrollbar.thumb_rect,
+        corner_radius,
+        color: scrollbar.thumb_outline_color,
+        opacity,
+        line_width: 1.0,
+    });
 }
 
 /// The scrollbar with nothing to paint but `part`.
@@ -803,9 +859,12 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                     .unwrap_or(command.color)
             };
             canvas.fill_rect_remembering_opaque_text_background(&ResolvedFillRect {
-                rect: command.rect,
+                rect: command.rect.to_float(),
+                corner_radius: 0.0,
                 color,
+                opacity: 1.0,
                 compositing_and_blending_operator: command.compositing_and_blending_operator,
+                anti_aliased: true,
             });
         }
         DisplayListCommandType::DrawGlyphRun => {
@@ -831,17 +890,27 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
         DisplayListCommandType::PaintCaret => {
             let command = read_command::<PaintCaret>(payload);
             if caret_is_visible_at_time(&command, context.frame.time_ns) {
-                canvas.painter.play_command(header.command_type, payload);
+                canvas.painter.fill_rect(&ResolvedFillRect {
+                    rect: command.rect.to_float(),
+                    corner_radius: 0.0,
+                    color: command.color,
+                    opacity: 1.0,
+                    compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
+                    anti_aliased: true,
+                });
             }
         }
         DisplayListCommandType::PaintScrollBar => {
             let command = read_command::<PaintScrollBar>(payload);
             let scrollbar =
                 scrollbar_presented_by_frame(context.frame.scrollbars, context.frame.scroll_offsets, &command);
-            canvas.painter.paint_scrollbar(&match context.scrollbar_part {
-                Some(part) => only_part_of_scrollbar(scrollbar, part),
-                None => scrollbar,
-            });
+            paint_scrollbar(
+                canvas.painter,
+                &match context.scrollbar_part {
+                    Some(part) => only_part_of_scrollbar(scrollbar, part),
+                    None => scrollbar,
+                },
+            );
         }
         DisplayListCommandType::DrawCompositedContext => {
             let command = read_command::<DrawCompositedContext>(payload);
@@ -2110,9 +2179,12 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
     ) {
         self.draw_at_raster_pixels_inside_innermost_effect(clips, rect, rect_to_surface, |canvas| {
             canvas.fill_rect_remembering_opaque_text_background(&ResolvedFillRect {
-                rect,
+                rect: rect.to_float(),
+                corner_radius: 0.0,
                 color,
+                opacity: 1.0,
                 compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
+                anti_aliased: true,
             });
         });
     }
@@ -2409,7 +2481,7 @@ mod tests {
         backdrop_base_colors: Vec<Color>,
         masked_layers_starting_with_backdrop: Vec<bool>,
         run_record_sizes: Vec<usize>,
-        filled_rects: Vec<IntRect>,
+        filled_rects: Vec<FloatRect>,
     }
 
     impl RecordingPainter {
@@ -2478,7 +2550,7 @@ mod tests {
             self.filled_rects.push(fill.rect);
         }
         fn fill_rect_with_rounded_corners(&mut self, _fill: &ResolvedFillRectWithRoundedCorners) {}
-        fn paint_scrollbar(&mut self, _scrollbar: &PresentedScrollbar) {}
+        fn stroke_rect(&mut self, _stroke: &ResolvedStrokeRect) {}
         fn draw_composited_context(&mut self, _draw: &CompositedContextDraw) {}
         fn play_command_with_tile(
             &mut self,
@@ -2895,7 +2967,7 @@ mod tests {
             .filter(|event| matches!(event, PainterEvent::PushLayer(_)))
             .count();
         assert_eq!(layers_pushed_for_groups, 1);
-        assert_eq!(painter.filled_rects, vec![visible]);
+        assert_eq!(painter.filled_rects, vec![visible.to_float()]);
     }
 
     #[test]
@@ -2905,7 +2977,7 @@ mod tests {
         builder.append(&fill(clipped_away, Color::default()), &[], ContextRef::default());
         let mut painter = RecordingPainter::new().clipping_x_999_away();
         replay_test_records(builder.bytes(), &mut painter);
-        assert_eq!(painter.filled_rects, vec![clipped_away]);
+        assert_eq!(painter.filled_rects, vec![clipped_away.to_float()]);
     }
 
     #[test]
