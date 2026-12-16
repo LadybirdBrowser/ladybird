@@ -77,12 +77,19 @@ use libweb_rust::dom::bindings::{
     TreeLink,
 };
 use libweb_rust::dom::node::NodeCell;
-use libweb_rust::dom::node_class::NodeClassId;
+use libweb_rust::dom::node_class::{NodeClassId, node_classes};
 use libweb_rust::dom::qualified_name;
 
 /// https://dom.spec.whatwg.org/#concept-element
 #[derive(Clone, Trace)]
 pub(crate) struct CppElement(CppCell);
+
+impl From<DomNode<node_classes::Element>> for CppElement {
+    fn from(node: DomNode<node_classes::Element>) -> Self {
+        // SAFETY: The node is an Element.
+        unsafe { Self::from_raw(node.as_ptr()) }
+    }
+}
 
 impl CppElement {
     pub(crate) fn from_lent(element: &LentCppCell<cpp_class::Element>) -> Self {

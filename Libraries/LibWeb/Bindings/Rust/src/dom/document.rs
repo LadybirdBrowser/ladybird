@@ -19,6 +19,7 @@ use libweb_rust::dom::bindings::{
     SetBodyError,
 };
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::node_class::node_classes;
 use libweb_rust::editing::exec_command::{self, ExecCommandError, QueryCommand};
 use libweb_rust::html::custom_element_registry::RawCustomElementRegistry;
 use libweb_rust::web_animations::TimelineRecordRef;
@@ -161,6 +162,13 @@ unsafe extern "C" {
 /// https://dom.spec.whatwg.org/#document
 #[derive(Clone, Trace)]
 pub(crate) struct CppDocument(CppCell);
+
+impl From<DomNode<node_classes::Document>> for CppDocument {
+    fn from(node: DomNode<node_classes::Document>) -> Self {
+        // SAFETY: The node is a Document.
+        unsafe { Self::from_raw(node.as_ptr()) }
+    }
+}
 
 #[derive(Clone, Trace)]
 pub(crate) struct WeakCppDocument(WeakCppCell);
