@@ -8,8 +8,10 @@
 //! of the extensions that the browser has.
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/management
 
+use liburl_rust::{BasicParseOptions, basic_parse};
 use serde_json::{Value, json};
 
+use super::parse_url;
 use super::registry::{Extension, InstalledExtensionState};
 
 /// A loaded extension, as management describes it.
@@ -56,6 +58,30 @@ fn loaded_info(loaded: &LoadedExtension) -> Value {
         "permissions": extension.manifest.permissions.api,
         "hostPermissions": extension.manifest.permissions.hosts,
     });
+    if !extension.manifest.icons.is_empty()
+        && let Some(base) = parse_url(loaded.base_url)
+    {
+        let icons = extension
+            .manifest
+            .icons
+            .iter()
+            .filter_map(|(size, path)| {
+                let url = basic_parse(path, BasicParseOptions::new().base_url(base.as_url_ref()))?;
+                url.as_str()
+                    .starts_with(loaded.base_url)
+                    .then(|| json!({ "size": size, "url": url.as_str() }))
+            })
+            .collect::<Vec<_>>();
+        if !icons.is_empty() {
+            info["icons"] = Value::Array(icons);
+        }
+    }
+    if let Some(settings) = &extension.manifest.browser_specific_settings.value
+        && let Some(url) = settings["gecko"]["update_url"].as_str()
+        && !url.is_empty()
+    {
+        info["updateUrl"] = json!(url.chars().take(MAX_MANIFEST_STRING_LENGTH).collect::<String>());
+    }
     let homepage_url = manifest_string(extension, "homepage_url");
     if !homepage_url.is_empty() {
         info["homepageUrl"] = json!(homepage_url);
