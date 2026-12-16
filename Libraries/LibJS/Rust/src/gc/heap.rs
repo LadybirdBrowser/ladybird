@@ -660,8 +660,12 @@ impl Heap {
     /// class creates. A class has one set of size classes, so every call for it passes the same sizes.
     #[inline(always)]
     pub fn size_classes(&self, class: &'static Class, cell_sizes: &[u32]) -> &[SizeClassAllocator] {
-        let table =
-            self.size_class_tables[class.id as usize].get_or_init(|| self.create_size_classes(class, cell_sizes));
+        let slot = &self.size_class_tables[class.id as usize];
+        // OPTIMIZATION: Only set up the initializer on the first allocation for this class.
+        let table = match slot.get() {
+            Some(table) => table,
+            None => slot.get_or_init(|| self.create_size_classes(class, cell_sizes)),
+        };
         debug_assert!(
             table
                 .allocators
