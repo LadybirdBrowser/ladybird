@@ -58,6 +58,12 @@ MediaEnvironmentSnapshot::MediaEnvironmentSnapshot(DOM::Document const& document
     window->query_media_features(m_values.span());
 }
 
+bool RustMediaList::evaluate(DOM::Document const& document) const
+{
+    MediaEnvironmentSnapshot environment { document };
+    return Parser::ValueParserFFI::rust_media_list_evaluate(m_list, environment.ffi_environment(&document.steady_viewport_for_media_query_lists()));
+}
+
 void RustMediaList::dump(StringBuilder& builder, int indent_levels) const
 {
     dump_indent(builder, indent_levels);

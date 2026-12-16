@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The media queries of a document are evaluated again only for a viewport size that one of them can answer otherwise
+    // for. Each stands beside what it has to answer for a width and a height. Asking a new media query list instead
+    // would have every list evaluated again.
+    const conditionsWithBounds = [
+        ["(min-width: 400px)", w => w >= 400],
+        ["(max-width: 399.5px)", w => w <= 399.5],
+        ["(width < 400px)", w => w < 400],
+        ["(400px <= width <= 450px)", w => w >= 400 && w <= 450],
+        ["(width: 420px)", w => w === 420],
+        ["(width > calc(20rem + 100px))", w => w > 420],
+        ["not (width > 430px)", w => w <= 430],
+        ["(min-width: 440px) and (max-height: 250px)", (w, h) => w >= 440 && h <= 250],
+        ["(min-width: 460px) or (min-height: 260px)", (w, h) => w >= 460 || h >= 260],
+        ["(height >= 240px)", (w, h) => h >= 240],
+        ["(width)", w => w !== 0],
+        ["(height)", (w, h) => h !== 0],
+        ["screen and (min-width: 470px), print", w => w >= 470],
+        ["(hover: hover)", () => true],
+        ["(nonsense: 10vw)", () => false],
+    ];
+    // One of these has every size evaluate all of them.
+    const conditionsWithoutBounds = [
+        ["(min-width: calc(50vw + 205px))", w => w >= 410],
+        ["(min-width: calc(50cqw + 215px))", w => w >= 430],
+        ["(orientation: portrait)", (w, h) => h >= w],
+        ["(min-aspect-ratio: 2/1)", (w, h) => w >= 2 * h],
+    ];
+
+    async function checkAtManySizes(conditions) {
+        const frame = document.createElement("iframe");
+        frame.style.cssText = "width: 380px; height: 230px; border: 0";
+        frame.srcdoc = `<!DOCTYPE html>
+            <style>
+                ${conditions.map(([condition], index) => `@media ${condition} { #e${index} { z-index: 1; } }`).join("\n")}
+                @media (min-width: 410px) { @media (min-width: 435px) { #nested { z-index: 1; } } }
+            </style>
+            <style media="(min-width: 425px)">#sheet { z-index: 1; }</style>
+            ${conditions.map((_, index) => `<div id="e${index}"></div>`).join("")}
+            <div id="nested"></div><div id="sheet"></div>`;
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        document.body.appendChild(frame);
+        await loaded;
+
+        const child = frame.contentWindow;
+        const lists = [
+            ...conditions.map(([condition, answer], index) => [`e${index}`, condition, answer]),
+            ["nested", "(min-width: 435px)", w => w >= 435],
+            ["sheet", "(min-width: 425px)", w => w >= 425],
+        ].map(([id, condition, answer]) => {
+            const list = child.matchMedia(condition);
+            const entry = { id, condition, answer, list, reported: list.matches };
+            list.addEventListener("change", event => (entry.reported = event.matches));
+            return entry;
+        });
+
+        let mismatches = 0;
+        const check = (width, height) => {
+            for (const { id, condition, answer, list, reported } of lists) {
+                const expected = answer(width, height);
+                const rule = child.getComputedStyle(child.document.getElementById(id)).zIndex === "1";
+                if (rule === expected && list.matches === expected && reported === expected) continue;
+                ++mismatches;
+                println(
+                    `${width}x${height} ${condition}: expected=${expected} rule=${rule} list=${list.matches} reported=${reported}`
+                );
+            }
+        };
+        const resize = async (width, height) => {
+            frame.style.width = `${width}px`;
+            frame.style.height = `${height}px`;
+            await animationFrame();
+            await animationFrame();
+            check(width, height);
+        };
+        for (let width = 380; width <= 480; width += 5)
+            await resize(width, 230);
+        for (let height = 230; height <= 500; height += 15)
+            await resize(480, height);
+        for (let width = 480; width >= 380; width -= 10)
+            await resize(width, 500 - (480 - width) * 2.5);
+        await resize(0, 0);
+        await resize(420, 240);
+        frame.remove();
+        return mismatches;
+    }
+
+    promiseTest(async () => {
+        println(`mismatches with bounds: ${await checkAtManySizes(conditionsWithBounds)}`);
+        for (const condition of conditionsWithoutBounds)
+            println(`mismatches of ${condition[0]}: ${await checkAtManySizes([condition])}`);
+    });
+</script>

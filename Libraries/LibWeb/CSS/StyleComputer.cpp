@@ -138,7 +138,7 @@ Parser::ValueParserFFI::FfiMediaEnvironment const* StyleComputer::ensure_media_e
     //     defensive path rather than one the engine relies on.
     if (m_style_update_depth == 0 || !m_style_update_media_environment.has_value()) {
         m_style_update_media_environment.emplace(m_document);
-        m_style_update_ffi_media_environment = m_style_update_media_environment->ffi_environment();
+        m_style_update_ffi_media_environment = m_style_update_media_environment->ffi_environment(nullptr);
     }
     return &*m_style_update_ffi_media_environment;
 }

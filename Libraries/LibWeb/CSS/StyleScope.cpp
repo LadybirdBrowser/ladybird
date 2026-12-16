@@ -287,7 +287,7 @@ void StyleScope::prepare_user_agent_rules(DOM::Document& document)
         auto& sheet = default_stylesheet();
         StyleEngineFFI::rust_sheet_publish_user_agent_sheet(sheet.native_sheet().handle(), document.ptr());
         MediaEnvironmentSnapshot environment { document };
-        Parser::ValueParserFFI::rust_user_agent_style_sheet_index_ahead(sheet.native_sheet().handle(), environment.ffi_environment());
+        Parser::ValueParserFFI::rust_user_agent_style_sheet_index_ahead(sheet.native_sheet().handle(), environment.ffi_environment(nullptr));
     }));
 
     // What only the process keeps goes some time after its last use, however idle the process is by then.

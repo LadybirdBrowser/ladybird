@@ -31,9 +31,10 @@ static DOM::Document& document_from_abi(void* document)
 bool web_css_media_query_list_evaluate(void* document_pointer, Parser::ValueParserFFI::MediaList const* media, bool is_media_query_list)
 {
     auto& document = document_from_abi(document_pointer);
-    MediaEnvironmentSnapshot environment { document };
-    auto matches = Parser::ValueParserFFI::rust_media_list_evaluate(media, environment.ffi_environment());
-    if (matches && is_media_query_list && Parser::ValueParserFFI::rust_media_list_matches_dark_color_scheme(media, environment.ffi_environment()))
+    MediaEnvironmentSnapshot snapshot { document };
+    auto environment = snapshot.ffi_environment(&document.steady_viewport_for_media_query_lists());
+    auto matches = Parser::ValueParserFFI::rust_media_list_evaluate(media, environment);
+    if (matches && is_media_query_list && Parser::ValueParserFFI::rust_media_list_matches_dark_color_scheme(media, environment))
         document.note_matching_dark_color_scheme_query();
     return matches;
 }

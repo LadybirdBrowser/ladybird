@@ -650,7 +650,7 @@ void const* StyleEngineFFI::web_css_style_engine_host(DOM::Node const* document)
 void StyleEngineFFI::web_css_lend_media_environment(DOM::Node const* document, void* context, void (*call)(void*, Parser::ValueParserFFI::FfiMediaEnvironment))
 {
     MediaEnvironmentSnapshot environment { document_of(document) };
-    call(context, environment.ffi_environment());
+    call(context, environment.ffi_environment(&document_of(document).steady_viewport_for_media_rules()));
 }
 
 void StyleEngineFFI::web_css_take_in_pending_style_arrivals(DOM::Node const* document_node)

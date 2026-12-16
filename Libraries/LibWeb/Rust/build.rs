@@ -3515,6 +3515,7 @@ pub fn generate(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn Error
         "FfiMediaEnvironment".to_string(),
         "FfiMediaFeatureValue".to_string(),
         "FfiMediaFeatureValueKind".to_string(),
+        "FfiSteadyViewport".to_string(),
         "ParseContext".to_string(),
     ];
     // A tree scope's counter styles are queued on the document host, which the layout header declares.

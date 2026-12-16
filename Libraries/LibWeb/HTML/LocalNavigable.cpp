@@ -3111,7 +3111,7 @@ void LocalNavigable::set_viewport_size(CSSPixelSize size, InvalidateDisplayList 
     if (auto document = active_document()) {
         if (previous_viewport_size != size)
             document->invalidate_style_for_viewport_change(previous_viewport_size);
-        document->set_needs_media_query_evaluation();
+        document->set_needs_media_query_evaluation_for_viewport_change();
         document->set_needs_layout_update(DOM::SetNeedsLayoutReason::NavigableSetViewportSize);
     }
 

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const frame = document.createElement("iframe");
+        frame.style.cssText = "width: 380px; height: 230px; border: 0";
+        frame.srcdoc = `<!DOCTYPE html>
+            <style>
+                @media (min-width: 400px) { body { color: red; } }
+                @media (max-height: 300px) { body { margin: 0; } }
+            </style>`;
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        document.body.appendChild(frame);
+        await loaded;
+        await animationFrame();
+        await animationFrame();
+
+        const evaluationsOf = async (width, height) => {
+            internals.beginRenderingTrace();
+            frame.style.width = `${width}px`;
+            frame.style.height = `${height}px`;
+            await animationFrame();
+            await animationFrame();
+            return internals.takeRenderingTrace().split("\n").filter(line => line.includes("media rules evaluated")).length;
+        };
+        println(`first resize: ${await evaluationsOf(390, 230) > 0}`);
+        for (const [width, height] of [[395, 230], [350, 290], [410, 290], [500, 200], [500, 310], [390, 310]])
+            println(`${width}x${height}: ${await evaluationsOf(width, height) > 0}`);
+    });
+</script>
