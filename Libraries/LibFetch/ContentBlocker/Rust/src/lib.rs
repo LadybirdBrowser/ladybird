@@ -376,6 +376,7 @@ pub extern "C" fn rust_content_blocker_matches(
     url: ak::Span<'_, u8>,
     source_url: ak::Span<'_, u8>,
     request_type: ak::Span<'_, u8>,
+    method: ak::Span<'_, u8>,
 ) -> bool {
     abort_on_panic(|| {
         let Some(engine) = engine else {
@@ -391,8 +392,10 @@ pub extern "C" fn rust_content_blocker_matches(
             return false;
         };
 
-        // The content blocker interface does not currently provide the request method.
-        let Ok(request) = adblock::request::Request::new(url, source_url, request_type, "") else {
+        let Some(method) = as_str(method) else {
+            return false;
+        };
+        let Ok(request) = adblock::request::Request::new(url, source_url, request_type, method) else {
             return false;
         };
 

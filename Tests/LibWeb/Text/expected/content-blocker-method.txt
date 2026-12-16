@@ -1,0 +1,14 @@
+GET
+/metrics/ xhr,method=post GET: GET
+/metrics/ xhr,method=post POST: blocked
+/list xhr,method=post POST: blocked
+/embed/ xhr,method=post POST: blocked
+/metrics/ method=get GET: blocked
+/metrics/ method=get POST: POST
+/metrics/ method=~get GET: GET
+/metrics/ method=~get POST: blocked
+/metrics/ script,method=post POST: POST
+/metrics/ xhr,method=post,domain=example.com POST: POST
+/metrics/ xhr POST: POST
+/metrics/ xhr GET: blocked
+/metrics/ xhr,method=post,important POST: blocked

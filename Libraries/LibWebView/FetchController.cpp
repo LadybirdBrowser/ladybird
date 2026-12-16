@@ -151,7 +151,7 @@ RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NetworkLoader::load(Web::Fetc
 
     if (m_content_blocking == ContentBlocking::Enabled && content_blocking_applies_to(request)) {
         auto source_url = request.source_url().value_or(url);
-        if (Web::ContentBlocker::the().is_filtered(url, source_url, request.destination(), request.initiator_type(), request.request_mode())) {
+        if (Web::ContentBlocker::the().is_filtered(url, source_url, request.destination(), request.initiator_type(), request.request_mode(), request.method())) {
             on_complete(false, {}, "Request was blocked"sv, {});
             return nullptr;
         }
