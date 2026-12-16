@@ -1411,6 +1411,7 @@ define_cell!(ReplConsoleClient, Other, extends: [ConsoleClient]);
 
 static REPL_CONSOLE_CLIENT_METHODS: ConsoleClientMethods = ConsoleClientMethods {
     printer: ReplConsoleClient::printer,
+    wants_table: |_| true,
     add_css_style_to_current_message: |_, _| {},
     report_exception: |_, _, _, _, _| {},
     clear: ReplConsoleClient::clear,

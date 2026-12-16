@@ -130,6 +130,10 @@ type DevToolsConsoleRef = Gc<EmbedderCell<DevToolsConsole>>;
 
 static DEVTOOLS_CONSOLE_CLIENT_METHODS: ConsoleClientMethods = ConsoleClientMethods {
     printer,
+    wants_table: |client| {
+        crate::webdriver::bidi::is_active()
+            || devtools_console_of_client(client).is_some_and(|console| console.takes_messages())
+    },
     add_css_style_to_current_message: |_, _| {},
     report_exception,
     clear: |_| {},
@@ -330,6 +334,7 @@ fn printer<'vm>(
         ConsolePrinterArguments::Values(values) => values,
     };
     let values = argument_values.values();
+    let is_table = log_level == ConsoleLogLevel::Table && values.first().is_some_and(|value| value.is_object());
 
     const MAX_OUTPUT_LENGTH: usize = 8192;
     const MAX_ARGUMENT_COUNT: usize = 100;
@@ -356,7 +361,9 @@ fn printer<'vm>(
         let utf16_view = Utf16View::of_string(&utf16_text);
         let text_length = utf16_view.length_in_code_units();
         output_builder.append(utf16_view.substring_view(0, text_length.min(remaining)));
-        if value.is_object() && element_summary(value).is_none() {
+        if is_table {
+            buffered_arguments.push(Json::string("Object"));
+        } else if value.is_object() && element_summary(value).is_none() {
             buffered_arguments.push(Json::string(value.as_object().class().class_name()));
         } else {
             buffered_arguments.push(serialized);
@@ -373,9 +380,6 @@ fn printer<'vm>(
     let Some(devtools_console) = devtools_console else {
         return Ok(Value::UNDEFINED);
     };
-
-    // The console hands a table over as the one object that holds its rows and columns.
-    let is_table = log_level == ConsoleLogLevel::Table && values.first().is_some_and(|value| value.is_object());
 
     // The history keeps primitive values and object summaries, without retaining objects or their properties.
     devtools_console.send_log(
