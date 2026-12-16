@@ -27,6 +27,7 @@ use libmedia_rust::demuxer::Demuxer;
 use libmedia_rust::demuxer_scan_state::DemuxerScanState;
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::gfx::{IntSize, Size};
+use libmedia_rust::media_source_extensions::MAXIMUM_SOURCE_BUFFERS_PER_PLAYBACK_SESSION;
 use libmedia_rust::media_source_extensions::source_buffer_processor::PublishedState;
 use libmedia_rust::media_stream::MediaStream;
 use libmedia_rust::playback_mode::PlaybackMode;
@@ -733,6 +734,9 @@ impl PlaybackSession {
     pub fn create_source_buffer(&self, source_buffer_id: u64) -> Result<(), Misbehavior> {
         if self.source_buffers.borrow().contains_key(&source_buffer_id) {
             return Err(Misbehavior("Duplicate source buffer ID"));
+        }
+        if self.source_buffers.borrow().len() >= MAXIMUM_SOURCE_BUFFERS_PER_PLAYBACK_SESSION {
+            return Err(Misbehavior("Too many source buffers"));
         }
 
         let mut processor = SourceBufferProcessor::new();

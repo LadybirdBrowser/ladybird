@@ -122,6 +122,9 @@ const MAXIMUM_LIVE_VIDEO_FRAME_BYTES: usize = 32 * 1024 * 1024;
 // The audio decodes and video frame demuxes that a client may have queued or running at once.
 const MAXIMUM_THREAD_POOL_WORK_PER_CLIENT: usize = 64;
 
+const MAXIMUM_PLAYBACK_SESSIONS_PER_CLIENT: usize = 1024;
+const MAXIMUM_MEDIA_STREAMS_PER_CLIENT: usize = 1024;
+
 impl ConnectionFromClient {
     // The messages of the connection are dispatched on the event loop, whose thread this must be.
     pub fn create(
@@ -593,6 +596,10 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         if self.media_streams.borrow().contains_key(&stream_id) {
             return Err(Misbehavior("Duplicate media stream ID"));
         }
+        // A source added for the stream fails instead.
+        if self.media_streams.borrow().len() >= MAXIMUM_MEDIA_STREAMS_PER_CLIENT {
+            return Ok(());
+        }
         let stream = IncrementallyPopulatedStream::create_empty();
         let connection = self.connection.clone();
         stream.set_data_request_callback(
@@ -653,6 +660,13 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         if self.playback_sessions.borrow().contains_key(&message.session_id) {
             return Err(Misbehavior("Duplicate playback session ID"));
         }
+        if self.playback_sessions.borrow().len() >= MAXIMUM_PLAYBACK_SESSIONS_PER_CLIENT {
+            let _ = self.connection.post(client_messages::PlaybackSessionRefused {
+                session_id: message.session_id,
+                error: DecoderError::with_description(DecoderErrorCategory::Memory, "Too many playback sessions"),
+            });
+            return Ok(());
+        }
         let session = PlaybackSession::create(
             self.connection.clone(),
             self.event_loop.clone(),
@@ -672,9 +686,17 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
     }
 
     fn add_media_stream_source(&mut self, message: messages::AddMediaStreamSource) -> Result<(), Misbehavior> {
-        let session = self.find_playback_session(message.session_id);
-        let stream = self.find_media_stream(message.stream_id);
-        let (Some(session), Some(stream)) = (session, stream) else {
+        let Some(session) = self.find_playback_session(message.session_id) else {
+            return Ok(());
+        };
+        let Some(stream) = self.find_media_stream(message.stream_id) else {
+            let _ = self
+                .connection
+                .post(client_messages::PlaybackSessionMediaStreamSourceFailed {
+                    session_id: message.session_id,
+                    stream_id: message.stream_id,
+                    error: DecoderError::with_description(DecoderErrorCategory::Memory, "Too many media streams"),
+                });
             return Ok(());
         };
         let stream: Arc<dyn MediaStream> = stream;

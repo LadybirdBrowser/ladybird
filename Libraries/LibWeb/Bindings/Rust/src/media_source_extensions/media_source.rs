@@ -19,7 +19,7 @@ use std::rc::Rc;
 use ak::Utf16String;
 use ak::character_types::is_ascii_space;
 use ak::time::Duration;
-use libjs_rust::api::{Gc, GcRefCell, Realm, ThrowCompletionOr, Trace, Value, Vm};
+use libjs_rust::api::{Gc, GcRefCell, Realm, Throw, ThrowCompletionOr, Trace, Value, Vm};
 use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
 use libmedia_rust::codec_parameters::parse_codec_parameters_string;
 use libmedia_rust::media_source_extensions::byte_stream_formats::{
@@ -51,6 +51,8 @@ use crate::html::video_track_list::VideoTrackList;
 use crate::media_source_extensions::managed_media_source::ManagedMediaSource;
 use crate::media_source_extensions::source_buffer::{AnySourceBuffer, SourceBuffer};
 use crate::media_source_extensions::source_buffer_list::SourceBufferList;
+use crate::webidl::dom_exception::DOMExceptionFields;
+use crate::webidl::quota_exceeded_error::{self, QuotaExceededErrorFields};
 
 /// The kinds of the lists of tracks of a media element, as MediaSourceExtensions/MediaSource.cpp numbers them.
 #[repr(u8)]
@@ -393,6 +395,16 @@ impl MediaSource {
             .map_or(core::ptr::null_mut(), CppCell::as_ptr)
     }
 
+    fn can_create_source_buffer(&self) -> bool {
+        let media_element = self.media_element_ptr();
+        if media_element.is_null() {
+            return true;
+        }
+        // SAFETY: The media element is live, and the bindings run on the main thread.
+        unsafe { media_element_playback_manager(&*media_element.cast::<NodeCell>()) }
+            .is_none_or(|playback_manager| playback_manager.can_create_source_buffer())
+    }
+
     /// The media element this is assigned to, which an attached MediaSource has.
     pub(crate) fn media_element(&self) -> *mut c_void {
         let media_element = self.media_element_ptr();
@@ -648,9 +660,21 @@ impl MediaSource {
             return Err(dom_exception("NotSupportedError", "Unsupported MIME type"));
         }
 
-        // FIXME: 3. If the user agent can't handle any more SourceBuffer objects or if creating a SourceBuffer
-        //           based on type would result in an unsupported SourceBuffer configuration, then throw a
-        //           QuotaExceededError exception and abort these steps.
+        // 3. If the user agent can't handle any more SourceBuffer objects or if creating a SourceBuffer based on type
+        //    would result in an unsupported SourceBuffer configuration, then throw a QuotaExceededError exception and
+        //    abort these steps.
+        // FIXME: Check whether type would result in an unsupported SourceBuffer configuration.
+        if !self.can_create_source_buffer() {
+            let fields = QuotaExceededErrorFields {
+                dom_exception: DOMExceptionFields {
+                    name: Utf16String::from_ascii(b"QuotaExceededError"),
+                    message: Utf16String::from_ascii(b"Too many SourceBuffers"),
+                },
+                quota: None,
+                requested: None,
+            };
+            return Err(Throw::new(Value::from_object(quota_exceeded_error::create(cx.realm(), &fields))).into());
+        }
 
         // 4. If the readyState attribute is not in the "open" state then throw an InvalidStateError exception and abort these steps.
         if self.ready_state.get() != ReadyState::Open {
