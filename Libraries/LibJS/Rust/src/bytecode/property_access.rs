@@ -369,13 +369,6 @@ pub fn get_by_id(
 pub fn cached_property_slot(object: Gc<Object>, cache: &PropertyLookupCache, cache_key: u64) -> Option<Value> {
     let shape = object.shape();
     for entry in cache.entry_slots_for_shape(shape, cache_key) {
-        // NB: Only the caches of keyed accesses have keys, and named accesses pass a constant 0.
-        if cache_key != 0 && entry.key.get() != cache_key {
-            continue;
-        }
-        if entry.shape_key() != Some(ShapeKey::of(shape)) {
-            continue;
-        }
         let prototype_chain_is_valid = || {
             entry
                 .prototype_chain_validity
@@ -583,13 +576,6 @@ pub(crate) fn put_through_cache(
 ) -> CachedPut {
     let shape = object.shape();
     for entry in cache.entry_slots_for_shape(shape, cache_key) {
-        // NB: Only the caches of keyed accesses have keys, and named accesses pass a constant 0.
-        if cache_key != 0 && entry.key.get() != cache_key {
-            continue;
-        }
-        if entry.shape_key() != Some(ShapeKey::of(shape)) {
-            continue;
-        }
         let property_offset = entry.property_offset.get();
         let prototype_chain_validity = entry.prototype_chain_validity.get();
         match entry.entry_type.get() {
