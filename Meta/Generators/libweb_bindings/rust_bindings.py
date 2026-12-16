@@ -1286,7 +1286,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
         EVENT_TARGET_IS_DEDICATED_WORKER_GLOBAL_SCOPE, EVENT_TARGET_IS_SERVICE_WORKER_GLOBAL_SCOPE,
         EVENT_TARGET_IS_SHARED_WORKER_GLOBAL_SCOPE, EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE,
     };
-    use crate::bindings::dom_node::{DomNode, this_node, to_dom_node};
+    use crate::bindings::dom_node::{DomNode, this_node_of_class, to_dom_node};
     use crate::bindings::dom_event::{DomEvent, this_event};
     use crate::bindings::location::{LocationReceiver, SecurityCheck, this_location};
     use crate::bindings::dom_range::{DomRange, this_range, to_dom_range};
@@ -1296,7 +1296,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
     };
     use crate::bindings::promise::{WebIdlPromise, create_rejected_promise};
     use crate::bindings::{CallContext, WebIdlResult, with_custom_element_reactions};
-    use libweb_rust::dom::node_class::NodeClassId;
+    use libweb_rust::dom::node_class::{NodeClassId, node_classes};
     use libweb_rust::dom::bindings::RangeInterface;
 """
 
@@ -3436,7 +3436,12 @@ pub(crate) mod {rust_module_name(interface)} {{
 
     def documented_signature(signature: str) -> str:
         method = signature.removeprefix("fn ").split("(", 1)[0]
-        receiver_type = "WindowOrRemoteWindow" if method in cross_origin_methods else this_type
+        if method in cross_origin_methods:
+            receiver_type = "WindowOrRemoteWindow"
+        elif node_class is not None:
+            receiver_type = f"DomNode<node_classes::{node_class}>"
+        else:
+            receiver_type = this_type
         return signature.replace("&self", f"this: &{receiver_type}")
 
     method_documentation = "".join(
@@ -3573,8 +3578,8 @@ pub(crate) mod {rust_module_name(interface)} {{
         vm: &'vm Vm,
         identifier: &str,
         check_type: SecurityCheckType,
-    ) -> ThrowCompletionOr<(DomNode, CallContext<'vm>)> {{
-        let (node, realm) = this_node(vm, NodeClassId::{node_class}, "{interface.namespaced_name}", identifier, check_type)?;
+    ) -> ThrowCompletionOr<(DomNode<node_classes::{node_class}>, CallContext<'vm>)> {{
+        let (node, realm) = this_node_of_class(vm, "{interface.namespaced_name}", identifier, check_type)?;
         Ok((node, CallContext::new(vm, realm)))
     }}
 """

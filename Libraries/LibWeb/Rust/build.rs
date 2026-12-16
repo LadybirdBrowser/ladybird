@@ -2707,6 +2707,22 @@ fn generate_node_classes(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<
         writeln!(rust, "    pub const {}: Self = Self({});", class.name, id(index))?;
     }
     rust.push_str("}\n\n");
+    rust.push_str("pub mod node_classes {\n    use super::{NodeClass, NodeClassId, NodeSubclass};\n\n");
+    for class in &classes {
+        writeln!(rust, "    /// {}::{}", class.namespace, class.name)?;
+        writeln!(rust, "    pub enum {} {{}}", class.name)?;
+        writeln!(rust, "    impl NodeClass for {} {{", class.name)?;
+        writeln!(
+            rust,
+            "        const ID: NodeClassId = NodeClassId::{};\n    }}",
+            class.name
+        )?;
+        if let Some(parent) = class.parent {
+            writeln!(rust, "    impl NodeSubclass for {} {{", class.name)?;
+            writeln!(rust, "        type Parent = {};\n    }}", classes[parent].name)?;
+        }
+    }
+    rust.push_str("}\n\n");
     writeln!(rust, "/// The number of class ids, the id of no class included.")?;
     writeln!(rust, "pub const NODE_CLASS_ID_COUNT: usize = {count};\n")?;
     rust.push_str(

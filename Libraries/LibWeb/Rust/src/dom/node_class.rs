@@ -29,6 +29,14 @@ super::trace::fields_without_cells!(NodeClassId);
 #[repr(transparent)]
 pub struct NodeClassId(u16);
 
+pub trait NodeClass {
+    const ID: NodeClassId;
+}
+
+pub trait NodeSubclass: NodeClass {
+    type Parent: NodeClass;
+}
+
 include!(concat!(env!("OUT_DIR"), "/node_classes_generated.rs"));
 
 #[allow(non_upper_case_globals, reason = "the ids are named as the C++ classes are")]
