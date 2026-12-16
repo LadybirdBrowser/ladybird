@@ -1,0 +1,12 @@
+Ladybird tries installed color fonts before its bundled font on Linux
+and keeps an outline as a last resort. Blink requests the emoji locale
+in FontCache::PlatformFallbackFontForCharacter(). WebKit passes a color
+preference to FontCache::systemFallbackForCharacterCluster() on
+FreeType. Gecko checks individual glyphs for color in the course of
+gfxFontGroup::FindFontForChar(). Ladybird checks the color flag
+fontconfig supplies for the face.
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 on macOS drew the
+cat in color and kept all 18 modifier and joined sequences together. The
+Linux reduction used Noto Sans and DejaVu Sans with and without Noto
+Color Emoji, independently of Flatpak.
