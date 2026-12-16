@@ -8,6 +8,7 @@ use crate::MAX_CODED_BYTES_PER_MESSAGE;
 use crate::callback_slot::CallbackSlot;
 use crate::client::Client;
 use crate::ipc_types::media_server;
+use ak::error::{Error, ErrorOr};
 use std::rc::Rc;
 
 pub type DataRequestCallback = Rc<dyn Fn(Option<u64>)>;
@@ -56,19 +57,25 @@ impl RemoteMediaStream {
         drop(previous_callback);
     }
 
-    pub fn add_chunk_at(&self, offset: u64, bytes: &[u8]) {
+    pub fn add_chunk_at(&self, offset: u64, bytes: &[u8]) -> ErrorOr<()> {
+        if offset.checked_add(bytes.len() as u64).is_none() {
+            return Err(Error::from_string_literal(
+                "Media data would end past the largest byte offset",
+            ));
+        }
         let Some(client) = self.open_client() else {
-            return;
+            return Ok(());
         };
-        let mut piece_start: u64 = 0;
+        let mut piece_offset = offset;
         for piece in bytes.chunks(MAX_CODED_BYTES_PER_MESSAGE) {
             client.post(media_server::messages::AddMediaStreamChunk {
                 stream_id: self.id,
-                offset: offset.wrapping_add(piece_start),
+                offset: piece_offset,
                 data: piece.to_vec(),
             });
-            piece_start = piece_start.wrapping_add(piece.len() as u64);
+            piece_offset = piece_offset.strict_add(piece.len() as u64);
         }
+        Ok(())
     }
 
     pub fn set_expected_size(&self, size: u64) {
@@ -113,3 +120,6 @@ impl Drop for RemoteMediaStream {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

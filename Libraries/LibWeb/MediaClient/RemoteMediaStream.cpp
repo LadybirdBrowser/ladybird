@@ -42,9 +42,11 @@ void RemoteMediaStream::set_may_idle(bool may_idle)
     RustFFI::media_client_media_stream_set_may_idle(m_stream, may_idle);
 }
 
-void RemoteMediaStream::add_chunk_at(u64 offset, ReadonlyBytes bytes)
+ErrorOr<void> RemoteMediaStream::add_chunk_at(u64 offset, ReadonlyBytes bytes)
 {
-    RustFFI::media_client_media_stream_add_chunk_at(m_stream, offset, bytes);
+    if (!RustFFI::media_client_media_stream_add_chunk_at(m_stream, offset, bytes))
+        return Error::from_string_literal("Media data would end past the largest byte offset");
+    return {};
 }
 
 void RemoteMediaStream::set_expected_size(u64 size)

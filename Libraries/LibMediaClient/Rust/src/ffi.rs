@@ -751,8 +751,8 @@ pub extern "C" fn media_client_media_stream_add_chunk_at(
     stream: &RemoteMediaStream,
     offset: u64,
     bytes: ak::Span<'_, u8>,
-) {
-    stream.add_chunk_at(offset, bytes.as_slice());
+) -> bool {
+    stream.add_chunk_at(offset, bytes.as_slice()).is_ok()
 }
 
 #[unsafe(no_mangle)]

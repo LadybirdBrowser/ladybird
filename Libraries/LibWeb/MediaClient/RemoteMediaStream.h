@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Error.h>
 #include <AK/Function.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
@@ -28,7 +29,7 @@ public:
     void set_data_request_callback(DataRequestCallback);
     void set_may_idle(bool);
 
-    void add_chunk_at(u64 offset, ReadonlyBytes);
+    ErrorOr<void> add_chunk_at(u64 offset, ReadonlyBytes);
     void set_expected_size(u64);
     void close();
 

@@ -1546,7 +1546,11 @@ void HTMLMediaElement::run_remote_mode_resource_fetch_steps(u64 first_byte, u32 
             //    a canvas gets tainted when the video is drawn on it.
             if (response_is_cors_cross_origin)
                 weak_self->set_media_flag(DOM::RustFFI::MEDIA_DATA_IS_CORS_CROSS_ORIGIN, true);
-            fetch_data->stream->add_chunk_at(fetch_data->offset, media_data.bytes());
+            // AD-HOC: Media data that would end past the largest byte offset has nowhere to go, so the fetch fails.
+            if (fetch_data->stream->add_chunk_at(fetch_data->offset, media_data.bytes()).is_error()) {
+                weak_self->queue_interrupted_fetch_steps();
+                return;
+            }
             fetch_data->offset += media_data.size();
 
             weak_self->queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
