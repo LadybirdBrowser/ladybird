@@ -240,7 +240,6 @@ set(SOURCES
     HTML/DOMStringMap.cpp
     HTML/DragDataStore.cpp
     HTML/DragEvent.cpp
-    HTML/ElementInternals.cpp
     HTML/ErrorEvent.cpp
     HTML/EventLoop/ClockPlan.cpp
     HTML/EventLoop/EventLoop.cpp

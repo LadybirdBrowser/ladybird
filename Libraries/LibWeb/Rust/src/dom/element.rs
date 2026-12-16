@@ -122,7 +122,7 @@ pub(crate) fn as_element<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) 
 /// An element’s custom element state is one of "undefined", "failed", "uncustomized", "precustomized", or "custom".
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum CustomElementState {
+pub enum CustomElementState {
     Undefined = CUSTOM_ELEMENT_STATE_UNDEFINED,
     Failed = CUSTOM_ELEMENT_STATE_FAILED,
     Uncustomized = CUSTOM_ELEMENT_STATE_UNCUSTOMIZED,

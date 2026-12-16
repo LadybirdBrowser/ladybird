@@ -61,6 +61,16 @@ impl<T> WorldEntries<T> {
         entries
     }
 
+    /// Sets the collection of the wrapper world of the call, or forgets it.
+    pub(crate) fn set(&self, cx: &BrandedCallContext<'_>, entries: Option<Gc<T>>) {
+        let wrapper_world = wrapper_world_of(cx.vm(), cx.realm());
+        let mut worlds = self.entries.borrow_mut();
+        worlds.retain(|(world, _)| *world != wrapper_world);
+        if let Some(entries) = entries {
+            worlds.push((wrapper_world, GcWeak::new(cx.vm().heap(), entries)));
+        }
+    }
+
     /// Forgets the collection of each world.
     pub(crate) fn clear(&self) {
         self.entries.borrow_mut().clear();

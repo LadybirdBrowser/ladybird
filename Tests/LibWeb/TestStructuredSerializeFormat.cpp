@@ -823,26 +823,27 @@ TEST_CASE(file_api_serializables_encode_to_frozen_bytes)
         expect_storage_encoding(blob, serializable_storage_record("Blob"sv, 1, body));
     }
 
-    auto file = Web::FileAPI::File::create("data"sv.bytes(), "f.txt"_utf16, {});
     {
+        // NB: The global object of a principal realm has the interface objects.
+        auto file = create_test_value(principal_test_settings(), "new File(['data'], 'f.txt', { lastModified: 1234 })"sv);
         Vector<u8> body;
         append_storage_string(body, ""sv); // default type
         append_storage_bytes(body, "data"sv.bytes());
         append_storage_string(body, "f.txt"sv);
-        append_storage_signed_leb128(body, file->last_modified());
+        append_storage_signed_leb128(body, 1234);
         expect_storage_encoding(file, serializable_storage_record("File"sv, 1, body));
     }
 
     {
         auto list = Web::FileAPI::FileList::create();
-        list->add_file(file);
+        list->add_file(Web::FileAPI::File::create("data"sv.bytes(), "f.txt"_utf16, {}, 1234));
         Vector<u8> body;
         append_storage_leb128(body, 1);
         Vector<u8> file_body;
         append_storage_string(file_body, ""sv);
         append_storage_bytes(file_body, "data"sv.bytes());
         append_storage_string(file_body, "f.txt"sv);
-        append_storage_signed_leb128(file_body, file->last_modified());
+        append_storage_signed_leb128(file_body, 1234);
         frozen_serializable_value(body, "File"sv, 1, file_body);
         expect_storage_encoding(list, serializable_storage_record("FileList"sv, 1, body));
     }

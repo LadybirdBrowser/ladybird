@@ -13,6 +13,9 @@
 //!
 //! Whether an element is editable or an editing host is C++'s, which the spellcheck getter reaches through a hook.
 
+use core::ffi::c_void;
+use core::ptr::NonNull;
+
 use ak::Utf16StringUnits;
 
 use crate::dom::attributes::remove_an_attribute_by_name;
@@ -33,6 +36,7 @@ use crate::dom::prefix::CONTENT_EDITABLE_STATE_FALSE;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_INHERIT;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_TRUE;
+use crate::dom::rare_extras::rare_extras;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal_ascii;
 use crate::html::form_controls::is_disabled_form_control;
@@ -920,4 +924,19 @@ pub unsafe extern "C" fn rust_html_used_autocorrection_state(element: &NodeCell)
     // SAFETY: Guaranteed by the caller.
     let (main_thread, element) = unsafe { main_thread_and_node(element) };
     used_autocorrection_state(&main_thread, element)
+}
+
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#attached-internals
+pub(crate) fn attached_internals(element: NodeRef) -> Option<NonNull<c_void>> {
+    rare_extras(element)?.rarer()?.attached_internals.get()
+}
+
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_attached_internals(element: &NodeCell) -> *mut c_void {
+    // SAFETY: Guaranteed by the caller.
+    let (_, element) = unsafe { main_thread_and_node(element) };
+    attached_internals(element).map_or(core::ptr::null_mut(), NonNull::as_ptr)
 }

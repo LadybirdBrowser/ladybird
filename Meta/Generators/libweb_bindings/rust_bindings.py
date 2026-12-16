@@ -54,6 +54,7 @@ from Generators.libweb_bindings.rust_members import RustNamedProperties
 from Generators.libweb_bindings.rust_members import RustOperation
 from Generators.libweb_bindings.rust_members import RustOperationSet
 from Generators.libweb_bindings.rust_members import RustPairIterator
+from Generators.libweb_bindings.rust_members import RustReflectedAttribute
 from Generators.libweb_bindings.rust_members import experimental_member_name
 from Generators.libweb_bindings.rust_members import rust_members
 from Generators.libweb_bindings.rust_names import rust_identifier
@@ -61,6 +62,8 @@ from Generators.libweb_bindings.rust_names import rust_local_name
 from Generators.libweb_bindings.rust_overloads import write_constructor_overload_resolution
 from Generators.libweb_bindings.rust_overloads import write_operation_overload_resolution
 from Generators.libweb_bindings.rust_reflection import check_implemented_in_cpp
+from Generators.libweb_bindings.rust_reflection import is_reflected_in_rust
+from Generators.libweb_bindings.rust_reflection import reflected_attribute_number
 from Generators.libweb_bindings.rust_reflection import write_rust_reflected_attributes
 from Generators.libweb_bindings.rust_structured_serialize import write_rust_serializable_dispatch
 from Generators.libweb_bindings.rust_to_idl_value import rust_default_value
@@ -1295,6 +1298,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
         is_dedicated_worker_global_scope, window_or_worker_global_scope_from_global_object,
     };
     use crate::bindings::promise::{WebIdlPromise, create_rejected_promise};
+    use crate::bindings::reflection::define_reflected_attribute;
     use crate::bindings::{CallContext, WebIdlResult, with_custom_element_reactions};
     use libweb_rust::dom::node_class::{NodeClassId, node_classes};
     use libweb_rust::dom::bindings::RangeInterface;
@@ -1635,6 +1639,16 @@ def write_rust_interface(
             recorded_unimplemented_names.append(attribute)
             continue
         name = attribute.attribute.name
+        if isinstance(attribute, RustReflectedAttribute):
+            if not is_reflected_in_rust(interface, attribute.attribute, context):
+                raise UnsupportedByRustBindings(
+                    f"{interface.path}: {interface.name}.{name} reflects a content attribute, which the Rust bindings "
+                    "do not handle for it"
+                )
+            number = reflected_attribute_number(interface, attribute.attribute, context)
+            out.write(f"        define_reflected_attribute(vm, realm, prototype, {number});\n")
+            defined_property_names.append(name)
+            continue
         is_secure_context_only = "SecureContext" in attribute.attribute.extended_attributes
         experimental_name = experimental_member_name(interface, name, attribute.attribute.extended_attributes)
         out.write(

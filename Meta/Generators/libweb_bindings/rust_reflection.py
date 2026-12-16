@@ -8,9 +8,9 @@
 # Every [Reflect] attribute of Element and of the interfaces that inherit from it whose shape the Rust bindings handle
 # is one, unless it is [ImplementedIn=Cpp], which leaves its getter and setter to the C++ implementation of the
 # interface. So is every nullable DOMString [Reflect] attribute of ElementInternals, whose reflected target is the
-# ElementInternals object itself. The C++ bindings reflect only element references. The Rust bindings number the reflected attributes in the
-# order of the modules and of the attributes of each interface, and the C++ bindings define each on its interface
-# prototype object through one entry point that takes that number, at the place of the attribute.
+# ElementInternals object itself. The Rust bindings number the reflected attributes in the order of the modules and of
+# the attributes of each interface, and define each on its interface prototype object by that number, at the place of the
+# attribute.
 
 from dataclasses import replace
 from typing import Dict
@@ -71,8 +71,7 @@ def is_element_interface(interface: Interface, context: GenerationContext) -> bo
 
 
 def is_reflected_in_rust(interface: Interface, attribute: Attribute, context: GenerationContext) -> bool:
-    """Whether the Rust bindings implement an attribute of an interface implemented in C++ as reflecting its content
-    attribute."""
+    """Whether the Rust bindings implement an attribute of an interface as reflecting its content attribute."""
     extended_attributes = attribute.extended_attributes
     if "Reflect" not in extended_attributes or "ImplementedIn" in extended_attributes:
         return False
@@ -133,7 +132,7 @@ def _reflected_attributes_of(
         attributes = []
         for module in context.modules:
             interface = module.interface
-            if interface is None or interface.extended_attributes.get("ImplementedIn") == "Rust":
+            if interface is None:
                 continue
             for attribute in interface.regular_attributes:
                 if is_reflected_in_rust(interface, attribute, context):

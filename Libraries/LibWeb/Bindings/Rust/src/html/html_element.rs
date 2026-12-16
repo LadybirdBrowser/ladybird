@@ -11,17 +11,20 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, HTMLElementBooleanMember, HTMLElementStringMember, Hidden, HiddenValue, HookException,
+    self as dom_bindings, CustomElementState, HTMLElementBooleanMember, HTMLElementStringMember, Hidden, HiddenValue,
     InvalidContentEditableValue, OuterTextException, PopoverException,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::{DomNode, check_validity, dom_exception, hook_exception, wrapped_cpp_object};
+use crate::bindings::dom_node::{DomNode, check_validity, dom_exception};
+use crate::bindings::interface::{Ref, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::long_layout_metric;
+use crate::html::custom_element_registry::definition_from_abi;
+use crate::html::element_internals::ElementInternals;
 pub(crate) use crate::html::html_or_svg_or_math_ml_element::{
     attribute_style_map, blur, dataset, focus, nonce, set_nonce, set_tab_index, style, tab_index,
 };
@@ -381,22 +384,50 @@ pub(crate) fn set_outer_text(this: &DomNode, cx: &BrandedCallContext<'_>, value:
     }
 }
 
-unsafe extern "C" {
-    fn web_html_element_attach_internals(
-        exception: *mut HookException,
-        element: *mut c_void,
-        result: *mut *mut c_void,
-    ) -> bool;
-}
-
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-attachinternals
-pub(crate) fn attach_internals(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
-    let mut exception = HookException::new();
-    let mut internals = core::ptr::null_mut();
-    // SAFETY: The slot holds no exception, and the node is a live HTML element.
-    if !unsafe { web_html_element_attach_internals(&raw mut exception, this.as_ptr(), &raw mut internals) } {
-        return Err(hook_exception(cx.vm(), &mut exception));
+pub(crate) fn attach_internals(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<ElementInternals>> {
+    let not_supported_error = |message| Err(dom_exception("NotSupportedError", message));
+
+    // 1. If this's is value is not null, then throw a "NotSupportedError" DOMException.
+    if dom_bindings::is_value(cx, this.cell()).is_some() {
+        return not_supported_error("ElementInternals cannot be attached to a customized built-in element");
     }
-    // SAFETY: LibWeb wrote a live ElementInternals where the call completed normally.
-    Ok(unsafe { wrapped_cpp_object(cx, internals) }.expect("attachInternals() returns an ElementInternals"))
+
+    // 2. Let definition be the result of looking up a custom element definition given this's custom element registry,
+    //    this's namespace, this's local name, and null.
+    let definition = dom_bindings::look_up_a_custom_element_definition_of_element(cx, this.cell()).as_ptr();
+
+    // 3. If definition is null, then throw an "NotSupportedError" DOMException.
+    if definition.is_null() {
+        return not_supported_error("ElementInternals cannot be attached to an element that is not a custom element");
+    }
+    // SAFETY: The custom element registry keeps the definition alive.
+    let definition = unsafe { definition_from_abi(definition) };
+
+    // 4. If definition's disable internals is true, then throw a "NotSupportedError" DOMException.
+    if definition.disable_internals {
+        return not_supported_error("ElementInternals are disabled for this custom element");
+    }
+
+    // 5. If this's attached internals is non-null, then throw an "NotSupportedError" DOMException.
+    if dom_bindings::attached_internals(cx, this.cell()).is_some() {
+        return not_supported_error("ElementInternals already attached");
+    }
+
+    // 6. If this's custom element state is not "precustomized" or "custom", then throw a "NotSupportedError"
+    //    DOMException.
+    if !matches!(
+        dom_bindings::custom_element_state(cx, this.cell()),
+        CustomElementState::Precustomized | CustomElementState::Custom
+    ) {
+        return not_supported_error("Custom element is in an invalid state to attach ElementInternals");
+    }
+
+    // 7. Set this's attached internals to a new ElementInternals instance whose target element is this.
+    let internals = ElementInternals::create(cx.vm(), *this);
+    let cell = NonNull::new(cell_into_abi(internals)).expect("a cell is not null");
+    dom_bindings::set_attached_internals(cx, this.cell(), cell);
+
+    // 8. Return this's attached internals.
+    Ok(internals)
 }

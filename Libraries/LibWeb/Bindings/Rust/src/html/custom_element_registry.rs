@@ -117,7 +117,7 @@ pub(crate) struct CustomElementDefinition {
     // A disable internals boolean
     //     Controls attachInternals().
     #[gc(untraced)]
-    disable_internals: bool,
+    pub(crate) disable_internals: bool,
 
     // https://html.spec.whatwg.org/multipage/custom-elements.html#concept-custom-element-definition-disable-shadow
     // A disable shadow boolean
@@ -887,7 +887,6 @@ pub unsafe extern "C" fn web_rust_custom_element_definition_flag(
     let definition = unsafe { definition_from_abi(definition) };
     match which {
         DefinitionFlag::FormAssociated => definition.form_associated,
-        DefinitionFlag::DisableInternals => definition.disable_internals,
         DefinitionFlag::DisableShadow => definition.disable_shadow,
     }
 }

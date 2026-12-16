@@ -87,7 +87,7 @@ fn explicitly_set_attr_element(element: NodeRef, attribute: ReflectedElementAttr
 }
 
 /// Whether `attr_element` is a descendant of any of `element`'s shadow-including ancestors.
-fn is_descendant_of_any_shadow_including_ancestor(attr_element: NodeRef, element: NodeRef) -> bool {
+pub(crate) fn is_descendant_of_any_shadow_including_ancestor(attr_element: NodeRef, element: NodeRef) -> bool {
     // NB: attrElement is a descendant of its root, so this holds exactly when that root is a shadow-including ancestor
     //     of element.
     let root = attr_element.root();
