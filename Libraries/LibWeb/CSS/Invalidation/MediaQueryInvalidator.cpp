@@ -73,7 +73,7 @@ void evaluate_media_rules_and_publish_conditions(DOM::Document& document)
             auto& document = *static_cast<DOM::Document*>(document_pointer);
             document.flush_deferred_style_change_event();
             MediaEnvironmentSnapshot environment { document };
-            call(evaluate, environment.ffi_environment());
+            call(evaluate, environment.ffi_environment(&document.steady_viewport_for_media_rules()));
         });
 
     for (auto scope : scopes_with_changed_layer_order)

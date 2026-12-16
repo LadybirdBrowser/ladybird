@@ -5119,7 +5119,7 @@ bool Document::has_matching_dark_color_scheme_query() const
     bool matched = false;
     Function<void(CSS::StyleSheetState&)> check_sheet = [&](CSS::StyleSheetState& sheet) {
         if (!matched)
-            matched = CSS::Parser::ValueParserFFI::rust_style_sheet_matches_dark_color_scheme(sheet.native_sheet().handle(), environment.ffi_environment());
+            matched = CSS::Parser::ValueParserFFI::rust_style_sheet_matches_dark_color_scheme(sheet.native_sheet().handle(), environment.ffi_environment(&m_steady_viewport_for_media_rules));
     };
     style_scope().for_each_active_css_style_sheet(check_sheet);
     for_each_shadow_root([&](ShadowRoot& root) {
@@ -5154,6 +5154,13 @@ void Document::add_media_query_list(GC::Ref<CSS::MediaQueryList> media_query_lis
     m_needs_media_query_list_evaluation = true;
 }
 
+static constexpr CSS::Parser::ValueParserFFI::FfiSteadyViewport every_viewport {
+    .wider_than = -AK::Infinity<double>,
+    .narrower_than = AK::Infinity<double>,
+    .taller_than = -AK::Infinity<double>,
+    .shorter_than = AK::Infinity<double>,
+};
+
 // https://drafts.csswg.org/cssom-view/#evaluate-media-queries-and-report-changes
 void Document::evaluate_media_queries_and_report_changes()
 {
@@ -5164,6 +5171,7 @@ void Document::evaluate_media_queries_and_report_changes()
     m_needs_media_query_list_evaluation = false;
 
     if (evaluate_media_query_lists) {
+        m_steady_viewport_for_media_query_lists = every_viewport;
         update_favicon(HTML::FaviconChangeCause::MediaQuery);
 
         // NOTE: Not in the spec, but we take this opportunity to prune null WeakPtrs.
@@ -5188,9 +5196,21 @@ void Document::evaluate_media_queries_and_report_changes()
         evaluate_media_rules();
 }
 
+void Document::set_needs_media_query_evaluation_for_viewport_change()
+{
+    auto window = this->window();
+    auto is_steady = [&](auto const& steady) {
+        return window && window->inner_width() > steady.wider_than && window->inner_width() < steady.narrower_than
+            && window->inner_height() > steady.taller_than && window->inner_height() < steady.shorter_than;
+    };
+    m_needs_media_query_list_evaluation |= !is_steady(m_steady_viewport_for_media_query_lists);
+    m_needs_media_rule_evaluation |= !is_steady(m_steady_viewport_for_media_rules);
+}
+
 void Document::evaluate_media_rules()
 {
     m_needs_media_rule_evaluation = false;
+    m_steady_viewport_for_media_rules = every_viewport;
     CSS::Invalidation::evaluate_media_rules_and_publish_conditions(*this);
     invalidate_dark_color_scheme_query_cache();
 }

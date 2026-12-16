@@ -1,0 +1,7 @@
+first resize: true
+395x230: false
+350x290: false
+410x290: true
+500x200: false
+500x310: true
+390x310: true

@@ -21,12 +21,13 @@ class MediaEnvironmentSnapshot {
 public:
     explicit MediaEnvironmentSnapshot(DOM::Document const&);
 
-    Parser::ValueParserFFI::FfiMediaEnvironment ffi_environment() const
+    Parser::ValueParserFFI::FfiMediaEnvironment ffi_environment(Parser::ValueParserFFI::FfiSteadyViewport* steady_viewport) const
     {
         return {
             .values = m_values.data(),
             .value_count = m_values.size(),
             .length_resolution_context = m_length_resolution_context.has_value() ? &*m_length_resolution_context : nullptr,
+            .steady_viewport = steady_viewport,
         };
     }
 
@@ -83,11 +84,7 @@ public:
     RustMediaList retain() const { return RustMediaList { Parser::ValueParserFFI::rust_media_list_retain(m_list) }; }
     size_t length() const { return Parser::ValueParserFFI::rust_media_list_length(m_list); }
     bool matches() const { return Parser::ValueParserFFI::rust_media_list_matches(m_list); }
-    bool evaluate(DOM::Document const& document) const
-    {
-        MediaEnvironmentSnapshot environment { document };
-        return Parser::ValueParserFFI::rust_media_list_evaluate(m_list, environment.ffi_environment());
-    }
+    bool evaluate(DOM::Document const&) const;
     void set_text(Utf16View text) const { Parser::ValueParserFFI::rust_media_list_set_text(m_list, view(text)); }
     Utf16String media_text() const
     {

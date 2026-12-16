@@ -28,6 +28,7 @@ use crate::css::serialize::{StringUnits, TextSink, serialize_an_identifier, seri
 use crate::css::style_compute::{FfiLengthResolutionContext, LENGTH_UNIT_NAMES, px_length_unit};
 use crate::css::style_value::RatioPayload;
 use crate::css::style_value::StyleValueData;
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -195,13 +196,70 @@ pub struct FfiMediaEnvironment<'a> {
     values: *const FfiMediaFeatureValue,
     value_count: usize,
     length_resolution_context: *const c_void,
-    lent: PhantomData<(&'a [FfiMediaFeatureValue], Option<&'a FfiLengthResolutionContext>)>,
+    /// Where the evaluations note how far the viewport may move before one of them answers otherwise, or null.
+    steady_viewport: *mut FfiSteadyViewport,
+    lent: PhantomData<MediaEnvironment<'a>>,
+}
+
+/// The viewport sizes over which every media query evaluated since this was last reset answers what it answered: those
+/// wider than `wider_than` and narrower than `narrower_than`, and the same of their heights, in CSS pixels.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct FfiSteadyViewport {
+    pub wider_than: f64,
+    pub narrower_than: f64,
+    pub taller_than: f64,
+    pub shorter_than: f64,
+}
+
+impl FfiSteadyViewport {
+    const NOWHERE: Self = Self {
+        wider_than: f64::INFINITY,
+        narrower_than: f64::NEG_INFINITY,
+        taller_than: f64::INFINITY,
+        shorter_than: f64::NEG_INFINITY,
+    };
+
+    /// The sizes of these over which comparing the media feature `id`, which is `queried` now, with `value` answers the
+    /// same. `value_reads_viewport` says whether `value` itself moves with the viewport.
+    fn kept_to_answer(
+        mut self,
+        id: u8,
+        queried: &ResolvedFeatureValue,
+        value: &ResolvedFeatureValue,
+        value_reads_viewport: bool,
+    ) -> Self {
+        if value_reads_viewport {
+            return Self::NOWHERE;
+        }
+        let (above, below) = match usize::from(id) {
+            media_feature_id::WIDTH => (&mut self.wider_than, &mut self.narrower_than),
+            media_feature_id::HEIGHT => (&mut self.taller_than, &mut self.shorter_than),
+            media_feature_id::ASPECT_RATIO | media_feature_id::ORIENTATION => return Self::NOWHERE,
+            _ => return self,
+        };
+        match (queried, value) {
+            (ResolvedFeatureValue::Length(queried), ResolvedFeatureValue::Length(value)) => {
+                if queried <= value {
+                    *below = below.min(*value);
+                }
+                if queried >= value {
+                    *above = above.max(*value);
+                }
+            }
+            // An unknown value is unknown at every size.
+            (_, ResolvedFeatureValue::Unknown) => {}
+            _ => return Self::NOWHERE,
+        }
+        self
+    }
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct MediaEnvironment<'a> {
     values: Option<&'a [FfiMediaFeatureValue]>,
     length_context: Option<&'a FfiLengthResolutionContext>,
+    steady_viewport: Option<&'a Cell<FfiSteadyViewport>>,
 }
 
 impl<'a> FfiMediaEnvironment<'a> {
@@ -210,6 +268,7 @@ impl<'a> FfiMediaEnvironment<'a> {
             values: values.as_ptr(),
             value_count: values.len(),
             length_resolution_context: length.map_or(std::ptr::null(), |length| std::ptr::from_ref(length).cast()),
+            steady_viewport: std::ptr::null_mut(),
             lent: PhantomData,
         }
     }
@@ -219,6 +278,9 @@ impl<'a> FfiMediaEnvironment<'a> {
         MediaEnvironment {
             values: data.map(|(values, _)| values),
             length_context: data.and_then(|(_, context)| context),
+            // SAFETY: The steady viewport is null or valid for 'a, as the type says, and only the thread the
+            //         environment is lent on reads and writes it.
+            steady_viewport: unsafe { self.steady_viewport.cast::<Cell<FfiSteadyViewport>>().as_ref() },
         }
     }
 
@@ -1680,9 +1742,8 @@ impl FfiQueryHandle {
                 Expression::And(children) => children.iter().any(|child| matches_dark(child, environment)),
                 Expression::Or(children) => children.iter().any(|child| {
                     matches_dark(child, environment)
-                        && environment.values.is_some_and(|values| {
-                            evaluate_media_expression(child, values, environment.length_context) == MatchResult::True
-                        })
+                        && environment.values.is_some()
+                        && evaluate_media_expression(child, environment) == MatchResult::True
                 }),
                 _ => false,
             }
@@ -1696,9 +1757,7 @@ impl FfiQueryHandle {
         let QueryTree::MediaQuery(query) = &self.tree else {
             return false;
         };
-        environment
-            .values
-            .is_some_and(|values| evaluate_media_query(query, values, environment.length_context) == MatchResult::True)
+        environment.values.is_some() && evaluate_media_query(query, environment) == MatchResult::True
     }
 
     pub(crate) fn evaluate_supports(&self) -> Option<MatchResult> {
@@ -2515,17 +2574,36 @@ fn environment_value_implies(
         .contains(&(*environment_keyword, *queried_keyword))
 }
 
-fn evaluate_query_feature(
-    feature: &QueryFeature,
-    environment: &[FfiMediaFeatureValue],
-    length_context: Option<&FfiLengthResolutionContext>,
-) -> MatchResult {
+fn evaluate_query_feature(feature: &QueryFeature, environment: MediaEnvironment<'_>) -> MatchResult {
     let id = match feature {
         QueryFeature::Boolean { id } | QueryFeature::Plain { id, .. } | QueryFeature::Range { id, .. } => *id,
     };
-    let Some(queried_value) = environment.get(usize::from(id)).and_then(resolved_environment_value) else {
+    let values = environment.values.unwrap_or_default();
+    let Some(queried_value) = values.get(usize::from(id)).and_then(resolved_environment_value) else {
         return MatchResult::False;
     };
+    let note_compared = |value: &ResolvedFeatureValue, value_reads_viewport| {
+        if let Some(steady) = environment.steady_viewport {
+            let kept = steady
+                .get()
+                .kept_to_answer(id, &queried_value, value, value_reads_viewport);
+            steady.set(kept);
+        }
+    };
+    let resolve = |value: &QueryFeatureValue| {
+        let mut reads_viewport = false;
+        let length_context = environment.length_context.map(|context| FfiLengthResolutionContext {
+            resolved_viewport_relative_length: &raw mut reads_viewport,
+            ..*context
+        });
+        let value = parse_media_feature_value(id, value, length_context.as_ref());
+        note_compared(&value, reads_viewport);
+        value
+    };
+    // A feature with no value asks whether it is anything but zero.
+    if matches!(feature, QueryFeature::Boolean { .. }) {
+        note_compared(&ResolvedFeatureValue::Length(0.0), false);
+    }
     match feature {
         QueryFeature::Boolean { .. } => match &queried_value {
             ResolvedFeatureValue::Integer(value) => {
@@ -2561,7 +2639,7 @@ fn evaluate_query_feature(
             ResolvedFeatureValue::Unknown => MatchResult::False,
         },
         QueryFeature::Plain { name_type, value, .. } => {
-            let value = parse_media_feature_value(id, value, length_context);
+            let value = resolve(value);
             match name_type {
                 FeatureNameType::Normal => {
                     if environment_value_implies(id, &queried_value, &value) {
@@ -2579,15 +2657,13 @@ fn evaluate_query_feature(
         }
         QueryFeature::Range { left, right, .. } => {
             if let Some((value, comparison)) = left.as_deref() {
-                let value = parse_media_feature_value(id, value, length_context);
-                let result = compare_feature_values(&value, *comparison, &queried_value);
+                let result = compare_feature_values(&resolve(value), *comparison, &queried_value);
                 if result != MatchResult::True {
                     return result;
                 }
             }
             if let Some((comparison, value)) = right.as_deref() {
-                let value = parse_media_feature_value(id, value, length_context);
-                let result = compare_feature_values(&queried_value, *comparison, &value);
+                let result = compare_feature_values(&queried_value, *comparison, &resolve(value));
                 if result != MatchResult::True {
                     return result;
                 }
@@ -2597,13 +2673,9 @@ fn evaluate_query_feature(
     }
 }
 
-fn evaluate_media_expression(
-    expression: &Expression,
-    environment: &[FfiMediaFeatureValue],
-    length_context: Option<&FfiLengthResolutionContext>,
-) -> MatchResult {
+fn evaluate_media_expression(expression: &Expression, environment: MediaEnvironment<'_>) -> MatchResult {
     match expression {
-        Expression::Not(child) => match evaluate_media_expression(child, environment, length_context) {
+        Expression::Not(child) => match evaluate_media_expression(child, environment) {
             MatchResult::False => MatchResult::True,
             MatchResult::True => MatchResult::False,
             MatchResult::Unknown => MatchResult::Unknown,
@@ -2611,7 +2683,7 @@ fn evaluate_media_expression(
         Expression::And(children) => {
             let mut result = MatchResult::True;
             for child in children {
-                match evaluate_media_expression(child, environment, length_context) {
+                match evaluate_media_expression(child, environment) {
                     MatchResult::False => return MatchResult::False,
                     MatchResult::Unknown => result = MatchResult::Unknown,
                     MatchResult::True => {}
@@ -2622,7 +2694,7 @@ fn evaluate_media_expression(
         Expression::Or(children) => {
             let mut result = MatchResult::False;
             for child in children {
-                match evaluate_media_expression(child, environment, length_context) {
+                match evaluate_media_expression(child, environment) {
                     MatchResult::True => return MatchResult::True,
                     MatchResult::Unknown => result = MatchResult::Unknown,
                     MatchResult::False => {}
@@ -2630,9 +2702,9 @@ fn evaluate_media_expression(
             }
             result
         }
-        Expression::InParens(child) => evaluate_media_expression(child, environment, length_context),
+        Expression::InParens(child) => evaluate_media_expression(child, environment),
         Expression::GeneralEnclosed { result, .. } | Expression::GeneralEnclosedValues { result, .. } => *result,
-        Expression::QueryFeature(feature) => evaluate_query_feature(feature, environment, length_context),
+        Expression::QueryFeature(feature) => evaluate_query_feature(feature, environment),
         _ => MatchResult::Unknown,
     }
 }
@@ -2692,8 +2764,9 @@ pub(crate) fn parse_and_evaluate_media_if_condition(
         let values = components_from_source(source)?;
         parse_media_condition(&values, &resolve_query_feature)
     })?;
-    let (values, length_context) = environment.parts()?;
-    Some(evaluate_media_expression(&expression, values, length_context))
+    let environment = environment.borrow();
+    environment.values?;
+    Some(evaluate_media_expression(&expression, environment))
 }
 
 pub(crate) fn parse_and_evaluate_supports_if_condition(
@@ -2993,11 +3066,7 @@ fn evaluate_container_expression_in(
     }
 }
 
-fn evaluate_media_query(
-    query: &MediaQuery,
-    environment: &[FfiMediaFeatureValue],
-    length_context: Option<&FfiLengthResolutionContext>,
-) -> MatchResult {
+fn evaluate_media_query(query: &MediaQuery, environment: MediaEnvironment<'_>) -> MatchResult {
     let mut result = match query.media_type.as_ref().map(CssString::units) {
         None => MatchResult::True,
         Some(media_type) if equals_ascii_case_insensitive(media_type, b"all") => MatchResult::True,
@@ -3008,10 +3077,7 @@ fn evaluate_media_query(
     if result != MatchResult::False
         && let Some(condition) = &query.condition
     {
-        result = match (
-            result,
-            evaluate_media_expression(condition, environment, length_context),
-        ) {
+        result = match (result, evaluate_media_expression(condition, environment)) {
             (MatchResult::False, _) | (_, MatchResult::False) => MatchResult::False,
             (MatchResult::True, MatchResult::True) => MatchResult::True,
             _ => MatchResult::Unknown,
@@ -3071,7 +3137,7 @@ fn default_source_size() -> StyleValueData {
 fn parse_sizes_attribute(
     context: &ParseContext,
     source: TokenizerInput<'_>,
-    media_environment: Option<(&[FfiMediaFeatureValue], Option<&FfiLengthResolutionContext>)>,
+    media_environment: Option<MediaEnvironment<'_>>,
     img_auto_width: Option<f64>,
 ) -> StyleValueData {
     // 1. Let unparsed sizes list be the result of parsing a comma-separated list of component values
@@ -3129,8 +3195,8 @@ fn parse_sizes_attribute(
         let Some(condition) = parse_media_condition(remaining, &resolve_query_feature) else {
             continue;
         };
-        let matches = media_environment.is_some_and(|(values, length_context)| {
-            evaluate_media_expression(&condition, values, length_context) == MatchResult::True
+        let matches = media_environment.is_some_and(|environment| {
+            environment.values.is_some() && evaluate_media_expression(&condition, environment) == MatchResult::True
         });
         if !matches {
             continue;
@@ -3164,7 +3230,7 @@ pub unsafe extern "C" fn rust_parse_sizes_attribute(
     let Some(context) = context else {
         return std::ptr::null();
     };
-    let media_environment = media_environment.and_then(FfiMediaEnvironment::parts);
+    let media_environment = media_environment.map(FfiMediaEnvironment::borrow);
     let img_auto_width = img_auto_width.copied();
     crate::css::style_value_arc::StyleValueArc::into_raw(crate::css::style_value_arc::StyleValueArc::new(
         parse_sizes_attribute(context, source, media_environment, img_auto_width),
@@ -3383,7 +3449,7 @@ mod tests {
         };
         let matches = |environment: &[FfiMediaFeatureValue], source: &str| {
             let queries = parse_media_query_list(source.as_bytes(), &resolve_query_feature).unwrap();
-            evaluate_media_query(&queries[0], environment, None) == MatchResult::True
+            evaluate_media_query(&queries[0], FfiMediaEnvironment::new(environment, None).borrow()) == MatchResult::True
         };
 
         let high = environment_with_dynamic_range(crate::css::css_enums::keyword::HIGH);
@@ -3430,7 +3496,7 @@ mod tests {
             parse_sizes_attribute(
                 &context,
                 source.as_bytes().into(),
-                Some((environment.as_slice(), None)),
+                Some(FfiMediaEnvironment::new(&environment, None).borrow()),
                 auto_width,
             )
         };
