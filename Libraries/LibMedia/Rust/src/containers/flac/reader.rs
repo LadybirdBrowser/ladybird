@@ -236,6 +236,8 @@ impl<Cursor: BorrowMut<dyn MediaStreamCursor>> FrameIterator<Cursor> {
         let mut frame_bytes: Vec<u8> = Vec::new();
         // The next frame's header cannot begin inside this frame's header or its two CRC bytes.
         let mut scan_offset = header.byte_size.max(2);
+        let mut crc_covered_size: usize = 0;
+        let mut crc_of_covered_bytes: u16 = 0;
         loop {
             let read_position = frame_start.wrapping_add(frame_bytes.len());
             if read_position >= limit {
@@ -271,8 +273,12 @@ impl<Cursor: BorrowMut<dyn MediaStreamCursor>> FrameIterator<Cursor> {
                 let Some(candidate) = candidate else {
                     continue;
                 };
-                let frame_crc = u16::from_be_bytes([frame_bytes[i.wrapping_sub(2)], frame_bytes[i.wrapping_sub(1)]]);
-                let frame_is_intact = flac::compute_frame_crc(&frame_bytes[..i.wrapping_sub(2)]) == frame_crc;
+                let crc_position = i.wrapping_sub(2);
+                let frame_crc = u16::from_be_bytes([frame_bytes[crc_position], frame_bytes[i.wrapping_sub(1)]]);
+                crc_of_covered_bytes =
+                    flac::update_frame_crc(crc_of_covered_bytes, &frame_bytes[crc_covered_size..crc_position]);
+                crc_covered_size = crc_position;
+                let frame_is_intact = crc_of_covered_bytes == frame_crc;
                 if !frame_is_intact && !self.frame_follows(header, &candidate)? {
                     continue;
                 }

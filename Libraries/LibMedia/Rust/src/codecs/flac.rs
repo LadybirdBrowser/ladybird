@@ -155,8 +155,9 @@ fn verify_header_crc(cursor: &mut dyn MediaStreamCursor, header_start: usize) ->
     Ok(crc == actual_crc)
 }
 
-// The CRC a frame ends with, over every byte of the frame before it.
-pub fn compute_frame_crc(bytes: &[u8]) -> u16 {
+// The CRC a frame ends with, over every byte of the frame before it. It starts at 0 and continues over each
+// following part of the frame.
+pub fn update_frame_crc(mut crc: u16, bytes: &[u8]) -> u16 {
     const LOOKUP_TABLE: [u16; 256] = {
         let mut result = [0u16; 256];
         let mut i = 0;
@@ -173,7 +174,6 @@ pub fn compute_frame_crc(bytes: &[u8]) -> u16 {
         result
     };
 
-    let mut crc: u16 = 0;
     for byte in bytes {
         crc = (crc << 8) ^ LOOKUP_TABLE[usize::from(((crc >> 8) ^ u16::from(*byte)) & 0xFF)];
     }
