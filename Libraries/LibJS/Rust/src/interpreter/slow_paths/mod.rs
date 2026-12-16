@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The runtime's implementation of the slow paths the interpreter calls.
+//! The slow paths of the interpreter and of JIT code.
 
 pub mod bindings;
 pub mod calls;

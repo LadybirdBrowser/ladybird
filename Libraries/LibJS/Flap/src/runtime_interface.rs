@@ -37,14 +37,14 @@ pub struct RuntimeFunction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuntimeFunctionKind {
     /// A `call_slow_path` target of the handler for `op`, with the signature
-    /// `abi` documents. `layout` describes `Op::{op}::Values`.
+    /// `abi` documents. `layout` describes `op::{op}Values`.
     SlowPath {
         op: String,
         abi: SlowPathAbi,
         layout: SlowPathLayout,
     },
     /// A `call_interp` target of the handler for `op`:
-    /// `i64 f(VM*, u32 pc, Op::{op} const*, Op::{op}::Values& values)`.
+    /// `i64 f(VM*, u32 pc, op::{op} const*, op::{op}Values& values)`.
     /// It returns zero after handling the instruction and storing its outputs
     /// in `values`, and nonzero to leave the instruction to the handler.
     Try { op: String, layout: SlowPathLayout },
@@ -67,8 +67,7 @@ pub enum RuntimeFunctionKind {
     /// each instruction while a debugger is attached.
     BreakpointCheck,
     /// `i64 asm_slow_path_stack_overflow(VM*, u32 pc)`, which throws when the
-    /// `Op::Values` record of a variable-length operation does not fit on the
-    /// stack.
+    /// record of a variable-length operation does not fit on the stack.
     StackOverflowSlowPath,
 }
 

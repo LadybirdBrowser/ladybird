@@ -13,10 +13,10 @@ use crate::bytecode::OpCode;
 /// The calling convention of an opcode's slow path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlowPathCall {
-    /// The function declared by `JS_DECLARE_SLOW_PATH_<Op>`, taking the
-    /// instruction's operands as described by `slow_path_layout()`.
+    /// The operands are passed as `slow_path_layout()` describes.
     Record,
-    /// `i64 f(VM*, u32 pc, Value& dst, Value lhs, Value rhs)`.
+    /// `i64 f(VM*, u32 pc, Value& dst, Value lhs, Value rhs, u32 length)`,
+    /// where `length` is the length of the instruction.
     BinaryValues,
     /// `i64 f(VM*, u32 pc, Value lhs, Value rhs, u32 true_target, u32 false_target)`,
     /// returning the target to continue at.
