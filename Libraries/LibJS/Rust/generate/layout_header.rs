@@ -465,6 +465,7 @@ pub fn generate() -> LayoutHeader {
         is_cacheable_for_inherited_property,
         error_data,
         get_indexed_value,
+        has_own_index,
         preserve_identity,
     });
     check_host_object_abi_struct!(w, JSHostFunctionHooks { call, construct, finalize });

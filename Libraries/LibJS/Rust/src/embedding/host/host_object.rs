@@ -106,6 +106,9 @@ fn host_object_methods(table: &'static JSHostClass) -> ObjectMethods {
     }
     if hooks.get_own_property.is_some() {
         methods.internal_get_own_property = get_own_property_through_hook;
+        if hooks.has_own_index.is_some() {
+            methods.has_own_index = Some(has_own_index_through_hook);
+        }
     }
     if hooks.define_own_property.is_some() {
         methods.internal_define_own_property = define_own_property_through_hook;
@@ -303,6 +306,14 @@ pub(super) fn call_define_own_property_hook(
         *descriptor = descriptor_written_back_by_hook;
     }
     bool_completion_from_hook(completion)
+}
+
+fn has_own_index_through_hook(object: &Object, key: &PropertyKey) -> bool {
+    let hook = hooks_of(object)
+        .has_own_index
+        .expect("the class has a has_own_index hook");
+    // SAFETY: The hook takes an object of its class and an array index.
+    unsafe { hook(lend_object_to_hook(object), key.as_number()) }
 }
 
 fn has_property_through_hook(object: &Object, _vm: &Vm, key: &PropertyKey) -> ThrowCompletionOr<bool> {
