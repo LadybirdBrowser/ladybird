@@ -27,7 +27,12 @@ pub fn send_coded_frame_through(
     send_packet: impl FnOnce(&FFmpegPacket<'_>) -> DecoderErrorOr<FFmpegStatus>,
 ) -> DecoderErrorOr<()> {
     let coded_data = coded_frame.data();
-    assert!(coded_data.len() < i32::MAX as usize);
+    if coded_data.len() >= i32::MAX as usize {
+        return Err(DecoderError::with_description(
+            DecoderErrorCategory::Corrupted,
+            "Coded frame is too large for FFmpeg",
+        ));
+    }
 
     let mut new_extradata: &[u8] = &[];
     if let Some(new_codec_configuration) = coded_frame.new_codec_configuration()
@@ -103,3 +108,6 @@ pub fn hardware_concurrency() -> u32 {
 pub fn hardware_concurrency() -> u32 {
     std::thread::available_parallelism().map_or(1, |count| count.get() as u32)
 }
+
+#[cfg(test)]
+mod tests;
