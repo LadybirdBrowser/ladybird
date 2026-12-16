@@ -2332,27 +2332,6 @@ handler GetInitializedBinding(
     cache: EnvironmentCoordinate
 ) = get_initialized_binding(value_feedback, dst, cache);
 
-handler DynamicGetInitializedBinding(
-    value_feedback: ValueFeedbackIndex,
-    dst: out Operand,
-    identifier: IdentifierTableIndex,
-    cache: EnvironmentCoordinateCacheIndex
-) {
-    let slow = || @cold {
-        call_slow_path(dynamic_get_initialized_binding);
-    };
-
-    guard let [hops, binding_index] = load_cached_environment_coordinate(cache) else slow;
-    guard let environment = walk_cached_environment_chain(
-        exec_ctx.lexical_environment,
-        hops
-    ) else slow;
-    let value = environment.binding_values[binding_index];
-    record_value_feedback(value_feedback, value);
-    store(dst, value);
-    dispatch_next;
-}
-
 handler InitializeLexicalBinding(
     cache: EnvironmentCoordinate,
     src: in Operand

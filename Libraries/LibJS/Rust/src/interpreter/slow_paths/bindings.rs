@@ -160,12 +160,6 @@ fn as_declarative(environment: &Environment) -> &DeclarativeEnvironment {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum BindingIsKnownToBeInitialized {
-    No,
-    Yes,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BindingInitializationMode {
     Initialize,
     Set,
@@ -189,16 +183,10 @@ fn get_dynamic_binding(
     identifier_index: &IdentifierTableIndex,
     strict: Strict,
     cache: &EnvironmentCoordinateCacheSlot,
-    binding_is_known_to_be_initialized: BindingIsKnownToBeInitialized,
 ) -> ThrowCompletionOr<Value> {
     let current_environment = running_lexical_environment(vm);
     if let Some(cached_environment) = get_cached_environment(current_environment, cache.get()) {
-        let index = cache.get().get().index as usize;
-        return if binding_is_known_to_be_initialized == BindingIsKnownToBeInitialized::No {
-            cached_environment.get_binding_value_direct(vm, index)
-        } else {
-            Ok(cached_environment.get_initialized_binding_value_direct(index))
-        };
+        return cached_environment.get_binding_value_direct(vm, cache.get().get().index as usize);
     }
     if let Some(value) = cached_dynamic_global_variable_value(vm, current_environment, identifier_index, cache)? {
         return Ok(value);
@@ -393,38 +381,10 @@ pub fn dynamic_get_binding(
     values.dst = asm_try!(
         vm,
         pc,
-        get_dynamic_binding(
-            vm,
-            &instruction.identifier,
-            strict_at(vm, pc),
-            &cache,
-            BindingIsKnownToBeInitialized::No,
-        )
+        get_dynamic_binding(vm, &instruction.identifier, strict_at(vm, pc), &cache)
     );
     feedback::record_value(vm, instruction.value_feedback, values.dst);
     SlowPathControl::continue_at(pc + op::DynamicGetBinding::LENGTH)
-}
-
-pub fn dynamic_get_initialized_binding(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::DynamicGetInitializedBinding,
-    values: &mut op::DynamicGetInitializedBindingValues,
-) -> SlowPathControl {
-    let cache = EnvironmentCoordinateCacheSlot::of_running_executable(vm, instruction.cache.into());
-    values.dst = asm_try!(
-        vm,
-        pc,
-        get_dynamic_binding(
-            vm,
-            &instruction.identifier,
-            strict_at(vm, pc),
-            &cache,
-            BindingIsKnownToBeInitialized::Yes,
-        )
-    );
-    feedback::record_value(vm, instruction.value_feedback, values.dst);
-    SlowPathControl::continue_at(pc + op::DynamicGetInitializedBinding::LENGTH)
 }
 
 pub fn dynamic_get_callee_and_this(

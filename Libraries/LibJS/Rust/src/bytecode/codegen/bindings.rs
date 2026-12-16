@@ -35,16 +35,16 @@ pub(super) fn emit_get_binding_at(
     // the binding lives in a known declarative environment. The dynamic forms
     // remain necessary for script and eval code, eval-poisoned scopes, and
     // `with`.
-    match (location_for_instructions(location), known_initialized) {
-        (Some(BindingLocation::Import(import_index)), _) => generator.put(op::GetImport {
+    match location_for_instructions(location) {
+        Some(BindingLocation::Import(import_index)) => generator.put(op::GetImport {
             dst,
             identifier,
             import_index,
         }),
-        (Some(binding @ (BindingLocation::Mutable(cache) | BindingLocation::Immutable(cache))), initialized) => {
+        Some(binding @ (BindingLocation::Mutable(cache) | BindingLocation::Immutable(cache))) => {
             let value_feedback = generator.next_value_feedback();
             generator.note_binding_name(identifier);
-            if !initialized {
+            if !known_initialized {
                 generator.put(op::GetBinding {
                     value_feedback,
                     dst,
@@ -64,17 +64,7 @@ pub(super) fn emit_get_binding_at(
                 });
             }
         }
-        (None, true) => {
-            let cache = generator.next_environment_coordinate_cache();
-            let value_feedback = generator.next_value_feedback();
-            generator.put(op::DynamicGetInitializedBinding {
-                value_feedback,
-                dst,
-                identifier,
-                cache,
-            });
-        }
-        (None, false) => {
+        None => {
             let cache = generator.next_environment_coordinate_cache();
             let value_feedback = generator.next_value_feedback();
             generator.put(op::DynamicGetBinding {
