@@ -3,3 +3,11 @@ growable: 0x100, child height 100
 specified height: 100x100, child height 100
 sibling: 0x150, child height 100
 wrapping: 0x100, child height 100
+flexible: 0x300, child height 300
+remaining space: 0x300, child height 200
+definite basis: 0x300, child height 100
+grow from height: 200x300, child height 300
+percentage height: 300x300, child height 150
+reverse: 0x300, child height 300
+border box: 20x300, child height 280
+zero height: 0x0, child height 0
