@@ -21,12 +21,10 @@ use crate::snapshot::{CellId, SampleSlot};
 #[derive(Debug)]
 pub struct CompiledCode {
     /// Position independent code, apart from absolute helper addresses,
-    /// followed by the constants it loads.
+    /// followed by the constants it loads. Its entry point is at the start.
     pub code: Column<u8>,
     /// Where the instructions end and the constants begin.
     pub data_offset: u32,
-    /// Offset of the entry point within `code`.
-    pub entry_offset: u32,
     /// The offset from the frame pointer of the 32-bit word where the code
     /// keeps the index of a site the runtime reads the values of: that of
     /// an exit or leave, while a slow path in an inlined callee runs in
@@ -62,7 +60,6 @@ impl CompiledCode {
         Self {
             code: Column::new(Self::MAX_CODE_BYTES, c"JIT compiled code"),
             data_offset: 0,
-            entry_offset: 0,
             site_index_frame_offset: 0,
             register_dump_frame_offset: 0,
             words: Column::new(MAX_WORDS, c"JIT compiled tables"),

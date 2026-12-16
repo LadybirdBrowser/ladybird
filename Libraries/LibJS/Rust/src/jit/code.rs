@@ -261,17 +261,16 @@ fn entry_at(memory: &ExecutableMemory, offset: u32) -> JitEntry {
 }
 
 impl JitCode {
-    /// Code in `memory` with its entry point at `entry_offset`, and with `tables`, which have `layout`.
+    /// Code in `memory` with its entry point at the start, and with `tables`, which have `layout`.
     pub fn new(
         memory: ExecutableMemory,
-        entry_offset: u32,
         tables: DataMemory,
         layout: Layout,
         embedded_cells: Vec<Gc<CellHeader>>,
         mut snapshot_executables: Vec<SnapshotExecutable>,
         defer_gc: &DeferGc<'_>,
     ) -> Self {
-        let entry = entry_at(&memory, entry_offset);
+        let entry = entry_at(&memory, 0);
         let addresses: Vec<u64> = embedded_cells.iter().map(|cell| cell.as_ptr() as u64).collect();
         let mut slots = addresses.iter().map(|&address| (address, None)).collect();
         let (embedded_cells, function_cells) = split_function_cells(embedded_cells, &mut slots, defer_gc);

@@ -269,7 +269,6 @@ impl<T: Copy + Default> FromIterator<T> for RegisterList<T> {
 pub struct GeneratedCode<'a> {
     /// Where the instructions end and the constants they load begin.
     pub data_offset: u32,
-    pub entry_offset: u32,
     /// What the code from each offset on was generated for, in emission
     /// order. Only `dump-asm` reads it.
     pub annotations: ZoneVec<'a, (u32, CodeAnnotation)>,
@@ -609,7 +608,6 @@ pub fn generate<'a, M: PortableMacroAssembler>(
     let data_offset = u32::try_from(data_offset).expect("code fits in 4 GiB");
     Ok(GeneratedCode {
         data_offset,
-        entry_offset: 0,
         annotations,
         osr_entries,
         invalidation_patches,
