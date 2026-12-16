@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/mathml-thin-overbar-ref.html">
+<style>
+    @font-face {
+        font-family: radical;
+        src: url("wpt-import/fonts/math/radical-displaystyleverticalgap7000-rulethickness1000.woff");
+    }
+    div { width: 60px; height: 10px; overflow: hidden; }
+    math { font: 0.25px radical; margin-left: -10px; color: green; }
+</style>
+<div>
+    <math display="block">
+        <msqrt><mspace width="80px" height="1px"></mspace></msqrt>
+    </math>
+</div>
+<div>
+    <math display="block">
+        <mroot><mspace width="80px" height="1px"></mspace><mspace></mspace></mroot>
+    </math>
+</div>
+<script>
+    document.fonts.ready.then(() => document.documentElement.classList.remove("reftest-wait"));
+</script>
+</html>
