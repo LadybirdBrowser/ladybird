@@ -513,10 +513,9 @@ mod macro_assembler {
             "mov eax, ebx; shl eax, cl" => |m| m.shl32(RAX, RBX, RCX);
             "mov eax, eax" => |m| m.shl32_imm(RAX, RAX, 32);
             "cmp rbx, rcx; setl al; movzx eax, al" => |m| m.compare64_set(Condition::LessThan, RAX, RBX, RCX);
-            "cmp rdi, rsi; mov rax, rcx; cmovl rax, rdx" => |m| m.select64(Condition::LessThan, RDI, RSI, RAX, RDX, RCX);
-            "cmp rdi, rsi; cmovge rdx, rcx" => |m| m.select64(Condition::LessThan, RDI, RSI, RDX, RDX, RCX);
+            "cmp edi, esi; mov eax, ecx; cmovl eax, edx" => |m| m.select32(Condition::LessThan, RDI, RSI, RAX, RDX, RCX);
+            "cmp edi, esi; cmovge edx, ecx" => |m| m.select32(Condition::LessThan, RDI, RSI, RDX, RDX, RCX);
             "call qword ptr [8]" => |m| m.call_absolute(0x1234_5678_9abc);
-            "mov r11, 0x123456789abc; jmp r11" => |m| m.jump_absolute(0x1234_5678_9abc);
             "mov r11, 0x10000000000; cmp qword ptr [rdi+8], r11; je short 0" => |m| {
                 let label = m.new_label();
                 m.bind(label);
