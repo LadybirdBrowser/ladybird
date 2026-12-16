@@ -1,0 +1,8 @@
+extension page, granted host: 200
+extension page, granted host, sec-fetch-site: same-origin
+extension page, granted host, sec-fetch-mode: same-origin
+extension page, granted host, sec-fetch-dest: empty
+extension page, other host: TypeError: Request with 'same-origin' mode must have same URL and request origin
+extension page, redirect to another host: TypeError: Request with 'same-origin' mode must have same URL and request origin
+extension page, frame of granted host, sec-fetch-site: cross-site
+web page, granted host: TypeError: Request with 'same-origin' mode must have same URL and request origin

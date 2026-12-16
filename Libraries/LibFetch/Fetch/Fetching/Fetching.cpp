@@ -261,6 +261,16 @@ static bool origin_may_read_url(URL::Origin const& origin, URL::URL const& url)
     return urls && urls->contains(url);
 }
 
+// Whether the request, in "cors" or "same-origin" mode and with "basic" response tainting, reads the response of the
+// HTTP(S) URL as one of the origin's own, as the embedder lets the origin.
+static bool request_reads_url_as_of_origin(Infrastructure::Request const& request, URL::Origin const& origin, URL::URL const& url)
+{
+    return (request.mode() == Infrastructure::Request::Mode::CORS || request.mode() == Infrastructure::Request::Mode::SameOrigin)
+        && request.response_tainting() == Infrastructure::Request::ResponseTainting::Basic
+        && Infrastructure::is_http_or_https_scheme(url.scheme())
+        && origin_may_read_url(origin, url);
+}
+
 void set_urls_readable_by_origin(URL::Origin const& origin, RefPtr<URLSet const> urls)
 {
     auto& readable = urls_readable_by_origin();
@@ -477,12 +487,9 @@ static NonnullRefPtr<PendingResponse> get_response(Infrastructure::FetchParams c
     auto is_bundled_resource_load = request->current_url().scheme() == "resource"sv && is_part_of_the_browser(request);
 
     // AD-HOC: The embedder may let an origin read the responses of some HTTP(S) URLs of other origins, as if they were its
-    //         own, without CORS. Each redirect is checked again, and once one leaves those URLs, the request stays a
-    //         CORS request.
-    auto origin_may_read_current_url = origin && request->mode() == Infrastructure::Request::Mode::CORS
-        && request->response_tainting() == Infrastructure::Request::ResponseTainting::Basic
-        && Infrastructure::is_http_or_https_scheme(request->current_url().scheme())
-        && origin_may_read_url(*origin, request->current_url());
+    //         own, without CORS, also in "same-origin" mode. Each redirect is checked again, and once one leaves those
+    //         URLs, the request stays a CORS request, or fails in "same-origin" mode.
+    auto origin_may_read_current_url = origin && request_reads_url_as_of_origin(*request, *origin, request->current_url());
 
     if (
         (origin && request->current_url().origin().is_same_origin(*origin) && request->response_tainting() == Infrastructure::Request::ResponseTainting::Basic)
@@ -2504,10 +2511,8 @@ NonnullRefPtr<PendingResponse> nonstandard_resource_loader_file_or_http_network_
     // AD-HOC: A request of script (no destination) to a URL that the embedder treats as same-origin for request's
     //         origin is same-site. main_fetch() keeps its response tainting "basic" only while every URL of its redirect
     //         chain is such a URL. The embedder checks this claim again.
-    if (!request->destination().has_value() && request->mode() == Infrastructure::Request::Mode::CORS
-        && request->response_tainting() == Infrastructure::Request::ResponseTainting::Basic
-        && request->origin().has<URL::Origin>()
-        && origin_may_read_url(request->origin().get<URL::Origin>(), request->current_url()))
+    if (!request->destination().has_value() && request->origin().has<URL::Origin>()
+        && request_reads_url_as_of_origin(*request, request->origin().get<URL::Origin>(), request->current_url()))
         same_site_context.status = HTTP::Cookie::SameSiteStatus::SameSite;
     load_request.set_same_site_context(same_site_context);
     load_request.set_initiator_type(request->initiator_type());
@@ -3097,7 +3102,9 @@ void set_sec_fetch_site_header(Infrastructure::Request& request)
         // AD-HOC: The URLs of the request's redirect chain come before them.
         request.for_each_url_from_redirect_chain_on([&](URL::URL const& url) {
             // 1. If url is same origin with r’s origin, continue.
-            if (url.origin().is_same_origin(request_origin))
+            // AD-HOC: A URL whose response the origin reads as its own, which main_fetch() allows while the response
+            //         tainting stays "basic", counts as same-origin.
+            if (url.origin().is_same_origin(request_origin) || request_reads_url_as_of_origin(request, request_origin, url))
                 return IterationDecision::Continue;
 
             // 2. Set header’s value to cross-site.
