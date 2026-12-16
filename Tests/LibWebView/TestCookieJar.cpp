@@ -53,6 +53,75 @@ TEST_CASE(cookies_round_trip_on_fresh_database)
     EXPECT_EQ(cookies[0].value, "bar"_string);
 }
 
+TEST_CASE(only_persistent_cookies_survive_a_new_session)
+{
+    using namespace HTTP::Cookie;
+
+    Test::TemporaryDirectory directory { "TestCookieJarSession"sv };
+    auto url = parse_url("https://example.com/"sv);
+    {
+        auto database = TRY_OR_FAIL(Database::Database::create(directory.path().string(), "Ladybird"sv));
+        EXPECT_EQ(TRY_OR_FAIL(WebView::CookieJar::migrate_schema(*database)), Database::MigrationOutcome::Success);
+        auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database));
+        auto set_cookie = [&](StringView value, Source source) {
+            jar->set_cookie(url, parse_cookie(url, value).release_value(), source, {}, SameSiteContext::same_site());
+        };
+        set_cookie("a=1; HttpOnly; Secure; SameSite=None"sv, Source::Http);
+        set_cookie("b=1"sv, Source::NonHttp);
+        set_cookie("c=1; HttpOnly; Secure; SameSite=None; Max-Age=3600"sv, Source::Http);
+        set_cookie("d=1; Expires=Fri, 01 Jan 2100 00:00:00 GMT"sv, Source::NonHttp);
+        EXPECT_EQ(jar->get_all_cookies().size(), 4uz);
+    }
+
+    using PreviousSessionCookies = WebView::CookieJar::PreviousSessionCookies;
+    auto database = TRY_OR_FAIL(Database::Database::create(directory.path().string(), "Ladybird"sv));
+    {
+        auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database, PreviousSessionCookies::Ignore));
+        EXPECT_EQ(jar->get_all_cookies().size(), 2uz);
+    }
+    {
+        auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database, PreviousSessionCookies::Restore));
+        EXPECT_EQ(jar->get_all_cookies().size(), 4uz);
+    }
+    {
+        auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database));
+        EXPECT(!jar->get_named_cookie(url, "a"sv).has_value());
+        EXPECT(!jar->get_named_cookie(url, "b"sv).has_value());
+        EXPECT(jar->get_named_cookie(url, "c"sv).has_value());
+        EXPECT(jar->get_named_cookie(url, "d"sv).has_value());
+    }
+    auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database, PreviousSessionCookies::Restore));
+    EXPECT_EQ(jar->get_all_cookies().size(), 2uz);
+}
+
+TEST_CASE(a_write_lock_does_not_restore_session_cookies)
+{
+    using namespace HTTP::Cookie;
+
+    Test::TemporaryDirectory directory { "TestCookieJarLockedSession"sv };
+    auto database = TRY_OR_FAIL(Database::Database::create(directory.path().string(), "Ladybird"sv));
+    EXPECT_EQ(TRY_OR_FAIL(WebView::CookieJar::migrate_schema(*database)), Database::MigrationOutcome::Success);
+
+    auto url = parse_url("https://example.com/"sv);
+    {
+        auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database));
+        jar->set_cookie(url, parse_cookie(url, "a=1"sv).release_value(), Source::Http, {}, SameSiteContext::same_site());
+    }
+
+    auto other_connection = TRY_OR_FAIL(Database::Database::create(directory.path().string(), "Ladybird"sv));
+    TRY_OR_FAIL(other_connection->execute_raw("BEGIN IMMEDIATE;"));
+    {
+        auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database));
+        EXPECT(jar->get_all_cookies().is_empty());
+        jar->set_cookie(url, parse_cookie(url, "b=1"sv).release_value(), Source::Http, {}, SameSiteContext::same_site());
+        TRY_OR_FAIL(other_connection->execute_raw("ROLLBACK;"));
+    }
+
+    auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database, WebView::CookieJar::PreviousSessionCookies::Restore));
+    EXPECT(!jar->get_named_cookie(url, "a"sv).has_value());
+    EXPECT(jar->get_named_cookie(url, "b"sv).has_value());
+}
+
 TEST_CASE(synchronizing_with_a_locked_database_keeps_the_jar_running)
 {
     Test::TemporaryDirectory directory { "TestCookieJarLockedDatabase"sv };
@@ -61,9 +130,9 @@ TEST_CASE(synchronizing_with_a_locked_database_keeps_the_jar_running)
 
     // Another connection holds the database's write lock while the jar synchronizes, as it does when it's destroyed.
     auto other_connection = TRY_OR_FAIL(Database::Database::create(directory.path().string(), "Ladybird"sv));
-    TRY_OR_FAIL(other_connection->execute_raw("BEGIN IMMEDIATE;"));
     {
         auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database));
+        TRY_OR_FAIL(other_connection->execute_raw("BEGIN IMMEDIATE;"));
 
         HTTP::Cookie::ParsedCookie cookie {
             .name = "foo"_string,

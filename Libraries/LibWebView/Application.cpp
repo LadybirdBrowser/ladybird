@@ -2777,10 +2777,22 @@ ErrorOr<void> Application::launch_services()
             service_workers_outcome = Database::MigrationOutcome::DatabaseTooNew;
         }
 
-        if (cookies_outcome == Database::MigrationOutcome::Success)
-            m_default_session->cookie_jar = TRY(CookieJar::create(database));
-        else
+        // A headless run, a browser that WebDriver drives, and one that logs process statistics never join a browser
+        // already running on their profile.
+        auto might_share_profile = m_browser_options.headless_mode.has_value() || m_browser_options.webdriver_browser_endpoint.has_value() || m_stats_log;
+
+        if (cookies_outcome == Database::MigrationOutcome::Success) {
+            // FIXME: The UI decides which windows to restore after the Hub opens the jar. Account for an explicit
+            //        restart and for recovery stopping after repeated crashes.
+            auto previous_session_cookies = CookieJar::PreviousSessionCookies::Discard;
+            if (might_share_profile)
+                previous_session_cookies = CookieJar::PreviousSessionCookies::Ignore;
+            else if (m_settings->restore_previous_session())
+                previous_session_cookies = CookieJar::PreviousSessionCookies::Restore;
+            m_default_session->cookie_jar = TRY(CookieJar::create(database, previous_session_cookies));
+        } else {
             m_default_session->cookie_jar = CookieJar::create();
+        }
 
         if (hsts_outcome == Database::MigrationOutcome::Success)
             m_default_session->hsts_store = TRY(HSTSStore::create(database));
@@ -2791,10 +2803,6 @@ ErrorOr<void> Application::launch_services()
             m_default_session->storage_jar = TRY(StorageJar::create(database));
         else
             m_default_session->storage_jar = StorageJar::create();
-
-        // A headless run, a browser that WebDriver drives, and one that logs process statistics never join a browser
-        // already running on their profile.
-        auto might_share_profile = m_browser_options.headless_mode.has_value() || m_browser_options.webdriver_browser_endpoint.has_value() || m_stats_log;
 
         // Backends sharing a profile would overwrite each other's records; potentially shared profiles use memory only.
         if (indexed_db_outcome == Database::MigrationOutcome::Success && !might_share_profile)
