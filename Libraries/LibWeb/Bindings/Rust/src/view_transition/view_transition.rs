@@ -855,8 +855,7 @@ impl ViewTransition {
                     // 3. Mark as handled transition’s ready promise.
                     // NOTE: transition’s update callback done promise will provide the unhandledrejection. This step
                     //       avoids a duplicate.
-                    // FIXME: This marks the update callback done promise instead.
-                    transition.update_callback_done_promise.mark_as_handled(vm);
+                    transition.ready_promise.mark_as_handled(vm);
 
                     // 4. Skip the view transition transition with reason.
                     Self::skip_the_view_transition(&transition, vm, SkipReason::RejectedWith(reason));
