@@ -1821,6 +1821,24 @@ fn block_additional_overrunning_its_parents_is_skipped_without_reading_into_the_
 }
 
 #[test]
+fn block_group_without_a_block_is_corrupted() {
+    let mut data = Vec::new();
+    let block_group = begin_ebml_master(&mut data, BLOCK_GROUP_ID);
+    append_ebml_uint(&mut data, BLOCK_DURATION_ID, 33, 0);
+    finish_ebml_master(&mut data, block_group);
+
+    let mut contexts = TrackBlockContexts::new();
+    let result = with_streamer_from_bytes(&data, |streamer| {
+        assert_eq!(streamer.read_element_id().unwrap(), BLOCK_GROUP_ID);
+        Reader::parse_block_group(streamer, Duration::zero(), 1_000_000, &mut contexts)
+    });
+    assert_eq!(
+        result.err().map(|error| error.category()),
+        Some(DecoderErrorCategory::Corrupted)
+    );
+}
+
+#[test]
 fn simple_block_extending_past_the_representable_size_is_corrupted() {
     // A SimpleBlock placed as high as a cursor can be seeked, whose declared size reaches past that.
     let stream = IncrementallyPopulatedStream::create_empty();
