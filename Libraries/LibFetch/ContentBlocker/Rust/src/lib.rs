@@ -378,6 +378,40 @@ pub struct ContentBlockerResult {
     rewritten_url: ContentBlockerString,
 }
 
+fn network_request(
+    url: ak::Span<'_, u8>,
+    source_url: ak::Span<'_, u8>,
+    request_type: ak::Span<'_, u8>,
+    method: ak::Span<'_, u8>,
+) -> Option<adblock::request::Request> {
+    adblock::request::Request::new(
+        as_str(url)?,
+        as_str(source_url)?,
+        as_str(request_type)?,
+        as_str(method)?,
+    )
+    .ok()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_content_blocker_csp_directives(
+    engine: Option<&ContentBlockerEngine>,
+    url: ak::Span<'_, u8>,
+    source_url: ak::Span<'_, u8>,
+    request_type: ak::Span<'_, u8>,
+    method: ak::Span<'_, u8>,
+) -> ContentBlockerString {
+    abort_on_panic(|| {
+        let Some(engine) = engine else {
+            return ContentBlockerString::default();
+        };
+        let Some(request) = network_request(url, source_url, request_type, method) else {
+            return ContentBlockerString::default();
+        };
+        string_to_ffi(engine.engine.get_csp_directives(&request).unwrap_or_default())
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_content_blocker_check(
     engine: Option<&ContentBlockerEngine>,
@@ -387,16 +421,10 @@ pub extern "C" fn rust_content_blocker_check(
     method: ak::Span<'_, u8>,
 ) -> ContentBlockerResult {
     abort_on_panic(|| {
-        let (Some(engine), Some(url), Some(source_url), Some(request_type), Some(method)) = (
-            engine,
-            as_str(url),
-            as_str(source_url),
-            as_str(request_type),
-            as_str(method),
-        ) else {
+        let Some(engine) = engine else {
             return ContentBlockerResult::default();
         };
-        let Ok(request) = adblock::request::Request::new(url, source_url, request_type, method) else {
+        let Some(request) = network_request(url, source_url, request_type, method) else {
             return ContentBlockerResult::default();
         };
 

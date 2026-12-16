@@ -35,6 +35,43 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"<!doctype html><body>")
             return
+        if self.path == "/external.js":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript")
+            self.end_headers()
+            self.wfile.write(b"document.body.append('external')")
+            return
+        if self.path == "/policy/worker.js":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript")
+            self.end_headers()
+            self.wfile.write(
+                b"""self.addEventListener("fetch", event => {
+                    if (new URL(event.request.url).pathname === "/policy/forward") {
+                        event.respondWith(fetch(event.request).then(response =>
+                            response.headers.has("Content-Security-Policy") ? new Response("already filtered") : response
+                        ));
+                    } else if (event.request.mode === "navigate") {
+                        const html = "<!doctype html><body>worker<script>document.body.append('inline')</script>";
+                        event.respondWith(new Response(html, { headers: { "Content-Type": "text/html" } }));
+                    }
+                });"""
+            )
+            return
+        if self.path.startswith("/policy/"):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Cache-Control", "no-store")
+            if self.path == "/policy/combined":
+                self.send_header("Content-Security-Policy", "script-src 'self'")
+            self.end_headers()
+            self.wfile.write(
+                b"<!doctype html><body>loaded<script>document.body.append('inline')</script>"
+                b"<script src='/external.js'></script>"
+            )
+            if self.path == "/policy/main":
+                self.wfile.write(b"<iframe src='/policy/frame'></iframe>")
+            return
         if self.path == "/before-stall":
             release_downloads.wait()
         if self.path == "/stall":
@@ -253,6 +290,58 @@ with tempfile.TemporaryDirectory() as directory:
             bidi.command("network.removeIntercept", {"intercept": intercept})
         finally:
             bidi.close()
+        command("window", {"handle": settings_window})
+        settings(
+            "setCustomContentBlockerFilters",
+            "/policy/forward$csp=script-src 'none'\n"
+            "/policy/synthetic$csp=script-src 'none'\n"
+            "/policy/main$csp=script-src 'none'\n"
+            "/policy/frame$csp=script-src 'self' data:\n"
+            "/policy/combined$csp=script-src 'unsafe-inline'\n"
+            "/policy/except$csp=script-src 'none'\n"
+            "@@/policy/except$csp\n"
+            "/policy/control$domain=example.com,csp=script-src 'none'",
+        )
+        command("window", {"handle": page_window})
+        for path, expected in [
+            ("main", "loaded"),
+            ("combined", "loaded"),
+            ("except", "loadedinlineexternal"),
+            ("control", "loadedinlineexternal"),
+        ]:
+            command("url", {"url": f"http://127.0.0.1:{server.server_port}/policy/{path}"})
+            text = command("execute/sync", {"script": "return document.body.innerText", "args": []})
+            assert text.strip() == expected, (path, text)
+            if path == "main":
+                assert "/external.js" in hits
+                frame_text = command("execute/sync", {"script": "return frames[0].document.body.innerText", "args": []})
+                assert frame_text == "loadedexternal", frame_text
+        assert (
+            command(
+                "execute/async",
+                {
+                    "script": """
+                    const done = arguments[0];
+                    navigator.serviceWorker.register("/policy/worker.js")
+                        .then(() => navigator.serviceWorker.ready)
+                        .then(() => done(true), error => done(String(error)));
+                """,
+                    "args": [],
+                },
+            )
+            is True
+        )
+        for path, expected in [("unrestricted", "workerinline"), ("forward", "loaded"), ("synthetic", "worker")]:
+            command("url", {"url": f"http://127.0.0.1:{server.server_port}/policy/{path}"})
+            text = command("execute/sync", {"script": "return document.body.innerText", "args": []})
+            assert text.strip() == expected, (path, text)
+        command(
+            "execute/async",
+            {
+                "script": "navigator.serviceWorker.ready.then(r => r.unregister()).then(arguments[0])",
+                "args": [],
+            },
+        )
         command("window", {"handle": settings_window})
         settings("setCustomContentBlockerFilters", "")
         command(

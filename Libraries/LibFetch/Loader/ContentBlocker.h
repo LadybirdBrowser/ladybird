@@ -51,6 +51,7 @@ public:
         Optional<URL::URL> rewritten_url;
     };
 
+    ByteString csp_directives(URL::URL const&, URL::URL const& source_url, ResourceType, StringView method) const;
     Result check_request(URL::URL const&, URL::URL const& source_url, ResourceType, StringView method) const;
     bool is_filtered(URL::URL const&) const;
     bool is_filtered(URL::URL const&, URL::URL const& source_url, ResourceType, StringView method = {}) const;

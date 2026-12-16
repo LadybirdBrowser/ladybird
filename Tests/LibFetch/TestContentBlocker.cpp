@@ -232,6 +232,24 @@ TEST_CASE(exception_rules)
     EXPECT(!blocker.is_filtered(url("https://ads.example.com/allowed.js"sv), source_url, ContentBlocker::ResourceType::Script));
 }
 
+TEST_CASE(document_content_security_policies)
+{
+    using Type = ContentBlocker::ResourceType;
+    auto& blocker = make_blocker({
+        "||community.ipinfo.io^$csp=worker-src 'none'"_string,
+        "||community.ipinfo.io^$csp=script-src 'none'"_string,
+        "@@||community.ipinfo.io/allow-script$csp=script-src 'none'"_string,
+        "@@*$csp,domain=activistpost.com"_string,
+    });
+    auto target = url("https://community.ipinfo.io/"sv);
+    auto policies = blocker.csp_directives(target, target, Type::Document, "GET"sv);
+    EXPECT(policies.contains("worker-src 'none'"sv));
+    EXPECT(policies.contains("script-src 'none'"sv));
+    EXPECT_EQ(blocker.csp_directives(url("https://community.ipinfo.io/allow-script"sv), target, Type::Subdocument, "GET"sv), "worker-src 'none'"sv);
+    EXPECT(blocker.csp_directives(target, url("https://activistpost.com/"sv), Type::Subdocument, "GET"sv).is_empty());
+    EXPECT(blocker.csp_directives(target, target, Type::Script, "GET"sv).is_empty());
+}
+
 TEST_CASE(cosmetic_style_sheet)
 {
     Vector<String> rules = {

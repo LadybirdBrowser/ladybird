@@ -1459,6 +1459,28 @@ static Optional<URL::URL> top_level_creation_url_for_request(Infrastructure::Req
     return {};
 }
 
+static void apply_content_blocker_policies(Infrastructure::FetchParams const& fetch_params, Infrastructure::Response& response)
+{
+    auto& request = *fetch_params.request();
+    auto& blocker = ContentBlocker::the();
+    if (!request.is_navigation_request() || !fetch_params.caller_processes_manual_redirects() || response.is_network_error() || !blocker.has_rules())
+        return;
+    if (!fetch_params.engine_record()->network_loader().content_blocking_enabled_for_url(top_level_creation_url_for_request(request)))
+        return;
+
+    auto type = ContentBlocker::resource_type_from_fetch_metadata(request.destination(), request.initiator_type(), request.mode());
+    auto policies = blocker.csp_directives(request.current_url(), content_blocker_source_url_for_request(request), type, request.method());
+    if (policies.is_empty() || !HTTP::is_header_value(policies))
+        return;
+    auto internal_response = response.unsafe_response();
+    HTTP::Header policy { "Content-Security-Policy"sv, move(policies) };
+    auto headers = HTTP::HeaderList::create(internal_response->header_list()->headers());
+    headers->append(policy);
+    internal_response->set_header_list(move(headers));
+    if (response.header_list() != internal_response->header_list())
+        response.header_list()->append(move(policy));
+}
+
 static ContentBlocker::Result check_content_blocker(Infrastructure::FetchParams const& fetch_params)
 {
     auto& request = *fetch_params.request();
@@ -1615,6 +1637,10 @@ static NonnullRefPtr<PendingResponse> http_fetch_after_handle_fetch(Infrastructu
             returned_pending_response->resolve(Infrastructure::Response::network_error("Response was blocked by cross-origin resource policy check"_string));
             return;
         }
+
+        // AD-HOC: The content blocker adds CSP to the navigation itself, once even if a service worker forwards the
+        //         request. Fetch has no such step.
+        apply_content_blocker_policies(*fetch_params, *response);
 
         RefPtr<PendingResponse> inner_pending_response;
 
