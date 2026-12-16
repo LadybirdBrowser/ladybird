@@ -448,12 +448,12 @@ impl ThreadData {
         if status == PipelineStatus::Error {
             decode_thread.replacement_decoder = None;
         }
-        self.dispatch_wake_if_needed_while_locked(state);
         if let Some(error) = error {
             self.invoke_on_main_thread_while_locked(state, move |self_| {
                 self_.dispatch_error(error);
             });
         }
+        self.dispatch_wake_if_needed_while_locked(state);
     }
 
     fn set_wake_handler(&self, handler: Option<PipelineWakeHandler>) {
