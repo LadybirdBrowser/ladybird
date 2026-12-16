@@ -85,9 +85,9 @@ test("proxies keep private elements without calling traps", () => {
 
 test("private elements survive dictionary objects losing properties", () => {
     const object = {};
-    for (let i = 0; i < 100; ++i) object[`property${i}`] = i;
+    for (let i = 0; i < 200; ++i) object[`property${i}`] = i;
     new Stamper(object);
-    for (let i = 0; i < 100; ++i) delete object[`property${i}`];
+    for (let i = 0; i < 200; ++i) delete object[`property${i}`];
     expect(Stamper.field(object)).toBe(1);
     expect(Stamper.setAccessor(object, 4)).toBe(4);
     expect(Reflect.ownKeys(object)).toEqual([]);

@@ -162,7 +162,7 @@ describe("keyed property store cache", () => {
 
     test("dictionary objects", () => {
         const dictionary = {};
-        for (let i = 0; i < 100; ++i) dictionary["p" + i] = i;
+        for (let i = 0; i < 200; ++i) dictionary["p" + i] = i;
         for (let i = 0; i < 50; ++i) delete dictionary["p" + i];
         const objects = makeObjects();
         for (let round = 0; round < 50; ++round) {

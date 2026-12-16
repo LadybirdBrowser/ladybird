@@ -547,7 +547,11 @@ const SPARSE_ARRAY_DENSITY_RATIO: usize = 8;
 fn are_dense_enough(filled: usize, length: usize) -> bool {
     filled >= length - length / 4
 }
-pub(crate) const MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY: u32 = 64;
+
+/// How many named properties an object gets one by one before its shape becomes a dictionary shape, which no other
+/// object has. Property lookup caches and compiled code know objects by their shapes, so the objects that a large
+/// constructor makes should stay below this.
+pub(crate) const MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY: u32 = 128;
 
 /// Moves the object that `build` returns into the heap, as Heap::allocate() does, and finishes what its constructor
 /// could not do before it had an address: its named properties start out in its inline storage.

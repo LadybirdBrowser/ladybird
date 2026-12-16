@@ -182,7 +182,7 @@ describe("objects with the same properties", () => {
 
     test("objects with many properties", () => {
         const object = {};
-        for (let i = 0; i < 100; ++i) object[`key${i}`] = i;
+        for (let i = 0; i < 200; ++i) object[`key${i}`] = i;
         expect(`${object}`).toBe("[object Object]");
         object.toString = () => "many";
         expect(`${object}`).toBe("many");

@@ -1,4 +1,4 @@
-test("object literal with >64 properties in a loop doesn't corrupt shared dictionary shape", () => {
+test("object literal with >128 properties in a loop doesn't corrupt shared dictionary shape", () => {
     let objects = [];
     for (let i = 0; i < 200; i++) {
         let obj = {
@@ -67,6 +67,70 @@ test("object literal with >64 properties in a loop doesn't corrupt shared dictio
             a62: 0,
             a63: 0,
             a64: 0,
+            a65: 0,
+            a66: 0,
+            a67: 0,
+            a68: 0,
+            a69: 0,
+            a70: 0,
+            a71: 0,
+            a72: 0,
+            a73: 0,
+            a74: 0,
+            a75: 0,
+            a76: 0,
+            a77: 0,
+            a78: 0,
+            a79: 0,
+            a80: 0,
+            a81: 0,
+            a82: 0,
+            a83: 0,
+            a84: 0,
+            a85: 0,
+            a86: 0,
+            a87: 0,
+            a88: 0,
+            a89: 0,
+            a90: 0,
+            a91: 0,
+            a92: 0,
+            a93: 0,
+            a94: 0,
+            a95: 0,
+            a96: 0,
+            a97: 0,
+            a98: 0,
+            a99: 0,
+            a100: 0,
+            a101: 0,
+            a102: 0,
+            a103: 0,
+            a104: 0,
+            a105: 0,
+            a106: 0,
+            a107: 0,
+            a108: 0,
+            a109: 0,
+            a110: 0,
+            a111: 0,
+            a112: 0,
+            a113: 0,
+            a114: 0,
+            a115: 0,
+            a116: 0,
+            a117: 0,
+            a118: 0,
+            a119: 0,
+            a120: 0,
+            a121: 0,
+            a122: 0,
+            a123: 0,
+            a124: 0,
+            a125: 0,
+            a126: 0,
+            a127: 0,
+            a128: 0,
         };
         obj["x" + i] = i;
         objects.push(obj);
@@ -76,6 +140,6 @@ test("object literal with >64 properties in a loop doesn't corrupt shared dictio
     for (let i = 0; i < 200; i++) {
         expect(objects[i]["x" + i]).toBe(i);
         expect(objects[i].a0).toBe(0);
-        expect(objects[i].a64).toBe(0);
+        expect(objects[i].a128).toBe(0);
     }
 });
