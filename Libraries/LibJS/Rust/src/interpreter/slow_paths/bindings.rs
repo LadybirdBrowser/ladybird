@@ -495,12 +495,7 @@ pub fn dynamic_get_callee_and_this(
     advance_or_continue(pc, next_pc, op::DynamicGetCalleeAndThisFromEnvironment::LENGTH)
 }
 
-pub fn get_import_meta(
-    vm: &Vm,
-    pc: u32,
-    _instruction: &op::GetImportMeta,
-    values: &mut op::GetImportMetaValues,
-) -> SlowPathControl {
+pub fn get_import_meta(vm: &Vm, pc: u32, values: &mut op::GetImportMetaValues) -> SlowPathControl {
     values.dst = Value::from_object(vm.get_import_meta());
     SlowPathControl::continue_at(pc + op::GetImportMeta::LENGTH)
 }
@@ -521,12 +516,7 @@ pub fn get_import(vm: &Vm, pc: u32, instruction: &op::GetImport, values: &mut op
     SlowPathControl::continue_at(pc + op::GetImport::LENGTH)
 }
 
-pub fn get_new_target(
-    vm: &Vm,
-    pc: u32,
-    _instruction: &op::GetNewTarget,
-    values: &mut op::GetNewTargetValues,
-) -> SlowPathControl {
+pub fn get_new_target(vm: &Vm, pc: u32, values: &mut op::GetNewTargetValues) -> SlowPathControl {
     values.dst = vm.get_new_target();
     SlowPathControl::continue_at(pc + op::GetNewTarget::LENGTH)
 }
@@ -785,12 +775,7 @@ pub fn set_global(vm: &Vm, pc: u32, instruction: &op::SetGlobal, values: &mut op
     SlowPathControl::continue_at(pc + op::SetGlobal::LENGTH)
 }
 
-pub fn import_call(
-    vm: &Vm,
-    pc: u32,
-    _instruction: &op::ImportCall,
-    values: &mut op::ImportCallValues,
-) -> SlowPathControl {
+pub fn import_call(vm: &Vm, pc: u32, values: &mut op::ImportCallValues) -> SlowPathControl {
     let specifier = values.specifier;
     let options_value = values.options;
     values.dst = asm_try!(vm, pc, perform_import_call(vm, specifier, options_value));
@@ -945,12 +930,7 @@ pub fn resolve_global_binding(
     SlowPathControl::continue_at(pc + op::ResolveGlobalBinding::LENGTH)
 }
 
-pub fn resolve_super_base(
-    vm: &Vm,
-    pc: u32,
-    _instruction: &op::ResolveSuperBase,
-    values: &mut op::ResolveSuperBaseValues,
-) -> SlowPathControl {
+pub fn resolve_super_base(vm: &Vm, pc: u32, values: &mut op::ResolveSuperBaseValues) -> SlowPathControl {
     // OPTIMIZATION: GetSuperBase() of the function environment, for a running function whose frame answers for it.
     if let Some(function) = function_with_frame_as_this_environment(vm) {
         let home_object = function.home_object().expect("super is only resolved in a method");
@@ -1030,12 +1010,7 @@ pub fn dynamic_typeof_binding(
     SlowPathControl::continue_at(pc + op::DynamicTypeofBinding::LENGTH)
 }
 
-pub fn enter_object_environment(
-    vm: &Vm,
-    pc: u32,
-    _instruction: &op::EnterObjectEnvironment,
-    values: &mut op::EnterObjectEnvironmentValues,
-) -> SlowPathControl {
+pub fn enter_object_environment(vm: &Vm, pc: u32, values: &mut op::EnterObjectEnvironmentValues) -> SlowPathControl {
     let object = asm_try!(vm, pc, values.object.to_object(vm));
     let context = vm.running_execution_context_ref();
     let old_environment = context.lexical_environment.get();
@@ -1062,12 +1037,7 @@ pub fn create_lexical_environment_slow_path(
     SlowPathControl::continue_at(pc + op::CreateLexicalEnvironment::LENGTH)
 }
 
-pub fn create_private_environment(
-    vm: &Vm,
-    pc: u32,
-    _instruction: &op::CreatePrivateEnvironment,
-    _values: &mut op::CreatePrivateEnvironmentValues,
-) -> SlowPathControl {
+pub fn create_private_environment(vm: &Vm, pc: u32) -> SlowPathControl {
     let running_execution_context = vm.running_execution_context_ref();
     let outer_private_environment = running_execution_context.private_environment();
     running_execution_context.set_private_environment(Some(new_private_environment(vm, outer_private_environment)));
@@ -1107,12 +1077,7 @@ pub fn delete_variable(
     SlowPathControl::continue_at(pc + op::DeleteVariable::LENGTH)
 }
 
-pub fn resolve_this_binding(
-    vm: &Vm,
-    pc: u32,
-    _instruction: &op::ResolveThisBinding,
-    _values: &mut op::ResolveThisBindingValues,
-) -> SlowPathControl {
+pub fn resolve_this_binding(vm: &Vm, pc: u32) -> SlowPathControl {
     let running_execution_context = vm.running_execution_context_ref();
     let cached_this_value = running_execution_context.register(register::THIS_VALUE);
     if !cached_this_value.get().is_empty() {

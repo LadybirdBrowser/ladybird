@@ -32,25 +32,42 @@ fn method_name(symbol: &str) -> String {
 struct Record<'a> {
     op: &'a str,
     layout: &'a SlowPathLayout,
+    needs_instruction: bool,
     /// The array name and the name of the instruction field that counts its elements.
     array: Option<(String, String)>,
 }
 
 impl<'a> Record<'a> {
     fn new(op: &'a str, layout: &'a SlowPathLayout, ops: &HashMap<&str, &InstructionDefinition>) -> Self {
+        let definition = ops[op];
+        // The slow path gets the values of operands, and Flap handles arithmetic feedback itself.
+        let needs_instruction = definition
+            .fields
+            .iter()
+            .any(|field| !matches!(field.ty.as_str(), "Operand" | "ArithFeedbackIndex"));
         let array = layout.array.as_ref().map(|array| {
-            let definition = ops[op];
             let array_layout = definition.array.as_ref().expect("an operand array has a layout");
             (
                 field_name(&array.name),
                 field_name(&definition.fields[array_layout.count_field_index].name),
             )
         });
-        Self { op, layout, array }
+        Self {
+            op,
+            layout,
+            needs_instruction,
+            array,
+        }
     }
 
     fn method_parameters(&self) -> String {
-        let mut parameters = format!("_instruction: &op::{0}, _values: &mut op::{0}Values", self.op);
+        let mut parameters = String::new();
+        if self.needs_instruction {
+            let _ = write!(parameters, ", _instruction: &op::{}", self.op);
+        }
+        if !self.layout.fields.is_empty() {
+            let _ = write!(parameters, ", _values: &mut op::{}Values", self.op);
+        }
         if let Some((array, _)) = &self.array {
             let _ = write!(parameters, ", _{array}: &mut [Value]");
         }
@@ -69,18 +86,33 @@ impl<'a> Record<'a> {
                 "    let {array} = unsafe {{ ak::slice_from_raw_parts_mut((&raw mut (*values).{array}).cast::<Value>(), instruction.{count} as usize) }};"
             );
         }
-        let _ = writeln!(
-            out,
-            "    // SAFETY: The interpreter passes a record for the instruction it is executing."
-        );
-        let _ = writeln!(out, "    let values = unsafe {{ &mut *values }};");
+        if !self.layout.fields.is_empty() {
+            out.push_str("    // SAFETY: The interpreter passes a record for the instruction it is executing.\n    let values = unsafe { &mut *values };\n");
+        } else if self.array.is_none() {
+            out.push_str("    let _ = values;\n");
+        }
+    }
+
+    fn bind_inputs(&self, out: &mut String) {
+        if self.needs_instruction {
+            out.push_str("    // SAFETY: The interpreter passes its VM and the instruction it is executing.\n    let (vm, instruction) = unsafe { (&*vm, &*instruction) };\n");
+        } else {
+            out.push_str("    // SAFETY: The interpreter passes its VM.\n    let vm = unsafe { &*vm };\n    let _ = instruction;\n");
+        }
     }
 
     fn call_arguments(&self) -> String {
-        match &self.array {
-            Some((array, _)) => format!("instruction, values, {array}"),
-            None => "instruction, values".to_string(),
+        let mut arguments = String::from("vm, pc");
+        if self.needs_instruction {
+            arguments.push_str(", instruction");
         }
+        if !self.layout.fields.is_empty() {
+            arguments.push_str(", values");
+        }
+        if let Some((array, _)) = &self.array {
+            let _ = write!(arguments, ", {array}");
+        }
+        arguments
     }
 }
 
@@ -234,7 +266,7 @@ pub fn generate(functions: &[RuntimeFunction], ops: &[InstructionDefinition]) ->
                 let record = Record::new(op, layout, &ops);
                 let _ = writeln!(
                     methods,
-                    "    fn {name}(_vm: &Vm, pc: u32, {}) -> SlowPathControl;",
+                    "    fn {name}(_vm: &Vm, pc: u32{}) -> SlowPathControl;",
                     record.method_parameters()
                 );
                 generate_slow_path_entry_point(&mut entry_points, &name, *abi, &record);
@@ -243,16 +275,14 @@ pub fn generate(functions: &[RuntimeFunction], ops: &[InstructionDefinition]) ->
                 let record = Record::new(op, layout, &ops);
                 let _ = writeln!(
                     methods,
-                    "    /// Returns whether it handled the instruction; if not, the interpreter takes the instruction's slow path.\n    fn {name}(_vm: &Vm, _pc: u32, {}) -> bool;",
+                    "    /// Returns whether it handled the instruction; if not, the interpreter takes the instruction's slow path.\n    fn {name}(_vm: &Vm, _pc: u32{}) -> bool;",
                     record.method_parameters()
                 );
-                entry_points
-                    .push_str("    // SAFETY: The interpreter passes its VM and the instruction it is executing.\n");
-                entry_points.push_str("    let (vm, instruction) = unsafe { (&*vm, &*instruction) };\n");
+                record.bind_inputs(&mut entry_points);
                 record.bind_record(&mut entry_points);
                 let _ = writeln!(
                     entry_points,
-                    "    i64::from(!<Runtime as RuntimeFunctions>::{name}(vm, pc, {}))\n}}",
+                    "    i64::from(!<Runtime as RuntimeFunctions>::{name}({}))\n}}",
                     record.call_arguments()
                 );
             }
@@ -376,11 +406,12 @@ fn generate_slow_path_entry_point(out: &mut String, name: &str, abi: SlowPathAbi
             initializers.join(", ")
         )
     };
-    let call = format!(
-        "<Runtime as RuntimeFunctions>::{name}(vm, pc, {})",
-        record.call_arguments()
-    );
-    let bind_vm = "    // SAFETY: The interpreter passes its VM and the instruction it is executing.\n    let (vm, instruction) = unsafe { (&*vm, &*instruction) };\n";
+    let call = format!("<Runtime as RuntimeFunctions>::{name}({})", record.call_arguments());
+    record.bind_inputs(out);
+    if abi != SlowPathAbi::Record && !fields.is_empty() {
+        out.push_str(&initialize_values());
+        out.push_str("    let values = &mut values;\n");
+    }
 
     match abi {
         SlowPathAbi::Scalar => {
@@ -388,9 +419,7 @@ fn generate_slow_path_entry_point(out: &mut String, name: &str, abi: SlowPathAbi
                 .iter()
                 .find(|field| field.mode == ParameterMode::Out && !field.optional)
                 .map(|field| field_name(&field.name));
-            out.push_str(bind_vm);
-            out.push_str(&initialize_values());
-            let _ = writeln!(out, "    let values = &mut values;\n    let control = {call};");
+            let _ = writeln!(out, "    let control = {call};");
             match primary_output {
                 Some(output) => {
                     let _ = writeln!(
@@ -404,9 +433,7 @@ fn generate_slow_path_entry_point(out: &mut String, name: &str, abi: SlowPathAbi
             }
         }
         SlowPathAbi::Mixed => {
-            out.push_str(bind_vm);
-            out.push_str(&initialize_values());
-            let _ = writeln!(out, "    let values = &mut values;\n    let control = {call};");
+            let _ = writeln!(out, "    let control = {call};");
             out.push_str("    // SAFETY: The interpreter passes a record to receive the outputs.\n    let outputs = unsafe { &mut *outputs };\n");
             for field in fields.iter().filter(|field| field.mode != ParameterMode::In) {
                 let name = field_name(&field.name);
@@ -415,7 +442,6 @@ fn generate_slow_path_entry_point(out: &mut String, name: &str, abi: SlowPathAbi
             out.push_str("    control.0\n}\n");
         }
         SlowPathAbi::Record => {
-            out.push_str(bind_vm);
             record.bind_record(out);
             let _ = writeln!(out, "    {call}.0\n}}");
         }
