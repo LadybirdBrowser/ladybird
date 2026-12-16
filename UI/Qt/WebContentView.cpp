@@ -231,6 +231,8 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
     m_accessibility_manager = make<WebView::AccessibilityTreeManager>();
 
 #if defined(Q_OS_MACOS)
+    if (QGuiApplication::platformName() == "cocoa")
+        createWinId();
     install_accessibility(this);
 #else
     static bool accessibility_factory_installed = false;
