@@ -7,9 +7,10 @@ keep an eye out for our release announcements in the coming months.
 
 In the meantime, Windows developers can use other tools such as WSL2 to work on Ladybird.
 
-## Can I use browser extensions?
+## Can I use Ladybird as my daily driver, or for sensitive sites like online banking?
 
-We are currently still working on supporting browser extensions. The goal is to support existing extensions.
+You can, but it's at your own risk. Ladybird is alpha software and may have undiscovered security vulnerabilities and
+bugs that cause data loss. Keep this in mind before you enter passwords, payment details or other sensitive information.
 
 ## What makes Ladybird/[Ladybird Browser Initiative](https://ladybird.org/) different?
 
