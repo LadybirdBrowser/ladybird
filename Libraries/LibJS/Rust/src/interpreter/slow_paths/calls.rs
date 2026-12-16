@@ -8,14 +8,13 @@
 
 use ak::ScopeGuard;
 use core::cell::Cell;
-use core::ops::Deref;
 use libjs_abi::{ArgumentsKind, FunctionNamePrefix};
 
-use super::{strict_at, throw_error};
+use super::{ValueSlice, strict_at, throw_error};
 use crate::bytecode::feedback::call_feedback_flags;
 use crate::bytecode::op;
 use crate::bytecode::property_access::Strict;
-use crate::gc::root::{MarkedValues, MarkedVec};
+use crate::gc::root::MarkedVec;
 use crate::interpreter::runtime_functions::{
     SlowPathControl, asm_try, handle_asm_exception, unimplemented_runtime_function,
 };
@@ -1240,10 +1239,10 @@ impl<'vm> ArgumentStorage<'vm> {
         }
     }
 
-    pub(crate) fn values(&self) -> ArgumentValues<'_> {
+    pub(crate) fn values(&self) -> ValueSlice<'_> {
         match &self.rooted {
-            Some(rooted) => ArgumentValues::Rooted(rooted.values()),
-            None => ArgumentValues::Inline(&self.inline[..self.count]),
+            Some(rooted) => ValueSlice::Rooted(rooted.values()),
+            None => ValueSlice::Borrowed(&self.inline[..self.count]),
         }
     }
 }
@@ -1260,23 +1259,6 @@ impl Drop for ArgumentStorage<'_> {
             // NB: The writes are volatile so that they are not taken for dead stores.
             // SAFETY: The slot is a valid, aligned value of this storage.
             unsafe { core::ptr::write_volatile(slot, Value::UNDEFINED) };
-        }
-    }
-}
-
-/// The values of an ArgumentStorage, which it lends.
-pub(crate) enum ArgumentValues<'a> {
-    Inline(&'a [Value]),
-    Rooted(MarkedValues<'a, Value>),
-}
-
-impl Deref for ArgumentValues<'_> {
-    type Target = [Value];
-
-    fn deref(&self) -> &[Value] {
-        match self {
-            Self::Inline(values) => values,
-            Self::Rooted(values) => values,
         }
     }
 }
