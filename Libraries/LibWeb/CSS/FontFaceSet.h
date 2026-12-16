@@ -32,10 +32,6 @@ public:
     HTML::EnvironmentSettingsObject& relevant_settings_object();
 
     void set_is_pending_on_the_environment(bool);
-
-    // What the set does when a font in it starts to load, and when that load ended.
-    void font_started_loading(FontFaceState&);
-    void font_finished_loading(FontFaceState&, bool succeeded);
 };
 
 }

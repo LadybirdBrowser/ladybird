@@ -69,8 +69,6 @@ not change the realm of the static operations that still have it.
 Current `[NeedsSettingsObject]` members, each with what the settings object is
 used for:
 
-- The `FontFace` constructor: the environment of the new font face, which
-  creates its status promise in the principal realm.
 - The `OffscreenCanvas` constructor: the global object the canvas belongs to.
 - The `RTCPeerConnection` constructor: the global object of the connection.
 

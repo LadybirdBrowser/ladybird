@@ -6,30 +6,21 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/CSS/FontFaceState.h>
+#include <LibGC/Ptr.h>
+#include <LibWeb/Bindings/FontFace.h>
+#include <LibWeb/Bindings/RustInterface.h>
+#include <LibWeb/Export.h>
+#include <LibWeb/Forward.h>
 
 namespace Web::CSS {
 
-class FontFace final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(FontFace, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(FontFace);
+class WEB_API FontFace final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(FontFace, font_face)
 
 public:
-    using FontFaceSource = FontFaceState::FontFaceSource;
-
-    [[nodiscard]] static GC::Ref<FontFace> create_for_constructor(HTML::EnvironmentSettingsObject&, Utf16String family, FontFaceSource source, Bindings::FontFaceDescriptors const&);
     [[nodiscard]] static GC::Ref<FontFace> create(FontFaceState&);
 
-    FontFaceState& state() const { return m_state; }
-
-    void set_font_display_time_for_testing(u32 milliseconds) { m_state->set_font_display_time_for_testing(milliseconds); }
-
-private:
-    explicit FontFace(FontFaceState&);
-    virtual void visit_edges(GC::Cell::Visitor&) override;
-
-    NonnullRefPtr<FontFaceState> m_state;
+    FontFaceState& state() const;
 };
 
 }
