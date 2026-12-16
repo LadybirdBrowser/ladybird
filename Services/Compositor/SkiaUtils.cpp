@@ -19,7 +19,6 @@
 #include <LibGfx/RustFFI.h>
 #include <core/SkBitmap.h>
 #include <core/SkBlender.h>
-#include <core/SkCanvas.h>
 #include <core/SkColorFilter.h>
 #include <core/SkColorSpace.h>
 #include <core/SkData.h>
@@ -51,26 +50,6 @@ static_assert(to_underlying(PathVerb::Cubic) == to_underlying(SkPathVerb::kCubic
 static_assert(to_underlying(PathVerb::Close) == to_underlying(SkPathVerb::kClose));
 static_assert(sizeof(PathVerb) == sizeof(SkPathVerb));
 static_assert(sizeof(FloatPoint) == sizeof(SkPoint));
-
-void draw_tile_image_rect(SkCanvas& canvas, SkImage const& image, SkRect const& source_rect, SkRect const& target_rect, bool filtered, SkPaint const& paint)
-{
-    if (filtered) {
-        SkCanvas::ImageSetEntry tile(sk_ref_sp(&image), source_rect, target_rect, 1.0f, SkCanvas::kNone_QuadAAFlags);
-        canvas.experimental_DrawEdgeAAImageSet(&tile, 1, nullptr, nullptr, SkSamplingOptions { SkFilterMode::kLinear }, &paint, SkCanvas::kFast_SrcRectConstraint);
-        return;
-    }
-    // On the CPU, Skia copies the pixels of an image drawn at a whole pixel offset, but samples those of a source rect
-    // that does not start at the image's origin one by one through a shader, which is several times slower. A tile's
-    // pixels start inside its border, so the whole image is drawn instead, clipped to the target rect.
-    if (!image.isTextureBacked() && source_rect.width() == target_rect.width() && source_rect.height() == target_rect.height() && canvas.getTotalMatrix().isTranslate()) {
-        canvas.save();
-        canvas.clipRect(target_rect);
-        canvas.drawImage(&image, target_rect.x() - source_rect.x(), target_rect.y() - source_rect.y(), {}, &paint);
-        canvas.restore();
-        return;
-    }
-    canvas.drawImageRect(&image, source_rect, target_rect, {}, &paint, SkCanvas::kStrict_SrcRectConstraint);
-}
 
 SkMatrix to_skia_matrix(AffineTransform const& affine_transform)
 {

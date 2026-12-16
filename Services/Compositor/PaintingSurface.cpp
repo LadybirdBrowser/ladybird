@@ -452,6 +452,47 @@ sk_sp<SkImage> PaintingSurface::sk_image_snapshot() const
     return surface_impl.premultiplied_snapshot;
 }
 
+bool PaintingSurface::draw_into(SkCanvas& canvas, IntRect const& source_rect, IntRect const& target_rect, bool filtered, SkPaint const& paint) const
+{
+    auto const& surface_impl = impl();
+    auto& surface = *surface_impl.surface;
+    auto src = to_skia_rect(source_rect);
+    auto dst = to_skia_rect(target_rect);
+    auto const& matrix = canvas.getTotalMatrix();
+    bool can_draw_at_offset = !filtered && source_rect.size() == target_rect.size() && matrix.isTranslate();
+
+    // Let Skia sample the surface's texture directly when possible. This avoids keeping a backup copy of a
+    // wrapped texture for a snapshot and lets Skia order the read before any subsequent writes.
+    bool can_draw_surface = surface.recordingContext()
+        && !surface_impl.is_drawn_outside_skia
+        && !surface_impl.holds_unpremultiplied_pixels
+        && canvas.recordingContext() == surface.recordingContext()
+        && canvas.getSurface() != &surface;
+    if (can_draw_surface && can_draw_at_offset && SkScalarIsInt(matrix.getTranslateX()) && SkScalarIsInt(matrix.getTranslateY())) {
+        SkAutoCanvasRestore restore { &canvas, true };
+        canvas.clipRect(dst);
+        surface.draw(&canvas, dst.x() - src.x(), dst.y() - src.y(), {}, &paint);
+        return true;
+    }
+
+    auto image = sk_image_snapshot<sk_sp<SkImage>>();
+    if (!image)
+        return false;
+    if (filtered) {
+        SkCanvas::ImageSetEntry tile(image, src, dst, 1.0f, SkCanvas::kNone_QuadAAFlags);
+        canvas.experimental_DrawEdgeAAImageSet(&tile, 1, nullptr, nullptr, SkSamplingOptions { SkFilterMode::kLinear }, &paint, SkCanvas::kFast_SrcRectConstraint);
+    } else if (can_draw_at_offset && !image->isTextureBacked()) {
+        // On the CPU, drawing the whole image clipped to the target rect lets Skia copy the pixels instead of
+        // sampling them one by one through a shader when the source rect starts inside the tile's border.
+        SkAutoCanvasRestore restore { &canvas, true };
+        canvas.clipRect(dst);
+        canvas.drawImage(image, dst.x() - src.x(), dst.y() - src.y(), {}, &paint);
+    } else {
+        canvas.drawImageRect(image, src, dst, {}, &paint, SkCanvas::kStrict_SrcRectConstraint);
+    }
+    return true;
+}
+
 void PaintingSurface::set_holds_unpremultiplied_pixels()
 {
     impl().holds_unpremultiplied_pixels = true;
