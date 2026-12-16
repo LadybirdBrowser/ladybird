@@ -189,6 +189,9 @@ public:
         setGeometry(popover.geometry());
         show();
 
+        // AppKit would fade this window out over the popover as it closes, which doubles the shadow meanwhile.
+        disable_appkit_window_animations(*this);
+
         auto* animation = new QVariantAnimation(this);
         animation->setDuration(Motion::FAST);
         animation->setEasingCurve(Motion::enter_easing());
@@ -365,6 +368,7 @@ public:
         setAttribute(Qt::WA_DeleteOnClose);
         setGeometry(geometry);
         show();
+        disable_appkit_window_animations(*this);
 
         auto* animation = new QVariantAnimation(this);
         animation->setDuration(Motion::EXIT);
