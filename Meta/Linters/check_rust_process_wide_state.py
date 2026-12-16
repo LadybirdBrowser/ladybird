@@ -246,6 +246,7 @@ RENDER_STATE_ALLOWED = {
             "html/input_interaction.rs:INSERT_TEXT",
             "html/the_end.rs:DOM_CONTENT_LOADED",
             "html/the_end.rs:READY_STATE_CHANGE",
+            "layout/counters.rs:NAME",
             "namespace.rs:HTML",
             "namespace.rs:MATHML",
             "namespace.rs:SVG",
