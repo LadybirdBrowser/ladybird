@@ -1206,12 +1206,15 @@ fn reconcile(
     }
     // NB: A new anonymous box that holds a kept box, at any depth, is not new as a whole: the kept box noted its move
     //     above.
-    for &row in &new_top_rows {
-        if !new_wrappers_with_kept_rows.contains(&row) {
-            host.arena_mut().note_new_layout_subtree_attached(row);
-            state.fresh_subtree_roots.push(row);
-        }
-    }
+    let first_fresh = state.fresh_subtree_roots.len();
+    state.fresh_subtree_roots.extend(
+        new_top_rows
+            .iter()
+            .copied()
+            .filter(|row| !new_wrappers_with_kept_rows.contains(row)),
+    );
+    host.arena_mut()
+        .note_new_layout_subtrees_attached(state.fresh_subtree_roots[first_fresh..].iter().copied());
     // An anonymous box that took another over and whose children changed lays out again, as its list's box does.
     let mut changed_wrappers: HashSet<NodeSlotId> = HashSet::default();
     for row in &planned {
