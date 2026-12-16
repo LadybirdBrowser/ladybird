@@ -1,0 +1,9 @@
+Ladybird checks for stale layout just before reading the bounds
+of an accessibility node. The same check covers a cached record
+and a fresh one. The other engines also require current layout,
+but check at different points in the update.
+
+Blink’s AXObjectCacheImpl::SerializeAXUpdatesIfNeeded() reschedules
+serialization if layout isn’t clean. WebKit’s AXObjectCache defers
+the work or forces layout in performDeferredCacheUpdate(). Gecko’s
+NotificationController::WillRefresh() waits out interrupted reflow.
