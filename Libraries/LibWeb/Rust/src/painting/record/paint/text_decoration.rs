@@ -109,12 +109,17 @@ fn resolve_text_decoration_thickness(
         return one;
     };
     let text_reset = style.text_reset();
-    // https://drafts.csswg.org/css-text-decor-4/#valdef-text-decoration-thickness-auto
-    // The UA chooses an appropriate thickness for text decoration lines; see below.
     // https://drafts.csswg.org/css-text-decor-4/#valdef-text-decoration-thickness-from-font
     // If the first available font has metrics indicating a preferred underline width, use that width,
     // otherwise behaves as auto.
-    // FIXME: Implement this properly.
+    if text_reset.text_decoration_thickness_kind == 1
+        && let Some(thickness) =
+            first_available_font(arena, basis_node).and_then(|font| font.math_data().underline_thickness())
+    {
+        return CssPixels::nearest_value_for_f32(thickness).max(one);
+    }
+    // https://drafts.csswg.org/css-text-decor-4/#valdef-text-decoration-thickness-auto
+    // The UA chooses an appropriate thickness for text decoration lines; see below.
     if text_reset.text_decoration_thickness_kind != 2 {
         return glyph_height.scaled(0.1).max(one);
     }
