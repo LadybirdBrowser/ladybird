@@ -17,6 +17,7 @@ use libaudio_rust::sample_specification::SampleSpecification;
 use libipc_rust::transport::Transport;
 use libipc_rust::wire::Utf16String;
 use libmedia_rust::codec_id::CodecID;
+use libmedia_rust::demuxer::{DemuxerTrackReader, ScanStateChangeHandler};
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::incrementally_populated_stream::IncrementallyPopulatedStream;
 use libmedia_rust::video_decoder_registry::VideoDecoderSet;
@@ -406,6 +407,100 @@ fn media_source_removed_while_being_added_is_abandoned() {
     assert!(event_loop.pump_until(|| added_again.get(), Duration::from_seconds(2)));
     assert!(!settled.get());
     assert_eq!(manager.audio_tracks().len(), 1);
+}
+
+// A demuxer that reports the realtime start time it is given, and otherwise reads through another demuxer.
+struct RealtimeStartDemuxer {
+    inner: Arc<dyn Demuxer>,
+    start_time_realtime: Option<UnixDateTime>,
+}
+
+impl Demuxer for RealtimeStartDemuxer {
+    fn create_context_for_track(&self, track: &Track) -> DecoderErrorOr<Box<dyn DemuxerTrackReader>> {
+        self.inner.create_context_for_track(track)
+    }
+
+    fn get_tracks_for_type(&self, track_type: TrackType) -> DecoderErrorOr<Vec<Track>> {
+        self.inner.get_tracks_for_type(track_type)
+    }
+
+    fn get_preferred_track_for_type(&self, track_type: TrackType) -> DecoderErrorOr<Option<Track>> {
+        self.inner.get_preferred_track_for_type(track_type)
+    }
+
+    fn name(&self) -> String {
+        self.inner.name()
+    }
+
+    fn select_fast_seek_target_for_track(&self, track: &Track, target: Duration, mode: SeekMode) -> Duration {
+        self.inner.select_fast_seek_target_for_track(track, target, mode)
+    }
+
+    fn duration_of_track(&self, track: &Track) -> DecoderErrorOr<Duration> {
+        self.inner.duration_of_track(track)
+    }
+
+    fn total_duration(&self) -> DecoderErrorOr<Duration> {
+        self.inner.total_duration()
+    }
+
+    fn start_time_realtime(&self) -> Option<UnixDateTime> {
+        self.start_time_realtime
+    }
+
+    fn earliest_possible_position(&self) -> Duration {
+        self.inner.earliest_possible_position()
+    }
+
+    fn scan_state(&self) -> Arc<DemuxerScanState> {
+        self.inner.scan_state()
+    }
+
+    fn set_scan_state_change_handler(&self, event_loop: EventLoopHandle, handler: Option<ScanStateChangeHandler>) {
+        self.inner.set_scan_state_change_handler(event_loop, handler);
+    }
+}
+
+fn add_source_with_realtime_start(
+    event_loop: &ManuallyPumpedEventLoop,
+    manager: &PlaybackManager,
+    path: &str,
+    start_time_realtime: Option<UnixDateTime>,
+) -> Arc<dyn Demuxer> {
+    let demuxer: Arc<dyn Demuxer> = Arc::new(RealtimeStartDemuxer {
+        inner: create_test_demuxer(&load_test_file(path)),
+        start_time_realtime,
+    });
+    let (source_added, promise) = resolution_flag();
+    manager.add_media_source_from_demuxer(&demuxer, promise);
+    assert!(event_loop.pump_until(|| source_added.get(), Duration::from_seconds(2)));
+    demuxer
+}
+
+// The realtime start time comes from the first source that reports one. Sources added later do not replace it.
+#[test]
+fn the_first_realtime_start_time_of_the_added_sources_is_kept() {
+    let _installed_decoders = install_decoders();
+    install_video_decoders(vec![VideoDecoderSet::Registrations(ffmpeg_video_decoders())]);
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let manager = create_manager(&event_loop, PlaybackMode::Default);
+    let first_start_time = UnixDateTime::from_seconds_since_epoch(1_000_000);
+    let second_start_time = UnixDateTime::from_seconds_since_epoch(2_000_000);
+
+    add_source_with_realtime_start(
+        &event_loop,
+        &manager,
+        "Ogg/sine_opus_1005ms.ogg",
+        Some(first_start_time),
+    );
+    assert_eq!(manager.start_time_realtime(), Some(first_start_time));
+
+    let source_without_start_time = add_source_with_realtime_start(&event_loop, &manager, "vp9_in_webm.webm", None);
+    assert_eq!(manager.start_time_realtime(), Some(first_start_time));
+
+    manager.remove_media_source(&*source_without_start_time);
+    add_source_with_realtime_start(&event_loop, &manager, "vp9_in_webm.webm", Some(second_start_time));
+    assert_eq!(manager.start_time_realtime(), Some(first_start_time));
 }
 
 // Live media plays in real time whether or not any of it arrives.
