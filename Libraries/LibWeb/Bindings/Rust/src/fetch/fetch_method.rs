@@ -33,10 +33,11 @@ use crate::streams::readable_stream::{ReadableStream, readable_stream_cancel};
 unsafe extern "C" {
     /// Calls fetch given the request of the Request object and processResponse, which runs
     /// web_rust_fetch_method_process_response() given the fetch() call, with the settings object of the principal
-    /// realm of the fetch() call's relevant realm, and returns the controller. The response's body streams are
-    /// created by web_rust_fetch_method_create_body_stream().
+    /// realm of the fetch() call's relevant realm, and returns the controller. The host defined data is that of the
+    /// relevant realm. The response's body streams are created by web_rust_fetch_method_create_body_stream().
     fn web_fetch_fetch_for_fetch_method(
         settings_object: *mut c_void,
+        host_defined: *mut c_void,
         request_object: *mut c_void,
         fetch_call: *mut c_void,
     ) -> *mut c_void;
@@ -116,11 +117,13 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, request_o
     // NB: The settings object is used for the steps of fetching that are the same in every wrapper world. The body
     //     streams of the response are created in the relevant realm itself.
     let settings_object = settings_object_of_realm(vm, realm);
-    // SAFETY: The settings object, the Request object and the fetch() call are live, and LibWeb returns the live
-    //         controller.
+    let host_defined = realm.host_defined().expect("a realm of LibWeb has host defined data");
+    // SAFETY: The settings object, the host defined data, the Request object and the fetch() call are live, and LibWeb
+    //         returns the live controller.
     let controller = unsafe {
         CppFetchController::from_raw(web_fetch_fetch_for_fetch_method(
             settings_object.as_ptr(),
+            host_defined.as_ptr(),
             cell_into_abi(request_object),
             fetch_call.as_ptr().cast(),
         ))

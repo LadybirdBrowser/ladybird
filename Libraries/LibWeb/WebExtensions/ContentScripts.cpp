@@ -6,6 +6,8 @@
 
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
+#include <AK/JsonObject.h>
+#include <AK/JsonValue.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/ScopeGuard.h>
 #include <LibGC/Weak.h>
@@ -129,6 +131,25 @@ static GC::Cell& user_script_realm(DOM::Document& document, String const& extens
     return *web_bindings_realm_of_wrapper_world_for_window(document.window().ptr(), &world);
 }
 
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Content_scripts#xhr_and_fetch
+// In Manifest V2, the requests of content scripts to the files of their extension have the extension's origin, and the
+// Hub lets them load every file of it. In Manifest V3, they have the page's origin, as the page's own requests do.
+// NB: The world of a load of an extension has the same bootstrap data in every document, so it decides once.
+static Optional<URL::Origin> origin_of_extension_world(String const& api_bootstrap_json)
+{
+    auto bootstrap = JsonValue::from_string(api_bootstrap_json);
+    if (bootstrap.is_error() || !bootstrap.value().is_object())
+        return {};
+    auto const& object = bootstrap.value().as_object();
+    auto manifest = object.get_object("manifest"sv);
+    if (!manifest.has_value() || manifest->get_integer<u64>("manifest_version"sv) != 2u)
+        return {};
+    auto base_url = object.get_string("baseURL"sv).map([](auto const& url) { return URL::Parser::basic_parse(url); });
+    if (!base_url.has_value() || !base_url->has_value())
+        return {};
+    return (*base_url)->origin();
+}
+
 // Makes the script of the extension with the file, to run in the extension's wrapper world of the document, in the
 // page's own world, or in the world of a user script, or nothing if the document is no longer fully active.
 static GC::Ptr<HTML::ClassicScript> create_script(DOM::Document& document, String const& extension_uuid, u64 extension_load_serial, String const& api_bootstrap_json, ContentScriptFile const& file)
@@ -158,6 +179,8 @@ static GC::Ptr<HTML::ClassicScript> create_script(DOM::Document& document, Strin
     //     object with those of the load that replaced it.
     auto world_name = Utf16String::formatted("{}/{}", extension_uuid, extension_load_serial);
     auto& world = HTML::relevant_agent(document).extension_world(world_name);
+    if (!world.origin_is_decided())
+        world.decide_origin(origin_of_extension_world(api_bootstrap_json));
     auto* world_realm = web_bindings_realm_of_wrapper_world_for_window(window.ptr(), &world);
     // NB: The scripts of the extension get their API before the first of them runs. Those of a load that was replaced
     //     in the document do not run.

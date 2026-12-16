@@ -18,6 +18,12 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/Scripting/FetchClient.h>
 
+namespace Web::Bindings {
+
+class HostDefined;
+
+}
+
 namespace Web::Fetch::Fetching {
 
 enum class UseParallelQueue {
@@ -49,5 +55,8 @@ WEB_API NonnullRefPtr<Engine::FetchExecutor> create_inline_fetch_executor(Nonnul
 // or is stopped. report_network_activity, if given, hears the body's bytes and its end.
 WEB_API GC::Ptr<Infrastructure::Body> adopt_navigation_response_body(HTML::EnvironmentSettingsObject&, Infrastructure::Response&, Optional<Utf16String> const& request_server_top_level_site, Requests::RequestTransferLeaseKey, RefPtr<Infrastructure::FetchTimingInfo>, GC::Ref<GC::Function<void(Optional<StringView> error)>> on_network_settled, GC::Ptr<GC::Function<void(Engine::Event::TransportActivity::Activity)>> report_network_activity);
 WEB_API void clear_http_memory_cache();
+// A request that script of the realm with the host defined data makes, to a URL of the origin of the realm's wrapper
+// world, if the world has one, gets that origin rather than that of its client.
+WEB_API void give_request_origin_of_wrapper_world(Infrastructure::Request&, Bindings::HostDefined const&);
 
 }

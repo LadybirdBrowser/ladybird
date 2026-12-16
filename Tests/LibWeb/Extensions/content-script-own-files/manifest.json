@@ -1,0 +1,6 @@
+{
+    "manifest_version": 2,
+    "name": "Content script own files test extension",
+    "version": "1.0",
+    "content_scripts": [{ "matches": ["*://*.own-files.localhost/*"], "js": ["content.js"] }]
+}

@@ -13,6 +13,7 @@
 #include <LibGC/WeakHashMap.h>
 #include <LibGC/WeakHashSet.h>
 #include <LibGC/WeakInlines.h>
+#include <LibURL/Origin.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Bindings/Wrappable.h>
@@ -42,6 +43,16 @@ public:
     GC::Ptr<GC::Cell> bindings_data() const { return m_bindings_data; }
     void set_bindings_data(GC::Ref<GC::Cell> bindings_data) { m_bindings_data = bindings_data; }
 
+    // NB: An origin of the world's own, other than that of its window, which the requests of its script to URLs of that
+    //     origin have, as the security origin of an isolated world does in other browsers. Its owner decides it once.
+    Optional<URL::Origin> const& origin() const { return m_origin; }
+    bool origin_is_decided() const { return m_origin_is_decided; }
+    void decide_origin(Optional<URL::Origin> origin)
+    {
+        m_origin = move(origin);
+        m_origin_is_decided = true;
+    }
+
 private:
     virtual void visit_edges(Visitor&) override;
 
@@ -50,6 +61,8 @@ private:
     //     any other world's in the bindings data of the world, which every realm of the world shares.
     Type m_type { Type::Main };
     GC::Ptr<GC::Cell> m_bindings_data;
+    Optional<URL::Origin> m_origin;
+    bool m_origin_is_decided { false };
 };
 
 // NB: Whether the cell is of the principal realm of the window: the realm itself, or an object whose shape has it.

@@ -275,7 +275,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     did_change_picture_in_picture_video_size(Web::PageId page_id, Gfx::IntSize video_size) =|
     did_change_picture_in_picture_player_controls_visibility(Web::PageId page_id, bool shown) =|
     did_request_file(Web::PageId page_id, ByteString path, i32 request_id) =|
-    did_request_extension_resource(Web::PageId page_id, URL::URL url, ByteString method, Optional<Web::HTML::CrossProcessId> client_document_id, Optional<URL::URL> document_url, Optional<URL::URL> url_that_redirected, ByteString web_request_type, i32 request_id) =|
+    did_request_extension_resource(Web::PageId page_id, URL::URL url, ByteString method, Optional<Web::HTML::CrossProcessId> client_document_id, bool has_origin_of_url_unlike_client, Optional<URL::URL> document_url, Optional<URL::URL> url_that_redirected, ByteString web_request_type, i32 request_id) =|
     did_send_extension_api_request(Web::PageId page_id, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 request_id, String namespace_name, String function_name, String arguments_json) =|
     did_check_responsiveness(Web::PageId page_id, u64 token) =|
     // A command of a filter of webRequest.filterResponseData() of the document, see ExtensionWebRequests.h.
