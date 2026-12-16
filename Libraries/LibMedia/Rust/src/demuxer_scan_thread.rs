@@ -143,18 +143,21 @@ impl DemuxerScanThread {
                 continue;
             };
 
-            last_dispatched_state = new_state.clone();
             let scan_thread = self.clone();
-            handler_event_loop.deferred_invoke(move || {
+            let dispatched_state = new_state.clone();
+            let posted = handler_event_loop.deferred_invoke(move || {
                 let on_change = {
                     let mut handler_thread_state = scan_thread.handler_thread_state.lock().unwrap();
-                    handler_thread_state.main_thread_state = Arc::new(new_state);
+                    handler_thread_state.main_thread_state = Arc::new(dispatched_state);
                     handler_thread_state.on_change.clone()
                 };
                 if let Some(on_change) = on_change {
                     on_change();
                 }
             });
+            if posted {
+                last_dispatched_state = new_state;
+            }
         }
     }
 }
@@ -164,7 +167,8 @@ mod tests {
     use super::*;
     use crate::media_stream::{AvailableRangesChangeObserver, ByteRange, MediaStreamCursor};
     use ak::time::Duration;
-    use libcore_rust::test_support::{ManuallyPumpedEventLoop, TEST_TIME_LIMIT};
+    use libcore_rust::event_loop_handle::{EventLoop, EventLoopTask};
+    use libcore_rust::test_support::{ManuallyPumpedEventLoop, TEST_TIME_LIMIT, TimeLimit};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[derive(Default)]
@@ -262,5 +266,62 @@ mod tests {
 
         scan_thread.shutdown();
         assert!(stream.observer.lock().unwrap().is_none());
+    }
+
+    // A loop that has gone away, which takes no task.
+    struct GoneEventLoop {
+        refused_post_count: AtomicUsize,
+    }
+
+    impl EventLoop for GoneEventLoop {
+        fn post(&self, _: EventLoopTask) -> bool {
+            self.refused_post_count.fetch_add(1, Ordering::SeqCst);
+            false
+        }
+
+        fn post_after(&self, _: Duration, _: EventLoopTask) {}
+
+        fn thread(&self) -> ThreadId {
+            std::thread::current().id()
+        }
+    }
+
+    #[test]
+    fn a_scan_that_a_gone_event_loop_refused_is_delivered_to_the_next_one() {
+        let stream = Arc::new(ObservedStream::default());
+        stream.set_availability(10, false);
+        let scan_thread = DemuxerScanThread::start(
+            stream,
+            DemuxerScanState::default(),
+            Box::new(|availability| DemuxerScanState {
+                duration: Duration::from_seconds(availability.byte_ranges[0].end as i64),
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+
+        let gone_event_loop = Arc::new(GoneEventLoop {
+            refused_post_count: AtomicUsize::new(0),
+        });
+        scan_thread.set_change_handler(EventLoopHandle::new(gone_event_loop.clone()), Some(Box::new(|| {})));
+        let time_limit = TimeLimit::start();
+        while gone_event_loop.refused_post_count.load(Ordering::SeqCst) == 0 {
+            assert!(!time_limit.has_passed());
+            std::thread::yield_now();
+        }
+
+        let event_loop = ManuallyPumpedEventLoop::create();
+        let change_count = Arc::new(AtomicUsize::new(0));
+        let counted_changes = change_count.clone();
+        scan_thread.set_change_handler(
+            event_loop.handle(),
+            Some(Box::new(move || {
+                counted_changes.fetch_add(1, Ordering::SeqCst);
+            })),
+        );
+        assert!(event_loop.pump_until(|| change_count.load(Ordering::SeqCst) == 1, TEST_TIME_LIMIT));
+        assert_eq!(scan_thread.main_thread_state().duration, Duration::from_seconds(10));
+
+        scan_thread.shutdown();
     }
 }
