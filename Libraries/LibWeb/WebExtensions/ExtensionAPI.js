@@ -1069,13 +1069,43 @@
         });
     }
 
-    // runtime.connect() and tabs.connect(), whose arguments the Hub checks.
-    function connect(namespaceName, args, name, setsLastError) {
-        if (name !== undefined && typeof name !== "string")
-            throw new TypeErrorConstructor("The name of the port is not a string");
-        const state = makePort(name === undefined ? "" : name, undefined);
+    function messageOptionKeys(value) {
+        if (value === undefined || value === null) return [];
+        if (typeof value !== "object" || ArrayIsArray(value)) return null;
+        return ObjectKeys(value);
+    }
+
+    function normalizeConnectInfo(namespaceName, info) {
+        const keys = messageOptionKeys(info);
+        if (keys === null) throw new ErrorConstructor(`Incorrect argument types for ${namespaceName}.connect.`);
+
+        const invalid = reason =>
+            new ErrorConstructor(`Type error for parameter connectInfo (${reason}) for ${namespaceName}.connect.`);
+        const options = ObjectCreate(null);
+        for (let i = 0; i < keys.length; ++i) {
+            const key = keys[i];
+            let type;
+            if (key === "name" || (namespaceName === "tabs" && key === "documentId")) type = "string";
+            else if (namespaceName === "tabs" && key === "frameId") type = "integer";
+            else if (namespaceName === "runtime" && key === "includeTlsChannelId") type = "boolean";
+            else throw invalid(`Unexpected property "${key}"`);
+
+            const value = info[key];
+            if (value === undefined || value === null) continue;
+            if (type === "integer" ? !NumberIsInteger(value) : typeof value !== type)
+                throw invalid(`Error processing ${key}: Expected ${type} instead of ${JSONStringify(value)}`);
+            if (key === "frameId" && value < 0)
+                throw invalid(`Error processing frameId: Integer ${value} is too small (must be at least 0)`);
+            if (key !== "includeTlsChannelId") options[key] = value;
+        }
+        return options;
+    }
+
+    function connect(namespaceName, target, info, setsLastError) {
+        const options = normalizeConnectInfo(namespaceName, info);
+        const state = makePort(options.name ?? "", undefined);
         state.setsLastError = setsLastError;
-        const promise = request(namespaceName, "connect", args);
+        const promise = request(namespaceName, "connect", [target, options]);
         call(
             PromisePrototypeThen,
             promise,
@@ -1088,25 +1118,16 @@
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/connect
     // The arguments are ([extensionId,] [connectInfo]).
     function connectToExtension(args, setsLastError) {
-        let extensionId = null;
-        let connectInfo = null;
-        if (typeof args[0] === "string") {
-            extensionId = args[0];
-            connectInfo = args[1] ?? null;
-        } else {
-            connectInfo = args[0] ?? null;
-        }
-        const name = connectInfo === null ? undefined : connectInfo.name;
-        return connect("runtime", [extensionId, name === undefined ? null : { name }], name, setsLastError);
+        const first = args[0];
+        if (args.length === 1 && typeof first !== "string") return connect("runtime", null, first, setsLastError);
+        if (args.length > 2 || (first !== undefined && first !== null && typeof first !== "string"))
+            throw new ErrorConstructor("Incorrect argument types for runtime.connect.");
+        return connect("runtime", first || null, args[1], setsLastError);
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/connect
     function connectToTab(tabId, connectInfo, setsLastError) {
-        const info = connectInfo ?? null;
-        const name = info === null ? undefined : info.name;
-        const frameId = info === null ? undefined : info.frameId;
-        const documentId = info === null ? undefined : info.documentId;
-        return connect("tabs", [tabId, { name, frameId, documentId }], name, setsLastError);
+        return connect("tabs", tabId, connectInfo, setsLastError);
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onConnect
@@ -1614,13 +1635,16 @@
     // Whether the value can be the options of runtime.sendMessage(): null, undefined, or an object with no other
     // properties than the options.
     function isSendMessageOptions(value) {
-        if (value === undefined || value === null) return true;
-        if (typeof value !== "object" || ArrayIsArray(value)) return false;
-        const keys = ObjectKeys(value);
-        for (let i = 0; i < keys.length; ++i) {
-            if (keys[i] !== "includeTlsChannelId") return false;
-        }
-        return true;
+        const keys = messageOptionKeys(value);
+        if (keys === null) return false;
+        if (keys.length === 0) return true;
+        if (keys.length !== 1 || keys[0] !== "includeTlsChannelId") return false;
+        const includeTlsChannelId = value.includeTlsChannelId;
+        return (
+            includeTlsChannelId === undefined ||
+            includeTlsChannelId === null ||
+            typeof includeTlsChannelId === "boolean"
+        );
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/sendMessage
@@ -1629,12 +1653,14 @@
     //          a message to the extension itself is more common than sending options to another one.
     function normalizeSendMessageArguments(args) {
         if (args.length === 1) return [null, args[0], null];
-        if (args.length === 2) {
-            if (isSendMessageOptions(args[1])) return [null, args[0], args[1]];
-            return [args[0], args[1], null];
-        }
-        if (args.length === 3) return args;
-        throw new TypeErrorConstructor("runtime.sendMessage() takes one to three arguments");
+        if (args.length === 2 && isSendMessageOptions(args[1])) return [null, args[0], null];
+        if (args.length !== 2 && args.length !== 3)
+            throw new TypeErrorConstructor("runtime.sendMessage() takes one to three arguments");
+        const target = args[0];
+        if (target !== undefined && target !== null && typeof target !== "string")
+            throw new TypeErrorConstructor("The extension ID is not a string");
+        if (!isSendMessageOptions(args[2])) throw new TypeErrorConstructor("Invalid message options");
+        return [target || null, args[1], null];
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/update

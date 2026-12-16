@@ -3,6 +3,29 @@ missing receiver: Could not establish connection. Receiving end does not exist.,
 after disconnect: undefined
 missing receiver: Could not establish connection. Receiving end does not exist., lastError: Could not establish connection. Receiving end does not exist.
 after disconnect: undefined
+runtime.connect with 42: Error: Incorrect argument types for runtime.connect.
+tabs.connect with 42: Error: Incorrect argument types for tabs.connect.
+runtime.connect with "port": Error: Incorrect argument types for runtime.connect.
+tabs.connect with "port": Error: Incorrect argument types for tabs.connect.
+runtime.connect with null: port ""
+tabs.connect with null: port ""
+runtime.connect with []: Error: Incorrect argument types for runtime.connect.
+tabs.connect with []: Error: Incorrect argument types for tabs.connect.
+runtime.connect with {"name":42}: Error: Type error for parameter connectInfo (Error processing name: Expected string instead of 42) for runtime.connect.
+tabs.connect with {"name":42}: Error: Type error for parameter connectInfo (Error processing name: Expected string instead of 42) for tabs.connect.
+runtime.connect with {"unknown":true}: Error: Type error for parameter connectInfo (Unexpected property "unknown") for runtime.connect.
+tabs.connect with {"unknown":true}: Error: Type error for parameter connectInfo (Unexpected property "unknown") for tabs.connect.
+runtime.connect with {"name":null}: port ""
+tabs.connect with {"name":null}: port ""
+runtime.connect(42): Error: Incorrect argument types for runtime.connect.
+runtime.connect with no ID: port "test"
+runtime.connect with bad TLS option: Error: Type error for parameter connectInfo (Error processing includeTlsChannelId: Expected boolean instead of 1) for runtime.connect.
+tabs.connect with negative frame: Error: Type error for parameter connectInfo (Error processing frameId: Integer -1 is too small (must be at least 0)) for tabs.connect.
+tabs.connect with bad document: Error: Type error for parameter connectInfo (Error processing documentId: Expected string instead of 42) for tabs.connect.
+runtime.connect with an inherited name: port ""
+runtime.connect with a non-enumerable name: port ""
+tabs.connect with an inherited name and frame: port ""
+empty ID: local
 name: true, sender: undefined, error: null
 echo: {"echo":{"a":[1]},"sameObject":true,"senderId":true,"senderUrl":true,"senderTab":"object"}
 echo again: {"echo":"again","sameObject":true,"senderId":true,"senderUrl":true,"senderTab":"object"}
