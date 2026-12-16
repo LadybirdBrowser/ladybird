@@ -799,6 +799,8 @@ pub struct ExecutableJitState {
     uncounted_discard: Cell<Option<UncountedDiscard>>,
     /// The bytecode never changes, so snapshots find the loads of captured bindings once.
     pub(crate) captured_binding_loads: OnceCell<Box<[(EnvironmentCoordinate, u32)]>>,
+    /// The same, for the imports of a module.
+    pub(crate) import_loads: OnceCell<ImportLoads>,
     /// How the executable finds the hint of its function and what it learns for it, unless the "no-hints" option is given (see
     /// `jit::hints`).
     pub(crate) hint: OnceCell<Box<super::hints::ExecutableHint>>,
@@ -815,6 +817,15 @@ unsafe impl Trace for ExecutableJitState {
             unsafe { visitor.visit_owned(executable) };
         }
     }
+}
+
+/// The imports that an executable reads, each once.
+#[derive(Default)]
+pub(crate) struct ImportLoads {
+    /// The import indices that its GetImport instructions read.
+    pub(crate) imports: Vec<u32>,
+    /// The import index and the property key index of the GetById instructions that read a property of an import.
+    pub(crate) members: Vec<(u32, u32)>,
 }
 
 /// After this many exits, JIT code is discarded so that the executable can be recompiled with what the exits taught

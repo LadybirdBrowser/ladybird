@@ -554,7 +554,7 @@ impl SourceTextModule {
     }
 
     /// What the import entry `import_index` reads, or None while the module that it imports from has no environment.
-    fn import_target(&self, vm: &Vm, import_index: u32) -> Option<ExportTarget> {
+    pub(crate) fn import_target(&self, vm: &Vm, import_index: u32) -> Option<ExportTarget> {
         let import_index = import_index as usize;
         let imported_binding = self.imported_bindings.borrow()[import_index].clone();
         match imported_binding {
