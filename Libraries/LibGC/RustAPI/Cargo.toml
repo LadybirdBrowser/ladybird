@@ -10,6 +10,7 @@ crate-type = ["rlib"]
 #   python3 Meta/CMake/flatpak/generate-cargo-sources.py
 [dependencies]
 ak = { path = "../../../AK/Rust" }
+indexmap = "2"
 libgc_api_macros = { path = "macros" }
 
 [lints]

@@ -32,12 +32,6 @@
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
-namespace Web::ViewTransition {
-
-class ViewTransition;
-
-}
-
 namespace Web::CSS::StyleEngineFFI {
 
 struct StyleRuleCache;

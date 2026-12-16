@@ -23,10 +23,6 @@ GC_DEFINE_ALLOCATOR(SyntheticPseudoElement);
 GC_DEFINE_ALLOCATOR(SyntheticPseudoElementTreeNode);
 GC_DEFINE_ALLOCATOR(ElementReferencePseudoElement);
 
-SyntheticPseudoElement::SyntheticPseudoElement(CSS::PseudoElement type)
-    : m_type(type)
-{
-}
 SyntheticPseudoElement::SyntheticPseudoElement(CSS::PseudoElement type, GC::Ref<Element> originating_element)
     : m_type(type)
     , m_originating_element(originating_element)
@@ -150,10 +146,6 @@ void SyntheticPseudoElement::clear_computed_style(RefPtr<CSS::ComputedValues con
     republish_clip_path_references_if_needed(m_originating_element, type(), held_before, m_installed_style);
 }
 
-SyntheticPseudoElementTreeNode::SyntheticPseudoElementTreeNode(CSS::PseudoElement type)
-    : SyntheticPseudoElement(type)
-{
-}
 SyntheticPseudoElementTreeNode::SyntheticPseudoElementTreeNode(CSS::PseudoElement type, GC::Ref<Element> originating_element)
     : SyntheticPseudoElement(type, originating_element)
 {

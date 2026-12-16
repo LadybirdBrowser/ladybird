@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<style>
+    #box { width: 100px; height: 50px; view-transition-name: box; }
+</style>
+<div id="box"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        // A transition only advances when something else causes a rendering update.
+        requestAnimationFrame(function frame() { requestAnimationFrame(frame); });
+
+        const settle = async (name, promise) => {
+            try {
+                println(`${name}: fulfilled with ${await promise}`);
+            } catch (reason) {
+                println(`${name}: rejected with ${reason}`);
+            }
+        };
+        const report = async (title, transition) => {
+            println(title);
+            transition.ready.catch(() => {});
+            await settle("  updateCallbackDone", transition.updateCallbackDone);
+            await settle("  ready", transition.ready);
+            await settle("  finished", transition.finished);
+            println(`  active: ${document.activeViewTransition === transition}`);
+
+            // Leave the flush of the update callback queue that may have resumed this function.
+            await new Promise(resolve => setTimeout(resolve));
+        };
+
+        await report("no callback", document.startViewTransition());
+
+        let transition = document.startViewTransition(() => "ignored");
+        println(`active after start: ${document.activeViewTransition === transition}`);
+        println(`same promises: ${transition.ready === transition.ready && transition.finished === transition.finished}`);
+        await report("callback", transition);
+
+        await report("throwing callback", document.startViewTransition(() => { throw "thrown"; }));
+        await report("rejecting callback", document.startViewTransition(() => Promise.reject("rejected")));
+
+        transition = document.startViewTransition(() => println("skipped transition's callback"));
+        transition.skipTransition();
+        transition.skipTransition();
+        await report("skipTransition()", transition);
+
+        const first = document.startViewTransition();
+        const second = document.startViewTransition();
+        await report("replaced", first);
+        await report("replacing", second);
+
+        box.insertAdjacentHTML("afterend", `<div id="duplicate" style="view-transition-name: box">x</div>`);
+        await report("duplicate name", document.startViewTransition());
+        duplicate.remove();
+        done();
+    });
+</script>

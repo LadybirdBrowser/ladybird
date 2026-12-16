@@ -442,21 +442,6 @@ pub extern "C" fn web_webidl_promise_state(promise: *mut c_void) -> u8 {
     }
 }
 
-/// reject_promise(), for C++, with the reason that another promise, which is rejected, was rejected with:
-/// https://webidl.spec.whatwg.org/#reject
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_reject_promise_with_reason_of(promise: *mut c_void, rejected_promise: *mut c_void) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends live promises.
-    let (promise, rejected_promise) = unsafe { (promise_from_abi(promise), promise_from_abi(rejected_promise)) };
-    let rejected_promise = promise_object(rejected_promise);
-    assert!(
-        rejected_promise.state() == PromiseState::Rejected,
-        "the promise whose reason C++ asks for is rejected"
-    );
-    reject_promise(vm, promise, rejected_promise.result());
-}
-
 /// mark_promise_as_handled(), for C++: https://webidl.spec.whatwg.org/#mark-a-promise-as-handled
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webidl_mark_promise_as_handled(promise: *mut c_void) {

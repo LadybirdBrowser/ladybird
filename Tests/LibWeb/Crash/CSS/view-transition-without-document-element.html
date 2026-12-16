@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html class="test-wait">
+<iframe srcdoc="<p>child</p>"></iframe>
+<script>
+    window.onload = async () => {
+        const child = document.querySelector("iframe").contentDocument;
+        child.documentElement.remove();
+        requestAnimationFrame(function frame() { requestAnimationFrame(frame); });
+        await child.startViewTransition().ready;
+        document.documentElement.className = "";
+    };
+</script>
+</html>

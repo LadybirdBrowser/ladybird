@@ -72,8 +72,6 @@ WEB_API void reject_promise(Promise const&, GC::Ref<DOMException>);
 WEB_API void reject_promise(HTML::EnvironmentSettingsObject&, Promise const&, GC::Ref<DOMException>);
 WEB_API void reject_promise(Promise const&, SimpleException);
 WEB_API void reject_promise(HTML::EnvironmentSettingsObject&, Promise const&, SimpleException);
-// NB: Rejects the promise with the reason that another promise, which must be rejected, was rejected with.
-WEB_API void reject_promise_with_reason_of(Promise const&, Promise const& rejected_promise);
 WEB_API GC::Ref<Promise> react_to_promise(Promise const&, GC::Ptr<ReactionSteps> on_fulfilled_callback, GC::Ptr<ReactionSteps> on_rejected_callback);
 // NB: The steps take neither the value nor the reason, and return nothing, so the promise this returns is fulfilled
 //     with undefined.

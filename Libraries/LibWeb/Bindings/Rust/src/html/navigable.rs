@@ -29,6 +29,10 @@ impl CppNavigable {
         Self(unsafe { CppCell::from_raw(navigable) })
     }
 
+    pub(crate) fn as_ptr(&self) -> *mut c_void {
+        self.0.as_ptr()
+    }
+
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container-document
     pub(crate) fn container_document(&self) -> Option<CppDocument> {
         // SAFETY: The navigable is live, and LibWeb returns null or a live document.

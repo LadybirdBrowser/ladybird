@@ -972,12 +972,6 @@ class UIEvent;
 
 }
 
-namespace Web::ViewTransition {
-
-class ViewTransition;
-
-}
-
 namespace Web::WebAudio {
 
 class AudioBuffer;

@@ -1152,6 +1152,7 @@ pub(crate) use super::document_or_shadow_root::{
     picture_in_picture_element, pointer_lock_element, query_selector, query_selector_all, set_adopted_style_sheets,
     style_sheets,
 };
+pub(crate) use crate::view_transition::document_view_transitions::{active_view_transition, start_view_transition};
 
 /// https://drafts.csswg.org/cssom-view/#dom-document-caretpositionfrompoint
 pub(crate) fn caret_position_from_point(
