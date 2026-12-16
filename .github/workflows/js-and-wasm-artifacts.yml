@@ -29,7 +29,7 @@ jobs:
         toolchain: ['Clang']
         package_type: ['Linux-x86_64']
         runner_labels: ['["blacksmith-8vcpu-ubuntu-2404"]']
-        container: [&ci_container '{"image":"ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01"}']
+        container: [&ci_container '{"image":"ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01@sha256:29aa65d36daeedf9453856b3cf65175aea193b1ba6c845b82cc6c3c4b1857e81"}']
 
         include:
           - os_name: 'macOS'

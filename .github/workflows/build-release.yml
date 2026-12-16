@@ -146,7 +146,7 @@ jobs:
           - os_name: 'Linux'
             arch: 'x86_64'
             runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
-            container: '{"image":"ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01","options":"--ulimit core=1"}'
+            container: '{"image":"ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01@sha256:29aa65d36daeedf9453856b3cf65175aea193b1ba6c845b82cc6c3c4b1857e81","options":"--ulimit core=1"}'
 
     permissions:
       contents: read
@@ -166,7 +166,7 @@ jobs:
           - os_name: 'Linux'
             arch: 'arm64'
             runner_labels: '["blacksmith-16vcpu-ubuntu-2404-arm"]'
-            container: '{"image":"ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01","options":"--ulimit core=1"}'
+            container: '{"image":"ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01@sha256:29aa65d36daeedf9453856b3cf65175aea193b1ba6c845b82cc6c3c4b1857e81","options":"--ulimit core=1"}'
 
     permissions:
       contents: read
@@ -419,7 +419,7 @@ jobs:
             arch: 'x86_64'
             toolchain: 'Clang'
             runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
-            container: &noble_container '{"image":"docker.io/library/ubuntu:24.04","options":"--ulimit core=1"}'
+            container: &noble_container '{"image":"docker.io/library/ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18","options":"--ulimit core=1"}'
             archives: false
             windows_archives: false
             packages: 'DEB'
@@ -430,7 +430,7 @@ jobs:
             arch: 'x86_64'
             toolchain: 'Clang'
             runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
-            container: &ci_container '{"image":"ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01","options":"--ulimit core=1"}'
+            container: &ci_container '{"image":"ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01@sha256:29aa65d36daeedf9453856b3cf65175aea193b1ba6c845b82cc6c3c4b1857e81","options":"--ulimit core=1"}'
             archives: false
             windows_archives: false
             packages: 'DEB'
@@ -441,7 +441,7 @@ jobs:
             arch: 'x86_64'
             toolchain: 'Clang'
             runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
-            container: '{"image":"docker.io/library/fedora:44","options":"--ulimit core=1"}'
+            container: '{"image":"docker.io/library/fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e","options":"--ulimit core=1"}'
             archives: false
             windows_archives: false
             packages: 'RPM'
@@ -489,7 +489,7 @@ jobs:
             arch: 'arm64'
             toolchain: 'Clang'
             runner_labels: '["blacksmith-16vcpu-ubuntu-2404-arm"]'
-            container: '{"image":"docker.io/library/fedora:44","options":"--ulimit core=1"}'
+            container: '{"image":"docker.io/library/fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e","options":"--ulimit core=1"}'
             archives: false
             windows_archives: false
             packages: 'RPM'
@@ -537,7 +537,7 @@ jobs:
             profile: 'pgo-profile-Linux-x86_64'
 
     container: &flatpak_container
-      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-26.08@sha256:111099b6eb3dab58357243adadd105d897457245c735dda9f81e58e95622b766
       options: --privileged
 
     permissions: *release_permissions
