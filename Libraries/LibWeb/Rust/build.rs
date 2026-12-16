@@ -2920,14 +2920,11 @@ fn generate_element_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), 
 fn main() -> Result<(), Box<dyn Error>> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
-    generate(&manifest_dir, &out_dir)
+    println!("cargo:rerun-if-changed=build.rs");
+    generate_rust_sources(&manifest_dir, &out_dir)
 }
 
-pub fn generate(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn Error>> {
-    for input in ["build.rs", "cbindgen.toml", "src"] {
-        rerun_if_changed_recursively(&manifest_dir.join(input));
-    }
-
+fn generate_rust_sources(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn Error>> {
     generate_selector_pseudo_types(manifest_dir, out_dir)?;
     generate_property_metadata(manifest_dir, out_dir)?;
     generate_descriptor_metadata(manifest_dir, out_dir)?;
@@ -2939,7 +2936,18 @@ pub fn generate(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn Error
     generate_keywords(manifest_dir, out_dir)?;
     generate_css_enums(manifest_dir, out_dir)?;
     generate_transform_functions(manifest_dir, out_dir)?;
-    generate_node_classes(manifest_dir, out_dir)?;
+    generate_node_classes(manifest_dir, out_dir)
+}
+
+/// Generates the headers that C++ includes to call the crate.
+#[allow(dead_code, reason = "only the build script of ffi_headers generates the headers")]
+pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn Error>> {
+    for input in ["build.rs", "cbindgen.toml", "src"] {
+        rerun_if_changed_recursively(&manifest_dir.join(input));
+    }
+
+    // cbindgen reads some of the generated sources too.
+    generate_rust_sources(manifest_dir, out_dir)?;
 
     let base_config = cbindgen::Config::from_file(manifest_dir.join("cbindgen.toml"))?;
 
