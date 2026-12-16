@@ -259,7 +259,10 @@ pub fn parse_frame_header(
         let Some(uncommon_block_size_minus_1) = read_array(cursor)? else {
             return Ok(None);
         };
-        block_size = u16::from_be_bytes(uncommon_block_size_minus_1).wrapping_add(1);
+        let Some(uncommon_block_size) = u16::from_be_bytes(uncommon_block_size_minus_1).checked_add(1) else {
+            return Ok(None);
+        };
+        block_size = uncommon_block_size;
     } else if block_size_bits >= 0b1000 {
         block_size = 1 << block_size_bits;
     }
@@ -288,7 +291,10 @@ pub fn parse_frame_header(
 
     let mut sample_number = coded_number;
     if !variable_block_size {
-        sample_number = sample_number.wrapping_mul(u64::from(fixed_block_size));
+        let Some(first_sample_number) = sample_number.checked_mul(u64::from(fixed_block_size)) else {
+            return Ok(None);
+        };
+        sample_number = first_sample_number;
     }
 
     Ok(Some(FrameInfo {
