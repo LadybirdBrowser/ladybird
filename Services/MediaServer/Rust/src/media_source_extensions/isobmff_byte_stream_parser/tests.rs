@@ -6,6 +6,7 @@
 
 use super::ISOBMFFByteStreamParser;
 use crate::media_source_extensions::byte_stream_parser::{ByteStreamParser, SegmentType};
+use crate::tests::read_counting_cursor::ReadCountingCursor;
 use crate::tests::{hexadecimal, read_test_file};
 use ak::time::Duration;
 use libmedia_rust::codec_id::CodecID;
@@ -207,4 +208,49 @@ fn codecs_are_supported_as_the_byte_stream_format_allows() {
     assert!(isobmff_byte_stream_supports_codec("mp4a.6B", CodecID::MP3));
     assert!(!isobmff_byte_stream_supports_codec("mp3", CodecID::MP3));
     assert!(!isobmff_byte_stream_supports_codec("vorbis", CodecID::Vorbis));
+}
+
+// The File Type and Movie boxes of late_start_fragmented.mp4, and where the Movie box starts.
+fn late_start_fragmented_initialization_segment() -> (Vec<u8>, usize) {
+    let data = read_test_file("./buffered-ranges/late_start_fragmented.mp4");
+    let box_size_at = |position: usize| u32::from_be_bytes(data[position..position + 4].try_into().unwrap()) as usize;
+    let movie_position = box_size_at(0);
+    assert_eq!(&data[movie_position + 4..movie_position + 8], b"moov");
+    let movie_end = movie_position + box_size_at(movie_position);
+    (data[..movie_end].to_vec(), movie_position)
+}
+
+#[test]
+fn a_movie_box_is_not_parsed_until_it_is_buffered_to_its_declared_end() {
+    let (mut data, movie_position) = late_start_fragmented_initialization_segment();
+    let declared_movie_size = data.len() - movie_position + 1_000_000;
+    data[movie_position..movie_position + 4].copy_from_slice(&(declared_movie_size as u32).to_be_bytes());
+
+    let movie_content_position = movie_position + 8;
+    for buffered_size in (movie_content_position..=data.len()).step_by(16) {
+        let mut parser = ISOBMFFByteStreamParser::new();
+        let mut cursor = ReadCountingCursor::new(&data[..buffered_size]);
+        let error = parser.parse_initialization_segment(&mut cursor).unwrap_err();
+        assert_eq!(error.category(), DecoderErrorCategory::EndOfStream);
+        assert_eq!(cursor.position(), 0);
+        assert!(cursor.bytes_read <= movie_content_position);
+    }
+}
+
+#[test]
+fn a_corrupt_movie_box_is_an_error_once_it_is_buffered_to_its_declared_end() {
+    let (mut data, _) = late_start_fragmented_initialization_segment();
+    let movie_header_position = data.windows(4).position(|window| window == b"mvhd").unwrap();
+    // An unsupported Movie Header box version.
+    data[movie_header_position + 4] = 2;
+
+    let mut parser = ISOBMFFByteStreamParser::new();
+    let mut cursor = ReadonlyBytesCursor::new(&data[..data.len() - 1]);
+    let error = parser.parse_initialization_segment(&mut cursor).unwrap_err();
+    assert_eq!(error.category(), DecoderErrorCategory::EndOfStream);
+
+    let mut cursor = ReadonlyBytesCursor::new(&data);
+    let error = parser.parse_initialization_segment(&mut cursor).unwrap_err();
+    assert_eq!(error.category(), DecoderErrorCategory::Corrupted);
+    assert_eq!(cursor.position(), 0);
 }

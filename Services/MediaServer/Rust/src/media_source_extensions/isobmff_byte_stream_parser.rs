@@ -5,7 +5,7 @@
  */
 
 use crate::media_source_extensions::byte_stream_parser::{
-    ByteStreamParser, DemuxedCodedFrame, ParseMediaSegmentResult, SegmentType,
+    ByteStreamParser, DemuxedCodedFrame, ParseMediaSegmentResult, SegmentType, wait_until_buffered_to,
 };
 use ak::time::Duration;
 use libmedia_rust::coded_frame::CodedFrame;
@@ -413,6 +413,7 @@ impl ByteStreamParser for ISOBMFFByteStreamParser {
                     "ISO BMFF initialization segments must start with a File Type box",
                 ));
             }
+            wait_until_buffered_to(streamer.cursor(), file_type_header.end_position().unwrap())?;
             // FIXME: Run the append error algorithm if the File Type Box contains a major_brand or compatible_brand
             //        that we do not support.
             Reader::parse_file_type_box(&mut streamer, &file_type_header)?;
@@ -435,6 +436,7 @@ impl ByteStreamParser for ISOBMFFByteStreamParser {
 
             // ...followed by a single Movie Box (moov).
 
+            wait_until_buffered_to(streamer.cursor(), next_header.end_position().unwrap())?;
             let movie = Reader::parse_movie_box(&mut streamer, &next_header)?;
             streamer.seek_to_position(next_header.end_position().unwrap())?;
 

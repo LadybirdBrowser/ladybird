@@ -5,6 +5,7 @@
  */
 
 use super::*;
+use crate::tests::read_counting_cursor::ReadCountingCursor;
 use crate::tests::{HEVC_HDR10_PLUS_IN_SEI_SCENE_PEAKS, ScenePeakChecker, read_test_file};
 use libmedia_rust::frame_flags::has_flag;
 use libmedia_rust::readonly_bytes_cursor::ReadonlyBytesCursor;
@@ -804,4 +805,61 @@ fn media_segments_appended_in_small_pieces_give_the_same_frames_as_one_append() 
             timestamps_and_durations(&coded_frames)
         );
     }
+}
+
+// Where the data of the Track element starts in the initialization segment, after its two-octet size. The SeekHead
+// holds the Track element ID earlier on, so the last occurrence is the element.
+fn track_element_data_position(initialization_segment: &[u8]) -> usize {
+    let track_element_id = [0x16, 0x54, 0xae, 0x6b];
+    let position = initialization_segment
+        .windows(track_element_id.len())
+        .rposition(|window| window == track_element_id)
+        .unwrap();
+    assert_eq!(initialization_segment[position + 4] & 0xc0, 0x40);
+    position + 6
+}
+
+#[test]
+fn a_track_element_is_not_parsed_until_it_is_buffered_to_its_declared_end() {
+    let mut data = vp9_in_webm_initialization_segment();
+    let track_data_position = track_element_data_position(&data);
+    // The largest size that two octets can declare.
+    data[track_data_position - 2..track_data_position].copy_from_slice(&[0x7f, 0xfe]);
+
+    for buffered_size in track_data_position..=data.len() {
+        let mut parser = WebMByteStreamParser::new();
+        let mut cursor = ReadCountingCursor::new(&data[..buffered_size]);
+        let error = parser.parse_initialization_segment(&mut cursor).unwrap_err();
+        assert_eq!(error.category(), DecoderErrorCategory::EndOfStream);
+        assert_eq!(cursor.position(), 0);
+        assert!(cursor.bytes_read <= track_data_position);
+    }
+}
+
+#[test]
+fn a_corrupt_track_element_is_an_error_once_it_is_buffered_to_its_declared_end() {
+    let mut data = vp9_in_webm_initialization_segment();
+    let track_data_position = track_element_data_position(&data);
+    let track_data_size = usize::from(u16::from_be_bytes([
+        data[track_data_position - 2] & 0x3f,
+        data[track_data_position - 1],
+    ]));
+    let track_element_end = track_data_position + track_data_size;
+    // Give the Opus track the track number of the VP9 track.
+    let second_track_number = [0xd7, 0x81, 0x02];
+    let offset = data
+        .windows(second_track_number.len())
+        .position(|window| window == second_track_number)
+        .unwrap();
+    data[offset + 2] = 0x01;
+
+    let mut parser = WebMByteStreamParser::new();
+    let mut cursor = ReadonlyBytesCursor::new(&data[..track_element_end - 1]);
+    let error = parser.parse_initialization_segment(&mut cursor).unwrap_err();
+    assert_eq!(error.category(), DecoderErrorCategory::EndOfStream);
+
+    let mut cursor = ReadonlyBytesCursor::new(&data[..track_element_end]);
+    let error = parser.parse_initialization_segment(&mut cursor).unwrap_err();
+    assert_eq!(error.category(), DecoderErrorCategory::Corrupted);
+    assert_eq!(cursor.position(), 0);
 }

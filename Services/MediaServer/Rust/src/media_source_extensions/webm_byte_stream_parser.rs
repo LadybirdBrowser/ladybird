@@ -4,7 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use super::byte_stream_parser::{ByteStreamParser, DemuxedCodedFrame, ParseMediaSegmentResult, SegmentType};
+use super::byte_stream_parser::{
+    ByteStreamParser, DemuxedCodedFrame, ParseMediaSegmentResult, SegmentType, wait_until_buffered_to,
+};
 use ak::math::clamp_to;
 use ak::time::Duration;
 use libmedia_rust::codec_id::CodecID;
@@ -90,6 +92,17 @@ fn seek_cursor_to(cursor: &mut dyn MediaStreamCursor, position: usize) -> Decode
     cursor.seek(position as i64, StreamSeekMode::SetPosition)
 }
 
+// Leaves the streamer where it was. An element of unknown size is not waited for.
+fn wait_until_element_is_buffered(streamer: &mut Streamer<'_>) -> DecoderErrorOr<()> {
+    let size_position = streamer.position();
+    if let Some(size) = streamer.read_element_size()?
+        && let Some(end_position) = streamer.position().checked_add(size)
+    {
+        wait_until_buffered_to(streamer.cursor(), end_position)?;
+    }
+    streamer.seek_to_position(size_position)
+}
+
 impl WebMByteStreamParser {
     pub fn new() -> Self {
         Self::default()
@@ -142,6 +155,7 @@ impl WebMByteStreamParser {
                     return Err(DecoderError::corrupted("Found a duplicate Segment Information element"));
                 }
 
+                wait_until_element_is_buffered(streamer)?;
                 self.segment_information = Some(Reader::parse_segment_information_element(streamer)?);
                 found_segment_info = true;
             } else if child_element_id == TRACK_ELEMENT_ID {
@@ -154,6 +168,7 @@ impl WebMByteStreamParser {
                     return Err(DecoderError::corrupted("Found a duplicate Track element"));
                 }
 
+                wait_until_element_is_buffered(streamer)?;
                 self.track_entries.clear();
                 let track_entries = &mut self.track_entries;
                 Reader::parse_master_element(streamer, "Track", &mut |streamer, element_id| {

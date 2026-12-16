@@ -7,7 +7,7 @@
 use ak::time::Duration;
 use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::container_id::ContainerID;
-use libmedia_rust::decoder_error::DecoderErrorOr;
+use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::media_stream::MediaStreamCursor;
 use libmedia_rust::track::Track;
 
@@ -29,6 +29,17 @@ pub struct DemuxedCodedFrame {
 pub struct ParseMediaSegmentResult {
     pub completed_segment: bool,
     pub coded_frames: Vec<DemuxedCodedFrame>,
+}
+
+// Parsing an element only once all of it is buffered keeps each append from parsing it again from the start.
+pub fn wait_until_buffered_to(cursor: &dyn MediaStreamCursor, end_position: usize) -> DecoderErrorOr<()> {
+    if cursor.size().is_some_and(|size| size < end_position as u64) {
+        return Err(DecoderError::with_description(
+            DecoderErrorCategory::EndOfStream,
+            "The element is not buffered to its end yet",
+        ));
+    }
+    Ok(())
 }
 
 // https://w3c.github.io/media-source/#sourcebuffer-segment-parser-loop
