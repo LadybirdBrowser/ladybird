@@ -3641,7 +3641,7 @@ impl<'pass> GridFormattingContext<'pass> {
                 });
             }
             self.automatic_minimum_size(item, axis)
-        } else if minimum.is_min_content() {
+        } else if minimum.is_min_content() || minimum.is_fit_content() {
             return (min_content_contribution(), None);
         } else if minimum.is_max_content() {
             return (max_content_contribution(), None);

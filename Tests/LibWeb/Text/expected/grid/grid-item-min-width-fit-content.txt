@@ -1,0 +1,8 @@
+one track: 400, 400px
+two tracks: 200, 200px 200px
+percentage: 200, 200px 200px
+spanning: 200, 100px 100px 100px 100px
+min-content floor: 100, 100px 60px
+border box: 120, 120px 40px
+max-content: 800, 800px 0px
+empty: 200, 200px 200px
