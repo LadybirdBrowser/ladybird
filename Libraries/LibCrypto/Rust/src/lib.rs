@@ -39,6 +39,7 @@ pub use ml::{
     mldsa_read_public_key, mldsa_sign, mldsa_verify, mlkem_decapsulate, mlkem_encapsulate, mlkem_generate_key_pair,
     mlkem_private_key_from_seed, mlkem_public_bytes, mlkem_read_public_key,
 };
+pub use openssl::verify_detached_xpi_signature;
 pub use rsa::{
     RsaSignaturePadding, rsa_export_der, rsa_export_jwk_integer, rsa_export_public_exponent, rsa_generate_key_pair,
     rsa_key_from_components, rsa_key_is_valid, rsa_oaep_cipher, rsa_read_key_metadata, rsa_sign,
