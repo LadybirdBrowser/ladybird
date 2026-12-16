@@ -215,15 +215,7 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
     let branch_registers = generator.hold_registers();
 
     // i. Let _innerResult_ be ? Call(_next_, _iterator_, « _received_.[[Value]] »).
-    let call_feedback = generator.next_call_feedback();
-    generator.put(op::Call {
-        call_feedback,
-        dst: inner_result,
-        callee: next_method,
-        this_value: iterator,
-        argument_count: 1,
-        arguments: &[received.value],
-    });
+    generator.put_call(inner_result, next_method, iterator, &[received.value]);
 
     let inner_result_received_block = generator.new_label();
     generator.bind_label(inner_result_received_block);
@@ -280,36 +272,21 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
 
     // i. Let _throw_ be ? GetMethod(_iterator_, *"throw"*).
     let throw_method = generator.held_register();
-    let throw_key = generator.intern_property_key_text(utf16!("throw").into());
-    let cache = generator.next_property_lookup_cache();
-    generator.put(op::GetMethod {
-        dst: throw_method,
-        object: iterator,
-        property: throw_key,
-        cache,
-    });
-
-    // ii. If _throw_ is not *undefined*, then
     let throw_method_defined_block = generator.new_label();
     let throw_method_undefined_block = generator.new_label();
-    generator.put(op::JumpUndefined {
-        condition: throw_method,
-        true_target: throw_method_undefined_block,
-        false_target: throw_method_defined_block,
-    });
+    generator.put_get_method(
+        throw_method,
+        iterator,
+        utf16!("throw").into(),
+        throw_method_undefined_block,
+        throw_method_defined_block,
+    );
 
+    // ii. If _throw_ is not *undefined*, then
     generator.bind_label(throw_method_defined_block);
 
     // 1. Let _innerResult_ be ? Call(_throw_, _iterator_, « _received_.[[Value]] »).
-    let call_feedback = generator.next_call_feedback();
-    generator.put(op::Call {
-        call_feedback,
-        dst: inner_result,
-        callee: throw_method,
-        this_value: iterator,
-        argument_count: 1,
-        arguments: &[received.value],
-    });
+    generator.put_call(inner_result, throw_method, iterator, &[received.value]);
 
     // 3. NOTE: Exceptions from the inner iterator `throw` method are propagated. Normal completions from an inner `throw` method are processed similarly to an inner `next`.
     // NB: Steps 2 and 4 to 8 are steps a.ii to a.vii.
@@ -348,24 +325,17 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
 
     // ii. Let _return_ be ? GetMethod(_iterator_, *"return"*).
     let return_method = generator.held_register();
-    let return_key = generator.intern_property_key_text(utf16!("return").into());
-    let cache = generator.next_property_lookup_cache();
-    generator.put(op::GetMethod {
-        dst: return_method,
-        object: iterator,
-        property: return_key,
-        cache,
-    });
-
-    // iii. If _return_ is *undefined*, then
     let return_is_undefined_block = generator.new_label();
     let return_is_defined_block = generator.new_label();
-    generator.put(op::JumpUndefined {
-        condition: return_method,
-        true_target: return_is_undefined_block,
-        false_target: return_is_defined_block,
-    });
+    generator.put_get_method(
+        return_method,
+        iterator,
+        utf16!("return").into(),
+        return_is_undefined_block,
+        return_is_defined_block,
+    );
 
+    // iii. If _return_ is *undefined*, then
     generator.bind_label(return_is_undefined_block);
     // 1. If _generatorKind_ is ~async~, set _received_.[[Value]] to ? Await(_received_.[[Value]]).
     if is_async {
@@ -378,15 +348,7 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
 
     // iv. Let _innerReturnResult_ be ? Call(_return_, _iterator_, « _received_.[[Value]] »).
     let inner_return_result = inner_result;
-    let call_feedback = generator.next_call_feedback();
-    generator.put(op::Call {
-        call_feedback,
-        dst: inner_return_result,
-        callee: return_method,
-        this_value: iterator,
-        argument_count: 1,
-        arguments: &[received.value],
-    });
+    generator.put_call(inner_return_result, return_method, iterator, &[received.value]);
 
     // v. If _generatorKind_ is ~async~, set _innerReturnResult_ to ? Await(_innerReturnResult_).
     if is_async {
