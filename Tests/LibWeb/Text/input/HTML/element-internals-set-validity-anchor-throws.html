@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<style>
+    throwing-face { color: green; }
+    throwing-face:invalid { color: red; }
+</style>
+<script src="../include.js"></script>
+<div id="outside"></div>
+<throwing-face id="face"></throwing-face>
+<script>
+    test(() => {
+        customElements.define("throwing-face", class extends HTMLElement {
+            static formAssociated = true;
+            internals = this.attachInternals();
+        });
+
+        const face = document.getElementById("face");
+        const print = label => {
+            const { internals } = face;
+            println(
+                `${label}: valueMissing ${internals.validity.valueMissing}, message "${internals.validationMessage}", ` +
+                `:invalid ${face.matches(":invalid")}, color ${getComputedStyle(face).color}`
+            );
+        };
+        const setValidity = (...args) => {
+            try {
+                face.internals.setValidity(...args, document.getElementById("outside"));
+            } catch (error) {
+                println(error.name);
+            }
+        };
+
+        print("initially");
+        setValidity({ valueMissing: true }, "missing");
+        print("after throwing for an invalid element");
+        setValidity({}, "");
+        print("after throwing for a valid element");
+    });
+</script>

@@ -1,0 +1,5 @@
+initially: valueMissing false, message "", :invalid false, color rgb(0, 128, 0)
+NotFoundError
+after throwing for an invalid element: valueMissing true, message "missing", :invalid true, color rgb(255, 0, 0)
+NotFoundError
+after throwing for a valid element: valueMissing false, message "", :invalid false, color rgb(0, 128, 0)
