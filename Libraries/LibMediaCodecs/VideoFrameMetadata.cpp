@@ -85,7 +85,7 @@ bool VideoFrameMetadata::is_valid() const
         if (attached_alpha_bit_depth != 8 && attached_alpha_bit_depth != 10 && attached_alpha_bit_depth != 12)
             return false;
     }
-    return color_metadata.cicp.is_valid_or_unspecified();
+    return true;
 }
 
 VideoFrameMetadata VideoFrameMetadata::for_frame(VideoFrame const& frame)
