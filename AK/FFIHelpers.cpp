@@ -4,7 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AssertionFailure.h>
 #include <AK/Base64.h>
+#include <AK/ByteString.h>
 #include <AK/FFIHelpers.h>
 #include <AK/Forward.h>
 #include <AK/String.h>
@@ -198,6 +200,11 @@ extern "C" void ladybird_dealloc(void* pointer, size_t alignment)
 extern "C" void ladybird_release_unused_allocator_memory()
 {
     ak_kmalloc_collect();
+}
+
+extern "C" void ladybird_report_main_returned_error(u8 const* message, size_t length)
+{
+    AK::report_main_returned_error(ByteString { AK::ffi_string_view(message, length) }.characters());
 }
 
 extern "C" void* ladybird_realloc(void* pointer, size_t old_size, size_t new_size, size_t alignment)

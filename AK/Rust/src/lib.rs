@@ -810,6 +810,23 @@ pub fn release_idle_thread_memory() {
     unsafe { ladybird_release_idle_thread_memory() }
 }
 
+#[cfg(ladybird_links_ak)]
+unsafe extern "C" {
+    fn ladybird_report_main_returned_error(message: *const u8, length: usize);
+}
+
+/// Records the message in a crash report of the process as the error its main returned, for a process that is about to
+/// exit with a non-zero status without returning from main. Does nothing in a build that does not link AK.
+pub fn report_main_returned_error(message: &str) {
+    // SAFETY: The message is copied before this returns.
+    #[cfg(ladybird_links_ak)]
+    unsafe {
+        ladybird_report_main_returned_error(message.as_ptr(), message.len());
+    }
+    #[cfg(not(ladybird_links_ak))]
+    let _ = message;
+}
+
 /// Maps in, in one go, the pages of the room `vector` has past its elements for `additional` more, for writes about to
 /// fill it: a vector a large write grows into fresh memory then takes its pages at once rather than a fault at a time.
 /// Where the system cannot, the writes map them in as they come.

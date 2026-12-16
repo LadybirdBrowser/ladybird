@@ -6,6 +6,7 @@
 
 #include "CrashingChild.h"
 #include <AK/AssertionFailure.h>
+#include <AK/FFIHelpers.h>
 #include <AK/ScopeGuard.h>
 #include <LibCore/CrashReportData.h>
 #include <LibCore/StandardPaths.h>
@@ -577,6 +578,21 @@ TEST_CASE(error_returned_from_main)
     auto text = saved_report_text(*report, status).release_value();
     EXPECT(text.contains("Exit code: 1\n"sv));
     EXPECT(text.contains("Main returned error: landlock_restrict_self: Operation not permitted at startup (errno=1)\n"sv));
+}
+
+TEST_CASE(error_reported_from_rust_as_returned_from_main)
+{
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::VideoDecoderServer));
+    auto status = crash_child_running(*report, [] {
+        // Rust passes text that is not null-terminated.
+        auto message = "The client misbehaved: a note the server refuses, and more"sv;
+        ladybird_report_main_returned_error(reinterpret_cast<u8 const*>(message.characters_without_null_termination()), message.find(',').value());
+        _exit(1);
+    });
+    EXPECT(WIFEXITED(status));
+    auto text = saved_report_text(*report, status).release_value();
+    EXPECT(text.contains("Exit code: 1\n"sv));
+    EXPECT(text.contains("Main returned error: The client misbehaved: a note the server refuses\n"sv));
 }
 
 TEST_CASE(error_a_must_got)
