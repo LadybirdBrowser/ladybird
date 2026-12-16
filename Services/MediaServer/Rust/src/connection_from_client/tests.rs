@@ -460,6 +460,63 @@ fn requests_for_a_track_that_a_session_does_not_have_change_nothing_but_the_appl
 }
 
 #[test]
+fn a_video_sink_handle_that_is_reserved_again_is_misbehavior() {
+    let _installed_decoders = install_decoders();
+    let server = Server::create();
+    let (_, controller_peer) = server.connect_controller();
+    let (_, mut renderer) = server.connect_renderer(&controller_peer);
+
+    create_playback_session(&renderer, 1);
+    renderer.post(messages::CreateMediaStream { stream_id: 2 });
+    renderer.post(messages::AddMediaStreamSource {
+        session_id: 1,
+        stream_id: 2,
+    });
+    let data = read_test_file("vp9_in_webm.webm");
+    renderer.post(messages::SetMediaStreamExpectedSize {
+        stream_id: 2,
+        size: data.len() as u64,
+    });
+    renderer.post(messages::AddMediaStreamChunk {
+        stream_id: 2,
+        offset: 0,
+        data,
+    });
+    renderer.post(messages::CloseMediaStream { stream_id: 2 });
+    let video_track = renderer.wait_for(&server.event_loop, |message| match message {
+        ClientMessage::PlaybackSessionMediaSourceAdded(added) => Some(added.video_tracks[0].clone()),
+        ClientMessage::PlaybackSessionMediaStreamSourceFailed(failed) => {
+            panic!("The source failed: {}", failed.error.description())
+        }
+        _ => None,
+    });
+
+    let handle = VideoSinkHandle::new(u64::MAX - 1);
+    renderer.post(messages::ReserveVideoSink {
+        session_id: 1,
+        seek_request_id: 1,
+        track_identifier: video_track.identifier() as u64,
+        handle,
+        resume_ended_playback: false,
+    });
+    renderer.wait_for(&server.event_loop, |message| match message {
+        ClientMessage::PlaybackSessionStateChanged(changed) if changed.applied_seek_request_id == 1 => Some(()),
+        _ => None,
+    });
+    assert!(PlaybackManager::video_sink_handle_is_registered(handle));
+
+    renderer.post(messages::ReserveVideoSink {
+        session_id: 1,
+        seek_request_id: 2,
+        track_identifier: video_track.identifier() as u64,
+        handle,
+        resume_ended_playback: false,
+    });
+    renderer.wait_until_closed(&server.event_loop);
+    assert_eq!(take_termination_status(), Some(0));
+}
+
+#[test]
 fn eviction_requested_synchronously_answers_with_the_published_state() {
     let server = Server::create();
     let (_, controller_peer) = server.connect_controller();
