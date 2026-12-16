@@ -1,0 +1,4 @@
+focus a
+blur a
+focus c
+active: c

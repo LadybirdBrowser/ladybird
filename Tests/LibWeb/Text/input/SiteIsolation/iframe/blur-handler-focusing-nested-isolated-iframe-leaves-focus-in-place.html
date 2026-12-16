@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<input id="top-input">
+<script>
+    // While focus moves from a frame to the top-level document, the frame's blur handler focuses an isolated iframe
+    // inside the frame's own child iframe. That changes only the child's focused area: The top-level input keeps
+    // focus, and no frame gets it.
+    promiseTest(async () => {
+        const remoteUrl = new URL(
+            await httpTestServer().createEcho("GET", "/blur-focuses-nested-isolated-iframe", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><input><script>
+                    addEventListener("focus", () => top.postMessage("isolated iframe: window focus", "*"));
+                    addEventListener("message", () => top.postMessage("isolated iframe: hasFocus " + document.hasFocus(), "*"));
+                    top.postMessage("ready", "*");
+                <\/script>`,
+            })
+        );
+        remoteUrl.hostname = uniqueLocalhostHostname("blur-focuses-nested-isolated-iframe");
+
+        const messages = [];
+        let waiter = null;
+        window.addEventListener("message", event => {
+            messages.push(event.data);
+            if (waiter && String(event.data).startsWith(waiter.prefix))
+                waiter.resolve();
+        });
+        const waitFor = prefix => new Promise(resolve => (waiter = { prefix, resolve }));
+
+        const ready = waitFor("ready");
+        const frame = document.createElement("iframe");
+        frame.srcdoc = `<input id="frame-input"><iframe id="child" srcdoc='<iframe id="isolated" src="${remoteUrl}"></iframe>'></iframe>`;
+        document.body.appendChild(frame);
+        await ready;
+
+        const frameDocument = frame.contentDocument;
+        const child = frameDocument.getElementById("child");
+        const childDocument = child.contentDocument;
+        const isolated = childDocument.getElementById("isolated");
+        const frameInput = frameDocument.getElementById("frame-input");
+        frameInput.addEventListener("blur", () => isolated.focus(), { once: true });
+        frameInput.focus();
+        println(`frame input is active: ${frameDocument.activeElement === frameInput}`);
+
+        const topInput = document.getElementById("top-input");
+        topInput.focus();
+        println(`top input is active: ${document.activeElement === topInput}`);
+        println(`isolated iframe is the child's active element: ${childDocument.activeElement === isolated}`);
+        println(`frame hasFocus: ${frameDocument.hasFocus()}, child hasFocus: ${childDocument.hasFocus()}`);
+
+        const reported = waitFor("isolated iframe: hasFocus");
+        isolated.contentWindow.postMessage("report", "*");
+        await reported;
+        for (const message of messages.slice(1))
+            println(message);
+        println(`top input is still active: ${document.activeElement === topInput}`);
+    });
+</script>

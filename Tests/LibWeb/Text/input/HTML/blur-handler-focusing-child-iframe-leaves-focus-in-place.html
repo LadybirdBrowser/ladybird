@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<input id="top-input">
+<script>
+    // While focus moves from a frame to the top-level document, the frame's blur handler focuses an iframe of its own.
+    // That changes only the frame's focused area: The top-level input keeps focus, and the iframe's document never gets
+    // it.
+    asyncTest(done => {
+        const frame = document.createElement("iframe");
+        frame.srcdoc = `<input id="frame-input"><iframe id="child" srcdoc="<input>"></iframe>`;
+        frame.onload = () => {
+            const frameDocument = frame.contentDocument;
+            const child = frameDocument.getElementById("child");
+            const report = () => {
+                const childWindow = child.contentWindow;
+                const events = [];
+                childWindow.addEventListener("focus", () => events.push("child iframe: window focus"));
+                for (const type of ["focus", "focusin", "blur", "focusout"])
+                    child.addEventListener(type, () => events.push(`child iframe element: ${type}`));
+                const frameInput = frameDocument.getElementById("frame-input");
+                frameInput.addEventListener("blur", () => child.focus(), { once: true });
+                frameInput.focus();
+                println(`frame input is active: ${frameDocument.activeElement === frameInput}`);
+
+                const topInput = document.getElementById("top-input");
+                topInput.focus();
+                println(`top input is active: ${document.activeElement === topInput}`);
+                println(`child iframe is the frame's active element: ${frameDocument.activeElement === child}`);
+                println(`frame hasFocus: ${frameDocument.hasFocus()}`);
+                println(`child iframe hasFocus: ${childWindow.document.hasFocus()}`);
+                for (const event of events)
+                    println(event);
+                println(`top input is still active: ${document.activeElement === topInput}`);
+                done();
+            };
+            if (child.contentDocument && child.contentDocument.readyState === "complete")
+                report();
+            else
+                child.onload = report;
+        };
+        document.body.appendChild(frame);
+    });
+</script>

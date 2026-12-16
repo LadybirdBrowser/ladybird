@@ -1,0 +1,12 @@
+span: initially focused frame: true
+    top: A, frame: SPAN, followed: true
+focusout: initially focused frame: true
+    top: A, frame: SPAN, followed: true
+window-blur: initially focused frame: true
+    top: A, frame: SPAN, followed: true
+window-focus: initially focused frame: true
+    top: A, frame: BODY, followed: true
+async: initially focused frame: true
+    top: IFRAME, frame: SPAN, followed: false
+same-origin: initially focused frame: true
+    top: A, frame: SPAN, followed: true
