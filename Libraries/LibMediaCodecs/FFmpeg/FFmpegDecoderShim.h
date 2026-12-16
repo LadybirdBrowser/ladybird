@@ -164,6 +164,7 @@ MEDIACODECS_API void ladybird_media_ffmpeg_decoder_video_frame(Media::FFmpeg::FF
 MEDIACODECS_API void ladybird_media_ffmpeg_decoder_audio_frame(Media::FFmpeg::FFmpegDecoderSession const*, LadybirdMediaFFmpegAudioFrame*);
 // Gives the sample rate even when the channel layout has no channel map.
 MEDIACODECS_API LadybirdMediaFFmpegResult ladybird_media_ffmpeg_decoder_audio_frame_specification(Media::FFmpeg::FFmpegDecoderSession const*, i64* sample_rate, Audio::ChannelMap*);
+MEDIACODECS_API u32 ladybird_media_ffmpeg_decoder_audio_frame_plane_count_up_to(Media::FFmpeg::FFmpegDecoderSession const*, u32 maximum_plane_count);
 MEDIACODECS_API void ladybird_media_ffmpeg_decoder_flush(Media::FFmpeg::FFmpegDecoderSession*);
 MEDIACODECS_API void ladybird_media_ffmpeg_decoder_release_frame(Media::FFmpeg::FFmpegDecoderSession*);
 

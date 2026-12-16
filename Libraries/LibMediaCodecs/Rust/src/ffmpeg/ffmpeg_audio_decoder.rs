@@ -290,6 +290,19 @@ impl FFmpegAudioDecoder {
             return Err(channel_map_result.to_decoder_error());
         }
 
+        let channel_count = u32::from(channel_map.channel_count());
+        if frame.is_planar {
+            let plane_count = self.session.audio_frame_plane_count_up_to(channel_count);
+            if plane_count < channel_count {
+                return Err(DecoderError::format(
+                    DecoderErrorCategory::Corrupted,
+                    format_args!(
+                        "FFmpeg decoder created a frame with {plane_count} planes for {channel_count} channels"
+                    ),
+                ));
+            }
+        }
+
         self.frame_sample_specification = SampleSpecification::new(sample_rate as u32, channel_map);
         self.frame_timestamp = self.frame_end_timestamp;
         if frame.presentation_timestamp != FFMPEG_NO_TIMESTAMP {

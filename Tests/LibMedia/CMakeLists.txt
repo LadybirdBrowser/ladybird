@@ -4,6 +4,7 @@ set(TEST_SOURCES
     LoadBundledFFmpeg.cpp
     TestCICP.cpp
     TestFFmpegAudioConverter.cpp
+    TestFFmpegHelpers.cpp
     TestVideoEncoder.cpp
     TestVideoFramePool.cpp
 )

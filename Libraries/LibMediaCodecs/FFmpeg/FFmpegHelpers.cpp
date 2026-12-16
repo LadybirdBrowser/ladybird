@@ -70,4 +70,16 @@ CodingIndependentCodePoints coding_independent_code_points_of(FFmpegFunctions co
     return cicp;
 }
 
+u32 audio_frame_plane_count_up_to(FFmpegFunctions const& functions, AVFrame& frame, u32 maximum_plane_count)
+{
+    // av_frame_get_plane_buffer() returns null for a plane index at or past the frame's plane count.
+    auto has_plane = [&](u32 plane) { return functions.av_frame_get_plane_buffer(&frame, static_cast<int>(plane)) != nullptr; };
+    if (maximum_plane_count == 0 || has_plane(maximum_plane_count - 1))
+        return maximum_plane_count;
+    u32 plane_count = 0;
+    while (plane_count < maximum_plane_count && has_plane(plane_count))
+        plane_count++;
+    return plane_count;
+}
+
 }
