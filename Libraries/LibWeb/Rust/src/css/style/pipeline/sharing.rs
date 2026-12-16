@@ -51,6 +51,31 @@ enum Parents {
     },
 }
 
+/// Whether any selector tests an ID or class depends on the rule index alone.
+/// Remember recent answers within this pass so repeated elements do not have
+/// to search the segments of every sheet again for the same names.
+#[derive(Default)]
+pub(super) struct TestedNames {
+    entries: [Option<(Trigger, bool)>; 32],
+}
+
+impl TestedNames {
+    fn contains(&mut self, index: &RuleIndex, name: Trigger) -> bool {
+        let (Trigger::Class(atom) | Trigger::Id(atom)) = name else {
+            unreachable!("only IDs and classes enter the sharing key");
+        };
+        let slot = &mut self.entries[atom.0 as usize % self.entries.len()];
+        if let Some((held, answer)) = *slot
+            && held == name
+        {
+            return answer;
+        }
+        let answer = index.tests_name(name);
+        *slot = Some((name, answer));
+        answer
+    }
+}
+
 /// What two elements must agree on, besides the class prefix, custom states and parts, to share.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct SharingKey {
@@ -135,13 +160,14 @@ fn parents_of(
 pub(super) fn key_of(
     state: &RetainedState,
     index: &RuleIndex,
+    tested: &mut TestedNames,
     records: &Records<'_>,
     node: StyleNodeID,
     facts: &ElementFacts,
 ) -> Option<SharingKey> {
     let id = facts.id();
     if state.is_quirks_table(node)
-        || (id != StyleAtomID::NONE && index.tests_name(Trigger::Id(id)))
+        || (id != StyleAtomID::NONE && tested.contains(index, Trigger::Id(id)))
         || state.element_declarations.has_declarations(node)
         || state.projection.shadow_root_of(node).is_some()
         || !state.projection.part_hosts_of(node).is_empty()
@@ -165,7 +191,7 @@ pub(super) fn key_of(
     let classes = facts.classes();
     let (last_class, class_prefix_len) = classes
         .iter()
-        .rposition(|&class| index.tests_name(Trigger::Class(class)))
+        .rposition(|&class| tested.contains(index, Trigger::Class(class)))
         .map_or((StyleAtomID::NONE, 0), |i| (classes[i], i));
     Some(SharingKey {
         parents,

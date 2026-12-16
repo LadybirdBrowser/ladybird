@@ -596,6 +596,7 @@ struct Scratch<'a> {
     statistics: Statistics,
     substitutions: std::cell::RefCell<super::custom_properties::SubstitutionCache>,
     sharing: SharingCache,
+    tested_names: super::sharing::TestedNames,
     moved_names: super::custom_property_moves::MovedCustomProperties,
     /// The hashes of the keys of the elements and pseudo-elements whose computations waited on
     /// fonts or random base values, where the pass lets another with the same key, which mostly
@@ -646,6 +647,7 @@ impl<'a> Scratch<'a> {
             statistics: Statistics::default(),
             substitutions: Default::default(),
             sharing: SharingCache::default(),
+            tested_names: Default::default(),
             moved_names: Default::default(),
             waiting_keys: SmallVec::new(),
             own_declaration_lookups: OwnDeclarationLookups::default(),
@@ -902,7 +904,16 @@ impl<'a> Scratch<'a> {
         }
         let key = facts
             .filter(|_| backed.is_none() && context.uses_caches)
-            .and_then(|facts| super::sharing::key_of(state, context.index, context.records, node, facts));
+            .and_then(|facts| {
+                super::sharing::key_of(
+                    state,
+                    context.index,
+                    &mut self.tested_names,
+                    context.records,
+                    node,
+                    facts,
+                )
+            });
         // A rematched element already has all its matches, including the ones that
         // revalidate for style sharing. Only a fresh match needs the ancestor filter.
         if !rematched {

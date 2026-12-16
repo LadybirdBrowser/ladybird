@@ -368,8 +368,15 @@ pub(super) mod tests {
             // Seed a candidate the second item agrees with, holding the root's record.
             let state = context.state;
             let facts = state.projection.facts(nodes[2]).unwrap();
-            let key = super::super::super::sharing::key_of(state, context.index, context.records, nodes[2], facts)
-                .expect("the item can share");
+            let key = super::super::super::sharing::key_of(
+                state,
+                context.index,
+                &mut scratch.tested_names,
+                context.records,
+                nodes[2],
+                facts,
+            )
+            .expect("the item can share");
             let wrong = context.records.get_shared(nodes[0]).unwrap().clone();
             scratch.sharing = Default::default();
             scratch.sharing.insert(key, wrong, nodes[1], Default::default());
