@@ -954,7 +954,7 @@ mod tests {
     fn presentable_surface_with_rows(width: i32, colors_of_rows: &[[u8; 4]]) -> Rc<PresentableSurface> {
         const BGRA: f64 = 0x4247_5241 as f64;
         let height = colors_of_rows.len();
-        // SAFETY: The keys are constants of IOSurface.
+        // SAFETY: The keys are constants of IOSurface, and the numbers live until the dictionary has retained them.
         let properties = unsafe {
             CfRetained::dictionary(&[
                 (kIOSurfaceWidth, CfRetained::number(f64::from(width)).as_ptr()),

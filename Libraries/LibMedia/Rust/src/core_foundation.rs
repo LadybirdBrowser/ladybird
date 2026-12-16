@@ -177,8 +177,11 @@ impl CfRetained {
     }
 
     // An array of the objects, each of which it retains.
-    pub fn array(objects: &[CFTypeRef]) -> CfRetained {
-        // SAFETY: Callers hold the objects, the callbacks retain them, and the answer is a new array the caller owns.
+    // Every object must be live.
+    #[allow(clippy::missing_safety_doc)]
+    pub unsafe fn array(objects: &[CFTypeRef]) -> CfRetained {
+        // SAFETY: The caller passes live objects, the callbacks retain them, and the answer is a new array the caller
+        // owns.
         unsafe {
             CfRetained::adopt(CFArrayCreate(
                 std::ptr::null(),
@@ -191,10 +194,12 @@ impl CfRetained {
     }
 
     // A dictionary of the keys and values, each of which it retains.
-    pub fn dictionary(entries: &[(CFTypeRef, CFTypeRef)]) -> CfRetained {
+    // Every key and value must be live.
+    #[allow(clippy::missing_safety_doc)]
+    pub unsafe fn dictionary(entries: &[(CFTypeRef, CFTypeRef)]) -> CfRetained {
         let keys: Vec<CFTypeRef> = entries.iter().map(|(key, _)| *key).collect();
         let values: Vec<CFTypeRef> = entries.iter().map(|(_, value)| *value).collect();
-        // SAFETY: Callers hold the keys and values, and this adopts the new dictionary that the call creates.
+        // SAFETY: The caller passes live keys and values, and this adopts the new dictionary that the call creates.
         unsafe {
             CfRetained::adopt(CFDictionaryCreate(
                 std::ptr::null(),

@@ -304,7 +304,8 @@ impl Layer {
     /// The sublayers, bottom to top, replacing the ones it had.
     pub fn set_sublayers(&self, sublayers: &[&Layer]) {
         let pointers: Vec<CFTypeRef> = sublayers.iter().map(|layer| layer.as_ptr().cast_const()).collect();
-        let array = super::frameworks::CfRetained::array(&pointers);
+        // SAFETY: `sublayers` holds every layer.
+        let array = unsafe { super::frameworks::CfRetained::array(&pointers) };
         set!(self, "setSublayers:", array.as_ptr());
     }
 
@@ -346,7 +347,8 @@ impl Layer {
 
     pub fn set_filters(&self, filters: &[Id]) {
         let pointers: Vec<CFTypeRef> = filters.iter().map(|filter| filter.as_ptr().cast_const()).collect();
-        let array = super::frameworks::CfRetained::array(&pointers);
+        // SAFETY: `filters` holds every filter.
+        let array = unsafe { super::frameworks::CfRetained::array(&pointers) };
         set!(self, "setFilters:", array.as_ptr());
     }
 
@@ -537,7 +539,8 @@ impl Context {
     pub fn create() -> Option<Self> {
         let connection_id = main_window_server_connection_id_function()?;
         let class = context_class()?;
-        let options = super::frameworks::CfRetained::dictionary(&[]);
+        // SAFETY: The dictionary has no entries.
+        let options = unsafe { super::frameworks::CfRetained::dictionary(&[]) };
         // SAFETY: `+contextWithCGSConnection:options:` takes the connection and a dictionary, and answers an
         // autoreleased context, which this retains.
         let context = unsafe {
