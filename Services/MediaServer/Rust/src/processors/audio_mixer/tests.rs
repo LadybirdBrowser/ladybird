@@ -7,8 +7,6 @@
 
 use super::*;
 #[cfg(cpp_media_libraries)]
-#[cfg(cpp_media_libraries)]
-#[cfg(cpp_media_libraries)]
 use crate::producers::decoded_audio_producer::{DEFAULT_AUTO_SUSPEND_IDLE_TIMEOUT, DecodedAudioProducer};
 use crate::sinks::audio_output_factory::test_support::RecordingAudioProducer;
 #[cfg(cpp_media_libraries)]
