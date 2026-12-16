@@ -23,7 +23,7 @@ jobs:
       group: ${{ github.ref == 'refs/heads/master' && 'libjs-test262-master' || format('libjs-test262-{0}', github.run_id) }}
       cancel-in-progress: false
     container:
-      image: ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01
+      image: ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01@sha256:29aa65d36daeedf9453856b3cf65175aea193b1ba6c845b82cc6c3c4b1857e81
 
     steps:
       - name: Checkout LadybirdBrowser/ladybird

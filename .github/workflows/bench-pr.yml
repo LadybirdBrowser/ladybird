@@ -124,7 +124,7 @@ jobs:
             head=${LABELED_HEAD:-$(jq -r .head.sha pr.json)}
           fi
 
-          image=$(grep -o 'ghcr.io/ladybirdbrowser/ladybird-ci:[0-9.]*' .github/workflows/ci.yml | head -1)
+          image=$(grep -o 'ghcr.io/ladybirdbrowser/ladybird-ci:[0-9.]*@sha256:[0-9a-f]*' .github/workflows/ci.yml | head -1)
           if [ -z "$image" ]; then
             echo "::error::No ladybird-ci image named in ci.yml."
             exit 1
