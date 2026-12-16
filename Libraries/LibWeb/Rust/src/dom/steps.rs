@@ -45,6 +45,7 @@
 
 use super::element_core::ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION;
 use super::element_core::ELEMENT_HAS_CONTENT_EDITABLE_STATE;
+use super::element_core::ELEMENT_IS_CUSTOM;
 use super::element_core::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM;
 use super::element_core::ELEMENT_IS_INERT;
 use super::element_core::ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS;
@@ -352,6 +353,51 @@ pub(super) fn removing_steps_do_nothing(node: NodeRef, parent: NodeRef, parent_r
             ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS | ELEMENT_IS_INERT,
         )
     {
+        return false;
+    }
+    node.core().set_in_editable_subtree(false);
+    true
+}
+
+/// Whether removing an HTML element below the removed root only needs to clear the editable flag.
+/// The node has already been disconnected. Only the root checks for a pointer lock target in the subtree.
+/// Keep in sync with Node::removed_from(), Element::removed_from() and HTMLElement::removed_from().
+/// https://dom.spec.whatwg.org/#concept-node-remove-ext
+#[inline]
+pub(super) fn descendant_removing_steps_do_nothing(node: NodeRef) -> bool {
+    // Slots affect dir=auto. Of the HTML elements that can block rendering, link and style
+    // have removing steps of their own and script has post-connection steps.
+    let class = node.class_id();
+    if class.steps() & (NODE_CLASS_HAS_REMOVING_STEPS | NODE_CLASS_HAS_POST_CONNECTION_STEPS) != 0
+        || class == NodeClassId::HTMLSlotElement
+    {
+        return false;
+    }
+    let Some(html) = node.html_element_prefix() else {
+        return false;
+    };
+    let element = &html.element;
+    if element.core.flags()
+        & (ELEMENT_IS_FORM_ASSOCIATED_CUSTOM
+            | ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS
+            | ELEMENT_IS_INERT
+            | ELEMENT_IS_CUSTOM)
+        != 0
+        || element.core.shadow_root().is_some()
+        || node.is_connected()
+    {
+        return false;
+    }
+    // A name registered with the document and any custom highlight styles live in rare data.
+    // Anchor names come from the installed style. Leave animation cancellation to the callback.
+    // SAFETY: The prefix belongs to a live HTML element, unchanged during the checks.
+    if element.core.id().is_some()
+        || unsafe { element.has_rare_data() || element.has_animations() || element.installed_style().is_some() }
+    {
+        return false;
+    }
+    let document = node.document_core();
+    if document.focused_area() == Some(node) || document.has_top_layer_elements() || html.popover_is_showing() {
         return false;
     }
     node.core().set_in_editable_subtree(false);

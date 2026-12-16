@@ -2671,6 +2671,8 @@ public:
 
     static void run_removing_steps(Node* node, Node::IsSubtreeRoot is_subtree_root, Node* parent, Node* parent_root, bool was_tracked_by_style_engine)
     {
+        // NB: For plain HTML elements below the removed root, libweb_rust can leave out this call when only
+        //     the editable flag needs clearing, see descendant_removing_steps_do_nothing() in Rust/src/dom/steps.rs.
         auto* element = as_if<Element>(*node);
         // OPTIMIZATION: An element whose animations were never created has none to cancel.
         if (element && was_tracked_by_style_engine && element->element_animations_if_created())

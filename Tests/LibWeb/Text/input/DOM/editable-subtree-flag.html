@@ -97,6 +97,16 @@ test(() => {
     container.innerHTML = `<div contenteditable="plaintext-only"><p id="p16">text</p></div>`;
     println(`16a: ${document.getElementById("p16").isContentEditable}`);
 
+    // 17. Plain descendants lose inherited editability even when removed before the first style update
+    container.innerHTML = `<div contenteditable><section><p><span>text</span></p></section></div>`;
+    const section = container.firstElementChild.firstElementChild;
+    const span = section.firstElementChild.firstElementChild;
+    println(`17a: ${span.isContentEditable}`);
+    section.remove();
+    println(`17b: ${span.isContentEditable}`);
+    container.firstElementChild.append(section);
+    println(`17c: ${span.isContentEditable}`);
+
     // Clean up
     container.innerHTML = "";
 });
