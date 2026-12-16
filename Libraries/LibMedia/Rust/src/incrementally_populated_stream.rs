@@ -232,50 +232,47 @@ impl IncrementallyPopulatedStream {
         state.current_append_head = new_chunk_end;
         state.furthest_appended_chunk_end = state.furthest_appended_chunk_end.max(new_chunk_end);
 
-        let mut previous_chunk =
-            find_largest_not_above(&state.chunks, offset).map(|chunk| (chunk.offset(), chunk.end()));
+        let previous_chunk = find_largest_not_above(&state.chunks, offset)
+            .map(|chunk| (chunk.offset(), chunk.end()))
+            .filter(|&(_, previous_chunk_end)| previous_chunk_end >= offset);
 
-        // Add a new chunk to the collection if there's no overlapping previous chunk.
-        if previous_chunk.is_none_or(|(_, previous_chunk_end)| previous_chunk_end < offset) {
-            let new_chunk = DataChunk::new(offset, data.to_vec());
-            state.chunks.insert(offset, new_chunk);
-            previous_chunk = find_largest_not_above(&state.chunks, offset).map(|chunk| (chunk.offset(), chunk.end()));
-        } else if let Some((_, previous_chunk_end)) = previous_chunk
-            && previous_chunk_end >= new_chunk_end
-        {
-            // The chunk is fully covered by the existing chunk, skip until after it.
-            self.begin_new_request_while_locked(&mut state, previous_chunk_end);
-            return;
-        }
+        let chunk_offset = match previous_chunk {
+            Some((_, previous_chunk_end)) if previous_chunk_end >= new_chunk_end => {
+                // The chunk is fully covered by the existing chunk, skip until after it.
+                self.begin_new_request_while_locked(&mut state, previous_chunk_end);
+                return;
+            }
+            Some((previous_chunk_offset, _)) => previous_chunk_offset,
+            None => {
+                state.chunks.insert(offset, DataChunk::new(offset, Vec::new()));
+                offset
+            }
+        };
 
-        let (chunk_offset, _) = previous_chunk.unwrap();
-        {
-            let chunk = state.chunks.get_mut(&chunk_offset).unwrap();
-            let buffer = &mut chunk.data;
-
-            // Expand the existing chunk to contain this new data.
-            buffer.resize(new_chunk_end.wrapping_sub(chunk_offset) as usize, 0);
-            let offset_in_chunk = offset.wrapping_sub(chunk_offset) as usize;
-            buffer[offset_in_chunk..][..data.len()].copy_from_slice(data);
-        }
-
-        // Join the chunk to any following intersecting chunks.
+        // Copy only the new bytes that no chunk holds yet, joining the chunk to any following chunks they reach.
         loop {
-            let chunk_end = state.chunks[&chunk_offset].end();
-            let Some(next_chunk_offset) = find_smallest_above(&state.chunks, chunk_offset).map(DataChunk::offset)
+            let next_chunk_offset = find_smallest_above(&state.chunks, chunk_offset).map(DataChunk::offset);
+            let gap_end =
+                next_chunk_offset.map_or(new_chunk_end, |next_chunk_offset| next_chunk_offset.min(new_chunk_end));
+            let chunk = state.chunks.get_mut(&chunk_offset).unwrap();
+            let chunk_end = chunk.end();
+            if gap_end > chunk_end {
+                let gap_start_in_data = chunk_end.wrapping_sub(offset) as usize;
+                let gap_end_in_data = gap_end.wrapping_sub(offset) as usize;
+                chunk.data.extend_from_slice(&data[gap_start_in_data..gap_end_in_data]);
+            }
+
+            let chunk_end = chunk.end();
+            let Some(next_chunk_offset) = next_chunk_offset.filter(|&next_chunk_offset| next_chunk_offset <= chunk_end)
             else {
                 break;
             };
-            if next_chunk_offset > chunk_end {
-                break;
-            }
             let next_chunk = state.chunks.remove(&next_chunk_offset).unwrap();
             let chunk = state.chunks.get_mut(&chunk_offset).unwrap();
-            let joined_chunk_end = chunk.end().max(next_chunk.end());
-            let buffer = &mut chunk.data;
-            buffer.resize(joined_chunk_end.wrapping_sub(chunk_offset) as usize, 0);
-            let offset_in_chunk = next_chunk.offset().wrapping_sub(chunk_offset) as usize;
-            buffer[offset_in_chunk..][..next_chunk.data.len()].copy_from_slice(&next_chunk.data);
+            let overlap_size = chunk_end.wrapping_sub(next_chunk_offset) as usize;
+            if let Some(next_chunk_tail) = next_chunk.data.get(overlap_size..) {
+                chunk.data.extend_from_slice(next_chunk_tail);
+            }
         }
 
         let chunk_end = state.chunks[&chunk_offset].end();
