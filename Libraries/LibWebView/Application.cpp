@@ -205,6 +205,8 @@ struct ApplicationSettingsObserver final : public SettingsObserver {
     {
         if (id == ConfigVariableID::MaximumDiskCacheSize)
             Application::request_server_manager().disk_cache_settings_changed();
+        else if (id == ConfigVariableID::AllowUnsignedExtensions)
+            Application::extension_registry().set_allow_unsigned(Application::settings().config_variable_as_bool(id));
         else if (id == ConfigVariableID::DisableHighDynamicRangeSurfaces)
             Application::the().update_compositor_high_dynamic_range_surfaces();
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
@@ -872,6 +874,7 @@ void Application::initialize_extensions(ProfileOwnership ownership)
     auto ui_locale = m_settings->languages().is_empty() ? "en-US"_string : m_settings->languages().first();
     auto uuids_path = LexicalPath::join(profile().paths().data, "Extensions"sv, "ExtensionUUIDs.json"sv).string();
     m_extension_registry = make<ExtensionRegistry>(move(uuids_path), ui_locale);
+    m_extension_registry->set_allow_unsigned(settings().config_variable_as_bool(ConfigVariableID::AllowUnsignedExtensions));
 
     // NB: An installed extension never stops the browser from starting. One that cannot load is skipped. The ones that
     //     the user removed are deleted here, before any extension loads.

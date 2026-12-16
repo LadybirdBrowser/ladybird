@@ -184,6 +184,7 @@ enum class ConfigVariableID : u8 {
     SplitDownloadsWithoutValidators,
     RestartStalledConnections,
     DisableHighDynamicRangeSurfaces,
+    AllowUnsignedExtensions,
     OfferToTrustSelfSignedCertificates,
     OfferToTrustInvalidCertificates,
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
