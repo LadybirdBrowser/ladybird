@@ -311,13 +311,13 @@ impl PlacedOwner {
 pub(crate) struct CounterSource(Compare);
 
 /// The counters part of the state of a walk.
-pub(crate) struct CounterWalk {
+pub(crate) struct CounterWalk<'a> {
     plan: CounterPlan,
     levels: Vec<Level>,
     /// How many changes and holes the tape has.
     changes: u64,
     /// Where the next counter's name comes from, shared by the jobs of the build.
-    ids: Arc<AtomicU32>,
+    ids: &'a AtomicU32,
     list_item_name: CssString,
     /// Whether the walk lists owners that a build before stored a set for which it no longer needs.
     removes_stale_sets: bool,
@@ -326,8 +326,8 @@ pub(crate) struct CounterWalk {
     resolves_counters: bool,
 }
 
-impl CounterWalk {
-    pub(crate) fn new(ids: Arc<AtomicU32>, removes_stale_sets: bool, resolves_counters: bool) -> Self {
+impl<'a> CounterWalk<'a> {
+    pub(crate) fn new(ids: &'a AtomicU32, removes_stale_sets: bool, resolves_counters: bool) -> Self {
         Self {
             plan: CounterPlan::default(),
             levels: Vec::new(),
@@ -720,7 +720,7 @@ impl CounterWalk {
                     plan: CounterPlan::default(),
                     levels: Vec::new(),
                     changes: 0,
-                    ids: self.ids.clone(),
+                    ids: self.ids,
                     list_item_name: self.list_item_name.clone(),
                     removes_stale_sets: false,
                     resolves_counters: true,
@@ -765,13 +765,13 @@ impl CounterWalk {
 
 /// The own step of one owner: what its `counter-reset`, `counter-increment`, `counter-set` and list item do, in the
 /// order counter resolution does them, and what the counters its content uses instantiate.
-struct OwnStep<'w, 's> {
-    walk: &'w mut CounterWalk,
+struct OwnStep<'step, 'walk> {
+    walk: &'step mut CounterWalk<'walk>,
     /// How many of the inherited counters are those of the parent element's set.
     parent_count: usize,
     /// The owner's counters, once a step instantiated one.
     counters: Option<Vec<WalkCounter>>,
-    inherited: &'s WalkSet,
+    inherited: &'step WalkSet,
     owner: CounterOwner,
     /// Whether the step records what it changes on the tape, as the walk does and a look ahead at the steps of a run's
     /// children does not.
