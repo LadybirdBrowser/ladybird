@@ -1,0 +1,4 @@
+shadow disconnected: true
+light disconnected: true
+shadow child connected: false
+shadow child reconnected: true

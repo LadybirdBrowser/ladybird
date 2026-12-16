@@ -962,6 +962,12 @@ impl DocumentCore {
         self.style_flags.get() & DOCUMENT_STYLE_HAS_HAD_POINTER_BOUNDARY_TARGET != 0
     }
 
+    /// Whether the document's top layer contains an element.
+    #[inline(always)]
+    pub(super) fn has_top_layer_elements(&self) -> bool {
+        self.style_flags.get() & DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS != 0
+    }
+
     /// Sets whether the document's top layer contains an element, see DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS.
     #[inline(always)]
     pub(super) fn set_has_top_layer_elements(&self, value: bool) {

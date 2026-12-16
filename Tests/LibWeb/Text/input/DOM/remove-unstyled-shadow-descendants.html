@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        customElements.define("removal-probe", class extends HTMLElement {
+            disconnectedCallback() {
+                println(`${this.id} disconnected: ${!this.isConnected}`);
+            }
+        });
+
+        const root = document.createElement("div");
+        root.innerHTML = '<section><div></div><removal-probe id="light"></removal-probe></section>';
+        const host = root.firstChild.firstChild;
+        const shadow = host.attachShadow({ mode: "open" });
+        shadow.innerHTML = '<span><removal-probe id="shadow"></removal-probe></span>';
+        document.body.append(root);
+        root.remove();
+        println(`shadow child connected: ${shadow.firstChild.isConnected}`);
+        document.body.append(root);
+        println(`shadow child reconnected: ${shadow.firstChild.isConnected}`);
+    });
+</script>
