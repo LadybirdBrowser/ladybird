@@ -476,7 +476,7 @@ impl IncrementallyPopulatedStream {
     ) -> bool {
         let chunk = find_largest_not_above(&state.chunks, position).map(|chunk| (chunk.offset(), chunk.end()));
         let mut data_is_available = state.closed && position >= state.expected_size.unwrap();
-        if let Some((chunk_offset, chunk_end)) = chunk {
+        if !data_is_available && let Some((chunk_offset, chunk_end)) = chunk {
             assert!(position >= chunk_offset);
             let mut end = position.saturating_add(length);
             if state.closed && end > state.expected_size.unwrap() {
