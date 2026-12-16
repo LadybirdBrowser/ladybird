@@ -1,0 +1,52 @@
+Ladybird uses the same inline pieces for CSS masks and backgrounds.
+With “box-decoration-break: slice”, each line shows its part of the
+mask. With “clone”, each line gets a separate copy of the mask.
+
+Blink’s InlineBoxFragmentPainter::PaintMask() passes the mask layers
+to PaintFillLayers(). WebKit’s InlineBoxPainter::paintMask() calls
+paintFillLayers() with the inline box’s mask layers. Gecko paints
+each CSS mask layer in PaintMaskSurface() by calling nsCSSRendering::
+PaintStyleImageLayerWithSC(), which gets the positioning geometry
+from BoxDecorationRectForBackground().
+
+Ref/input/css-mask-inline.html renders in Chrome 159 and Firefox 151
+exactly as its reference does: a masked single-line span, the masked
+::after icon, a span wrapped with slice and with clone, and a masked
+span with a border. WebKit 26.5 matches too, except that it doesn’t
+repeat the mask on each line of the span with clone.
+
+For “mask-clip: no-clip”, Ladybird includes overflowing descendants
+in the painting area. Blink’s CSSMaskPainter::MaskBoundingBox() uses
+the layer’s bounds including its descendants. Gecko uses the dirty
+rect in nsCSSRendering::GetImageLayerClip(). WebKit handles the
+NoClip case in BackgroundPainter::paintFillLayer() but can still
+clip to the outer border shape. Ladybird follows the WPT here.
+
+Ladybird positions a mask on the inline even when only an absolute
+child paints. With no-clip, the mask covers the outline and the ink
+outside an inline whose overflow property doesn’t apply to it.
+
+Blink’s BackgroundImageGeometry::Calculate() skips the intersection
+with the paint rect for no-clip. Gecko’s GetImageLayerClip() uses the
+dirty rect. WebKit’s BackgroundPainter::paintFillLayerImpl() can clip
+a no-clip layer to the outer border shape when it rounds the corners.
+
+Chrome 159 and Firefox 151 match all three unmasked references, with
+an absolute child alone, overflow hidden, and a 10px outline. WebKit
+26.5 matches only the outline reference, including its offset case.
+
+Ladybird maps SVG content through each viewport before clipping it
+and including it in the bounds of a no-clip mask or an SVG filter.
+The transform includes the viewport’s position even without a viewBox.
+Absolutely positioned descendants use the containing block’s own
+coordinate space and skip its viewport transform.
+
+Blink’s LayoutSVGRoot::ComputeContentsVisualOverflow() maps the SVG
+bounds into the border box. Gecko’s SVGOuterSVGFrame::Reflow() adds
+the child’s ink overflow at its offset. In WebKit, RenderSVGRoot::
+layout() includes visual overflow when the viewport doesn’t clip it.
+
+Firefox 151.0 matches the reference for all six cases. Chrome 159.0
+and WebKit 26.5 clip all five rows with visible overflow. Ladybird
+follows CSS Masking here. With “mask-clip: no-clip”, the mask must
+cover the painted content outside the inline box, too.
