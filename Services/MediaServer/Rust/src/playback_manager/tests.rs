@@ -1240,6 +1240,25 @@ fn video_sinks_hear_of_the_clock_resuming_when_the_rate_leaves_zero_while_playin
     assert!(!edge.take_events().contains(&EdgeEvent::ClockResumed));
 }
 
+// Video sinks do not hear of the clock resuming while playback is starting, because the clock is paused until Playing.
+#[test]
+fn video_sinks_do_not_hear_of_the_clock_resuming_while_playback_is_starting() {
+    let (playback, _, edge) = VideoPlayback::create_with_edge(true);
+    let manager = &playback.manager;
+    manager.start();
+    manager.play();
+    assert_eq!(manager.state(), PlaybackState::Starting);
+    edge.take_events();
+
+    manager.set_playback_rate(0.0);
+    manager.set_playback_rate(1.0);
+    assert!(!edge.take_events().contains(&EdgeEvent::ClockResumed));
+
+    edge.report(PipelineStatus::HaveData);
+    assert_eq!(manager.state(), PlaybackState::Playing);
+    assert!(edge.take_events().contains(&EdgeEvent::ClockResumed));
+}
+
 // The settled flag is computed before the handler runs, so the state change that settles playback carries it, and the
 // change of the flag is dispatched after it.
 #[test]
