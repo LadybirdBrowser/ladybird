@@ -33,6 +33,7 @@ mod elements;
 mod environments;
 mod globals;
 mod handling;
+mod imports;
 mod inlining;
 mod intrinsics;
 mod keyed;
@@ -1936,7 +1937,20 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     return Ok(None);
                 }
             }
-            Instruction::GetById { dst, base, cache, .. } => {
+            Instruction::GetImport { dst, import_index, .. } => {
+                if !self.try_build_get_import(dst, import_index)? {
+                    return Ok(None);
+                }
+            }
+            Instruction::GetById {
+                dst,
+                base,
+                property,
+                cache,
+            } => {
+                if self.try_build_get_namespace_export(dst, base, property)? {
+                    return Ok(Some(Flow::Continue));
+                }
                 if self.try_build_primitive_method(dst, base, cache)? {
                     return Ok(Some(Flow::Continue));
                 }

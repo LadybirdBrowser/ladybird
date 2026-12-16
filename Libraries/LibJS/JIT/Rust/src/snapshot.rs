@@ -124,6 +124,10 @@ pub struct ExecutableSnapshot {
     /// are mutable in every environment of their scope, so that the stores
     /// need not check that.
     pub mutable_bindings: List<EnvironmentCoordinate>,
+    /// What the imports that the `GetImport` instructions read give, as far as it is known.
+    pub imports: List<ImportSnapshot>,
+    /// What the exports give that `GetById` instructions read from imported module namespace objects.
+    pub namespace_exports: List<NamespaceExportSnapshot>,
     /// Whether this executable runs a builtin written in JavaScript. Its frames are
     /// set up like those of other builtins: with the environments of their
     /// caller's frame, and without a script or module.
@@ -249,6 +253,26 @@ pub enum GlobalCacheSnapshot {
         /// first value that is not undefined (see
         /// `Dependency::GlobalPropertyUnassigned`).
         assigned: bool,
+        value: GlobalValueSnapshot,
+    },
+}
+
+/// The index of an import, and what the import gives.
+pub type ImportSnapshot = (u32, ModuleBindingSnapshot);
+
+/// The encoded module namespace object and the index of the property key of an export, and what the export gives.
+pub type NamespaceExportSnapshot = (u64, u32, ModuleBindingSnapshot);
+
+/// What an import, or an export of a module namespace object, gives. Both name the same binding for good.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModuleBindingSnapshot {
+    /// Always this value: a module namespace object, or the value of an initialized immutable binding.
+    Constant(GlobalValueSnapshot),
+    /// The value of the mutable binding `index` of the module environment `environment`, which was initialized, and
+    /// held `value`.
+    Binding {
+        environment: CellId,
+        index: u32,
         value: GlobalValueSnapshot,
     },
 }
@@ -2003,6 +2027,8 @@ rows! {
     keyed_feedback: KeyedFeedbackSnapshot,
     captured_bindings: (EnvironmentCoordinate, GlobalValueSnapshot),
     mutable_bindings: EnvironmentCoordinate,
+    imports: ImportSnapshot,
+    namespace_exports: NamespaceExportSnapshot,
     object_shape_caches: Option<ObjectShapeCacheSnapshot>,
     closure_templates: Option<ClosureTemplateSnapshot>,
     lexical_environment_templates: Option<LexicalEnvironmentTemplateSnapshot>,

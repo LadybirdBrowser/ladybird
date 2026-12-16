@@ -547,6 +547,16 @@ before, loads of the binding stay plain loads; for a captured binding, that hold
 loads. Closures are counted where they are created (`SharedFunctionInstanceData::closure_count()`),
 so compiled code only copies closure templates of functions that have several closures already.
 
+**Imports.** An executable belongs to one module, whose imports name the same bindings for good once
+the module is linked, as do the exports of a module namespace object. The snapshot records what each
+import that the code reads gives (`ExecutableSnapshot::imports`), and each export that it reads from
+an imported namespace object (`ExecutableSnapshot::namespace_exports`), which needs no property
+lookup cache. Namespace objects, and the values of initialized immutable bindings, are constants
+without any check. A mutable binding, like that of a function declaration, is loaded from the
+environment of the module that declares it, as `LoadEnvironmentBinding` of a constant environment,
+so that stores of code inlined from that module are known to change it, and an object that it held is
+speculated on as above. Reads of bindings that were not initialized yet stay generic.
+
 **Methods of prototypes.** A property lookup cache entry that found an object in a prototype (like
 a method) is a constant to the builder. Where the prototype's shape watches the property's slot
 (`PropertyCacheEntrySnapshot::prototype_property_watchpoint`), the code depends on the slot's
