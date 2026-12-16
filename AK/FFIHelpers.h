@@ -41,6 +41,9 @@ void ladybird_release_idle_thread_memory();
 void ladybird_did_start_short_lived_thread();
 void ladybird_did_end_short_lived_thread();
 
+// As AK::report_main_returned_error(), for a message that is not null-terminated.
+void ladybird_report_main_returned_error(u8 const* message, size_t length);
+
 FlatPtr ladybird_utf16_string_create_uninitialized(size_t, bool has_latin1_storage);
 FlatPtr ladybird_utf16_fly_string_from_utf8(u8 const*, size_t);
 FlatPtr ladybird_utf16_fly_string_from_utf16(u16 const*, size_t);
