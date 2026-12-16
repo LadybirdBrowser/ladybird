@@ -5,6 +5,7 @@
  */
 
 use super::*;
+use libipc_rust::wire::{DecodeError, Decoder, Encoder};
 
 fn duration_bytes(seconds: i64, nanoseconds: u32) -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -89,7 +90,7 @@ fn published_states_with_an_unknown_append_state_are_refused() {
     bytes[APPEND_STATE_OFFSET] = 3;
     assert_eq!(
         decode::<PublishedState>(&bytes).unwrap_err(),
-        DecodeError::InvalidValue("IPC: Invalid append state")
+        DecodeError::InvalidValue("AppendState")
     );
 }
 
@@ -99,7 +100,7 @@ fn published_states_with_an_unknown_mode_are_refused() {
     bytes[MODE_OFFSET] = 2;
     assert_eq!(
         decode::<PublishedState>(&bytes).unwrap_err(),
-        DecodeError::InvalidValue("IPC: Invalid append mode")
+        DecodeError::InvalidValue("AppendMode")
     );
 }
 
@@ -122,23 +123,41 @@ fn truncated_published_states_are_refused() {
     );
 }
 
-#[test]
-fn append_modes_and_states_go_as_their_byte() {
+fn encode<T: Encode>(value: &T) -> Vec<u8> {
     let mut encoder = Encoder::new();
-    encoder.encode(&AppendMode::Segments).unwrap();
-    encoder.encode(&AppendMode::Sequence).unwrap();
-    encoder.encode(&AppendState::WaitingForSegment).unwrap();
-    encoder.encode(&AppendState::ParsingInitSegment).unwrap();
-    encoder.encode(&AppendState::ParsingMediaSegment).unwrap();
-    assert_eq!(encoder.finish().0, [0, 1, 0, 1, 2]);
-    assert_eq!(decode::<AppendMode>(&[1]), Ok(AppendMode::Sequence));
-    assert_eq!(decode::<AppendState>(&[2]), Ok(AppendState::ParsingMediaSegment));
-    assert_eq!(
-        decode::<AppendMode>(&[2]),
-        Err(DecodeError::InvalidValue("IPC: Invalid append mode"))
-    );
-    assert_eq!(
-        decode::<AppendState>(&[3]),
-        Err(DecodeError::InvalidValue("IPC: Invalid append state"))
-    );
+    encoder.encode(value).unwrap();
+    encoder.finish().0
+}
+
+#[test]
+fn append_modes_go_as_their_byte() {
+    for (byte, mode) in (0u8..).zip([AppendMode::Segments, AppendMode::Sequence]) {
+        assert_eq!(encode(&mode), [byte]);
+        assert_eq!(decode::<AppendMode>(&[byte]), Ok(mode));
+    }
+    for byte in 2..=u8::MAX {
+        assert_eq!(
+            decode::<AppendMode>(&[byte]),
+            Err(DecodeError::InvalidValue("AppendMode"))
+        );
+    }
+}
+
+#[test]
+fn append_states_go_as_their_byte() {
+    let states = [
+        AppendState::WaitingForSegment,
+        AppendState::ParsingInitSegment,
+        AppendState::ParsingMediaSegment,
+    ];
+    for (byte, state) in (0u8..).zip(states) {
+        assert_eq!(encode(&state), [byte]);
+        assert_eq!(decode::<AppendState>(&[byte]), Ok(state));
+    }
+    for byte in 3..=u8::MAX {
+        assert_eq!(
+            decode::<AppendState>(&[byte]),
+            Err(DecodeError::InvalidValue("AppendState"))
+        );
+    }
 }
