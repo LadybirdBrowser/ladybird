@@ -1761,39 +1761,21 @@ void FileDownloader::remove_inactive_download(u64 id)
     notify_download_removed(id, is_private);
 }
 
-Vector<u64> FileDownloader::prune_inactive_downloads(IsPrivate is_private)
+void FileDownloader::prune_inactive_downloads(IsPrivate is_private)
 {
-    return remove_inactive_downloads_created_since(UnixDateTime::earliest(), is_private);
+    remove_inactive_downloads_created_since(UnixDateTime::earliest(), is_private);
 }
 
-Vector<u64> FileDownloader::remove_inactive_downloads_created_since(UnixDateTime since, Optional<IsPrivate> only_of_session)
+void FileDownloader::remove_inactive_downloads_created_since(UnixDateTime since, Optional<IsPrivate> only_of_session)
 {
-    Vector<u64> removed_download_ids;
-    Vector<IsPrivate> removed_download_sessions;
-
-    for (size_t i = m_downloads.size(); i > 0; --i) {
-        auto const index = i - 1;
-        auto const id = m_downloads[index].id;
-        auto const is_private = m_downloads[index].is_private;
-        if (status_is_active(m_downloads[index].status))
-            continue;
-        if (m_downloads[index].created_time < since)
-            continue;
-        if (only_of_session.has_value() && is_private != *only_of_session)
-            continue;
-
-        forget_persisted_download(id);
-        m_active_downloads.remove(id);
-        m_retry_requests.remove(id);
-        m_downloads.remove(index);
-        removed_download_ids.append(id);
-        removed_download_sessions.append(is_private);
+    Vector<u64> ids;
+    for (auto const& download : m_downloads.in_reverse()) {
+        if (download.created_time >= since && (!only_of_session.has_value() || download.is_private == *only_of_session))
+            ids.append(download.id);
     }
 
-    for (size_t i = 0; i < removed_download_ids.size(); ++i)
-        notify_download_removed(removed_download_ids[i], removed_download_sessions[i]);
-
-    return removed_download_ids;
+    for (auto id : ids)
+        remove_inactive_download(id);
 }
 
 void FileDownloader::notify_download_added(Download const& download)
