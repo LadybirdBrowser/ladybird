@@ -1,0 +1,64 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    iframe, a { position: absolute; top: 0; left: 0; }
+    a { z-index: 1; padding: 10px; }
+</style>
+<a>Follow link</a>
+<script>
+    promiseTest(async () => {
+        const url = new URL(await httpTestServer().createEcho("GET", "/refocus", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!doctype html><span tabindex="0">Frame</span><script>
+                const span = document.querySelector("span");
+                const mode = location.hash.slice(1);
+                function refocus() {
+                    if (mode === "window-focus")
+                        window.focus();
+                    else
+                        span.focus();
+                    parent.postMessage("refocused", "*");
+                }
+                const target = mode === "window-blur" ? window : span;
+                const event = mode === "focusout" ? "focusout" : "blur";
+                target.addEventListener(event, () => mode === "async" ? setTimeout(refocus, 0) : refocus(), { once: true });
+                onmessage = () => parent.postMessage(document.activeElement.tagName, "*");
+                internals.grantTransientActivation();
+                span.focus();
+                parent.postMessage("ready", "*");
+            <\/script>`,
+        }));
+        const link = document.querySelector("a");
+        link.onfocusout = () => {
+            link.hidden = true;
+        };
+        const otherHost = location.hostname === "localhost" ? "127.0.0.1" : "localhost";
+        const nextMessage = () => new Promise(resolve => addEventListener("message", e => resolve(e.data), { once: true }));
+
+        for (const mode of ["span", "focusout", "window-blur", "window-focus", "async", "same-origin"]) {
+            url.hostname = mode === "same-origin" ? location.hostname : otherHost;
+            url.hash = mode;
+            const frame = document.createElement("iframe");
+            frame.src = url;
+            const ready = nextMessage();
+            document.body.append(frame);
+            await ready;
+            println(`${mode}: initially focused frame: ${document.activeElement === frame}`);
+
+            link.hidden = false;
+            link.href = "#" + mode;
+            const refocused = nextMessage();
+            internals.mouseDown(15, 15);
+            await refocused;
+            internals.mouseUp(15, 15);
+            if (!link.hidden)
+                await waitForCondition(() => location.hash === link.hash);
+            const state = nextMessage();
+            frame.contentWindow.postMessage("state", "*");
+            const child = await state;
+            println(`    top: ${document.activeElement.tagName}, frame: ${child}, followed: ${location.hash === link.hash}`);
+            frame.remove();
+        }
+    });
+</script>

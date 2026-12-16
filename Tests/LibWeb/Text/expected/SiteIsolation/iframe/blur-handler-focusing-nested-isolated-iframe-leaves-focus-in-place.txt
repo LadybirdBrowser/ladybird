@@ -1,0 +1,6 @@
+frame input is active: true
+top input is active: true
+isolated iframe is the child's active element: true
+frame hasFocus: false, child hasFocus: false
+isolated iframe: hasFocus false
+top input is still active: true

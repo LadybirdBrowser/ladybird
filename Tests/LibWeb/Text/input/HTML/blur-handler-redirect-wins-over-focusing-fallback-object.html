@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<input id="a"><input id="c"><object id="o" tabindex="0"></object>
+<script>
+    // An object element with no content navigable is focused like any other element: A blur handler that focuses
+    // another element in the same document wins.
+    test(() => {
+        const a = document.getElementById("a");
+        const c = document.getElementById("c");
+        const o = document.getElementById("o");
+        for (const element of [a, c, o]) {
+            element.addEventListener("focus", () => println(`focus ${element.id}`));
+            element.addEventListener("blur", () => println(`blur ${element.id}`));
+        }
+        a.focus();
+        a.addEventListener("blur", () => c.focus(), { once: true });
+        o.focus();
+        println(`active: ${document.activeElement.id}`);
+    });
+</script>

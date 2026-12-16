@@ -1,0 +1,3 @@
+Child has focus: true
+Child input is active: true
+Child input value: x

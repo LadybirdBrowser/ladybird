@@ -1,0 +1,25 @@
+<!doctype html>
+<script src="../include.js"></script>
+<input id="outer">
+<iframe srcdoc="<input>"></iframe>
+<script>
+    promiseTest(async () => {
+        const frame = document.querySelector("iframe");
+        const loaded = frame.contentDocument?.URL === "about:srcdoc" && frame.contentDocument.readyState === "complete";
+        if (!loaded)
+            await new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        const inner = frame.contentDocument.querySelector("input");
+        outer.focus();
+        outer.addEventListener("blur", () => outer.focus(), { once: true });
+        const rect = frame.getBoundingClientRect();
+        internals.click(rect.left + 20, rect.top + 20);
+        println(`Child has focus: ${frame.contentDocument.hasFocus()}`);
+        println(`Child input is active: ${frame.contentDocument.activeElement === inner}`);
+        const typed = new Promise(resolve => {
+            outer.oninput = inner.oninput = resolve;
+        });
+        internals.sendTextThroughUIProcess("x");
+        await typed;
+        println(`Child input value: ${inner.value}`);
+    });
+</script>
