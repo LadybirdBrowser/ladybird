@@ -9,7 +9,7 @@
 #include <LibMediaCodecs/FFmpeg/FFmpegD3D12VAVideoDecoder.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegFunctions.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegHardwareDecoderSession.h>
-#include <LibMediaCodecs/FFmpeg/FFmpegHardwareVideoDecoder.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegHardwareHelpers.h>
 
 #include <AK/Windows.h>
 #include <d3d12.h>
