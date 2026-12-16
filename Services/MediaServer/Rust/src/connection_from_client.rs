@@ -782,7 +782,7 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
             message.resume_ended_playback,
         )?;
         if let Some(channel) = self.video_presentation_connection.borrow_mut().as_mut() {
-            channel.connection.retry_pending_video_edges();
+            channel.connection.retry_pending_video_edge(message.handle);
         }
         Ok(())
     }

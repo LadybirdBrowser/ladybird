@@ -15,7 +15,7 @@ use libmedia_rust::gfx::Size;
 use libmedia_rust::media_time::MediaTimeReader;
 use libmedia_rust::thread_safe_weakable::ThreadSafeWeakable;
 use libmedia_rust::video_sink_handle::VideoSinkHandle;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::thread::ThreadId;
 
@@ -57,6 +57,8 @@ struct ConnectionState {
     has_died: bool,
 
     released_edge_pumps_with_lent_frames: HashMap<u64, Arc<RemoteVideoSink>>,
+    handles_with_edges: HashSet<VideoSinkHandle>,
+    pending_edge_ids_by_handle: HashMap<VideoSinkHandle, u64>,
     pending_edge_handles_by_edge_id: HashMap<u64, VideoSinkHandle>,
 }
 
@@ -88,6 +90,8 @@ impl VideoPresentationServerConnection {
                 playback_manager,
                 has_died: false,
                 released_edge_pumps_with_lent_frames: HashMap::new(),
+                handles_with_edges: HashSet::new(),
+                pending_edge_ids_by_handle: HashMap::new(),
                 pending_edge_handles_by_edge_id: HashMap::new(),
             },
             dispatcher,
@@ -107,18 +111,16 @@ impl VideoPresentationServerConnection {
     }
 
     // The presentation client may ask for an edge before the handle's registration reaches this process over another
-    // connection; such requests wait here until the host reports a registration.
-    pub fn retry_pending_video_edges(&mut self) {
-        let pending_edges = std::mem::take(&mut self.state.pending_edge_handles_by_edge_id);
-        for (edge_id, video_sink_handle) in pending_edges {
-            if self.state.playback_manager.has_video_sink_handle(video_sink_handle) {
-                self.state.create_registered_video_edge(video_sink_handle, edge_id);
-            } else {
-                self.state
-                    .pending_edge_handles_by_edge_id
-                    .insert(edge_id, video_sink_handle);
-            }
+    // connection; such a request waits here until the host reports the registration of its handle.
+    pub fn retry_pending_video_edge(&mut self, video_sink_handle: VideoSinkHandle) {
+        if !self.state.playback_manager.has_video_sink_handle(video_sink_handle) {
+            return;
         }
+        let Some(edge_id) = self.state.pending_edge_ids_by_handle.remove(&video_sink_handle) else {
+            return;
+        };
+        self.state.pending_edge_handles_by_edge_id.remove(&edge_id);
+        self.state.create_registered_video_edge(video_sink_handle, edge_id);
     }
 }
 
@@ -133,6 +135,8 @@ impl ConnectionState {
         }
         drop(edge_states);
         self.released_edge_pumps_with_lent_frames.clear();
+        self.handles_with_edges.clear();
+        self.pending_edge_ids_by_handle.clear();
         self.pending_edge_handles_by_edge_id.clear();
     }
 
@@ -249,6 +253,7 @@ impl ConnectionState {
                 actual_requested_seek_id: 0,
             },
         );
+        self.handles_with_edges.insert(video_sink_handle);
         let _ = self.shared.connection.post(client_messages::VideoEdgeReady {
             edge_id,
             time_reader: remote_edge.time_reader,
@@ -278,26 +283,22 @@ impl video_presentation_server::Handler for ConnectionState {
             video_sink_handle,
             edge_id,
         } = message;
+        if self.shared.edge_states.lock().unwrap().contains_key(&edge_id)
+            || self.pending_edge_handles_by_edge_id.contains_key(&edge_id)
         {
-            let edge_states = self.shared.edge_states.lock().unwrap();
-            if edge_states.contains_key(&edge_id) || self.pending_edge_handles_by_edge_id.contains_key(&edge_id) {
-                return Err(Misbehavior("create_video_edge: edge ID already exists"));
-            }
-            for edge_state in edge_states.values() {
-                if edge_state.handle == video_sink_handle {
-                    return Err(Misbehavior("create_video_edge: video sink handle already has an edge"));
-                }
-            }
+            return Err(Misbehavior("create_video_edge: edge ID already exists"));
         }
-        for pending_handle in self.pending_edge_handles_by_edge_id.values() {
-            if *pending_handle == video_sink_handle {
-                return Err(Misbehavior(
-                    "create_video_edge: video sink handle already has a pending edge",
-                ));
-            }
+        if self.handles_with_edges.contains(&video_sink_handle) {
+            return Err(Misbehavior("create_video_edge: video sink handle already has an edge"));
+        }
+        if self.pending_edge_ids_by_handle.contains_key(&video_sink_handle) {
+            return Err(Misbehavior(
+                "create_video_edge: video sink handle already has a pending edge",
+            ));
         }
 
         if !self.playback_manager.has_video_sink_handle(video_sink_handle) {
+            self.pending_edge_ids_by_handle.insert(video_sink_handle, edge_id);
             self.pending_edge_handles_by_edge_id.insert(edge_id, video_sink_handle);
             return Ok(());
         }
@@ -307,11 +308,14 @@ impl video_presentation_server::Handler for ConnectionState {
 
     fn release_video_edge(&mut self, message: server_messages::ReleaseVideoEdge) -> Result<(), Misbehavior> {
         let server_messages::ReleaseVideoEdge { edge_id } = message;
-        self.pending_edge_handles_by_edge_id.remove(&edge_id);
+        if let Some(pending_handle) = self.pending_edge_handles_by_edge_id.remove(&edge_id) {
+            self.pending_edge_ids_by_handle.remove(&pending_handle);
+        }
         let Some(edge_state) = self.shared.edge_states.lock().unwrap().remove(&edge_id) else {
             return Ok(());
         };
         let handle = edge_state.handle;
+        self.handles_with_edges.remove(&handle);
         let pump = edge_state.pump;
         self.playback_manager.release_video_edge(handle, &pump);
 
