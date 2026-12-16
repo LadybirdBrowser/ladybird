@@ -21,7 +21,7 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::module::Module;
-use crate::runtime::module_environment::ModuleEnvironment;
+use crate::runtime::module_environment::ExportTarget;
 use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, MayInterfereWithIndexedPropertyAccess,
     ORDINARY_OBJECT_METHODS, ObjectMethods, PropertyLookupPhase,
@@ -34,25 +34,14 @@ use crate::runtime::realm::Realm;
 use crate::runtime::value::same_value;
 use crate::utf16::{Utf16View, to_utf16_fly_string};
 
-/// What an export of a module namespace object resolved to.
-#[derive(Clone, Copy, Trace)]
-enum ExportBinding {
-    Unresolved,
-    Namespace(Gc<Object>),
-    Binding {
-        environment: Gc<ModuleEnvironment>,
-        binding_index: usize,
-    },
-}
+/// The names of the exports, sorted, each with what it resolved to once it was read.
+struct Exports(IndexMap<Utf16FlyString, Cell<Option<ExportTarget>>, foldhash::fast::RandomState>);
 
-/// The names of the exports, sorted, each with the binding that it resolved to once it was read.
-struct Exports(IndexMap<Utf16FlyString, Cell<ExportBinding>, foldhash::fast::RandomState>);
-
-// SAFETY: Visits the binding of every export. The names are no cells.
+// SAFETY: Visits the target of every export. The names are no cells.
 unsafe impl Trace for Exports {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        for binding in self.0.values() {
-            binding.trace(visitor);
+        for target in self.0.values() {
+            target.trace(visitor);
         }
     }
 }
@@ -128,12 +117,7 @@ impl ModuleNamespaceObject {
                 MayInterfereWithIndexedPropertyAccess::Yes,
             ),
             module,
-            exports: Exports(
-                exports
-                    .into_iter()
-                    .map(|name| (name, Cell::new(ExportBinding::Unresolved)))
-                    .collect(),
-            ),
+            exports: Exports(exports.into_iter().map(|name| (name, Cell::new(None))).collect()),
         })
     }
 
@@ -150,7 +134,7 @@ impl ModuleNamespaceObject {
     }
 
     /// The export that a property key that is not a Symbol names, if any.
-    fn find_export(&self, property_key: &PropertyKey) -> Option<(&Utf16FlyString, &Cell<ExportBinding>)> {
+    fn find_export(&self, property_key: &PropertyKey) -> Option<(&Utf16FlyString, &Cell<Option<ExportTarget>>)> {
         if property_key.is_string() {
             return self.exports.0.get_key_value(property_key.as_string());
         }
@@ -161,6 +145,43 @@ impl ModuleNamespaceObject {
 
     fn is_export(&self, property_key: &PropertyKey) -> bool {
         self.find_export(property_key).is_some()
+    }
+
+    /// Steps 4 to 11 of [[Get]] for the export `export_name`, or None where step 11 throws.
+    // OPTIMIZATION: ResolveExport returns the same binding each time that it is called with the same name, so each
+    //               export is only resolved when it is first read, and `target` keeps what it resolved to.
+    fn resolve_export_target(
+        &self,
+        vm: &Vm,
+        export_name: &Utf16FlyString,
+        target: &Cell<Option<ExportTarget>>,
+    ) -> Option<ExportTarget> {
+        if target.get().is_some() {
+            return target.get();
+        }
+
+        // 4. Let m be O.[[Module]].
+        // 5. Let binding be m.ResolveExport(P).
+        let binding = self.module.resolve_export(vm, export_name);
+
+        // 6. Assert: binding is a ResolvedBinding Record.
+        assert!(binding.is_valid());
+
+        // 7. Let targetModule be binding.[[Module]].
+        // 8. Assert: targetModule is not undefined.
+        let target_module = binding.module.expect("a resolved binding has a module");
+
+        // 9. If binding.[[BindingName]] is namespace, then
+        let resolved = if binding.is_namespace() {
+            // a. Return GetModuleNamespace(targetModule).
+            ExportTarget::Namespace(target_module.get_module_namespace(vm))
+        } else {
+            // 10. Let targetEnv be targetModule.[[Environment]].
+            // 11. If targetEnv is empty, throw a ReferenceError exception.
+            ExportTarget::binding(target_module.environment()?, &binding.export_name)
+        };
+        target.set(Some(resolved));
+        Some(resolved)
     }
 
     // 10.4.6.1 [[GetPrototypeOf]] ( ), https://tc39.es/ecma262/#sec-module-namespace-exotic-objects-getprototypeof
@@ -331,59 +352,17 @@ impl ModuleNamespaceObject {
         // 2. Let exports be O.[[Exports]].
         // 3. If P is not an element of exports, return undefined.
         let namespace_object = as_module_namespace_object(object);
-        let Some((export_name, export_binding)) = namespace_object.find_export(property_key) else {
+        let Some((export_name, target)) = namespace_object.find_export(property_key) else {
             return Ok(Value::UNDEFINED);
         };
 
-        // OPTIMIZATION: ResolveExport returns the same binding each time that it is called with the same name, so each
-        //               export is only resolved when it is first read.
-        let (target_environment, binding_index) = match export_binding.get() {
-            ExportBinding::Namespace(namespace) => return Ok(Value::from_object(namespace)),
-            ExportBinding::Binding {
-                environment,
-                binding_index,
-            } => (environment, binding_index),
-            ExportBinding::Unresolved => {
-                // 4. Let m be O.[[Module]].
-                // 5. Let binding be m.ResolveExport(P).
-                let binding = namespace_object.module.resolve_export(vm, export_name);
-
-                // 6. Assert: binding is a ResolvedBinding Record.
-                assert!(binding.is_valid());
-
-                // 7. Let targetModule be binding.[[Module]].
-                // 8. Assert: targetModule is not undefined.
-                let target_module = binding.module.expect("a resolved binding has a module");
-
-                // 9. If binding.[[BindingName]] is namespace, then
-                if binding.is_namespace() {
-                    // a. Return GetModuleNamespace(targetModule)..
-                    let namespace = target_module.get_module_namespace(vm);
-                    export_binding.set(ExportBinding::Namespace(namespace));
-                    return Ok(Value::from_object(namespace));
-                }
-
-                // 10. Let targetEnv be targetModule.[[Environment]].
-                // 11. If targetEnv is empty, throw a ReferenceError exception.
-                let Some(environment) = target_module.environment() else {
-                    return vm.throw_completion(ErrorKind::ReferenceError, ErrorType::ModuleNoEnvironment, &[]);
-                };
-
-                let mut binding_index = None;
-                environment
-                    .has_binding(&binding.export_name, Some(&mut binding_index))
-                    .must();
-                let binding_index = binding_index.expect("the target module binds the name directly");
-                export_binding.set(ExportBinding::Binding {
-                    environment,
-                    binding_index,
-                });
-                (environment, binding_index)
-            }
+        // 4-11.
+        let Some(target) = namespace_object.resolve_export_target(vm, export_name, target) else {
+            return vm.throw_completion(ErrorKind::ReferenceError, ErrorType::ModuleNoEnvironment, &[]);
         };
 
         // 12. Return ? targetEnv.GetBindingValue(binding.[[BindingName]], true).
-        target_environment.get_binding_value_direct(vm, binding_index)
+        target.value(vm)
     }
 
     // 10.4.6.9 [[Set]] ( P, V, Receiver ), https://tc39.es/ecma262/#sec-module-namespace-exotic-objects-set-p-v-receiver
