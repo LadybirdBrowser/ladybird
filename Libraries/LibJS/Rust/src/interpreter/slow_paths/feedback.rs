@@ -123,12 +123,25 @@ pub fn record_keyed_bits(vm: &Vm, slot: u16, bits: u32) {
 /// Records the key and element kinds of a keyed access of `property` on `base`.
 pub fn record_keyed(vm: &Vm, slot: u16, base: Value, property: Value) {
     record_change_for_running_executable(vm, |feedback| {
-        let keyed = &feedback.keyed()[usize::from(slot)];
-        let old_bits = keyed.bits.get();
-        let new_bits = old_bits | keyed_bits(vm, keyed, base, property);
-        keyed.bits.set(new_bits);
-        new_bits != old_bits
+        record_keyed_access(vm, &feedback.keyed()[usize::from(slot)], base, property)
     });
+}
+
+/// Records the access and the result of a GetByValue, like record_keyed() and record_cache_value().
+pub fn record_get_by_value(vm: &Vm, instruction: &op::GetByValue, values: &op::GetByValueValues) {
+    record_change_for_running_executable(vm, |feedback| {
+        feedback.record_cache_value(u32::from(instruction.cache), values.dst.0);
+        let keyed = &feedback.keyed()[usize::from(instruction.keyed_feedback)];
+        record_keyed_access(vm, keyed, values.base, values.property)
+    });
+}
+
+/// Returns whether the feedback changed.
+fn record_keyed_access(vm: &Vm, keyed: &KeyedFeedback, base: Value, property: Value) -> bool {
+    let old_bits = keyed.bits.get();
+    let new_bits = old_bits | keyed_bits(vm, keyed, base, property);
+    keyed.bits.set(new_bits);
+    new_bits != old_bits
 }
 
 /// The keyed feedback bits of an access of `property` on `base`, noting a string or symbol key as the last key.
