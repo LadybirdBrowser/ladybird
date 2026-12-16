@@ -220,8 +220,8 @@ pub unsafe extern "C" fn rust_dom_settle_subtree_roots(node: &NodeCell) {
 ///
 /// NB: The parser builds the tree below each node it inserts before it inserts it, and nothing can reach the nodes of
 ///     that tree meanwhile: no script runs, and no collection, observer, range or cache has seen them. So this writes
-///     the links and the root of `node`, and adds the subtree name filter of an element to those of `parent` and its
-///     ancestors, but leaves out the rest of insert_child(), which can do nothing for them:
+///     the links and the root of `node`, leaving the subtree name filter to finish_element_for_parser().
+///     It leaves out the rest of insert_child(), which can do nothing for them:
 ///     - Moving the node tree version and the element tree version of the node document, which the live collections
 ///       follow. No collection can hold a node of the new tree, and the versions move as the parser inserts it.
 ///     - Beginning a new generation of `parent`'s child list, which only an element that joins before another child
@@ -239,9 +239,24 @@ pub(crate) fn append_new_child_for_parser(parent: NodeRef, node: NodeRef) {
     let node_core = node.core();
     node_core.set_parent(Some(parent.pointer()));
     node_core.set_root(parent.core().root());
-    if let Some(element_core) = node.element_core() {
-        add_to_subtree_name_filter(parent, element_core.subtree_name_filter());
-    }
+}
+
+/// Closes an element the fragment parser made and returns the enclosing element, if any.
+/// Only the completed tree can be queried. Fold each element's filter into its parent's
+/// once, with all its descendants included, instead of walking up from each new child.
+#[inline]
+pub(crate) fn finish_element_for_parser(element: NodeRef) -> Option<NodeRef> {
+    let parent = element.parent()?;
+    let filter = parent
+        .element_core()
+        .expect("the parser only appends to elements")
+        .subtree_name_filter_cell();
+    let bits = element
+        .element_core()
+        .expect("the parser only closes elements")
+        .subtree_name_filter();
+    filter.set(filter.get() | bits);
+    Some(parent)
 }
 
 /// Makes a Text node whose data is `data`, with the node document of `parent`, and appends it to the children of

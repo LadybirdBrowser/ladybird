@@ -10,3 +10,8 @@ I.a -> first / first
 section .a -> first / first, second
 i:not(.a) -> third / third
 i.a, b -> first / first, second, plain, foreign
+.check -> input
+[data-nested] -> input
+#break -> br
+span input + br -> br
+.tail -> b
