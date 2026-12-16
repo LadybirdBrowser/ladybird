@@ -851,6 +851,10 @@ impl RemoteVideoDecoder {
         requester: Option<TransportRequester>,
         reporter: Option<UnresponsiveServerReporter>,
     ) {
+        assert!(
+            SERVER_BROKER.lock().unwrap().is_none(),
+            "The server broker is set only once, since a transport request in flight expects its event loop"
+        );
         *SERVER_BROKER.lock().unwrap() = Some(Arc::new(ServerBroker {
             transport_requester: requester,
             unresponsive_server_reporter: reporter,
