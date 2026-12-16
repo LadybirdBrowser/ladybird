@@ -16,6 +16,8 @@ use libwebcommon_rust::web_extensions::content_script::{ContentScriptMatcher, Co
 use libwebcommon_rust::web_extensions::match_pattern::MatchPattern;
 use serde_json::{Map, Value};
 
+use super::permission_text::is_data_collection_permission;
+
 /// The most bytes that the text of a manifest.json may take. The manifest comes from the extension's directory, so this
 /// bounds the memory and time that reading it takes.
 pub const MAX_MANIFEST_LENGTH: usize = 1024 * 1024;
@@ -157,12 +159,24 @@ pub struct OptionsUi {
 pub struct Permissions {
     pub api: Vec<String>,
     pub hosts: Vec<String>,
+    /// The kinds of data that the extension shares with its developer, such as "locationInfo", as the required or the
+    /// optional list of browser_specific_settings.gecko.data_collection_permissions names them.
+    pub data_collection: Vec<String>,
 }
 
 impl Permissions {
     /// Whether the manifest asks for the API permission, such as "storage".
     pub fn has(&self, permission: &str) -> bool {
         self.api.iter().any(|name| name == permission)
+    }
+
+    /// Whether the extension may share the kind of data with its developer.
+    pub fn has_data_collection(&self, kind: &str) -> bool {
+        self.data_collection.iter().any(|name| name == kind)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.api.is_empty() && self.hosts.is_empty() && self.data_collection.is_empty()
     }
 }
 
@@ -768,6 +782,8 @@ impl Manifest {
                 .hosts
                 .extend(reader.string_list("optional_host_permissions")?.unwrap_or_default());
         }
+        (permissions.data_collection, optional_permissions.data_collection) =
+            read_data_collection_permissions(&reader, &mut warnings)?;
 
         let mut manifest = Manifest {
             manifest_version,
@@ -1207,6 +1223,69 @@ fn read_permissions(reader: &Reader<'_>, key: &str) -> Result<Permissions> {
         }
     }
     Ok(permissions)
+}
+
+/// The most entries of a list of data_collection_permissions that are read. Only twelve kinds are known, and each is kept
+/// once, so this bounds only the work of reading a long list.
+const MAX_DATA_COLLECTION_ENTRIES: usize = 1024;
+
+// The kinds of data that the extension shares with its developer: those that it needs to work, and those that the user
+// may let it share. A kind that is not known is left out with a warning, and "none" says that it needs none.
+// NB: A list of the wrong shape is not used, with a warning, rather than make the manifest invalid, as the key was not
+//     read before.
+// https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/
+fn read_data_collection_permissions(
+    reader: &Reader<'_>,
+    warnings: &mut Vec<String>,
+) -> Result<(Vec<String>, Vec<String>)> {
+    let Some(settings) = reader.object(browser_specific_settings_key(reader))? else {
+        return Ok(Default::default());
+    };
+    let Some(gecko) = settings.object("gecko")? else {
+        return Ok(Default::default());
+    };
+    let lists_path = gecko.key_path("data_collection_permissions");
+    let lists = match gecko.value("data_collection_permissions") {
+        None => return Ok(Default::default()),
+        Some(Value::Object(lists)) => lists,
+        Some(_) => {
+            warnings.push(format!("{lists_path}: Expected an object, so it is not used"));
+            return Ok(Default::default());
+        }
+    };
+    let mut read = |key: &str| -> Vec<String> {
+        let key_path = format!("{lists_path}.{key}");
+        let entries = match lists.get(key) {
+            None => return Vec::new(),
+            Some(Value::Array(entries)) => entries,
+            Some(_) => {
+                warnings.push(format!("{key_path}: Expected an array of strings, so it is not used"));
+                return Vec::new();
+            }
+        };
+        if entries.len() > MAX_DATA_COLLECTION_ENTRIES {
+            warnings.push(format!(
+                "{key_path}: Only the first {MAX_DATA_COLLECTION_ENTRIES} entries are used"
+            ));
+        }
+        let mut kinds: Vec<String> = Vec::new();
+        for (index, entry) in entries.iter().take(MAX_DATA_COLLECTION_ENTRIES).enumerate() {
+            let Value::String(kind) = entry else {
+                warnings.push(format!("{key_path}[{index}]: Expected a string, so it is not used"));
+                continue;
+            };
+            if key == "required" && kind == "none" {
+                continue;
+            }
+            if !is_data_collection_permission(kind, key == "optional") {
+                warnings.push(format!("{key_path}: \"{kind}\" is not used"));
+            } else if !kinds.contains(kind) {
+                kinds.push(kind.clone());
+            }
+        }
+        kinds
+    };
+    Ok((read("required"), read("optional")))
 }
 
 fn read_web_accessible_resources(
@@ -2314,5 +2393,77 @@ mod tests {
         assert!(localize(&mut Value::Object(object.clone()), &|_| Some("short".to_owned())).is_ok());
         // A string that is too long by itself.
         assert!(localize(&mut Value::Object(object), &|_| None).is_err());
+    }
+
+    #[test]
+    fn data_collection_permissions_are_read_from_the_gecko_settings() {
+        let manifest = parse(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1", "browser_specific_settings": { "gecko": {
+                "data_collection_permissions": {
+                    "required": ["none", "locationInfo", "technicalAndInteraction", "locationInfo"],
+                    "optional": ["technicalAndInteraction", "searchTerms", "somethingNew"] } } } }"#,
+        )
+        .unwrap();
+        assert_eq!(manifest.permissions.data_collection, ["locationInfo"]);
+        assert_eq!(
+            manifest.optional_permissions.data_collection,
+            ["technicalAndInteraction", "searchTerms"]
+        );
+        assert_eq!(
+            manifest.warnings,
+            [
+                "browser_specific_settings.gecko.data_collection_permissions.required: \"technicalAndInteraction\" is \
+                 not used",
+                "browser_specific_settings.gecko.data_collection_permissions.optional: \"somethingNew\" is not used",
+            ]
+        );
+        let none = parse(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1",
+                "applications": { "gecko": { "data_collection_permissions": { "required": ["none"] } } } }"#,
+        )
+        .unwrap();
+        assert!(none.permissions.is_empty() && none.optional_permissions.is_empty());
+    }
+
+    #[test]
+    fn data_collection_permissions_of_the_wrong_shape_are_not_used() {
+        let lists_of = |lists: &str| {
+            parse(&format!(
+                r#"{{ "manifest_version": 3, "name": "T", "version": "1", "browser_specific_settings": {{ "gecko": {{
+                    "data_collection_permissions": {lists} }} }} }}"#
+            ))
+            .unwrap()
+        };
+        let long = format!(
+            r#"{{ "optional": ["{}"] }}"#,
+            vec!["searchTerms"; MAX_DATA_COLLECTION_ENTRIES + 1].join(r#"", ""#)
+        );
+        let manifest = lists_of(&long);
+        assert_eq!(manifest.optional_permissions.data_collection, ["searchTerms"]);
+        assert_eq!(
+            manifest.warnings,
+            [format!(
+                "browser_specific_settings.gecko.data_collection_permissions.optional: Only the first \
+                 {MAX_DATA_COLLECTION_ENTRIES} entries are used"
+            )]
+        );
+        let manifest = lists_of(r#"{ "required": "locationInfo", "optional": [1, "searchTerms"] }"#);
+        assert!(manifest.permissions.data_collection.is_empty());
+        assert_eq!(manifest.optional_permissions.data_collection, ["searchTerms"]);
+        assert_eq!(
+            manifest.warnings,
+            [
+                "browser_specific_settings.gecko.data_collection_permissions.required: Expected an array of strings, \
+                 so it is not used",
+                "browser_specific_settings.gecko.data_collection_permissions.optional[0]: Expected a string, so it is \
+                 not used",
+            ]
+        );
+        let manifest = lists_of(r#"["locationInfo"]"#);
+        assert!(manifest.permissions.is_empty());
+        assert_eq!(
+            manifest.warnings,
+            ["browser_specific_settings.gecko.data_collection_permissions: Expected an object, so it is not used"]
+        );
     }
 }

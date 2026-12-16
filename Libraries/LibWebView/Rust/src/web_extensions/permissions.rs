@@ -5,7 +5,8 @@
  */
 
 //! The permissions API, which tells an extension which permissions it has, and lets it ask the user for those that its
-//! manifest names as optional, and give them up again.
+//! manifest names as optional, and give them up again. The kinds of data that it shares with its developer are
+//! permissions of their own, as the data_collection of a permissions object.
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions
 
 use libwebcommon_rust::web_extensions::match_pattern::MatchPattern;
@@ -63,7 +64,11 @@ pub fn handle(
     match (function, arguments) {
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/request
         ("request", [permissions]) => {
-            let (api, origins) = read(permissions)?;
+            let Read {
+                api,
+                origins,
+                data_collection,
+            } = read(permissions)?;
             // NB: What the extension has already is granted again, also if the manifest asks for it as required, as
             //     other browsers do for the host permissions of Manifest V3.
             let api: Vec<&str> = api.into_iter().filter(|name| !granted.has(name)).collect();
@@ -87,6 +92,17 @@ pub fn handle(
                     escape_ui_text(text)
                 ));
             }
+            let data_collection: Vec<&str> = data_collection
+                .into_iter()
+                .filter(|kind| !granted.has_data_collection(kind))
+                .collect();
+            if let Some(kind) = data_collection.iter().find(|kind| !optional.has_data_collection(kind)) {
+                return Err(format!(
+                    "Cannot request data collection permission {} since it was not declared in \
+                     data_collection_permissions.optional",
+                    escape_ui_text(kind)
+                ));
+            }
             let mut missing = Permissions::default();
             for name in api {
                 if !missing.has(name) {
@@ -98,7 +114,12 @@ pub fn handle(
                     missing.hosts.push((*text).to_owned());
                 }
             }
-            if missing.api.is_empty() && missing.hosts.is_empty() {
+            for kind in data_collection {
+                if !missing.has_data_collection(kind) {
+                    missing.data_collection.push(kind.to_owned());
+                }
+            }
+            if missing.is_empty() {
                 return Ok(Outcome::Answer(Value::Bool(true)));
             }
             Ok(Outcome::Request(missing))
@@ -106,7 +127,11 @@ pub fn handle(
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/remove
         // NB: What the extension does not have is left as it is, and the call resolves with true, as in other browsers.
         ("remove", [permissions]) => {
-            let (api, origins) = read(permissions)?;
+            let Read {
+                api,
+                origins,
+                data_collection,
+            } = read(permissions)?;
             let mut removed = Permissions::default();
             for name in api {
                 if granted_optional.has(name) {
@@ -114,6 +139,15 @@ pub fn handle(
                         removed.api.push(name.to_owned());
                     }
                 } else if granted.has(name) {
+                    return Err("You cannot remove required permissions".to_owned());
+                }
+            }
+            for kind in data_collection {
+                if granted_optional.has_data_collection(kind) {
+                    if !removed.has_data_collection(kind) {
+                        removed.data_collection.push(kind.to_owned());
+                    }
+                } else if granted.has_data_collection(kind) {
                     return Err("You cannot remove required permissions".to_owned());
                 }
             }
@@ -141,24 +175,28 @@ pub fn handle(
             Ok(Outcome::Remove(removed))
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/getAll
-        ("getAll", []) => Ok(Outcome::Answer(
-            json!({ "permissions": granted.api, "origins": granted.hosts }),
-        )),
+        ("getAll", []) => Ok(Outcome::Answer(to_json(granted))),
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/contains
         ("contains", [permissions]) => {
-            let (api, origins) = read(permissions)?;
+            let Read {
+                api,
+                origins,
+                data_collection,
+            } = read(permissions)?;
             Ok(Outcome::Answer(Value::Bool(
                 api.iter().all(|name| granted.has(name))
-                    && origins.iter().all(|(_, origin)| grants_origin(&granted_hosts, origin)),
+                    && origins.iter().all(|(_, origin)| grants_origin(&granted_hosts, origin))
+                    && data_collection.iter().all(|kind| granted.has_data_collection(kind)),
             )))
         }
         _ => Err("Wrong number of arguments".to_owned()),
     }
 }
 
-/// Whether the user is asked before the permissions are granted. An origin is always asked for.
+/// Whether the user is asked before the permissions are granted. An origin or a kind of data is always asked for.
 pub fn needs_prompt(permissions: &Permissions) -> bool {
     !permissions.hosts.is_empty()
+        || !permissions.data_collection.is_empty()
         || permissions
             .api
             .iter()
@@ -207,6 +245,14 @@ pub fn grantable(granted: &Permissions, optional: &Permissions, required: &Permi
             result.hosts.push(host.clone());
         }
     }
+    for kind in &granted.data_collection {
+        if optional.has_data_collection(kind)
+            && !required.has_data_collection(kind)
+            && !result.has_data_collection(kind)
+        {
+            result.data_collection.push(kind.clone());
+        }
+    }
     result
 }
 
@@ -222,23 +268,37 @@ pub fn add(into: &mut Permissions, permissions: &Permissions) {
             into.hosts.push(host.clone());
         }
     }
+    for kind in &permissions.data_collection {
+        if !into.has_data_collection(kind) {
+            into.data_collection.push(kind.clone());
+        }
+    }
 }
 
 /// Takes the permissions away from `from`.
 pub fn take_away(from: &mut Permissions, permissions: &Permissions) {
     from.api.retain(|name| !permissions.has(name));
     from.hosts.retain(|host| !permissions.hosts.contains(host));
+    from.data_collection
+        .retain(|kind| !permissions.has_data_collection(kind));
 }
 
-/// The permissions as the API gives them, as for permissions.onAdded and permissions.onRemoved.
+/// The permissions as the API gives them, as for permissions.getAll(), permissions.onAdded and permissions.onRemoved,
+/// which always have the kinds of data, as in other browsers.
 pub fn to_json(permissions: &Permissions) -> Value {
-    json!({ "permissions": permissions.api, "origins": permissions.hosts })
+    json!({
+        "permissions": permissions.api,
+        "origins": permissions.hosts,
+        "data_collection": permissions.data_collection,
+    })
 }
 
-/// The permissions of the JSON that to_json() makes, if it is that.
+/// The permissions of the JSON that to_json() makes, if it is that. The kinds of data may be missing, as in what was
+/// kept before there were any.
 pub fn from_json(value: &Value) -> Option<Permissions> {
     let names = |key: &str| -> Option<Vec<String>> {
-        match value.get(key)? {
+        match value.get(key).unwrap_or(&Value::Null) {
+            Value::Null if key == "data_collection" => Some(Vec::new()),
             Value::Array(names) if names.len() <= MAX_NAMES => names
                 .iter()
                 .map(|name| {
@@ -253,15 +313,23 @@ pub fn from_json(value: &Value) -> Option<Permissions> {
     Some(Permissions {
         api: names("permissions")?,
         hosts: names("origins")?,
+        data_collection: names("data_collection")?,
     })
 }
 
 /// The origins of a call, as given and as match patterns.
 type Origins<'a> = Vec<(&'a str, MatchPattern)>;
 
-/// The API permissions and the origins of a permissions object.
+/// What a permissions object names.
+struct Read<'a> {
+    api: Vec<&'a str>,
+    origins: Origins<'a>,
+    data_collection: Vec<&'a str>,
+}
+
+/// The API permissions, the origins and the kinds of data of a permissions object.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/Permissions
-fn read(permissions: &Value) -> Result<(Vec<&str>, Origins<'_>), String> {
+fn read(permissions: &Value) -> Result<Read<'_>, String> {
     let Value::Object(permissions) = permissions else {
         return Err("The permissions are not an object".to_owned());
     };
@@ -289,7 +357,11 @@ fn read(permissions: &Value) -> Result<(Vec<&str>, Origins<'_>), String> {
                 .map_err(|_| "An origin is not a match pattern".to_owned())
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok((api, origins))
+    Ok(Read {
+        api,
+        origins,
+        data_collection: names("data_collection")?,
+    })
 }
 
 /// The host permissions as match patterns. A host permission that is not valid grants nothing.
@@ -319,6 +391,7 @@ mod tests {
         Permissions {
             api: vec!["storage".to_owned(), "tabs".to_owned()],
             hosts: vec!["https://*.example.com/*".to_owned()],
+            data_collection: vec!["locationInfo".to_owned()],
         }
     }
 
@@ -326,6 +399,7 @@ mod tests {
         Permissions {
             api: vec!["cookies".to_owned(), "tabs".to_owned()],
             hosts: vec!["https://*.example.org/*".to_owned()],
+            data_collection: vec!["searchTerms".to_owned(), "technicalAndInteraction".to_owned()],
         }
     }
 
@@ -337,6 +411,14 @@ mod tests {
         Permissions {
             api: api.iter().map(|name| (*name).to_owned()).collect(),
             hosts: hosts.iter().map(|host| (*host).to_owned()).collect(),
+            data_collection: Vec::new(),
+        }
+    }
+
+    fn data_collection(kinds: &[&str]) -> Permissions {
+        Permissions {
+            data_collection: kinds.iter().map(|kind| (*kind).to_owned()).collect(),
+            ..Permissions::default()
         }
     }
 
@@ -464,8 +546,77 @@ mod tests {
         assert_eq!(
             call("getAll", &[]),
             Ok(Outcome::Answer(
-                json!({ "permissions": ["storage", "tabs"], "origins": ["https://*.example.com/*"] })
+                json!({ "permissions": ["storage", "tabs"], "origins": ["https://*.example.com/*"],
+                    "data_collection": ["locationInfo"] })
             ))
+        );
+    }
+
+    #[test]
+    fn data_collection_is_asked_for_only_as_the_manifest_names_it() {
+        let request = |value: Value| call("request", &[value]);
+        assert_eq!(
+            request(json!({ "data_collection": ["locationInfo"] })),
+            Ok(Outcome::Answer(json!(true)))
+        );
+        assert_eq!(
+            request(json!({ "data_collection": ["searchTerms", "locationInfo", "searchTerms"] })),
+            Ok(Outcome::Request(data_collection(&["searchTerms"])))
+        );
+        assert_eq!(
+            request(json!({ "data_collection": ["healthInfo"] })),
+            Err(
+                "Cannot request data collection permission healthInfo since it was not declared in \
+                 data_collection_permissions.optional"
+                    .to_owned()
+            )
+        );
+        assert!(request(json!({ "data_collection": "searchTerms" })).is_err());
+        assert!(needs_prompt(&data_collection(&["technicalAndInteraction"])));
+        assert_eq!(
+            prompt_groups(&granted(), &data_collection(&["searchTerms"]))
+                .into_iter()
+                .flat_map(|group| group.lines)
+                .collect::<Vec<_>>(),
+            ["Share search terms with the developer"]
+        );
+    }
+
+    #[test]
+    fn data_collection_is_contained_and_removed_as_permissions_are() {
+        let granted_optional = data_collection(&["searchTerms"]);
+        let mut all = granted();
+        add(&mut all, &granted_optional);
+        let call = |function: &str, value: Value| handle(&all, &optional(), &granted_optional, function, &[value]);
+        assert_eq!(
+            call(
+                "contains",
+                json!({ "data_collection": ["locationInfo", "searchTerms"] })
+            ),
+            Ok(Outcome::Answer(json!(true)))
+        );
+        assert_eq!(
+            call("contains", json!({ "data_collection": ["technicalAndInteraction"] })),
+            Ok(Outcome::Answer(json!(false)))
+        );
+        assert_eq!(
+            call(
+                "remove",
+                json!({ "data_collection": ["searchTerms", "technicalAndInteraction"] })
+            ),
+            Ok(Outcome::Remove(granted_optional.clone()))
+        );
+        assert_eq!(
+            call("remove", json!({ "data_collection": ["locationInfo"] })),
+            Err("You cannot remove required permissions".to_owned())
+        );
+        let mut kept = granted_optional.clone();
+        kept.data_collection.push("healthInfo".to_owned());
+        assert_eq!(grantable(&kept, &optional(), &granted()), granted_optional);
+        assert_eq!(from_json(&to_json(&all)), Some(all.clone()));
+        assert_eq!(
+            from_json(&json!({ "permissions": [], "origins": [] })),
+            Some(Permissions::default())
         );
     }
 }

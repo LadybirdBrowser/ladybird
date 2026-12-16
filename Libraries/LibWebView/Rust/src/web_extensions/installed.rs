@@ -1095,7 +1095,7 @@ pub(crate) mod tests {
         installed.set_enabled("t@example.com", false).unwrap();
         let granted = |names: &[&str]| Permissions {
             api: names.iter().map(|name| (*name).to_owned()).collect(),
-            hosts: Vec::new(),
+            ..Permissions::default()
         };
         installed
             .set_granted_permissions("t@example.com", &granted(&["cookies", "tabs"]))
@@ -1143,6 +1143,7 @@ pub(crate) mod tests {
         extension.granted_permissions = Permissions {
             api: vec!["cookies".to_owned()],
             hosts: vec!["https://a.example/*".to_owned()],
+            data_collection: vec!["searchTerms".to_owned()],
         };
         assert_eq!(InstalledExtension::from_json(&extension.to_json()).unwrap(), extension);
         for damaged in [

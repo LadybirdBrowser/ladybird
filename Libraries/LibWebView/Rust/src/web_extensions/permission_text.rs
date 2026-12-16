@@ -57,6 +57,7 @@ pub struct Grants {
     permissions: Vec<String>,
     host_patterns: Vec<String>,
     content_scripts: Vec<ContentScriptScope>,
+    data_collection: Vec<String>,
 }
 
 /// Where a content script runs, as all of what decides it.
@@ -78,6 +79,7 @@ enum GrantKey<'a> {
     BlockingWebRequest,
     HostPermission(&'a str),
     ContentScript(&'a ContentScriptScope),
+    DataCollection(&'a str),
 }
 
 impl Grants {
@@ -87,6 +89,7 @@ impl Grants {
             permissions: permissions.api.clone(),
             host_patterns: permissions.hosts.clone(),
             content_scripts: Vec::new(),
+            data_collection: permissions.data_collection.clone(),
         }
     }
 
@@ -114,6 +117,7 @@ impl Grants {
             content_scripts: scopes
                 .filter(|scope| seen_content_scripts.insert(scope.clone()))
                 .collect(),
+            data_collection: manifest.permissions.data_collection.clone(),
         }
     }
 
@@ -134,6 +138,7 @@ impl Grants {
                 .map(|pattern| GrantKey::HostPermission(pattern)),
         );
         keys.extend(self.content_scripts.iter().map(GrantKey::ContentScript));
+        keys.extend(self.data_collection.iter().map(|kind| GrantKey::DataCollection(kind)));
         keys
     }
 }
@@ -195,6 +200,36 @@ const FEATURES: &[(&str, Rank, &str)] = &[
     ("storage", Rank::Other, "Save its own data"),
     ("unlimitedStorage", Rank::Other, "Save unlimited data"),
 ];
+
+// The kinds of data that an extension may share with its developer, by the words that tell the user of them, as
+// browser_specific_settings.gecko.data_collection_permissions names them. The last is only ever optional.
+// https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/
+const DATA_COLLECTION: &[(&str, Rank, &str)] = &[
+    ("authenticationInfo", Rank::Sensitive, "sign-in information"),
+    ("bookmarksInfo", Rank::Sensitive, "bookmarks"),
+    ("browsingActivity", Rank::Sensitive, "browsing activity"),
+    (
+        "financialAndPaymentInfo",
+        Rank::Sensitive,
+        "financial and payment information",
+    ),
+    ("healthInfo", Rank::Sensitive, "health information"),
+    ("locationInfo", Rank::Sensitive, "location"),
+    ("personalCommunications", Rank::Sensitive, "personal messages"),
+    ("personallyIdentifyingInfo", Rank::Sensitive, "personal details"),
+    ("searchTerms", Rank::Sensitive, "search terms"),
+    ("websiteActivity", Rank::Sensitive, "website activity"),
+    ("websiteContent", Rank::Sensitive, "website content"),
+    ("technicalAndInteraction", Rank::Other, "technical and usage data"),
+];
+
+const OPTIONAL_ONLY_DATA_COLLECTION: &str = "technicalAndInteraction";
+
+/// Whether the manifest may name the kind of data as one that the extension shares with its developer, in its optional
+/// list or in its required one.
+pub(crate) fn is_data_collection_permission(kind: &str, is_optional: bool) -> bool {
+    DATA_COLLECTION.iter().any(|(name, _, _)| *name == kind) && (is_optional || kind != OPTIONAL_ONLY_DATA_COLLECTION)
+}
 
 // The permissions that the browser knows of, which let an extension do nothing that needs telling the user of.
 // NB: The browser starts no other program for an extension, so nativeMessaging lets it talk to none.
@@ -341,6 +376,15 @@ pub fn describe_grants(grants: &Grants) -> Vec<PermissionGroup> {
         };
         lines.add((*text).to_owned());
     }
+    for (name, rank, noun) in DATA_COLLECTION {
+        if grants.data_collection.iter().any(|kind| kind == name) {
+            let lines = match rank {
+                Rank::Sensitive => &mut sensitive,
+                Rank::Other => &mut other,
+            };
+            lines.add(format!("Share {noun} with the developer"));
+        }
+    }
     // NB: Each permission that the browser has no words for is shown in full, so that none is hidden.
     let mut unknown = Lines::default();
     for permission in &grants.permissions {
@@ -431,6 +475,12 @@ fn split_by_installed(grants: &Grants, installed: &Grants) -> (Grants, Grants) {
         if is_new { &mut new } else { &mut kept }
             .content_scripts
             .push(scope.clone());
+    }
+    for kind in &grants.data_collection {
+        let is_new = !installed_keys.contains(&GrantKey::DataCollection(kind));
+        if is_new { &mut new } else { &mut kept }
+            .data_collection
+            .push(kind.clone());
     }
     (new, kept)
 }
@@ -757,6 +807,37 @@ mod tests {
         assert_eq!(
             lines_of(&groups, PermissionGroupKind::Sites),
             ["Read and change pages matching ftp://files.example/*"]
+        );
+    }
+
+    #[test]
+    fn data_collection_is_told_as_sharing_with_the_developer() {
+        let manifest = manifest(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1", "browser_specific_settings": { "gecko": {
+                "data_collection_permissions": { "required": ["websiteContent", "locationInfo"],
+                    "optional": ["technicalAndInteraction"] } } } }"#,
+        );
+        let groups = describe_permissions(&manifest);
+        assert_eq!(
+            lines_of(&groups, PermissionGroupKind::Sensitive),
+            [
+                "Share location with the developer",
+                "Share website content with the developer"
+            ]
+        );
+        assert!(lines_of(&groups, PermissionGroupKind::Other).is_empty());
+        let mut updated = manifest.clone();
+        updated.permissions.data_collection.push("searchTerms".to_owned());
+        let (new, kept) = describe_update(&Grants::of_manifest(&updated), &Grants::of_manifest(&manifest));
+        assert_eq!(
+            lines_of(&new, PermissionGroupKind::Sensitive),
+            ["Share search terms with the developer"]
+        );
+        assert_eq!(lines_of(&kept, PermissionGroupKind::Sensitive).len(), 2);
+        let optional = Grants::of_permissions(&manifest.optional_permissions);
+        assert_eq!(
+            lines_of(&describe_grants(&optional), PermissionGroupKind::Other),
+            ["Share technical and usage data with the developer"]
         );
     }
 }

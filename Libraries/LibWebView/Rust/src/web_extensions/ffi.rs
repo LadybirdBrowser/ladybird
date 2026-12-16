@@ -449,7 +449,7 @@ pub unsafe extern "C" fn web_extensions_registry_change_granted_permissions(
         else {
             return false;
         };
-        if change.api.is_empty() && change.hosts.is_empty() {
+        if change.is_empty() {
             return true;
         }
         let changed = match registry.change_granted_permissions(&mut extension.extension, &change, is_grant) {
@@ -460,7 +460,7 @@ pub unsafe extern "C" fn web_extensions_registry_change_granted_permissions(
             }
         };
         permissions_did_change(registry, extension);
-        if !changed.api.is_empty() || !changed.hosts.is_empty() {
+        if !changed.is_empty() {
             report(ctx, on_changed, &permissions::to_json(&changed).to_string());
         }
         true
