@@ -944,6 +944,13 @@ impl PlanTree {
         self.box_at(self.locate(slot))
     }
 
+    /// Like `node`, also reporting whether this is a row of the arena the plan stands in for.
+    #[inline]
+    pub(crate) fn node_and_is_stand_in(&self, slot: NodeSlotId) -> (PlannedBox<'_>, bool) {
+        let at = self.locate(slot);
+        (self.box_at(at), at.0 == STAND_INS)
+    }
+
     /// The box of the row at `(position, offset)`, see [`Self::locate`].
     #[inline]
     fn box_at(&self, (position, offset): (usize, usize)) -> PlannedBox<'_> {

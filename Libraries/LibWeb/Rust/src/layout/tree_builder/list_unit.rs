@@ -797,16 +797,11 @@ fn read_planned_list(
     let tree = &plan.tree;
     let root_box = tree.node(root);
     let mut rows = Vec::new();
-    // NB: The children of a box are pushed last to first, so that the walk visits them first to last.
-    let mut stack: Vec<(NodeSlotId, u32)> = Vec::new();
-    let mut child = root_box.last_child();
-    while !child.is_invalid() {
-        stack.push((child, 0));
-        child = tree.node(child).previous_sibling();
-    }
-    while let Some((slot, depth)) = stack.pop() {
-        let planned = tree.node(slot);
-        let role = if tree.is_stand_in(slot) {
+    let mut slot = root_box.first_child();
+    let mut depth = 0;
+    while !slot.is_invalid() {
+        let (planned, is_kept) = tree.node_and_is_stand_in(slot);
+        let role = if is_kept {
             PlannedRole::Kept
         } else if planned.has_flag(NodeFlag::Anonymous)
             && planned.generated_for() == 0
@@ -844,13 +839,18 @@ fn read_planned_list(
                 NodeSlotId::INVALID
             },
         });
-        if role == PlannedRole::Wrapper {
-            let mut grandchild = planned.last_child();
-            while !grandchild.is_invalid() {
-                stack.push((grandchild, depth + 1));
-                grandchild = tree.node(grandchild).previous_sibling();
-            }
+        if role == PlannedRole::Wrapper && !planned.first_child().is_invalid() {
+            slot = planned.first_child();
+            depth += 1;
+            continue;
         }
+        // Only a wrapper can have more rows of the list below it.
+        let mut current = planned;
+        while current.next_sibling().is_invalid() && depth != 0 {
+            current = tree.node(current.parent());
+            depth -= 1;
+        }
+        slot = current.next_sibling();
     }
     (rows, (root_box.first_child(), root_box.last_child()))
 }
