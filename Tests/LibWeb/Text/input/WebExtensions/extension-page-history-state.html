@@ -1,0 +1,19 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // An extension page may change its path and query with the History API, but stays within its extension.
+    promiseTest(async () => {
+        const iframe = document.createElement("iframe");
+        const message = new Promise(resolve =>
+            addEventListener("message", function listener(event) {
+                if (event.source !== iframe.contentWindow || event.data?.type !== "history state") return;
+                removeEventListener("message", listener);
+                resolve(event.data);
+            })
+        );
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/history-state-page.html";
+        document.body.appendChild(iframe);
+        const { results } = await message;
+        for (const result of results) println(result);
+    });
+</script>
