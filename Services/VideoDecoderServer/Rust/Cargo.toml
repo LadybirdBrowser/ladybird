@@ -20,6 +20,9 @@ libmedia_rust = { path = "../../../Libraries/LibMedia/Rust" }
 libmediadecoders_rust = { path = "../../../Libraries/LibMediaCodecs/Rust" }
 rustc-demangle = "0.1"
 
+[dev-dependencies]
+libmedia_rust = { path = "../../../Libraries/LibMedia/Rust", features = ["test-support"] }
+
 [features]
 default = []
 allocator = ["dep:ladybird_allocator"]
