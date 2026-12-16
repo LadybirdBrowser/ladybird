@@ -18,7 +18,8 @@ pub type EventLoopTask = Box<dyn FnOnce() + Send>;
 // An event loop runs every task on its one thread, and runs the tasks that were posted to it in the order they were
 // posted in. A task posted with a delay runs once the delay has passed, after the tasks that were due before it.
 pub trait EventLoop: Send + Sync {
-    fn post(&self, task: EventLoopTask);
+    // Returns false if the loop is gone and will never run the task.
+    fn post(&self, task: EventLoopTask) -> bool;
     fn post_after(&self, delay: Duration, task: EventLoopTask);
     fn thread(&self) -> ThreadId;
 }
@@ -117,12 +118,12 @@ impl EventLoopHandle {
         Self { event_loop }
     }
 
-    pub fn post(&self, task: EventLoopTask) {
-        self.event_loop.post(task);
+    pub fn post(&self, task: EventLoopTask) -> bool {
+        self.event_loop.post(task)
     }
 
-    pub fn deferred_invoke(&self, invokee: impl FnOnce() + Send + 'static) {
-        self.post(Box::new(invokee));
+    pub fn deferred_invoke(&self, invokee: impl FnOnce() + Send + 'static) -> bool {
+        self.post(Box::new(invokee))
     }
 
     pub fn post_after(&self, delay: Duration, task: EventLoopTask) {

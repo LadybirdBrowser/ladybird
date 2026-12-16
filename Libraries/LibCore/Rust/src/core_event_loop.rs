@@ -104,9 +104,9 @@ impl Drop for CoreEventLoop {
 }
 
 impl EventLoop for CoreEventLoop {
-    fn post(&self, task: EventLoopTask) {
+    fn post(&self, task: EventLoopTask) -> bool {
         // SAFETY: `self` holds one count of the reference until Drop, and C++ takes ownership of the task.
-        unsafe { ladybird_core_event_loop_post(self.reference.as_ptr(), task_to_ffi(task)) };
+        unsafe { ladybird_core_event_loop_post(self.reference.as_ptr(), task_to_ffi(task)) }
     }
 
     fn post_after(&self, delay: Duration, task: EventLoopTask) {
