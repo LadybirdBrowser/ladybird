@@ -647,6 +647,9 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
         if message.data.is_empty() {
             return Err(Misbehavior("Empty media stream chunk"));
         }
+        if message.offset.checked_add(message.data.len() as u64).is_none() {
+            return Err(Misbehavior("Media stream chunk ends past the largest byte offset"));
+        }
         if let Some(stream) = self.find_media_stream(message.stream_id) {
             stream.add_chunk_at(message.offset, &message.data);
         }

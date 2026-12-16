@@ -784,6 +784,21 @@ fn an_empty_media_stream_chunk_is_misbehavior() {
     renderer.wait_until_closed(&server.event_loop);
 }
 
+#[test]
+fn a_media_stream_chunk_ending_past_the_largest_byte_offset_is_misbehavior() {
+    let server = Server::create();
+    let (_, controller_peer) = server.connect_controller();
+    let (_, mut renderer) = server.connect_renderer(&controller_peer);
+
+    renderer.post(messages::CreateMediaStream { stream_id: 1 });
+    renderer.post(messages::AddMediaStreamChunk {
+        stream_id: 1,
+        offset: u64::MAX - 1,
+        data: vec![1, 2],
+    });
+    renderer.wait_until_closed(&server.event_loop);
+}
+
 fn demux_video_frames(
     server: &Server,
     renderer: &mut RendererPeer,
