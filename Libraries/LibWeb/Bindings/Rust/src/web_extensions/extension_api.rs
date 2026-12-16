@@ -21,6 +21,7 @@ use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{BufferSource, window_proxy_of_realm};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::current_settings_object;
+use crate::clipboard::clipboard::clipboard_item_data_blob;
 use crate::html::exception_reporting::report_the_exception;
 use crate::html::scripts::javascript_state_of;
 
@@ -297,6 +298,25 @@ fn public_suffix(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
     }
 }
 
+// blobBytes(value): a new ArrayBuffer with the bytes of the value if it is a Blob or a File, which the script cannot
+// read at once itself, for a message that has it. Undefined for any other value.
+fn blob_bytes(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
+    let Some(blob) = clipboard_item_data_blob(vm.argument(0)) else {
+        return Ok(Value::UNDEFINED);
+    };
+    let bytes = blob.raw_bytes();
+    // NB: The Hub takes no longer message, so a longer blob is refused before it is copied.
+    if bytes.len() > MAX_JSON_LENGTH {
+        return vm.throw_completion_with_utf16_message(
+            ErrorKind::RangeError,
+            Utf16String::from_utf8("The message is too long"),
+        );
+    }
+    let realm = vm.current_realm().expect("a native function runs in a realm");
+    let buffer = ArrayBuffer::create_from_bytes(vm, realm, &bytes, ArrayBufferShared::No);
+    Ok(Value::from_object(buffer.upcast::<Object>()))
+}
+
 // views(type, tabId, windowId, describe): the Windows of the extension's pages for extension.getViews() and
 // getBackgroundPage(), with the type as an ExtensionViewType, a tab ID of -1 for any tab, and a window ID of -1 for any
 // window or -2 for the caller's window. With describe, each is instead an array of the Window, its type, its tab or -1,
@@ -485,7 +505,7 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
         );
         let next_menu_item_id = NativeFunction::create(
             vm,
-            context,
+            context.clone(),
             next_menu_item_id,
             0,
             &PropertyKey::from_utf8("nextMenuItemId"),
@@ -495,6 +515,17 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
         );
         arguments.push(Value::from_object(next_menu_item_id.upcast::<Object>()));
         arguments.push(Value::from_object(control_filter.upcast::<Object>()));
+        let blob_bytes = NativeFunction::create(
+            vm,
+            context,
+            blob_bytes,
+            1,
+            &PropertyKey::from_utf8("blobBytes"),
+            Some(realm),
+            None,
+            None,
+        );
+        arguments.push(Value::from_object(blob_bytes.upcast::<Object>()));
         call(vm, function, Value::UNDEFINED, &arguments.values())
     });
     if let Err(throw) = result {

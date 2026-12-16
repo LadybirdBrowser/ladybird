@@ -72,6 +72,12 @@
     message = nextMessage(echo);
     echo.postMessage("again");
     report(`echo again: ${JSON.stringify(await message)}`);
+    message = nextMessage(echo);
+    echo.postMessage([new Blob(["over the port"], { type: "text/plain" })]);
+    const echoedBlob = (await message).echo[0];
+    report(
+        `blob: ${echoedBlob instanceof Blob ? `${echoedBlob.type} ${await echoedBlob.text()}` : JSON.stringify(echoedBlob)}`
+    );
     echo.postMessage("bye");
     await disconnected(echo);
     report(`closed by the other end: error ${echo.error}`);

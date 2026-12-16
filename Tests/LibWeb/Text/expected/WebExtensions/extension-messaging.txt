@@ -1,4 +1,6 @@
 echo: {"message":{"b":1,"a":[2,null]},"sender":{"id":"basic@extensions.tests.ladybird.org","url":"moz-extension://c0ffee00-0000-4000-8000-000000000001/war/messaging-page.html","origin":"moz-extension://c0ffee00-0000-4000-8000-000000000001","windowId":"number","tab":"object","frameId":"number"}}
+blob: Blob text/plain blob bytes, file: File a.txt  5 file
+blob without the iterator of arrays: Blob text/plain no iterator
 promise: "answered with a promise"
 later: "answered later"
 reject: error: the listener rejected
