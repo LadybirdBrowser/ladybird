@@ -428,111 +428,75 @@ impl RuntimeFunctions for Runtime {
         operators::jump_strictly_inequals_values(lhs, rhs, true_target, false_target)
     }
 
-    fn unary_minus(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::UnaryMinus,
-        values: &mut op::UnaryMinusValues,
-    ) -> SlowPathControl {
+    fn unary_minus(vm: &Vm, pc: u32, values: &mut op::UnaryMinusValues) -> SlowPathControl {
         operators::unary_minus(vm, pc, values)
     }
 
-    fn unary_plus(vm: &Vm, pc: u32, _instruction: &op::UnaryPlus, values: &mut op::UnaryPlusValues) -> SlowPathControl {
+    fn unary_plus(vm: &Vm, pc: u32, values: &mut op::UnaryPlusValues) -> SlowPathControl {
         operators::unary_plus(vm, pc, values)
     }
 
-    fn bitwise_not(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::BitwiseNot,
-        values: &mut op::BitwiseNotValues,
-    ) -> SlowPathControl {
+    fn bitwise_not(vm: &Vm, pc: u32, values: &mut op::BitwiseNotValues) -> SlowPathControl {
         operators::bitwise_not(vm, pc, values)
     }
 
-    fn increment(vm: &Vm, pc: u32, _instruction: &op::Increment, values: &mut op::IncrementValues) -> SlowPathControl {
+    fn increment(vm: &Vm, pc: u32, values: &mut op::IncrementValues) -> SlowPathControl {
         operators::increment(vm, pc, values)
     }
 
-    fn decrement(vm: &Vm, pc: u32, _instruction: &op::Decrement, values: &mut op::DecrementValues) -> SlowPathControl {
+    fn decrement(vm: &Vm, pc: u32, values: &mut op::DecrementValues) -> SlowPathControl {
         operators::decrement(vm, pc, values)
     }
 
-    fn postfix_increment(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::PostfixIncrement,
-        values: &mut op::PostfixIncrementValues,
-    ) -> SlowPathControl {
+    fn postfix_increment(vm: &Vm, pc: u32, values: &mut op::PostfixIncrementValues) -> SlowPathControl {
         operators::postfix_increment(vm, pc, values)
     }
 
-    fn postfix_decrement(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::PostfixDecrement,
-        values: &mut op::PostfixDecrementValues,
-    ) -> SlowPathControl {
+    fn postfix_decrement(vm: &Vm, pc: u32, values: &mut op::PostfixDecrementValues) -> SlowPathControl {
         operators::postfix_decrement(vm, pc, values)
     }
 
-    fn to_int32(vm: &Vm, pc: u32, _instruction: &op::ToInt32, values: &mut op::ToInt32Values) -> SlowPathControl {
+    fn to_int32(vm: &Vm, pc: u32, values: &mut op::ToInt32Values) -> SlowPathControl {
         operators::to_int32(vm, pc, values)
     }
 
-    fn to_length(vm: &Vm, pc: u32, _instruction: &op::ToLength, values: &mut op::ToLengthValues) -> SlowPathControl {
+    fn to_length(vm: &Vm, pc: u32, values: &mut op::ToLengthValues) -> SlowPathControl {
         operators::to_length(vm, pc, values)
     }
 
-    fn to_object(vm: &Vm, pc: u32, _instruction: &op::ToObject, values: &mut op::ToObjectValues) -> SlowPathControl {
+    fn to_object(vm: &Vm, pc: u32, values: &mut op::ToObjectValues) -> SlowPathControl {
         operators::to_object(vm, pc, values)
     }
 
     fn to_primitive_with_string_hint(
         vm: &Vm,
         pc: u32,
-        _instruction: &op::ToPrimitiveWithStringHint,
         values: &mut op::ToPrimitiveWithStringHintValues,
     ) -> SlowPathControl {
         operators::to_primitive_with_string_hint(vm, pc, values)
     }
 
-    fn to_string(vm: &Vm, pc: u32, _instruction: &op::ToString, values: &mut op::ToStringValues) -> SlowPathControl {
+    fn to_string(vm: &Vm, pc: u32, values: &mut op::ToStringValues) -> SlowPathControl {
         operators::to_string(vm, pc, values)
     }
 
-    fn r#typeof(vm: &Vm, pc: u32, _instruction: &op::Typeof, values: &mut op::TypeofValues) -> SlowPathControl {
+    fn r#typeof(vm: &Vm, pc: u32, values: &mut op::TypeofValues) -> SlowPathControl {
         operators::r#typeof(vm, pc, values)
     }
 
-    fn concat_string(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::ConcatString,
-        values: &mut op::ConcatStringValues,
-    ) -> SlowPathControl {
+    fn concat_string(vm: &Vm, pc: u32, values: &mut op::ConcatStringValues) -> SlowPathControl {
         operators::concat_string(vm, pc, values)
     }
 
-    fn r#in(vm: &Vm, pc: u32, _instruction: &op::In, values: &mut op::InValues) -> SlowPathControl {
+    fn r#in(vm: &Vm, pc: u32, values: &mut op::InValues) -> SlowPathControl {
         operators::r#in(vm, pc, values)
     }
 
-    fn instance_of(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::InstanceOf,
-        values: &mut op::InstanceOfValues,
-    ) -> SlowPathControl {
+    fn instance_of(vm: &Vm, pc: u32, values: &mut op::InstanceOfValues) -> SlowPathControl {
         operators::instance_of(vm, pc, values)
     }
 
-    fn is_constructor(
-        _vm: &Vm,
-        pc: u32,
-        _instruction: &op::IsConstructor,
-        values: &mut op::IsConstructorValues,
-    ) -> SlowPathControl {
+    fn is_constructor(_vm: &Vm, pc: u32, values: &mut op::IsConstructorValues) -> SlowPathControl {
         operators::is_constructor(pc, values)
     }
 
@@ -740,12 +704,7 @@ impl RuntimeFunctions for Runtime {
         property_access::put_by_value_with_this(vm, pc, instruction, values)
     }
 
-    fn put_by_spread(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::PutBySpread,
-        values: &mut op::PutBySpreadValues,
-    ) -> SlowPathControl {
+    fn put_by_spread(vm: &Vm, pc: u32, values: &mut op::PutBySpreadValues) -> SlowPathControl {
         property_access::put_by_spread(vm, pc, values)
     }
 
@@ -758,13 +717,8 @@ impl RuntimeFunctions for Runtime {
         property_access::delete_by_id(vm, pc, instruction, values)
     }
 
-    fn delete_by_value(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::DeleteByValue,
-        values: &mut op::DeleteByValueValues,
-    ) -> SlowPathControl {
-        property_access::delete_by_value(vm, pc, instruction, values)
+    fn delete_by_value(vm: &Vm, pc: u32, values: &mut op::DeleteByValueValues) -> SlowPathControl {
+        property_access::delete_by_value(vm, pc, values)
     }
 
     fn get_private_by_id(
@@ -795,12 +749,7 @@ impl RuntimeFunctions for Runtime {
         property_access::has_private_id(vm, pc, instruction, values)
     }
 
-    fn add_private_name(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::AddPrivateName,
-        _values: &mut op::AddPrivateNameValues,
-    ) -> SlowPathControl {
+    fn add_private_name(vm: &Vm, pc: u32, instruction: &op::AddPrivateName) -> SlowPathControl {
         property_access::add_private_name(vm, pc, instruction)
     }
 
@@ -820,7 +769,6 @@ impl RuntimeFunctions for Runtime {
     fn new_object_with_no_prototype(
         vm: &Vm,
         pc: u32,
-        _instruction: &op::NewObjectWithNoPrototype,
         values: &mut op::NewObjectWithNoPrototypeValues,
     ) -> SlowPathControl {
         property_access::new_object_with_no_prototype(vm, pc, values)
@@ -839,7 +787,6 @@ impl RuntimeFunctions for Runtime {
     fn create_data_property_or_throw(
         vm: &Vm,
         pc: u32,
-        _instruction: &op::CreateDataPropertyOrThrow,
         values: &mut op::CreateDataPropertyOrThrowValues,
     ) -> SlowPathControl {
         property_access::create_data_property_or_throw(vm, pc, values)
@@ -857,7 +804,6 @@ impl RuntimeFunctions for Runtime {
     fn object_property_iterator_next(
         vm: &Vm,
         pc: u32,
-        _instruction: &op::ObjectPropertyIteratorNext,
         values: &mut op::ObjectPropertyIteratorNextValues,
     ) -> SlowPathControl {
         property_access::object_property_iterator_next(vm, pc, values)
@@ -948,13 +894,8 @@ impl RuntimeFunctions for Runtime {
         bindings::create_variable_environment_slow_path(vm, pc, instruction, values)
     }
 
-    fn create_private_environment(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::CreatePrivateEnvironment,
-        values: &mut op::CreatePrivateEnvironmentValues,
-    ) -> SlowPathControl {
-        bindings::create_private_environment(vm, pc, instruction, values)
+    fn create_private_environment(vm: &Vm, pc: u32) -> SlowPathControl {
+        bindings::create_private_environment(vm, pc)
     }
 
     fn dynamic_get_binding(
@@ -1032,13 +973,8 @@ impl RuntimeFunctions for Runtime {
         bindings::dynamic_typeof_binding(vm, pc, instruction, values)
     }
 
-    fn enter_object_environment(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::EnterObjectEnvironment,
-        values: &mut op::EnterObjectEnvironmentValues,
-    ) -> SlowPathControl {
-        bindings::enter_object_environment(vm, pc, instruction, values)
+    fn enter_object_environment(vm: &Vm, pc: u32, values: &mut op::EnterObjectEnvironmentValues) -> SlowPathControl {
+        bindings::enter_object_environment(vm, pc, values)
     }
 
     fn get_binding(
@@ -1073,31 +1009,16 @@ impl RuntimeFunctions for Runtime {
         bindings::get_import(vm, pc, instruction, values)
     }
 
-    fn get_import_meta(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::GetImportMeta,
-        values: &mut op::GetImportMetaValues,
-    ) -> SlowPathControl {
-        bindings::get_import_meta(vm, pc, instruction, values)
+    fn get_import_meta(vm: &Vm, pc: u32, values: &mut op::GetImportMetaValues) -> SlowPathControl {
+        bindings::get_import_meta(vm, pc, values)
     }
 
-    fn import_call(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::ImportCall,
-        values: &mut op::ImportCallValues,
-    ) -> SlowPathControl {
-        bindings::import_call(vm, pc, instruction, values)
+    fn import_call(vm: &Vm, pc: u32, values: &mut op::ImportCallValues) -> SlowPathControl {
+        bindings::import_call(vm, pc, values)
     }
 
-    fn get_new_target(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::GetNewTarget,
-        values: &mut op::GetNewTargetValues,
-    ) -> SlowPathControl {
-        bindings::get_new_target(vm, pc, instruction, values)
+    fn get_new_target(vm: &Vm, pc: u32, values: &mut op::GetNewTargetValues) -> SlowPathControl {
+        bindings::get_new_target(vm, pc, values)
     }
 
     fn resolve_binding(
@@ -1118,22 +1039,12 @@ impl RuntimeFunctions for Runtime {
         bindings::resolve_global_binding(vm, pc, instruction, values)
     }
 
-    fn resolve_super_base(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::ResolveSuperBase,
-        values: &mut op::ResolveSuperBaseValues,
-    ) -> SlowPathControl {
-        bindings::resolve_super_base(vm, pc, instruction, values)
+    fn resolve_super_base(vm: &Vm, pc: u32, values: &mut op::ResolveSuperBaseValues) -> SlowPathControl {
+        bindings::resolve_super_base(vm, pc, values)
     }
 
-    fn resolve_this_binding(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::ResolveThisBinding,
-        values: &mut op::ResolveThisBindingValues,
-    ) -> SlowPathControl {
-        bindings::resolve_this_binding(vm, pc, instruction, values)
+    fn resolve_this_binding(vm: &Vm, pc: u32) -> SlowPathControl {
+        bindings::resolve_this_binding(vm, pc)
     }
 
     fn set_lexical_binding(
@@ -1215,30 +1126,19 @@ impl RuntimeFunctions for Runtime {
         calls::stack_overflow(vm, pc)
     }
 
-    fn get_super_constructor(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::GetSuperConstructor,
-        values: &mut op::GetSuperConstructorValues,
-    ) -> SlowPathControl {
+    fn get_super_constructor(vm: &Vm, pc: u32, values: &mut op::GetSuperConstructorValues) -> SlowPathControl {
         calls::get_super_constructor(vm, pc, values)
     }
 
     fn get_class_field_initializer_name(
         vm: &Vm,
         pc: u32,
-        _instruction: &op::GetClassFieldInitializerName,
         values: &mut op::GetClassFieldInitializerNameValues,
     ) -> SlowPathControl {
         calls::get_class_field_initializer_name(vm, pc, values)
     }
 
-    fn get_class_proto_parent(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::GetClassProtoParent,
-        values: &mut op::GetClassProtoParentValues,
-    ) -> SlowPathControl {
+    fn get_class_proto_parent(vm: &Vm, pc: u32, values: &mut op::GetClassProtoParentValues) -> SlowPathControl {
         calls::get_class_proto_parent(vm, pc, values)
     }
 
@@ -1357,12 +1257,7 @@ impl RuntimeFunctions for Runtime {
         feedback::record_call_value_after(vm, control, instruction.call_feedback, || values.dst)
     }
 
-    fn bind_this_from_super_call(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::BindThisFromSuperCall,
-        values: &mut op::BindThisFromSuperCallValues,
-    ) -> SlowPathControl {
+    fn bind_this_from_super_call(vm: &Vm, pc: u32, values: &mut op::BindThisFromSuperCallValues) -> SlowPathControl {
         calls::bind_this_from_super_call(vm, pc, values)
     }
 
@@ -1443,12 +1338,7 @@ impl RuntimeFunctions for Runtime {
         control::new_primitive_array(vm, pc, instruction, values)
     }
 
-    fn new_array_with_length(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::NewArrayWithLength,
-        values: &mut op::NewArrayWithLengthValues,
-    ) -> SlowPathControl {
+    fn new_array_with_length(vm: &Vm, pc: u32, values: &mut op::NewArrayWithLengthValues) -> SlowPathControl {
         control::new_array_with_length(vm, pc, values)
     }
 
@@ -1511,37 +1401,21 @@ impl RuntimeFunctions for Runtime {
         control::iterator_close_slow_path(vm, pc, instruction, values)
     }
 
-    fn iterator_step(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::IteratorStep,
-        values: &mut op::IteratorStepValues,
-    ) -> SlowPathControl {
+    fn iterator_step(vm: &Vm, pc: u32, values: &mut op::IteratorStepValues) -> SlowPathControl {
         control::iterator_step_slow_path(vm, pc, values)
     }
 
-    fn iterator_next_unpack(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::IteratorNextUnpack,
-        values: &mut op::IteratorNextUnpackValues,
-    ) -> SlowPathControl {
+    fn iterator_next_unpack(vm: &Vm, pc: u32, values: &mut op::IteratorNextUnpackValues) -> SlowPathControl {
         control::iterator_next_unpack(vm, pc, values)
     }
 
-    fn iterator_to_array(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::IteratorToArray,
-        values: &mut op::IteratorToArrayValues,
-    ) -> SlowPathControl {
+    fn iterator_to_array(vm: &Vm, pc: u32, values: &mut op::IteratorToArrayValues) -> SlowPathControl {
         control::iterator_to_array(vm, pc, values)
     }
 
     fn create_async_from_sync_iterator(
         vm: &Vm,
         pc: u32,
-        _instruction: &op::CreateAsyncFromSyncIterator,
         values: &mut op::CreateAsyncFromSyncIteratorValues,
     ) -> SlowPathControl {
         control::create_async_from_sync_iterator_slow_path(vm, pc, values)
@@ -1550,7 +1424,6 @@ impl RuntimeFunctions for Runtime {
     fn new_disposable_resource_stack(
         vm: &Vm,
         pc: u32,
-        _instruction: &op::NewDisposableResourceStack,
         values: &mut op::NewDisposableResourceStackValues,
     ) -> SlowPathControl {
         control::new_disposable_resource_stack(vm, pc, values)
@@ -1565,94 +1438,53 @@ impl RuntimeFunctions for Runtime {
         control::add_disposable_resource(vm, pc, instruction, values)
     }
 
-    fn dispose_resources(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::DisposeResources,
-        values: &mut op::DisposeResourcesValues,
-    ) -> SlowPathControl {
+    fn dispose_resources(vm: &Vm, pc: u32, values: &mut op::DisposeResourcesValues) -> SlowPathControl {
         control::dispose_resources(vm, pc, values)
     }
 
     fn async_dispose_resources_step(
         vm: &Vm,
         pc: u32,
-        _instruction: &op::AsyncDisposeResourcesStep,
         values: &mut op::AsyncDisposeResourcesStepValues,
     ) -> SlowPathControl {
         control::async_dispose_resources_step(vm, pc, values)
     }
 
-    fn get_completion_fields(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::GetCompletionFields,
-        values: &mut op::GetCompletionFieldsValues,
-    ) -> SlowPathControl {
+    fn get_completion_fields(vm: &Vm, pc: u32, values: &mut op::GetCompletionFieldsValues) -> SlowPathControl {
         control::get_completion_fields(vm, pc, values)
     }
 
-    fn debugger(vm: &Vm, pc: u32, _instruction: &op::Debugger, _values: &mut op::DebuggerValues) -> SlowPathControl {
+    fn debugger(vm: &Vm, pc: u32) -> SlowPathControl {
         control::debugger(vm, pc)
     }
 
-    fn throw(vm: &Vm, pc: u32, _instruction: &op::Throw, values: &mut op::ThrowValues) -> SlowPathControl {
+    fn throw(vm: &Vm, pc: u32, values: &mut op::ThrowValues) -> SlowPathControl {
         // A throw statement throws its value anew, even one that was thrown before and never caught by a catch clause.
         vm.did_throw(values.src, pc);
         handle_asm_exception(vm, pc, values.src)
     }
 
-    fn throw_if_tdz(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::ThrowIfTDZ,
-        values: &mut op::ThrowIfTDZValues,
-    ) -> SlowPathControl {
-        control::throw_if_tdz(vm, pc, instruction, values)
+    fn throw_if_tdz(vm: &Vm, pc: u32, values: &mut op::ThrowIfTDZValues) -> SlowPathControl {
+        control::throw_if_tdz(vm, pc, values)
     }
 
-    fn throw_if_not_object(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::ThrowIfNotObject,
-        values: &mut op::ThrowIfNotObjectValues,
-    ) -> SlowPathControl {
+    fn throw_if_not_object(vm: &Vm, pc: u32, values: &mut op::ThrowIfNotObjectValues) -> SlowPathControl {
         control::throw_if_not_object(vm, pc, values)
     }
 
-    fn throw_if_nullish(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::ThrowIfNullish,
-        values: &mut op::ThrowIfNullishValues,
-    ) -> SlowPathControl {
+    fn throw_if_nullish(vm: &Vm, pc: u32, values: &mut op::ThrowIfNullishValues) -> SlowPathControl {
         control::throw_if_nullish(vm, pc, values)
     }
 
-    fn throw_const_assignment(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::ThrowConstAssignment,
-        _values: &mut op::ThrowConstAssignmentValues,
-    ) -> SlowPathControl {
+    fn throw_const_assignment(vm: &Vm, pc: u32) -> SlowPathControl {
         control::throw_const_assignment(vm, pc)
     }
 
-    fn throw_not_a_function(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::ThrowNotAFunction,
-        values: &mut op::ThrowNotAFunctionValues,
-    ) -> SlowPathControl {
+    fn throw_not_a_function(vm: &Vm, pc: u32, values: &mut op::ThrowNotAFunctionValues) -> SlowPathControl {
         control::throw_not_a_function(vm, pc, values)
     }
 
-    fn get_argument_count(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::GetArgumentCount,
-        values: &mut op::GetArgumentCountValues,
-    ) -> SlowPathControl {
+    fn get_argument_count(vm: &Vm, pc: u32, values: &mut op::GetArgumentCountValues) -> SlowPathControl {
         control::get_argument_count(vm, pc, values)
     }
 

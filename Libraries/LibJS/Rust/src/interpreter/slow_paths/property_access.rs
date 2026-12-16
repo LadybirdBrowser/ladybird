@@ -704,12 +704,7 @@ pub fn delete_by_id(
     SlowPathControl::continue_at(pc + op::DeleteById::LENGTH)
 }
 
-pub fn delete_by_value(
-    vm: &Vm,
-    pc: u32,
-    _instruction: &op::DeleteByValue,
-    values: &mut op::DeleteByValueValues,
-) -> SlowPathControl {
+pub fn delete_by_value(vm: &Vm, pc: u32, values: &mut op::DeleteByValueValues) -> SlowPathControl {
     // NB: delete converts the base to an object before it converts the key to a property key.
     if values.base.is_nullish() {
         asm_try!(vm, pc, values.base.to_object(vm));

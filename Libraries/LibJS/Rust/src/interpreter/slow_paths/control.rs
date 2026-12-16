@@ -11,6 +11,7 @@ use libjs_abi::GetIteratorMode;
 
 use super::throw_error;
 use crate::bytecode::executable::StaticPropertyLookupCacheSite;
+use crate::bytecode::instruction_at;
 use crate::bytecode::op;
 use crate::bytecode::operand::{DisposableResourceKind, FINALLY_THROW};
 use crate::debugger::PauseReason;
@@ -733,10 +734,11 @@ pub fn debugger(vm: &Vm, pc: u32) -> SlowPathControl {
     SlowPathControl::continue_at(pc + op::Debugger::LENGTH)
 }
 
-pub fn throw_if_tdz(vm: &Vm, pc: u32, instruction: &op::ThrowIfTDZ, values: &op::ThrowIfTDZValues) -> SlowPathControl {
+pub fn throw_if_tdz(vm: &Vm, pc: u32, values: &op::ThrowIfTDZValues) -> SlowPathControl {
     let value = values.src;
     if value.is_empty() {
         let executable = vm.current_executable();
+        let instruction = instruction_at::<op::ThrowIfTDZ>(&executable, pc);
         // NB: A local in a slot too high for an operand is checked in a temporary, which has no name.
         let name: &dyn Utf16Display = match executable.variable_name_of(instruction.src.index()) {
             Some(name) => name,
