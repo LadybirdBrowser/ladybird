@@ -562,6 +562,11 @@ pub unsafe extern "C" fn rust_rule_list_visit_font_rules(
     context: *const std::ffi::c_void,
     visit: unsafe extern "C" fn(*const std::ffi::c_void, &NativeRuleView<'_>),
 ) {
+    // A constructed sheet can be adopted by many shadow roots. Until CSSOM exposes
+    // or edits a rule, the parse tells us whether there can be any fonts to visit.
+    if list.shared_contents().is_some_and(|sheet| !sheet.has_font_rules) {
+        return;
+    }
     let _ = list.visit_descendant_rules(&mut |rule| {
         if matches!(
             rule.rule_type(),

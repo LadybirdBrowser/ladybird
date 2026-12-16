@@ -1075,6 +1075,15 @@ mod tests {
     }
 
     #[test]
+    fn shared_sheet_notes_font_rules_including_nested_ones() {
+        let parsed = parse(".item { font-family: Family }");
+        assert!(!parsed.has_font_rules);
+        assert!(parse("@media all { @font-face { font-family: Family; src: local(Test) } }").has_font_rules);
+        assert!(parse("@font-feature-values Family { @styleset { nice: 1 } }").has_font_rules);
+        assert!(parse("@font-palette-values --colors { font-family: Family }").has_font_rules);
+    }
+
+    #[test]
     fn layer_names_follow_edits_to_initially_unlayered_sheets() {
         let parsed = parse(".item { color: green }");
         assert!(!parsed.has_layer_or_import_rules);
