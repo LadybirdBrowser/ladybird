@@ -1524,6 +1524,8 @@ void Node::inserted()
     // holds what its new place gives it.
     // NB: An element or text node takes its identity only as it arrives in the style engine, which publishes this and
     //     the focused text control state below again under that identity.
+    if (style_node_id() == 0 && !is_document())
+        return;
     publish_dom_paint_facts();
 
     // A node can also arrive in the shadow tree of a text control that is already focused, which is the one other
