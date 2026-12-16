@@ -27,14 +27,9 @@ private:
     virtual void download_removed(u64, WebView::IsPrivate) override;
 
     void load_downloads();
-    void cancel_download(JsonValue const&);
-    void pause_download(JsonValue const&);
-    void resume_download(JsonValue const&);
-    void retry_download(JsonValue const&);
-    void open_download(JsonValue const&);
-    void show_download_in_folder(JsonValue const&);
-    void remove_download(JsonValue const&);
-    void copy_download_link(JsonValue const&);
+    void open_download(WebView::FileDownloader::Download const&);
+    void show_download_in_folder(WebView::FileDownloader::Download const&);
+    void copy_download_link(WebView::FileDownloader::Download const&);
     JsonObject serialize_download(WebView::FileDownloader::Download const&) const;
 
     WebView::IsPrivate m_is_private { WebView::IsPrivate::No };
