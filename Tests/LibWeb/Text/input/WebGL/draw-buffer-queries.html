@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const gl = document.createElement("canvas").getContext("webgl2");
+        function check(label, first, second) {
+            const a = gl.getParameter(gl.DRAW_BUFFER0);
+            const b = gl.getParameter(gl.DRAW_BUFFER1);
+            const error = gl.getError();
+            println(`${label}: ${a === first && b === second && error === gl.NO_ERROR}`);
+        }
+
+        check("default", gl.BACK, gl.NONE);
+        gl.drawBuffers([gl.NONE]);
+        check("disabled", gl.NONE, gl.NONE);
+        const framebuffer = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, framebuffer);
+        check("bound", gl.COLOR_ATTACHMENT0, gl.NONE);
+        gl.drawBuffers([gl.NONE, gl.COLOR_ATTACHMENT1]);
+        check("custom", gl.NONE, gl.COLOR_ATTACHMENT1);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+        check("default again", gl.NONE, gl.NONE);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        check("rebound", gl.NONE, gl.COLOR_ATTACHMENT1);
+        const limit = gl.getParameter(gl.MAX_DRAW_BUFFERS);
+        const invalid = gl.getParameter(gl.DRAW_BUFFER0 + limit);
+        println(`out of range: ${invalid === null && gl.getError() === gl.INVALID_ENUM}`);
+
+        const gl1 = document.createElement("canvas").getContext("webgl");
+        const unavailable = gl1.getParameter(gl.DRAW_BUFFER0);
+        println(`without WEBGL_draw_buffers: ${unavailable === null && gl1.getError() === gl1.INVALID_ENUM}`);
+        const ext = gl1.getExtension("WEBGL_draw_buffers");
+        if (ext) {
+            gl1.bindFramebuffer(gl1.FRAMEBUFFER, gl1.createFramebuffer());
+            ext.drawBuffersWEBGL([gl1.NONE, ext.COLOR_ATTACHMENT1_WEBGL]);
+            if (gl1.getParameter(ext.MAX_DRAW_BUFFERS_WEBGL) < 2 ||
+                gl1.getParameter(ext.DRAW_BUFFER0_WEBGL) !== gl1.NONE ||
+                gl1.getParameter(ext.DRAW_BUFFER1_WEBGL) !== ext.COLOR_ATTACHMENT1_WEBGL ||
+                gl1.getError() !== gl1.NO_ERROR)
+                println("unexpected WEBGL_draw_buffers state");
+        }
+    });
+</script>
