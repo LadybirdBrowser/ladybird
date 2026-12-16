@@ -20,11 +20,11 @@ const SOURCES: [&str; 7] = [
     "../../../LibAudio/Rust/src/limits.rs",
 ];
 
-fn main() -> Result<(), Box<dyn Error>> {
-    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
-    let out_dir = PathBuf::from(env::var("OUT_DIR")?);
+// The files that define the enums that LibMediaCodecs' FFmpeg shims exchange with libmediadecoders_rust.
+const FFMPEG_SHIM_SOURCES: [&str; 1] = ["../../../LibMediaCodecs/Rust/src/ffmpeg/ffmpeg_decoder_shim.rs"];
 
-    let mut config = cbindgen::Config {
+fn base_config() -> cbindgen::Config {
+    cbindgen::Config {
         language: cbindgen::Language::Cxx,
         header: Some(
             "/*\n * Copyright (c) 2026-present, the Ladybird developers.\n *\n * SPDX-License-Identifier: BSD-2-Clause\n */"
@@ -37,8 +37,42 @@ fn main() -> Result<(), Box<dyn Error>> {
         no_includes: true,
         sys_includes: vec!["stdint.h".to_string(), "stddef.h".to_string()],
         usize_is_size_t: true,
-        namespaces: Some(vec!["Media".to_string()]),
         ..cbindgen::Config::default()
+    }
+}
+
+fn source_paths(manifest_dir: &Path, sources: &[&str]) -> Vec<PathBuf> {
+    let sources: Vec<PathBuf> = sources.iter().map(|source| manifest_dir.join(source)).collect();
+    for source in &sources {
+        println!("cargo:rerun-if-changed={}", source.display());
+    }
+    sources
+}
+
+// The shim headers declare their types at global scope, with names that start with LadybirdMedia.
+fn generate_ffmpeg_shim_header(manifest_dir: &Path, out_dir: &Path) {
+    let mut config = base_config();
+    config.export.item_types = vec![cbindgen::ItemType::Enums];
+    config.export.include = ["FFmpegPixelFormat", "FFmpegSampleFormat", "FFmpegStatus"]
+        .map(String::from)
+        .to_vec();
+    config.export.prefix = Some("LadybirdMedia".to_string());
+
+    ladybird_build_support::generate_ffi_header_strict(
+        config,
+        &source_paths(manifest_dir, &FFMPEG_SHIM_SOURCES),
+        out_dir,
+        Path::new("LibMediaCodecs/FFmpeg/FFmpegShimRustFFI.h"),
+    );
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
+    let out_dir = PathBuf::from(env::var("OUT_DIR")?);
+
+    let mut config = cbindgen::Config {
+        namespaces: Some(vec!["Media".to_string()]),
+        ..base_config()
     };
     config.export.include = [
         "CodecID",
@@ -59,15 +93,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         .insert("FrameFlags".to_string(), "FrameFlagBits".to_string());
     config.structure.derive_eq = true;
 
-    let sources: Vec<PathBuf> = SOURCES.iter().map(|source| manifest_dir.join(source)).collect();
-    for source in &sources {
-        println!("cargo:rerun-if-changed={}", source.display());
-    }
     ladybird_build_support::generate_ffi_header_strict(
         config,
-        &sources,
+        &source_paths(&manifest_dir, &SOURCES),
         &out_dir,
         Path::new("LibMediaCodecs/VocabularyRustFFI.h"),
     );
+
+    generate_ffmpeg_shim_header(&manifest_dir, &out_dir);
     Ok(())
 }
