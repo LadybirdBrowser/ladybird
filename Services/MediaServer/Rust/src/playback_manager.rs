@@ -377,6 +377,10 @@ impl PlaybackManager {
         self.inner().disable_video_sink_by_handle(handle);
     }
 
+    pub fn video_sink_handle_is_registered(handle: VideoSinkHandle) -> bool {
+        VIDEO_SINK_REGISTRATIONS.with_borrow(|registrations| registrations.contains_key(&handle))
+    }
+
     pub fn set_video_sink_ticking(handle: VideoSinkHandle, ticking: bool) {
         let Some(manager) = registered_video_sink_manager(handle) else {
             return;
@@ -539,7 +543,7 @@ pub struct PlaybackManagerVideoEdgeRegistry;
 
 impl PlaybackManagerVideoEdges for PlaybackManagerVideoEdgeRegistry {
     fn has_video_sink_handle(&self, handle: VideoSinkHandle) -> bool {
-        VIDEO_SINK_REGISTRATIONS.with_borrow(|registrations| registrations.contains_key(&handle))
+        PlaybackManager::video_sink_handle_is_registered(handle)
     }
 
     fn create_video_edge(&self, handle: VideoSinkHandle, delegates: Delegates) -> ErrorOr<RemoteVideoEdge> {

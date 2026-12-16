@@ -548,7 +548,10 @@ impl PlaybackSession {
         track_identifier: u64,
         handle: VideoSinkHandle,
         resume_ended_playback: bool,
-    ) {
+    ) -> Result<(), Misbehavior> {
+        if PlaybackManager::video_sink_handle_is_registered(handle) {
+            return Err(Misbehavior("Duplicate video sink handle"));
+        }
         self.applied_seek_request_id.set(seek_request_id);
         if let Some(track) = &track_with_identifier(self.manager.video_tracks(), track_identifier) {
             let resume_ended_playback = if resume_ended_playback {
@@ -573,6 +576,7 @@ impl PlaybackSession {
             );
         }
         self.report_playback_state(self.current_playback_state());
+        Ok(())
     }
 
     pub fn disable_video_sink(&self, seek_request_id: u64, handle: VideoSinkHandle) {
