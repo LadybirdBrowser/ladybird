@@ -36,7 +36,7 @@ use crate::utf16::{
 };
 
 /// The code units of a JSON text: ASCII bytes or UTF-16 code units.
-trait CodeUnit: Copy + Eq + Into<u32> + 'static {
+trait CodeUnit: Copy + Eq + From<u8> + Into<u32> + 'static {
     fn make_string(units: &[Self]) -> Utf16String;
     fn make_primitive_string(vm: &Vm, units: &[Self]) -> Gc<PrimitiveString>;
     fn make_fly_string(units: &[Self]) -> Utf16FlyString;
@@ -607,10 +607,11 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         Ok(())
     }
 
-    fn consume_literal(&mut self, literal: &[u8]) -> ThrowCompletionOr<()> {
-        for byte in literal {
-            self.consume(*byte)?;
+    fn consume_literal<const N: usize>(&mut self, literal: &[u8; N]) -> ThrowCompletionOr<()> {
+        if !self.units[self.position..].starts_with(&literal.map(C::from)) {
+            return json_malformed(self.vm);
         }
+        self.position += N;
         Ok(())
     }
 
