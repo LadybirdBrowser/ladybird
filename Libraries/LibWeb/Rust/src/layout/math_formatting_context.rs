@@ -2348,7 +2348,11 @@ impl<'pass> MathFormattingContext<'pass> {
         let centers_math_content = match kind {
             // If the computed display property is equal to block math then that math content box is rendered
             // horizontally centered within the content box.
-            MathLayoutKind::Math => self.facts(root).display().is_block_outside(),
+            // AD-HOC: The spec centers block math even when it's wider than its content box, which puts its start
+            //         beyond the scrollable area: https://github.com/w3c/mathml-core/issues/190
+            MathLayoutKind::Math => {
+                self.facts(root).display().is_block_outside() && content.inline_size <= content_box_inline_size
+            }
             // The math content box is placed within the content box so that their block-start edges are aligned and
             // the middles of these edges are at the same position.
             MathLayoutKind::Mfrac | MathLayoutKind::Munder | MathLayoutKind::Mover | MathLayoutKind::Munderover => true,
