@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<link rel="help" href="https://drafts.csswg.org/css-flexbox-1/#intrinsic-cross-sizes">
+<link rel="help" href="https://drafts.csswg.org/css-flexbox-1/#definite-sizes">
+<script src="../include.js"></script>
+<style>
+    .wrapper { display: inline-block; vertical-align: top; }
+    .column { display: flex; flex-direction: column; }
+    .ratio { height: 100%; aspect-ratio: 1; }
+</style>
+<script>
+    test(() => {
+        function measure(name, itemStyle, columnStyle = "", siblingHeight = 0) {
+            const wrapper = document.createElement("div");
+            wrapper.className = "wrapper";
+            wrapper.innerHTML = `
+                <div class="column" style="${columnStyle}">
+                    <div style="${itemStyle}"><div class="ratio"></div></div>
+                </div>`;
+            const column = wrapper.firstElementChild;
+            if (siblingHeight)
+                column.appendChild(document.createElement("div")).style.height = `${siblingHeight}px`;
+            document.body.append(wrapper);
+            const ratio = column.querySelector(".ratio");
+            println(`${name}: ${wrapper.offsetWidth}x${wrapper.offsetHeight}, child height ${ratio.offsetHeight}`);
+        }
+
+        measure("fixed basis", "flex: 0 0 100px");
+        measure("growable", "flex: 1 0 100px");
+        measure("specified height", "height: 100px; flex: none");
+        measure("sibling", "flex: 0 0 100px", "", 50);
+        measure("wrapping", "flex: 0 0 100px", "flex-wrap: wrap");
+    });
+</script>

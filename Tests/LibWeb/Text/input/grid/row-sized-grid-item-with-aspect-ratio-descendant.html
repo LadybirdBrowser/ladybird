@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .grid { display: grid; width: max-content; height: 152px; }
+    .item { width: min-content; height: 100%; }
+    .ratio { width: 100%; height: 100%; aspect-ratio: 140 / 79; }
+</style>
+<div class="grid" id="min"><div class="item"><div class="ratio"></div></div></div>
+<div class="grid" id="auto"><div class="item"><div class="ratio" style="width: auto"></div></div></div>
+<div class="grid" id="max"><div class="item" style="width: max-content"><div class="ratio"></div></div></div>
+<div class="grid" id="fixed" style="grid-template-rows: 79px">
+    <div class="item"><div class="ratio"></div></div>
+</div>
+<div class="grid" id="span" style="grid-template-rows: 50px 1fr 30px; row-gap: 10px">
+    <div class="item" style="grid-row: span 2; box-sizing: border-box; padding: 6px">
+        <div style="height: 50%"><div class="ratio" style="aspect-ratio: 2"></div></div>
+    </div>
+</div>
+<div class="grid" id="half"><div class="item" style="height: 50%"><div class="ratio"></div></div></div>
+<div class="grid" id="zero" style="height: 0"><div class="item"><div class="ratio"></div></div></div>
+<div id="carousel" style="display: grid; grid-auto-flow: column; grid-auto-columns: min-content; width: max-content">
+    <div style="display: flex; flex-direction: column; width: min-content">
+        <div style="display: grid; height: 152px">
+            <div class="item"><div class="ratio"></div></div>
+        </div>
+        <div style="width: 0; min-width: 100%">Card</div>
+    </div>
+</div>
+<script>
+    test(() => {
+        for (const grid of document.querySelectorAll(".grid, #carousel"))
+            println(`${grid.id}: ${grid.offsetWidth} ${grid.querySelector(".item").offsetWidth}`);
+    });
+</script>
