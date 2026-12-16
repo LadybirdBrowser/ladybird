@@ -14,7 +14,6 @@ use crate::asm::DoubleCondition;
 use crate::asm::Fpr;
 use crate::asm::Gpr;
 use crate::asm::Label;
-use crate::asm::NegativeZero;
 use crate::asm::PortableMacroAssembler;
 use crate::ir::value;
 
@@ -117,8 +116,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let not_int32 = self.masm.new_label();
         let nan = self.masm.new_label();
         let done = self.masm.new_label();
-        self.masm
-            .branch_convert_double_to_int32(scratch, number, not_int32, NegativeZero::Fail);
+        self.masm.branch_convert_double_to_int32(scratch, number, not_int32);
         self.box_int32(dst, scratch);
         self.masm.jump(done);
         self.masm.bind(not_int32);

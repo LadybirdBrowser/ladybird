@@ -18,7 +18,6 @@ use super::super::GprSet;
 use super::super::JumpPatch;
 use super::super::Label;
 use super::super::MachineFrame;
-use super::super::NegativeZero;
 use super::super::PortableMacroAssembler;
 use super::super::Width;
 use super::super::Width::W32;
@@ -1130,26 +1129,24 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.cvtsi2sd(W64, dst, src);
     }
 
-    fn branch_convert_double_to_int32(&mut self, dst: Gpr, src: Fpr, fail: Label, negative_zero: NegativeZero) {
+    fn branch_convert_double_to_int32(&mut self, dst: Gpr, src: Fpr, fail: Label) {
         self.assembler.cvttsd2si(W32, dst, src);
         self.assembler.xorpd(FP_SCRATCH, FP_SCRATCH);
         self.assembler.cvtsi2sd(W32, FP_SCRATCH, dst);
         self.assembler.ucomisd(FP_SCRATCH, src);
         self.assembler.jcc(Cond::NotEqual, fail);
         self.assembler.jcc(Cond::Parity, fail);
-        if negative_zero == NegativeZero::Fail {
-            let done = self.assembler.new_label();
-            self.branch_group(|m| {
-                m.assembler.test_rr(W32, dst, dst);
-                m.assembler.jcc(Cond::NotEqual, done);
-            });
-            self.assembler.movmskpd(SCRATCH, src);
-            self.branch_group(|m| {
-                m.assembler.test_ri(W32, SCRATCH, 1);
-                m.assembler.jcc(Cond::NotEqual, fail);
-            });
-            self.assembler.bind(done);
-        }
+        let done = self.assembler.new_label();
+        self.branch_group(|m| {
+            m.assembler.test_rr(W32, dst, dst);
+            m.assembler.jcc(Cond::NotEqual, done);
+        });
+        self.assembler.movmskpd(SCRATCH, src);
+        self.branch_group(|m| {
+            m.assembler.test_ri(W32, SCRATCH, 1);
+            m.assembler.jcc(Cond::NotEqual, fail);
+        });
+        self.assembler.bind(done);
     }
 
     fn truncate_double_to_int64(&mut self, dst: Gpr, src: Fpr) {

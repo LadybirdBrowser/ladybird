@@ -698,7 +698,6 @@ mod macro_assembler {
     use super::super::super::DoubleCondition;
     use super::super::super::FprSet;
     use super::super::super::GprSet;
-    use super::super::super::NegativeZero;
     use super::super::super::PortableMacroAssembler;
     use super::super::super::Scale;
     use super::*;
@@ -816,7 +815,7 @@ mod macro_assembler {
             "fcmp d0, d1; b.eq 0x0; b.vs 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_double(DoubleCondition::EqualOrUnordered, D0, D1, l));
             "fcmp d0, d1; b.mi 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_double(DoubleCondition::LessThan, D0, D1, l));
             "fcvtzs w0, d1; scvtf d31, w0; fcmp d31, d1; b.ne 0x0; cbnz w0, 0x1c; fmov x17, d1; tbnz x17, #0x3f, 0x0" => |m| {
-                backward!(m, |m: &mut MacroAssembler, l| m.branch_convert_double_to_int32(X0, D1, l, NegativeZero::Fail));
+                backward!(m, |m: &mut MacroAssembler, l| m.branch_convert_double_to_int32(X0, D1, l));
             };
         });
     }
