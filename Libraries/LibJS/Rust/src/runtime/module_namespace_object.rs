@@ -147,6 +147,14 @@ impl ModuleNamespaceObject {
         self.find_export(property_key).is_some()
     }
 
+    /// What the export that `property_key` names reads, or None if there is no such export or its module has no
+    /// environment.
+    #[cfg(feature = "jit")]
+    pub(crate) fn export_target(&self, vm: &Vm, property_key: &PropertyKey) -> Option<ExportTarget> {
+        let (export_name, target) = self.find_export(property_key)?;
+        self.resolve_export_target(vm, export_name, target)
+    }
+
     /// Steps 4 to 11 of [[Get]] for the export `export_name`, or None where step 11 throws.
     // OPTIMIZATION: ResolveExport returns the same binding each time that it is called with the same name, so each
     //               export is only resolved when it is first read, and `target` keeps what it resolved to.
