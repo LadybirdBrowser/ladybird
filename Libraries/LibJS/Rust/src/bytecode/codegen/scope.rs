@@ -817,7 +817,7 @@ impl Generator<'_> {
         let parent = self.current_lexical_environment();
         let register = self.held_register();
         self.put(op::EnterObjectEnvironment { dst: register, object });
-        self.push_dynamic_lexical_environment(register);
+        self.push_object_environment(register);
         let scope = &mut self.context.scope;
         scope.scope_environment_depth += 1;
         scope.with_depth += 1;

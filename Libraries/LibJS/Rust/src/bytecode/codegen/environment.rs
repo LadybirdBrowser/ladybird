@@ -26,7 +26,6 @@ pub struct EnclosingEnvironmentScope {
     /// All bindings that the environment ends up with, once the code that creates them ends.
     layout: OnceLock<Option<Arc<EnvironmentLayout>>>,
     imports: HashMap<ak::Utf16FlyString, u32>,
-    kind: EnvironmentCoordinateScopeKind,
     stops_unresolved_lookups: bool,
     parent: Option<Arc<EnclosingEnvironmentScope>>,
 }
@@ -42,7 +41,6 @@ impl EnclosingEnvironmentScope {
         Arc::new(Self {
             layout: OnceLock::from(declarations.environment_layout.clone()),
             imports,
-            kind: EnvironmentCoordinateScopeKind::Static,
             stops_unresolved_lookups: false,
             parent: None,
         })
@@ -86,14 +84,8 @@ fn look_up_in_scope(
     name: &ak::Utf16FlyString,
     hops: u32,
     layout: Option<&EnvironmentLayout>,
-    kind: EnvironmentCoordinateScopeKind,
     stops_unresolved_lookups: bool,
 ) -> ScopeLookup {
-    // Coordinates are only safe through fully-known declarative scopes. If
-    // any dynamic scope is crossed, preserve the runtime lookup semantics.
-    if kind == EnvironmentCoordinateScopeKind::Dynamic {
-        return ScopeLookup::Unresolvable;
-    }
     if let Some(layout) = layout
         && let Some(index) = layout.names.get_index_of(name)
     {
@@ -113,15 +105,6 @@ fn look_up_in_scope(
     ScopeLookup::NotFound
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum EnvironmentCoordinateScopeKind {
-    // The compiler and runtime share a layout, so the bytecode can address slots directly.
-    Static,
-    // An object environment, such as `with`, can intercept any name. Once one
-    // is between the current point and a binding, resolution must stay dynamic.
-    Dynamic,
-}
-
 /// Where to publish the completed layout. An unreachable block still gets
 /// coordinates during compilation, even though no instruction creates it.
 #[derive(Clone, Copy)]
@@ -135,7 +118,7 @@ pub(super) struct EnvironmentCoordinateScope {
     environment: Operand,
     layout: EnvironmentLayout,
     site: EnvironmentSite,
-    kind: EnvironmentCoordinateScopeKind,
+    /// Whether `with` or a direct eval can add bindings that the layout does not have.
     stops_unresolved_lookups: bool,
     /// What gets the bindings once they are all known, if anything closes over the scope.
     captured_scope: Option<Arc<EnclosingEnvironmentScope>>,
@@ -152,7 +135,7 @@ impl Generator<'_> {
 
     pub(super) fn capture_saved_lexical_environment_with_coordinates(&mut self, has_function_environment: bool) {
         if has_function_environment {
-            self.push_static_variable_environment(
+            self.push_variable_environment(
                 Operand::register(Register::SAVED_LEXICAL_ENVIRONMENT),
                 EnvironmentSite::Function,
             );
@@ -196,7 +179,7 @@ impl Generator<'_> {
                 layout,
             });
         }
-        let scope = self.push_environment_coordinate_scope(register, EnvironmentCoordinateScopeKind::Static, site);
+        let scope = self.push_environment_coordinate_scope(register, site);
         scope.layout.is_catch_environment = is_catch_environment;
     }
 
@@ -214,20 +197,17 @@ impl Generator<'_> {
         if let EnvironmentSite::Instruction(layout) = site {
             self.put(op::CreateVariableEnvironment { dst, layout });
         }
-        self.push_static_variable_environment(dst, site);
+        self.push_variable_environment(dst, site);
     }
 
-    pub(super) fn push_dynamic_lexical_environment(&mut self, environment: Operand) {
-        self.push_environment_coordinate_scope(
-            environment,
-            EnvironmentCoordinateScopeKind::Dynamic,
-            EnvironmentSite::None,
-        );
+    pub(super) fn push_object_environment(&mut self, environment: Operand) {
+        let scope = self.push_environment_coordinate_scope(environment, EnvironmentSite::None);
+        scope.stops_unresolved_lookups = true;
     }
 
-    fn push_static_variable_environment(&mut self, environment: Operand, site: EnvironmentSite) {
+    fn push_variable_environment(&mut self, environment: Operand, site: EnvironmentSite) {
         let stops_unresolved_lookups = self.contains_direct_call_to_eval_in_non_strict_mode;
-        let scope = self.push_environment_coordinate_scope(environment, EnvironmentCoordinateScopeKind::Static, site);
+        let scope = self.push_environment_coordinate_scope(environment, site);
         scope.stops_unresolved_lookups = stops_unresolved_lookups;
         self.variable_environment_coordinate_scope_index =
             Some(self.context.environment_coordinate_scope_stack.len() - 1);
@@ -236,7 +216,6 @@ impl Generator<'_> {
     fn push_environment_coordinate_scope(
         &mut self,
         environment: Operand,
-        kind: EnvironmentCoordinateScopeKind,
         site: EnvironmentSite,
     ) -> &mut EnvironmentCoordinateScope {
         self.context.environment_generation = self.context.environment_generation.wrapping_add(1);
@@ -246,7 +225,6 @@ impl Generator<'_> {
                 environment,
                 layout: EnvironmentLayout::default(),
                 site,
-                kind,
                 stops_unresolved_lookups: false,
                 captured_scope: None,
             })
@@ -259,7 +237,6 @@ impl Generator<'_> {
                 Arc::new(EnclosingEnvironmentScope {
                     layout: OnceLock::new(),
                     imports: HashMap::default(),
-                    kind: scope.kind,
                     stops_unresolved_lookups: scope.stops_unresolved_lookups,
                     parent: parent.take(),
                 })
@@ -351,7 +328,6 @@ impl Generator<'_> {
         let name = self.context.names.identifier_fly_string(self.tree, identifier);
         self.context.environment_generation = self.context.environment_generation.wrapping_add(1);
         let scope = &mut self.context.environment_coordinate_scope_stack[scope];
-        debug_assert!(scope.kind == EnvironmentCoordinateScopeKind::Static);
         scope.layout.add_binding(name, flags);
     }
 
@@ -366,13 +342,7 @@ impl Generator<'_> {
         };
         let mut hops = 0;
         for scope in local_scopes.iter().rev() {
-            match look_up_in_scope(
-                name,
-                hops,
-                Some(&scope.layout),
-                scope.kind,
-                scope.stops_unresolved_lookups,
-            ) {
+            match look_up_in_scope(name, hops, Some(&scope.layout), scope.stops_unresolved_lookups) {
                 ScopeLookup::Found(location) => return Some(location),
                 ScopeLookup::NotFound => hops += 1,
                 ScopeLookup::Unresolvable => return None,
@@ -381,13 +351,7 @@ impl Generator<'_> {
         let mut enclosing_scope = self.enclosing_environment_scope.as_deref();
         while let Some(scope) = enclosing_scope {
             let layout = scope.layout.get().expect("the code around a function ended before it");
-            match look_up_in_scope(
-                name,
-                hops,
-                layout.as_deref(),
-                scope.kind,
-                scope.stops_unresolved_lookups,
-            ) {
+            match look_up_in_scope(name, hops, layout.as_deref(), scope.stops_unresolved_lookups) {
                 ScopeLookup::Found(location) => return Some(location),
                 ScopeLookup::NotFound => hops += 1,
                 ScopeLookup::Unresolvable => return None,
