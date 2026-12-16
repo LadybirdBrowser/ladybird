@@ -161,3 +161,31 @@ fn a_message_that_the_client_cannot_take_ends_the_connection() {
         assert!(!scripted.client.connection.is_open());
     }
 }
+
+#[test]
+fn a_request_completed_for_another_stream_ends_the_connection_and_completes_the_request() {
+    let scripted = ScriptedServer::create();
+    let completed = Arc::new(Mutex::new(false));
+    scripted.client.send_request(
+        1,
+        StreamRequest::Resume,
+        Box::new({
+            let completed = completed.clone();
+            move |_| *completed.lock().unwrap() = true
+        }),
+    );
+    send(
+        &scripted.server,
+        client_messages::StreamRequestCompleted {
+            stream_id: 2,
+            request_id: 1,
+        },
+    );
+    assert!(
+        scripted
+            .event_loop
+            .pump_until(|| scripted.client.is_dead(), TEST_TIME_LIMIT)
+    );
+    assert!(*completed.lock().unwrap());
+    assert!(!scripted.client.connection.is_open());
+}

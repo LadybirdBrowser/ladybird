@@ -19,6 +19,7 @@ use libipc_rust::transport::{Transport, TransportCallback};
 use libipc_rust::wire::{EndpointMessage, Misbehavior};
 use libipc_rust::{Connection, DispatcherSlot};
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 
@@ -501,14 +502,12 @@ impl audio_client::Handler for Arc<ClientConnection> {
         &mut self,
         message: client_messages::StreamRequestCompleted,
     ) -> Result<(), Misbehavior> {
-        let request = self
-            .control
-            .lock()
-            .unwrap()
-            .pending_requests
-            .remove(&message.request_id);
-        let Some(request) = request.filter(|request| request.stream_id == message.stream_id) else {
-            return Ok(());
+        let request = match self.control.lock().unwrap().pending_requests.entry(message.request_id) {
+            Entry::Vacant(_) => return Ok(()),
+            Entry::Occupied(entry) if entry.get().stream_id != message.stream_id => {
+                return Err(Misbehavior("Request completed for another stream"));
+            }
+            Entry::Occupied(entry) => entry.remove(),
         };
         (request.on_complete)(self.find_live_stream(message.stream_id));
         Ok(())
