@@ -194,6 +194,7 @@ impl PlaybackStream for FakeDeviceStream {
 #[derive(Default)]
 pub struct FakeOutputs {
     pub streams: Mutex<Vec<Arc<FakeDeviceStream>>>,
+    pub fail_to_open: AtomicBool,
 }
 
 impl FakeOutputs {
@@ -203,6 +204,10 @@ impl FakeOutputs {
 
     pub fn factory_for(outputs: Arc<FakeOutputs>, event_loop: EventLoopHandle) -> Arc<AudioOutputFactory> {
         AudioOutputFactory::create(Box::new(move |initial_state, _, callback, completion| {
+            if outputs.fail_to_open.load(Ordering::SeqCst) {
+                completion(Err(Error::from_string_literal("The fake output fails to open")));
+                return;
+            }
             let stream = Arc::new(FakeDeviceStream::new(event_loop.clone(), initial_state, callback));
             outputs.streams.lock().unwrap().push(stream.clone());
             completion(Ok(stream));

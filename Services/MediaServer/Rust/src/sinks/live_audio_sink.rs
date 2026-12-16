@@ -536,6 +536,7 @@ impl AudioOutputSink for LiveAudioSink {
                 let stream = match result {
                     Ok(stream) => stream,
                     Err(error) => {
+                        sink.main_thread_data().started_creating_playback_stream = false;
                         sink.dispatch_audio_output_error(error);
                         return;
                     }
