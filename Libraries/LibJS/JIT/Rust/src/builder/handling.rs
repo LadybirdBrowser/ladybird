@@ -39,7 +39,6 @@ impl Handling {
 /// of a generic opcode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GenericInfo {
-    pub can_throw: bool,
     /// Calls a JS function with call semantics (the runtime's call helper).
     pub is_js_call: bool,
     /// Reads frame slots that are not among its operands (the arguments, or
@@ -49,37 +48,26 @@ pub struct GenericInfo {
 }
 
 const GENERIC: Handling = Handling::Generic(GenericInfo {
-    can_throw: true,
-    is_js_call: false,
-    reads_whole_frame: false,
-});
-
-const GENERIC_NO_THROW: Handling = Handling::Generic(GenericInfo {
-    can_throw: false,
     is_js_call: false,
     reads_whole_frame: false,
 });
 
 const GENERIC_CALL: Handling = Handling::Generic(GenericInfo {
-    can_throw: true,
     is_js_call: true,
     reads_whole_frame: false,
 });
 
 const GENERIC_READS_WHOLE_FRAME: Handling = Handling::Generic(GenericInfo {
-    can_throw: true,
     is_js_call: false,
     reads_whole_frame: true,
 });
 
 const GENERIC_CALL_READS_WHOLE_FRAME: Handling = Handling::Generic(GenericInfo {
-    can_throw: true,
     is_js_call: true,
     reads_whole_frame: true,
 });
 
 const EXPANDED: Handling = Handling::Expanded(GenericInfo {
-    can_throw: true,
     is_js_call: false,
     reads_whole_frame: false,
 });
@@ -157,7 +145,7 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::Typeof
         | O::IsConstructor
         | O::GetNewTarget
-        | O::NewDisposableResourceStack => GENERIC_NO_THROW,
+        | O::NewDisposableResourceStack => GENERIC,
 
         // Comparisons and conditional jumps, built as IR (see `speculation`).
         // The slow paths of the jumps return the next pc.
