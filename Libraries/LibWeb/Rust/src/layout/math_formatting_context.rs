@@ -38,6 +38,7 @@ pub(crate) enum MathLayoutKind {
     None,
     Mpadded,
     Mtext,
+    Mtd,
 }
 
 impl MathLayoutKind {
@@ -63,6 +64,7 @@ impl MathLayoutKind {
             17 => Self::None,
             18 => Self::Mpadded,
             19 => Self::Mtext,
+            20 => Self::Mtd,
             _ => Self::NotMathML,
         }
     }
@@ -75,7 +77,7 @@ impl MathLayoutKind {
 
     // https://w3c.github.io/mathml-core/#dfn-grouping-elements
     fn is_grouping_element(self) -> bool {
-        matches!(self, Self::Mrow | Self::Math | Self::Mprescripts)
+        matches!(self, Self::Mrow | Self::Math | Self::Mtd | Self::Mprescripts)
     }
 
     // https://w3c.github.io/mathml-core/#dfn-scripted-elements
@@ -2366,10 +2368,17 @@ impl<'pass> MathFormattingContext<'pass> {
         let is_rtl = root_style.direction() == direction::RTL;
         let mut math_content_line_left = CssPixels::default();
         if content_box_is_known {
-            if centers_math_content {
-                math_content_line_left = (content_box_inline_size - content.inline_size) / 2;
+            let excess = content_box_inline_size - content.inline_size;
+            if kind == MathLayoutKind::Mtd {
+                let align = match line_builder::line_text_align(root_style, true) {
+                    text_align::JUSTIFY => text_align::START,
+                    align => align,
+                };
+                math_content_line_left = line_builder::text_alignment_offset(align, root_style.direction(), excess);
+            } else if centers_math_content {
+                math_content_line_left = excess / 2;
             } else if is_rtl {
-                math_content_line_left = content_box_inline_size - content.inline_size;
+                math_content_line_left = excess;
             }
         }
 

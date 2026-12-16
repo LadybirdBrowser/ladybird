@@ -1,0 +1,8 @@
+default: 32 32
+left: 7 57
+right: 57 7
+prefixed: 57 7
+justify rtl: 57 7
+justify rtl last-justify: 57 7
+justify: 7 57
+justify last-center: 32 32

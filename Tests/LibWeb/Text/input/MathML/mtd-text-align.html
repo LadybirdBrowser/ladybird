@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    mtd { padding: 0 7px; }
+    .left { text-align: left; }
+    .right { text-align: right; }
+    .prefixed { text-align: -webkit-right; }
+    .justify { text-align: justify; }
+    .rtl { direction: rtl; }
+    .last-justify { text-align-last: justify; }
+    .last-center { text-align-last: center; }
+</style>
+<math>
+    <mtable>
+        <mtr>
+            <mtd><mspace width="80px" height="10px"></mspace></mtd>
+            <mtd><mspace width="80px" height="10px"></mspace></mtd>
+            <mtd><mspace width="80px" height="10px"></mspace></mtd>
+            <mtd><mspace width="80px" height="10px"></mspace></mtd>
+        </mtr>
+        <mtr>
+            <mtd><mspace width="10px" height="10px"></mspace><mspace width="20px" height="10px"></mspace></mtd>
+            <mtd class="left"><mrow><mspace width="30px" height="10px"></mspace></mrow></mtd>
+            <mtd class="right"><mrow><mspace width="30px" height="10px"></mspace></mrow></mtd>
+            <mtd class="prefixed"><mrow><mspace width="30px" height="10px"></mspace></mrow></mtd>
+        </mtr>
+        <mtr>
+            <mtd class="justify rtl"><mrow><mspace width="30px" height="10px"></mspace></mrow></mtd>
+            <mtd class="justify rtl last-justify"><mrow><mspace width="30px" height="10px"></mspace></mrow></mtd>
+            <mtd class="justify"><mrow><mspace width="30px" height="10px"></mspace></mrow></mtd>
+            <mtd class="justify last-center"><mrow><mspace width="30px" height="10px"></mspace></mrow></mtd>
+        </mtr>
+    </mtable>
+</math>
+<script>
+    test(() => {
+        for (const cell of document.querySelectorAll("mtr + mtr mtd")) {
+            const rect = cell.getBoundingClientRect();
+            const left = cell.firstElementChild.getBoundingClientRect().left - rect.left;
+            const right = rect.right - cell.lastElementChild.getBoundingClientRect().right;
+            println(`${cell.className || "default"}: ${left} ${right}`);
+        }
+    });
+</script>
