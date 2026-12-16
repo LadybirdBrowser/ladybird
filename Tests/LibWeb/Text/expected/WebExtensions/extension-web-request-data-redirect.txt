@@ -4,6 +4,8 @@ sync XHR of a URL that is too long: 200 text/plain from the server
 sync XHR of a URL without a body: 200 text/plain from the server
 sync XHR of a URL that does not decode: 200 text/plain from the server
 sync XHR for an extension without access: 200 text/plain from the server
+script: server
+chain: chain-end
 fetch: 200 cors application/json {"answer":43}
 image: 7x5
 frame: frame from the server
@@ -11,6 +13,8 @@ own file: 200 {"own":true}
 
 coep image: 3x2
 navigation: navigation from the server
+script: onBeforeRequest script, onBeforeSendHeaders script, onSendHeaders script, onHeadersReceived script, onResponseStarted script, onCompleted script 200
+chain: onBeforeRequest xmlhttprequest, onBeforeRedirect xmlhttprequest to data:text/plain,chain-, onCompleted xmlhttprequest 200
 json: onBeforeRequest xmlhttprequest, onBeforeRedirect xmlhttprequest to data:application/json,, onCompleted xmlhttprequest 200
 head: onBeforeRequest xmlhttprequest, onBeforeRedirect xmlhttprequest to data:application/json,, onCompleted xmlhttprequest 200
 fetch: onBeforeRequest xmlhttprequest, onBeforeRedirect xmlhttprequest to data:application/json;, onCompleted xmlhttprequest 200
@@ -25,6 +29,7 @@ nohosts: onBeforeRequest xmlhttprequest, onBeforeSendHeaders xmlhttprequest, onS
 error: A redirect to a data: URL of more than 524288 bytes is not allowed: <url>
 error: A redirect to a data: URL without a body is not allowed: <url>
 error: A redirect to a data: URL that cannot be decoded is not allowed: <url>
+error: A redirect to a data: URL is not allowed for this script request: <url>
 error: A redirect to a data: URL is not allowed for this sub_frame request: <url>
 error: A redirect to a data: URL is not allowed for this xmlhttprequest request: <url>
 error: A redirect to a data: URL is not allowed for this main_frame request: <url>

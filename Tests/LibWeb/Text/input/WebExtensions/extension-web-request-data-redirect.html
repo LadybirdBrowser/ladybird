@@ -31,6 +31,8 @@
         const reportsToParent = (name, who) =>
             echo(name, "target", `<script>${who}.postMessage("${name} from the server", "*")<\/script>`, "text/html");
         const urls = {
+            script: await echo("script", "target", "window.script = 'server';", "text/javascript"),
+            chain: await fromServer("chain"),
             json: await fromServer("json"),
             head: await fromServer("head"),
             coep: await fromServer("coep"),
@@ -43,6 +45,10 @@
             undecodable: await fromServer("undecodable"),
             nohosts: await fromServer("nohosts"),
         };
+        urls.start = await server.createEcho("GET", "/chain-start", {
+            status: 302,
+            headers: { Location: urls.chain, "Access-Control-Allow-Origin": "*" },
+        });
         const page = await echo(
             "page",
             "page",
@@ -69,6 +75,14 @@
                 lines.push(\`sync XHR of a URL that does not decode: \${syncXHR(urls.undecodable)}\`);
                 lines.push(\`sync XHR for an extension without access: \${syncXHR(urls.nohosts)}\`);
                 (async () => {
+                    await new Promise(resolve => {
+                        const script = document.createElement("script");
+                        script.onload = script.onerror = resolve;
+                        script.src = urls.script;
+                        document.head.appendChild(script);
+                    });
+                    lines.push("script: " + window.script);
+                    lines.push("chain: " + await fetch(urls.start).then(r => r.text(), e => e.name));
                     const response = await fetch(urls.fetch);
                     lines.push(\`fetch: \${response.status} \${response.type} \${response.headers.get("Content-Type")} \${await response.text()}\`);
                     const image = new Image();
