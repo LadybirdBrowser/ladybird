@@ -10,6 +10,7 @@
 #include <LibFileSystem/FileSystem.h>
 #include <LibWebView/URL.h>
 #include <UI/Qt/Application.h>
+#include <UI/Qt/DownloadPresentation.h>
 #include <UI/Qt/DownloadsPage.h>
 
 namespace Ladybird {
@@ -50,6 +51,7 @@ JsonObject DownloadsPage::serialize_download(FileDownloader::Download const& dow
     serialized.set("id"sv, download.id);
     serialized.set("url"sv, download.url.serialize());
     serialized.set("fileName"sv, path_string_for_display(download.destination.basename()));
+    serialized.set("extension"sv, path_string_for_display(download.destination.extension()));
     serialized.set("directory"sv, path_string_for_display(directory));
     if (directory != m_downloads_directory) {
         auto folder = directory.starts_with(m_home_directory_prefix)
@@ -68,7 +70,7 @@ JsonObject DownloadsPage::serialize_download(FileDownloader::Download const& dow
     serialized.set("bytesPerSecond"sv, download.bytes_per_second.has_value() ? JsonValue { *download.bytes_per_second } : JsonValue {});
 
     auto time_remaining = download.estimated_time_remaining();
-    serialized.set("secondsRemaining"sv, time_remaining.has_value() ? JsonValue { time_remaining->to_seconds() } : JsonValue {});
+    serialized.set("timeRemaining"sv, time_remaining.has_value() ? JsonValue { download_time_remaining_text(*time_remaining) } : JsonValue {});
 
     JsonArray segments;
     for (auto const& segment : RemoteDownloads::the().segment_progress(download.id)) {
