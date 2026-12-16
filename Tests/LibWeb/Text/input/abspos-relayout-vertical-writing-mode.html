@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    #container {
+        position: relative;
+        writing-mode: vertical-rl;
+        width: 160px;
+        height: 280px;
+        padding: 4px 11px 16px 29px;
+        text-align: center;
+    }
+    .positioned { position: absolute; width: 24px; height: 18px; left: 10%; top: 20%; }
+</style>
+<div id="container"><div></div></div>
+<script>
+    test(() => {
+        const container = document.getElementById("container");
+        function check(description, box) {
+            const rect = box.getBoundingClientRect();
+            const parent = container.getBoundingClientRect();
+            const matches = internals.compareLayoutTreeWithFullRebuild().matches;
+            println(`${description}: ${rect.left - parent.left},${rect.top - parent.top}, matches full layout: ${matches}`);
+        }
+
+        // Force layout so that inserting a box with definite insets can use
+        // the committed padding box of its containing block.
+        void container.offsetWidth;
+        const first = document.createElement("span");
+        first.className = "positioned";
+        container.prepend(first);
+        check("first box", first);
+
+        const second = first.cloneNode();
+        first.after(second);
+        check("second box", second);
+
+        // Switching the axis placed by insets needs a new static position.
+        second.style.inset = "auto auto auto 15px";
+        check("left only", second);
+        second.style.inset = "17px auto auto auto";
+        check("top only", second);
+        second.style.inset = "auto auto auto 15px";
+        check("left again", second);
+    });
+</script>
