@@ -14,6 +14,7 @@
 #include <LibMediaCodecs/DecoderFFI.h>
 #include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegForward.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegShimRustFFI.h>
 
 namespace Media::FFmpeg {
 
@@ -26,25 +27,6 @@ class SystemFFmpeg;
 // Libraries/LibMediaCodecs/Rust/src/ffmpeg/ffmpeg_decoder_shim.rs declares the same structures and functions.
 
 extern "C" {
-
-enum class LadybirdMediaFFmpegStatus : u8 {
-    Success,
-    // AVERROR(EAGAIN).
-    TryAgain,
-    // AVERROR_EOF.
-    EndOfFile,
-    // AVERROR(EINVAL).
-    InvalidArgument,
-    // AVERROR(ENOMEM).
-    OutOfMemory,
-    // Any other FFmpeg error.
-    OtherError,
-    DecoderNotFound,
-    CodecContextAllocationFailed,
-    CodecOpenFailed,
-    // A step of the shim failed, for the reason given by its category and message.
-    Failed,
-};
 
 struct LadybirdMediaFFmpegResult {
     LadybirdMediaFFmpegStatus status;
@@ -76,36 +58,6 @@ struct LadybirdMediaFFmpegPacket {
     LadybirdMediaBytes new_extradata;
 };
 
-enum class LadybirdMediaFFmpegPixelFormat : u8 {
-    Unsupported,
-    YUV420P,
-    YUV422P,
-    YUV444P,
-    YUVJ420P,
-    YUVJ422P,
-    YUVJ444P,
-    GBRP,
-    GRAY8,
-    YUVA420P,
-    YUVA422P,
-    YUVA444P,
-    YUV420P10,
-    YUV422P10,
-    YUV444P10,
-    GBRP10,
-    GRAY10,
-    YUVA420P10,
-    YUVA422P10,
-    YUVA444P10,
-    YUV420P12,
-    YUV422P12,
-    YUV444P12,
-    GBRP12,
-    GRAY12,
-    YUVA422P12,
-    YUVA444P12,
-};
-
 // The frame last received, which stays valid until the next call that receives, flushes or releases a frame.
 struct LadybirdMediaFFmpegVideoFrame {
     u8 const* plane_data[4];
@@ -121,16 +73,6 @@ struct LadybirdMediaFFmpegVideoFrame {
     Media::TransferCharacteristics transfer_characteristics;
     Media::MatrixCoefficients matrix_coefficients;
     Media::VideoFullRangeFlag video_full_range_flag;
-};
-
-enum class LadybirdMediaFFmpegSampleFormat : u8 {
-    Unsupported,
-    U8,
-    S16,
-    S32,
-    Float,
-    Double,
-    S64,
 };
 
 // The frame last received, which stays valid until the next call that receives, flushes or releases a frame.

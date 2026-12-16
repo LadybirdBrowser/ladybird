@@ -33,23 +33,30 @@ struct CppSystemFFmpeg {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum FFmpegStatus {
     Success,
+    // AVERROR(EAGAIN).
     TryAgain,
+    // AVERROR_EOF.
     EndOfFile,
+    // AVERROR(EINVAL).
     InvalidArgument,
+    // AVERROR(ENOMEM).
     OutOfMemory,
+    // Any other FFmpeg error.
     OtherError,
     DecoderNotFound,
     CodecContextAllocationFailed,
     CodecOpenFailed,
+    // A step of the shim failed, for the reason given by its category and message.
     Failed,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct FFmpegResult {
-    status: u8,
+    status: FFmpegStatus,
     category: DecoderErrorCategory,
     error_code: i32,
     message: ak::Span<'static, u8>,
@@ -57,19 +64,7 @@ pub struct FFmpegResult {
 
 impl FFmpegResult {
     pub fn status(&self) -> FFmpegStatus {
-        match self.status {
-            0 => FFmpegStatus::Success,
-            1 => FFmpegStatus::TryAgain,
-            2 => FFmpegStatus::EndOfFile,
-            3 => FFmpegStatus::InvalidArgument,
-            4 => FFmpegStatus::OutOfMemory,
-            5 => FFmpegStatus::OtherError,
-            6 => FFmpegStatus::DecoderNotFound,
-            7 => FFmpegStatus::CodecContextAllocationFailed,
-            8 => FFmpegStatus::CodecOpenFailed,
-            9 => FFmpegStatus::Failed,
-            _ => unreachable!(),
-        }
+        self.status
     }
 
     pub fn error_code(&self) -> i32 {
@@ -105,6 +100,7 @@ pub struct FFmpegPacket<'a> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum FFmpegPixelFormat {
     Unsupported,
     YUV420P,
@@ -135,36 +131,6 @@ pub enum FFmpegPixelFormat {
     YUVA444P12,
 }
 
-const PIXEL_FORMATS: [FFmpegPixelFormat; 27] = [
-    FFmpegPixelFormat::Unsupported,
-    FFmpegPixelFormat::YUV420P,
-    FFmpegPixelFormat::YUV422P,
-    FFmpegPixelFormat::YUV444P,
-    FFmpegPixelFormat::YUVJ420P,
-    FFmpegPixelFormat::YUVJ422P,
-    FFmpegPixelFormat::YUVJ444P,
-    FFmpegPixelFormat::GBRP,
-    FFmpegPixelFormat::GRAY8,
-    FFmpegPixelFormat::YUVA420P,
-    FFmpegPixelFormat::YUVA422P,
-    FFmpegPixelFormat::YUVA444P,
-    FFmpegPixelFormat::YUV420P10,
-    FFmpegPixelFormat::YUV422P10,
-    FFmpegPixelFormat::YUV444P10,
-    FFmpegPixelFormat::GBRP10,
-    FFmpegPixelFormat::GRAY10,
-    FFmpegPixelFormat::YUVA420P10,
-    FFmpegPixelFormat::YUVA422P10,
-    FFmpegPixelFormat::YUVA444P10,
-    FFmpegPixelFormat::YUV420P12,
-    FFmpegPixelFormat::YUV422P12,
-    FFmpegPixelFormat::YUV444P12,
-    FFmpegPixelFormat::GBRP12,
-    FFmpegPixelFormat::GRAY12,
-    FFmpegPixelFormat::YUVA422P12,
-    FFmpegPixelFormat::YUVA444P12,
-];
-
 #[repr(C)]
 pub struct FFmpegVideoFrame {
     pub plane_data: [*const u8; 4],
@@ -173,7 +139,7 @@ pub struct FFmpegVideoFrame {
     pub height: i32,
     pub presentation_timestamp: i64,
     pub ffmpeg_pixel_format: i32,
-    pixel_format: u8,
+    pixel_format: FFmpegPixelFormat,
     color_primaries: u8,
     transfer_characteristics: u8,
     matrix_coefficients: u8,
@@ -182,7 +148,7 @@ pub struct FFmpegVideoFrame {
 
 impl FFmpegVideoFrame {
     pub fn pixel_format(&self) -> FFmpegPixelFormat {
-        PIXEL_FORMATS[usize::from(self.pixel_format)]
+        self.pixel_format
     }
 
     pub fn coding_independent_code_points(&self) -> CodingIndependentCodePoints {
@@ -196,6 +162,7 @@ impl FFmpegVideoFrame {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
 pub enum FFmpegSampleFormat {
     Unsupported,
     U8,
@@ -215,22 +182,13 @@ pub struct FFmpegAudioFrame {
     pub first_plane_line_size: i32,
     pub frame_count: i32,
     pub presentation_timestamp: i64,
-    sample_format: u8,
+    sample_format: FFmpegSampleFormat,
     pub is_planar: bool,
 }
 
 impl FFmpegAudioFrame {
     pub fn sample_format(&self) -> FFmpegSampleFormat {
-        match self.sample_format {
-            0 => FFmpegSampleFormat::Unsupported,
-            1 => FFmpegSampleFormat::U8,
-            2 => FFmpegSampleFormat::S16,
-            3 => FFmpegSampleFormat::S32,
-            4 => FFmpegSampleFormat::Float,
-            5 => FFmpegSampleFormat::Double,
-            6 => FFmpegSampleFormat::S64,
-            _ => unreachable!(),
-        }
+        self.sample_format
     }
 }
 

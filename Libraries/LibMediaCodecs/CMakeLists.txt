@@ -1,10 +1,13 @@
-# The header of the vocabulary that libmedia_rust defines and C++ shares, LibMediaCodecs/VocabularyRustFFI.h. A crate of
-# its own writes it, so that the C++ that includes it waits for the header alone, not for libmedia_rust.
+# The header of the vocabulary that libmedia_rust defines and C++ shares, LibMediaCodecs/VocabularyRustFFI.h, and the
+# header of the enums that the FFmpeg shims exchange with libmediadecoders_rust. A crate of its own writes them, so that
+# the C++ that includes them waits for the headers alone, not for the crates.
 generate_rust_ffi_headers(
     MANIFEST_PATH ../LibMedia/Rust/vocabulary_headers/Cargo.toml
     CRATE_NAME libmedia_vocabulary_headers
     FFI_OUTPUT_DIR ${CMAKE_BINARY_DIR}/Libraries
-    FFI_HEADERS LibMediaCodecs/VocabularyRustFFI.h
+    FFI_HEADERS
+        LibMediaCodecs/VocabularyRustFFI.h
+        LibMediaCodecs/FFmpeg/FFmpegShimRustFFI.h
 )
 
 set(SOURCES

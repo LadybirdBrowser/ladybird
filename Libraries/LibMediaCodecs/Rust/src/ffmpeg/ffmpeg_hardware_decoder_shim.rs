@@ -51,7 +51,7 @@ pub enum FFmpegHardwareLibrary {
 
 #[repr(C)]
 struct FfiHardwareResult {
-    status: u8,
+    status: FFmpegStatus,
     category: DecoderErrorCategory,
     error_code: i32,
     description: *mut u8,
@@ -234,16 +234,7 @@ impl Drop for FFmpegHardwareResult {
 
 impl FFmpegHardwareResult {
     pub fn status(&self) -> FFmpegStatus {
-        match self.0.status {
-            0 => FFmpegStatus::Success,
-            1 => FFmpegStatus::TryAgain,
-            2 => FFmpegStatus::EndOfFile,
-            3 => FFmpegStatus::InvalidArgument,
-            4 => FFmpegStatus::OutOfMemory,
-            5 => FFmpegStatus::OtherError,
-            9 => FFmpegStatus::Failed,
-            _ => unreachable!(),
-        }
+        self.0.status
     }
 
     pub fn error_code(&self) -> i32 {
