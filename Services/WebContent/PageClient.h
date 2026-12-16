@@ -261,6 +261,7 @@ private:
     virtual bool has_rendering_opportunity() const override;
     virtual void did_finish_rendering_update() override;
     void report_preferred_size_if_changed();
+    void report_first_paints();
     virtual void set_manual_rendering_opportunities(bool enabled) override;
     virtual void inject_rendering_opportunity(double frame_time, Optional<double> cadence, bool is_display_tick) override;
     virtual void page_did_change_title(Utf16String const&) override;
@@ -546,6 +547,8 @@ private:
     bool m_rendering_opportunity_for_current_update { false };
     bool m_manual_rendering_opportunities { false };
     Optional<Gfx::IntSize> m_last_reported_preferred_size;
+    bool m_has_reported_first_paint { false };
+    bool m_has_reported_first_contentful_paint { false };
     Optional<double> m_granted_rendering_opportunity_time;
     // Cadence in milliseconds. Zero means uncapped. An absent value means the cadence is unknown.
     Optional<double> m_granted_rendering_opportunity_cadence;
