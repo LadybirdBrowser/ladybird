@@ -1544,6 +1544,33 @@ fn resolves_track_run_samples_taken_entirely_from_defaults() {
 }
 
 #[test]
+fn rejects_track_run_samples_taken_entirely_from_an_empty_default_size() {
+    let mut bytes = Vec::new();
+    let movie_fragment = begin_box(&mut bytes, b"moof");
+    append_movie_fragment_header(&mut bytes);
+    let track_fragment = begin_box(&mut bytes, b"traf");
+
+    let track_fragment_header = begin_box(&mut bytes, b"tfhd");
+    append_full_box_header(&mut bytes, 0, 0x000010); // default sample size
+    append_u32(&mut bytes, 1);
+    append_u32(&mut bytes, 0);
+    finish_box(&mut bytes, track_fragment_header);
+
+    let track_run = begin_box(&mut bytes, b"trun");
+    append_full_box_header(&mut bytes, 0, 0x000001);
+    append_u32(&mut bytes, u32::MAX);
+    append_u32(&mut bytes, 0);
+    finish_box(&mut bytes, track_run);
+
+    finish_box(&mut bytes, track_fragment);
+    finish_box(&mut bytes, movie_fragment);
+
+    let result = parse_fragment(&bytes);
+    assert!(result.is_err());
+    assert_eq!(result.unwrap_err().category(), DecoderErrorCategory::Corrupted);
+}
+
+#[test]
 fn resolves_negative_composition_offsets_from_a_version_0_track_run() {
     let mut bytes = Vec::new();
     let movie_fragment = begin_box(&mut bytes, b"moof");
