@@ -1728,11 +1728,13 @@ impl Request {
         self.request_id
     }
 
-    /// NB: A response whose filter is live is not over until the filter ends, as what the client gets comes from it.
     pub fn is_complete(&self) -> bool {
         match self.state {
             State::Error => true,
-            State::Complete => self.response_body_filter.is_none(),
+            // A filter can close with some of its output still waiting for room in the client's pipe.
+            State::Complete => {
+                !self.delivers_response_to_client() || self.response_body_state == ResponseBodyState::Ended
+            }
             _ => false,
         }
     }
