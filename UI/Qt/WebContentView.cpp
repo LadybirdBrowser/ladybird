@@ -46,6 +46,7 @@
 #include <UI/Qt/ScreenshotViewer.h>
 #include <UI/Qt/WebCompatReportReview.h>
 #ifdef AK_OS_MACOS
+#    include <Carbon/Carbon.h>
 #    include <UI/Qt/MacWindow.h>
 #endif
 #include <UI/Qt/InputMethodUtils.h>
@@ -580,10 +581,40 @@ Web::UIEvents::KeyModifier get_modifiers_from_qt_keyboard_modifiers(Qt::Keyboard
     return result;
 }
 
-static Web::UIEvents::KeyModifier get_modifiers_from_qt_key_event(QKeyEvent const& event)
+static bool is_keypad_key(QKeyEvent const& event)
+{
+#ifdef AK_OS_MACOS
+    // AppKit also sets the numeric-pad flag on the standalone arrow keys.
+    static constexpr auto keypad_keys = to_array<u32>({
+        kVK_ANSI_Keypad0,
+        kVK_ANSI_Keypad1,
+        kVK_ANSI_Keypad2,
+        kVK_ANSI_Keypad3,
+        kVK_ANSI_Keypad4,
+        kVK_ANSI_Keypad5,
+        kVK_ANSI_Keypad6,
+        kVK_ANSI_Keypad7,
+        kVK_ANSI_Keypad8,
+        kVK_ANSI_Keypad9,
+        kVK_ANSI_KeypadPlus,
+        kVK_ANSI_KeypadMinus,
+        kVK_ANSI_KeypadMultiply,
+        kVK_ANSI_KeypadDivide,
+        kVK_ANSI_KeypadEquals,
+        kVK_ANSI_KeypadDecimal,
+        kVK_JIS_KeypadComma,
+        kVK_ANSI_KeypadEnter,
+    });
+    return keypad_keys.contains_slow(event.nativeVirtualKey());
+#else
+    return event.modifiers().testFlag(Qt::KeypadModifier);
+#endif
+}
+
+Web::UIEvents::KeyModifier get_modifiers_from_qt_key_event(QKeyEvent const& event)
 {
     auto modifiers = get_modifiers_from_qt_keyboard_modifiers(event.modifiers());
-    if (event.modifiers().testFlag(Qt::KeypadModifier))
+    if (is_keypad_key(event))
         modifiers |= Web::UIEvents::KeyModifier::Mod_Keypad;
     return modifiers;
 }
