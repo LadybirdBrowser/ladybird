@@ -1,0 +1,6 @@
+shadow right of top edge: 255
+shadow below bottom tip: 0
+blur reaches outside the rectangle: true
+equal blur on both axes: true
+shadow at 24px: 255
+shadow at 48px: 0

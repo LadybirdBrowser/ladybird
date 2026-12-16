@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 380;
+        canvas.height = 190;
+        const ctx = canvas.getContext("2d");
+        const alpha = (x, y) => ctx.getImageData(x, y, 1, 1).data[3];
+
+        ctx.save();
+        ctx.translate(95, 95);
+        ctx.rotate(Math.PI / 4);
+        ctx.filter = "drop-shadow(24px 0px 0px black)";
+        ctx.fillRect(-36, -36, 72, 72);
+        ctx.restore();
+        println(`shadow right of top edge: ${alpha(135, 65)}`);
+        println(`shadow below bottom tip: ${alpha(112, 155)}`);
+
+        ctx.save();
+        ctx.translate(285, 95);
+        ctx.scale(2, 1);
+        ctx.filter = "blur(6px)";
+        ctx.fillRect(-30, -35, 60, 70);
+        ctx.restore();
+        const horizontal = alpha(211, 95);
+        const vertical = alpha(285, 46);
+        println(`blur reaches outside the rectangle: ${alpha(222, 95) > 0}`);
+        println(`equal blur on both axes: ${Math.abs(horizontal - vertical) <= 1}`);
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.scale(2, 2);
+        ctx.filter = "drop-shadow(24px 0px 0px black)";
+        ctx.fillRect(0, 0, 8, 8);
+        println(`shadow at 24px: ${alpha(28, 8)}`);
+        println(`shadow at 48px: ${alpha(52, 8)}`);
+    });
+</script>
