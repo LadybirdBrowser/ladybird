@@ -15,6 +15,7 @@ use ak::Utf16StringUnits;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
+use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
 use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
@@ -399,6 +400,19 @@ fn type_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef, old_
     }
 
     // 4. Update the element's rendering and behavior to the new state's.
+    // OPTIMIZATION: The fragment parser changes a new input from Text to Checkbox before it has a
+    //               parent, form owner, style or shadow tree. Only the state itself needs updating.
+    //               A checkbox has no radio group, value sanitization or text selection. Step 1
+    //               above still copies any nonempty text value back to the value attribute.
+    if core.has(INPUT_PARSER_IS_APPENDING_ATTRIBUTES) && new_state == INPUT_TYPE_STATE_CHECKBOX {
+        debug_assert_eq!(old_state, INPUT_TYPE_STATE_TEXT);
+        input
+            .element_core()
+            .expect("an input element is an element")
+            .set_class_state(new_state);
+        return;
+    }
+
     // NB: C++ sets the state, as it reads what the element matched in the old state first.
     let should_materialize_shadow_tree = hooks::input_type_changed(main_thread, input, new_state);
     input_shadow_tree::type_changed(main_thread, input, old_state, should_materialize_shadow_tree);
