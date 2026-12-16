@@ -83,7 +83,12 @@ vcpkg_download_distfile(GNI_TO_CMAKE_PY
 )
 
 # Generate CMake files from GN / GNI files
-x_vcpkg_get_python_packages(PYTHON_VERSION "3" OUT_PYTHON_VAR "PYTHON3" PACKAGES ply)
+vcpkg_download_distfile(PLY_WHEEL
+    URLS "https://files.pythonhosted.org/packages/a3/58/35da89ee790598a0700ea49b2a66594140f44dec458c07e8e3d4979137fc/ply-3.11-py2.py3-none-any.whl"
+    FILENAME "ply-3.11-py2.py3-none-any.whl"
+    SHA512 aaef830442f5f1c0fc7a08b607cecedc53a03a2c740d9224df523fadd09a00a4b1c7780a139d391a3d7b9c2ef27b870b88014f0a0d8d3aa05140f5394e67930b
+)
+vcpkg_find_acquire_program(PYTHON3)
 
 set(_root_gni_files_to_convert
   "compiler.gni Compiler.cmake"
@@ -100,7 +105,7 @@ foreach(_root_gni_file IN LISTS _root_gni_files_to_convert)
   list(GET _file_values 0 _src_gn_file)
   list(GET _file_values 1 _dst_file)
   vcpkg_execute_required_process(
-      COMMAND "${PYTHON3}" "${GNI_TO_CMAKE_PY}" "src/${_src_gn_file}" "${_dst_file}"
+      COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${PLY_WHEEL}" "${PYTHON3}" "${GNI_TO_CMAKE_PY}" "src/${_src_gn_file}" "${_dst_file}"
       WORKING_DIRECTORY "${SOURCE_PATH}"
       LOGNAME "gni-to-cmake-${_dst_file}-${TARGET_TRIPLET}"
   )
@@ -112,7 +117,8 @@ foreach(_renderer_gn_file IN LISTS _renderer_gn_files_to_convert)
   list(GET _file_values 1 _dst_file)
   get_filename_component(_src_dir "${_src_gn_file}" DIRECTORY)
   vcpkg_execute_required_process(
-      COMMAND "${PYTHON3}" "${GNI_TO_CMAKE_PY}" "src/${_src_gn_file}" "${_dst_file}" --prepend "src/${_src_dir}/"
+      COMMAND "${CMAKE_COMMAND}" -E env "PYTHONPATH=${PLY_WHEEL}" "${PYTHON3}" "${GNI_TO_CMAKE_PY}" "src/${_src_gn_file}" "${_dst_file}"
+              --prepend "src/${_src_dir}/"
       WORKING_DIRECTORY "${SOURCE_PATH}"
       LOGNAME "gni-to-cmake-${_dst_file}-${TARGET_TRIPLET}"
   )
