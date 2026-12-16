@@ -832,6 +832,20 @@ fn is_interword_space(code_point: u32) -> bool {
     code_point == 0x0020 || code_point == 0x00a0
 }
 
+// https://unicode.org/reports/tr14/#LB28
+// Latin letters (AL) stay together. LB19 and LB19a also keep an apostrophe
+// (U+2019, QU) between two such letters with the word on both sides.
+fn inside_latin_word(text: &[u16], index: usize) -> bool {
+    let is_letter = |unit| matches!(unit, 0x41..=0x5a | 0x61..=0x7a | 0xc0..=0xd6 | 0xd8..=0xf6 | 0xf8..=0x17f);
+    let Some((before, after)) = text.split_at_checked(index) else {
+        return false;
+    };
+    match (before, after) {
+        ([.., a, 0x2019], [b, ..]) | ([.., a], [0x2019, b, ..] | [b, ..]) => is_letter(*a) && is_letter(*b),
+        _ => false,
+    }
+}
+
 // INTEROP: Use browser-compatible line-breaking rules for printable ASCII. Unicode line breaking alone permits
 //          additional breaks within punctuation sequences, which also prevents contextual shaping when those
 //          sequences are split into separate chunks.
@@ -1158,10 +1172,14 @@ impl<'text> LineBreaker<'text> {
         };
 
         let is_at_line_segmenter_boundary = || {
-            if self.word_break != word_break::BREAK_ALL
-                && let Some(is_boundary) = ascii_line_break_at(self.text, index)
-            {
-                return is_boundary;
+            if self.word_break != word_break::BREAK_ALL {
+                if let Some(is_boundary) = ascii_line_break_at(self.text, index) {
+                    return is_boundary;
+                }
+                if inside_latin_word(self.text, index) {
+                    debug_assert!(!self.line_segmenter.is_boundary(index));
+                    return false;
+                }
             }
             self.line_segmenter.is_boundary(index)
         };
@@ -1889,6 +1907,20 @@ mod tests {
         assert_eq!(skip("abcde", ASCII_ALPHANUMERIC), 5);
         assert_eq!(skip("abcde", 0), 0);
         assert_eq!(skip("école", ASCII_ALPHANUMERIC), 0);
+    }
+
+    #[test]
+    fn latin_word_boundaries_leave_punctuation_to_the_segmenter() {
+        let inside = |text: &str, index| super::inside_latin_word(&text.encode_utf16().collect::<Vec<_>>(), index);
+        assert!(inside("été", 1));
+        assert!(inside("l’œil", 1));
+        assert!(inside("l’œil", 2));
+        assert!(!inside("’il", 1));
+        assert!(!inside("l’", 1));
+        assert!(!inside("a’’b", 2));
+        assert!(!inside("a×b", 1));
+        assert!(!inside("a÷b", 2));
+        assert!(!inside("é\u{ad}e", 2));
     }
 
     #[test]
