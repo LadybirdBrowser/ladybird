@@ -164,6 +164,8 @@ ExtensionPopover::ExtensionPopover(QWidget* parent, RemoteView const& owner_view
     };
     m_view = new WebContentView(&card(), view_id, view_initial_state);
     m_view->show_in_page_host_of_its_own();
+    // A hidden page would neither render nor run animation frames, while the popover waits for it to show its content.
+    m_view->set_system_visibility_state(Web::HTML::VisibilityState::Visible);
     m_screen_observer->on_device_pixel_ratio_change = [this] {
         m_view->set_device_pixel_ratio(m_screen_observer->device_pixel_ratio());
     };
@@ -171,6 +173,8 @@ ExtensionPopover::ExtensionPopover(QWidget* parent, RemoteView const& owner_view
         m_view->set_display_metadata(m_screen_observer->display_id(), m_screen_observer->refresh_rate(), m_screen_observer->high_dynamic_range_headroom());
     };
     m_view->installEventFilter(this);
+    // Until the popover is shown, it looks for input that goes to the rest of the window.
+    qApp->installEventFilter(this);
     layout->addWidget(m_view, 0, Qt::AlignHCenter);
 
     update_chrome_style(palette());
@@ -209,6 +213,9 @@ void ExtensionPopover::set_page_size(Gfx::IntSize size)
     fit_title(title_width);
     auto room_height = room.height() - margins.top() - margins.bottom() - m_title_label->sizeHint().height();
     m_view->setFixedSize(min(clamped.width(), room_width), max(min(clamped.height(), room_height), 1));
+    // Qt tells the view of its size only once it is shown, and the page has to be laid out at that size before.
+    if (!isVisible())
+        m_view->push_viewport_size();
     card().layout()->activate();
     adjustSize();
 
@@ -309,8 +316,36 @@ void PressedInputs::note(QEvent const& event)
     }
 }
 
+// Whether the event is the user going on to do something in the browser. A key that is the shortcut of an action, such
+// as F6, which moves the focus, only reaches the focused widget as a shortcut override. A modifier on its own does
+// nothing yet.
+static bool is_user_going_on(QEvent const& event)
+{
+    switch (event.type()) {
+    case QEvent::MouseButtonPress:
+    case QEvent::TouchBegin:
+        return true;
+    case QEvent::KeyPress:
+    case QEvent::ShortcutOverride:
+        return !first_is_one_of(static_cast<QKeyEvent const&>(event).key(), Qt::Key_Shift, Qt::Key_Control, Qt::Key_Meta, Qt::Key_Alt, Qt::Key_AltGr);
+    default:
+        return false;
+    }
+}
+
 bool ExtensionPopover::eventFilter(QObject* object, QEvent* event)
 {
+    if (!m_did_show && object != m_view) {
+        // The user went on to do something else, in this window or another, which the popover would take the keyboard
+        // from. Only input from the system counts: the browser passes some on again later, such as a key that the page
+        // did not handle, which the user may have pressed before the popover opened.
+        if (is_open() && event->spontaneous() && is_user_going_on(*event)) {
+            auto* widget = qobject_cast<QWidget*>(object);
+            if (widget && !(button && widget == &button()))
+                dismiss();
+        }
+        return false;
+    }
     if (object != m_view || !is_input_event(event->type()))
         return Popover::eventFilter(object, event);
 
@@ -352,6 +387,7 @@ void ExtensionPopover::showEvent(QShowEvent* event)
     //     second guard.
     if (!m_did_show) {
         m_did_show = true;
+        qApp->removeEventFilter(this);
         QTimer::singleShot(static_cast<int>(INPUT_DELAY_AFTER_SHOW_OR_MOVE.to_milliseconds()), this, [this] {
             if (!isVisible())
                 return;
@@ -367,6 +403,21 @@ void ExtensionPopover::moveEvent(QMoveEvent* event)
     Popover::moveEvent(event);
     if (!m_is_moving_as_page_resizes)
         block_input_for_a_moment();
+}
+
+// A popover that is not shown yet has nothing to hide, so it goes away at once.
+void ExtensionPopover::dismiss()
+{
+    if (isVisible()) {
+        close();
+        return;
+    }
+    if (m_is_dismissed)
+        return;
+    tell_hub_it_is_dismissed();
+    if (on_visibility_change)
+        on_visibility_change(false);
+    deleteLater();
 }
 
 // The popup closes once the user leaves it, which tears down its page.

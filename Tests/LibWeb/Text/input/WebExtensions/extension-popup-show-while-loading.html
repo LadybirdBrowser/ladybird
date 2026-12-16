@@ -1,0 +1,70 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    // The popup of an extension's toolbar button waits for its page to load before it is shown, but not for too long, so
+    // that the user sees that the click did something.
+    promiseTest(async () => {
+        const extensionId = "basic@extensions.tests.ladybird.org";
+        const server = httpTestServer();
+        const { nextMessage } = messageQueue();
+
+        // Opens a popup that does not finish loading before finishLoading() is called. The popup is only that of the
+        // tab of this test, so it does not get in the way of other tests.
+        async function openLoadingPopup(query) {
+            const token = uniqueID();
+            const imageUrl = new URL(
+                await server.createEcho("GET", `/extension-popup-image-${token}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "image/png" },
+                    body: "",
+                    wait_for_unblock: token,
+                })
+            );
+            // A host only gets a few connections at once, which the images that copies of this test hold would use up.
+            imageUrl.hostname = uniqueLocalhostHostname("extension-popup");
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://c0ffee00-0000-4000-8000-000000000001/war/loading-popup-page.html${query}#${encodeURIComponent(imageUrl.href)}`;
+            document.body.appendChild(iframe);
+            await nextMessage(message => message.ready);
+            const clickedAt = performance.now();
+            println(`Clicked: "${await internals.clickExtensionAction(extensionId)}"`);
+            // A popup that redirects is waited for until the page that it redirects to asks for the image.
+            await server.waitForRequest(query ? `${imageUrl.href}?redirected` : imageUrl.href);
+            return {
+                finishLoading: () => fetch(`${server.baseURL}/unblock/${token}`),
+                // Any popup is shown after five seconds, which may have passed already on a slow machine.
+                isShownEarly: () => isShown() && performance.now() - clickedAt < 4500,
+                close: async () => {
+                    iframe.contentWindow.postMessage("close popup", "*");
+                    let state = internals.extensionPopupState();
+                    while (state !== "null") state = await internals.extensionPopupStateChange(state);
+                },
+            };
+        }
+        const isShown = () => JSON.parse(internals.extensionPopupState()).isShown;
+        async function untilShown() {
+            let state = internals.extensionPopupState();
+            while (!JSON.parse(state).isShown) state = await internals.extensionPopupStateChange(state);
+        }
+
+        const blank = await openLoadingPopup("");
+        println(`Blank popup is shown at first: ${blank.isShownEarly()}`);
+        await untilShown();
+        println("Blank popup is shown while it still loads");
+        await blank.finishLoading();
+        await blank.close();
+
+        // What a page did before it redirects to another one does not count for that one, which shows only a background
+        // here, so that it would be shown soon if it had loaded.
+        for (const query of ["?redirect-once-loaded", "?redirect-once-painted", "?paint-while-redirecting"]) {
+            const redirected = await openLoadingPopup(query);
+            await timeout(1000);
+            println(`${query}: shown while it still loads: ${redirected.isShownEarly()}`);
+            await redirected.finishLoading();
+            await untilShown();
+            println(`${query}: shown once it loaded`);
+            await redirected.close();
+        }
+    });
+</script>

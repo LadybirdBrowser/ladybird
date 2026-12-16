@@ -1,0 +1,7 @@
+Opened: ""
+Shown once it loaded: false
+Shown with transparent content: false
+Shown with visible content, at 300x90
+Shown once it loaded: false
+Shown with only a background: true
+Closed by its script: null

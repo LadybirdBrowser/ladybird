@@ -265,6 +265,9 @@ void web_animation_dispatch_pending_animation_events(Document*, Animations::Rust
 // Defined in Rust/src/dom/document_loading.rs.
 void rust_dom_document_populate_with_html_head_and_body(Document&);
 
+// Defined in Bindings/Rust/src/paint_timing/paint_timing.rs.
+bool web_rust_paint_timing_has_reported_paint(Document const&, bool contentful);
+
 // Called by Bindings/Rust/src/html/preload_entry.rs.
 GC::ForeignCell* web_dom_document_map_of_preloaded_resources(Document const&);
 void web_dom_document_set_map_of_preloaded_resources(Document&, GC::ForeignCell& preloads);
@@ -4938,6 +4941,16 @@ GC::Ptr<HTML::Location> Document::location()
 bool Document::hidden() const
 {
     return m_visibility_state == HTML::VisibilityState::Hidden;
+}
+
+bool Document::has_reported_first_paint() const
+{
+    return web_rust_paint_timing_has_reported_paint(*this, false);
+}
+
+bool Document::has_reported_first_contentful_paint() const
+{
+    return web_rust_paint_timing_has_reported_paint(*this, true);
 }
 
 bool Document::is_playing_audio() const

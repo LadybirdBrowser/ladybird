@@ -600,8 +600,8 @@ void HubConnection::extension_sidebar_close(u64 view_id)
         panel->browser_window().close_extension_side_panel(*panel);
 }
 
-// The popup shows in the window of the tab that it is part of, while that window shows the tab. Otherwise, the user has
-// moved on before it opened, so it closes.
+// The popup opens in the window of the tab that it is part of, while that window shows the tab. Otherwise, the user has
+// moved on before it opened, so it closes. It stays hidden until its page is ready to be seen.
 void HubConnection::extension_popup_open(u64 view_id, u64 owner_view_id, String extension_id, Gfx::IntSize size)
 {
     auto* owner_view = RemoteView::find(owner_view_id);
@@ -618,7 +618,7 @@ void HubConnection::extension_popup_open(u64 view_id, u64 owner_view_id, String 
         if (action.extension_id == extension_id)
             extension_name = qstring_from_ak_string(action.display_name);
     }
-    window->toolbar().show_extension_popup(*owner_view, view_id, extension_id, extension_name, size);
+    window->toolbar().open_extension_popup(*owner_view, view_id, extension_id, extension_name, size);
 }
 
 void HubConnection::extension_popup_resize(u64 view_id, Gfx::IntSize size)
@@ -627,10 +627,16 @@ void HubConnection::extension_popup_resize(u64 view_id, Gfx::IntSize size)
         popover->set_page_size(size);
 }
 
+void HubConnection::extension_popup_show(u64 view_id)
+{
+    if (auto* popover = ExtensionPopover::find(view_id); popover && popover->on_ready_to_show)
+        popover->on_ready_to_show();
+}
+
 void HubConnection::extension_popup_close(u64 view_id)
 {
     if (auto* popover = ExtensionPopover::find(view_id))
-        popover->close();
+        popover->dismiss();
 }
 
 void HubConnection::extension_install_prompt(Hub::ExtensionInstallPrompt prompt)

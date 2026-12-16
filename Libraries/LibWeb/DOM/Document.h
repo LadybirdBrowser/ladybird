@@ -985,6 +985,12 @@ public:
     bool hidden() const;
     HTML::VisibilityState visibility_state() const { return m_visibility_state; }
 
+    // Whether the document has painted anything other than the default background, and whether it has painted content.
+    // https://w3c.github.io/paint-timing/#first-paint
+    // https://w3c.github.io/paint-timing/#first-contentful-paint
+    bool has_reported_first_paint() const;
+    bool has_reported_first_contentful_paint() const;
+
     // Whether a media element of this document is producing audible output (see HTMLMediaElement::update_audio_play_state()).
     bool is_playing_audio() const;
     void media_element_audio_play_state_changed(Badge<HTML::HTMLMediaElement>);

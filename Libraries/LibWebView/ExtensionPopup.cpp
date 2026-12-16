@@ -30,13 +30,20 @@ Gfx::IntSize ExtensionPopup::clamped_size(Gfx::IntSize size)
 ExtensionPopup::ExtensionPopup(u64 owner_view_id, String extension_id)
     : m_owner_view_id(owner_view_id)
     , m_extension_id(move(extension_id))
+    , m_resize_timer(Core::Timer::create_single_shot(resize_delay, [this] { size_may_have_settled(); }))
+    , m_show_incomplete_timer(Core::Timer::create_single_shot(longest_wait_to_be_complete, [this] {
+        if (has_something_to_show())
+            show();
+    }))
+    , m_show_timer(Core::Timer::create_single_shot(longest_wait_to_show, [this] { show(); }))
 {
 }
 
 ExtensionPopup::~ExtensionPopup()
 {
-    if (m_resize_timer)
-        m_resize_timer->stop();
+    m_resize_timer->stop();
+    m_show_incomplete_timer->stop();
+    m_show_timer->stop();
     if (auto on_load = move(m_on_load_for_testing))
         on_load("The popup closed before its page loaded"_string);
 }
@@ -55,6 +62,19 @@ void ExtensionPopup::attach_to_view()
     view.on_web_content_crashed = [close_later](auto) { close_later(); };
     // NB: The view belongs to the popup, so it calls back only while the popup is there.
     view.on_preferred_size_change = [this](Gfx::IntSize size) { did_change_preferred_size(size); };
+    view.on_first_paint = [this](Web::HTML::CrossProcessId document_id, bool is_contentful) {
+        // The page that the popup is leaving may still paint until the next one takes its place, which says nothing
+        // about that one.
+        if (document_id == m_departing_document_id)
+            return;
+        if (m_painted_document_id != document_id) {
+            m_painted_document_id = document_id;
+            m_painted_content = false;
+            m_show_incomplete_timer->stop();
+        }
+        m_painted_content |= is_contentful;
+        did_load_or_paint();
+    };
 
     // NB: A popup has nowhere to show a dialog, so they close at once.
     view.on_request_alert = [&view](auto const&) { view.alert_closed(); };
@@ -63,11 +83,26 @@ void ExtensionPopup::attach_to_view()
     view.on_request_before_unload = [](auto const&, auto on_complete) { on_complete(true); };
 
     ViewImplementation::NavigationListener listener;
+    // A popup may go to another page before it is shown, which then has to be ready itself.
+    listener.on_load_start = [weak_this = make_weak_ptr()](URL::URL const&) {
+        if (!weak_this)
+            return;
+        weak_this->m_has_loaded = false;
+        if (weak_this->view().has_traversable())
+            weak_this->m_departing_document_id = weak_this->view().traversable().active_document().id();
+        weak_this->m_painted_document_id.clear();
+        weak_this->m_painted_content = false;
+        weak_this->m_show_incomplete_timer->stop();
+    };
     listener.on_load_finish = [weak_this = make_weak_ptr()](URL::URL const&) {
         if (!weak_this)
             return;
         if (auto on_load = move(weak_this->m_on_load_for_testing))
             on_load(String {});
+        if (!weak_this)
+            return;
+        weak_this->m_has_loaded = true;
+        weak_this->did_load_or_paint();
         Application::the().extension_popup_state_may_have_changed(weak_this->owner_view_id());
     };
     view.add_navigation_listener(move(listener));
@@ -76,6 +111,8 @@ void ExtensionPopup::attach_to_view()
 void ExtensionPopup::load(URL::URL const& url)
 {
     m_origin = url.origin();
+    if (!m_is_shown)
+        m_show_timer->start();
     view().load_from_browser_ui(url);
 }
 
@@ -88,18 +125,64 @@ bool ExtensionPopup::may_show(URL::URL const& url) const
 void ExtensionPopup::did_change_preferred_size(Gfx::IntSize size)
 {
     m_pending_size = clamped_size(size);
-    if (!m_resize_timer) {
-        m_resize_timer = Core::Timer::create_single_shot(resize_delay, [this] {
-            if (m_pending_size == m_size)
-                return;
-            m_size = m_pending_size;
-            did_resize(m_size);
-            Application::the().extension_popup_state_may_have_changed(m_owner_view_id);
-        });
-    }
     // NB: A page whose size changes all the time still resizes the popup once in a while.
     if (!m_resize_timer->is_active())
         m_resize_timer->start();
+}
+
+// What a page that the popup has left painted says nothing about the page that it shows now.
+bool ExtensionPopup::has_painted()
+{
+    return m_painted_document_id.has_value() && *m_painted_document_id == view().traversable().active_document().id();
+}
+
+bool ExtensionPopup::shows_content()
+{
+    return m_painted_content && has_painted();
+}
+
+bool ExtensionPopup::has_something_to_show()
+{
+    return shows_content() || (m_has_loaded && has_painted());
+}
+
+void ExtensionPopup::did_load_or_paint()
+{
+    if (m_is_shown)
+        return;
+    if (has_something_to_show())
+        m_show_incomplete_timer->start();
+    // The size that the page asked for last may be from before it showed its content, so it gets the time to ask for
+    // another one.
+    if (m_has_loaded && shows_content())
+        m_resize_timer->restart();
+}
+
+void ExtensionPopup::size_may_have_settled()
+{
+    auto resizes = m_pending_size != m_size;
+    if (resizes) {
+        m_size = m_pending_size;
+        did_resize(m_size);
+    }
+    if (!m_is_shown && m_has_loaded && shows_content()) {
+        // The page lays out again at its new size, and may then ask for another one.
+        if (resizes)
+            m_resize_timer->start();
+        else
+            show();
+    }
+    if (resizes)
+        Application::the().extension_popup_state_may_have_changed(m_owner_view_id);
+}
+
+void ExtensionPopup::show()
+{
+    m_show_incomplete_timer->stop();
+    m_show_timer->stop();
+    m_is_shown = true;
+    did_become_ready_to_show();
+    Application::the().extension_popup_state_may_have_changed(m_owner_view_id);
 }
 
 String ExtensionPopup::state_for_testing(ViewImplementation const& view)
@@ -108,12 +191,13 @@ String ExtensionPopup::state_for_testing(ViewImplementation const& view)
     state.set("url"sv, this->view().url().serialize());
     state.set("width"sv, m_size.width());
     state.set("height"sv, m_size.height());
+    state.set("isShown"sv, m_is_shown);
     state.set("acceptsInput"sv, this->view().accepts_input());
     state.set("ownedByThisTab"sv, m_owner_view_id == view.view_id());
     return state.serialized();
 }
 
-// The view of a popup in a browser that shows no windows, which is always shown, and so takes input.
+// The view of a popup in a browser that shows no windows, which renders and takes input from the start.
 class HeadlessExtensionPopupView final : public HeadlessWebView {
 public:
     AK_ALLOC_WITH_KMALLOC;
@@ -156,6 +240,7 @@ private:
         auto device_size = size.to_type<double>() * m_view->device_pixel_ratio();
         m_view->reset_viewport_size(device_size.to_type<int>().to_type<Web::DevicePixels>());
     }
+    virtual void did_become_ready_to_show() override { }
 
     NonnullOwnPtr<HeadlessExtensionPopupView> m_view;
 };

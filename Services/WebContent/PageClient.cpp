@@ -1076,6 +1076,24 @@ void PageClient::report_preferred_size_if_changed()
     client().async_did_change_preferred_size(m_id, size);
 }
 
+// The browser shows the popup of an extension once it has something to show. Many popups stay blank, or transparent,
+// until the background page of their extension answers them, which may be long after they loaded.
+void PageClient::report_first_paints()
+{
+    if (m_has_reported_first_contentful_paint || !page().is_extension_popup() || !page().has_local_traversable())
+        return;
+    auto document = page().local_traversable()->active_document();
+    if (!document)
+        return;
+    if (document->has_reported_first_contentful_paint()) {
+        m_has_reported_first_contentful_paint = true;
+        client().async_did_first_paint(m_id, document->id(), true);
+    } else if (!m_has_reported_first_paint && document->has_reported_first_paint()) {
+        m_has_reported_first_paint = true;
+        client().async_did_first_paint(m_id, document->id(), false);
+    }
+}
+
 bool PageClient::has_rendering_opportunity() const
 {
     return m_rendering_opportunity_granted || m_rendering_opportunity_for_current_update;
@@ -1085,6 +1103,7 @@ void PageClient::did_finish_rendering_update()
 {
     m_rendering_opportunity_for_current_update = false;
     report_preferred_size_if_changed();
+    report_first_paints();
     if (m_rendering_opportunity_granted) {
         deliver_granted_rendering_opportunity();
         return;
@@ -1239,6 +1258,8 @@ void PageClient::page_did_middle_click_link(Web::HTML::PreparedNavigationDescrip
 void PageClient::page_did_change_active_document_in_top_level_browsing_context(Web::DOM::Document& document)
 {
     clear_pending_dom_mutations();
+    m_has_reported_first_paint = false;
+    m_has_reported_first_contentful_paint = false;
 
     if (m_web_ui && &m_web_ui->document() != &document)
         m_web_ui.clear();
@@ -1270,7 +1291,7 @@ void PageClient::page_did_finish_loading(Web::HTML::CrossProcessId navigable_id,
         publish_accessibility_tree(false);
     }
     client().async_did_finish_loading(m_id, navigable_id, document_id);
-    // NB: A popup that is not shown yet has no rendering updates, and the browser needs its size to show it.
+    // The browser may hear that a popup has loaded before the popup renders, and needs its size to show it.
     report_preferred_size_if_changed();
 }
 

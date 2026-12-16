@@ -5040,17 +5040,27 @@ void WebContentPage::did_finish_loading(Web::HTML::CrossProcessId navigable_id, 
     }
 }
 
+// Whether this is the page that shows the popup of an extension, while it shows a page of the extension.
+static bool is_page_of_extension_popup(WebContentPage const& page, ViewImplementation const* view)
+{
+    return view && view->is_extension_popup() && &view->page() == &page
+        && Application::the().extension_popup_may_show(view->view_id(), view->traversable().active_document_url());
+}
+
+// Only the popup of an extension has a size to ask for.
 void WebContentPage::did_change_preferred_size(Gfx::IntSize size)
 {
-    // NB: Only the page that shows the popup of an extension has a size to ask for, while it shows a page of the
-    //     extension.
     auto* view = view_if_exists();
-    if (!view || !view->is_extension_popup() || &view->page() != this)
-        return;
-    if (!Application::the().extension_popup_may_show(view->view_id(), view->traversable().active_document_url()))
-        return;
-    if (view->on_preferred_size_change)
+    if (is_page_of_extension_popup(*this, view) && view->on_preferred_size_change)
         view->on_preferred_size_change(size);
+}
+
+// Only the popup of an extension waits for its page to paint.
+void WebContentPage::did_first_paint(Web::HTML::CrossProcessId document_id, bool is_contentful)
+{
+    auto* view = view_if_exists();
+    if (is_page_of_extension_popup(*this, view) && view->on_first_paint)
+        view->on_first_paint(document_id, is_contentful);
 }
 
 void WebContentPage::did_change_title(Utf16String title)

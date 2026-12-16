@@ -58,6 +58,7 @@ public:
 
 private:
     virtual void did_resize(Gfx::IntSize) override;
+    virtual void did_become_ready_to_show() override;
 
     View& m_view;
     u64 m_view_id { 0 };
