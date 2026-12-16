@@ -24,6 +24,9 @@
     const self = all.find(info => info.id === browser.runtime.id);
     lines.push(`getAll(), self: ${describe(self)}`);
     const getSelf = await browser.management.getSelf();
+    const icons = getSelf.icons?.map(icon => `${icon.size} ${icon.url.replace(location.origin, "<origin>")}`);
+    lines.push(`icons: ${icons?.join(", ")}`);
+    lines.push(`update URL: ${getSelf.updateUrl}`);
     lines.push(
         `getSelf() is get(): ${JSON.stringify(getSelf) === JSON.stringify(await browser.management.get(self.id))}`
     );

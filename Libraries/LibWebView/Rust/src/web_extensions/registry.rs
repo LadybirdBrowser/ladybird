@@ -4359,6 +4359,52 @@ mod tests {
     }
 
     #[test]
+    fn management_describes_another_extension_without_an_options_page() {
+        use crate::web_extensions::management::{LoadedExtension, handle};
+
+        let directory = extension_directory(
+            r#"{"manifest_version":2,"name":"Other","version":"1","icons":{"16":"icon.png"},
+                "browser_specific_settings":{"gecko":{"update_url":"https://example.org/update"}}}"#,
+        );
+        let mut registry = ExtensionRegistry::new(None, "en-US");
+        let extension = registry.load(&directory.path).unwrap();
+        let loaded = [LoadedExtension {
+            extension: &extension,
+            base_url: &extension.base_url(),
+            options_url_path: None,
+            is_installed: false,
+        }];
+        let get = handle("caller@a", "get", &[Value::String(extension.id.clone())], &loaded, &[]).unwrap();
+        let all = handle("caller@a", "getAll", &[], &loaded, &[]).unwrap();
+        assert_eq!(get, all[0]);
+        assert_eq!(get["optionsUrl"], "");
+        assert_eq!(get["icons"][0]["size"], 16);
+        assert_eq!(get["icons"][0]["url"], format!("{}icon.png", extension.base_url()));
+        assert_eq!(get["updateUrl"], "https://example.org/update");
+    }
+
+    #[test]
+    fn management_reads_the_update_url_from_the_manifest_settings() {
+        use crate::web_extensions::management::{LoadedExtension, handle};
+
+        for key in ["applications", "browser_specific_settings"] {
+            let directory = extension_directory(&format!(
+                r#"{{"manifest_version":2,"name":"T","version":"1","{key}":{{"gecko":{{"update_url":"https://example.org/update"}}}}}}"#
+            ));
+            let mut registry = ExtensionRegistry::new(None, "en-US");
+            let extension = registry.load(&directory.path).unwrap();
+            let loaded = LoadedExtension {
+                extension: &extension,
+                base_url: &extension.base_url(),
+                options_url_path: None,
+                is_installed: false,
+            };
+            let info = handle(&extension.id, "getSelf", &[], &[loaded], &[]).unwrap();
+            assert_eq!(info["updateUrl"], "https://example.org/update");
+        }
+    }
+
+    #[test]
     fn the_installed_list_tells_what_runs_from_the_installed_package() {
         let profile = TemporaryDirectory::new("profile");
         let downloads = TemporaryDirectory::new("downloads");
