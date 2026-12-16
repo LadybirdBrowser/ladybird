@@ -1,0 +1,5 @@
+first box: 20,60, matches full layout: true
+second box: 20,60, matches full layout: true
+left only: 15,144, matches full layout: true
+top only: 165,17, matches full layout: true
+left again: 15,144, matches full layout: true

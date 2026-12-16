@@ -1,4 +1,4 @@
-a: roots=[PARTIAL BlockContainer<DIV>.child] reference=[FULL | FULL] matches-full-layout=false
-b: roots=[PARTIAL BlockContainer<DIV>.child] reference=[FULL | FULL] matches-full-layout=false
-c: roots=[PARTIAL BlockContainer<DIV>.child] reference=[FULL | FULL] matches-full-layout=false
+a: roots=[PARTIAL BlockContainer<DIV>.child] reference=[FULL | FULL] matches-full-layout=true
+b: roots=[PARTIAL BlockContainer<DIV>.child] reference=[FULL | FULL] matches-full-layout=true
+c: roots=[PARTIAL BlockContainer<DIV>.child] reference=[FULL | FULL] matches-full-layout=true
 d: roots=[PARTIAL BlockContainer<DIV>.child] reference=[FULL | FULL] matches-full-layout=true

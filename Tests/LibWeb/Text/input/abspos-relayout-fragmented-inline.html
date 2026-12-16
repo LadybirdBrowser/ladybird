@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    #item { position: relative; display: inline list-item; list-style-position: inside; padding: 4px; }
+    #item > span { position: absolute; left: 7px; top: 3px; }
+</style>
+<div><span id="item"></span></div>
+<script>
+    test(() => {
+        const item = document.getElementById("item");
+        const box = document.createElement("span");
+        box.textContent = "A";
+        void item.offsetWidth;
+
+        // The containing block comes from the inline's fragments. Adding
+        // or removing the child can change which fragments are present.
+        item.append(box);
+        println(`After insertion: ${internals.compareLayoutTreeWithFullRebuild().matches}`);
+        box.remove();
+        println(`After removal: ${internals.compareLayoutTreeWithFullRebuild().matches}`);
+    });
+</script>
