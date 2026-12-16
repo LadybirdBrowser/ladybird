@@ -73,7 +73,6 @@ public:
 
         bool can_resume { false };
         bool can_retry { false };
-        u32 connection_count { 0 };
         Optional<u64> bytes_per_second;
         bool is_waiting_to_retry { false };
         UnixDateTime created_time;

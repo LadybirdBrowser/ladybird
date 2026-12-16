@@ -285,7 +285,6 @@ static DownloadState state_of_download(WebView::FileDownloader::Download const& 
     state.error = download.error;
     state.can_resume = download.can_resume;
     state.can_retry = download.can_retry;
-    state.connection_count = download.connection_count;
     state.bytes_per_second = download.bytes_per_second;
     state.is_waiting_to_retry = download.is_waiting_to_retry;
     state.created_time = download.created_time;
