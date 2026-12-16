@@ -1,0 +1,12 @@
+Ladybird distinguishes a generic family from an explicitly named font
+for default emoji presentation. Gecko makes that distinction in
+gfxFontGroup::FindFontForChar() using FontMatchType::generic. Blink’s
+HarfBuzzGetGlyph() checks color tables for a requested presentation.
+WebKit’s FontCascade::resolveEmojiPolicy() asks for emoji by default on
+these characters and FontCascadeFonts::glyphDataForVariant() skips
+outlines. Ladybird honors named fonts as Gecko does.
+
+On macOS, Chrome 159.0.8154.58 and WebKit 26.5 drew all 98 single emoji
+the same in both columns. Firefox 151.0 differed on U+1F600. All three
+matched on the 18 sequences. Only the Linux run used the issue’s DejaVu
+Sans and Noto Color Emoji combination.
