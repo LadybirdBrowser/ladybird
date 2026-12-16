@@ -33,8 +33,8 @@ use super::rooted_nodes::RootedNodeListCore;
 use super::rooted_nodes::RootedNodes;
 use super::slots::assign_slots_after_linking;
 use super::steps::ConnectingSubtreeFacts;
+use super::steps::connecting_character_data_insertion_steps_do_nothing;
 use super::steps::connecting_element_insertion_steps_do_nothing;
-use super::steps::connecting_text_insertion_steps_do_nothing;
 use super::steps::insertion_steps_do_nothing;
 use super::steps::note_connected_auto_directionality;
 use super::tree::for_each_shadow_including_inclusive_descendant;
@@ -407,7 +407,7 @@ fn document_allows_child(parent: NodeRef, node: NodeRef) -> bool {
 
 #[inline(always)]
 fn connecting_steps_do_nothing(node: NodeRef, facts: &ConnectingSubtreeFacts, is_subtree_root: bool) -> bool {
-    (!is_subtree_root && connecting_text_insertion_steps_do_nothing(node, facts))
+    connecting_character_data_insertion_steps_do_nothing(node, facts)
         || connecting_element_insertion_steps_do_nothing(node, facts, is_subtree_root)
 }
 
@@ -449,6 +449,19 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
     let mut facts = in_scope
         .then(|| ConnectingSubtreeFacts::of(node, content_blocker_has_cosmetic_rules, subtree_root_waits_to_arrive));
     if connects {
+        // OPTIMIZATION: A text or comment node has already taken its new root. There are no
+        //               descendants to connect before its steps, custom element reactions or
+        //               post-connection steps, so finish the insertion here even if it needs C++.
+        if matches!(node.node_type(), NodeType::TEXT_NODE | NodeType::COMMENT_NODE) {
+            node.core().set_is_connected(true);
+            if facts
+                .as_ref()
+                .is_none_or(|facts| !connecting_character_data_insertion_steps_do_nothing(node, facts))
+            {
+                hooks::run_insertion_steps::<I>(main_thread, node);
+            }
+            return;
+        }
         let (old_root, root) = (node.pointer(), node.core().root());
         for descendant in shadow_including_inclusive_descendants(node) {
             // NB: The nodes below node take its root here where linking left them their old one, see
