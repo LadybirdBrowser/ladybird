@@ -1,0 +1,12 @@
+Clicked: ""
+Blank popup is shown at first: false
+Blank popup is shown while it still loads
+Clicked: ""
+?redirect-once-loaded: shown while it still loads: false
+?redirect-once-loaded: shown once it loaded
+Clicked: ""
+?redirect-once-painted: shown while it still loads: false
+?redirect-once-painted: shown once it loaded
+Clicked: ""
+?paint-while-redirecting: shown while it still loads: false
+?paint-while-redirecting: shown once it loaded

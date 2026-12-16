@@ -141,6 +141,21 @@ channel.onmessage = async event => {
         case "stop aligning":
             document.documentElement.style.cssText = "margin: 0";
             return;
+        case "background":
+            document.documentElement.style.background = "lime";
+            return;
+        case "hidden content": {
+            // Content that the page keeps transparent until it is complete.
+            const content = document.createElement("div");
+            content.id = "content";
+            content.style.cssText = "opacity: 0; width: 200px; height: 60px";
+            content.append("content");
+            document.body.replaceChildren(content);
+            return;
+        }
+        case "reveal":
+            document.getElementById("content").style.cssText = "width: 300px; height: 90px";
+            return;
         case "fixed clip": {
             // NB: A fixed box that clips its overflow, whose chain of containing blocks reaches the viewport without the
             //     root.
