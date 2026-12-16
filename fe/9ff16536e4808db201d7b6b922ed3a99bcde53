@@ -1,0 +1,17 @@
+Ladybird leaves a mostly dark document alone if it declares a dark
+color scheme or matches a dark preference in CSS or script. That
+keeps the light accents of a theme selected through matchMedia(),
+while darkening a light iframe background on an unthemed dark page.
+
+Chrome 159.0.8154.58, run headless on the same reductions with
+“--enable-features=WebContentsForceDark”, turned the empty frame’s
+#f5f5f5 background to #222222, leaving the runner’s #2e3337 alone.
+It also darkened the light message pane and the light panel on a
+mostly dark page. With a dark preference, it darkened the white
+accent on the scripted theme and the light button on the CSS theme.
+
+Blink checks ComputedStyle::ForceDark() for each element. Its
+DarkModeFilter::InvertColorIfNeeded() decides which colors to invert.
+Ladybird deliberately preserves a page’s own dark theme, since force
+dark also tells the page the user prefers dark colors. Gecko and
+WebKit have no force dark mode.
