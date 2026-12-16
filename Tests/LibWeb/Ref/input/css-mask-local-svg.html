@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/css-mask-local-svg-ref.html">
+<style>
+    @font-face {
+        font-family: Ahem;
+        src: url("../data/fonts/Ahem.ttf");
+    }
+    body {
+        color: green;
+        font: 20px/1 Ahem;
+    }
+    span {
+        background: green;
+        mask: url(#half);
+    }
+    .block {
+        display: inline-block;
+    }
+    .border {
+        padding: 0 10px;
+    }
+</style>
+<svg width="0" height="0" style="position: absolute">
+    <mask id="half" maskContentUnits="objectBoundingBox">
+        <rect width=".5" height="1" fill="white"/>
+    </mask>
+    <mask id="region" maskUnits="userSpaceOnUse" x="0" y="0" width="20" height="20">
+        <rect width="40" height="20" fill="white"/>
+    </mask>
+    <mask id="content" maskContentUnits="userSpaceOnUse">
+        <rect width="20" height="20" fill="white"/>
+    </mask>
+    <mask id="black" maskContentUnits="objectBoundingBox">
+        <rect width=".5" height="1"/>
+    </mask>
+    <mask id="zero" width="0"><rect width="40" height="20" fill="white"/></mask>
+    <mask id="empty"></mask>
+</svg>
+<div><span>XX</span></div>
+<div><span class="block">XX</span></div>
+<div><span class="border">X</span></div>
+<div><span style="mask: url(#region)">XX</span></div>
+<div><span class="block" style="mask: url(#content)">XX</span></div>
+<div><span style="mask: url(#black) alpha">XX</span></div>
+<div><span style="display: inline-flex">XX</span></div>
+<div><span style="display: inline-grid">XX</span></div>
+<div><span style="mask: url(#empty)">XX</span></div>
+<div><span style="mask: url(#zero)">XX</span></div>
+<div><span style="mask: url(#missing)">XX</span></div>
+<div><span>AAAA</span>BBBB<b style="font-weight: normal">CC</b></div>
+<div><label><span>AA</span></label>BB</div>
+<div>A<span style="display: contents">CONTENTS</span>B</div>
+<svg width="100" height="40" style="display: block; mask: url(#half)">
+    <rect width="100" height="40" fill="green"/>
+</svg>

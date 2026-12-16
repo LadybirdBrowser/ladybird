@@ -18,7 +18,7 @@ displayListTest({
     steps: [
         {
             name: "quiet empty mask",
-            check: equal => { equal(document.elementFromPoint(50, 50) === masked, false, "empty mask excludes hit"); },
+            check: equal => { equal(document.elementFromPoint(50, 50), masked, "empty mask includes hit"); },
             expect: `
                 @canvas RECORD (empty)
                 @viewport COPY

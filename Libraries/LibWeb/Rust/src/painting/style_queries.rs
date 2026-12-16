@@ -210,6 +210,20 @@ pub(crate) fn clip_path_has_value(mask: &MaskValues) -> bool {
     })
 }
 
+pub(crate) fn mask_source_is_url(mask: &MaskValues) -> bool {
+    match handle_value(&mask.mask_image) {
+        Some(StyleValueData::ValueList { values, .. }) => {
+            let [item] = values.as_slice() else { return false };
+            matches!(item.data(), StyleValueData::Url { .. })
+        }
+        value => matches!(value, Some(StyleValueData::Url { .. })),
+    }
+}
+
+pub(crate) fn references_svg_resource(mask: &MaskValues) -> bool {
+    clip_path_is_url(mask) || mask_source_is_url(mask)
+}
+
 pub(crate) fn clip_path_is_url(mask: &MaskValues) -> bool {
     matches!(handle_value(&mask.clip_path), Some(StyleValueData::Url { .. }))
 }

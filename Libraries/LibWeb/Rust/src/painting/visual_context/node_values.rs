@@ -1166,17 +1166,35 @@ pub(super) fn mask_layer_presence(
             kind: libgfx_rust::MaskKind::Alpha,
         });
     }
-    if layout_arena
+    let svg_target = layout_arena
         .node_kind_if_live(slot)
-        .is_some_and(node_painting::supports_svg_masking)
+        .is_some_and(node_painting::supports_svg_masking);
+    let mask_area = if svg_target {
+        crate::painting::svg_masking::mask_area(layout_arena, slot)
+    } else if let Some(style) = layout_arena.node_style_if_live(slot)
+        && style_queries::mask_source_is_url(style.mask())
+        && layout_arena.node_generated_for(slot) == 0
+        && !style_queries::is_anonymous(layout_arena, slot)
+        && layout_arena.node_kind_if_live(slot).is_some_and(|kind| match kind {
+            NodeKind::SVGSVGBox => style_queries::is_clipped_as_css_box(layout_arena, slot),
+            _ => !node_facts::kind_is_replaced_box(kind),
+        })
+        && !style.display().is_table_inside()
+        && !style.display().is_internal_table()
     {
-        if let Some(mask_area) = crate::painting::svg_masking::mask_area(layout_arena, slot) {
-            layers.push(MaskLayerPresenceEntry {
-                origin: MaskLayerOrigin::SvgMask,
-                area: mask_area,
-                kind: crate::painting::svg_masking::mask_kind(layout_arena, slot),
-            });
-        }
+        let area = crate::painting::svg_masking::mask_area(layout_arena, slot).unwrap_or_default();
+        Some(area.translated_by(paintable_geometry::absolute_border_box_rect(layout_arena, slot).location()))
+    } else {
+        None
+    };
+    if let Some(area) = mask_area {
+        layers.push(MaskLayerPresenceEntry {
+            origin: MaskLayerOrigin::SvgMask,
+            area,
+            kind: crate::painting::svg_masking::mask_kind(layout_arena, slot),
+        });
+    }
+    if svg_target {
         if let Some(clip_area) = crate::painting::svg_masking::clip_area(layout_arena, slot) {
             layers.push(MaskLayerPresenceEntry {
                 origin: MaskLayerOrigin::SvgClip,

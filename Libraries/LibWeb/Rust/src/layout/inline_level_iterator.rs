@@ -1631,9 +1631,7 @@ impl<'pass> InlineContentPreparer<'pass> {
             code_unit_before_previous_text: None,
             code_unit_before_text: None,
         };
-        if !preparer.next_node.is_invalid() && preparer.facts(preparer.next_node).is_svg_resource_box() {
-            preparer.next_node = pass.next_sibling(preparer.next_node);
-        }
+        preparer.next_node = preparer.skip_svg_resources(preparer.next_node);
         preparer.is_unidirectional_left_to_right = preparer.compute_is_unidirectional_left_to_right();
         if !preparer.is_unidirectional_left_to_right {
             preparer.bidi = bidi::InlineContent::resolve(&pass, block_container, inline_basis);
@@ -1745,9 +1743,6 @@ impl<'pass> InlineContentPreparer<'pass> {
 
             loop {
                 node = self.next_inline_node_in_pre_order(node, containing_block);
-                if !node.is_invalid() && self.facts(node).is_svg_resource_box() {
-                    node = self.pass.next_sibling(node);
-                }
                 if node.is_invalid() {
                     break;
                 }
@@ -1803,8 +1798,15 @@ impl<'pass> InlineContentPreparer<'pass> {
         self.buffers.box_events.push(event);
     }
 
+    fn skip_svg_resources(&self, mut node: Node) -> Node {
+        while !node.is_invalid() && self.facts(node).is_svg_resource_box() {
+            node = self.pass.next_sibling(node);
+        }
+        node
+    }
+
     fn next_inline_node_in_pre_order(&mut self, current: Node, stay_within: Node) -> Node {
-        let child = bidi::first_inline_child(&self.pass, current);
+        let child = self.skip_svg_resources(bidi::first_inline_child(&self.pass, current));
         if !child.is_invalid() {
             return child;
         }
@@ -1814,7 +1816,7 @@ impl<'pass> InlineContentPreparer<'pass> {
             if self.buffers.box_stack.last().copied() == Some(node) {
                 self.exit_node_with_box_model_metrics();
             }
-            let next = self.pass.next_sibling(node);
+            let next = self.skip_svg_resources(self.pass.next_sibling(node));
             if !next.is_invalid() {
                 return next;
             }
@@ -1831,9 +1833,6 @@ impl<'pass> InlineContentPreparer<'pass> {
         }
         loop {
             self.next_node = self.next_inline_node_in_pre_order(self.next_node, self.block_container);
-            if !self.next_node.is_invalid() && self.facts(self.next_node).is_svg_resource_box() {
-                self.next_node = self.pass.next_sibling(self.next_node);
-            }
             if self.next_node.is_invalid() {
                 break;
             }

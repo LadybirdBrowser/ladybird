@@ -3978,6 +3978,11 @@ impl<'pass> SvgFormattingContext<'pass> {
 
         let mut children_bounding_box = FloatRect::default();
         for child in self.run.pass.children(self.run.box_) {
+            if self.node_kind(child) == NodeKind::SVGMaskBox
+                && formatting_context::is_outermost_svg_box(&self.run.pass, self.run.box_)
+            {
+                continue;
+            }
             if NodeFacts::new(&self.run.pass, child).is_box()
                 && let Some(geometry) = self.layout_svg_element(run, child)
                 && !node_facts::kind_is_svg_resource_box(self.node_kind(child))
@@ -4656,19 +4661,13 @@ fn resolve_svg_length_in_user_units(pass: &LayoutPass<'_>, node: Node, length: F
     absolutized.px
 }
 
-/// Lays out the box of the `<clipPath>` that `target`, a CSS box with the physical border box size `border_box_size`,
-/// references.
-pub(crate) fn lay_out_clip_path_of_css_box(
+pub(crate) fn lay_out_css_box_resources(
     run: &FormattingContextRun<'_>,
     target: Node,
     border_box_size: FfiCssPixelSize,
 ) {
-    // The box of the clip path is planned after every other child of the box.
     let pass = &run.pass;
-    let child = pass.last_child(target);
-    if child.is_invalid() || pass.node_data(child).kind.get() != NodeKind::SVGClipBox {
-        return;
-    }
+    let mut child = pass.last_child(target);
     // A CSS box's user space has its origin at the top left of its border box, which is also the bounding box that
     // objectBoundingBox units are fractions of. Percentages resolve against the border box.
     // FIXME: Scale the user space by the zoom of the box.
@@ -4682,7 +4681,15 @@ pub(crate) fn lay_out_clip_path_of_css_box(
         inline_size: AvailableSize::definite(width),
         block_size: AvailableSize::definite(height),
     });
-    context.layout_svg_resource(run, child, context.viewport_user_rect);
+    while !child.is_invalid()
+        && matches!(
+            pass.node_data(child).kind.get(),
+            NodeKind::SVGClipBox | NodeKind::SVGMaskBox
+        )
+    {
+        context.layout_svg_resource(run, child, context.viewport_user_rect);
+        child = pass.previous_sibling(child);
+    }
 }
 
 // https://www.w3.org/TR/SVG2/coords.html#SizingSVGInCSS
