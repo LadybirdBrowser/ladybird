@@ -775,11 +775,13 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             let command = read_command::<DrawCompositedContext>(payload);
             let mut dst_rect = command.dst_rect;
             // Where it does not snap, the fractional origin keeps the raster phase of surrounding content.
-            let origin_snaps_to_device_pixels = command.snap_origin_if_untransformed
+            let snaps_to_device_pixels = command.snap_origin_if_untransformed
                 && tree.translations_snap_to_device_pixels(command.spatial_node_index);
-            if origin_snaps_to_device_pixels {
+            if snaps_to_device_pixels {
                 dst_rect.x = dst_rect.x.round();
                 dst_rect.y = dst_rect.y.round();
+                dst_rect.width = dst_rect.width.round();
+                dst_rect.height = dst_rect.height.round();
             }
             let Some(resolved_context) = context.frame.composited_contexts.resolve(
                 command.child_context_id.0,
