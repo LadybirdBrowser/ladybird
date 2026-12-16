@@ -32,6 +32,7 @@ use crate::layout::node_data::{
     pseudo_kind_of,
 };
 use crate::layout::node_facts;
+use crate::layout::parallel_layout::run_tree_build_jobs;
 use crate::layout::tree_builder::{
     ComputedContentType, ElementLayoutKind, FfiPseudoElement, PseudoElementDecision, PseudoElementFacts,
     node_kind_for_display, node_kind_for_element_box_kind, pseudo_element_decision, used_display_of_box,
@@ -765,7 +766,7 @@ impl JobSlot {
 /// A thread of the pool waiting for a job that thread runs sleeps until one of these happens.
 // NB: The pool wakes its own sleeping threads for the work it is handed, but not one sleeping here.
 #[derive(Default)]
-struct JobProgress {
+pub(in crate::layout) struct JobProgress {
     count: std::sync::Mutex<u64>,
     changed: std::sync::Condvar,
 }
@@ -773,6 +774,13 @@ struct JobProgress {
 impl JobProgress {
     fn now(&self) -> u64 {
         *self.count.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A worker may be waiting here for a job run by the thread that started the build.
+    /// Always queue work before waking it, so it can find that work when it yields to Rayon.
+    pub(in crate::layout) fn spawn<'scope>(&self, scope: &rayon::Scope<'scope>, job: impl FnOnce() + Send + 'scope) {
+        scope.spawn(move |_| job());
+        self.note_from_outside_pool();
     }
 
     fn note_from_outside_pool(&self) {
@@ -814,8 +822,9 @@ impl DispatchJob for JobDispatch<'_, '_> {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push_back(slot.clone());
         let (engine, arena, shared, slot) = (self.engine, self.arena, self.shared, slot.clone());
-        self.scope.spawn(move |_| slot.run(engine, arena, shared));
-        self.shared.progress.note_from_outside_pool();
+        shared
+            .progress
+            .spawn(self.scope, move || slot.run(engine, arena, shared));
     }
 }
 
@@ -1950,7 +1959,7 @@ impl<'a> Planner<'a> {
                 .map(Some)
                 .collect();
         }
-        let owners = crate::layout::parallel_layout::run_tree_build_jobs(arena, engine, runs, |run| {
+        let owners = run_tree_build_jobs(arena, engine, &self.shared.progress, runs, |run| {
             run.iter()
                 .copied()
                 .filter(|&child| child_list_child_may_change_counters(engine, arena, child))
@@ -2015,7 +2024,7 @@ impl<'a> Planner<'a> {
             .map_or(ListSplits::DEFAULT, |budget| budget.splits);
         for window in children.chunks(splits.prepared_children_per_window) {
             let tasks: Vec<&[StyleNodeID]> = window.chunks(splits.prepared_children_per_task).collect();
-            let prepared = crate::layout::parallel_layout::run_tree_build_jobs(arena, engine, tasks, |task| {
+            let prepared = run_tree_build_jobs(arena, engine, &self.shared.progress, tasks, |task| {
                 task.iter()
                     .map(|&child| {
                         (child.text_index().is_none()).then(|| prepare_element(engine, arena, child, false, false))
