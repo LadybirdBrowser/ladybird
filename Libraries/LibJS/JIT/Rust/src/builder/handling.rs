@@ -101,6 +101,20 @@ pub fn handling(opcode: OpCode) -> Handling {
         // Truthiness, built from a truthiness branch and a phi.
         O::Not | O::ToBoolean => Handling::Native,
 
+        // Strict equality, which calls a runtime helper instead of a slow path.
+        O::StrictlyEquals
+        | O::StrictlyInequals
+        | O::StrictlyEqualsRhsInt32
+        | O::StrictlyInequalsRhsInt32
+        | O::JumpStrictlyEquals
+        | O::JumpStrictlyInequals
+        | O::JumpStrictlyEqualsRhsInt32
+        | O::JumpStrictlyInequalsRhsInt32
+        | O::JumpStrictlyEqualsLoop
+        | O::JumpStrictlyInequalsLoop
+        | O::JumpStrictlyEqualsLoopRhsInt32
+        | O::JumpStrictlyInequalsLoopRhsInt32 => Handling::Native,
+
         // Trivial frame field accesses and tag checks without a slow path.
         O::GetLexicalEnvironment
         | O::SetLexicalEnvironment
@@ -153,16 +167,12 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::LessThanEquals
         | O::GreaterThan
         | O::GreaterThanEquals
-        | O::StrictlyEquals
-        | O::StrictlyInequals
         | O::LooselyEquals
         | O::LooselyInequals
         | O::LessThanRhsInt32
         | O::LessThanEqualsRhsInt32
         | O::GreaterThanRhsInt32
         | O::GreaterThanEqualsRhsInt32
-        | O::StrictlyEqualsRhsInt32
-        | O::StrictlyInequalsRhsInt32
         | O::LooselyEqualsRhsInt32
         | O::LooselyInequalsRhsInt32
         | O::JumpLessThan
@@ -171,14 +181,10 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::JumpGreaterThanEquals
         | O::JumpLooselyEquals
         | O::JumpLooselyInequals
-        | O::JumpStrictlyEquals
-        | O::JumpStrictlyInequals
         | O::JumpLessThanRhsInt32
         | O::JumpLessThanEqualsRhsInt32
         | O::JumpGreaterThanRhsInt32
         | O::JumpGreaterThanEqualsRhsInt32
-        | O::JumpStrictlyEqualsRhsInt32
-        | O::JumpStrictlyInequalsRhsInt32
         | O::JumpLooselyEqualsRhsInt32
         | O::JumpLooselyInequalsRhsInt32
         | O::JumpLessThanLoop
@@ -187,14 +193,10 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::JumpGreaterThanEqualsLoop
         | O::JumpLooselyEqualsLoop
         | O::JumpLooselyInequalsLoop
-        | O::JumpStrictlyEqualsLoop
-        | O::JumpStrictlyInequalsLoop
         | O::JumpLessThanLoopRhsInt32
         | O::JumpLessThanEqualsLoopRhsInt32
         | O::JumpGreaterThanLoopRhsInt32
         | O::JumpGreaterThanEqualsLoopRhsInt32
-        | O::JumpStrictlyEqualsLoopRhsInt32
-        | O::JumpStrictlyInequalsLoopRhsInt32
         | O::JumpLooselyEqualsLoopRhsInt32
         | O::JumpLooselyInequalsLoopRhsInt32 => EXPANDED,
 

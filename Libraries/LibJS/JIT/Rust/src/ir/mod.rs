@@ -748,6 +748,11 @@ define_ops! {
         },
         /// SameValue of the tagged inputs as a boolean. Identical bits suffice even for NaN.
         SameValue,
+        /// Strict equality of the tagged inputs, or inequality if not `equal`,
+        /// as a `Repr::Bool`, through the runtime.
+        StrictlyEquals {
+            equal: bool,
+        },
         /// Exits with `ExitKind::BadElements` unless input 0 is an object with
         /// elements of `kind`. For `ElementsKind::Holey`, packed ones qualify too.
         CheckElements {

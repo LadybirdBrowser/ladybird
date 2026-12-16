@@ -769,7 +769,7 @@ fn strict_equality_of_identity_comparable_values_compares_bits() {
     let text = dump(&optimized_graph(&snapshot), &test_layout());
     assert!(text.contains("Float64StrictlyEquals"), "{text}");
     assert_eq!(text.matches("BranchIdentityComparable").count(), 1, "{text}");
-    assert!(text.contains("CallSlowPath StrictlyEquals"), "{text}");
+    assert!(text.contains(" = StrictlyEquals"), "{text}");
     assert!(!text.contains("CheckIdentityComparable"), "{text}");
 }
 

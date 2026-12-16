@@ -1644,6 +1644,20 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             }
             Instruction::Not { dst, src } => self.build_truthiness_value(dst, src, true)?,
             Instruction::ToBoolean { dst, value } => self.build_truthiness_value(dst, value, false)?,
+            Instruction::StrictlyEquals { .. }
+            | Instruction::StrictlyInequals { .. }
+            | Instruction::StrictlyEqualsRhsInt32 { .. }
+            | Instruction::StrictlyInequalsRhsInt32 { .. }
+            | Instruction::JumpStrictlyEquals { .. }
+            | Instruction::JumpStrictlyInequals { .. }
+            | Instruction::JumpStrictlyEqualsRhsInt32 { .. }
+            | Instruction::JumpStrictlyInequalsRhsInt32 { .. }
+            | Instruction::JumpStrictlyEqualsLoop { .. }
+            | Instruction::JumpStrictlyInequalsLoop { .. }
+            | Instruction::JumpStrictlyEqualsLoopRhsInt32 { .. }
+            | Instruction::JumpStrictlyInequalsLoopRhsInt32 { .. } => {
+                return self.build_strict_equality(instruction).map(Some);
+            }
             Instruction::Return { value } => {
                 let value = self.read(value)?;
                 self.check_not_returning_virtual_arguments(value)?;

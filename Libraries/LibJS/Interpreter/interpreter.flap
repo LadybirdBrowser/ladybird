@@ -751,14 +751,18 @@ inline fn strict_equality(
     rhs: Value,
     equal: Label,
     not_equal: Label,
-    feedback: ArithFeedbackIndex,
-    else slow: Label
+    feedback: ArithFeedbackIndex
 ) {
     let mut rhs_tag = extract_tag(rhs);
     branch_eq(rhs_tag, INT32_TAG, rhs_i32);
     let mut lhs_tag = extract_tag(lhs);
     guard lhs_tag == rhs_tag else different_tags;
     equality_same_tag(lhs, rhs, lhs_tag, equal, not_equal, compare_f64, feedback) else slow;
+
+    let slow = || @cold {
+        guard runtime_strict_equality(lhs, rhs) == 0 else equal;
+        goto not_equal;
+    };
 
     let compare_f64 = || {
         record_arith_feedback(feedback, ARITH_FEEDBACK_DOUBLE);
@@ -886,17 +890,6 @@ inline fn loose_equality(
     };
 }
 
-inline fn strict_inequality(
-    lhs: Value,
-    rhs: Value,
-    not_equal: Label,
-    equal: Label,
-    feedback: ArithFeedbackIndex,
-    else slow: Label
-) {
-    strict_equality(lhs, rhs, equal, not_equal, feedback) else slow;
-}
-
 inline fn loose_inequality(
     lhs: Value,
     rhs: Value,
@@ -951,6 +944,43 @@ inline fn jump_equality(
     };
 
     operation(lhs, rhs, take_true, take_false, feedback) else failure;
+}
+
+inline fn store_strict_equality_result(
+    dst: out Operand,
+    lhs: Value,
+    rhs: Value,
+    if_equal: Value,
+    if_not_equal: Value,
+    feedback: ArithFeedbackIndex
+) {
+    let equal = || {
+        store(dst, if_equal);
+        dispatch_next;
+    };
+    let not_equal = || {
+        store(dst, if_not_equal);
+        dispatch_next;
+    };
+
+    strict_equality(lhs, rhs, equal, not_equal, feedback);
+}
+
+inline fn jump_strict_equality(
+    lhs: Value,
+    rhs: Value,
+    equal_target: BytecodeOffset,
+    not_equal_target: BytecodeOffset,
+    feedback: ArithFeedbackIndex
+) {
+    let equal = || {
+        jump(equal_target);
+    };
+    let not_equal = || {
+        jump(not_equal_target);
+    };
+
+    strict_equality(lhs, rhs, equal, not_equal, feedback);
 }
 
 inline fn compare_numeric_values(
@@ -1043,6 +1073,12 @@ inline fn jump_relational(
 
 inline fn runtime_truthiness(value: Value) -> u64 {
     let result: u64 = call_helper(asm_helper_to_boolean, value);
+    assert(result < 2);
+    result
+}
+
+inline fn runtime_strict_equality(lhs: Value, rhs: Value) -> u64 {
+    let result: u64 = call_helper_with_two_arguments(asm_helper_strictly_equals, lhs, rhs);
     assert(result < 2);
     result
 }
@@ -1981,15 +2017,7 @@ handler JumpStrictlyEquals(
     rhs: in Operand,
     true_target: BytecodeOffset,
     false_target: BytecodeOffset
-) @terminator = jump_equality(
-    load(lhs),
-    load(rhs),
-    true_target,
-    false_target,
-    strict_equality,
-    jump_strictly_equals_values,
-    arith_feedback
-);
+) @terminator = jump_strict_equality(load(lhs), load(rhs), true_target, false_target, arith_feedback);
 
 handler JumpStrictlyInequals(
     arith_feedback: ArithFeedbackIndex,
@@ -1997,15 +2025,7 @@ handler JumpStrictlyInequals(
     rhs: in Operand,
     true_target: BytecodeOffset,
     false_target: BytecodeOffset
-) @terminator = jump_equality(
-    load(lhs),
-    load(rhs),
-    true_target,
-    false_target,
-    strict_inequality,
-    jump_strictly_inequals_values,
-    arith_feedback
-);
+) @terminator = jump_strict_equality(load(lhs), load(rhs), false_target, true_target, arith_feedback);
 
 # Loop back edges. The bytecode generator emits these variants for jumps to
 # an earlier block, and they consume tier-up budget each time they run.
@@ -2159,15 +2179,7 @@ handler JumpStrictlyEqualsLoop(
     false_target: BytecodeOffset
 ) @terminator {
     count_loop_iteration();
-    jump_equality(
-        load(lhs),
-        load(rhs),
-        true_target,
-        false_target,
-        strict_equality,
-        jump_strictly_equals_values,
-        arith_feedback
-    );
+    jump_strict_equality(load(lhs), load(rhs), true_target, false_target, arith_feedback);
 }
 
 handler JumpStrictlyInequalsLoop(
@@ -2178,15 +2190,7 @@ handler JumpStrictlyInequalsLoop(
     false_target: BytecodeOffset
 ) @terminator {
     count_loop_iteration();
-    jump_equality(
-        load(lhs),
-        load(rhs),
-        true_target,
-        false_target,
-        strict_inequality,
-        jump_strictly_inequals_values,
-        arith_feedback
-    );
+    jump_strict_equality(load(lhs), load(rhs), false_target, true_target, arith_feedback);
 }
 
 handler Increment(
@@ -2910,28 +2914,14 @@ handler StrictlyEquals(
     dst: out Operand,
     lhs: in Operand,
     rhs: in Operand
-) = store_equality_result(
-    dst,
-    load(lhs),
-    load(rhs),
-    strict_equality,
-    strictly_equals_values,
-    arith_feedback
-);
+) = store_strict_equality_result(dst, load(lhs), load(rhs), Value<True>, Value<False>, arith_feedback);
 
 handler StrictlyInequals(
     arith_feedback: ArithFeedbackIndex,
     dst: out Operand,
     lhs: in Operand,
     rhs: in Operand
-) = store_equality_result(
-    dst,
-    load(lhs),
-    load(rhs),
-    strict_inequality,
-    strictly_inequals_values,
-    arith_feedback
-);
+) = store_strict_equality_result(dst, load(lhs), load(rhs), Value<False>, Value<True>, arith_feedback);
 
 handler DynamicGetCalleeAndThisFromEnvironment(
     value_feedback: ValueFeedbackIndex,

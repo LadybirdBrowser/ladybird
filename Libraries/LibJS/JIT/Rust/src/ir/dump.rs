@@ -251,6 +251,8 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         Op::CheckElements { kind } => inputs.after(f, format_args!("CheckElements {kind:?}")),
         Op::LoadElementAt { kind } | Op::StoreElementAt { kind } => inputs.after(f, format_args!("{name} {kind:?}")),
         Op::SameValue => inputs.after(f, format_args!("SameValue")),
+        Op::StrictlyEquals { equal: true } => inputs.after(f, format_args!("StrictlyEquals")),
+        Op::StrictlyEquals { equal: false } => inputs.after(f, format_args!("StrictlyInequals")),
         Op::TaggedEquals { equal: true } => inputs.after(f, format_args!("TaggedEquals")),
         Op::TaggedEquals { equal: false } => inputs.after(f, format_args!("TaggedNotEquals")),
         Op::ToBoolean => inputs.after(f, format_args!("ToBoolean")),

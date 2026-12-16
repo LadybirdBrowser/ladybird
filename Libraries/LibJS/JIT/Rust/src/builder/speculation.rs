@@ -255,18 +255,17 @@ impl<'a> GraphBuilder<'a, '_> {
             .copied()
     }
 
-    /// Builds an arithmetic, comparison or update instruction.
-    pub(super) fn build_operation(
+    /// Returns `None` if the operation needs paths for what its feedback did not see.
+    fn try_build_speculatively(
         &mut self,
         instruction: &Instruction,
-        info: GenericInfo,
         operation: Operation,
-    ) -> Result<Flow, CompileFailure> {
+    ) -> Result<Option<Flow>, CompileFailure> {
         if let Some(flow) = self.try_build_int32(instruction, operation)? {
-            return Ok(flow);
+            return Ok(Some(flow));
         }
         if let Some(flow) = self.try_build_number(instruction, operation)? {
-            return Ok(flow);
+            return Ok(Some(flow));
         }
         if let Operation::Compare {
             comparison,
@@ -276,11 +275,51 @@ impl<'a> GraphBuilder<'a, '_> {
         } = operation
         {
             if let Some(flow) = self.try_build_typeof_comparison(comparison, lhs, rhs, outcome)? {
-                return Ok(flow);
+                return Ok(Some(flow));
             }
-            if let Some(flow) = self.try_build_equality_without_slow_path(instruction, comparison, lhs, rhs, outcome)? {
-                return Ok(flow);
-            }
+            return self.try_build_equality_without_slow_path(instruction, comparison, lhs, rhs, outcome);
+        }
+        Ok(None)
+    }
+
+    pub(super) fn build_strict_equality(&mut self, instruction: &Instruction) -> Result<Flow, CompileFailure> {
+        let operation = Operation::of(instruction).expect("strict equality is an operation");
+        if let Some(flow) = self.try_build_speculatively(instruction, operation)? {
+            return Ok(flow);
+        }
+        let Operation::Compare {
+            comparison,
+            lhs,
+            rhs,
+            outcome,
+        } = operation
+        else {
+            unreachable!("strict equality is a comparison")
+        };
+        let feedback = self.arith_feedback(instruction).unwrap_or(0);
+        let (lhs, rhs) = (self.read_value(lhs)?, self.read_input(rhs)?);
+        let result = match self.build_comparison_paths(comparison, lhs, rhs, feedback, Repr::Bool)? {
+            Some(paths) => self.join_hot_paths(paths).expect("comparisons have one value"),
+            None => self.call_strictly_equals(comparison, lhs, rhs),
+        };
+        self.finish_comparison(result, outcome)
+    }
+
+    fn call_strictly_equals(&mut self, comparison: Comparison, lhs: NodeId, rhs: NodeId) -> NodeId {
+        let equal = comparison == Comparison::StrictlyEquals;
+        let (lhs, rhs) = (self.tagged(lhs), self.tagged(rhs));
+        self.emit(Op::StrictlyEquals { equal }, &[lhs, rhs], Some(Repr::Bool))
+    }
+
+    /// Builds an arithmetic, relational, loose equality or update instruction.
+    pub(super) fn build_operation(
+        &mut self,
+        instruction: &Instruction,
+        info: GenericInfo,
+        operation: Operation,
+    ) -> Result<Flow, CompileFailure> {
+        if let Some(flow) = self.try_build_speculatively(instruction, operation)? {
+            return Ok(flow);
         }
         let feedback = self.arith_feedback(instruction).unwrap_or(0);
         // NB: The slow paths of arithmetic that only ever saw numbers make
@@ -1468,7 +1507,9 @@ impl<'a> GraphBuilder<'a, '_> {
             let result = if (self.runtime.helper_calls.0)(crate::snapshot::Intrinsic::ObjectIs) != 0 {
                 self.finish_string_comparison(result, lhs, rhs)
             } else {
-                self.branch_if_empty(&mut paths, result)
+                let empty = self.constant(value::EMPTY);
+                let is_empty = BranchCondition::TaggedEquals { equal: true };
+                self.branch_to_next_case(&mut paths, is_empty, &[result, empty], false)
             };
             let truth = self.constant(value::TRUE);
             let result = self.emit(Op::TaggedEquals { equal }, &[result, truth], Some(Repr::Bool));
@@ -1488,6 +1529,10 @@ impl<'a> GraphBuilder<'a, '_> {
         if strict_with_int32 && self.start_next_case(&mut paths) {
             let truth = self.typed_constant(u64::from(equality == Some(false)), Repr::Bool);
             self.end_hot_path(&mut paths, &[truth]);
+        }
+        if equality.is_some() && !comparison.is_loose() && self.start_cold_case(&mut paths) {
+            let result = self.call_strictly_equals(comparison, lhs, rhs);
+            self.end_hot_path(&mut paths, &[result]);
         }
         Ok(Some(paths))
     }
