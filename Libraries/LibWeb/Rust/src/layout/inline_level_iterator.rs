@@ -2101,13 +2101,24 @@ impl<'pass> InlineContentPreparer<'pass> {
         } else {
             shape_chunk(shaped_text, shaped_range)
         };
+        // Keep short words together even when each letter could stand alone. With word-break: break-all this
+        // lets line fitting append a fitting word in one go. Keep the length bounded since fitting a word that
+        // does break can require shaping every prefix in turn.
+        let split_into_chunks = has_soft_wraps
+            && !shape.requires_context_for_breaks()
+            && !(shaped_length <= 16
+                && self.is_unidirectional_left_to_right
+                && text_context.writing_mode == writing_mode::HORIZONTAL_TB
+                && text_context.letter_spacing == 0.0
+                && shaped_text
+                    .iter()
+                    .all(|&unit| unit <= 0x7f && (unit as u8).is_ascii_alphanumeric()));
         // Remember the decision only if every combined run is restored to its original chunks. Text, font, and break-rule
         // changes replace the chunk memo, while spacing is checked separately.
-        if text_context.next_chunk_index != next_chunk_index && (!has_soft_wraps || shape.requires_context_for_breaks())
-        {
+        if text_context.next_chunk_index != next_chunk_index && !split_into_chunks {
             text_context.can_memoize_independent_chunks = false;
         }
-        if has_soft_wraps && !shape.requires_context_for_breaks() {
+        if split_into_chunks {
             // Independent glyphs can keep their small, separately measured chunks. Remember the end of this run so
             // that preparing each following chunk doesn't shape the same suffix again.
             text_context.independent_chunks_until = text_context.next_chunk_index;
