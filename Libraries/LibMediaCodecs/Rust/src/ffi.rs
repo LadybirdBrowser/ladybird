@@ -70,7 +70,7 @@ unsafe extern "C" {
         error: *mut CppDecoderError,
         context: *mut c_void,
         receive_description: ReceiveBytes,
-    ) -> u8;
+    ) -> DecoderErrorCategory;
 
     fn ladybird_media_video_frame_storage_release(storage: *const CppVideoFrameStorage);
 
@@ -98,25 +98,6 @@ unsafe extern "C" fn receive_bytes(context: *mut c_void, data: *const u8, size: 
     });
 }
 
-pub(crate) fn decoder_error_category_from_ffi(category: u8) -> DecoderErrorCategory {
-    match category {
-        0 => DecoderErrorCategory::Aborted,
-        1 => DecoderErrorCategory::PermanentlyUnavailable,
-        2 => DecoderErrorCategory::Unknown,
-        3 => DecoderErrorCategory::IO,
-        4 => DecoderErrorCategory::NeedsMoreInput,
-        5 => DecoderErrorCategory::TryAgain,
-        6 => DecoderErrorCategory::EndOfStream,
-        7 => DecoderErrorCategory::Memory,
-        8 => DecoderErrorCategory::Corrupted,
-        9 => DecoderErrorCategory::Invalid,
-        10 => DecoderErrorCategory::NotImplemented,
-        11 => DecoderErrorCategory::UnrecognizedFormat,
-        12 => DecoderErrorCategory::NeedsResubmission,
-        _ => unreachable!(),
-    }
-}
-
 // The error is null, or one that a function of the boundary returned and that nothing has consumed.
 #[allow(clippy::missing_safety_doc)]
 pub unsafe fn decoder_result_from_ffi(error: *mut CppDecoderError) -> DecoderErrorOr<()> {
@@ -127,7 +108,7 @@ pub unsafe fn decoder_result_from_ffi(error: *mut CppDecoderError) -> DecoderErr
     // SAFETY: The error is one that a function of the boundary returned, and it is consumed once.
     let category = unsafe { ladybird_media_decoder_error_consume(error, (&raw mut description).cast(), receive_bytes) };
     Err(DecoderError::with_description(
-        decoder_error_category_from_ffi(category),
+        category,
         String::from_utf8_lossy(&description),
     ))
 }
