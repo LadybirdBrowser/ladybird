@@ -1586,6 +1586,12 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
             }
         }
     }
+    // Helpers may have exited after the last pump of the event loop.
+#if defined(AK_OS_WINDOWS)
+    Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+#else
+    WebView::Application::process_manager().handle_exited_processes();
+#endif
     bool has_helper_output = test_run_capture.write_helper_process_output();
 
     // Generate result files (JSON data and HTML index)
@@ -1599,8 +1605,13 @@ static ErrorOr<int> run_tests(Core::AnonymousBuffer const& theme, Web::DevicePix
     auto crashed_worker_count = test_run_capture.crashed_worker_count();
     if (crashed_worker_count > 0)
         warnln("test-web: {} worker(s) crashed, see the helper process logs", crashed_worker_count);
+    auto crashed_media_helper_count = test_run_capture.crashed_media_helper_count();
+    if (crashed_media_helper_count > 0)
+        warnln("test-web: {} MediaServer or VideoDecoderServer process(es) crashed, see the helper process logs", crashed_media_helper_count);
 
-    return display.fail_count + display.timeout_count + display.crashed_count + tests_remaining + crashed_worker_count;
+    auto failure_count = display.fail_count + display.timeout_count + display.crashed_count + tests_remaining + crashed_worker_count + crashed_media_helper_count;
+    // An exit status wraps around past 255.
+    return static_cast<int>(min(failure_count, 255uz));
 }
 
 static void handle_signal(int signal)

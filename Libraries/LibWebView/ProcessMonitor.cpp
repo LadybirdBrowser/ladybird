@@ -19,20 +19,27 @@ ProcessMonitor::ProcessMonitor(Function<void(pid_t, Optional<int> exit_status)> 
 {
 #if !defined(AK_OS_WINDOWS)
     m_signal_handle = Core::EventLoop::register_signal(SIGCHLD, [this](int) {
-        auto result = Core::System::waitpid(-1, WNOHANG);
-        while (!result.is_error() && result.value().pid > 0) {
-            auto& [pid, status] = result.value();
-            if (m_monitored_processes.contains(pid)) {
-                if (WIFEXITED(status) || WIFSIGNALED(status)) {
-                    m_monitored_processes.remove(pid);
-                    m_on_process_exit(pid, status);
-                }
-            }
-            result = Core::System::waitpid(-1, WNOHANG);
-        }
+        handle_exited_processes();
     });
 #endif
 }
+
+#if !defined(AK_OS_WINDOWS)
+void ProcessMonitor::handle_exited_processes()
+{
+    auto result = Core::System::waitpid(-1, WNOHANG);
+    while (!result.is_error() && result.value().pid > 0) {
+        auto& [pid, status] = result.value();
+        if (m_monitored_processes.contains(pid)) {
+            if (WIFEXITED(status) || WIFSIGNALED(status)) {
+                m_monitored_processes.remove(pid);
+                m_on_process_exit(pid, status);
+            }
+        }
+        result = Core::System::waitpid(-1, WNOHANG);
+    }
+}
+#endif
 
 ProcessMonitor::~ProcessMonitor()
 {

@@ -47,6 +47,9 @@ public:
     ErrorOr<void> terminate_child(u64 child_id, Core::Process::TerminationMode);
     void cancel_forced_exit(u64 child_id);
     void force_exit_after_timeout(u64 child_id, int timeout_ms);
+#if !defined(AK_OS_WINDOWS)
+    void handle_exited_processes();
+#endif
 
 #if defined(AK_OS_MACH)
     void set_process_task_name_port(pid_t, Core::MachPort&&);
