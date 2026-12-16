@@ -93,7 +93,7 @@ endif()
 
 if (WIN32)
     target_link_libraries(compositorservice PRIVATE LibThreading dxgi)
-    ladybird_windows_bin(Compositor CONSOLE)
+    ladybird_windows_bin(Compositor CONSOLE MANIFEST "${CMAKE_CURRENT_SOURCE_DIR}/ladybird-gpu.manifest")
 endif()
 
 set_target_properties(Compositor PROPERTIES OUTPUT_NAME ladybird-gpu)
