@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<style>
+    @font-face { font-family: Ahem; src: url("../wpt-import/fonts/Ahem.ttf"); }
+    div { font: 10px Ahem; }
+</style>
+<div id="probe">x</div>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        await document.fonts.ready;
+        const probe = document.getElementById("probe");
+        function measure(whiteSpace, text, indent = "0") {
+            probe.style.whiteSpace = whiteSpace;
+            probe.style.textIndent = indent;
+            probe.textContent = text;
+            probe.style.width = "min-content";
+            const min = probe.offsetWidth;
+            probe.style.width = "max-content";
+            println(`${whiteSpace} ${JSON.stringify(text)} indent ${indent}: ${min} ${probe.offsetWidth}`);
+        }
+        measure("normal", "  xx   xxxx x   ");
+        measure("normal", "   ");
+        measure("normal", "xx xx", "15px");
+        measure("normal", "xx-xx x");
+        measure("break-spaces", "xx   x ");
+        measure("break-spaces", "   ");
+        measure("break-spaces", "  x xxx", "50px");
+        measure("break-spaces", "xxx  xx", "-10px");
+        measure("break-spaces", "xxxx\nxx");
+        measure("pre-wrap", "xx   x ");
+        measure("nowrap", "xx xxxx");
+        probe.style.overflowWrap = "anywhere";
+        measure("normal", "xx xxxx");
+    });
+</script>

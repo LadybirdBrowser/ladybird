@@ -2674,14 +2674,106 @@ impl<'context> InlineFormattingContext<'context> {
         (reused_lines, item_index)
     }
 
-    pub(crate) fn content_sizes_from_items(
+    pub(crate) fn content_inline_sizes(&mut self) -> sizing_context::ContentInlineSizes {
+        let inline_basis = self.input.containing_block_constraints.inline_basis();
+        let prepared = prepared_inline_content::PreparedInlineContent::for_block_container(
+            self.pass,
+            self.containing_block,
+            inline_basis,
+        );
+        let text_indentation = TextIndentation::of(self.style(self.containing_block), inline_basis);
+        if let Some(sizes) = self.measure_prepared_text(&prepared, text_indentation) {
+            if cfg!(debug_assertions) || run_repeatability::verification_is_enabled() {
+                assert_eq!(sizes, self.measure_resolved_items(prepared, text_indentation));
+            }
+            return sizes;
+        }
+        self.measure_resolved_items(prepared, text_indentation)
+    }
+
+    /// With just words and spaces in a text node, all advances and wrap
+    /// opportunities are already in the prepared text. Measure both widths
+    /// without expanding each word and space into a resolved layout item.
+    fn measure_prepared_text(
         &self,
-        items: &[inline_level_iterator::Item],
         prepared: &prepared_inline_content::PreparedInlineContent,
+        text_indentation: TextIndentation,
+    ) -> Option<sizing_context::ContentInlineSizes> {
+        use prepared_inline_content::PreparedItem;
+
+        if !prepared.box_events.is_empty()
+            || !prepared.tab_stops.is_empty()
+            || !prepared.soft_wraps.is_empty()
+            || prepared.has_soft_hyphen
+        {
+            return None;
+        }
+        let first = prepared.items.first()?;
+        if first.type_() != inline_level_iterator::ItemType::Text {
+            return None;
+        }
+        let style = self.style(self.parent_node(first.node()));
+        if style.text_wrap_mode() != text_wrap_mode::WRAP
+            || breaks_between_graphemes(style)
+            || !matches!(
+                style.white_space_collapse(),
+                white_space_collapse::COLLAPSE
+                    | white_space_collapse::PRESERVE_BREAKS
+                    | white_space_collapse::BREAK_SPACES
+            )
+        {
+            return None;
+        }
+
+        let mut min = LinesWithoutLineBoxes::<true>::indented_by(text_indentation);
+        let mut max = LinesWithoutLineBoxes::<false>::indented_by(text_indentation);
+        for item in &prepared.items {
+            if item.node() != first.node()
+                || item.type_() != inline_level_iterator::ItemType::Text
+                || item.length_in_node() == 0
+                || item.has(PreparedItem::CONTINUES_GRAPHEME)
+            {
+                return None;
+            }
+            let width = CssPixels::nearest_value_for_f32(item.shape().width());
+            if item.has(PreparedItem::COLLAPSIBLE_WHITESPACE) {
+                // At min-content a collapsible space either breaks the line or
+                // is trimmed from its end. Trimming must undo the addition.
+                if min.inline_size + width - width != min.inline_size {
+                    return None;
+                }
+                min.finish();
+                if max.has_fragments && !item.has(PreparedItem::COLLAPSES_INTO_PRECEDING_SPACE) {
+                    max.append(width, true, width);
+                }
+                continue;
+            }
+            let space = item.has(PreparedItem::PRESERVED_ASCII_WHITESPACE);
+            if !space
+                && (item.has(PreparedItem::TRAILING_WHITESPACE_IS_WHOLE_ITEM)
+                    || item.shape().trailing_whitespace_length_in_code_units() != 0)
+            {
+                return None;
+            }
+            // With break-spaces every preserved space stays on the line and
+            // gives a break after it, including between adjacent spaces.
+            if min.ends_in_whitespace || (!space && item.has(PreparedItem::CAN_BREAK_BEFORE)) {
+                min.finish();
+            }
+            min.append(width, space, CssPixels::default());
+            max.append(width, false, CssPixels::default());
+        }
+        Some(self.finish_content_sizes(min, max))
+    }
+
+    fn measure_resolved_items(
+        &mut self,
+        prepared: std::sync::Arc<prepared_inline_content::PreparedInlineContent>,
+        text_indentation: TextIndentation,
     ) -> sizing_context::ContentInlineSizes {
-        let containing_style = self.style(self.containing_block);
-        let text_indentation =
-            TextIndentation::of(containing_style, self.input.containing_block_constraints.inline_basis());
+        let iterator = prepared.resolve_items_for_run(self, inline_level_iterator::AtomicInlineSizing::Contributions);
+        let items = iterator.items();
+        let prepared = iterator.prepared_content();
         let mut max_content_lines = ContentSizingLines::<false>::new(text_indentation);
         let mut min_content_lines = ContentSizingLines::<true>::new(text_indentation);
         // A text node can give us an item for every word and space. Both measurements
@@ -2698,9 +2790,16 @@ impl<'context> InlineFormattingContext<'context> {
         }
         max_content_lines.append_pending_start_edges();
         min_content_lines.append_pending_start_edges();
-        let (max_content_inline_size, first_line_max_content) =
-            max_content_lines.lines.finish_measurement_and_first_line();
-        let min_content_inline_size = min_content_lines.lines.finish_measurement();
+        self.finish_content_sizes(min_content_lines.lines, max_content_lines.lines)
+    }
+
+    fn finish_content_sizes(
+        &self,
+        min_content_lines: LinesWithoutLineBoxes<true>,
+        max_content_lines: LinesWithoutLineBoxes<false>,
+    ) -> sizing_context::ContentInlineSizes {
+        let (max_content_inline_size, first_line_max_content) = max_content_lines.finish_measurement_and_first_line();
+        let min_content_inline_size = min_content_lines.finish_measurement();
         let sizing = self.sizing();
         sizing_context::ContentInlineSizes {
             sizes: sizing_context::ContentSizes {
