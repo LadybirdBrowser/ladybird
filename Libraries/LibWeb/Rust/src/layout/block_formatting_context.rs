@@ -4828,21 +4828,13 @@ impl<'pass> BlockFormattingContext<'pass> {
         let containing_line_box_fragment = interrupted_inline_content.and_then(|interrupted| interrupted.line);
 
         if facts.is_absolutely_positioned() {
+            // Only a run that builds fragments needs to register the static position.
+            self.run.fragments?;
+            debug_assert!(!facts.is_leading_static_position_marker());
             // The static position sits where the next in-flow box would be placed, so the
             // collapsed margin pending from preceding siblings applies to it as well.
-            let pending_margin = self.margin_state().pending_margin_for_next_box();
-            // NB: An originally-inline absolutely positioned box never reaches this path; the tree
-            //     builder keeps out-of-flow boxes in inline context, where static position markers
-            //     pin them at their exact flow position.
-            self.register_contained_abspos_child(
-                node,
-                pending_margin
-                    + self
-                        .block_offset_of_current_block_container
-                        .get()
-                        .expect("a block container flow cursor is active"),
-                block_container,
-            );
+            let block_offset = self.flow_position() + self.margin_state().pending_margin_for_next_box();
+            self.register_contained_abspos_child(node, block_offset, block_container);
             return None;
         }
 
@@ -7256,7 +7248,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 self.discard_block_start_margin_of_next_child.get(),
             )
         });
-        let first_child = fragmentation_state
+        let mut first_child = fragmentation_state
             .as_ref()
             .and_then(|state| state.resume.as_ref()?.resume_child())
             .unwrap_or_else(|| self.run.pass.first_child(block_container.node));
@@ -7281,6 +7273,22 @@ impl<'pass> BlockFormattingContext<'pass> {
                     deferred_floats.push(child);
                 }
             }
+        }
+        // The tree builder leaves an initial line of static position markers unwrapped.
+        // Let inline layout place them before walking the block children.
+        if run.fragments.is_some()
+            && !first_child.is_invalid()
+            && self.facts(first_child).is_leading_static_position_marker()
+        {
+            first_child = inline_formatting_context::InlineFormattingContext::new_with_rust_parent(
+                run,
+                block_container,
+                child_input.clone(),
+                containing_block_position_in_root,
+                self.run.pass,
+                self,
+            )
+            .place_leading_static_position_markers(first_child);
         }
         for child in self
             .run

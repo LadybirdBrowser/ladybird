@@ -1,0 +1,19 @@
+mixed: 210,0 0,0 210,0
+rtl: 160,0
+outside-float: 0,0 260,0
+column-break: 210,10 0,10
+column-break: 110,10 200,0
+column-break: 310,0 200,0
+balanced height: 68
+column-break: 210,68 0,68
+columnCount 2 matches a full rebuild: true
+columnCount auto matches a full rebuild: true
+columnWidth 200px matches a full rebuild: true
+columnWidth auto matches a full rebuild: true
+height after trim: 48
+changing: 210,0
+changing: 210,0 210,0
+changing: 260,0 0,0
+changing: 190,0 190,0
+changing: 210,0
+the tree matches a full rebuild: true

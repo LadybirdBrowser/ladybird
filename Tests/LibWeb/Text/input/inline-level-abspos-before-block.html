@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    .container { display: flow-root; position: relative; width: 400px; line-height: 18px; text-align-last: center; text-indent: 20px; }
+    .abspos { position: absolute; width: 30px; height: 10px; }
+    .float { float: left; width: 100px; height: 50px; }
+    .block { height: 10px; }
+    .inline { display: inline-block; vertical-align: top; width: 40px; height: 20px; }
+    #column-break { column-gap: 0; column-fill: auto; height: 60px; }
+    .forced { break-before: column; }
+    #trim { line-height: 48px; text-box-trim: trim-start; }
+</style>
+<div class="container" id="mixed"><span class="abspos"></span><div class="abspos"></div><i class="abspos"></i><div class="block"></div></div>
+<div class="container" id="rtl" dir="rtl"><span class="abspos"></span><div class="block"></div></div>
+<div class="container" id="outside-float"><div class="float"></div><div><span class="abspos"></span><div class="block"></div></div></div>
+<div class="container" id="column-break"><div class="block"></div><div><span class="abspos"></span><div class="block forced"></div></div></div>
+<div class="container" id="trim"><span class="abspos"></span><div>Text</div></div>
+<div class="container" id="changing"><span class="abspos"></span><div class="block"></div></div>
+<script>
+    test(() => {
+        function report(container) {
+            const origin = container.getBoundingClientRect();
+            const positions = [...container.querySelectorAll(".abspos, .inline, .float, .forced")].map(box => {
+                const rect = box.getBoundingClientRect();
+                return `${rect.left - origin.left},${rect.top - origin.top}`;
+            });
+            println(`${container.id}: ${positions.join(" ")}`);
+        }
+
+        // Only the inline-level boxes follow the text alignment and indentation.
+        report(document.getElementById("mixed"));
+        report(document.getElementById("rtl"));
+
+        // A float in an ancestor's child list still affects the hypothetical line.
+        report(document.getElementById("outside-float"));
+
+        // Turning on columns gives the line a role in fragmentation. A forced
+        // break after the marker doesn't move it to the next column.
+        const columns = document.getElementById("column-break");
+        report(columns);
+        columns.style.columnCount = "2";
+        report(columns);
+
+        // A margin that puts the line past the column's end moves both boxes.
+        columns.firstElementChild.style.marginBottom = "55px";
+        report(columns);
+
+        // A balancing pass needs to know how much more space the line needs to fit.
+        columns.style.height = "auto";
+        columns.style.columnCount = "3";
+        columns.style.columnFill = "balance";
+        columns.firstElementChild.style.breakAfter = "avoid-column";
+        columns.lastElementChild.style.paddingBlock = "3px 4px";
+        println(`balanced height: ${columns.offsetHeight}`);
+        columns.style.columnCount = "auto";
+        report(columns);
+
+        // A nested block needs its wrapper only while its ancestor lays out in columns.
+        if (window.internals) {
+            for (const property of ["columnCount", "columnWidth"]) {
+                for (const value of [property === "columnCount" ? "2" : "200px", "auto"]) {
+                    columns.style[property] = value;
+                    void columns.offsetHeight;
+                    println(`${property} ${value} matches a full rebuild: ${internals.compareLayoutTreeWithFullRebuild().matches}`);
+                }
+            }
+        }
+
+        // Trimming the first line doesn't shorten the following block's line.
+        println(`height after trim: ${document.getElementById("trim").offsetHeight}`);
+
+        // Two markers share a position. Turning the second into a float or
+        // an in-flow inline box changes where the first one goes.
+        const container = document.getElementById("changing");
+        report(container);
+        const sibling = document.createElement("span");
+        sibling.className = "abspos";
+        container.firstChild.after(sibling);
+        report(container);
+        sibling.className = "float";
+        report(container);
+        sibling.className = "inline";
+        report(container);
+        sibling.remove();
+        report(container);
+        if (window.internals)
+            println(`the tree matches a full rebuild: ${internals.compareLayoutTreeWithFullRebuild().matches}`);
+    });
+</script>

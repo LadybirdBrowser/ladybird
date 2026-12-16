@@ -107,6 +107,10 @@ impl LayoutNodeArena {
             let data = self.data(child);
             let kind = data.kind.get();
             let style = node_facts::node_style_view(data);
+            // A line with just static position markers is still the first line.
+            if at_start && node_facts::node_is_leading_static_position_marker(parent, style) {
+                return None;
+            }
             if !node_facts::kind_is_text(kind)
                 && kind != NodeKind::ListItemMarkerBox
                 && !node_facts::node_is_out_of_flow(data, style)

@@ -547,6 +547,13 @@ fn property_invalidation(property: u16, old: ComputedValuesView<'_>, new: Comput
     if property == property_id::FLOAT && old.is_floating() != new.is_floating() {
         return StyleInvalidation::full();
     }
+    // A multi-column container keeps the anonymous blocks that hold empty lines
+    // with static position markers, as they take part in fragmentation.
+    if matches!(property, property_id::COLUMN_COUNT | property_id::COLUMN_WIDTH)
+        && old.establishes_multi_column_container() != new.establishes_multi_column_container()
+    {
+        return StyleInvalidation::rebuild_layout_tree_from(REBUILD_ROOT_SELF);
+    }
     if matches!(
         property,
         property_id::DISPLAY | property_id::FLOAT | property_id::POSITION
