@@ -1,0 +1,69 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A page of an extension is a secure context, yet its requests for URLs that are not potentially trustworthy are
+    // not mixed content, as they are not in other browsers. This page is not a secure context either, so that nothing
+    // but the origin of the extension's page could prohibit them. A page of the extension that a potentially trustworthy
+    // page frames is still restricted, and the workers of a page are restricted as their page is.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("mixed-content"));
+        const server = httpTestServer();
+        const url = async (name, host) => {
+            const url = new URL(
+                await server.createEcho("GET", `/mixed-content-${name}-${id}`, {
+                    status: 200,
+                    headers: { "Content-Type": "text/plain" },
+                    body: name,
+                })
+            );
+            url.hostname = host;
+            return url.href;
+        };
+        const granted = await url("granted", "a.mixed-content-granted.test");
+        const other = await url("other", "a.mixed-content-other.test");
+
+        const answers = [];
+        let waiter = null;
+        addEventListener("message", event => {
+            if (event.data?.answer === undefined) return;
+            answers.push(event.data.answer);
+            waiter?.();
+        });
+        const nextAnswer = async () => {
+            while (answers.length === 0) await new Promise(resolve => (waiter = resolve));
+            return answers.shift();
+        };
+        const pageUrl = `moz-extension://${uuid}/page.html`;
+        const iframe = document.createElement("iframe");
+        iframe.src = pageUrl;
+        document.body.appendChild(iframe);
+        await nextAnswer();
+        const secureFrameUrl = new URL(
+            await server.createEcho("GET", `/mixed-content-secure-frame-${id}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!doctype html><iframe src="${pageUrl}"></iframe>`,
+            })
+        );
+        secureFrameUrl.hostname = uniqueLocalhostHostname("mixed-content-secure-frame");
+        const secureFrame = document.createElement("iframe");
+        secureFrame.src = secureFrameUrl;
+        document.body.appendChild(secureFrame);
+        await nextAnswer();
+        const extensionFetch = async (label, url, { framed = false, inWorker = false } = {}) => {
+            const page = framed ? frames[1].frames[0] : frames[0];
+            page.postMessage({ url, inWorker }, "*");
+            const requester = `${inWorker ? "worker of an " : ""}extension page${framed ? " in a secure frame" : ""}`;
+            println(`${requester}, ${label}: ${await nextAnswer()}`);
+        };
+
+        println(`this page is a secure context: ${isSecureContext}`);
+        await extensionFetch("insecure URL of a granted host", granted);
+        // NB: CORS fails this one, which mixed content blocking would fail first.
+        await extensionFetch("insecure URL of another host", other);
+        await extensionFetch("insecure URL of a granted host", granted, { inWorker: true });
+        await extensionFetch("insecure URL of a granted host", granted, { framed: true });
+        await extensionFetch("insecure URL of a granted host", granted, { framed: true, inWorker: true });
+    });
+</script>

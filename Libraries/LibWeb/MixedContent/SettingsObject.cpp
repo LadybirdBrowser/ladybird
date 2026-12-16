@@ -4,9 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibURL/ExtensionScheme.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Navigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/WorkerEnvironmentSettingsObject.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/MixedContent/SettingsObject.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
@@ -17,8 +19,18 @@ namespace Web::MixedContent {
 ProhibitsMixedSecurityContexts does_settings_prohibit_mixed_security_contexts(HTML::EnvironmentSettingsObject& settings)
 {
     // 1. If settings’ origin is a potentially trustworthy origin, then return "Prohibits Mixed Security Contexts".
-    if (SecureContexts::is_origin_potentially_trustworthy(settings.origin()) == SecureContexts::Trustworthiness::PotentiallyTrustworthy)
+    // INTEROP: The origin of a WebExtension is potentially trustworthy, but as in other browsers, which restrict the
+    //          requests of https: pages only, it does not prohibit mixed security contexts by itself. An extension
+    //          such as a user script manager makes requests for http: URLs from its pages, on behalf of its scripts.
+    //          A page of an extension that is framed by a potentially trustworthy page is still restricted below,
+    //          and so are its workers, which have no ancestors of their own to tell.
+    auto origin = settings.origin();
+    auto is_origin_of_an_extension = !origin.is_opaque() && URL::is_extension_scheme(origin.scheme().value_or({}));
+    if (!is_origin_of_an_extension
+        && SecureContexts::is_origin_potentially_trustworthy(origin) == SecureContexts::Trustworthiness::PotentiallyTrustworthy)
         return ProhibitsMixedSecurityContexts::ProhibitsMixedSecurityContexts;
+    if (auto const* worker_settings = as_if<HTML::WorkerEnvironmentSettingsObject>(settings); worker_settings && is_origin_of_an_extension)
+        return worker_settings->outside_settings_prohibits_mixed_security_contexts();
 
     // 2. If settings’ global object is a window, then:
     if (auto* window = as_if<HTML::Window>(settings.global_object_impl())) {
