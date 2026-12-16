@@ -2936,6 +2936,9 @@ const fn physical_longhand(property: u16, writing_mode: usize, direction: usize)
 struct AllTransitionLonghands {
     longhands: [[u16; ALL_TRANSITION_LONGHAND_COUNT];
         crate::css::style_compute::WRITING_MODE_COUNT * crate::css::style_compute::DIRECTION_COUNT],
+    /// The first position of each physical longhand in that order, or u16::MAX if absent.
+    positions: [[u16; LONGHAND_COUNT];
+        crate::css::style_compute::WRITING_MODE_COUNT * crate::css::style_compute::DIRECTION_COUNT],
 }
 
 /// How many longhands the recursive expansion of `all` lists, a logical pair's longhands each once.
@@ -2963,6 +2966,7 @@ impl AllTransitionLonghands {
     const fn compute() -> Self {
         use crate::css::style_compute::{DIRECTION_COUNT, WRITING_MODE_COUNT};
         let mut longhands = [[0; ALL_TRANSITION_LONGHAND_COUNT]; WRITING_MODE_COUNT * DIRECTION_COUNT];
+        let mut positions = [[u16::MAX; LONGHAND_COUNT]; WRITING_MODE_COUNT * DIRECTION_COUNT];
         let mut writing_mode = 0;
         while writing_mode < WRITING_MODE_COUNT {
             let mut direction = 0;
@@ -2976,11 +2980,17 @@ impl AllTransitionLonghands {
                     0,
                 );
                 assert!(written == ALL_TRANSITION_LONGHAND_COUNT);
+                // Aliases can name the same physical property. The entry stays in its first position.
+                let mut index = written;
+                while index > 0 {
+                    index -= 1;
+                    positions[writing_mode * DIRECTION_COUNT + direction][longhand_index_of(row[index])] = index as u16;
+                }
                 direction += 1;
             }
             writing_mode += 1;
         }
-        Self { longhands }
+        Self { longhands, positions }
     }
 
     /// Writes the physical longhands `property` names from `at` on, answering where it stopped.
@@ -3018,6 +3028,36 @@ const ALL_TRANSITION_LONGHANDS: AllTransitionLonghands = AllTransitionLonghands:
 pub(crate) fn all_transition_longhands(writing_mode: u8, direction: u8) -> &'static [u16] {
     const TABLE: &AllTransitionLonghands = &ALL_TRANSITION_LONGHANDS;
     &TABLE.longhands[usize::from(writing_mode) * crate::css::style_compute::DIRECTION_COUNT + usize::from(direction)]
+}
+
+/// Appends the longhands `all` names that the transition step still needs to compare. Most changes
+/// move few longhands. Visit only those bits, first in property order, then in expansion order.
+pub(crate) fn append_masked_transition_longhands(
+    properties: &mut Vec<u16>,
+    writing_mode: u8,
+    direction: u8,
+    mask: LonghandMask,
+) {
+    const TABLE: &AllTransitionLonghands = &ALL_TRANSITION_LONGHANDS;
+    let flow = usize::from(writing_mode) * crate::css::style_compute::DIRECTION_COUNT + usize::from(direction);
+    let mut selected = [0_u64; ALL_TRANSITION_LONGHAND_COUNT.div_ceil(64)];
+    for (word, mut bits) in mask.into_iter().enumerate() {
+        while bits != 0 {
+            let index = word * 64 + bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            let position = TABLE.positions[flow][index];
+            if position != u16::MAX {
+                selected[usize::from(position) / 64] |= 1 << (position % 64);
+            }
+        }
+    }
+    for (word, mut bits) in selected.into_iter().enumerate() {
+        while bits != 0 {
+            let index = word * 64 + bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            properties.push(TABLE.longhands[flow][index]);
+        }
+    }
 }
 
 /// The longhands the drive's font resolution selects a font by, which its request carries.
@@ -7274,6 +7314,30 @@ mod tests {
                     };
                     assert_eq!(resolved, expected);
                     assert!(layout.holds_value(LonghandID::new(resolved)));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn masked_transition_longhands_keep_the_order_of_the_first_occurrence() {
+        use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID};
+        use crate::css::style_compute::{DIRECTION_COUNT, WRITING_MODE_COUNT};
+        for mode in 0..WRITING_MODE_COUNT as u8 {
+            for direction in 0..DIRECTION_COUNT as u8 {
+                let all = all_transition_longhands(mode, direction);
+                for stride in [1, 3, 17, 64] {
+                    let mask = longhand_mask((FIRST_LONGHAND_PROPERTY_ID..=LAST_LONGHAND_PROPERTY_ID).step_by(stride));
+                    let mut expected = Vec::new();
+                    for &property in all {
+                        let index = longhand_index_of(property);
+                        if mask[index / 64] & (1 << (index % 64)) != 0 && !expected.contains(&property) {
+                            expected.push(property);
+                        }
+                    }
+                    let mut actual = Vec::new();
+                    append_masked_transition_longhands(&mut actual, mode, direction, mask);
+                    assert_eq!(actual, expected);
                 }
             }
         }
