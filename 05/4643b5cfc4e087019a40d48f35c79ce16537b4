@@ -1,0 +1,9 @@
+Ladybird draws both blue diamonds in color from the bundled font on
+Linux when fontconfig has no match. Chrome 159.0.8154.58, Firefox 151.0
+and WebKit 26.5 drew both in color on macOS with system fonts.
+
+On Linux, Blink requests a font with the emoji locale by calling
+FontCache::PlatformFallbackFontForCharacter(). Gecko uses the color
+preference in gfxFontGroup::FindFontForChar(). WebKit passes it to
+FontCache::systemFallbackForCharacterCluster() on FreeType. Those
+lookups can all use an installed emoji font.
