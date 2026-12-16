@@ -942,6 +942,11 @@ private:
         case WebView::ConfigVariableID::ShowTabPerformanceMonitor:
             m_application.m_show_tab_performance_monitor_action->setChecked(settings.config_variable_as_bool(WebView::ConfigVariableID::ShowTabPerformanceMonitor));
             break;
+#if defined(AK_OS_MACOS)
+        case WebView::ConfigVariableID::IgnorePointerInBackgroundWindows:
+            appkit_background_window_pointer_setting_changed();
+            break;
+#endif
         default:
             break;
         }

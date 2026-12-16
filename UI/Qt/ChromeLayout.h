@@ -26,6 +26,8 @@ static constexpr int LADYBIRD_BUTTON_FOCUS_RING_ROOM = 3;
 static constexpr int TOOLBAR_HORIZONTAL_MARGIN = 8;
 // Empty parts of a widget with this property move the window, and a double click on them maximizes it.
 static constexpr auto WINDOW_DRAG_REGION_PROPERTY = "LadybirdWindowDragRegion";
+// Empty parts of a widget with this property move the window through a handler other than the browser window's.
+static constexpr auto MOVES_WINDOW_ON_PRESS_PROPERTY = "LadybirdMovesWindowOnPress";
 
 static constexpr bool use_native_macos_window_controls()
 {

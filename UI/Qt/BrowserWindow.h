@@ -47,6 +47,9 @@ class WebContentView;
 class BrowserWindow;
 class DevToolsBanner;
 
+// Whether a press of the left button at the position, on the widget itself, moves the widget's window.
+bool left_press_moves_window(QWidget const&, QPoint);
+
 // A toast at the top of the page that says which site went full screen or has control of the pointer, and how to take
 // it back.
 class ExclusiveAccessToast : public QPushButton {
