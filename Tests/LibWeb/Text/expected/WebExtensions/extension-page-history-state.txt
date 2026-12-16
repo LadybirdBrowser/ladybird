@@ -1,0 +1,4 @@
+pushState other.html?query=1: /war/other.html?query=1
+replaceState /war/elsewhere/page.html?second#fragment: /war/elsewhere/page.html?second#fragment
+pushState moz-extension://c0ffee00-0000-4000-8000-000000000002/war/page.html: SecurityError
+replaceState https://example.com/: SecurityError
