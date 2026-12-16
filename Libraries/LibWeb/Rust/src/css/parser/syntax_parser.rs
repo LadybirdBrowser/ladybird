@@ -1957,6 +1957,7 @@ struct SyntaxParseBuilder<'a> {
     rules: Vec<ParsedRule>,
     has_layer_or_import_rules: bool,
     has_font_rules: bool,
+    has_counter_style_rules: bool,
     /// The indices among `rules` of the rules of the sheet, in the order of the source.
     roots: Vec<u32>,
     /// The children of the rules that the parser ended: those of each rule are together.
@@ -2090,6 +2091,7 @@ pub struct ParsedStyleSheet {
     rules: Box<[ParsedRule]>,
     pub(crate) has_layer_or_import_rules: bool,
     pub(crate) has_font_rules: bool,
+    pub(crate) has_counter_style_rules: bool,
     /// The arena of the selector lists of the sheet's style rules.
     selectors: crate::css::selector_arena::SelectorArenaHandle,
     /// The indices among `rules` of the top-level rules, in the order of the source.
@@ -2797,6 +2799,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             identity_count: self.identity_count,
             has_layer_or_import_rules: self.has_layer_or_import_rules,
             has_font_rules: self.has_font_rules,
+            has_counter_style_rules: self.has_counter_style_rules,
             source_text: SheetSourceText::empty(),
             cache_metadata: None,
             declarations_kind: self.declarations_kind,
@@ -2871,6 +2874,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             identity_count: 0,
             has_layer_or_import_rules: false,
             has_font_rules: false,
+            has_counter_style_rules: false,
             font_feature_values: Vec::new(),
             diagnostics: Vec::new(),
             declared_namespaces,
@@ -3479,6 +3483,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             parsed.rule_kind,
             ParsedRuleKind::FontFace | ParsedRuleKind::FontFeatureValues | ParsedRuleKind::FontPaletteValues
         );
+        self.has_counter_style_rules |= parsed.rule_kind == ParsedRuleKind::CounterStyle;
         self.rules.push(parsed);
         if self.open_rules.is_empty() && !self.roots_are_items {
             self.append_root(&open.rule, index);

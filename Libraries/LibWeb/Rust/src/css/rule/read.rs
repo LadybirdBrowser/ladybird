@@ -60,6 +60,12 @@ pub(crate) fn rule_list_has_implicit_scope(list: &NativeRuleList) -> bool {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_rule_list_has_counter_style_rules(list: &NativeRuleList) -> bool {
+    if list
+        .shared_contents()
+        .is_some_and(|sheet| !sheet.has_counter_style_rules)
+    {
+        return false;
+    }
     list.visit_descendant_rules(&mut |rule| {
         if rule.rule_type() == NativeRuleType::CounterStyle {
             ControlFlow::Break(())

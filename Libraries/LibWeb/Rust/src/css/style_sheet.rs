@@ -1084,6 +1084,23 @@ mod tests {
     }
 
     #[test]
+    fn counter_style_rules_follow_edits_to_a_shared_sheet() {
+        let parsed = parse(".item { list-style-type: custom }");
+        let first = sheet(&parsed);
+        let second = sheet(&parsed);
+        let counter = sheet(&parse(
+            "@media all { @counter-style custom { system: cyclic; symbols: x; } }",
+        ));
+        let has_counter_styles = crate::css::rule::read::rust_rule_list_has_counter_style_rules;
+        assert!(has_counter_styles(counter.rules()));
+        first.rules.insert(0, counter.rules.rule_at(0));
+        assert!(has_counter_styles(first.rules()));
+        assert!(!has_counter_styles(second.rules()));
+        first.rules.remove(0);
+        assert!(!has_counter_styles(first.rules()));
+    }
+
+    #[test]
     fn layer_names_follow_edits_to_initially_unlayered_sheets() {
         let parsed = parse(".item { color: green }");
         assert!(!parsed.has_layer_or_import_rules);
