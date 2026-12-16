@@ -1,0 +1,8 @@
+Ladybird treats Cmd+Backspace in the address bar as a deletion to the
+start of its single line. In web fields on macOS, Chrome 159.0.8154.58,
+Firefox 151.0 and WebKit 26.5 all cleared the line before the caret. The
+headless comparison covers web fields only.
+
+Blink uses ExecuteDeleteToBeginningOfLine() for this edit. Gecko maps
+the key to DeleteToBeginningOfLine in NativeKeyBindings. WebKit uses the
+same boundary in executeDeleteToBeginningOfLine().
