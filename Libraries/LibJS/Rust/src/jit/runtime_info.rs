@@ -13,10 +13,10 @@ use std::sync::OnceLock;
 use libjs_abi::Builtin;
 use libjs_abi::value as nan_box;
 use libjs_jit::bytecode::OpCode;
-use libjs_jit::codegen::slow_path_symbol;
+use libjs_jit::codegen::{SlowPathCall, slow_path_call};
 use libjs_jit::snapshot::{
     CellId, DynamicCallLayout, Float64FunctionAddresses, HelperCallAddresses, IntrinsicHelpers, RawNativeResult,
-    RuntimeInfo, RuntimeLayout, RuntimeOffsets, TypeofStrings,
+    RuntimeInfo, RuntimeLayout, RuntimeOffsets, SlowPath, TypeofStrings,
 };
 use libjs_runtime_macros::jit_function_address;
 
@@ -78,11 +78,24 @@ use crate::runtime::string_prototype::StringPrototype;
 const _: () =
     assert!(libjs_jit::snapshot::COMPRESSED_POINTER_SHIFT as u32 == libgc_api::member::COMPRESSED_POINTER_SHIFT);
 
+include!(concat!(env!("OUT_DIR"), "/jit_slow_paths.rs"));
+
+fn slow_path(opcode: OpCode, functions: &[(&'static str, usize)]) -> Option<SlowPath> {
+    let call = slow_path_call(opcode).filter(|call| *call != SlowPathCall::JitCall)?;
+    let (function_call, index) =
+        slow_path_function(opcode).unwrap_or_else(|| panic!("{} has no slow path", opcode.name()));
+    assert_eq!(call, function_call, "the calling convention of {}", opcode.name());
+    let (symbol, address) = functions[index];
+    Some(SlowPath {
+        symbol,
+        address: address as u64,
+    })
+}
+
 /// The addresses of the runtime functions JIT code calls, which every compile job's runtime info has.
 pub struct RuntimeFunctionAddresses {
-    /// The address of the slow path JIT code calls for each generic opcode, indexed by opcode, or 0 for opcodes
-    /// without one (the compiler refuses to compile those generically).
-    slow_paths: &'static [u64],
+    /// The slow path JIT code calls for each generic opcode, indexed by opcode.
+    slow_paths: &'static [Option<SlowPath>],
     try_get_by_id_cache: u64,
     try_put_by_id_cache: u64,
     raw_native_exception: u64,
@@ -103,12 +116,12 @@ impl RuntimeFunctionAddresses {
                 .unwrap_or_else(|| panic!("the runtime has no function {symbol}"))
         };
         // NB: The table holds addresses of functions, which are the same for every VM of the process.
-        static SLOW_PATHS: OnceLock<Box<[u64]>> = OnceLock::new();
+        static SLOW_PATHS: OnceLock<Box<[Option<SlowPath>]>> = OnceLock::new();
         Self {
             slow_paths: SLOW_PATHS.get_or_init(|| {
                 (0..=u8::MAX)
                     .map_while(OpCode::from_u8)
-                    .map(|opcode| slow_path_symbol(opcode).map_or(0, |symbol| address(&symbol.to_string())))
+                    .map(|opcode| slow_path(opcode, &addresses))
                     .collect()
             }),
             try_get_by_id_cache: address("asm_try_get_by_id_cache"),

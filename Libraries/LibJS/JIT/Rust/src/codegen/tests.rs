@@ -647,9 +647,16 @@ fn fake_function_words(words: [u64; 4]) -> Vec<u64> {
     function
 }
 
+fn fake_slow_path(address: u64) -> Option<crate::snapshot::SlowPath> {
+    Some(crate::snapshot::SlowPath {
+        symbol: "fake_slow_path",
+        address,
+    })
+}
+
 fn runtime() -> RuntimeInfo {
-    let mut slow_paths = vec![0; NUM_OPCODES as usize];
-    let mut set = |opcode: OpCode, address: u64| slow_paths[opcode as usize] = address;
+    let mut slow_paths = vec![None; NUM_OPCODES as usize];
+    let mut set = |opcode: OpCode, address: u64| slow_paths[opcode as usize] = fake_slow_path(address);
     set(OpCode::Add, add_values as *const () as u64);
     set(OpCode::AddRhsInt32, add_values as *const () as u64);
     set(OpCode::Exp, add_values as *const () as u64);
@@ -2542,7 +2549,7 @@ fn aarch64_code_disassembles() {
         assert!(dump.contains("Exit NoFeedback [fs"), "{dump}");
         assert!(dump.contains("exit #0 (NoFeedback) of v"), "{dump}");
         assert!(dump.contains("exit stub (shared by all exits):\n"), "{dump}");
-        assert!(dump.contains("; asm_slow_path_jump_less_than_values\n"), "{dump}");
+        assert!(dump.contains("; fake_slow_path\n"), "{dump}");
         assert!(dump.contains("; libjs_jit_exit\n"), "{dump}");
         assert!(dump.contains("leave stub (shared by all leaves):\n"), "{dump}");
         assert!(

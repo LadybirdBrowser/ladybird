@@ -1189,6 +1189,12 @@ pub struct IntrinsicHelpers {
     pub has_property: u64,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct SlowPath {
+    pub symbol: &'static str,
+    pub address: u64,
+}
+
 /// Addresses of runtime helpers, struct field offsets and value encoding
 /// constants that generated code needs, as `Libraries/LibJS/Rust/src/jit/runtime_info.rs`
 /// fills them in.
@@ -1199,10 +1205,8 @@ pub struct RuntimeInfo {
     /// Whether no object with the `[[IsHTMLDDA]]` internal slot exists yet,
     /// so that code may depend on that (see `Dependency::NoHtmlDdaObjects`).
     pub no_htmldda_objects: bool,
-    /// The address of the slow path each generic opcode calls, indexed by
-    /// opcode, or 0 if there is none. `codegen::slow_path_symbol()` names the
-    /// function for each opcode and the calling convention it is called with.
-    pub slow_paths: &'static [u64],
+    /// Indexed by opcode. `codegen::slow_path_call()` has the calling conventions.
+    pub slow_paths: &'static [Option<SlowPath>],
     pub direct_indexed_getter: Option<&'static libjs_abi::direct_getter::DirectIndexedGetter>,
     /// `i64 libjs_jit_call(VM*, ExecutionContext*, u32 pc)`: runs the call
     /// instruction at `pc` to completion, writes its result into its

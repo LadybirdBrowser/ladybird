@@ -228,7 +228,7 @@ fn set_marker_runtime(snapshot: &mut Snapshot) {
     let mut runtime = runtime();
     runtime.object_allocation.template = snapshot.add(&[PLAIN_OBJECT_CLASS]);
     let mut slow_paths = runtime.slow_paths.to_vec();
-    let mut set = |opcode: OpCode, address: u64| slow_paths[opcode as usize] = address;
+    let mut set = |opcode: OpCode, address: u64| slow_paths[opcode as usize] = fake_slow_path(address);
     for opcode in [
         O::Add,
         O::AddLhsInt32,
