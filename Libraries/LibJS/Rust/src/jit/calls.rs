@@ -27,8 +27,8 @@ use crate::bytecode::property_access::{
 use crate::gc::root::MarkedVec;
 use crate::interpreter::runtime_functions::{SlowPathControl, handle_asm_exception};
 use crate::interpreter::slow_paths::calls::{
-    ArgumentStorage, CallType, call_with_spread_of_rest_parameter, execute_asm_call, record_callback,
-    super_call_with_arguments, throw_if_needed_for_asm_call,
+    ArgumentStorage, CallType, call_with_spread_of_rest_parameter, execute_call_with_arguments, record_callback,
+    super_call_with_arguments, throw_if_needed_for_call,
 };
 use crate::interpreter::slow_paths::feedback::record_forwarded_call;
 use crate::interpreter::slow_paths::{self, throw_error};
@@ -596,7 +596,7 @@ fn call_from_jit_or_generic(
     if let Some(control) = call_from_jit(vm, site, callee, this_value, arguments, unwrap_depth) {
         return control;
     }
-    match execute_asm_call(CallType::Call, vm, callee, this_value, arguments) {
+    match execute_call_with_arguments(CallType::Call, vm, callee, this_value, arguments) {
         Ok(result) => site.store_result(result),
         Err(throw) => handle_asm_exception(vm, site.pc, throw.value()),
     }
@@ -761,7 +761,7 @@ pub unsafe extern "C" fn libjs_jit_call(vm: *const Vm, frame: *mut ExecutionCont
                 crate::bytecode::feedback::call_feedback_flags::NONE,
             );
             call_with_spread_of_rest_parameter(vm, pc, call.rest_index, load(call.rest), |arguments| {
-                if let Err(throw) = throw_if_needed_for_asm_call(vm, callee, CallType::Call) {
+                if let Err(throw) = throw_if_needed_for_call(vm, callee, CallType::Call) {
                     return handle_asm_exception(vm, pc, throw.value());
                 }
                 call_from_jit_or_generic(vm, &site, callee, this_value, arguments, 0)
@@ -872,7 +872,7 @@ fn call_spreading_arguments_from_jit(
         return handle_asm_exception(vm, pc, completion.value());
     }
     let callee = slots[call.callee.0 as usize].get();
-    if let Err(throw) = throw_if_needed_for_asm_call(vm, callee, CallType::Call) {
+    if let Err(throw) = throw_if_needed_for_call(vm, callee, CallType::Call) {
         return handle_asm_exception(vm, pc, throw.value());
     }
     let this_value = slots[call.this_value.0 as usize].get();

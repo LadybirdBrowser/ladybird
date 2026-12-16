@@ -160,7 +160,7 @@ fn as_declarative(environment: &Environment) -> &DeclarativeEnvironment {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum AsmBindingIsKnownToBeInitialized {
+enum BindingIsKnownToBeInitialized {
     No,
     Yes,
 }
@@ -189,12 +189,12 @@ fn get_dynamic_binding(
     identifier_index: &IdentifierTableIndex,
     strict: Strict,
     cache: &EnvironmentCoordinateCacheSlot,
-    binding_is_known_to_be_initialized: AsmBindingIsKnownToBeInitialized,
+    binding_is_known_to_be_initialized: BindingIsKnownToBeInitialized,
 ) -> ThrowCompletionOr<Value> {
     let current_environment = running_lexical_environment(vm);
     if let Some(cached_environment) = get_cached_environment(current_environment, cache.get()) {
         let index = cache.get().get().index as usize;
-        return if binding_is_known_to_be_initialized == AsmBindingIsKnownToBeInitialized::No {
+        return if binding_is_known_to_be_initialized == BindingIsKnownToBeInitialized::No {
             cached_environment.get_binding_value_direct(vm, index)
         } else {
             Ok(cached_environment.get_initialized_binding_value_direct(index))
@@ -400,7 +400,7 @@ pub fn dynamic_get_binding(
             &instruction.identifier,
             strict_at(vm, pc),
             &cache,
-            AsmBindingIsKnownToBeInitialized::No,
+            BindingIsKnownToBeInitialized::No,
         )
     );
     feedback::record_value(vm, instruction.value_feedback, values.dst);
@@ -422,7 +422,7 @@ pub fn dynamic_get_initialized_binding(
             &instruction.identifier,
             strict_at(vm, pc),
             &cache,
-            AsmBindingIsKnownToBeInitialized::Yes,
+            BindingIsKnownToBeInitialized::Yes,
         )
     );
     feedback::record_value(vm, instruction.value_feedback, values.dst);

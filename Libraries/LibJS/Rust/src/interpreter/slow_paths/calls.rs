@@ -219,7 +219,7 @@ pub fn new_class(
 }
 
 #[cold]
-fn throw_type_error_for_asm_callee(vm: &Vm, callee: Value, callee_type: &str) -> ThrowCompletionOr<()> {
+fn throw_type_error_for_callee(vm: &Vm, callee: Value, callee_type: &str) -> ThrowCompletionOr<()> {
     let program_counter = vm.running_execution_context_ref().program_counter.get();
     if let Some(text) = vm.current_executable().callee_text_at(program_counter) {
         return vm.throw_completion(
@@ -231,12 +231,12 @@ fn throw_type_error_for_asm_callee(vm: &Vm, callee: Value, callee_type: &str) ->
     vm.throw_completion(ErrorKind::TypeError, ErrorType::IsNotA, &[&callee, &callee_type])
 }
 
-pub(crate) fn throw_if_needed_for_asm_call(vm: &Vm, callee: Value, call_type: CallType) -> ThrowCompletionOr<()> {
+pub(crate) fn throw_if_needed_for_call(vm: &Vm, callee: Value, call_type: CallType) -> ThrowCompletionOr<()> {
     match call_type {
         CallType::Call | CallType::DirectEval(_) if !callee.is_function() => {
-            throw_type_error_for_asm_callee(vm, callee, "function")
+            throw_type_error_for_callee(vm, callee, "function")
         }
-        CallType::Construct if !callee.is_constructor() => throw_type_error_for_asm_callee(vm, callee, "constructor"),
+        CallType::Construct if !callee.is_constructor() => throw_type_error_for_callee(vm, callee, "constructor"),
         _ => Ok(()),
     }
 }
@@ -306,7 +306,7 @@ fn execute_call(
     argument_count: u32,
     fill_arguments: impl FnOnce(&[Cell<Value>]),
 ) -> ThrowCompletionOr<Value> {
-    throw_if_needed_for_asm_call(vm, callee, call_type)?;
+    throw_if_needed_for_call(vm, callee, call_type)?;
 
     let function = callee.as_function();
     with_callee_context(
@@ -325,7 +325,7 @@ fn execute_call(
 }
 
 #[inline(never)]
-pub(crate) fn execute_asm_call(
+pub(crate) fn execute_call_with_arguments(
     call_type: CallType,
     vm: &Vm,
     callee: Value,
@@ -389,7 +389,7 @@ pub fn call(
     values.dst = asm_try!(
         vm,
         pc,
-        execute_asm_call(CallType::Call, vm, values.callee, values.this_value, arguments)
+        execute_call_with_arguments(CallType::Call, vm, values.callee, values.this_value, arguments)
     );
     feedback::record_call_value(vm, instruction.call_feedback, values.dst);
     SlowPathControl::continue_at(pc + instruction.length())
@@ -406,7 +406,7 @@ pub fn call_direct_eval(
     values.dst = asm_try!(
         vm,
         pc,
-        execute_asm_call(
+        execute_call_with_arguments(
             CallType::DirectEval(caller_mode_at(vm, pc)),
             vm,
             values.callee,
@@ -518,7 +518,7 @@ pub fn call_with_rest_arguments(
         *dst = asm_try!(
             vm,
             pc,
-            execute_asm_call(CallType::Call, vm, callee, this_value, arguments)
+            execute_call_with_arguments(CallType::Call, vm, callee, this_value, arguments)
         );
         feedback::record_call_value(vm, instruction.call_feedback, *dst);
         SlowPathControl::continue_at(return_pc)
@@ -601,7 +601,7 @@ pub fn call_construct(
     values.dst = asm_try!(
         vm,
         pc,
-        execute_asm_call(CallType::Construct, vm, values.callee, Value::UNDEFINED, arguments)
+        execute_call_with_arguments(CallType::Construct, vm, values.callee, Value::UNDEFINED, arguments)
     );
     feedback::record_call_value(vm, instruction.call_feedback, values.dst);
     SlowPathControl::continue_at(pc + instruction.length())
@@ -963,7 +963,7 @@ fn function_name_prefix_of(raw_prefix: u8) -> FunctionNamePrefix {
     }
 }
 
-fn asm_function_name_prefix_to_string(prefix: FunctionNamePrefix) -> Option<&'static str> {
+fn function_name_prefix_to_string(prefix: FunctionNamePrefix) -> Option<&'static str> {
     match prefix {
         FunctionNamePrefix::None => None,
         FunctionNamePrefix::Get => Some("get"),
@@ -986,7 +986,7 @@ pub fn set_function_name(
     function.set_inferred_name(
         vm,
         &ClassElementName::PropertyKey(property_key),
-        asm_function_name_prefix_to_string(function_name_prefix_of(instruction.prefix)),
+        function_name_prefix_to_string(function_name_prefix_of(instruction.prefix)),
     );
     SlowPathControl::continue_at(pc + op::SetFunctionName::LENGTH)
 }
