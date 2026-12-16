@@ -20,7 +20,7 @@ use core::ffi::c_void;
 use core::ops::Deref;
 use core::ptr::NonNull;
 
-use ak::Utf16FlyString;
+use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
     Attribute, CellHeader, DeferGc, DirectGetter, DirectGetterClass, DirectGetterFunction, EmbedderCell, EmbedderClass,
     EmbedderValue, ErrorKind, ErrorType, ExternalMemorySize, FunctionObject, Gc, HostObject,
@@ -105,6 +105,11 @@ pub(crate) trait Wrappable {
     where
         Self: Trace + Sized,
     {
+    }
+
+    /// Whether the name is a supported property name, or None to look for it among the supported property names.
+    fn is_supported_property_name(&self, _cx: &BrandedCallContext<'_>, _name: &Utf16String) -> Option<bool> {
+        None
     }
 
     /// The C++ EventTarget or Event that the object owns, which its wrappers hold as their wrappable

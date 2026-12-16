@@ -452,6 +452,9 @@ def write_rust_wrapper_host_class(out: TextIO, context: GenerationContext, inter
         info_fields.append(
             ("supported_property_names", f"Some({module}::{supported_property_names_entry_point(interface)})")
         )
+        info_fields.append(
+            ("is_supported_property_name", f"Some({module}::{is_supported_property_name_entry_point(interface)})")
+        )
         documentation = """/// The wrappers are legacy platform objects, whose indexed properties, if any, the Rust bindings read, and whose named
 /// properties they read, set and delete: their implementation is a cell in their host data, not an implementation
 /// object in their wrappable slot, so their LegacyPlatformObjectInfo gives their supported property names as well.
@@ -2048,6 +2051,10 @@ def supported_property_names_entry_point(interface: Interface) -> str:
     return rust_entry_point_name(interface, "supported_property_names")
 
 
+def is_supported_property_name_entry_point(interface: Interface) -> str:
+    return rust_entry_point_name(interface, "is_supported_property_name")
+
+
 def named_property_setter_hooks_and_entry_points(
     interface: Interface, setter: Optional[RustOperation]
 ) -> List[Tuple[str, str]]:
@@ -2235,6 +2242,27 @@ def write_rust_named_properties(
             // SAFETY: The caller's append takes the reference that into_raw() gives up.
             unsafe {{ append(names, Utf16FlyString::from_utf16_string(&name).into_raw()) }};
         }}
+    }}
+
+    /// Whether the name is a supported property name of the wrapper.
+    ///
+    /// # Safety
+    ///
+    /// The wrapper must be a live wrapper of the interface, and the name a live AK::Utf16FlyString.
+    pub(crate) unsafe extern "C" fn {is_supported_property_name_entry_point(interface)}(
+        wrapper: *mut c_void,
+        name: usize,
+    ) -> bool {{
+        // SAFETY: The caller passes a live wrapper.
+        let (vm, realm, wrapper) = unsafe {{ wrapper_entry_point_arguments(wrapper) }};
+        // SAFETY: The caller passes a live fly string.
+        let name = Utf16String::from(unsafe {{ Utf16FlyString::from_raw_borrowed(name) }});
+        let implementation = implementation_of::<Implementation>(wrapper);
+        let cx = CallContext::new(vm, realm);
+        cx.with_brand(|cx| {{
+            <Implementation as crate::bindings::interface::Wrappable>::is_supported_property_name(&implementation, cx, &name)
+                .unwrap_or_else(|| Implementation::supported_property_names(&implementation, cx).contains(&name))
+        }})
     }}
 """
     )

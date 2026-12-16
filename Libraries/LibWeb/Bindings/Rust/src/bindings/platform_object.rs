@@ -63,6 +63,8 @@ pub(crate) type NamedPropertyDeleter =
 /// Calls `append` with each supported property name, an AK::Utf16FlyString whose reference it transfers.
 pub(crate) type SupportedPropertyNames =
     unsafe extern "C" fn(wrapper: *mut c_void, names: *mut c_void, append: unsafe extern "C" fn(*mut c_void, usize));
+/// Whether the name, an AK::Utf16FlyString, is a supported property name.
+pub(crate) type IsSupportedPropertyName = unsafe extern "C" fn(wrapper: *mut c_void, name: usize) -> bool;
 /// The special operations of the interfaces implemented in C++, which take the wrapped implementation object, a
 /// Bindings::Wrappable. The getters return the Bindings::Wrappable that is the value of the property, or null if the
 /// index is not a supported property index or the property has no value.
@@ -110,6 +112,7 @@ pub(crate) struct LegacyPlatformObjectInfo {
     pub(crate) delete_value: Option<NamedPropertyDeleter>,
 
     pub(crate) supported_property_names: Option<SupportedPropertyNames>,
+    pub(crate) is_supported_property_name: Option<IsSupportedPropertyName>,
 
     pub(crate) wrappable_item: Option<WrappableIndexedPropertyGetter>,
     pub(crate) wrappable_named_item: Option<WrappableNamedPropertyGetter>,
@@ -142,6 +145,7 @@ impl LegacyPlatformObjectInfo {
         set_value_of_named_property: None,
         delete_value: None,
         supported_property_names: None,
+        is_supported_property_name: None,
         wrappable_item: None,
         wrappable_named_item: None,
         wrappable_set_value_of_new_indexed_property: None,
@@ -430,7 +434,9 @@ fn is_supported_property_name(info: &LegacyPlatformObjectInfo, wrapper: Gc<Objec
         // SAFETY: The wrapper keeps its wrappable alive, and the name is live.
         return unsafe { web_bindings_wrappable_is_supported_property_name(wrappable.as_ptr(), name.raw_identity()) };
     }
-    supported_property_names_of_non_wrappable(info, wrapper).contains(name)
+    info.is_supported_property_name
+        // SAFETY: The wrapper and the name are live.
+        .is_some_and(|is_supported| unsafe { is_supported(wrapper_into_abi(wrapper), name.raw_identity()) })
 }
 
 fn is_supported_property_index(info: &LegacyPlatformObjectInfo, wrapper: Gc<Object>, index: u32) -> bool {
