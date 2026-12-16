@@ -33,9 +33,11 @@ use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 
-/// How many entries a bucket holds: as many as fit a cache line with their tags, so that an element
-/// no entry answers for costs one load.
+/// How many entries fit a cache line with their tags.
 const WAYS: usize = 5;
+
+/// How many consecutive buckets a key may take a way in.
+const MAX_PROBES: usize = 4;
 
 /// The most buckets a cache holds, which bounds what it keeps alive.
 const MAX_BUCKETS: usize = 512;
@@ -364,9 +366,8 @@ impl Bucket {
     }
 
     fn is_full(&self) -> bool {
-        self.entries
-            .iter()
-            .all(|entry| !entry.load(Ordering::Relaxed).is_null())
+        // Writers claim ways in order and nothing leaves a bucket while the table is shared.
+        !self.entries[WAYS - 1].load(Ordering::Relaxed).is_null()
     }
 }
 
@@ -388,6 +389,12 @@ fn new_buckets(count: usize) -> Box<[Bucket]> {
     (0..count).map(|_| Bucket::new()).collect()
 }
 
+fn probe(buckets: &[Bucket], hash: u64) -> impl Iterator<Item = &Bucket> {
+    let mask = buckets.len() - 1;
+    let first = hash as usize & mask;
+    (0..MAX_PROBES).map(move |offset| &buckets[(first + offset) & mask])
+}
+
 impl MatchedDeclarationsCache {
     /// The record of the element or pseudo-element of `key` with the declarations `declared`, against
     /// the document element's font `root_font`, with what its computation read, where an entry
@@ -401,14 +408,21 @@ impl MatchedDeclarationsCache {
         root_font: Option<RootFontInputs>,
     ) -> Option<(&Arc<Record>, MatchedConditions)> {
         let buckets = self.buckets.get()?;
-        let bucket = &buckets[key.hash as usize & (buckets.len() - 1)];
-        bucket
-            .tagged(key.tag())
-            .find(|entry| entry.answers(state, node, declared, key, root_font))
-            .map(|entry| (&entry.record, entry.conditions))
+        for bucket in probe(buckets, key.hash) {
+            if let Some(entry) = bucket
+                .tagged(key.tag())
+                .find(|entry| entry.answers(state, node, declared, key, root_font))
+            {
+                return Some((&entry.record, entry.conditions));
+            }
+            if !bucket.is_full() {
+                break;
+            }
+        }
+        None
     }
 
-    /// Keep `record` for the elements of `key`, where a way of its bucket is free. Styling goes on
+    /// Keep `record` for the elements of `key`, where one of its buckets has room. Styling goes on
     /// without it where none is, where the element is unlikely to recur, or where another thread
     /// that computed the same stored it first, which would only take a way from other keys. Threads
     /// storing at the very same time can still each take one.
@@ -427,14 +441,21 @@ impl MatchedDeclarationsCache {
             return;
         }
         let buckets = self.buckets.get_or_init(|| new_buckets(MIN_BUCKETS));
-        let bucket = &buckets[key.hash as usize & (buckets.len() - 1)];
-        if bucket.is_full()
-            || bucket
+        let mut candidates = probe(buckets, key.hash);
+        let bucket = loop {
+            let Some(bucket) = candidates.next() else {
+                return;
+            };
+            if bucket
                 .tagged(key.tag())
                 .any(|entry| entry.stores(state, node, declared_by_cascade, &key, conditions))
-        {
-            return;
-        }
+            {
+                return;
+            }
+            if !bucket.is_full() {
+                break bucket;
+            }
+        };
         let (declared, custom_declared) = match key.declares_own {
             true => (
                 declared_by(state, node)
@@ -530,10 +551,11 @@ impl MatchedDeclarationsCache {
             let Some(hash) = (unsafe { entry.as_ref() }).map(|entry| entry.hash) else {
                 continue;
             };
-            match bigger[hash as usize & (wanted - 1)].claim(tag_of(hash), entry) {
-                Ok(()) => kept += 1,
+            if probe(&bigger, hash).any(|bucket| bucket.claim(tag_of(hash), entry).is_ok()) {
+                kept += 1;
+            } else {
                 // SAFETY: The entry just left the buckets holding it, which go below.
-                Err(entry) => drop(unsafe { Box::from_raw(entry) }),
+                drop(unsafe { Box::from_raw(entry) });
             }
         }
         *buckets = bigger;
@@ -1091,6 +1113,40 @@ mod tests {
             crate::css::style_value_arc::StyleValueArc::strong_count(&written.clone_retained().into_arc()),
             written_count
         );
+    }
+
+    #[test]
+    fn colliding_keys_survive_a_full_bucket_and_a_resize() {
+        let (mut engine, nodes) = document_with_children(2);
+        start_live(&mut engine, nodes[0]);
+        let parent = live_record(&engine, nodes[0]);
+        let record = live_record(&engine, nodes[1]);
+        let state = &engine.retained;
+        let mut cache = MatchedDeclarationsCache::default();
+        let mut lookups = OwnDeclarationLookups::default();
+        let declared = Declared::Matched(&[]);
+        let conditions = MatchedConditions {
+            root_font: None,
+            reads_parent_reset_values: false,
+        };
+        let keys = (0..=WAYS)
+            .map(|index| MatchedKey {
+                hash: u64::MAX,
+                context_hash: 0,
+                context: stress_context(state, nodes[1], &parent, index as u32),
+                parent: &parent,
+                declares_own: false,
+            })
+            .collect::<Vec<_>>();
+        for &key in &keys {
+            cache.insert(state, nodes[1], declared, key, conditions, record.clone(), &mut lookups);
+        }
+        for elements in [0, 1000] {
+            cache.prepare(elements);
+            for key in &keys {
+                assert!(cache.find(state, nodes[1], declared, key, None).is_some());
+            }
+        }
     }
 
     #[test]
