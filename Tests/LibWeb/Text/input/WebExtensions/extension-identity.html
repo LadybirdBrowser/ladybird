@@ -1,0 +1,66 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("identity"));
+        try {
+            const server = httpTestServer();
+            const key = crypto.randomUUID();
+            const digest = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(id));
+            const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+            const base = `https://${hash}.extensions.allizom.org/`;
+            const redirect = base + "done/" + key;
+            const final = redirect + "?state=one#fragment";
+            const second = redirect + "?state=two";
+            const loopback = `http://127.0.0.1/mozoauth2/${hash}/${key}`;
+            const loopbackFinal = loopback + "?state=loop";
+            async function route(name, body, location, callback) {
+                const headers = { "Cache-Control": "no-store", "Content-Type": "text/html" };
+                if (name === "loopback") headers["Set-Cookie"] = "identity=shared; Path=/; SameSite=Lax";
+                if (location) headers.Location = location;
+                const url = new URL(
+                    await server.createEcho("GET", `/${key}/${name}`, { status: location ? 302 : 200, headers, body })
+                );
+                url.hostname = `${key}.identity.localhost`;
+                if (callback) url.searchParams.set("redirect_uri", callback);
+                return url.href;
+            }
+            const never = await route("never", "Waiting");
+            const defaultPort = loopback.replace("127.0.0.1", "127.0.0.1:80");
+            const otherPort = loopback.replace("127.0.0.1", "127.0.0.1:" + new URL(never).port);
+            const routes = {
+                otherPort,
+                explicitDefault: await route("default", "", defaultPort + "?state=loop", defaultPort),
+                invalidPort: await route("invalid-port", "", final, otherPort),
+                portHop: await route("port-hop", "", otherPort, loopback),
+                base,
+                final,
+                second,
+                loopbackFinal,
+                never,
+                direct: await route("direct", "", final, redirect),
+                surrogate: await route("surrogate-%EF%BF%BD", "", final, redirect),
+                loopback: await route("loopback", "", loopbackFinal, loopback),
+                wrongPath: await route("wrong-path", "", final, redirect + "/more"),
+                other: await route("other", "", never),
+                loop: await route("loop", "", "loop"),
+                invalid: await route("invalid", "", null, "%"),
+                disallowed: await route("disallowed", "", null, never),
+                meta: await route("meta", `<meta http-equiv="refresh" content="0;url=${final}">`),
+                script: await route("script", `<script>location.href = "${second}"<\/script>`),
+                click: await route("click", `<button onclick="location.href = '${final}'">Continue</button>`),
+            };
+            const { nextMessage } = messageQueue();
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/page.html`;
+            document.body.appendChild(iframe);
+            await nextMessage(message => message.ready);
+            iframe.contentWindow.postMessage(routes, "*");
+            const { results } = await nextMessage(message => message.results);
+            for (const result of results) println(result);
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

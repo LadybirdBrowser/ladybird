@@ -74,6 +74,7 @@ struct ExtensionAPIAnswer {
         Reload,
         // The browser looks up the hostname in the value, and the call resolves with dns_record().
         ResolveHost,
+        LaunchWebAuthFlow,
         // The browser asks the user for the permissions, as JSON in the value, and the call resolves with whether
         // they were granted.
         RequestPermissions,
@@ -452,7 +453,7 @@ public:
     // menus.onClicked, if the item is still there for the menu. The tab shows the page with the URL now.
     Optional<String> click_menu_item(StringView item_id_json, StringView context_json, URL::URL const& tab_url) const;
     // The error of a request that the Hub refuses before it reads its arguments, if it does.
-    static Optional<String> check_api_request(StringView namespace_name, StringView function_name, size_t arguments_length);
+    static Optional<String> check_api_request(IsPrivate, StringView namespace_name, StringView function_name, size_t arguments_length);
     // Who sent a request, which the Hub knows from the process that it came from.
     enum class APIRequester : u8 {
         ExtensionPage,

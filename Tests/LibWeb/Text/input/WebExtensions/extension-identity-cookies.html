@@ -1,0 +1,59 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("identity"));
+        const { nextMessage } = messageQueue();
+        try {
+            const server = httpTestServer();
+            const key = crypto.randomUUID();
+            const first = key + "-first.localhost";
+            const other = key + "-other.localhost";
+            async function route(host, name, body, location) {
+                const headers = { "Cache-Control": "no-store", "Content-Type": "text/html" };
+                if (location) headers.Location = location;
+                const url = new URL(
+                    await server.createEcho("GET", `/${key}/${name}`, { status: location ? 302 : 200, headers, body })
+                );
+                url.hostname = host;
+                return url.href;
+            }
+
+            for (const host of [first, other]) {
+                const url = await route(
+                    host,
+                    host,
+                    `<script>
+                        for (const mode of ["Strict", "Lax", "None"])
+                            document.cookie = mode + "=1; Secure; Path=/; SameSite=" + mode;
+                        opener.postMessage({ host: location.hostname, cookies: document.cookie }, "*");
+                    <\/script>`
+                );
+                const popup = window.open(url);
+                const { cookies } = await nextMessage(message => message.host === host);
+                popup.close();
+                println("set: " + cookies.split("; ").sort().join(", "));
+            }
+
+            const back = await route(first, "back", "Done");
+            const again = await route(other, "again", "", back);
+            const across = await route(other, "across", "", again);
+            const same = await route(first, "same", "", across);
+            const start = await route(first, "start", "", same);
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${uuid}/options.html`;
+            document.body.appendChild(frame);
+            await nextMessage(message => message.ready);
+            frame.contentWindow.postMessage({ embedded: start, interactive: false }, "*");
+            println((await nextMessage(message => "result" in message)).result);
+            for (const url of [start, same, across, again, back]) {
+                const headers = await (await fetch(server.recordedRequestHeadersURL(url))).json();
+                const cookies = (headers.Cookie ?? headers.cookie ?? []).join("; ").split("; ").sort();
+                println(new URL(url).pathname.split("/").pop() + ": " + cookies.join(", "));
+            }
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

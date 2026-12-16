@@ -65,6 +65,7 @@
 #include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionCookies.h>
 #include <LibWebView/ExtensionDownloads.h>
+#include <LibWebView/ExtensionIdentity.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionRegistry.h>
@@ -1022,6 +1023,7 @@ ErrorOr<void, String> Application::unload_extension(StringView id)
 
     // NB: What waits for the extension fails before its pages go away, as a page that closes would settle some of it as
     //     if it had been answered.
+    ExtensionIdentity::cancel_for_extension(uuid);
     ExtensionPorts::extension_did_unload(uuid);
     WebContentPage::extension_did_unload(uuid);
     deny_extension_permission_prompts_if([&](auto const& pending) { return pending.extension == extension; });
@@ -1305,6 +1307,8 @@ bool Application::extension_permissions_did_change(Extension& extension, String 
             client.async_set_hosted_extension(extension.uuid(), extension.api_bootstrap_json(client.is_private()));
         return IterationDecision::Continue;
     });
+    if (!extension.has_api_permission("identity"sv))
+        ExtensionIdentity::cancel_for_extension(extension.uuid());
     ExtensionWebRequests::extension_permissions_did_change(extension);
     if (had_side_panel_permission != extension.has_side_panel_permission()) {
         if (!extension.has_sidebar())

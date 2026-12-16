@@ -1,0 +1,10 @@
+identity-event background: signed in
+identity-mv3 background: signed in
+identity background: signed in
+page closed tab: User cancelled or denied access.
+UI closed tab: User cancelled or denied access.
+embedded options: signed in
+options tab: signed in
+options removed: true
+popup: signed in
+completed after popup closed: true

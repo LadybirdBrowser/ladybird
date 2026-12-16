@@ -210,6 +210,12 @@ RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NetworkLoader::load_over_the_
         headers_for_testing->set({ HTTP::TEST_CACHE_ENABLED_HEADER, "1"sv });
         headers = headers_for_testing;
     }
+    if (m_silent_auth_cookie_status.has_value()) {
+        request.set_web_request_type({});
+        if (auto const& previous = request.url_that_redirected(); previous.has_value() && !previous->origin().is_same_site(request.url()->origin()))
+            m_silent_auth_cookie_status = HTTP::Cookie::SameSiteStatus::CrossSite;
+        request.set_same_site_context({ .status = *m_silent_auth_cookie_status, .is_top_level_navigation = false, .is_safe_method = request.same_site_context().is_safe_method });
+    }
     auto protocol_request = client->client().start_request(request.method(), request.url().value(), request.same_site_context(), *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, Requests::RequestClient::CacheMissNotification::No, originating_page_id, request.network_isolation_key(), request.web_request_type(), request.web_request_document_url(), {}, {}, request.redirect_chain_id(), request.allows_http_authentication());
     if (!protocol_request) {
         on_complete(false, {}, "Failed to start network request"sv, {});

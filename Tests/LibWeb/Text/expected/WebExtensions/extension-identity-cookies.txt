@@ -1,0 +1,8 @@
+set: Lax=1, None=1, Strict=1
+set: Lax=1, None=1, Strict=1
+Requires user interaction
+start: Lax=1, None=1, Strict=1
+same: Lax=1, None=1, Strict=1
+across: None=1
+again: None=1
+back: None=1

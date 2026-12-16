@@ -105,6 +105,8 @@ struct WindowRequest {
 // events of tabs to the documents of extensions that listen to them.
 namespace WebView::ExtensionTabs {
 
+void close_tab(ViewImplementation&);
+
 // Whether the view is a tab, which extensions that run in private windows see in those too.
 bool is_tab(ViewImplementation const&);
 // Whether the extension sees the view as a tab.

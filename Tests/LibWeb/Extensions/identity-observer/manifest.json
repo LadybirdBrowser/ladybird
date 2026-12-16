@@ -1,0 +1,7 @@
+{
+    "manifest_version": 2,
+    "name": "Sign-in navigation observer",
+    "version": "1.0",
+    "permissions": ["webRequest", "webRequestBlocking", "webNavigation", "http://*.identity.localhost/*"],
+    "web_accessible_resources": ["observer.html"]
+}

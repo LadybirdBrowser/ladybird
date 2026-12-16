@@ -1,0 +1,15 @@
+{
+    "manifest_version": 3,
+    "name": "Sign-in from a nonpersistent background",
+    "version": "1.0",
+    "permissions": ["identity"],
+    "background": {
+        "scripts": ["flow.js"]
+    },
+    "web_accessible_resources": [
+        {
+            "resources": ["frame.html"],
+            "matches": ["<all_urls>"]
+        }
+    ]
+}

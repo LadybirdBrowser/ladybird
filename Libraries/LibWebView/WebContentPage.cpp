@@ -45,6 +45,7 @@
 #include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionCookies.h>
 #include <LibWebView/ExtensionDownloads.h>
+#include <LibWebView/ExtensionIdentity.h>
 #include <LibWebView/ExtensionMenus.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionPorts.h>
@@ -794,6 +795,7 @@ void WebContentPage::close()
     PictureInPictureManager::the().close_window(*this);
     NotificationManager::the().page_did_close(*this);
     forget_extension_message_receivers_of(*this);
+    ExtensionIdentity::page_did_close(*this);
     ExtensionPorts::page_did_close(*this);
     ExtensionContentScripts::page_did_close(*this);
     ExtensionWebRequests::page_did_close(*this);
@@ -2033,7 +2035,7 @@ static void reload_extension_soon(Extension const& extension)
 void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 request_id, String namespace_name, String function_name, String arguments_json)
 {
     // NB: The Hub reads only what it has a function for, and no more of it than that function takes.
-    if (auto error = Extension::check_api_request(namespace_name, function_name, arguments_json.bytes().size()); error.has_value()) {
+    if (auto error = Extension::check_api_request(client().is_private(), namespace_name, function_name, arguments_json.bytes().size()); error.has_value()) {
         async_deliver_extension_api_response(document_id, content_script_extension_uuid, request_id, move(error), {});
         return;
     }
@@ -2220,6 +2222,9 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         async_deliver_extension_api_response(document_id, {}, request_id, {}, {});
         reload_extension_soon(*extension);
         break;
+    case ExtensionAPIAnswer::Kind::LaunchWebAuthFlow:
+        ExtensionIdentity::launch(*extension, *this, document_id, request_id, sender->navigable.top_level_traversable().view(), answer.value);
+        break;
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/dns/resolve
     case ExtensionAPIAnswer::Kind::ResolveHost: {
         // NB: The lookup goes through the resolver that the requests of the session use, so that the DNS settings of
@@ -2329,6 +2334,7 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
         ExtensionPorts::disconnect(*extension, { this, document_id, extension_uuid }, request_id, answer.port_id);
         break;
     case ExtensionAPIAnswer::Kind::Reload:
+    case ExtensionAPIAnswer::Kind::LaunchWebAuthFlow:
     case ExtensionAPIAnswer::Kind::ResolveHost:
     case ExtensionAPIAnswer::Kind::RequestPermissions:
     case ExtensionAPIAnswer::Kind::RemovePermissions:
@@ -4247,7 +4253,7 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
         async_navigation_ended(navigable_id, navigation_id);
         return;
     }
-    if (target_navigable->is_navigation_refused_by_extension_popup(url)) {
+    if (ExtensionIdentity::intercept_navigation(*target_navigable, url) || target_navigable->is_navigation_refused_by_extension_popup(url)) {
         // NB: The page's process has already reported the start of the navigation to WebDriver BiDi.
         if (auto* webdriver_bidi = WebDriverBiDi::the())
             webdriver_bidi->navigation_failed(*target_navigable, { .id = navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = url });

@@ -1,0 +1,30 @@
+redirect origin: true
+encoded path: true
+leading slash: true
+invalid path: Incorrect argument types for identity.getRedirectURL.
+invalid scheme: Type error for parameter details (Error processing url: String "about:blank" must match /^https?:\/\/.*$/) for identity.launchWebAuthFlow.
+invalid interactive: Type error for parameter details (Error processing interactive: Expected boolean instead of 1) for identity.launchWebAuthFlow.
+silent callback: true
+lone surrogate: true
+callback error: Requires user interaction
+unrelated redirect: Requires user interaction
+silent redirect loop: Invalid request
+silent path mismatch: redirect_uri not allowed
+interactive path mismatch: redirect_uri not allowed
+invalid redirect: redirect_uri is invalid
+foreign redirect: redirect_uri not allowed
+loopback: true
+silent script: Requires user interaction
+interactive 302: true
+meta refresh: true
+script navigation: true
+silent default port: true
+silent nondefault redirect_uri port: redirect_uri not allowed
+silent nondefault port hop: Requires user interaction
+interactive default port: true
+interactive nondefault redirect_uri port: redirect_uri not allowed
+interactive nondefault port hop: User cancelled or denied access.
+content script: undefined
+shared cookie: true
+click: true
+tab closed: User cancelled or denied access.

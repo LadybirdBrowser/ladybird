@@ -91,6 +91,8 @@ public:
 
     void set_disk_cache_enabled_for_testing() { m_disk_cache_enabled_for_testing = true; }
 
+    void set_is_silent_web_auth_flow() { m_silent_auth_cookie_status = HTTP::Cookie::SameSiteStatus::SameSite; }
+
     void set_uses_proxy_autoconfig() { m_uses_proxy_autoconfig = true; }
 
     void set_extension_access(ExtensionNavigationAccess access) { m_extension_access = move(access); }
@@ -132,6 +134,7 @@ private:
     bool m_canceled_a_load { false };
     RefPtr<PartitionedRequestServerClient> m_client;
     bool m_disk_cache_enabled_for_testing { false };
+    Optional<HTTP::Cookie::SameSiteStatus> m_silent_auth_cookie_status;
     bool m_uses_proxy_autoconfig { false };
     RefPtr<Web::SharedSiteCompatibilityData const> m_site_compatibility_data_for_testing;
     HashTable<String> m_sites_without_content_blocking;

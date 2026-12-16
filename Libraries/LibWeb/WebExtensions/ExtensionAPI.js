@@ -1747,6 +1747,34 @@
         return [args[0] ?? null];
     }
 
+    function identityArguments(args) {
+        const details = args[0];
+        if (args.length !== 1 || details === null || typeof details !== "object" || ArrayIsArray(details))
+            throw new TypeErrorConstructor("Incorrect argument types for identity.launchWebAuthFlow.");
+        const invalid = reason => {
+            throw new TypeErrorConstructor(
+                `Type error for parameter details (${reason}) for identity.launchWebAuthFlow.`
+            );
+        };
+        const { url, interactive } = details;
+        if (!("url" in details)) invalid('Property "url" is required');
+        if (typeof url !== "string") invalid(`Error processing url: Expected string instead of ${JSONStringify(url)}`);
+        if (!call(RegExpPrototypeExec, /^https?:\/\/.*$/, url))
+            invalid(`Error processing url: String ${JSONStringify(url)} must match /^https?:\\/\\/.*$/`);
+        try {
+            new URLConstructor(url);
+        } catch {
+            invalid(`Error processing url: TypeError: URL constructor: ${url} is not a valid URL.`);
+        }
+        if (interactive != null && typeof interactive !== "boolean")
+            invalid(`Error processing interactive: Expected boolean instead of ${JSONStringify(interactive)}`);
+        const keys = ObjectKeys(details);
+        for (let i = 0; i < keys.length; ++i) {
+            if (keys[i] !== "url" && keys[i] !== "interactive") invalid(`Unexpected property "${keys[i]}"`);
+        }
+        return [{ url: call(StringPrototypeToWellFormed, url), interactive: interactive ?? false }];
+    }
+
     function firstTwoArguments(args) {
         return [args[0] ?? null, args[1] ?? null];
     }
@@ -2775,6 +2803,18 @@
                 api.userScripts = { onBeforeScript: onBeforeUserScript.event };
             addSchemaEnums(api, true);
             return api;
+        }
+        if (hasPermission("identity") && bootstrap.identityRedirectURL !== null) {
+            api.identity = {
+                getRedirectURL(path) {
+                    if (arguments.length > 1 || (path != null && typeof path !== "string"))
+                        throw new TypeErrorConstructor("Incorrect argument types for identity.getRedirectURL.");
+                    const url = new URLConstructor(bootstrap.identityRedirectURL);
+                    url.pathname = path ?? "";
+                    return url.href;
+                },
+                launchWebAuthFlow: hubFunctions("identity", takesCallbacks)("launchWebAuthFlow", identityArguments),
+            };
         }
         api.tabs = tabs;
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows
