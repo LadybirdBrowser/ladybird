@@ -201,9 +201,10 @@ struct ApplicationSettingsObserver final : public SettingsObserver {
     {
         if (id == ConfigVariableID::MaximumDiskCacheSize)
             Application::request_server_manager().disk_cache_settings_changed();
-        else if (id == ConfigVariableID::AllowUnsignedExtensions)
+        else if (id == ConfigVariableID::AllowUnsignedExtensions) {
             Application::extension_registry().set_allow_unsigned(Application::settings().config_variable_as_bool(id));
-        else if (id == ConfigVariableID::DisableHighDynamicRangeSurfaces)
+            ExtensionsUI::installed_extensions_changed();
+        } else if (id == ConfigVariableID::DisableHighDynamicRangeSurfaces)
             Application::the().update_compositor_high_dynamic_range_surfaces();
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
         else if (id == ConfigVariableID::UpdateCheckInterval && Application::the().update_checker())
@@ -1142,10 +1143,12 @@ static void show_extension_error(Application& application, String const& title, 
     application.show_extension_notice(title, error.message);
 }
 
-void Application::begin_extension_install(StringView path)
+void Application::begin_extension_install(StringView source, ExtensionInstallSource type)
 {
-    auto prompt = m_extension_registry->begin_install(path);
+    auto prompt = m_extension_registry->begin_install(source, type == ExtensionInstallSource::Installed);
     if (prompt.is_error()) {
+        if (type == ExtensionInstallSource::Installed)
+            ExtensionsUI::installed_extensions_changed();
         show_extension_error(*this, "Couldn’t install extension"_string, prompt.error());
         return;
     }
@@ -1311,6 +1314,20 @@ void Application::answer_extension_install(u64 request_id, bool accepted)
 {
     auto answer = m_extension_registry->answer_install(request_id, accepted);
     ScopeGuard update_pages = [] { ExtensionsUI::installed_extensions_changed(); };
+    if (!answer.is_error() && answer.value().change == InstalledExtensionChange::UnloadNow) {
+        auto id = answer.value().id;
+        // NB: The extension that the install replaces stops first, and then the install goes on.
+        if (auto result = unload_extension(id); result.is_error()) {
+            show_extension_error(*this, "Couldn’t install extension"_string, { "The existing copy couldn’t be replaced."_string, result.release_error() });
+            return;
+        }
+        answer = m_extension_registry->answer_install(request_id, accepted);
+        if (answer.is_error()) {
+            // The registry retains the development source only until the replacement commits.
+            if (auto previous = m_extension_registry->load_again(id); !previous.is_error())
+                did_load_extension(previous.value());
+        }
+    }
     clear_site_data_of_forgotten_extensions();
     if (answer.is_error()) {
         show_extension_error(*this, "Couldn’t install extension"_string, answer.error());
@@ -1321,12 +1338,9 @@ void Application::answer_extension_install(u64 request_id, bool accepted)
     case InstalledExtensionChange::Done:
         return;
     case InstalledExtensionChange::UnloadNow:
-        // NB: The extension that the install replaces stops first, and then the install goes on.
-        if (auto result = unload_extension(answer.value().id); result.is_error()) {
-            show_extension_error(*this, "Couldn’t install extension"_string, { "The existing copy couldn’t be replaced."_string, result.release_error() });
-            return;
-        }
-        answer_extension_install(request_id, accepted);
+        VERIFY_NOT_REACHED();
+    case InstalledExtensionChange::ReplacementBlocked:
+        show_extension_notice("Extension installed"_string, "The folder copy couldn’t be replaced. The extension may run after a restart. To retry now, open about:extensions."_string);
         return;
     case InstalledExtensionChange::AtNextStart:
         show_extension_notice("Extension updated"_string, "The new version starts when Ladybird restarts."_string);

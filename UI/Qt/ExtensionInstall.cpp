@@ -96,7 +96,8 @@ void show_extension_install_prompt(Hub::ExtensionInstallPrompt const& prompt)
 
     auto* dialog = new QDialog(dialog_parent());
     dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setWindowTitle(prompt.is_update ? "Update Extension" : "Add Extension");
+    auto const* title_text = prompt.is_update ? "Update Extension" : "Add Extension";
+    dialog->setWindowTitle(prompt.is_reapproval ? "Review Extension" : title_text);
     dialog->setMinimumWidth(440);
     dialog->setMaximumSize(640, 720);
 
@@ -147,7 +148,8 @@ void show_extension_install_prompt(Hub::ExtensionInstallPrompt const& prompt)
 
     auto* buttons = new QDialogButtonBox(dialog);
     auto* cancel_button = buttons->addButton(QDialogButtonBox::Cancel);
-    auto* accept_button = buttons->addButton(prompt.is_update ? "Update" : "Add", QDialogButtonBox::AcceptRole);
+    auto const* action = prompt.is_update ? "Update" : "Add";
+    auto* accept_button = buttons->addButton(prompt.is_reapproval ? "Allow" : action, QDialogButtonBox::AcceptRole);
     if (!prompt.is_signed) {
         auto* confirm = new QCheckBox("I trust this extension", dialog);
         layout->addWidget(confirm);

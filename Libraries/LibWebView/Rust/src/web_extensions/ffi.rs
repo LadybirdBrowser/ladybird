@@ -114,7 +114,7 @@ pub unsafe extern "C" fn web_extensions_registry_create(
 /// `registry` must be live and exclusively borrowed.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_registry_allow_unsigned(registry: &mut ExtensionRegistry, allow: bool) {
-    registry.allow_unsigned = allow;
+    registry.set_allow_unsigned(allow);
 }
 
 /// # Safety
@@ -502,6 +502,7 @@ pub enum FfiInstalledChange {
     LoadNow,
     UnloadNow,
     ReloadNow,
+    ReplacementBlocked,
     Done,
 }
 
@@ -512,6 +513,7 @@ impl From<InstalledChange> for FfiInstalledChange {
             InstalledChange::LoadNow => Self::LoadNow,
             InstalledChange::UnloadNow => Self::UnloadNow,
             InstalledChange::ReloadNow => Self::ReloadNow,
+            InstalledChange::ReplacementBlocked => Self::ReplacementBlocked,
             InstalledChange::Done => Self::Done,
         }
     }
@@ -660,6 +662,7 @@ fn prompt_json(request: u64, prompt: &InstallPrompt) -> String {
     serde_json::json!({
         "requestId": request,
         "isUpdate": prompt.installed_version.is_some(),
+        "isReapproval": prompt.is_reapproval,
         "title": text.title,
         "versionLine": text.version_line,
         "intro": text.intro,
@@ -677,21 +680,26 @@ fn prompt_json(request: u64, prompt: &InstallPrompt) -> String {
 /// or report_install_error().
 ///
 /// # Safety
-/// `registry` must be live, `path` must lend its bytes for the call, and the callbacks must be safe to call with
+/// `registry` must be live, `source` must lend its bytes for the call, and the callbacks must be safe to call with
 /// `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_registry_begin_install(
     registry: &mut ExtensionRegistry,
-    path: FfiBytes,
+    source: FfiBytes,
+    is_reapproval: bool,
     ctx: *mut c_void,
     on_prompt: OnString,
     on_error: OnString,
     on_detail: OnString,
 ) {
     abort_on_panic(|| {
-        // SAFETY: The caller lends the bytes.
-        let path = unsafe { path_of(path) };
-        match registry.begin_install(&path) {
+        // SAFETY: The caller lends the bytes for this call.
+        let result = if is_reapproval {
+            registry.begin_reapproval(&unsafe { source.to_string_lossy() })
+        } else {
+            registry.begin_install(&unsafe { path_of(source) })
+        };
+        match result {
             Ok((request, prompt)) => report(ctx, on_prompt, &prompt_json(request, &prompt)),
             Err(error) => report_install_error(ctx, on_error, on_detail, &error),
         }
@@ -771,6 +779,8 @@ pub unsafe extern "C" fn web_extensions_registry_installed(
                     "enabled": extension.enabled,
                     "removed": extension.removed,
                     "loaded": state.is_loaded,
+                    "loadError": registry.installed_load_error(&extension.id),
+                    "canReview": registry.can_review(&extension.id),
                     "updatePending": state.is_update_pending,
                     "removalPending": state.is_removal_pending,
                     "installTime": extension.install_time,

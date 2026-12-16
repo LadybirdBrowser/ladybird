@@ -186,14 +186,14 @@ static Vector<ExtensionPermissionGroup> permission_groups_of(JsonObject const& o
     return groups;
 }
 
-ErrorOr<ExtensionInstallPrompt, ExtensionError> ExtensionRegistry::begin_install(StringView path)
+ErrorOr<ExtensionInstallPrompt, ExtensionError> ExtensionRegistry::begin_install(StringView source, bool is_reapproval)
 {
     struct Answer {
         ExtensionError error;
         Optional<String> prompt;
     } answer;
     FFI::web_extensions_registry_begin_install(
-        m_registry, bytes_of(path), &answer,
+        m_registry, bytes_of(source), is_reapproval, &answer,
         [](void* context, FFI::FfiBytes prompt) {
             String text;
             set_error(&text, prompt);
@@ -219,6 +219,7 @@ ErrorOr<ExtensionInstallPrompt, ExtensionError> ExtensionRegistry::begin_install
     prompt.kept_groups = permission_groups_of(object, "keptGroups"sv);
     prompt.notice = object.get_string("notice"sv).value_or({});
     prompt.is_signed = object.get_bool("signed"sv).value_or(false);
+    prompt.is_reapproval = object.get_bool("isReapproval"sv).value_or(false);
     prompt.replaces_folder_copy = object.get_bool("replacesFolderCopy"sv).value_or(false);
     return prompt;
 }
@@ -292,6 +293,8 @@ static ErrorOr<InstalledExtensionChange, String> change_of(FFI::FfiInstalledChan
         return InstalledExtensionChange::UnloadNow;
     case FFI::FfiInstalledChange::ReloadNow:
         return InstalledExtensionChange::ReloadNow;
+    case FFI::FfiInstalledChange::ReplacementBlocked:
+        return InstalledExtensionChange::ReplacementBlocked;
     case FFI::FfiInstalledChange::Done:
         return InstalledExtensionChange::Done;
     }
@@ -348,6 +351,9 @@ Vector<InstalledExtension> ExtensionRegistry::installed() const
             .version = object.get_string("version"sv).value_or({}),
             .enabled = object.get_bool("enabled"sv).value_or(false),
             .is_loaded = object.get_bool("loaded"sv).value_or(false),
+            .load_error = object.get_string("loadError"sv).copy(),
+            .can_review = object.get_bool("canReview"sv).value_or(false),
+            .install_time = object.get_u64("installTime"sv).value_or(0),
             .is_update_pending = object.get_bool("updatePending"sv).value_or(false),
             .removed = object.get_bool("removed"sv).value_or(false),
             .is_removal_pending = object.get_bool("removalPending"sv).value_or(false),

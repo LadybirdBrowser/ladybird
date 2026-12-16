@@ -218,6 +218,7 @@ struct Hub::ExtensionInstallPrompt {
     Vector<Hub::ExtensionPermissionGroup> kept_groups;
     String notice;
     bool is_signed;
+    bool is_reapproval;
     bool replaces_folder_copy;
 }
 
