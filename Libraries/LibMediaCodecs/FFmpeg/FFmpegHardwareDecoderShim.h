@@ -28,17 +28,6 @@ class FFmpegHardwareFrame;
 
 extern "C" {
 
-enum class LadybirdMediaFFmpegHardwareAcceleration : u8 {
-    D3D12VA,
-    VAAPI,
-    Vulkan,
-};
-
-enum class LadybirdMediaFFmpegHardwareLibrary : u8 {
-    Bundled,
-    System,
-};
-
 struct LadybirdMediaFFmpegHardwareResult {
     LadybirdMediaFFmpegStatus status;
     Media::DecoderErrorCategory category;
@@ -60,11 +49,6 @@ struct LadybirdMediaFFmpegHardwareDecodingFrame {
     Media::VideoFullRangeFlag video_full_range_flag;
     // What the acceleration noted about the frame when FFmpeg handed it out.
     u64 completion_value;
-};
-
-enum class LadybirdMediaFFmpegHardwareSurfaceKind : u8 {
-    Direct3D12Texture,
-    DmaBuf,
 };
 
 struct LadybirdMediaFFmpegHardwareSurface {
@@ -141,18 +125,6 @@ MEDIACODECS_API LadybirdMediaFFmpegHardwareResult ladybird_media_ffmpeg_hardware
 
 // Callable from any thread.
 MEDIACODECS_API void ladybird_media_ffmpeg_hardware_frame_release(Media::FFmpeg::FFmpegHardwareFrame*);
-
-// The VA-API profiles that decode to the 4:2:0 formats that export.
-enum class LadybirdMediaVAAPIProfile : u8 {
-    VP9Profile0,
-    VP9Profile2,
-    AV1Profile0,
-    H264ConstrainedBaseline,
-    H264Main,
-    H264High,
-    HEVCMain,
-    HEVCMain10,
-};
 
 // Whether the process has created its VA-API display.
 MEDIACODECS_API bool ladybird_media_vaapi_display_exists();

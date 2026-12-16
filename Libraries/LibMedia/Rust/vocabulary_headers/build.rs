@@ -21,7 +21,11 @@ const SOURCES: [&str; 7] = [
 ];
 
 // The files that define the enums that LibMediaCodecs' FFmpeg shims exchange with libmediadecoders_rust.
-const FFMPEG_SHIM_SOURCES: [&str; 1] = ["../../../LibMediaCodecs/Rust/src/ffmpeg/ffmpeg_decoder_shim.rs"];
+const FFMPEG_SHIM_SOURCES: [&str; 3] = [
+    "../../../LibMediaCodecs/Rust/src/ffmpeg/ffmpeg_decoder_shim.rs",
+    "../../../LibMediaCodecs/Rust/src/ffmpeg/ffmpeg_hardware_decoder_shim.rs",
+    "../../../LibMediaCodecs/Rust/src/vaapi/vaapi_display.rs",
+];
 
 fn base_config() -> cbindgen::Config {
     cbindgen::Config {
@@ -53,9 +57,17 @@ fn source_paths(manifest_dir: &Path, sources: &[&str]) -> Vec<PathBuf> {
 fn generate_ffmpeg_shim_header(manifest_dir: &Path, out_dir: &Path) {
     let mut config = base_config();
     config.export.item_types = vec![cbindgen::ItemType::Enums];
-    config.export.include = ["FFmpegPixelFormat", "FFmpegSampleFormat", "FFmpegStatus"]
-        .map(String::from)
-        .to_vec();
+    config.export.include = [
+        "FFmpegHardwareAcceleration",
+        "FFmpegHardwareLibrary",
+        "FFmpegHardwareSurfaceKind",
+        "FFmpegPixelFormat",
+        "FFmpegSampleFormat",
+        "FFmpegStatus",
+        "VAAPIProfile",
+    ]
+    .map(String::from)
+    .to_vec();
     config.export.prefix = Some("LadybirdMedia".to_string());
 
     ladybird_build_support::generate_ffi_header_strict(
