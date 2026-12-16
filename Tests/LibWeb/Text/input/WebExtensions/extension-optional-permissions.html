@@ -112,6 +112,7 @@
             show("onAdded", (await nextMessage(message => message.event === "onAdded" && message.from === page.from)).permissions);
             show("contains", await call({ call: "contains", permissions: wanted }));
             show("getAll", await call({ call: "getAll" }));
+            show("getSelf", await call({ call: "self" }));
             await access();
             show("cookies API of a new page", (await openPage()).hasCookies);
             // NB: What the extension has is granted again without asking.
@@ -208,6 +209,7 @@
             show("remove", await call({ call: "remove", permissions: wanted }));
             show("onRemoved", (await nextMessage(message => message.event === "onRemoved" && message.from === page.from)).permissions);
             show("cookies API after remove", await call({ call: "cookies" }));
+            show("getSelf", await call({ call: "self" }));
             show("contains", await call({ call: "contains", permissions: wanted }));
             await access();
             show("injected", await injectedInFrame());

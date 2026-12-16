@@ -33,6 +33,12 @@ const run = async command => {
                 const cookies = await browser.cookies.getAll({});
                 return { result: [granted, Array.isArray(cookies), typeof chrome.cookies] };
             }
+            case "self": {
+                const info = await browser.management.getSelf();
+                const cookies = info.permissions.includes("cookies");
+                const host = info.hostPermissions.includes("*://other.localhost/*");
+                return { result: [cookies, host] };
+            }
             case "cookies":
                 return { result: [typeof browser.cookies, typeof chrome.cookies] };
             case "hold":

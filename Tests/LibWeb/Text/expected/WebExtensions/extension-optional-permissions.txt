@@ -10,6 +10,7 @@ allowed: {"result":[true,true,"object"]}
 onAdded: {"permissions":["cookies"],"origins":["*://other.localhost/*"],"data_collection":[]}
 contains: {"result":true}
 getAll: {"result":{"permissions":["storage","webRequest","cookies"],"origins":["*://required.localhost/*","*://other.localhost/*"],"data_collection":[]}}
+getSelf: {"result":[true,true]}
 fetch: "read"
 register: "registered"
 cookies API of a new page: true
@@ -47,6 +48,7 @@ hide after remove: {"result":["undefined","undefined"]}
 remove: {"result":true}
 onRemoved: {"permissions":["cookies"],"origins":["*://other.localhost/*"],"data_collection":[]}
 cookies API after remove: {"result":["undefined","undefined"]}
+getSelf: {"result":[false,false]}
 contains: {"result":false}
 fetch: "Request with 'cors' response tainting failed CORS check"
 register: "refused"
