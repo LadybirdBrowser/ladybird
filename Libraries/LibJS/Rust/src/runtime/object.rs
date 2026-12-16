@@ -231,6 +231,8 @@ pub type InternalGet = fn(
     PropertyLookupPhase,
 ) -> ThrowCompletionOr<Value>;
 
+pub type GetOwnIndex = fn(&Object, u32) -> ThrowCompletionOr<Value>;
+
 pub type InternalSet = fn(
     &Object,
     &Vm,
@@ -304,6 +306,9 @@ pub struct ObjectMethods {
     pub has_internal_slots: Option<bool>,
     /// What Object::preserve_identity() runs, for the objects of an embedder that drops objects it can recreate.
     pub preserve_identity: Option<fn(&Object)>,
+    /// An exotic own data property whose presence and value the object can answer together
+    /// without running code. The empty value leaves the lookup to indexed storage and prototypes.
+    pub get_own_index: Option<GetOwnIndex>,
 }
 
 /// [[GetPrototypeOf]].
@@ -342,6 +347,7 @@ pub static ORDINARY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     error_data: error_data_of_error,
     has_internal_slots: None,
     preserve_identity: None,
+    get_own_index: None,
 };
 
 /// The this value to call an accessor function with, for a Get or a Set whose receiver is receiver.
@@ -961,6 +967,14 @@ impl Object {
                 && object.has_ordinary_get_own_property_for(vm, property_key)
             {
                 object.storage_get(vm, property_key)
+            } else if property_key.is_number()
+                && let Some(get_own_index) = methods.get_own_index
+            {
+                let value = get_own_index(&object, property_key.as_number())?;
+                if !value.is_empty() {
+                    return Ok(Some(value));
+                }
+                object.indexed_get(property_key.as_number())
             } else {
                 return object.get_with_presence_check(vm, property_key, self);
             };

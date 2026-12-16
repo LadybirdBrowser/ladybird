@@ -12,5 +12,7 @@ false false false
 false false false
 true true true
 true false inherited
+i,span, false 1
+i,span
 true true false
 b false false
