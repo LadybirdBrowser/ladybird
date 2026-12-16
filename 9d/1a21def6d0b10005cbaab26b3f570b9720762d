@@ -1,0 +1,9 @@
+Ladybird exposes DataTransfer.setDragImage() and accepts a
+bound call in dragstart. Chrome 159.0.8154.58, Firefox 151.0 and
+WebKit 26.5 each threw TypeError for the three invalid calls and
+delivered the text at drop.
+
+Blink’s DataTransfer::setDragImage() and WebKit’s
+DataTransfer::setDragImage() distinguish a detached image from a
+rendered element. Gecko’s DataTransfer::SetDragImage() records the
+element and coordinates while the store is writable.
