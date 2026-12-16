@@ -22,6 +22,16 @@ macro_rules! opaque_types {
 }
 
 opaque_types!(
+    BIO,
+    CMS_ContentInfo,
+    CMS_SignerInfo,
+    OPENSSL_STACK,
+    X509,
+    X509_STORE,
+    X509_STORE_CTX,
+    X509_NAME,
+    X509_NAME_ENTRY,
+    ASN1_STRING,
     ASN1_OBJECT,
     BIGNUM,
     BN_CTX,
@@ -460,4 +470,56 @@ unsafe extern "C" {
     );
     pub(crate) fn OBJ_length(object: *const ASN1_OBJECT) -> usize;
     pub(crate) fn OBJ_get0_data(object: *const ASN1_OBJECT) -> *const u8;
+}
+
+unsafe extern "C" {
+    pub(crate) fn BIO_new_mem_buf(data: *const c_void, length: c_int) -> *mut BIO;
+    pub(crate) fn BIO_free_all(bio: *mut BIO);
+    pub(crate) fn d2i_CMS_ContentInfo(
+        out: *mut *mut CMS_ContentInfo,
+        input: *mut *const u8,
+        len: c_long,
+    ) -> *mut CMS_ContentInfo;
+    pub(crate) fn CMS_ContentInfo_free(cms: *mut CMS_ContentInfo);
+    pub(crate) fn CMS_is_detached(cms: *mut CMS_ContentInfo) -> c_int;
+    pub(crate) fn CMS_verify(
+        cms: *mut CMS_ContentInfo,
+        certs: *mut OPENSSL_STACK,
+        store: *mut X509_STORE,
+        data: *mut BIO,
+        out: *mut BIO,
+        flags: c_uint,
+    ) -> c_int;
+    pub(crate) fn CMS_get0_SignerInfos(cms: *mut CMS_ContentInfo) -> *mut OPENSSL_STACK;
+    pub(crate) fn OPENSSL_sk_num(stack: *const OPENSSL_STACK) -> c_int;
+    pub(crate) fn OPENSSL_sk_value(stack: *const OPENSSL_STACK, index: c_int) -> *mut c_void;
+    pub(crate) fn CMS_SignerInfo_get0_algs(
+        info: *mut CMS_SignerInfo,
+        key: *mut *mut EVP_PKEY,
+        signer: *mut *mut X509,
+        digest: *mut *mut X509_ALGOR,
+        signature: *mut *mut X509_ALGOR,
+    );
+    pub(crate) fn OBJ_obj2nid(object: *const ASN1_OBJECT) -> c_int;
+    pub(crate) fn d2i_X509(out: *mut *mut X509, input: *mut *const u8, len: c_long) -> *mut X509;
+    pub(crate) fn X509_free(cert: *mut X509);
+    pub(crate) fn X509_STORE_new() -> *mut X509_STORE;
+    pub(crate) fn X509_STORE_free(store: *mut X509_STORE);
+    pub(crate) fn X509_STORE_add_cert(store: *mut X509_STORE, cert: *mut X509) -> c_int;
+    pub(crate) fn X509_STORE_set_verify_cb(
+        store: *mut X509_STORE,
+        callback: unsafe extern "C" fn(c_int, *mut X509_STORE_CTX) -> c_int,
+    );
+    pub(crate) fn X509_STORE_CTX_get_error(ctx: *const X509_STORE_CTX) -> c_int;
+    pub(crate) fn X509_STORE_CTX_get_error_depth(ctx: *const X509_STORE_CTX) -> c_int;
+    pub(crate) fn X509_STORE_set_purpose(store: *mut X509_STORE, purpose: c_int) -> c_int;
+    pub(crate) fn X509_get_key_usage(cert: *mut X509) -> u32;
+    pub(crate) fn X509_get_extended_key_usage(cert: *mut X509) -> u32;
+    pub(crate) fn X509_check_ca(cert: *mut X509) -> c_int;
+    pub(crate) fn X509_get_subject_name(cert: *const X509) -> *mut X509_NAME;
+    pub(crate) fn X509_NAME_get_index_by_NID(name: *const X509_NAME, nid: c_int, last: c_int) -> c_int;
+    pub(crate) fn X509_NAME_get_entry(name: *const X509_NAME, index: c_int) -> *mut X509_NAME_ENTRY;
+    pub(crate) fn X509_NAME_ENTRY_get_data(entry: *const X509_NAME_ENTRY) -> *mut ASN1_STRING;
+    pub(crate) fn ASN1_STRING_to_UTF8(out: *mut *mut u8, value: *const ASN1_STRING) -> c_int;
+    pub(crate) fn CRYPTO_free(ptr: *mut c_void, file: *const c_char, line: c_int);
 }
