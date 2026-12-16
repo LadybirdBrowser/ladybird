@@ -248,6 +248,7 @@ public:
     enum StyleReaction : u8 {
         PublishedStyle = 1 << 0,
         RecomputeStyle = 1 << 1,
+        ViewportMoved = 1 << 5,
     };
     // A style reaction of one element, for the engine to settle where it can. It names what moved,
     // not who computes the element's style again.
