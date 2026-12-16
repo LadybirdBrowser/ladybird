@@ -2,8 +2,14 @@
 // which gives the page user activation.
 const post = message => parent.postMessage(message, "*");
 const run = async command => {
+    let promise;
     try {
-        return { result: await browser.permissions[command.call](command.permissions) };
+        promise = browser.permissions[command.call](command.permissions);
+    } catch (error) {
+        return { threw: error.name, message: error.message };
+    }
+    try {
+        return { result: await promise };
     } catch (error) {
         return { error: error.message };
     }

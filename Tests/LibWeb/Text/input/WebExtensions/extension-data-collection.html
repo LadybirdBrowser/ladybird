@@ -33,6 +33,19 @@
             const show = (label, value) => println(`${label}: ${JSON.stringify(value)}`);
             const searchTerms = { data_collection: ["searchTerms"] };
 
+            for (const [method, data_collection] of [
+                ["request", ["none"]],
+                ["contains", "locationInfo"],
+                ["remove", ["searchTerms", 42]],
+                ["contains", ["technicalAndInteraction", "unknown"]],
+            ]) {
+                const invoke = method === "request" ? click : call;
+                show(method, await invoke({ call: method, permissions: { data_collection } }));
+            }
+            show(
+                "contains optional",
+                await call({ call: "contains", permissions: { data_collection: ["technicalAndInteraction"] } })
+            );
             show("getAll", await call({ call: "getAll" }));
             show(
                 "contains required",
