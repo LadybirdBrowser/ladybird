@@ -541,7 +541,7 @@ bool window_did_report(WindowReport const& report)
 }
 
 // Closes the tab as the UI does once its pages may close.
-static void close_tab(ViewImplementation& view)
+void close_tab(ViewImplementation& view)
 {
     auto weak_view = view.make_weak_ptr();
     view.prepare_for_close_without_prompting()();

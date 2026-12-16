@@ -35,6 +35,7 @@
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/CrashReportReview.h>
 #include <LibWebView/ExtensionActions.h>
+#include <LibWebView/ExtensionIdentity.h>
 #include <LibWebView/ExtensionMenus.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionWebNavigation.h>
@@ -159,6 +160,7 @@ ViewImplementation::ViewImplementation(IsPrivate is_private)
 
 ViewImplementation::~ViewImplementation()
 {
+    ExtensionIdentity::view_will_close(*this);
     ExtensionTabs::view_will_close(*this);
     ExtensionActions::view_will_close(*this);
     ExtensionMenus::view_will_close(*this);
@@ -683,6 +685,7 @@ void ViewImplementation::set_system_visibility_state(Web::HTML::VisibilityState 
     if (visibility_state == Web::HTML::VisibilityState::Visible) {
         m_hidden_since.clear();
         m_discard_requested = false;
+        ExtensionIdentity::view_did_become_visible(*this);
     } else {
         cancel_paste_confirmation();
         start_being_hidden();
@@ -4997,6 +5000,7 @@ void ViewImplementation::did_close_browsing_context(Badge<WebContentPage>)
 
 void ViewImplementation::finish_closing_browsing_context()
 {
+    ExtensionIdentity::view_will_close(*this);
     discard_webdriver_input_commands();
     reject_pending_selection_requests();
 

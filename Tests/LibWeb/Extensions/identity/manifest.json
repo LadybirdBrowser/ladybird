@@ -1,0 +1,10 @@
+{
+    "manifest_version": 2,
+    "name": "Web authentication flows",
+    "version": "1.0",
+    "permissions": ["identity", "tabs", "http://*.identity.localhost/*"],
+    "background": { "scripts": ["background.js"] },
+    "options_ui": { "page": "options.html" },
+    "browser_action": { "default_popup": "popup.html" },
+    "web_accessible_resources": ["page.html", "options.html"]
+}

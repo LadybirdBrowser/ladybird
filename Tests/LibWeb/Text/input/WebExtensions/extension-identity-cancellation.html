@@ -1,0 +1,41 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("identity"));
+        const { nextMessage } = messageQueue();
+        const server = httpTestServer();
+        const tokens = [];
+        async function start() {
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${uuid}/options.html`;
+            document.body.appendChild(frame);
+            await nextMessage(message => message.ready);
+            const token = crypto.randomUUID();
+            tokens.push(token);
+            const url = await server.createEcho("GET", `/held-${token}`, {
+                status: 200,
+                wait_for_unblock: token,
+            });
+            frame.contentWindow.postMessage({ embedded: url, interactive: false }, "*");
+            await server.waitForRequest(url);
+            return frame;
+        }
+        try {
+            const first = await start();
+            await start();
+            await start();
+            const navigated = new Promise(resolve => (first.onload = resolve));
+            first.src = "about:blank";
+            await navigated;
+            await internals.unloadExtension(id);
+            for (let i = 0; i < 2; ++i) {
+                const { result } = await nextMessage(message => "result" in message);
+                println(`unload: ${result}`);
+            }
+        } finally {
+            for (const token of tokens) await fetch(`${server.baseURL}/unblock/${token}`);
+        }
+    });
+</script>

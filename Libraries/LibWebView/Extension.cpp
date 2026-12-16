@@ -510,8 +510,11 @@ void Extension::pages_process_lost()
         FFI::web_extensions_extension_pages_process_lost(m_extension);
 }
 
-Optional<String> Extension::check_api_request(StringView namespace_name, StringView function_name, size_t arguments_length)
+Optional<String> Extension::check_api_request(IsPrivate is_private, StringView namespace_name, StringView function_name, size_t arguments_length)
 {
+    if (is_private == IsPrivate::Yes && namespace_name == "identity"sv && function_name == "launchWebAuthFlow"sv)
+        return "Identity API is disabled in incognito windows."_string;
+
     Optional<String> error;
     auto on_error = [](void* context, FFI::FfiBytes message) { *static_cast<Optional<String>*>(context) = string_of(message); };
     FFI::web_extensions_check_api_request(bytes_of(namespace_name), bytes_of(function_name), arguments_length, &error, on_error);
@@ -581,6 +584,9 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
             break;
         case FFI::FfiAnswerKind::ResolveHost:
             answer.kind = ExtensionAPIAnswer::Kind::ResolveHost;
+            break;
+        case FFI::FfiAnswerKind::LaunchWebAuthFlow:
+            answer.kind = ExtensionAPIAnswer::Kind::LaunchWebAuthFlow;
             break;
         case FFI::FfiAnswerKind::RequestPermissions:
             answer.kind = ExtensionAPIAnswer::Kind::RequestPermissions;

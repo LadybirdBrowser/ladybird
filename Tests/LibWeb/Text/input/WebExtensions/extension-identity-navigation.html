@@ -1,0 +1,115 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const { nextMessage } = messageQueue();
+        const key = crypto.randomUUID();
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("identity"));
+        const observer = JSON.parse(await internals.loadTestExtension("identity-observer"));
+        try {
+            const digest = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(id));
+            const hash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+            const final = `https://${hash}.extensions.allizom.org/${key}`;
+            const route = async (path, body, location) => {
+                const headers = {
+                    "Content-Type": path.endsWith(".js") ? "text/javascript" : "text/html",
+                    "Cache-Control": "no-store",
+                };
+                if (location) headers.Location = location;
+                const url = new URL(
+                    await server.createEcho("GET", `/${key}/${path}`, {
+                        status: location ? 302 : 200,
+                        headers,
+                        body,
+                    })
+                );
+                url.hostname = `${key}.identity.localhost`;
+                return url.href;
+            };
+            const silent = await route("silent", "", final);
+            const end = await route("end", "", final);
+            const page = await route("page", `<script>location.href = "${end}"<\/script>`);
+            const start = await route("start", "", page);
+            const frame = (uuid, path) => {
+                const iframe = document.createElement("iframe");
+                iframe.src = `moz-extension://${uuid}/${path}.html`;
+                document.body.appendChild(iframe);
+                return data => iframe.contentWindow.postMessage(data, "*");
+            };
+            const observe = frame(observer.uuid, "observer");
+            await nextMessage(message => message.observer);
+            const removeTab = await route("remove-tab", "Waiting");
+            const closeWindow = await route("close-window", "Waiting");
+            observe({ start, page, silent, end, final, removeTab, closeWindow });
+            await nextMessage(message => message.listening);
+            const send = frame(uuid, "options");
+            await nextMessage(message => message.ready);
+            const signIn = async (url, interactive = true) => {
+                send({ embedded: url, interactive });
+                return (await nextMessage(message => "result" in message)).result;
+            };
+            println(`silent redirect: ${(await signIn(silent, false)) === final}`);
+            println(`interactive redirect: ${(await signIn(start)) === final}`);
+            await nextMessage(message => message.committed);
+            observe("report");
+            const seen = await nextMessage(message => message.observed);
+            println(`webRequest before and after redirect: ${seen.start} ${seen.page}`);
+            println(`ordinary Location and redirectUrl: ${seen.redirect}`);
+            println(`callback Location and redirectUrl: ${seen.callback}`);
+            println(`silent webRequest: ${seen.silent}`);
+
+            const redirect = await route("child-redirect", "", final + "/child");
+            for (const [path, src] of [["direct", final + "/child"], ["302", redirect]]) {
+                const url = await route(
+                    "frame-" + path,
+                    `<body onload="location.href = '${final}'"><iframe src="${src}"></iframe>`
+                );
+                println(`top-level after ${path} iframe: ${(await signIn(url)) === final}`);
+            }
+
+            await internals.extensionBackgroundPageLoaded(id);
+            send({ background: removeTab });
+            println(`other extension removed tab: ${(await nextMessage(message => "result" in message)).result}`);
+            send({ background: closeWindow });
+            const { tabId } = await nextMessage(message => "tabId" in message);
+            const report = async details =>
+                JSON.parse(await internals.reportWindowForTesting(JSON.stringify(details)));
+            const { window: windowKey } = await report({ tabs: [tabId], current: 0 });
+            await report({ window: windowKey, closing: true, close: [tabId] });
+            println(`window closed: ${(await nextMessage(message => "result" in message)).result}`);
+
+            const target = await route("controlled", "", final + "/network");
+            const worker = await route(
+                "worker.js",
+                `
+                addEventListener("fetch", event => {
+                    if (event.request.url !== "${target}") return;
+                    event.respondWith(self.registration.unregister().then(() => Response.redirect("${final}/worker")));
+                });
+            `
+            );
+            const install = await route(
+                "install",
+                `<script>
+                (async () => {
+                    try {
+                        await navigator.serviceWorker.register("${worker}");
+                        await navigator.serviceWorker.ready;
+                        location.href = "${final}";
+                    } catch {
+                        location.href = "${final}/failed";
+                    }
+                })();
+            <\/script>`
+            );
+            println(`worker ready: ${(await signIn(install)) === final}`);
+            println(`silent uses network: ${(await signIn(target, false)) === final + "/network"}`);
+            println(`interactive uses worker: ${(await signIn(target)) === final + "/worker"}`);
+        } finally {
+            await internals.unloadExtension(observer.id);
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

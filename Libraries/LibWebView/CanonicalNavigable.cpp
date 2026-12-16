@@ -29,6 +29,7 @@
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionContentScripts.h>
+#include <LibWebView/ExtensionIdentity.h>
 #include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionWebNavigation.h>
@@ -244,7 +245,7 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
     auto user_involvement = navigation.user_involvement;
     auto const& navigation_id = navigation.navigation_id;
 
-    if (is_navigation_refused_by_extension_popup(url)) {
+    if (ExtensionIdentity::intercept_navigation(*this, url) || is_navigation_refused_by_extension_popup(url)) {
         if (auto* webdriver_bidi = WebDriverBiDi::the())
             webdriver_bidi->navigation_failed(*this, { .id = navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = url });
         return;
@@ -721,6 +722,7 @@ static void extension_document_did_go_away(CanonicalDocument const& document)
 {
     if (auto const& host = document.host())
         host->forget_extension_click(document.id());
+    ExtensionIdentity::document_did_go_away(document.id());
     ExtensionPorts::document_did_go_away(document.id());
 }
 

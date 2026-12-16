@@ -1349,6 +1349,7 @@ pub enum FfiAnswerKind {
     DisconnectPort,
     Reload,
     ResolveHost,
+    LaunchWebAuthFlow,
     RequestPermissions,
     RemovePermissions,
 }
@@ -2101,6 +2102,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
                 extension.pending_dns_lookups += 1;
                 (FfiAnswerKind::ResolveHost, 0, host)
             }
+            api::Answer::LaunchWebAuthFlow(json) => (FfiAnswerKind::LaunchWebAuthFlow, 0, json),
             api::Answer::RequestPermissions(json) => (FfiAnswerKind::RequestPermissions, 0, json),
             api::Answer::RemovePermissions(json) => (FfiAnswerKind::RemovePermissions, 0, json),
         };

@@ -1,0 +1,13 @@
+silent redirect: true
+interactive redirect: true
+webRequest before and after redirect: true true
+ordinary Location and redirectUrl: true
+callback Location and redirectUrl: true
+silent webRequest: false
+top-level after direct iframe: true
+top-level after 302 iframe: true
+other extension removed tab: User cancelled or denied access.
+window closed: User cancelled or denied access.
+worker ready: true
+silent uses network: true
+interactive uses worker: true

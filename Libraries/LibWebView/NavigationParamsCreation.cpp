@@ -25,6 +25,7 @@
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalTraversable.h>
+#include <LibWebView/ExtensionIdentity.h>
 #include <LibWebView/NavigationParamsCreation.h>
 #include <LibWebView/NavigationRequest.h>
 #include <LibWebView/RequestServerManager.h>
@@ -615,6 +616,12 @@ void NavigationParamsCreation::continue_after_response()
 
     // 16. Assert: locationURL is a URL.
     auto location_url = m_location_url.value().value();
+    if (ExtensionIdentity::intercept_navigation(m_navigable, location_url)) {
+        cancel();
+        auto completion_steps = move(m_completion_steps);
+        completion_steps(null_navigation_population_result());
+        return;
+    }
 
     // NB: A fragment that the redirect names itself replaces the entry's fragment directive, which a fragment
     //     inherited from currentURL keeps.

@@ -21,6 +21,7 @@ pub mod ffi;
 #[cfg(test)]
 mod ffi_test_stubs;
 pub mod history;
+mod identity;
 pub mod installed;
 pub mod management;
 pub mod manifest;

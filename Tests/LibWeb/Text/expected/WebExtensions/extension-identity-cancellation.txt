@@ -1,0 +1,2 @@
+unload: The extension can no longer use the identity API
+unload: The extension can no longer use the identity API
