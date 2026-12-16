@@ -354,6 +354,27 @@ pub extern "C" fn web_rust_paint_timing_mark_paint_timing(document: &LentCppCell
     mark_paint_timing(document.vm(), &CppDocument::from_lent(document));
 }
 
+/// Whether the document has reported its first contentful paint, or else its first paint.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_paint_timing_has_reported_paint(
+    document: &LentCppCell<cpp_class::Document>,
+    contentful: bool,
+) -> bool {
+    let vm = document.vm();
+    let document = CppDocument::from_lent(document);
+    document
+        .window()
+        .filter(|window| window_serves(window, &document))
+        .is_some_and(|window| {
+            let state = paint_timing_state(vm, &window, &document);
+            if contentful {
+                state.reported_first_contentful_paint.get()
+            } else {
+                state.reported_first_paint.get()
+            }
+        })
+}
+
 // https://w3c.github.io/paint-timing/#report-paint-timing
 fn report_paint_timing(
     vm: &Vm,
