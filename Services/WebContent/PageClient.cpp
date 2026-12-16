@@ -2475,9 +2475,9 @@ void PageClient::request_file(Web::FileRequest file_request)
     client().request_file(m_id, move(file_request));
 }
 
-void PageClient::request_extension_resource(URL::URL const& url, StringView method, Optional<Web::HTML::CrossProcessId> client_document_id, Optional<URL::URL> const& document_url, Optional<URL::URL> const& url_that_redirected, StringView web_request_type, ExtensionResourceCallback on_complete)
+void PageClient::request_extension_resource(URL::URL const& url, StringView method, Optional<Web::HTML::CrossProcessId> client_document_id, bool has_origin_of_url_unlike_client, Optional<URL::URL> const& document_url, Optional<URL::URL> const& url_that_redirected, StringView web_request_type, ExtensionResourceCallback on_complete)
 {
-    client().request_extension_resource(m_id, url, method, client_document_id, document_url, url_that_redirected, web_request_type, move(on_complete));
+    client().request_extension_resource(m_id, url, method, client_document_id, has_origin_of_url_unlike_client, document_url, url_that_redirected, web_request_type, move(on_complete));
 }
 
 void PageClient::page_did_send_extension_api_request(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 request_id, String namespace_name, String function_name, String arguments_json)

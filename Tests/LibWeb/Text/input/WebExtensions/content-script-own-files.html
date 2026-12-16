@@ -1,0 +1,56 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // In Manifest V2, content scripts fetch every file of their own extension as same-origin, and in Manifest V3 only
+    // what the page may fetch. They fetch no file of another extension that is not web-accessible, and the scripts of
+    // the page gain nothing.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // NB: Other copies of this test may run at the same time, so each loads extensions of its own.
+        const other = JSON.parse(await internals.loadTestExtension("cors"));
+        for (const name of ["content-script-own-files", "content-script-own-files-v3"]) {
+            const { uuid } = JSON.parse(await internals.loadTestExtension(name));
+            const pageScript = `
+                (async () => {
+                    const read = async mode => {
+                        try {
+                            const response = await fetch("moz-extension://${uuid}/data.json", { mode });
+                            return \`\${response.status} \${await response.text()}\`;
+                        } catch (error) {
+                            return \`\${error.name}: \${error.message}\`;
+                        }
+                    };
+                    const lines = [];
+                    for (const mode of ["same-origin", "cors"]) lines.push(\`own file, \${mode}: \${await read(mode)}\`);
+                    window.opener.postMessage({ world: "page", lines }, "*");
+                })();`;
+            const url = new URL(
+                await server.createEcho("GET", `/own-files-${uuid}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                    body: `<!DOCTYPE html><script>${pageScript}<\/script>`,
+                })
+            );
+            url.hostname = "a.own-files.localhost";
+            url.search = `?for=${uuid}&other=${other.uuid}`;
+            const reports = {};
+            const received = new Promise(resolve =>
+                addEventListener("message", function listener(event) {
+                    if (!event.data?.world) return;
+                    reports[event.data.world] = event.data.lines;
+                    if (reports["page"] && reports["content script"]) {
+                        removeEventListener("message", listener);
+                        resolve();
+                    }
+                })
+            );
+            const popup = window.open(url.href);
+            await received;
+            popup.close();
+            println(`${name}:`);
+            for (const world of ["content script", "page"]) {
+                for (const line of reports[world]) println(`  ${world}, ${line}`);
+            }
+        }
+    });
+</script>

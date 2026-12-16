@@ -66,7 +66,7 @@ public:
     virtual void die() override;
 
     void request_file(Web::PageId page_id, Web::FileRequest);
-    void request_extension_resource(Web::PageId page_id, URL::URL const&, StringView method, Optional<Web::HTML::CrossProcessId> client_document_id, Optional<URL::URL> const& document_url, Optional<URL::URL> const& url_that_redirected, StringView web_request_type, Web::PageClient::ExtensionResourceCallback);
+    void request_extension_resource(Web::PageId page_id, URL::URL const&, StringView method, Optional<Web::HTML::CrossProcessId> client_document_id, bool has_origin_of_url_unlike_client, Optional<URL::URL> const& document_url, Optional<URL::URL> const& url_that_redirected, StringView web_request_type, Web::PageClient::ExtensionResourceCallback);
     void drop_requested_extension_resources(Web::PageId page_id);
     void request_file_for_webdriver(Web::PageId page_id, u64 command_id, Web::FileRequest);
 

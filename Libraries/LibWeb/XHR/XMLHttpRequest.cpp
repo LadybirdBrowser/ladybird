@@ -72,7 +72,7 @@ bool web_xhr_is_forbidden_method(ReadonlyBytes method);
 void web_xhr_normalize_method(ReadonlyBytes method, void* bytes, void (*on_bytes)(void*, ReadonlyBytes));
 bool web_xhr_document_is_html_document(DOM::Document const& document);
 Fetch::Infrastructure::Body* web_xhr_document_as_body(Streams::ReadableStream& stream, DOM::Document& document);
-Fetch::Infrastructure::Request* web_xhr_create_request(HTML::EnvironmentSettingsObject*, RequestABI const*);
+Fetch::Infrastructure::Request* web_xhr_create_request(HTML::EnvironmentSettingsObject*, Bindings::HostDefined const*, RequestABI const*);
 Fetch::Infrastructure::FetchController* web_xhr_fetch(HTML::EnvironmentSettingsObject&, Fetch::Infrastructure::Request*, void* xhr, void* sync_send, u64 request_body_length);
 void web_xhr_incrementally_read_body(HTML::EnvironmentSettingsObject&, Fetch::Infrastructure::ResponseView*, void* xhr, Fetch::Infrastructure::Request*, u64 length);
 void web_xhr_pause_until_sync_send_is_over(void* sync_send);
@@ -115,7 +115,8 @@ Fetch::Infrastructure::Body* web_xhr_document_as_body(Streams::ReadableStream& s
 }
 
 // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
-Fetch::Infrastructure::Request* web_xhr_create_request(HTML::EnvironmentSettingsObject* settings_object, RequestABI const* request_abi)
+// NB: The host defined data is that of this's relevant realm.
+Fetch::Infrastructure::Request* web_xhr_create_request(HTML::EnvironmentSettingsObject* settings_object, Bindings::HostDefined const* host_defined, RequestABI const* request_abi)
 {
     auto& relevant_settings_object = *settings_object;
 
@@ -171,6 +172,8 @@ Fetch::Infrastructure::Request* web_xhr_create_request(HTML::EnvironmentSettings
     // initiator type
     //    "xmlhttprequest".
     request->set_initiator_type(Fetch::Infrastructure::Request::InitiatorType::XMLHttpRequest);
+
+    Fetch::Fetching::give_request_origin_of_wrapper_world(*request, *host_defined);
 
     return &request.leak_ref();
 }

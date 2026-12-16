@@ -1,0 +1,16 @@
+content-script-own-files:
+  content script, own file, same-origin: 200 basic { "ok": true }
+  content script, own file, cors: 200 basic { "ok": true }
+  content script, own file, XMLHttpRequest: 200 { "ok": true }
+  content script, other extension's file, same-origin: TypeError: Request with 'same-origin' mode must have same URL and request origin
+  content script, other extension's file, cors: TypeError: Load failed: The extension has no such file
+  page, own file, same-origin: TypeError: Request with 'same-origin' mode must have same URL and request origin
+  page, own file, cors: TypeError: Load failed: The extension has no such file
+content-script-own-files-v3:
+  content script, own file, same-origin: TypeError: Request with 'same-origin' mode must have same URL and request origin
+  content script, own file, cors: TypeError: Load failed: The extension has no such file
+  content script, own file, XMLHttpRequest: error
+  content script, other extension's file, same-origin: TypeError: Request with 'same-origin' mode must have same URL and request origin
+  content script, other extension's file, cors: TypeError: Load failed: The extension has no such file
+  page, own file, same-origin: TypeError: Request with 'same-origin' mode must have same URL and request origin
+  page, own file, cors: TypeError: Load failed: The extension has no such file

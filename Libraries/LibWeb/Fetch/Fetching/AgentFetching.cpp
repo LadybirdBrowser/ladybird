@@ -39,6 +39,7 @@
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestTimingInfo.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
+#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/RustFFI.h>
@@ -921,6 +922,15 @@ GC::Ptr<Infrastructure::Body> adopt_navigation_response_body(HTML::EnvironmentSe
         .body_channel = body_pump->channel(),
     });
     return create_body_view(settings_object, response);
+}
+
+// AD-HOC: See Bindings::WrapperWorld::origin().
+void give_request_origin_of_wrapper_world(Infrastructure::Request& request, Bindings::HostDefined const& host_defined)
+{
+    if (auto const& world_origin = host_defined.wrapper_world->origin(); world_origin.has_value()
+        && request.origin().has<Infrastructure::Request::Origin>()
+        && request.url().origin().is_same_origin(*world_origin))
+        request.set_origin(*world_origin);
 }
 
 void clear_http_memory_cache()

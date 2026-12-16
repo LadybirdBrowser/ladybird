@@ -80,7 +80,11 @@ unsafe extern "C" {
     );
     fn web_xhr_document_is_html_document(document: *mut c_void) -> bool;
     fn web_xhr_document_as_body(stream: *mut c_void, document: *mut c_void) -> *mut c_void;
-    fn web_xhr_create_request(settings_object: *mut c_void, request: *const RequestAbi<'_>) -> *mut c_void;
+    fn web_xhr_create_request(
+        settings_object: *mut c_void,
+        host_defined: *mut c_void,
+        request: *const RequestAbi<'_>,
+    ) -> *mut c_void;
     fn web_xhr_fetch(
         settings_object: *mut c_void,
         request: *mut c_void,
@@ -1433,9 +1437,18 @@ impl XMLHttpRequest {
                 use_url_credentials: request_url.includes_credentials(),
             };
             let settings_object = relevant_settings_object(associated_realm.global_object());
-            // SAFETY: The settings object is live, the fields are lent for the call, and LibWeb hands over a reference
-            //         to the request.
-            unsafe { CppRequest::adopt(web_xhr_create_request(settings_object.as_ptr(), &raw const request)) }
+            let host_defined = associated_realm
+                .host_defined()
+                .expect("a realm of LibWeb has host defined data");
+            // SAFETY: The settings object and the host defined data are live, the fields are lent for the call, and
+            //         LibWeb hands over a reference to the request.
+            unsafe {
+                CppRequest::adopt(web_xhr_create_request(
+                    settings_object.as_ptr(),
+                    host_defined.as_ptr(),
+                    &raw const request,
+                ))
+            }
         };
 
         // 7. Unset this’s upload complete flag.

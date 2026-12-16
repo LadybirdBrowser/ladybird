@@ -172,7 +172,7 @@ void PageHost::request_file(Web::FileRequest request)
 }
 
 // NB: The Hub knows the worker that asks, so it needs no document.
-void PageHost::request_extension_resource(URL::URL const& url, StringView method, Optional<Web::HTML::CrossProcessId>, Optional<URL::URL> const&, Optional<URL::URL> const& url_that_redirected, StringView web_request_type, ExtensionResourceCallback on_complete)
+void PageHost::request_extension_resource(URL::URL const& url, StringView method, Optional<Web::HTML::CrossProcessId>, bool, Optional<URL::URL> const&, Optional<URL::URL> const& url_that_redirected, StringView web_request_type, ExtensionResourceCallback on_complete)
 {
     m_client.request_extension_resource(url, method, url_that_redirected, web_request_type, move(on_complete));
 }
