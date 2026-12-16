@@ -2008,17 +2008,6 @@ impl<'z> Graph<'z> {
         core::iter::successors(Some(id), |id| self.frame_state(*id).parent)
     }
 
-    /// The values `node` uses: its inputs, then the values of its frame
-    /// state.
-    pub fn used_values<'a>(&'a self, node: NodeId, work: &'a Zone) -> impl Iterator<Item = NodeId> + 'a {
-        let data = self.node(node);
-        data.inputs.iter().copied().chain(
-            data.frame_state
-                .into_iter()
-                .flat_map(move |id| self.frame_state_values(id, work).map(|(_, value)| value)),
-        )
-    }
-
     /// The values that code `node` runs may read through the legacy
     /// `arguments` of the frames of its frame state chain for which
     /// `frames` holds.

@@ -218,15 +218,6 @@ pub mod translate {
     pub fn resolve_deferred_arguments(_vm: &Vm, _frame: &ExecutionContext) {}
 }
 
-pub mod snapshot {
-    use crate::layout::cell::{CellHeader, Gc};
-    use crate::layout::function_object::EcmascriptFunctionObject;
-
-    pub fn ecmascript_function(_cell: Option<Gc<CellHeader>>) -> Option<Gc<EcmascriptFunctionObject>> {
-        unreachable!("nothing collects call feedback");
-    }
-}
-
 pub mod calls {
     use super::Vm;
     use crate::bytecode::op;
