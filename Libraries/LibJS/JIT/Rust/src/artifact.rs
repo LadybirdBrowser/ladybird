@@ -1028,10 +1028,6 @@ impl<'a, W: Word> SiteView<'a, W> {
             properties,
         }
     }
-
-    pub fn objects(self) -> impl ExactSizeIterator<Item = ObjectView<'a, W>> {
-        (0..self.object_count()).map(move |index| self.object(index))
-    }
 }
 
 /// The frames of a site, innermost first.
