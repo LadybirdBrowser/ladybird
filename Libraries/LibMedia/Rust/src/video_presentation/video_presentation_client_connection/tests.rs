@@ -298,13 +298,11 @@ fn a_dead_client_connection_is_not_reached_by_its_sinks_and_frames() {
     drop(test);
 }
 
-// The host keeps the sink it was handed when a misbehaving server makes an edge ready again, so nothing that the
-// replacement sink does reaches the host.
 #[test]
-fn a_sink_replacing_the_hosts_sink_hands_the_host_no_effects() {
+fn a_server_that_makes_an_edge_ready_again_is_disconnected() {
     let mut test = TestClient::create();
     let clock = AnchoredClock::new(Duration::zero(), MediaTimeProgression::Stopped);
-    let (_, edge_id, sink) = test.create_ticking_edge(&clock);
+    let (_, edge_id, _sink) = test.create_ticking_edge(&clock);
 
     test.peer
         .post(client_messages::VideoEdgeReady {
@@ -312,22 +310,6 @@ fn a_sink_replacing_the_hosts_sink_hands_the_host_no_effects() {
             time_reader: clock.reader(),
         })
         .unwrap();
-    assert!(matches!(
-        test.next_message_from_client(),
-        video_presentation_server::Message::RequestSeek(request_seek) if request_seek.edge_id == edge_id
-    ));
-    assert!(matches!(
-        test.next_message_from_client(),
-        video_presentation_server::Message::RequestStart(request_start) if request_start.edge_id == edge_id
-    ));
-
-    test.lend_frame(edge_id, 1, 1, Duration::zero());
-    let video_presentation_server::Message::NotifySinkResize(notify_sink_resize) = test.next_message_from_client()
-    else {
-        panic!("Expected the replacement sink to present the frame");
-    };
-    assert_eq!(notify_sink_resize.edge_id, edge_id);
-    test.pump();
+    test.pump_until(|test| test.is_closed);
     assert!(test.client.take_effects().is_empty());
-    assert!(sink.current_frame().is_none());
 }

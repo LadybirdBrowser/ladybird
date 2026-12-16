@@ -408,8 +408,12 @@ impl video_presentation_client::Handler for ConnectionState {
 
     fn video_edge_ready(&mut self, message: client_messages::VideoEdgeReady) -> Result<(), Misbehavior> {
         let client_messages::VideoEdgeReady { edge_id, time_reader } = message;
-        if !self.shared.edge_states.lock().unwrap().contains_key(&edge_id) {
-            return Ok(());
+        let edge_is_ready = match self.shared.edge_states.lock().unwrap().get(&edge_id) {
+            Some(edge_state) => edge_state.consumer.is_some(),
+            None => return Ok(()),
+        };
+        if edge_is_ready {
+            return Err(Misbehavior("video_edge_ready: edge is already ready"));
         }
 
         let weak_connection = self.weakable.make_weak_ref();
@@ -452,39 +456,29 @@ impl video_presentation_client::Handler for ConnectionState {
         let input: Arc<dyn VideoProducer> = consumer.clone();
         sink.connect_input(&input).unwrap();
 
-        let (handle, ticking, has_reported_ready) = {
+        let (handle, ticking) = {
             let mut edge_states = self.shared.edge_states.lock().unwrap();
             let Some(edge_state) = edge_states.get_mut(&edge_id) else {
                 return Ok(());
             };
             edge_state.time_reader = Some(time_reader);
-            let replaced_consumer = edge_state.consumer.replace(consumer);
-            let replaced_sink = edge_state.sink.replace(sink.clone());
-            let has_reported_ready = edge_state.reported_sink.is_some();
-            if !has_reported_ready {
-                edge_state.reported_sink = Some(Arc::downgrade(&sink));
-            }
-            let ticking = edge_state.ticking;
-            let handle = edge_state.handle;
-            drop(edge_states);
-            drop(replaced_consumer);
-            drop(replaced_sink);
-            (handle, ticking, has_reported_ready)
+            edge_state.consumer = Some(consumer);
+            edge_state.sink = Some(sink.clone());
+            edge_state.reported_sink = Some(Arc::downgrade(&sink));
+            (edge_state.handle, edge_state.ticking)
         };
-        if !has_reported_ready {
-            self.shared
-                .effects
-                .lock()
-                .unwrap()
-                .push(VideoPresentationClientEffect::SinkReady {
-                    handle,
-                    sink: VideoPresentationSink {
-                        sink: sink.clone(),
-                        edge_id,
-                        weak_connection,
-                    },
-                });
-        }
+        self.shared
+            .effects
+            .lock()
+            .unwrap()
+            .push(VideoPresentationClientEffect::SinkReady {
+                handle,
+                sink: VideoPresentationSink {
+                    sink: sink.clone(),
+                    edge_id,
+                    weak_connection,
+                },
+            });
         if let Some(ticking) = ticking {
             sink.set_ticking(ticking);
         }
