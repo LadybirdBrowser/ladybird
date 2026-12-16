@@ -7,9 +7,9 @@ register: "refused"
 denied: {"result":false}
 contains: {"result":false}
 allowed: {"result":[true,true,"object"]}
-onAdded: {"permissions":["cookies"],"origins":["*://other.localhost/*"]}
+onAdded: {"permissions":["cookies"],"origins":["*://other.localhost/*"],"data_collection":[]}
 contains: {"result":true}
-getAll: {"result":{"permissions":["storage","webRequest","cookies"],"origins":["*://required.localhost/*","*://other.localhost/*"]}}
+getAll: {"result":{"permissions":["storage","webRequest","cookies"],"origins":["*://required.localhost/*","*://other.localhost/*"],"data_collection":[]}}
 fetch: "read"
 register: "registered"
 cookies API of a new page: true
@@ -19,7 +19,7 @@ register a user script for good: {"result":"registered"}
 user script injected: true
 injected: true
 allowed to block: {"result":true}
-onAdded: {"permissions":["webRequestBlocking"],"origins":[]}
+onAdded: {"permissions":["webRequestBlocking"],"origins":[],"data_collection":[]}
 hold: {"result":"holding"}
 remove host while held: {"result":true}
 held fetch: "data"
@@ -34,18 +34,18 @@ filtered fetch: "data"
 listen: {"result":"listening"}
 fetch while blocking: "blocked"
 remove blocking: {"result":true}
-onRemoved: {"permissions":["webRequestBlocking"],"origins":[]}
+onRemoved: {"permissions":["webRequestBlocking"],"origins":[],"data_collection":[]}
 fetch after remove: "read"
 allowed to hide: {"result":true}
-onAdded: {"permissions":["tabHide"],"origins":[]}
-onAdded in a frozen page: {"permissions":["tabHide"],"origins":[]}
+onAdded: {"permissions":["tabHide"],"origins":[],"data_collection":[]}
+onAdded in a frozen page: {"permissions":["tabHide"],"origins":[],"data_collection":[]}
 hide: {"result":["function","function"]}
 hide in a frozen page: {"result":["undefined","function"]}
 remove hiding: {"result":true}
-onRemoved: {"permissions":["tabHide"],"origins":[]}
+onRemoved: {"permissions":["tabHide"],"origins":[],"data_collection":[]}
 hide after remove: {"result":["undefined","undefined"]}
 remove: {"result":true}
-onRemoved: {"permissions":["cookies"],"origins":["*://other.localhost/*"]}
+onRemoved: {"permissions":["cookies"],"origins":["*://other.localhost/*"],"data_collection":[]}
 cookies API after remove: {"result":["undefined","undefined"]}
 contains: {"result":false}
 fetch: "Request with 'cors' response tainting failed CORS check"

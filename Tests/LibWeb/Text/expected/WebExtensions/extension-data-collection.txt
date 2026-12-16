@@ -1,0 +1,15 @@
+getAll: {"result":{"permissions":[],"origins":[],"data_collection":["locationInfo"]}}
+contains required: {"result":true}
+request of what is required: {"result":true}
+request of what is not optional: {"error":"Cannot request data collection permission healthInfo since it was not declared in data_collection_permissions.optional"}
+denied: {"result":false}
+contains: {"result":false}
+allowed: {"result":true}
+onAdded: {"permissions":[],"origins":[],"data_collection":["searchTerms"]}
+contains: {"result":true}
+getAll: {"result":{"permissions":[],"origins":[],"data_collection":["locationInfo","searchTerms"]}}
+request again: {"result":true}
+remove required: {"error":"You cannot remove required permissions"}
+remove: {"result":true}
+onRemoved: {"permissions":[],"origins":[],"data_collection":["searchTerms"]}
+getAll: {"result":{"permissions":[],"origins":[],"data_collection":["locationInfo"]}}

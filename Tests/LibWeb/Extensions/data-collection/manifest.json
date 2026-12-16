@@ -1,0 +1,14 @@
+{
+    "manifest_version": 2,
+    "name": "Data collection test extension",
+    "version": "1.0",
+    "browser_specific_settings": {
+        "gecko": {
+            "data_collection_permissions": {
+                "required": ["locationInfo"],
+                "optional": ["searchTerms", "technicalAndInteraction"]
+            }
+        }
+    },
+    "web_accessible_resources": ["page.html", "page.js"]
+}

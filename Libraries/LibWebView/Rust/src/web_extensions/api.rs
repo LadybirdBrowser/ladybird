@@ -689,6 +689,7 @@ mod tests {
     static NO_PERMISSIONS: Permissions = Permissions {
         api: Vec::new(),
         hosts: Vec::new(),
+        data_collection: Vec::new(),
     };
 
     fn context(storage: Option<&mut ExtensionStorage>) -> Context<'_> {
@@ -875,7 +876,7 @@ mod tests {
         };
         let native_messaging = Permissions {
             api: vec!["nativeMessaging".to_owned()],
-            hosts: vec![],
+            ..Permissions::default()
         };
         let not_found = Answer::Error("Specified native messaging host not found.".to_owned());
         assert_eq!(
