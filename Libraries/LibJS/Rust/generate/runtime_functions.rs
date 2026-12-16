@@ -62,11 +62,11 @@ impl<'a> Record<'a> {
         if let Some((array, count)) = &self.array {
             let _ = writeln!(
                 out,
-                "    // SAFETY: The interpreter stores the instruction's {count} operands after the record."
+                "    // SAFETY: The interpreter stores the instruction's {count} operands after the record, and does not change them\n    //         during the call."
             );
             let _ = writeln!(
                 out,
-                "    let {array} = unsafe {{ ak::slice_from_raw_parts_mut((&raw mut (*values).{array}).cast::<Value>(), instruction.{count} as usize) }};"
+                "    let {array} = unsafe {{ ak::slice_from_raw_parts((&raw const (*values).{array}).cast::<Value>(), instruction.{count} as usize) }};"
             );
         }
         if !self.layout.fields.is_empty() {
