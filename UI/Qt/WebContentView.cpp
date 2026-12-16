@@ -916,6 +916,18 @@ QVariant WebContentView::inputMethodQuery(Qt::InputMethodQuery query) const
     return WebContentViewBase::inputMethodQuery(query);
 }
 
+void WebContentView::enterEvent(QEnterEvent* event)
+{
+    WebContentViewBase::enterEvent(event);
+    // A pointer that enters a child, such as an overlay covering the page, enters this view too.
+    if (childAt(event->position().toPoint()))
+        return;
+    // Synthesize a move event when the content is entered so that the window being focused on macOS triggers a hover
+    // change.
+    QMouseEvent move_event { QEvent::MouseMove, event->position(), event->globalPosition(), Qt::NoButton, QGuiApplication::mouseButtons(), QGuiApplication::keyboardModifiers() };
+    mouseMoveEvent(&move_event);
+}
+
 void WebContentView::leaveEvent(QEvent* event)
 {
     // NB: A locked pointer does not leave, even as the cursor is moved back to the middle of the view.

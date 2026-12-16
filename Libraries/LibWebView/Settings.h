@@ -189,6 +189,9 @@ enum class ConfigVariableID : u8 {
     AllowUnsignedExtensions,
     OfferToTrustSelfSignedCertificates,
     OfferToTrustInvalidCertificates,
+#if defined(AK_OS_MACOS)
+    IgnorePointerInBackgroundWindows,
+#endif
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
     UpdateCheckInterval,
 #endif

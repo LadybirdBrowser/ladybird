@@ -100,6 +100,8 @@ public:
     Function<void(Vector<URL::URL> const&)> on_new_tab;
     Function<void(Vector<URL::URL> const&, WebView::IsPrivate)> on_new_window;
     static WebView::Settings& settings() { return *s_the->m_settings; }
+    // Windows can be shown before the settings are known, as the one that asks about an unresponsive browser.
+    static bool has_settings() { return s_the && s_the->m_settings; }
     static Bookmarks& bookmarks() { return *s_the->m_bookmarks; }
     static BackgroundTabLoader& background_tab_loader();
     static BookmarkStore& bookmark_store() { return *s_the->m_bookmark_store; }

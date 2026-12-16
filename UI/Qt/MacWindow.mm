@@ -15,7 +15,9 @@
 #include <QApplication>
 #include <QColor>
 #include <QCoreApplication>
+#include <QCursor>
 #include <QDrag>
+#include <QEnterEvent>
 #include <QGuiApplication>
 #include <QMargins>
 #include <QMetaObject>
@@ -25,8 +27,11 @@
 #include <QWheelEvent>
 #include <QWidget>
 #include <QWindow>
+#include <UI/Qt/Application.h>
+#include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/WebContentView.h>
 #include <qpa/qplatformwindow_p.h>
+#include <qpa/qwindowsysteminterface.h>
 
 #import <Cocoa/Cocoa.h>
 #import <IOSurface/IOSurface.h>
@@ -34,6 +39,9 @@
 #import <UI/Qt/DictionaryLookup.h>
 #import <dlfcn.h>
 #import <objc/runtime.h>
+
+// This needs AppKit's types to be declared first.
+#include <QtGui/private/qapplekeymapper_p.h>
 
 @interface LadybirdWindowControlOffsetObserver : NSObject
 {
@@ -329,12 +337,80 @@ static void handle_quick_look_in_qt_views()
         method_setImplementation(method, reinterpret_cast<IMP>(qt_view_quick_look_with_event));
 }
 
+static bool background_windows_ignore_pointer()
+{
+    if (!Application::has_settings())
+        return WebView::config_variable_definition(WebView::ConfigVariableID::IgnorePointerInBackgroundWindows).default_value.as_bool();
+    return Application::settings().config_variable_as_bool(WebView::ConfigVariableID::IgnorePointerInBackgroundWindows);
+}
+
+static QWidget* native_widget_at(NSWindow* window, NSPoint location_in_window)
+{
+    auto* content_view = window.contentView;
+    if (!content_view)
+        return nullptr;
+
+    auto point = [content_view convertPoint:location_in_window fromView:nil];
+    for (auto* view = [content_view hitTest:point]; view; view = view.superview) {
+        if (auto* widget = QWidget::find(reinterpret_cast<WId>(view)))
+            return widget;
+    }
+    return nullptr;
+}
+
+static QPointer<QWindow> s_window_under_mouse_while_inactive;
+
+// Qt ignores mouse movement while Ladybird is inactive. Where windows in the background react to the pointer, Qt hears
+// of the movement here, as it does of that over an active window.
+static void pass_mouse_movement_to_qt_while_inactive(NSEvent* event)
+{
+    if (NSApp.active) {
+        s_window_under_mouse_while_inactive = nullptr;
+        return;
+    }
+
+    if (event.type == NSEventTypeMouseExited) {
+        auto window = s_window_under_mouse_while_inactive;
+        if (!window)
+            return;
+        auto* native_widget = QWidget::find(window->winId());
+        if (native_widget && event.window != appkit_view_of(*native_widget).window)
+            return;
+        s_window_under_mouse_while_inactive = nullptr;
+        QWindowSystemInterface::handleLeaveEvent(window);
+        return;
+    }
+
+    if (event.type != NSEventTypeMouseMoved || !event.window)
+        return;
+
+    auto* native_widget = native_widget_at(event.window, event.locationInWindow);
+    auto* window = native_widget ? native_widget->windowHandle() : nullptr;
+    auto point = window ? widget_point_at(*native_widget, event.locationInWindow) : Optional<QPointF> {};
+    if (!point.has_value())
+        return;
+    auto global_point = native_widget->mapToGlobal(*point);
+
+    if (window != s_window_under_mouse_while_inactive) {
+        QWindowSystemInterface::handleEnterLeaveEvent(window, s_window_under_mouse_while_inactive, *point, global_point);
+        s_window_under_mouse_while_inactive = window;
+    }
+    auto modifiers = QAppleKeyMapper::fromCocoaModifiers(event.modifierFlags);
+    QWindowSystemInterface::handleMouseEvent(window, *point, global_point, Qt::NoButton, Qt::NoButton, QEvent::MouseMove, modifiers);
+}
+
 static QPointer<WebContentView> s_view_following_mouse_while_inactive;
 
 // Qt ignores mouse movement while Ladybird is inactive, so it is passed on here to a view that follows it anyway.
 static void follow_mouse_while_inactive(NSEvent* event)
 {
-    if (!event || NSApp.active)
+    if (!event)
+        return;
+    if (!background_windows_ignore_pointer()) {
+        pass_mouse_movement_to_qt_while_inactive(event);
+        return;
+    }
+    if (NSApp.active)
         return;
 
     if (event.type == NSEventTypeMouseExited) {
@@ -360,6 +436,171 @@ static void follow_mouse_while_inactive(NSEvent* event)
     s_view_following_mouse_while_inactive = view;
     QMouseEvent move_event { QEvent::MouseMove, *point, view->mapToGlobal(*point), Qt::NoButton, Qt::NoButton, Qt::NoModifier };
     QCoreApplication::sendEvent(view, &move_event);
+}
+
+// Popups, tool windows and the like are part of the window they belong to, and never in the background themselves.
+static bool can_be_in_background(Qt::WindowType type)
+{
+    return type == Qt::Window || type == Qt::Dialog;
+}
+
+// AppKit asks this of the view under a press that brings its window forward. Only a press that moves the window does
+// anything else.
+static bool accepts_first_mouse(NSView* view, NSEvent* event)
+{
+    if (!event || event.type != NSEventTypeLeftMouseDown)
+        return true;
+    if (!background_windows_ignore_pointer())
+        return true;
+    auto* widget = QWidget::find(reinterpret_cast<WId>(view));
+    if (!widget || !can_be_in_background(widget->window()->windowType()))
+        return true;
+    auto point = widget_point_at(*widget, event.locationInWindow);
+    if (!point.has_value())
+        return true;
+
+    // Qt looks for the widget a press goes to from the top of the window, past native widgets that take no mouse events.
+    auto* top_level = widget->window();
+    auto position = widget->mapTo(top_level, point->toPoint());
+    auto* pressed_widget = top_level->childAt(position);
+    if (!pressed_widget)
+        return left_press_moves_window(*top_level, position);
+    return left_press_moves_window(*pressed_widget, pressed_widget->mapFrom(top_level, position));
+}
+
+static bool s_first_mouse_down_was_refused = false;
+
+static void refuse_first_mouse_in_qt_views()
+{
+    auto view_class = NSClassFromString(@"QNSView");
+    if (!view_class)
+        return;
+    auto selector = @selector(acceptsFirstMouse:);
+    auto* method = class_getInstanceMethod(view_class, selector);
+    if (!method)
+        return;
+
+    auto original_accepts_first_mouse = reinterpret_cast<BOOL (*)(id, SEL, NSEvent*)>(method_getImplementation(method));
+    auto implementation = imp_implementationWithBlock(^BOOL(NSView* receiver, NSEvent* event) {
+        if (!original_accepts_first_mouse(receiver, selector, event))
+            return NO;
+        if (accepts_first_mouse(receiver, event))
+            return YES;
+        s_first_mouse_down_was_refused = true;
+        return NO;
+    });
+    method_setImplementation(method, implementation);
+}
+
+// AppKit still sends the drags and the release of a press it kept from a view, which Qt would take for a click's.
+static bool is_rest_of_refused_first_click(NSEvent* event)
+{
+    if (!s_first_mouse_down_was_refused)
+        return false;
+    switch (event.type) {
+    case NSEventTypeLeftMouseDown:
+        s_first_mouse_down_was_refused = false;
+        return false;
+    case NSEventTypeLeftMouseDragged:
+        return true;
+    case NSEventTypeLeftMouseUp:
+        s_first_mouse_down_was_refused = false;
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool is_in_background(QWindow const& window)
+{
+    auto const* top_level = &window;
+    while (auto const* parent = top_level->parent())
+        top_level = parent;
+    return can_be_in_background(top_level->type()) && !top_level->isActive();
+}
+
+// Qt keeps the pointer from the windows of an inactive application only. A window behind another of Ladybird's is in
+// the background too.
+class LadybirdBackgroundWindowPointerFilter final : public QObject {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    LadybirdBackgroundWindowPointerFilter()
+    {
+        connect(qGuiApp, &QGuiApplication::focusWindowChanged, this, [] {
+            if (!background_windows_ignore_pointer())
+                return;
+            leave_windows_in_background();
+            enter_window_under_pointer();
+        });
+    }
+
+    virtual bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() != QEvent::Enter && event->type() != QEvent::Leave && event->type() != QEvent::MouseMove)
+            return false;
+        if (!watched->isWindowType())
+            return false;
+        // Qt has a window that the pointer leaves for a child window send the enter to the child's widgets itself.
+        // The leave that tells a window it went to the background is not from the system.
+        if (event->type() == QEvent::Leave && !event->spontaneous())
+            return false;
+        // A drag goes on over whatever it reaches.
+        if (event->type() == QEvent::MouseMove && static_cast<QMouseEvent&>(*event).buttons() != Qt::NoButton)
+            return false;
+        return background_windows_ignore_pointer() && is_in_background(static_cast<QWindow&>(*watched));
+    }
+
+    static void leave_windows_in_background()
+    {
+        for (auto* top_level : QApplication::topLevelWidgets()) {
+            auto* top_level_window = top_level->windowHandle();
+            if (!top_level->underMouse() || !top_level_window || !is_in_background(*top_level_window))
+                continue;
+
+            // The widgets under the pointer are each other's ancestors. The window of the innermost native one hears
+            // of the leave, and tells the rest.
+            auto* window_to_leave = top_level_window;
+            int depth_of_window_to_leave = 0;
+            for (auto* widget : top_level->findChildren<QWidget*>()) {
+                if (!widget->underMouse() || !widget->internalWinId() || widget->window() != top_level)
+                    continue;
+                int depth = 0;
+                for (auto* ancestor = widget->parentWidget(); ancestor; ancestor = ancestor->parentWidget())
+                    depth++;
+                if (depth > depth_of_window_to_leave && widget->windowHandle()) {
+                    window_to_leave = widget->windowHandle();
+                    depth_of_window_to_leave = depth;
+                }
+            }
+
+            QEvent leave_event { QEvent::Leave };
+            QCoreApplication::sendEvent(window_to_leave, &leave_event);
+        }
+    }
+
+private:
+    // The pointer may rest over a window that comes forward, and no move follows to say that it is there.
+    static void enter_window_under_pointer()
+    {
+        auto position = QCursor::pos();
+        auto* widget = QApplication::widgetAt(position);
+        if (!widget || widget->underMouse())
+            return;
+        auto* native_widget = widget->internalWinId() ? widget : widget->nativeParentWidget();
+        auto* window = native_widget ? native_widget->windowHandle() : nullptr;
+        if (!window || is_in_background(*window))
+            return;
+
+        QEnterEvent enter_event { native_widget->mapFromGlobal(QPointF { position }), native_widget->window()->mapFromGlobal(QPointF { position }), QPointF { position } };
+        QCoreApplication::sendEvent(window, &enter_event);
+    }
+};
+
+void appkit_background_window_pointer_setting_changed()
+{
+    if (background_windows_ignore_pointer())
+        LadybirdBackgroundWindowPointerFilter::leave_windows_in_background();
 }
 
 // AppKit reports no more than whether a scroll event ends the fingers' part of a gesture, but the HID event behind it
@@ -496,6 +737,9 @@ public:
         record_appkit_scroll_momentum_transition(event);
         record_appkit_scroll_event_of_fingers(event);
 
+        if (is_rest_of_refused_first_click(event))
+            return true;
+
         if (perform_force_click_look_up(event))
             return true;
 
@@ -522,7 +766,9 @@ void install_appkit_event_capture()
 
     if (auto* application = QCoreApplication::instance()) {
         application->installNativeEventFilter(filter);
+        application->installEventFilter(new LadybirdBackgroundWindowPointerFilter);
         handle_quick_look_in_qt_views();
+        refuse_first_mouse_in_qt_views();
         installed = true;
     }
 }

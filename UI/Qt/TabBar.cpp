@@ -3596,6 +3596,7 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     recreate_icons();
 
     m_tab_bar_row = new QWidget(this);
+    m_tab_bar_row->setProperty(MOVES_WINDOW_ON_PRESS_PROPERTY, true);
     m_tab_bar_row->setObjectName("LadybirdTabStrip");
     m_tab_bar_row->setAcceptDrops(true);
     m_tab_bar_row_layout = new QHBoxLayout(m_tab_bar_row);
@@ -3613,6 +3614,7 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     m_vertical_tabs_content->installEventFilter(this);
 
     m_vertical_tab_bar_column = new QWidget(this);
+    m_vertical_tab_bar_column->setProperty(MOVES_WINDOW_ON_PRESS_PROPERTY, true);
     m_vertical_tab_bar_column->setObjectName("LadybirdVerticalTabBar");
     m_vertical_tab_bar_column->setAcceptDrops(true);
 #if defined(AK_OS_MACOS)

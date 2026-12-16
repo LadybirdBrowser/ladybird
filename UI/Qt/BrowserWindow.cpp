@@ -114,6 +114,15 @@ static bool is_empty_window_drag_region(QWidget const& widget, QPoint position)
     return widget.property(WINDOW_DRAG_REGION_PROPERTY).toBool() && widget.childAt(position) == nullptr;
 }
 
+bool left_press_moves_window(QWidget const& widget, QPoint position)
+{
+    if (widget.childAt(position) != nullptr)
+        return false;
+    if (auto const* tab_bar = as_if<TabBar>(widget))
+        return !tab_bar->has_tab_at(position);
+    return widget.property(WINDOW_DRAG_REGION_PROPERTY).toBool() || widget.property(MOVES_WINDOW_ON_PRESS_PROPERTY).toBool();
+}
+
 FullscreenMode::FullscreenMode(BrowserWindow* window, ExclusiveAccessToast* toast)
     : QObject(window)
     , m_window(window)

@@ -123,6 +123,8 @@ public:
     // A horizontal tab that closes shrinks away as the others close the gap.
     void prepare_for_tab_removal(int index);
 
+    bool has_tab_at(QPoint const& position) const { return tab_index_at(position) >= 0; }
+
     int drop_index_at(QPoint const&) const;
     void update_drop_preview(QPoint const&);
     void hide_drop_preview();
