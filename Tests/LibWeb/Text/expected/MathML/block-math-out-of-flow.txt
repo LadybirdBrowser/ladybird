@@ -1,0 +1,4 @@
+absolute auto: 160, box 30,30 30x12
+absolute 9px auto auto 17px: 160, box 47,39 30x12
+fixed auto: 160, box 30,30 30x12
+fixed 9px auto auto 17px: 160, box 17,9 30x12

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    div { width: 400px; }
+    mtd { padding: 0; }
+</style>
+<div>
+    <math display="block">
+        <mtable>
+            <mtr>
+                <mtd><mspace width="100px" height="10px"></mspace></mtd>
+            </mtr>
+        </mtable>
+    </math>
+</div>
+<script>
+    test(() => {
+        const math = document.querySelector("math");
+        const table = math.firstElementChild;
+        for (const direction of ["ltr", "rtl"]) {
+            math.setAttribute("dir", direction);
+            const outer = math.getBoundingClientRect();
+            const inner = table.getBoundingClientRect();
+            println(`${direction}: ${inner.left - outer.left} ${outer.right - inner.right}`);
+        }
+    });
+</script>

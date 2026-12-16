@@ -1205,6 +1205,21 @@ struct CommittedLinkHolder {
 }
 
 #[derive(Clone)]
+struct MathLayoutFacts {
+    kind: super::math_formatting_context::MathLayoutKind,
+    inline_children_support_math_layout: std::sync::OnceLock<bool>,
+}
+
+impl MathLayoutFacts {
+    fn new(kind: super::math_formatting_context::MathLayoutKind) -> Self {
+        Self {
+            kind,
+            inline_children_support_math_layout: std::sync::OnceLock::new(),
+        }
+    }
+}
+
+#[derive(Clone)]
 pub(crate) struct LayoutNodeArena {
     chunks: ForkVec<Box<Chunk>>,
     tree_shape: TreeShape,
@@ -1319,8 +1334,7 @@ pub(crate) struct LayoutNodeArena {
     text_slots: TextSlots,
     pub(super) searchable_text: crate::fork::ForkReset<Option<Vec<super::text_queries::MappedText>>>,
     replaced_content_facts: CowVec<ReplacedContentFactsSlot, REPLACED_CONTENT_FACTS_PER_CHUNK>,
-    /// The layout kind of each row built for a MathML element, from its tag name.
-    math_layout_kinds: CowMap<NodeSlotId, super::math_formatting_context::MathLayoutKind>,
+    math_layout_facts: CowMap<NodeSlotId, MathLayoutFacts>,
     replaced_paint_facts: Arc<crate::painting::replaced_paint_facts::ReplacedPaintFactsTable>,
     layer_image_paint_facts: Arc<crate::painting::layer_image_paint_facts::LayerImagePaintFactsTable>,
     svg_paint_resources: crate::painting::svg_paint_resources::SvgPaintResources,
@@ -1536,7 +1550,7 @@ impl LayoutNodeArena {
             text_slots: TextSlots::default(),
             searchable_text: Default::default(),
             replaced_content_facts: CowVec::default(),
-            math_layout_kinds: Default::default(),
+            math_layout_facts: Default::default(),
             replaced_paint_facts: Default::default(),
             layer_image_paint_facts: Default::default(),
             svg_paint_resources: crate::painting::svg_paint_resources::SvgPaintResources::default(),
@@ -2067,7 +2081,7 @@ impl LayoutNodeArena {
         self.display_contents_text_wrappers.remove(&id);
         self.memo_invalidations.note_slot_freed(index);
         self.remove_layout_update_flag_node(id);
-        self.math_layout_kinds.remove(&id);
+        self.math_layout_facts.remove(&id);
         if self.replaced_paint_facts.contains_key(&id) {
             Arc::make_mut(&mut self.replaced_paint_facts).remove(&id);
             self.paint_fact_writes += 1;
@@ -4764,7 +4778,8 @@ impl LayoutNodeArena {
         let math_layout_kind =
             super::math_formatting_context::MathLayoutKind::from_construction_facts(construction_facts);
         if math_layout_kind != super::math_formatting_context::MathLayoutKind::NotMathML {
-            self.math_layout_kinds.insert(slot, math_layout_kind);
+            self.math_layout_facts
+                .insert(slot, MathLayoutFacts::new(math_layout_kind));
         }
         if let Some(style_node) = style_node {
             self.stamp_dom_paint_facts(slot, style_node);
@@ -6274,10 +6289,52 @@ impl LayoutNodeArena {
 
     /// The layout algorithm the MathML element a row is built for selects by its tag name.
     pub(crate) fn math_layout_kind(&self, id: NodeSlotId) -> super::math_formatting_context::MathLayoutKind {
-        self.math_layout_kinds
+        self.math_layout_facts
             .get(&id)
-            .copied()
-            .unwrap_or(super::math_formatting_context::MathLayoutKind::NotMathML)
+            .map(|facts| facts.kind)
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn uses_math_layout(&self, id: NodeSlotId) -> bool {
+        use super::node_facts;
+        let Some(facts) = self.math_layout_facts.get(&id) else {
+            return false;
+        };
+        if !facts.kind.uses_math_layout() {
+            return false;
+        }
+        let data = self.data(id);
+        if !node_facts::has_flag(data, NodeFlag::ChildrenAreInline) {
+            return true;
+        }
+        *facts
+            .inline_children_support_math_layout
+            .get_or_init(|| self.inline_children_support_math_layout(id))
+    }
+
+    fn inline_children_support_math_layout(&self, id: NodeSlotId) -> bool {
+        use super::node_facts;
+        let mut child = self.data(id).first_child.get();
+        while !child.is_invalid() {
+            let row = self.data(child);
+            if node_facts::kind_is_text(row.kind.get()) {
+                if !self
+                    .text_content(child)
+                    .is_some_and(|text| text.untransformed_text_is_ascii_whitespace)
+                {
+                    return false;
+                }
+            } else {
+                let style = node_facts::node_style_view(row);
+                if !style.is_some_and(|style| style.is_absolutely_positioned())
+                    && !node_facts::node_is_atomic_inline(row, style)
+                {
+                    return false;
+                }
+            }
+            child = row.next_sibling.get();
+        }
+        true
     }
 
     pub(crate) fn text_content(&self, id: NodeSlotId) -> Option<&TextContent> {
@@ -6605,6 +6662,9 @@ impl LayoutNodeArena {
         // A change below a trimmed box can move the first or last line to another child.
         if self.text_box_trim.contains_key(&node) {
             self.pending_text_box_trim.insert(node);
+        }
+        if let Some(facts) = self.math_layout_facts.get(&node) {
+            self.math_layout_facts.insert(node, MathLayoutFacts::new(facts.kind));
         }
         self.memo_invalidations
             .note_fragment_cache_epoch_bumped(node, invalidation, reset_intrinsic_sizes);
@@ -7437,6 +7497,7 @@ pub(crate) fn item_flag_of_children(
         parent_style,
         super::node_facts::has_ancestor_fact(parent_data, AncestorFact::ParentIsFlexOrGridContainer),
         parent_writing_mode,
+        || false,
     ) {
         Some(super::formatting_context::FormattingContextType::Flex) => Some(NodeFlag::IsFlexItem),
         Some(super::formatting_context::FormattingContextType::Grid) => Some(NodeFlag::IsGridItem),

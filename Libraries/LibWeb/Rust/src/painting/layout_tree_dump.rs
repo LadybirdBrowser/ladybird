@@ -496,6 +496,7 @@ fn push_box_suffix(
         arena.node_style_if_live(slot),
         crate::layout::node_facts::node_is_flex_or_grid_container(parent_style),
         || parent_style.map(|style| style.writing_mode()),
+        || arena.uses_math_layout(slot),
     )
     .and_then(formatting_context_name)
     {

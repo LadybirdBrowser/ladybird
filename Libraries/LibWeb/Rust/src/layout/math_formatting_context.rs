@@ -2386,7 +2386,17 @@ impl<'pass> MathFormattingContext<'pass> {
                 y: margin_box_top + metrics.margin_box_top(collapsed),
             };
             let fragment_arrival = self.take_fragment_arrival_of_child(child.node);
-            let placed_child = self.placed_child(child.node);
+            let insets = abspos_engine::compute_inset_native(
+                run,
+                child.node,
+                &self.root_cells,
+                geometry::LogicalSize {
+                    inline_size: self.root_cells.content_inline_size(),
+                    block_size: self.root_cells.content_block_size(),
+                },
+                run.percentage_block_insets_of_root_children_have_definite_basis(&self.root_cells),
+            );
+            let placed_child = self.placed_child(child.node).with_in_flow_box_insets(insets);
             formatting_context::place_child(run, child.node, placed_child, offset, None, fragment_arrival);
         }
         for fragment_arrival in self.fragment_arrivals_of_children.take() {

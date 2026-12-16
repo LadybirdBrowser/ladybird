@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    math[display="block"] { width: 400px; }
+    mtd { padding: 0; }
+    .atomic { display: inline math; }
+</style>
+<math><mrow><mi class="atomic">x</mi></mrow></math>
+<math><mrow><mspace class="atomic" width="80px" height="10px"></mspace></mrow></math>
+<math display="block"><mspace class="atomic" width="80px" height="10px"></mspace></math>
+<math><mtable><mtr><mtd><mspace class="atomic" width="80px" height="10px"></mspace></mtd></mtr></mtable></math>
+<math><mrow id="row"><mi>x</mi></mrow></math>
+<math><mfrac><mi id="numerator">a</mi><mi>b</mi></mfrac></math>
+<script>
+    test(() => {
+        for (const child of document.querySelectorAll(".atomic, #row, #numerator")) {
+            const start = child.getBoundingClientRect();
+            const styles = [
+                "left: 20px; top: 10px",
+                "position: relative; left: 20px; top: 10px",
+                "position: relative; right: 6px; bottom: 4px",
+            ];
+            if (child.localName === "mspace")
+                styles.push("position: relative; left: 25%");
+            const offsets = styles.map(style => {
+                child.style.cssText = style;
+                const rect = child.getBoundingClientRect();
+                return `${rect.left - start.left},${rect.top - start.top}`;
+            });
+            println(`${child.parentElement.localName} > ${child.localName}: ${offsets.join(" ")}`);
+        }
+    });
+</script>

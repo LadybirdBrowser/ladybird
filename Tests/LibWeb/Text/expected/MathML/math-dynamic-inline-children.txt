@@ -1,0 +1,8 @@
+one atomic inline: 160
+two atomic inlines: 120
+text: 0
+whitespace: 160
+text again: 0
+atomic inline again: 120
+text added: 0
+text removed: 120

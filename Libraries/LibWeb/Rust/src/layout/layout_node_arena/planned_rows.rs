@@ -319,7 +319,7 @@ impl LayoutNodeArena {
         slot: NodeSlotId,
         kind: super::super::math_formatting_context::MathLayoutKind,
     ) {
-        self.math_layout_kinds.insert(slot, kind);
+        self.math_layout_facts.insert(slot, MathLayoutFacts::new(kind));
     }
 
     /// Notes that `child`, a row of a planned subtree, is a child of `parent`, which the build linked it under, as

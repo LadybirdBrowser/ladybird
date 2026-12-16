@@ -1676,6 +1676,7 @@ pub(crate) fn formatting_context_type_created_by_node_data(
     style: Option<ComputedValuesView<'_>>,
     parent_is_flex_or_grid_container: bool,
     parent_writing_mode: impl FnOnce() -> Option<u8>,
+    uses_math_layout: impl FnOnce() -> bool,
 ) -> Option<FormattingContextType> {
     if data.kind.get() == crate::layout::node_data::NodeKind::SVGSVGBox {
         return Some(FormattingContextType::Svg);
@@ -1726,13 +1727,12 @@ pub(crate) fn formatting_context_type_created_by_node_data(
     // https://w3c.github.io/mathml-core/#new-display-math-value
     // MathML elements with a computed display value equal to block math or inline math control box generation and
     // layout according to their tag name.
-    // NB: A box with inline children is a token element, or holds no MathML children, and lays them out in a block
-    //     formatting context.
     if display.is_some_and(|display| display.is_math_inside()) {
-        if node_facts::has_flag(data, NodeFlag::ChildrenAreInline) {
-            return Some(FormattingContextType::Block);
-        }
-        return Some(FormattingContextType::Math);
+        return Some(if uses_math_layout() {
+            FormattingContextType::Math
+        } else {
+            FormattingContextType::Block
+        });
     }
     node_facts::node_creates_block_formatting_context(
         data,
@@ -1744,16 +1744,13 @@ pub(crate) fn formatting_context_type_created_by_node_data(
 }
 
 pub(crate) fn formatting_context_type_created_by_box(facts: NodeFacts<'_>) -> Option<FormattingContextType> {
-    let fc_type = formatting_context_type_created_by_node_data(
+    formatting_context_type_created_by_node_data(
         facts.data(),
         facts.computed_values_view_if_styled(),
         facts.parent_is_flex_or_grid_container(),
         || facts.parent_writing_mode(),
-    );
-    if fc_type == Some(FormattingContextType::Math) && !facts.uses_math_layout() {
-        return Some(FormattingContextType::Block);
-    }
-    fc_type
+        || facts.uses_math_layout(),
+    )
 }
 
 /// What a formatting context algorithm lays out the contents of its root from.

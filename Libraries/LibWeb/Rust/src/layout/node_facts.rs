@@ -1593,9 +1593,8 @@ impl<'pass> NodeFacts<'pass> {
         has_flag(self.data(), NodeFlag::UsesButtonLayout)
     }
 
-    /// Whether the box is generated for a MathML element whose tag name selects a MathML layout algorithm.
     pub(crate) fn uses_math_layout(&self) -> bool {
-        self.pass.arena().math_layout_kind(self.node).uses_math_layout()
+        self.pass.arena().uses_math_layout(self.node)
     }
 
     // https://drafts.csswg.org/css2/#propdef-vertical-align

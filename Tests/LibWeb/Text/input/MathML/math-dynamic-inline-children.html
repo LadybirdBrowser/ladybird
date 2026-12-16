@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    math { width: 400px; text-align: left; }
+    mspace { display: inline math; }
+</style>
+<math display="block"><mspace width="80px" height="10px"></mspace></math>
+<script>
+    test(() => {
+        const math = document.querySelector("math");
+        const first = math.firstElementChild;
+        function measure(label) {
+            const left = first.getBoundingClientRect().left - math.getBoundingClientRect().left;
+            println(`${label}: ${left}`);
+        }
+
+        measure("one atomic inline");
+        const second = first.cloneNode();
+        math.append(second);
+        measure("two atomic inlines");
+        const text = document.createTextNode("x");
+        second.replaceWith(text);
+        measure("text");
+        text.data = " ";
+        measure("whitespace");
+        text.data = "y";
+        measure("text again");
+        text.replaceWith(second);
+        measure("atomic inline again");
+        math.append(text);
+        measure("text added");
+        text.remove();
+        measure("text removed");
+    });
+</script>
