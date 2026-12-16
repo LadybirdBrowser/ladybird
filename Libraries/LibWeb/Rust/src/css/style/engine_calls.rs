@@ -1250,7 +1250,10 @@ pub extern "C" fn style_engine_may_have_styles_decided_by_size_containers(
     host: &DocumentHost,
     read: &BegunRead,
 ) -> bool {
-    with_engine(read, host, |engine| engine.may_have_styles_decided_by_size_containers())
+    match host.known_engine_facts() {
+        Some(facts) => facts.may_have_styles_decided_by_size_containers,
+        None => with_engine(read, host, |engine| engine.may_have_styles_decided_by_size_containers()),
+    }
 }
 
 type MemoSlot<T> = std::cell::Cell<(u64, T)>;

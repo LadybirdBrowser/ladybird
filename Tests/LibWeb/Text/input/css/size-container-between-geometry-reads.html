@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #outer { width: 200px; }
+    #inner { width: 10px; }
+    @container (min-width: 100px) {
+        #inner { width: 40px; }
+    }
+</style>
+<div id="outer"><div id="inner"></div></div>
+<script>
+    test(() => {
+        const container = document.getElementById("outer");
+        const child = document.getElementById("inner");
+        println(child.offsetWidth);
+        container.style.containerType = "inline-size";
+        println(child.offsetWidth);
+        container.style.width = "80px";
+        println(child.offsetWidth);
+        container.style.width = "200px";
+        println(child.offsetWidth);
+        container.style.containerType = "normal";
+        println(child.offsetWidth);
+    });
+</script>
