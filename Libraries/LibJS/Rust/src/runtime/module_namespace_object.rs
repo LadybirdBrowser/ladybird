@@ -4,11 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use core::cell::Cell;
+
 use ak::Utf16FlyString;
+use indexmap::IndexMap;
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::gc::root::MarkedVec;
+use crate::gc::visitor::Visitor;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -17,6 +21,7 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::module::Module;
+use crate::runtime::module_environment::ModuleEnvironment;
 use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, MayInterfereWithIndexedPropertyAccess,
     ORDINARY_OBJECT_METHODS, ObjectMethods, PropertyLookupPhase,
@@ -29,13 +34,36 @@ use crate::runtime::realm::Realm;
 use crate::runtime::value::same_value;
 use crate::utf16::{Utf16View, to_utf16_fly_string};
 
+/// What an export of a module namespace object resolved to.
+#[derive(Clone, Copy, Trace)]
+enum ExportBinding {
+    Unresolved,
+    Namespace(Gc<Object>),
+    Binding {
+        environment: Gc<ModuleEnvironment>,
+        binding_index: usize,
+    },
+}
+
+/// The names of the exports, sorted, each with the binding that it resolved to once it was read.
+struct Exports(IndexMap<Utf16FlyString, Cell<ExportBinding>, foldhash::fast::RandomState>);
+
+// SAFETY: Visits the binding of every export. The names are no cells.
+unsafe impl Trace for Exports {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        for binding in self.0.values() {
+            binding.trace(visitor);
+        }
+    }
+}
+
 // 10.4.6 Module Namespace Exotic Objects, https://tc39.es/ecma262/#sec-module-namespace-exotic-objects
 #[repr(C)]
 #[derive(Trace)]
 pub struct ModuleNamespaceObject {
     base: Object,
-    module: Gc<Module>,           // [[Module]]
-    exports: Vec<Utf16FlyString>, // [[Exports]]
+    module: Gc<Module>, // [[Module]]
+    exports: Exports,   // [[Exports]]
 }
 
 pub static MODULE_NAMESPACE_OBJECT_METHODS: ObjectMethods = ObjectMethods {
@@ -71,11 +99,6 @@ fn as_module_namespace_object(object: &Object) -> &ModuleNamespaceObject {
     cast_ref(object)
 }
 
-/// The String a property key that is not a Symbol stands for, which [[Exports]] holds export names as.
-fn export_name_of(property_key: &PropertyKey) -> Utf16FlyString {
-    to_utf16_fly_string(&property_key.to_utf16_string())
-}
-
 impl ModuleNamespaceObject {
     pub fn create(
         vm: &Vm,
@@ -105,7 +128,12 @@ impl ModuleNamespaceObject {
                 MayInterfereWithIndexedPropertyAccess::Yes,
             ),
             module,
-            exports,
+            exports: Exports(
+                exports
+                    .into_iter()
+                    .map(|name| (name, Cell::new(ExportBinding::Unresolved)))
+                    .collect(),
+            ),
         })
     }
 
@@ -121,8 +149,18 @@ impl ModuleNamespaceObject {
         );
     }
 
+    /// The export that a property key that is not a Symbol names, if any.
+    fn find_export(&self, property_key: &PropertyKey) -> Option<(&Utf16FlyString, &Cell<ExportBinding>)> {
+        if property_key.is_string() {
+            return self.exports.0.get_key_value(property_key.as_string());
+        }
+        self.exports
+            .0
+            .get_key_value(&to_utf16_fly_string(&property_key.to_utf16_string()))
+    }
+
     fn is_export(&self, property_key: &PropertyKey) -> bool {
-        self.exports.contains(&export_name_of(property_key))
+        self.find_export(property_key).is_some()
     }
 
     // 10.4.6.1 [[GetPrototypeOf]] ( ), https://tc39.es/ecma262/#sec-module-namespace-exotic-objects-getprototypeof
@@ -293,37 +331,59 @@ impl ModuleNamespaceObject {
         // 2. Let exports be O.[[Exports]].
         // 3. If P is not an element of exports, return undefined.
         let namespace_object = as_module_namespace_object(object);
-        if !namespace_object.is_export(property_key) {
+        let Some((export_name, export_binding)) = namespace_object.find_export(property_key) else {
             return Ok(Value::UNDEFINED);
-        }
+        };
 
-        // 4. Let m be O.[[Module]].
-        // 5. Let binding be m.ResolveExport(P).
-        let binding = namespace_object
-            .module
-            .resolve_export(vm, &export_name_of(property_key));
+        // OPTIMIZATION: ResolveExport returns the same binding each time that it is called with the same name, so each
+        //               export is only resolved when it is first read.
+        let (target_environment, binding_index) = match export_binding.get() {
+            ExportBinding::Namespace(namespace) => return Ok(Value::from_object(namespace)),
+            ExportBinding::Binding {
+                environment,
+                binding_index,
+            } => (environment, binding_index),
+            ExportBinding::Unresolved => {
+                // 4. Let m be O.[[Module]].
+                // 5. Let binding be m.ResolveExport(P).
+                let binding = namespace_object.module.resolve_export(vm, export_name);
 
-        // 6. Assert: binding is a ResolvedBinding Record.
-        assert!(binding.is_valid());
+                // 6. Assert: binding is a ResolvedBinding Record.
+                assert!(binding.is_valid());
 
-        // 7. Let targetModule be binding.[[Module]].
-        // 8. Assert: targetModule is not undefined.
-        let target_module = binding.module.expect("a resolved binding has a module");
+                // 7. Let targetModule be binding.[[Module]].
+                // 8. Assert: targetModule is not undefined.
+                let target_module = binding.module.expect("a resolved binding has a module");
 
-        // 9. If binding.[[BindingName]] is namespace, then
-        if binding.is_namespace() {
-            // a. Return GetModuleNamespace(targetModule)..
-            return Ok(Value::from_object(target_module.get_module_namespace(vm)));
-        }
+                // 9. If binding.[[BindingName]] is namespace, then
+                if binding.is_namespace() {
+                    // a. Return GetModuleNamespace(targetModule)..
+                    let namespace = target_module.get_module_namespace(vm);
+                    export_binding.set(ExportBinding::Namespace(namespace));
+                    return Ok(Value::from_object(namespace));
+                }
 
-        // 10. Let targetEnv be targetModule.[[Environment]].
-        // 11. If targetEnv is empty, throw a ReferenceError exception.
-        let Some(target_environment) = target_module.environment() else {
-            return vm.throw_completion(ErrorKind::ReferenceError, ErrorType::ModuleNoEnvironment, &[]);
+                // 10. Let targetEnv be targetModule.[[Environment]].
+                // 11. If targetEnv is empty, throw a ReferenceError exception.
+                let Some(environment) = target_module.environment() else {
+                    return vm.throw_completion(ErrorKind::ReferenceError, ErrorType::ModuleNoEnvironment, &[]);
+                };
+
+                let mut binding_index = None;
+                environment
+                    .has_binding(&binding.export_name, Some(&mut binding_index))
+                    .must();
+                let binding_index = binding_index.expect("the target module binds the name directly");
+                export_binding.set(ExportBinding::Binding {
+                    environment,
+                    binding_index,
+                });
+                (environment, binding_index)
+            }
         };
 
         // 12. Return ? targetEnv.GetBindingValue(binding.[[BindingName]], true).
-        target_environment.get_binding_value(vm, &binding.export_name, true)
+        target_environment.get_binding_value_direct(vm, binding_index)
     }
 
     // 10.4.6.9 [[Set]] ( P, V, Receiver ), https://tc39.es/ecma262/#sec-module-namespace-exotic-objects-set-p-v-receiver
@@ -376,12 +436,11 @@ impl ModuleNamespaceObject {
         let symbol_keys = object.ordinary_own_property_keys(vm).must();
 
         // 3. Return the list-concatenation of exports and symbolKeys.
-        let exports = MarkedVec::with_capacity(vm, namespace_object.exports.len() + symbol_keys.len());
-        for export_index in 0..namespace_object.exports.len() {
-            let export_name = namespace_object.exports[export_index].clone();
+        let exports = MarkedVec::with_capacity(vm, namespace_object.exports.0.len() + symbol_keys.len());
+        for export_name in namespace_object.exports.0.keys() {
             exports.push(Value::from_string(PrimitiveString::create_from_fly_string(
                 vm,
-                &export_name,
+                export_name,
             )));
         }
         for index in 0..symbol_keys.len() {

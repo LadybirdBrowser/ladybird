@@ -217,6 +217,13 @@ impl SyntheticModule {
     // 16.2.1.8.4.4 Link ( ), https://tc39.es/ecma262/#sec-smr-Link
     #[allow(clippy::unnecessary_wraps, reason = "the method's type lets other modules throw")]
     fn link(&self, vm: &Vm) -> ThrowCompletionOr<()> {
+        // AD-HOC: Every module that imports this one links it, also after it was evaluated. A new environment would
+        //         then hold undefined until the next evaluation, which never comes if linking the importer fails, and
+        //         imports and module namespace objects that were read before would keep referring to the old one.
+        if self.environment().is_some() {
+            return Ok(());
+        }
+
         // 1. Let realm be module.[[Realm]].
         let realm = self.realm();
 
