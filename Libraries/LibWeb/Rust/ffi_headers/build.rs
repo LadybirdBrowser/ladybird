@@ -28,5 +28,5 @@ fn main() -> Result<(), Box<dyn Error>> {
         "HTMLTokenizerRustFFI.h",
     );
     libmediaclient_rust_build::generate_ffi_header(&libraries_directory.join("LibMediaClient/Rust"), &out_dir);
-    libweb_rust_build::generate(libweb_rust_directory, &out_dir)
+    libweb_rust_build::generate_ffi_headers(libweb_rust_directory, &out_dir)
 }
