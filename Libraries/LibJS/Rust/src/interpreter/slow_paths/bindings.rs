@@ -171,6 +171,19 @@ enum BindingInitializationMode {
     Set,
 }
 
+fn resolve_and_cache_dynamic_binding(
+    vm: &Vm,
+    current_environment: Gc<Environment>,
+    identifier_index: &IdentifierTableIndex,
+    strict: Strict,
+    cache: &EnvironmentCoordinateCacheSlot,
+) -> ThrowCompletionOr<Reference> {
+    let reference = vm.resolve_binding(&get_identifier(vm, identifier_index), strict, None)?;
+    cache.update(current_environment, reference.environment_coordinate());
+    update_dynamic_global_variable_cache(vm, current_environment, &reference, cache);
+    Ok(reference)
+}
+
 fn get_dynamic_binding(
     vm: &Vm,
     identifier_index: &IdentifierTableIndex,
@@ -191,11 +204,7 @@ fn get_dynamic_binding(
         return Ok(value);
     }
 
-    let reference = vm.resolve_binding(&get_identifier(vm, identifier_index), strict, None)?;
-    cache.update(current_environment, reference.environment_coordinate());
-    update_dynamic_global_variable_cache(vm, current_environment, &reference, cache);
-
-    reference.get_value(vm)
+    resolve_and_cache_dynamic_binding(vm, current_environment, identifier_index, strict, cache)?.get_value(vm)
 }
 
 fn get_dynamic_callee_and_this(
@@ -214,10 +223,7 @@ fn get_dynamic_callee_and_this(
         return Ok((callee, Value::UNDEFINED));
     }
 
-    let reference = vm.resolve_binding(&get_identifier(vm, identifier_index), strict, None)?;
-    cache.update(current_environment, reference.environment_coordinate());
-    update_dynamic_global_variable_cache(vm, current_environment, &reference, cache);
-
+    let reference = resolve_and_cache_dynamic_binding(vm, current_environment, identifier_index, strict, cache)?;
     let callee = reference.get_value(vm)?;
     let this_value = reference
         .base_environment()
