@@ -52,7 +52,8 @@ public:
     void did_crash();
 
     // Returns whether the page can go at once. Otherwise, the page was asked, and its view closes once it agrees.
-    [[nodiscard]] bool request_close();
+    [[nodiscard]] bool request_close(Function<void(bool)> on_preflight);
+    bool has_pending_close_request() const { return m_already_requested_close; }
     // Asks the page whether it may close, without closing it.
     void request_close_preflight(Function<void(bool approved)> on_complete);
     void cancel_close_preflight();

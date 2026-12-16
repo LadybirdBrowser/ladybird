@@ -7005,6 +7005,11 @@ void ViewImplementation::force_close()
 
 void ViewImplementation::request_close_preflight(Function<void(bool)> on_complete)
 {
+    if (m_debugger_paused) {
+        resume_debugger(DebuggerResumeMode::Continue);
+        set_debugger_paused(false);
+    }
+
     auto request_id = m_next_close_preflight_request_id++;
     auto page_id = page().id();
     m_pending_close_preflight_requests.set(request_id, { page_id, move(on_complete) });

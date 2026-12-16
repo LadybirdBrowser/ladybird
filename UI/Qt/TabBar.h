@@ -132,6 +132,10 @@ public:
     void update_drop_preview(QPoint const&);
     void hide_drop_preview();
 
+signals:
+    // The active tab changed, even if the index stayed the same.
+    void selection_changed();
+
 private:
     virtual QSize sizeHint() const override;
     virtual QSize minimumSizeHint() const override;
@@ -411,6 +415,7 @@ public:
 signals:
     void current_tab_changed(int index);
     void tab_close_requested(int index);
+    void tab_replaced(Tab& old_tab, Tab& new_tab);
     // A tab was added to the tab strip or taken out of it.
     void tabs_changed();
 

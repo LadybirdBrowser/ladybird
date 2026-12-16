@@ -625,7 +625,7 @@ void PageDialogs::did_crash()
         m_paste_popover->close();
 }
 
-bool PageDialogs::request_close()
+bool PageDialogs::request_close(Function<void(bool)> on_preflight)
 {
     m_suppress_javascript_dialogs_until_navigation = true;
     m_preserve_close_retry_state_on_dialog_dismissal = m_already_requested_close;
@@ -641,7 +641,10 @@ bool PageDialogs::request_close()
     // to leave, closing WebSocket connections, etc.)
     if (!m_already_requested_close) {
         m_already_requested_close = true;
-        m_view.request_close();
+        if (on_preflight)
+            m_view.request_close_preflight(AK::move(on_preflight));
+        else
+            m_view.request_close();
         return false;
     }
 

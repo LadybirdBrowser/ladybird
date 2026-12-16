@@ -128,7 +128,19 @@ public:
     void find_previous();
     void find_next();
 
-    void request_close();
+    enum class CloseDecision {
+        Approved,
+        Refused,
+        Interrupted,
+    };
+    // With a callback, the caller receives the close decision and removes the tab on approval.
+    void request_close(Function<void(Tab&, CloseDecision)> on_decision = {});
+    void clear_close_decision_callback()
+    {
+        ++m_close_generation;
+        m_on_close_decision = {};
+    }
+    bool has_pending_close_request() const;
     void request_window_close_preflight(Function<void(bool)> on_complete);
     void cancel_window_close_preflight();
     Function<void()> prepare_for_window_close();
@@ -291,6 +303,8 @@ private:
     PageDialogs* m_page_dialogs { nullptr };
     OwnPtr<PagePrompts> m_page_prompts;
 
+    Function<void(Tab&, CloseDecision)> m_on_close_decision;
+    u64 m_close_generation { 0 };
     bool m_window_is_closing { false };
     bool m_is_pinned { false };
 

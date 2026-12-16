@@ -7,6 +7,7 @@
 #include "../../LibWebView/PageServer.h"
 #include "BrowserTest.h"
 #include <AK/AnyOf.h>
+#include <AK/ScopeGuard.h>
 #include <AK/TemporaryChange.h>
 #include <Hub/LaunchArguments.h>
 #include <LibCore/Promise.h>
@@ -413,6 +414,31 @@ TEST_CASE(second_launch_from_dock)
     }
 }
 #endif
+
+static BrowserWindow& new_window_with_blank_tabs(size_t count)
+{
+    auto& window = Application::the().new_window({});
+    for (size_t i = 0; i < count; ++i)
+        window.create_new_tab(i == 0 ? Web::HTML::ActivateTab::Yes : Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::end());
+    return window;
+}
+
+static auto delete_after_test(BrowserWindow& window)
+{
+    return ScopeGuard([window = QPointer { &window }] { delete window.data(); });
+}
+
+static QAction& tab_menu_action(Tab& tab, QString const& label)
+{
+    auto& menu = *tab.context_menu();
+    menu.aboutToShow();
+    for (auto* action : menu.actions()) {
+        if (action->text().remove('&') == label)
+            return *action;
+    }
+    warnln("No menu action with the label '{}'", label);
+    VERIFY_NOT_REACHED();
+}
 
 TEST_CASE(new_tab_from_tab_menu_focuses_the_address_bar)
 {
@@ -1975,9 +2001,9 @@ TEST_CASE(close_check_of_an_extension_window_approves_only_the_page_that_it_aske
     EXPECT(QTest::qWaitFor([&] { return !window; }));
 }
 
-static JavaScriptDialog& dialog_of_page(ExtensionWindow const& window)
+static JavaScriptDialog& dialog_of_page(auto const& window)
 {
-    for (auto* widget : window.view().findChildren<QWidget*>()) {
+    for (auto* widget : window.view().template findChildren<QWidget*>()) {
         if (auto* dialog = as_if<JavaScriptDialog>(widget))
             return *dialog;
     }
@@ -2000,24 +2026,26 @@ TEST_CASE(extension_window_shows_the_dialogs_of_its_page)
     EXPECT(QTest::qWaitFor([&] { return !window; }));
 }
 
-static void press_key_in_page(ExtensionWindow& window)
+static void press_key_in_page(auto& window)
 {
     QKeyEvent press(QEvent::KeyPress, Qt::Key_A, Qt::NoModifier, "a");
     QApplication::sendEvent(&window.view(), &press);
 }
+
+static constexpr auto page_that_asks_to_stay = R"~~~(
+    <title>Draft</title>
+    <script>
+        addEventListener('beforeunload', event => event.preventDefault());
+        addEventListener('keydown', event => document.title += event.key);
+    </script>
+)~~~"sv;
 
 // Opens a window whose page asks the user before it goes, and adds each key press to its title.
 static QPointer<ExtensionWindow> open_extension_window_that_asks_to_stay()
 {
     auto window = open_extension_window();
     VERIFY(window);
-    window->view().load_html(R"~~~(
-        <title>Draft</title>
-        <script>
-            addEventListener('beforeunload', event => event.preventDefault());
-            addEventListener('keydown', event => document.title += event.key);
-        </script>
-    )~~~"sv);
+    window->view().load_html(page_that_asks_to_stay);
     VERIFY(QTest::qWaitFor([&] { return window->windowTitle() == "Draft - Extension"; }));
 
     // A page can only ask a user who has interacted with it.
@@ -2607,4 +2635,227 @@ TEST_CASE(hub_forwards_only_the_suggestions_content_type_and_cancels_stopped_req
     EXPECT(QTest::qWaitFor([&] { return received; }));
     cancel();
     Application::settings().remove_custom_search_engine(engine);
+}
+
+static QPointer<JavaScriptDialog> load_page_that_asks_to_stay(BrowserWindow& window, int index)
+{
+    window.activate_tab(index);
+    auto* tab = window.current_tab();
+    tab->view().load_html(page_that_asks_to_stay);
+    VERIFY(QTest::qWaitFor([&] { return tab->title() == "Draft"; }));
+    press_key_in_page(window);
+    VERIFY(QTest::qWaitFor([&] { return tab->title() == "Drafta"; }));
+    return &dialog_of_page(window);
+}
+
+static void wait_for_close_prompt(QPointer<JavaScriptDialog> const& dialog)
+{
+    VERIFY(QTest::qWaitFor([&] { return dialog && dialog->type() == JavaScriptDialog::Type::BeforeUnload; }));
+}
+
+TEST_CASE(close_other_tabs_prompts_one_at_a_time_and_keeps_the_tab_when_the_user_chooses_stay)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto cleanup = delete_after_test(window);
+    auto second_prompt = load_page_that_asks_to_stay(window, 1);
+    auto first_prompt = load_page_that_asks_to_stay(window, 2);
+    QPointer first_prompting_tab = window.current_tab();
+    auto& close_other_tabs = tab_menu_action(*window.tab_at(0), "Close Other Tabs");
+    // The rightmost target should prompt first even when it is the active tab.
+    close_other_tabs.trigger();
+
+    wait_for_close_prompt(first_prompt);
+    close_other_tabs.trigger();
+    VERIFY(window.current_tab() == first_prompting_tab.data());
+    EXPECT(!second_prompt->is_open());
+    first_prompting_tab->request_close();
+    VERIFY(first_prompt && first_prompt->type() == JavaScriptDialog::Type::BeforeUnload);
+    first_prompt->dismiss();
+
+    wait_for_close_prompt(second_prompt);
+    EXPECT_EQ(window.current_tab(), window.tab_at(1));
+    second_prompt->accept();
+    VERIFY(QTest::qWaitFor([&] { return window.tab_count() == 2; }));
+    EXPECT_EQ(window.tab_at(1), first_prompting_tab.data());
+
+    close_other_tabs.trigger();
+    wait_for_close_prompt(first_prompt);
+    first_prompt->accept();
+    EXPECT(QTest::qWaitFor([&] { return window.tab_count() == 1; }));
+}
+
+TEST_CASE(close_other_tabs_closes_a_tab_already_asking_to_navigate_away)
+{
+    auto& window = new_window_with_blank_tabs(2);
+    auto cleanup = delete_after_test(window);
+    auto dialog = load_page_that_asks_to_stay(window, 1);
+    window.current_tab()->navigate(URL::about_blank());
+    wait_for_close_prompt(dialog);
+
+    tab_menu_action(*window.tab_at(0), "Close Other Tabs").trigger();
+    wait_for_close_prompt(dialog);
+    dialog->accept();
+    EXPECT(QTest::qWaitFor([&] { return window.tab_count() == 1; }));
+}
+
+TEST_CASE(close_other_tabs_adds_tabs_to_a_pending_close_to_the_right)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto cleanup = delete_after_test(window);
+    auto* kept = window.tab_at(1);
+    auto prompt = load_page_that_asks_to_stay(window, 2);
+    tab_menu_action(*kept, "Close Tabs to the Right").trigger();
+    wait_for_close_prompt(prompt);
+
+    tab_menu_action(*kept, "Close Other Tabs").trigger();
+    prompt->dismiss();
+    VERIFY(QTest::qWaitFor([&] { return window.tab_count() == 2; }));
+    EXPECT_EQ(window.tab_at(0), kept);
+}
+
+TEST_CASE(close_other_tabs_closes_the_window_if_the_kept_tab_closes_during_a_prompt)
+{
+    QPointer window = &new_window_with_blank_tabs(2);
+    auto cleanup = delete_after_test(*window);
+    auto prompt = load_page_that_asks_to_stay(*window, 1);
+    tab_menu_action(*window->tab_at(0), "Close Other Tabs").trigger();
+    wait_for_close_prompt(prompt);
+
+    window->request_to_close_tab(0);
+    VERIFY(QTest::qWaitFor([&] { return window->tab_count() == 1; }));
+    prompt->accept();
+    EXPECT(QTest::qWaitFor([&] { return !window; }));
+}
+
+TEST_CASE(choosing_stay_when_closing_a_window_stops_the_tab_close_batch)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto cleanup = delete_after_test(window);
+    auto prompt = load_page_that_asks_to_stay(window, 2);
+    tab_menu_action(*window.tab_at(0), "Close Other Tabs").trigger();
+    wait_for_close_prompt(prompt);
+
+    Optional<bool> window_close_approved;
+    window.request_close_preflight([&](bool approved) { window_close_approved = approved; });
+    VERIFY(prompt && prompt->type() == JavaScriptDialog::Type::BeforeUnload);
+    prompt->dismiss();
+    VERIFY(QTest::qWaitFor([&] { return window_close_approved.has_value(); }));
+    EXPECT_EQ(window_close_approved, false);
+    EXPECT_EQ(window.tab_count(), 3);
+}
+
+TEST_CASE(closing_a_window_cancels_a_batch_waiting_on_another_tab)
+{
+    auto& window = new_window_with_blank_tabs(4);
+    auto cleanup = delete_after_test(window);
+    auto window_prompt = load_page_that_asks_to_stay(window, 1);
+    auto batch_prompt = load_page_that_asks_to_stay(window, 3);
+    tab_menu_action(*window.tab_at(0), "Close Other Tabs").trigger();
+    wait_for_close_prompt(batch_prompt);
+
+    window.activate_tab(1);
+    Optional<bool> window_close_approved;
+    window.request_close_preflight([&](bool approved) { window_close_approved = approved; });
+    wait_for_close_prompt(window_prompt);
+
+    window.activate_tab(3);
+    VERIFY(batch_prompt && batch_prompt->type() == JavaScriptDialog::Type::BeforeUnload);
+    batch_prompt->dismiss();
+    VERIFY(window.tab_count() == 4);
+    VERIFY(!window_close_approved.has_value());
+
+    window.activate_tab(1);
+    VERIFY(window_prompt && window_prompt->type() == JavaScriptDialog::Type::BeforeUnload);
+    window_prompt->dismiss();
+    VERIFY(QTest::qWaitFor([&] { return window_close_approved.has_value(); }));
+    EXPECT_EQ(window_close_approved, false);
+    EXPECT_EQ(window.tab_count(), 4);
+}
+
+TEST_CASE(close_tabs_to_the_right_returns_to_the_tab_selected_while_another_tab_was_closing)
+{
+    auto& window = new_window_with_blank_tabs(4);
+    auto cleanup = delete_after_test(window);
+    auto* selected_tab = window.tab_at(0);
+    auto second_prompt = load_page_that_asks_to_stay(window, 2);
+    auto first_prompt = load_page_that_asks_to_stay(window, 3);
+    window.activate_tab(1);
+    tab_menu_action(*window.current_tab(), "Close Tabs to the Right").trigger();
+
+    wait_for_close_prompt(first_prompt);
+    first_prompt->accept();
+    // Switch tabs before the event loop delivers the first page's close notification.
+    window.activate_tab(0);
+    wait_for_close_prompt(second_prompt);
+    second_prompt->accept();
+    VERIFY(QTest::qWaitFor([&] { return window.tab_count() == 2; }));
+    EXPECT_EQ(window.current_tab(), selected_tab);
+}
+
+TEST_CASE(close_other_tabs_continues_when_a_view_disappears_during_the_close_check)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto cleanup = delete_after_test(window);
+    load_page_that_asks_to_stay(window, 2);
+    auto view_id = window.current_tab()->view().view_id();
+    auto* kept = window.tab_at(0);
+    tab_menu_action(*kept, "Close Other Tabs").trigger();
+
+    HubConnection::the().async_destroy_view(view_id);
+    VERIFY(QTest::qWaitFor([&] { return window.tab_count() == 1; }));
+    EXPECT_EQ(window.current_tab(), kept);
+}
+
+TEST_CASE(retrying_a_close_before_the_page_answers_closes_only_that_tab)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto cleanup = delete_after_test(window);
+    load_page_that_asks_to_stay(window, 2);
+    QPointer closing_tab = window.current_tab();
+    window.activate_tab(0);
+    tab_menu_action(*window.current_tab(), "Close Other Tabs").trigger();
+
+    // Retry before the event loop can deliver the page's reply.
+    closing_tab->request_close();
+    EXPECT_EQ(window.tab_index(closing_tab), -1);
+    EXPECT_EQ(window.tab_count(), 2);
+}
+
+TEST_CASE(close_other_tabs_spares_a_tab_pinned_while_waiting_for_confirmation)
+{
+    auto& window = new_window_with_blank_tabs(3);
+    auto cleanup = delete_after_test(window);
+    auto dialog = load_page_that_asks_to_stay(window, 2);
+    QPointer prompting_tab = window.current_tab();
+    auto* pending = window.tab_at(1);
+    window.activate_tab(0);
+    tab_menu_action(*window.current_tab(), "Close Other Tabs").trigger();
+    wait_for_close_prompt(dialog);
+    window.pin_tab(*pending);
+    dialog->accept();
+    EXPECT(QTest::qWaitFor([&] { return !prompting_tab; }));
+    EXPECT_EQ(window.tab_count(), 2);
+    EXPECT_EQ(window.tab_at(0), pending);
+}
+
+TEST_CASE(close_other_tabs_continues_in_the_original_window_when_the_prompting_tab_moves)
+{
+    auto& destination = new_window_with_blank_tabs(1);
+    auto cleanup_destination = delete_after_test(destination);
+    auto& source = new_window_with_blank_tabs(4);
+    auto cleanup_source = delete_after_test(source);
+    auto dialog = load_page_that_asks_to_stay(source, 3);
+    auto* kept = source.tab_at(0);
+    auto* moved = source.tab_at(2);
+    tab_menu_action(*kept, "Close Other Tabs").trigger();
+    wait_for_close_prompt(dialog);
+
+    source.move_tab_to_window(3, destination, 1);
+    source.move_tab_to_window(2, destination, 2, Web::HTML::ActivateTab::No);
+    EXPECT(QTest::qWaitFor([&] { return source.tab_count() == 1; }));
+    EXPECT_EQ(source.tab_at(0), kept);
+    VERIFY(dialog && dialog->is_open());
+    dialog->accept();
+    VERIFY(QTest::qWaitFor([&] { return destination.tab_count() == 2; }));
+    EXPECT_EQ(destination.tab_at(1), moved);
 }

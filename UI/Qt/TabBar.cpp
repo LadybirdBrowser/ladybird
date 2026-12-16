@@ -921,6 +921,10 @@ TabBar::TabBar(TabWidget* tab_widget)
         // NB: A selection that moves because its tab closed fades from the picture of the closing tab, if there is one.
         m_previously_selected_tab = selected_tab;
         selected_tab = tab;
+
+        if (selected_tab != m_previously_selected_tab)
+            emit selection_changed();
+
         if ((!m_previously_selected_tab && !m_closing_tab.has_value()) || !isVisible()) {
             m_selection_animation->stop();
             m_selection_progress = 1.0;
@@ -3849,6 +3853,7 @@ Tab* TabWidget::replace_tab(int index, Tab* widget)
     if (m_tab_bar->currentIndex() >= 0)
         m_stacked_widget->setCurrentIndex(m_tab_bar->currentIndex());
     m_tab_bar->did_replace_tab(*old_widget, *widget);
+    emit tab_replaced(*old_widget, *widget);
 
     m_tab_bar->update();
     m_tab_bar->update_loading_ring_animation();
