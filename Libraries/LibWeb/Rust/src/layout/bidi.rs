@@ -121,6 +121,61 @@ impl crate::heap_size::HeapSize for Paragraph {
     }
 }
 
+fn resolve_paragraph(text: &[u16], base_level: u8, first_strong: bool) -> (ResolvedParagraph, Box<[u8]>) {
+    let length = i32::try_from(text.len()).expect("bidi paragraph length fits in 32 bits");
+    let mut levels = vec![0; text.len()].into_boxed_slice();
+    // SAFETY: Both buffers contain length elements and the call only uses them synchronously.
+    let resolved =
+        unsafe { unicode_bidi_resolve_paragraph(text.as_ptr(), length, base_level, first_strong, levels.as_mut_ptr()) };
+    (resolved, levels)
+}
+
+fn reorder_line(paragraph_levels: &[u8], base_level: u8) -> (Vec<i32>, usize) {
+    let mut indices = vec![0; paragraph_levels.len()];
+    let length = i32::try_from(paragraph_levels.len()).expect("a bidi line fits in its paragraph");
+    // SAFETY: Both buffers contain length elements and the call only uses them synchronously.
+    let trailing_start =
+        unsafe { unicode_bidi_reorder_line(paragraph_levels.as_ptr(), length, base_level, indices.as_mut_ptr()) };
+    (indices, trailing_start as usize)
+}
+
+pub struct BidiLine {
+    levels: Box<[u8]>,
+    visual_indices: Vec<i32>,
+}
+
+impl BidiLine {
+    pub fn resolve(text: &[u16], is_rtl: bool) -> Option<Self> {
+        if text.is_empty() || (!is_rtl && !text_transform::TextFeatures::of(text).may_require_bidi_processing) {
+            return None;
+        }
+        let base_level = u8::from(is_rtl);
+        let (_, mut levels) = resolve_paragraph(text, base_level, false);
+        let (visual_indices, trailing_start) = reorder_line(&levels, base_level);
+        levels[trailing_start..].fill(base_level);
+        for level in &mut levels[..trailing_start] {
+            *level = if *level == PARAGRAPH_SEPARATOR_LEVEL {
+                base_level
+            } else {
+                resolved_level(*level)
+            };
+        }
+        Some(Self { levels, visual_indices })
+    }
+
+    pub fn level_at(&self, offset: usize) -> u8 {
+        self.levels[offset]
+    }
+
+    pub fn is_rtl_at(&self, offset: usize) -> bool {
+        direction_of_level(self.levels[offset]) == direction::RTL
+    }
+
+    pub fn visual_index(&self, offset: usize) -> i32 {
+        self.visual_indices[offset]
+    }
+}
+
 impl Paragraph {
     pub(super) fn level_at(&self, offset: usize) -> u8 {
         self.levels[offset]
@@ -138,14 +193,8 @@ impl Paragraph {
     /// The visual index of each UTF-16 code unit on a line, including the controls between styled runs.
     pub(super) fn visual_indices(&self, range: std::ops::Range<usize>) -> (Vec<i32>, usize) {
         let start = range.start;
-        let paragraph_levels = &self.levels[range];
-        let mut indices = vec![0; paragraph_levels.len()];
-        let length = i32::try_from(paragraph_levels.len()).expect("a bidi line fits in its paragraph");
-        // SAFETY: Both buffers contain length elements and the call only uses them synchronously.
-        let trailing_start = unsafe {
-            unicode_bidi_reorder_line(paragraph_levels.as_ptr(), length, self.base_level, indices.as_mut_ptr())
-        };
-        (indices, start + trailing_start as usize)
+        let (indices, trailing_start) = reorder_line(&self.levels[range], self.base_level);
+        (indices, start + trailing_start)
     }
 
     pub(super) fn same_unwrapped_inline_piece(&self, node: Node, first: usize, second: usize) -> bool {
@@ -566,21 +615,11 @@ impl ParagraphBuilder {
         if self.text.is_empty() {
             return;
         }
-        let length = i32::try_from(self.text.len()).expect("bidi paragraph length fits in 32 bits");
-        let mut levels = vec![0; self.text.len()].into_boxed_slice();
-        // SAFETY: Both buffers contain length elements and the call only uses them synchronously.
+        let (resolved, mut levels) = resolve_paragraph(&self.text, self.base_level, self.first_strong);
         let ResolvedParagraph {
             base_level,
             has_strong_direction,
-        } = unsafe {
-            unicode_bidi_resolve_paragraph(
-                self.text.as_ptr(),
-                length,
-                self.base_level,
-                self.first_strong,
-                levels.as_mut_ptr(),
-            )
-        };
+        } = resolved;
         // https://drafts.csswg.org/css-text-3/#bidi-linebox
         // Weak-only plaintext paragraphs retain the preceding line's alignment direction, even across columns.
         // The initial fallback is the containing block's direction. The base level still controls reordering.

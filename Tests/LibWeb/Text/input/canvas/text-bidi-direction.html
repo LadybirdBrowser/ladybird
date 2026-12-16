@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const canvas = document.createElement("canvas");
+        canvas.dir = "rtl";
+        const ctx = canvas.getContext("2d");
+        ctx.textAlign = "left";
+        ctx.font = "24px monospace";
+
+        function pixels(method, direction, text) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.direction = direction;
+            ctx[method](text, 10, 40);
+            return ctx.getImageData(0, 0, canvas.width, 50).data;
+        }
+
+        for (const method of ["fillText", "strokeText"]) {
+            const expected = pixels(method, "ltr", "!Hello world");
+            println(`${method} painted: ${expected.some(value => value !== 0)}`);
+            for (const direction of ["rtl", "inherit", "ltr"]) {
+                const actual = pixels(method, direction, "Hello world!");
+                println(`${method} ${direction} matches !Hello world: ${actual.every((value, i) => value === expected[i])}`);
+            }
+        }
+        println(`empty width: ${ctx.measureText("").width}`);
+    });
+</script>
