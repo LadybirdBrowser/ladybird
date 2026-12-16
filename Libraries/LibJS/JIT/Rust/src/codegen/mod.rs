@@ -60,9 +60,6 @@ mod values;
 
 pub use slow_path::SlowPathCall;
 pub use slow_path::SlowPathSymbol;
-pub use slow_path::ValueSource;
-pub use slow_path::binary_operands;
-pub use slow_path::jump_operands;
 pub use slow_path::slow_path_call;
 pub use slow_path::slow_path_symbol;
 
@@ -88,6 +85,7 @@ use crate::bytecode::Instruction;
 use crate::bytecode::OpCode;
 use crate::bytecode::OperandRole;
 use crate::bytecode::SlowPathAbi;
+use crate::bytecode::ValueSource;
 use crate::bytecode::decode_instruction;
 use crate::bytecode::slow_path_layout;
 use crate::code::CALLEE_SLOT;
@@ -2988,7 +2986,10 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.emit_continuation_check(next_pc, &[]);
             }
             SlowPathCall::BinaryValues => {
-                let (dst, lhs, rhs) = binary_operands(&decoded.instruction).expect("binary slow path operands");
+                let (dst, lhs, rhs) = decoded
+                    .instruction
+                    .binary_operands()
+                    .expect("binary slow path operands");
                 let into_record = self.slow_path_values.is_some() && self.slow_path_ssa_outputs.contains(&dst.raw());
                 let destination = if into_record {
                     ssa_output = Some(OutputSource::Record(self.locals.record));
@@ -3007,7 +3008,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             }
             SlowPathCall::JumpValues => {
                 let (lhs, rhs, true_target, false_target) =
-                    jump_operands(&decoded.instruction).expect("jump slow path operands");
+                    decoded.instruction.jump_operands().expect("jump slow path operands");
                 self.load_value(arguments[2], lhs)?;
                 self.load_value(arguments[3], rhs)?;
                 self.masm.move_imm32(arguments[4], true_target);

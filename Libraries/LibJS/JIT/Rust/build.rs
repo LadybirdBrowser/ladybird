@@ -332,6 +332,87 @@ fn generate_slow_path_layout_function(
     Ok(())
 }
 
+/// Whether the slow path takes `lhs` and `rhs`, which In and InstanceOf instead pass in their record.
+fn takes_values(op: &InstructionDefinition) -> bool {
+    op.fields.iter().any(|field| field.ty == "ArithFeedbackIndex")
+        && ["lhs", "rhs"].iter().all(|name| has_field(op, name))
+}
+
+fn has_field(op: &InstructionDefinition, name: &str) -> bool {
+    op.fields.iter().any(|field| rust_field_name(&field.name) == name)
+}
+
+fn value_source(op: &InstructionDefinition, name: &str) -> String {
+    let field = op
+        .fields
+        .iter()
+        .find(|field| rust_field_name(&field.name) == name)
+        .expect("the instruction has the operand");
+    let variant = match field.ty.as_str() {
+        "Operand" => "Slot",
+        "i32" => "Int32",
+        ty => panic!("{} has a value of type {ty}", op.name),
+    };
+    format!("ValueSource::{variant}(*{name})")
+}
+
+fn generate_value_operand_predicates(mut w: impl Write, ops: &[InstructionDefinition]) -> GeneratorResult {
+    writeln!(w, "impl OpCode {{")?;
+    for (name, field) in [("binary", "dst"), ("jump", "true_target")] {
+        let opcodes = ops
+            .iter()
+            .filter(|op| takes_values(op) && has_field(op, field))
+            .map(|op| format!("OpCode::{}", op.name))
+            .collect::<Vec<_>>();
+        writeln!(w, "    pub fn has_{name}_operands(self) -> bool {{")?;
+        writeln!(w, "        matches!(self, {})", opcodes.join(" | "))?;
+        writeln!(w, "    }}")?;
+    }
+    writeln!(w, "}}")?;
+    writeln!(w)?;
+    Ok(())
+}
+
+fn generate_value_operand_methods(mut w: impl Write, ops: &[InstructionDefinition]) -> GeneratorResult {
+    writeln!(
+        w,
+        "    pub fn binary_operands(&self) -> Option<(Operand, ValueSource, ValueSource)> {{"
+    )?;
+    writeln!(w, "        match self {{")?;
+    for op in ops.iter().filter(|op| takes_values(op) && has_field(op, "dst")) {
+        writeln!(
+            w,
+            "            Instruction::{} {{ dst, lhs, rhs, .. }} => Some((*dst, {}, {})),",
+            op.name,
+            value_source(op, "lhs"),
+            value_source(op, "rhs")
+        )?;
+    }
+    writeln!(w, "            _ => None,")?;
+    writeln!(w, "        }}")?;
+    writeln!(w, "    }}")?;
+    writeln!(w)?;
+    writeln!(
+        w,
+        "    pub fn jump_operands(&self) -> Option<(ValueSource, ValueSource, u32, u32)> {{"
+    )?;
+    writeln!(w, "        match self {{")?;
+    for op in ops.iter().filter(|op| takes_values(op) && has_field(op, "true_target")) {
+        writeln!(
+            w,
+            "            Instruction::{} {{ lhs, rhs, true_target, false_target, .. }} => Some(({}, {}, true_target.0, false_target.0)),",
+            op.name,
+            value_source(op, "lhs"),
+            value_source(op, "rhs")
+        )?;
+    }
+    writeln!(w, "            _ => None,")?;
+    writeln!(w, "        }}")?;
+    writeln!(w, "    }}")?;
+    writeln!(w)?;
+    Ok(())
+}
+
 /// The field types that name a feedback slot, with the field of `FeedbackSlots` for each.
 const FEEDBACK_KINDS: [(&str, &str); 5] = [
     ("ArithFeedbackIndex", "arith"),
@@ -445,6 +526,7 @@ fn generate_rust_code(mut w: impl Write, ops: &[InstructionDefinition], record_f
     generate_opcode_enum(&mut w, ops)?;
     generate_num_opcodes_const(&mut w, ops)?;
     generate_opcode_impl(&mut w, ops)?;
+    generate_value_operand_predicates(&mut w, ops)?;
     generate_instruction_enum(&mut w, ops, "Debug, Clone, Copy, PartialEq, Eq")?;
     generate_instruction_length_from_bytes(&mut w, ops, "DecodeErrorKind")?;
     generate_decode_function(&mut w, ops)?;
@@ -456,6 +538,7 @@ fn generate_rust_code(mut w: impl Write, ops: &[InstructionDefinition], record_f
     generate_for_each_operand_method(&mut w, ops)?;
     generate_for_each_jump_target_method(&mut w, ops)?;
     generate_feedback_slots_method(&mut w, ops)?;
+    generate_value_operand_methods(&mut w, ops)?;
     writeln!(w, "}}")?;
     writeln!(w)?;
 

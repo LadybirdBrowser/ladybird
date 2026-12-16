@@ -50,6 +50,13 @@ impl Operand {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ValueSource {
+    Slot(Operand),
+    /// An int32 immediate of a specialized instruction.
+    Int32(i32),
+}
+
 /// Whether an instruction reads an operand, writes it, or both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OperandRole {
