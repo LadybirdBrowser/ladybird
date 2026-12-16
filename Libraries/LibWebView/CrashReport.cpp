@@ -166,7 +166,7 @@ Optional<int> CrashReport::exit_status_of_recorded_crash(ReportHeader const& hea
         return Core::CrashHandler::abort_exit_code;
     if (header.signal)
         return header.signal;
-    if (header.assertion.kind == 3)
+    if (header.assertion.kind == FailureKind::RustPanic)
         return static_cast<int>(STATUS_STACK_BUFFER_OVERRUN);
     return {};
 }
@@ -326,6 +326,27 @@ static Optional<ByteString> recorded_build_description(Core::File& file)
     return ByteString::copy(buffer.value());
 }
 
+static Optional<StringView> assertion_prefix(FailureKind kind)
+{
+    switch (kind) {
+    case FailureKind::None:
+        return {};
+    case FailureKind::Verification:
+        return "Verification failed: "sv;
+    case FailureKind::Assertion:
+        return "Assertion failed: "sv;
+    case FailureKind::RustPanic:
+        return "Rust panic: "sv;
+    case FailureKind::SandboxViolation:
+        return "Sandbox violation: "sv;
+    case FailureKind::MainReturnedError:
+        return "Main returned error: "sv;
+    case FailureKind::UnexpectedError:
+        return "Unexpected error: "sv;
+    }
+    return {};
+}
+
 // A recovered browser crash passes the time it actually crashed, which can be long before the
 // launch that formats and stores it.
 ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optional<UnixDateTime> crashed_at)
@@ -399,9 +420,9 @@ ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optiona
         }
 #endif
         auto const& assertion = header.assertion;
-        if (assertion.kind >= 1 && assertion.kind <= 6 && assertion.length <= assertion.message.size()) {
-            static constexpr StringView prefixes[] = { "Verification failed: "sv, "Assertion failed: "sv, "Rust panic: "sv, "Sandbox violation: "sv, "Main returned error: "sv, "Unexpected error: "sv };
-            builder.append(prefixes[assertion.kind - 1]);
+        auto prefix = assertion_prefix(assertion.kind);
+        if (prefix.has_value() && assertion.length <= assertion.message.size()) {
+            builder.append(*prefix);
             for (u32 i = 0; i < assertion.length; ++i) {
                 auto ch = assertion.message[i];
                 builder.append(is_ascii_printable(ch) ? ch : '?');

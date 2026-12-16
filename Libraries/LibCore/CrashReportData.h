@@ -27,8 +27,19 @@ struct Image {
     BinaryID binary;
 };
 
+// Records are read by later launches, which may be other builds, so these values never change.
+enum class FailureKind : u32 {
+    None = 0,
+    Verification = 1,
+    Assertion = 2,
+    RustPanic = 3,
+    SandboxViolation = 4,
+    MainReturnedError = 5,
+    UnexpectedError = 6,
+};
+
 struct Assertion {
-    u32 kind { 0 }; // 1: VERIFY, 2: ASSERT, 3: Rust panic, 4: sandbox violation, 5: error returned from main, 6: error a MUST() got.
+    FailureKind kind { FailureKind::None };
     u32 length { 0 };
     u32 truncated { 0 };
     Array<char, 2048> message {};

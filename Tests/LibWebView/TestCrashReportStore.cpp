@@ -362,7 +362,7 @@ TEST_CASE(retention_only_drops_the_oldest_seen_reports)
 
 // A record as a browser leaves it when it crashes, with the description of its build that it recorded when it started,
 // if any.
-static ByteString write_pending_report(int signal, time_t modified, Optional<StringView> build_description = {}, u32 assertion_kind = 0)
+static ByteString write_pending_report(int signal, time_t modified, Optional<StringView> build_description = {}, Core::CrashReportData::FailureKind assertion_kind = Core::CrashReportData::FailureKind::None)
 {
     Core::CrashReportData::ReportHeader header {};
     header.magic = Core::CrashReportData::report_magic;
@@ -576,7 +576,7 @@ TEST_CASE(a_recovered_browser_rust_panic_ended_the_process_by_fast_fail)
     cleanup();
     ScopeGuard guard = cleanup;
 
-    write_pending_report(0, 1772000767, {}, 3);
+    write_pending_report(0, 1772000767, {}, Core::CrashReportData::FailureKind::RustPanic);
     EXPECT_EQ(MUST(test_store().recover_pending_reports()), 1u);
 
     auto text = recovered_report_text();
@@ -589,7 +589,7 @@ TEST_CASE(a_pending_report_with_a_failed_verification_but_no_exception_is_discar
     cleanup();
     ScopeGuard guard = cleanup;
 
-    write_pending_report(0, 1772000767, {}, 1);
+    write_pending_report(0, 1772000767, {}, Core::CrashReportData::FailureKind::Verification);
     EXPECT_EQ(MUST(test_store().recover_pending_reports()), 0u);
     EXPECT(directory_entries().is_empty());
 }
