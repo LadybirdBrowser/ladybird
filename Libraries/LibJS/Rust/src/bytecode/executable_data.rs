@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use ak::Utf16String;
 use libjs_abi::ClassElementKind;
+use num_bigint::BigInt;
 
 use super::constant::AbstractOperationKind;
 use super::constant::WellKnownSymbolKind;
@@ -44,8 +45,8 @@ pub enum ConstantValue {
     Undefined,
     Empty,
     String(Utf16String),
-    /// The text of the literal, boxed once more so that a constant takes 16 bytes: a BigInt literal is rare.
-    BigInt(Box<Box<str>>),
+    /// Boxed to keep constants at 16 bytes, as BigInts are rare.
+    BigInt(Box<BigInt>),
     /// A VM-specific well-known symbol resolved when the Executable is materialized.
     WellKnownSymbol(WellKnownSymbolKind),
     /// A NativeJavaScriptBackedFunction intrinsic resolved when the Executable is materialized.
@@ -293,7 +294,7 @@ impl RareExecutableData {
 fn constant_memory_size(constant: &ConstantValue) -> usize {
     match constant {
         ConstantValue::String(string) => utf16_string_memory_size(string),
-        ConstantValue::BigInt(literal) => size_of::<Box<str>>() + literal.len(),
+        ConstantValue::BigInt(bigint) => size_of::<BigInt>() + bigint.bits().div_ceil(8) as usize,
         _ => 0,
     }
 }

@@ -230,10 +230,6 @@ impl<'t> Generator<'t> {
         context.constants.add_string_view(text, &mut context.names)
     }
 
-    pub(super) fn add_constant_bigint(&mut self, value: String) -> Operand {
-        self.context.constants.add_bigint(value)
-    }
-
     pub(super) fn add_constant_well_known_symbol(&mut self, symbol: WellKnownSymbolKind) -> Operand {
         self.context.constants.add_well_known_symbol(symbol)
     }

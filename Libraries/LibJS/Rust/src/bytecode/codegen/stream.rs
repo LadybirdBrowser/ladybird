@@ -2658,11 +2658,6 @@ impl Generator<'_> {
         self.push_value(yes, first_temporary);
     }
 
-    pub(super) fn value_of_bigint(&mut self, digits: String) {
-        let operand = self.add_constant_bigint(digits);
-        self.value_of_constant(operand);
-    }
-
     pub(super) fn value_of_import_meta(&mut self) {
         self.push_result_of(self.next_temporary(), |dst| op::GetImportMeta { dst });
     }

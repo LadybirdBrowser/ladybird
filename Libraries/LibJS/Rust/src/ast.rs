@@ -1721,11 +1721,6 @@ pub struct FunctionDeclarationData<'a> {
     pub kind: FunctionKind,
 }
 
-/// The digits of the source text of a BigInt literal, which ends in `n`.
-pub fn bigint_literal_digits(literal: Utf16View<'_>) -> Utf16View<'_> {
-    literal.substring_view(0, literal.length_in_code_units() - 1)
-}
-
 #[derive(Clone, Copy)]
 pub struct IfStatementData<'a> {
     pub test: Expression<'a>,

@@ -15,6 +15,7 @@ use crate::bytecode::operand::Operand;
 use crate::u32_from_usize;
 use crate::utf16::Utf16View;
 use ak::Utf16String;
+use num_bigint::BigInt;
 
 use super::context::MAXIMUM_SPARE_CAPACITY;
 use super::names::NameTables;
@@ -257,8 +258,8 @@ impl ConstantTable {
         }
     }
 
-    pub fn add_bigint(&mut self, value: String) -> Operand {
-        Operand::constant(self.append(ConstantValue::BigInt(Box::new(value.into_boxed_str()))))
+    pub fn add_bigint(&mut self, value: BigInt) -> Operand {
+        Operand::constant(self.append(ConstantValue::BigInt(Box::new(value))))
     }
 
     pub(super) fn add_well_known_symbol(&mut self, symbol: WellKnownSymbolKind) -> Operand {

@@ -26,6 +26,7 @@ use crate::bytecode::operand::DisposableResourceKind;
 use crate::bytecode::operand::IdentifierTableIndex;
 use crate::bytecode::operand::Operand;
 use crate::bytecode::source_map::SourceOffset;
+use crate::parser::literals::parse_bigint_literal;
 use libjs_parser::base::OutOfStack;
 use libjs_parser::columns::NONE;
 use libjs_parser::columns::function_flag;
@@ -36,7 +37,6 @@ use super::context::Generator;
 use super::nodes::*;
 use super::stream::TargetBinding;
 use super::stream::ValKind;
-use crate::bytecode::constant_fold::ascii_code_units_to_string;
 
 /// The operator of an assignment that also computes something.
 pub(super) fn binary_operator_of_assignment(operator: AssignmentOp) -> Option<BinaryOp> {
@@ -298,9 +298,9 @@ impl Generator<'_> {
                 tag::IMPORT_CALL => self.import_call(b != 0),
                 tag::DEBUGGER => self.put(op::Debugger {}),
                 tag::BIGINT => {
-                    let literal = tree.source_units(positions[row], a);
-                    let digits = crate::ast::bigint_literal_digits(literal);
-                    self.value_of_bigint(ascii_code_units_to_string(digits).expect("the digits of a BigInt are ASCII"));
+                    let value = parse_bigint_literal(tree.source_units(positions[row], a));
+                    let operand = self.context.constants.add_bigint(value);
+                    self.value_of_constant(operand);
                 }
                 tag::TAGGED_TEMPLATE => {
                     let elements = tree.node_list(tree.node_a(NodeId(b))).len();

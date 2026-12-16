@@ -99,24 +99,21 @@ pub(crate) fn raw_template_value(raw: Utf16View<'_>) -> Utf16String {
     Utf16String::from_utf16(&result)
 }
 
-/// Parse a BigInt constant without its trailing `n`.
-pub(crate) fn parse_bigint(s: &str) -> Option<BigInt> {
-    if s.len() > 2 {
-        let (prefix, rest) = s.split_at(2);
-        match prefix {
-            "0b" | "0B" => return BigInt::parse_bytes(rest.as_bytes(), 2),
-            "0o" | "0O" => return BigInt::parse_bytes(rest.as_bytes(), 8),
-            "0x" | "0X" => return BigInt::parse_bytes(rest.as_bytes(), 16),
-            _ => {}
-        }
-    }
-    s.parse::<BigInt>().ok()
+/// Parses the source text of a BigInt literal, including its `n`.
+pub(crate) fn parse_bigint_literal(literal: Utf16View<'_>) -> BigInt {
+    let literal = literal.to_utf8();
+    let digits = literal.trim_end_matches('n').as_bytes();
+    let (radix, digits) = match digits {
+        [b'0', b'b' | b'B', digits @ ..] => (2, digits),
+        [b'0', b'o' | b'O', digits @ ..] => (8, digits),
+        [b'0', b'x' | b'X', digits @ ..] => (16, digits),
+        _ => (10, digits),
+    };
+    BigInt::parse_bytes(digits, radix).expect("the lexer only accepts valid BigInts")
 }
 
 pub(crate) fn bigint_property_key(literal: Utf16View<'_>) -> Utf16String {
-    let literal = literal.to_utf8();
-    let value = parse_bigint(literal.trim_end_matches('n')).expect("the lexer only accepts valid BigInts");
-    Utf16String::from_utf8(&value.to_string())
+    Utf16String::from_utf8(&parse_bigint_literal(literal).to_string())
 }
 
 pub(crate) fn parse_numeric_value(value: Utf16View<'_>) -> f64 {
