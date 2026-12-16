@@ -88,7 +88,6 @@
                 color: var(--text);
                 background: none;
                 border: none;
-                border-radius: 4px;
                 padding: 0;
 
                 font: inherit;
@@ -163,7 +162,6 @@
 
             .download-actions {
                 position: relative;
-                z-index: 1;
 
                 display: flex;
                 align-items: center;
@@ -203,14 +201,6 @@
             .download-buttons {
                 display: flex;
                 gap: 2px;
-            }
-
-            .download-menu {
-                position: relative;
-            }
-
-            .download-actions:has(.download-menu-toggle[aria-expanded="true"]) {
-                z-index: 2;
             }
 
             .download-menu-toggle {
@@ -301,11 +291,11 @@
             }
 
             function hostOf(download) {
-                try {
-                    return new URL(download.url).hostname;
-                } catch {
-                    return "";
-                }
+                return URL.parse(download.url)?.hostname;
+            }
+
+            function isActive(download) {
+                return download.status === "in-progress" || download.status === "paused";
             }
 
             function isOpenable(download) {
@@ -341,24 +331,13 @@
             }
 
             function updateDetails(element, download) {
-                const children = [];
-                for (const detail of detailsOf(download)) {
-                    if (!detail) continue;
-                    if (children.length > 0) children.push(" · ");
-                    children.push(detail);
-                }
-
-                element.replaceChildren(...children);
+                const details = detailsOf(download).filter(Boolean);
+                element.replaceChildren(...details.flatMap(detail => [" · ", detail]).slice(1));
             }
 
             function updateProgress(progress, download) {
-                const showProgress =
-                    (download.status === "in-progress" || download.status === "paused") && download.totalSize > 0;
-                progress.hidden = !showProgress;
-                if (!showProgress) {
-                    progress.replaceChildren();
-                    return;
-                }
+                progress.hidden = !isActive(download) || !download.totalSize;
+                if (progress.hidden) return;
 
                 const totalSize = download.totalSize;
                 const downloadedSize = Math.min(download.downloadedSize, totalSize);
@@ -381,15 +360,8 @@
             }
 
             function createIconButton(className, action, label) {
-                const button = createElement("button", { className, title: label });
-                button.setAttribute("aria-label", label);
+                const button = createElement("button", { className, title: label, ariaLabel: label });
                 button.innerHTML = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${actionIcons[action]}</svg>`;
-                return button;
-            }
-
-            function createActionButton(action, label, message, downloadId) {
-                const button = createIconButton("download-action", action, label);
-                button.onclick = () => ladybird.sendMessage(message, { id: downloadId });
                 return button;
             }
 
@@ -402,16 +374,15 @@
             }
 
             function createMenuItem(label, message, downloadId) {
-                const item = createElement("button", {
+                return createElement("button", {
                     className: "menu-item",
+                    role: "menuitem",
                     textContent: label,
                     onclick: () => {
                         closeOpenMenu();
                         ladybird.sendMessage(message, { id: downloadId });
                     },
                 });
-                item.setAttribute("role", "menuitem");
-                return item;
             }
 
             function createDownloadMenu(download) {
@@ -422,11 +393,10 @@
                 const removeItem = createMenuItem("Remove from list", "removeDownload", download.id);
                 removeItem.classList.add("download-remove");
 
-                const dropdown = createElement("div", { className: "menu-dropdown hidden" }, [
+                const dropdown = createElement("div", { className: "menu-dropdown hidden", role: "menu" }, [
                     createMenuItem("Copy link", "copyDownloadLink", download.id),
                     removeItem,
                 ]);
-                dropdown.setAttribute("role", "menu");
 
                 toggle.addEventListener("click", event => {
                     event.stopPropagation();
@@ -449,25 +419,19 @@
                 actions.dataset.state = state;
 
                 const buttons = [];
-                if (download.status === "in-progress") {
-                    if (download.canResume)
-                        buttons.push(createActionButton("pause", "Pause", "pauseDownload", download.id));
-                    buttons.push(createActionButton("cancel", "Cancel", "cancelDownload", download.id));
-                } else if (download.status === "paused") {
-                    buttons.push(createActionButton("resume", "Resume", "resumeDownload", download.id));
-                    buttons.push(createActionButton("cancel", "Cancel", "cancelDownload", download.id));
-                } else if (download.canRetry) {
-                    buttons.push(createActionButton("retry", "Retry", "retryDownload", download.id));
-                } else if (isOpenable(download)) {
-                    const showInFolder = createActionButton(
-                        "folder",
-                        "Show in folder",
-                        "showDownloadInFolder",
-                        download.id
-                    );
-                    showInFolder.title = download.directory;
-                    buttons.push(showInFolder);
-                }
+                const addButton = (action, label, message) => {
+                    const button = createIconButton("download-action", action, label);
+                    button.onclick = () => ladybird.sendMessage(message, { id: download.id });
+                    buttons.push(button);
+                    return button;
+                };
+                if (download.status === "in-progress" && download.canResume)
+                    addButton("pause", "Pause", "pauseDownload");
+                if (download.status === "paused") addButton("resume", "Resume", "resumeDownload");
+                if (isActive(download)) addButton("cancel", "Cancel", "cancelDownload");
+                if (download.canRetry) addButton("retry", "Retry", "retryDownload");
+                if (isOpenable(download))
+                    addButton("folder", "Show in folder", "showDownloadInFolder").title = download.directory;
 
                 actions.replaceChildren(...buttons);
             }
@@ -523,12 +487,8 @@
 
                 updateProgress(row.querySelector(".download-progress"), download);
                 updateDetails(row.querySelector(".download-details"), download);
-                const isActive = download.status === "in-progress" || download.status === "paused";
-                row.querySelector(".download-remove").classList.toggle("hidden", isActive);
-                row.querySelector(".download-menu-toggle").setAttribute(
-                    "aria-label",
-                    `Actions for ${download.fileName}`
-                );
+                row.querySelector(".download-remove").classList.toggle("hidden", isActive(download));
+                row.querySelector(".download-menu-toggle").ariaLabel = `Actions for ${download.fileName}`;
                 updateActions(row.querySelector(".download-buttons"), download);
             }
 
@@ -580,7 +540,6 @@
                     }
                     for (const download of data) updateDownload(download);
                     downloadsLoaded = true;
-                    render();
                 } else if (name === "downloadAdded" || name === "downloadUpdated") {
                     updateDownload(data);
                 } else if (name === "downloadRemoved") {
