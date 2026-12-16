@@ -297,10 +297,3 @@ impl DoubleCondition {
         }
     }
 }
-
-/// Whether converting a double to an int32 accepts negative zero (as 0).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NegativeZero {
-    Allow,
-    Fail,
-}

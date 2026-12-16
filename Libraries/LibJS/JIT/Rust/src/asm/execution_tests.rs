@@ -13,7 +13,6 @@ use super::Fpr;
 use super::FprSet;
 use super::Gpr;
 use super::GprSet;
-use super::NegativeZero;
 use super::PortableMacroAssembler;
 use super::Scale;
 use super::Width;
@@ -1051,33 +1050,31 @@ fn double_conversions() {
         }
     }
 
-    for negative_zero in [NegativeZero::Allow, NegativeZero::Fail] {
-        let code = assemble(|masm| {
-            let fail = masm.new_label();
-            masm.branch_convert_double_to_int32(RAX, XMM0, fail, negative_zero);
-            masm.move_imm64(RDX, 0);
-            masm.ret();
-            masm.bind(fail);
-            masm.move_imm64(RAX, 0);
-            masm.move_imm64(RDX, 1);
-            masm.ret();
-        });
-        // SAFETY: The code implements `FromDoublePair`.
-        let function: FromDoublePair = unsafe { code.function() };
-        let cases = DOUBLES.iter().copied().chain([5.0, -7.0, 0.5, -0.5, 2147483647.5]);
-        for value in cases {
-            let exact = value.fract() == 0.0 && (-2147483648.0..=2147483647.0).contains(&value);
-            let is_negative_zero = value == 0.0 && value.is_sign_negative();
-            let expected = if exact && !(is_negative_zero && negative_zero == NegativeZero::Fail) {
-                Pair {
-                    value: u64::from(value as i32 as u32),
-                    status: 0,
-                }
-            } else {
-                Pair { value: 0, status: 1 }
-            };
-            assert_eq!(function(value), expected, "{value} {negative_zero:?}");
-        }
+    let code = assemble(|masm| {
+        let fail = masm.new_label();
+        masm.branch_convert_double_to_int32(RAX, XMM0, fail);
+        masm.move_imm64(RDX, 0);
+        masm.ret();
+        masm.bind(fail);
+        masm.move_imm64(RAX, 0);
+        masm.move_imm64(RDX, 1);
+        masm.ret();
+    });
+    // SAFETY: The code implements `FromDoublePair`.
+    let function: FromDoublePair = unsafe { code.function() };
+    let cases = DOUBLES.iter().copied().chain([5.0, -7.0, 0.5, -0.5, 2147483647.5]);
+    for value in cases {
+        let exact = value.fract() == 0.0 && (-2147483648.0..=2147483647.0).contains(&value);
+        let is_negative_zero = value == 0.0 && value.is_sign_negative();
+        let expected = if exact && !is_negative_zero {
+            Pair {
+                value: u64::from(value as i32 as u32),
+                status: 0,
+            }
+        } else {
+            Pair { value: 0, status: 1 }
+        };
+        assert_eq!(function(value), expected, "{value}");
     }
 }
 

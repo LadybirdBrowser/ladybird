@@ -17,7 +17,6 @@ use super::FprSet;
 use super::Gpr;
 use super::GprSet;
 use super::Label;
-use super::NegativeZero;
 use super::relocation::CellConstant;
 use super::relocation::CompressedCell;
 use super::relocation::EmbeddedCells;
@@ -340,9 +339,8 @@ pub trait PortableMacroAssembler: Sized {
     fn convert_int32_to_double(&mut self, dst: Fpr, src: Gpr);
     fn convert_int64_to_double(&mut self, dst: Fpr, src: Gpr);
     /// Converts `src` to an int32 if it is exactly representable as one, and
-    /// branches to `fail` otherwise (fractions, NaN, out of range, and -0 when
-    /// `negative_zero` is `Fail`).
-    fn branch_convert_double_to_int32(&mut self, dst: Gpr, src: Fpr, fail: Label, negative_zero: NegativeZero);
+    /// branches to `fail` otherwise (fractions, NaN, out of range, and -0).
+    fn branch_convert_double_to_int32(&mut self, dst: Gpr, src: Fpr, fail: Label);
     /// Truncates toward zero. The result for NaN and out of range inputs is
     /// unspecified.
     fn truncate_double_to_int64(&mut self, dst: Gpr, src: Fpr);

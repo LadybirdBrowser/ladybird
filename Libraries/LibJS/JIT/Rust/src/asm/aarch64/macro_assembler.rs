@@ -18,7 +18,6 @@ use super::super::GprSet;
 use super::super::JumpPatch;
 use super::super::Label;
 use super::super::MachineFrame;
-use super::super::NegativeZero;
 use super::super::PortableMacroAssembler;
 use super::super::Width;
 use super::super::Width::W32;
@@ -1150,20 +1149,18 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.scvtf(W64, dst, src);
     }
 
-    fn branch_convert_double_to_int32(&mut self, dst: Gpr, src: Fpr, fail: Label, negative_zero: NegativeZero) {
+    fn branch_convert_double_to_int32(&mut self, dst: Gpr, src: Fpr, fail: Label) {
         // fcvtzs saturates and turns NaN into 0, so converting back and
         // comparing catches every inexact case ("ne" includes unordered).
         self.assembler.fcvtzs(W32, dst, src);
         self.assembler.scvtf(W32, FP_SCRATCH, dst);
         self.assembler.fcmp(FP_SCRATCH, src);
         self.assembler.b_cond(Cond::Ne, fail);
-        if negative_zero == NegativeZero::Fail {
-            let done = self.assembler.new_label();
-            self.assembler.cbnz(W32, dst, done);
-            self.assembler.fmov_to_gpr(VALUE_SCRATCH, src);
-            self.assembler.tbnz(VALUE_SCRATCH, 63, fail);
-            self.assembler.bind(done);
-        }
+        let done = self.assembler.new_label();
+        self.assembler.cbnz(W32, dst, done);
+        self.assembler.fmov_to_gpr(VALUE_SCRATCH, src);
+        self.assembler.tbnz(VALUE_SCRATCH, 63, fail);
+        self.assembler.bind(done);
     }
 
     fn truncate_double_to_int64(&mut self, dst: Gpr, src: Fpr) {

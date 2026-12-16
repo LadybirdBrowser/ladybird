@@ -454,7 +454,6 @@ mod macro_assembler {
     use super::super::super::DoubleCondition;
     use super::super::super::FprSet;
     use super::super::super::GprSet;
-    use super::super::super::NegativeZero;
     use super::super::super::PortableMacroAssembler;
     use super::*;
 
@@ -544,7 +543,7 @@ mod macro_assembler {
             "cvttsd2si eax, xmm0; xorpd xmm15, xmm15; cvtsi2sd xmm15, eax; ucomisd xmm15, xmm0; jne short 0; jp short 0; test eax, eax; jne 0x2d; movmskpd r11d, xmm0; test r11d, 1; jne short 0" => |m| {
                 let fail = m.new_label();
                 m.bind(fail);
-                m.branch_convert_double_to_int32(RAX, XMM0, fail, NegativeZero::Fail);
+                m.branch_convert_double_to_int32(RAX, XMM0, fail);
             };
         });
     }
