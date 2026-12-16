@@ -1258,11 +1258,6 @@ void SkiaPainter::play_command(DrawLine const& command)
     canvas.drawLine(from, to, paint);
 }
 
-// The backdrop filter is applied by the layer of the effect the command records under.
-void SkiaPainter::play_command(BackdropFilterRegion const&)
-{
-}
-
 void SkiaPainter::play_command(DrawRect const& command)
 {
     auto const& rect = command.rect;
