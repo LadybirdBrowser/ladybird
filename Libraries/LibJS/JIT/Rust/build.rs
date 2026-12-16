@@ -307,18 +307,17 @@ fn generate_slow_path_layout_function(
             .iter()
             .map(|field| {
                 format!(
-                    "SlowPathField {{ instruction_offset: {}, role: {}, optional: {} }}",
+                    "SlowPathField {{ instruction_offset: {}, role: {} }}",
                     field.instruction_offset,
-                    operand_role(field.mode),
-                    field.optional
+                    operand_role(field.mode)
                 )
             })
             .collect::<Vec<_>>()
             .join(", ");
         let array = match layout.array {
             Some(array) => format!(
-                "Some(SlowPathArray {{ instruction_offset: {}, count_offset: {}, optional: {} }})",
-                array.instruction_offset, array.count_offset, array.optional
+                "Some(SlowPathArray {{ instruction_offset: {}, count_offset: {} }})",
+                array.instruction_offset, array.count_offset
             ),
             None => "None".to_string(),
         };
