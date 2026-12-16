@@ -321,7 +321,7 @@ fn fallbacks_with_an_invalid_error_category_are_refused() {
     bytes[4 + "VideoToolbox".len()] = 0xff;
     assert_eq!(
         decode::<DecoderFallback>(&bytes),
-        Err(DecodeError::InvalidValue("IPC: Invalid decoder error category"))
+        Err(DecodeError::InvalidValue("DecoderErrorCategory"))
     );
 }
 

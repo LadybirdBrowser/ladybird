@@ -11,7 +11,7 @@ use std::panic::Location;
 
 pub type DecoderErrorOr<T> = Result<T, DecoderError>;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Encode, Decode)]
 #[repr(u8)]
 pub enum DecoderErrorCategory {
     Aborted,
@@ -177,35 +177,17 @@ impl std::error::Error for DecoderError {}
 
 impl Encode for DecoderError {
     fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        encoder.encode(&(self.category() as u8))?;
+        encoder.encode(&self.category())?;
         encoder.encode(self.description().as_bytes())?;
         Ok(())
     }
 }
 
 impl Decode for DecoderError {
-    const MIN_ENCODED_SIZE: usize = size_of::<u8>() + ByteString::MIN_ENCODED_SIZE;
+    const MIN_ENCODED_SIZE: usize = DecoderErrorCategory::MIN_ENCODED_SIZE + ByteString::MIN_ENCODED_SIZE;
 
     fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let category = decoder.decode::<u8>()?;
-        if category > DecoderErrorCategory::UnrecognizedFormat as u8 {
-            return Err(DecodeError::InvalidValue("IPC: Invalid decoder error category"));
-        }
-        let category = match category {
-            0 => DecoderErrorCategory::Aborted,
-            1 => DecoderErrorCategory::PermanentlyUnavailable,
-            2 => DecoderErrorCategory::Unknown,
-            3 => DecoderErrorCategory::IO,
-            4 => DecoderErrorCategory::NeedsMoreInput,
-            5 => DecoderErrorCategory::TryAgain,
-            6 => DecoderErrorCategory::EndOfStream,
-            7 => DecoderErrorCategory::Memory,
-            8 => DecoderErrorCategory::Corrupted,
-            9 => DecoderErrorCategory::Invalid,
-            10 => DecoderErrorCategory::NotImplemented,
-            11 => DecoderErrorCategory::UnrecognizedFormat,
-            _ => unreachable!(),
-        };
+        let category = decoder.decode::<DecoderErrorCategory>()?;
         let description = decoder.decode::<ByteString>()?;
         Ok(DecoderError::with_description(
             category,
@@ -301,26 +283,38 @@ mod tests {
     }
 
     #[test]
-    fn categories_past_unrecognized_format_are_refused() {
-        for category in [11u8, 12, 13, 0xff] {
-            let mut bytes = vec![category];
+    fn every_category_arrives_as_it_was_sent() {
+        let mut arrived_categories = Vec::new();
+        for value in 0..=u8::MAX {
+            let mut bytes = vec![value];
             bytes.extend_from_slice(&0u32.to_ne_bytes());
-            let result = Decoder::new(&bytes, []).decode::<DecoderError>();
-            if category == 11 {
-                assert_eq!(
-                    result,
-                    Ok(DecoderError::with_description(
-                        DecoderErrorCategory::UnrecognizedFormat,
-                        ""
-                    ))
-                );
-            } else {
-                assert_eq!(
-                    result,
-                    Err(DecodeError::InvalidValue("IPC: Invalid decoder error category"))
-                );
-            }
+            let Ok(error) = Decoder::new(&bytes, []).decode::<DecoderError>() else {
+                continue;
+            };
+            let mut encoder = Encoder::new();
+            encoder.encode(&error).unwrap();
+            assert_eq!(encoder.finish().0, bytes);
+            arrived_categories.push(error.category());
         }
+        assert_eq!(arrived_categories.first(), Some(&DecoderErrorCategory::Aborted));
+        assert_eq!(
+            arrived_categories.last(),
+            Some(&DecoderErrorCategory::NeedsResubmission)
+        );
+        assert_eq!(
+            arrived_categories.len(),
+            usize::from(DecoderErrorCategory::NeedsResubmission as u8) + 1
+        );
+    }
+
+    #[test]
+    fn unknown_categories_are_refused() {
+        let mut bytes = vec![0xffu8];
+        bytes.extend_from_slice(&0u32.to_ne_bytes());
+        assert_eq!(
+            Decoder::new(&bytes, []).decode::<DecoderError>(),
+            Err(DecodeError::InvalidValue("DecoderErrorCategory"))
+        );
     }
 
     #[test]
