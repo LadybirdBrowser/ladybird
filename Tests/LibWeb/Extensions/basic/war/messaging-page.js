@@ -16,6 +16,32 @@
         sender: { ...sender, windowId: typeof sender.windowId, tab: typeof sender.tab, frameId: typeof sender.frameId },
     }));
     report(`echo: ${await describe(echoed)}`);
+    // NB: Blobs and files cross as other browsers clone them, as the message and in the answer.
+    const binary = async value =>
+        value instanceof File
+            ? `File ${value.name} ${value.type} ${value.lastModified} ${await value.text()}`
+            : value instanceof Blob
+              ? `Blob ${value.type} ${await value.text()}`
+              : JSON.stringify(value);
+    const { message: echoedBinary } = await send({
+        kind: "echo",
+        value: {
+            blob: new Blob(["blob bytes"], { type: "text/plain" }),
+            file: new File(["file"], "a.txt", { lastModified: 5 }),
+        },
+    });
+    report(`blob: ${await binary(echoedBinary.blob)}, file: ${await binary(echoedBinary.file)}`);
+    // NB: A page that took the iterator of arrays away still gets blobs.
+    const iterator = Object.getOwnPropertyDescriptor(Array.prototype, Symbol.iterator);
+    const iteratorless = new Blob(["no iterator"], { type: "text/plain" });
+    let echoedIteratorless;
+    try {
+        delete Array.prototype[Symbol.iterator];
+        echoedIteratorless = (await send({ kind: "echo", value: iteratorless })).message;
+    } finally {
+        Object.defineProperty(Array.prototype, Symbol.iterator, iterator);
+    }
+    report(`blob without the iterator of arrays: ${await binary(echoedIteratorless)}`);
     report(`promise: ${await describe(send({ kind: "promise" }))}`);
     report(`later: ${await describe(send({ kind: "later" }))}`);
     report(`reject: ${await describe(send({ kind: "reject" }))}`);
