@@ -45,6 +45,8 @@ mod layout_header;
 #[path = "generate/ops.rs"]
 mod ops;
 
+#[path = "generate/jit_slow_paths.rs"]
+mod jit_slow_paths;
 #[path = "generate/runtime_functions.rs"]
 mod runtime_functions;
 
@@ -223,6 +225,10 @@ fn main() {
         &output_directory.join("runtime_functions.rs"),
         &runtime_functions::generate(&functions, &instructions),
     );
+    write_if_changed(
+        &output_directory.join("jit_slow_paths.rs"),
+        &jit_slow_paths::generate(&functions, JIT_ONLY_SLOW_PATHS),
+    );
 
     let assembly_paths = assemblies
         .iter()
@@ -272,6 +278,7 @@ fn add_jit_only_slow_paths(
                 abi: layout.abi(record_form_only),
                 layout,
             },
+            handlers: Vec::new(),
         });
     }
 }

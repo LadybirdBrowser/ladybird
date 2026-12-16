@@ -59,9 +59,7 @@ mod strings;
 mod values;
 
 pub use slow_path::SlowPathCall;
-pub use slow_path::SlowPathSymbol;
 pub use slow_path::slow_path_call;
-pub use slow_path::slow_path_symbol;
 
 use crate::CompileFailure;
 use crate::artifact::Artifact;
@@ -671,8 +669,7 @@ pub struct CodeDump<'a> {
 
 /// What a constant in code is, if the dump of the code names it.
 enum ConstantName {
-    Helper(&'static str),
-    SlowPath(SlowPathSymbol),
+    Function(&'static str),
     /// An address in the bytecode of the executable, at this offset.
     Bytecode(u64),
     Value(value::Description),
@@ -681,8 +678,7 @@ enum ConstantName {
 impl core::fmt::Display for ConstantName {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Helper(symbol) => f.write_str(symbol),
-            Self::SlowPath(symbol) => write!(f, "{symbol}"),
+            Self::Function(symbol) => f.write_str(symbol),
             Self::Bytecode(offset) => write!(f, "bytecode @{offset}"),
             Self::Value(description) => write!(f, "{description}"),
         }
@@ -702,21 +698,15 @@ impl CodeDump<'_> {
                 (runtime.heap_region_base, "js_heap_region_base"),
             ];
             if let Some((_, symbol)) = helpers.iter().find(|(address, _)| *address == bits) {
-                return Some(ConstantName::Helper(symbol));
+                return Some(ConstantName::Function(symbol));
             }
             let slow_path = runtime
                 .slow_paths
                 .iter()
-                .enumerate()
-                .filter(|(_, address)| **address == bits)
-                .find_map(|(index, _)| {
-                    u8::try_from(index)
-                        .ok()
-                        .and_then(OpCode::from_u8)
-                        .and_then(slow_path_symbol)
-                });
-            if let Some(symbol) = slow_path {
-                return Some(ConstantName::SlowPath(symbol));
+                .flatten()
+                .find(|slow_path| slow_path.address == bits);
+            if let Some(slow_path) = slow_path {
+                return Some(ConstantName::Function(slow_path.symbol));
             }
         }
         let bytecode_end = executable.bytecode_address + executable.bytecode.len() as u64;
@@ -2970,7 +2960,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let call = slow_path_call(opcode).expect("generic nodes have a slow path");
         let address = match call {
             SlowPathCall::JitCall => self.runtime.jit_call,
-            _ => self.runtime.slow_paths.get(opcode as usize).copied().unwrap_or(0),
+            _ => self.slow_path_address(opcode),
         };
         if address == 0 {
             return Err(CompileFailure::MissingRuntimeHelper { opcode: Some(opcode) });
@@ -3023,6 +3013,11 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             }
         }
         Ok(ssa_output)
+    }
+
+    fn slow_path_address(&self, opcode: OpCode) -> u64 {
+        let slow_path = self.runtime.slow_paths.get(opcode as usize).copied().flatten();
+        slow_path.map_or(0, |slow_path| slow_path.address)
     }
 
     /// Makes `operands` the operands a slow path call of the instruction at
@@ -3244,7 +3239,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             return source;
         }
         let decoded = self.decoded(executable, pc)?;
-        let address = self.runtime.slow_paths.get(opcode as usize).copied().unwrap_or(0);
+        let address = self.slow_path_address(opcode);
         if address == 0 {
             return Err(CompileFailure::MissingRuntimeHelper { opcode: Some(opcode) });
         }
