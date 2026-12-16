@@ -22,7 +22,8 @@
     publicSuffix,
     views,
     nextMenuItemId,
-    controlFilter
+    controlFilter,
+    blobBytes
 ) {
     "use strict";
 
@@ -92,6 +93,17 @@
         ObjectGetPrototypeOf(Uint8Array.prototype),
         "buffer"
     ).get;
+    const Uint8ArrayPrototypeToBase64 = Uint8Array.prototype.toBase64;
+    const Uint8ArrayPrototypeToHex = Uint8Array.prototype.toHex;
+    const SymbolIterator = Symbol.iterator;
+    const BlobConstructor = globalObject.Blob;
+    const BlobPrototypeGetType = ObjectGetOwnPropertyDescriptor(BlobConstructor.prototype, "type").get;
+    const FileConstructor = globalObject.File;
+    const FilePrototypeGetName = ObjectGetOwnPropertyDescriptor(FileConstructor.prototype, "name").get;
+    const FilePrototypeGetLastModified = ObjectGetOwnPropertyDescriptor(FileConstructor.prototype, "lastModified").get;
+    // NB: Not crypto.randomUUID(), which a content script of a page that is not a secure context does not have.
+    const cryptoObject = globalObject.crypto;
+    const CryptoGetRandomValues = cryptoObject.getRandomValues;
     const navigatorLanguagesGetter = ObjectGetOwnPropertyDescriptor(
         ObjectGetPrototypeOf(navigatorObject),
         "languages"
@@ -127,6 +139,98 @@
             return item;
         });
         return json === undefined ? "null" : json;
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/sendMessage#message
+    // Messages between the pages and scripts of the extension are JSON too, except that blobs and files arrive as such,
+    // as other browsers clone messages. The JSON is "[message]", or "[message, key, blobs]" with the blobs and files of
+    // the message, each of which is an object in the message whose only property is the key, with the index of the
+    // blob. NB: The key is new for each message, so that no object of the extension is taken for a blob.
+    function serializeMessage(message) {
+        let key = null;
+        const blobs = [];
+        const json = JSONStringify(message === undefined ? null : message, (name, item) => {
+            const type = typeof item;
+            if (type === "function" || type === "symbol") throw new TypeErrorConstructor(`A ${type} cannot be sent`);
+            if (type !== "object" || item === null) return item;
+            const bytes = blobBytes(item);
+            if (bytes === undefined) return item;
+            const blob = {
+                bytes: call(Uint8ArrayPrototypeToBase64, new Uint8ArrayConstructor(bytes)),
+                type: call(BlobPrototypeGetType, item),
+            };
+            try {
+                blob.name = call(FilePrototypeGetName, item);
+                blob.lastModified = call(FilePrototypeGetLastModified, item);
+            } catch {}
+            if (key === null)
+                key = call(
+                    Uint8ArrayPrototypeToHex,
+                    call(CryptoGetRandomValues, cryptoObject, new Uint8ArrayConstructor(16))
+                );
+            const placeholder = { [key]: blobs.length };
+            call(ArrayPrototypePush, blobs, blob);
+            return placeholder;
+        });
+        // NB: A toJSON() of the message can give undefined, which arrives as null.
+        const messageJSON = json === undefined ? "null" : json;
+        return key === null ? `[${messageJSON}]` : `[${messageJSON},${JSONStringify(key)},${JSONStringify(blobs)}]`;
+    }
+
+    // The message of what serializeMessage() made, which another page of the extension may have made as it likes.
+    function readMessage(parsed) {
+        if (!ArrayIsArray(parsed)) return undefined;
+        const message = parsed[0];
+        const key = parsed[1];
+        const blobs = parsed[2];
+        if (typeof key !== "string" || !ArrayIsArray(blobs)) return message;
+        const makeBlob = blob => {
+            try {
+                // NB: Blob and File iterate over their parts, which an array would do with the iterator of the page.
+                const bytes = call(Uint8ArrayFromBase64, Uint8ArrayConstructor, blob.bytes);
+                let isDone = false;
+                const parts = {
+                    [SymbolIterator]: () => ({
+                        next: () => {
+                            const result = { done: isDone, value: isDone ? undefined : bytes };
+                            isDone = true;
+                            return result;
+                        },
+                    }),
+                };
+                if (typeof blob.name === "string")
+                    return new FileConstructor(parts, blob.name, {
+                        type: blob.type,
+                        lastModified: blob.lastModified,
+                    });
+                return new BlobConstructor(parts, { type: blob.type });
+            } catch {
+                return null;
+            }
+        };
+        const revive = value => {
+            if (typeof value !== "object" || value === null) return value;
+            const keys = ObjectKeys(value);
+            if (!ArrayIsArray(value) && keys.length === 1 && keys[0] === key) return makeBlob(blobs[value[key]]);
+            for (let i = 0; i < keys.length; ++i) {
+                const item = value[keys[i]];
+                const revived = revive(item);
+                // NB: JSON can give a property named "__proto__", which assigning to would not set.
+                if (revived !== item)
+                    ObjectDefineProperty(value, keys[i], {
+                        value: revived,
+                        writable: true,
+                        enumerable: true,
+                        configurable: true,
+                    });
+            }
+            return value;
+        };
+        try {
+            return revive(message);
+        } catch {
+            return message;
+        }
     }
 
     // Requests that wait for their response, by ID.
@@ -755,7 +859,8 @@
             onDisconnect: onPortDisconnect.event,
             postMessage(message) {
                 if (!state.isOpen) throw new ErrorConstructor("Attempt to postMessage on disconnected port");
-                const messageJSON = serialize(message);
+                // NB: An application gets the message as plain JSON.
+                const messageJSON = state.isNative ? serialize(message) : serializeMessage(message);
                 // NB: Serializing the message runs code of the extension, which may have disconnected the port.
                 if (!state.isOpen) throw new ErrorConstructor("Attempt to postMessage on disconnected port");
                 // NB: A message that the Hub would refuse is refused here, as nothing tells the sender otherwise.
@@ -863,6 +968,7 @@
         checkNativeApplicationName(name, "connectNative", takesCallbacks);
         const state = makePort(name, undefined);
         state.setsLastError = takesCallbacks;
+        state.isNative = true;
         call(PromisePrototypeThen, request("runtime", "connectNative", [name]), undefined, error =>
             didClosePort(state, nativeApplicationError(name, error, takesCallbacks))
         );
@@ -962,7 +1068,7 @@
         const sendResponse = response => {
             let responseJSON;
             try {
-                responseJSON = response === undefined ? null : serialize(response);
+                responseJSON = response === undefined ? null : serializeMessage(response);
             } catch (error) {
                 answer(null, errorMessage(error));
                 return;
@@ -1239,7 +1345,9 @@
         if (text === "runtime.onPortMessage") {
             const portAndMessage = JSONParse(json);
             const state = call(MapPrototypeGet, ports, portAndMessage[0]);
-            if (state !== undefined && state.isOpen) dispatchEvent(state.onMessage, [portAndMessage[1], state.port]);
+            if (state === undefined || !state.isOpen) return;
+            const message = state.isNative ? portAndMessage[1] : readMessage(portAndMessage[1]);
+            dispatchEvent(state.onMessage, [message, state.port]);
             return;
         }
         if (text === "runtime.onPortDisconnect") {
@@ -1339,7 +1447,7 @@
             return;
         }
         const messageAndSender = JSONParse(json);
-        dispatchMessage(id, messageAndSender[0], messageAndSender[1]);
+        dispatchMessage(id, readMessage(messageAndSender[0]), messageAndSender[1]);
     });
 
     // runtime.lastError is set while a callback of the chrome namespace runs for a call that failed.
@@ -1388,6 +1496,19 @@
                 const promise = request(namespaceName, functionName, normalizeArguments(args));
                 return normalizeResult === null ? promise : call(PromisePrototypeThen, promise, normalizeResult);
             });
+    }
+
+    // runtime.sendMessage() and tabs.sendMessage(), whose message and answer cross as serializeMessage() makes them.
+    function messageFunction(namespaceName, takesCallback, normalizeArguments) {
+        return promiseFunction(takesCallback, args => {
+            const normalized = normalizeArguments(args);
+            const promise = requestWithJSON(
+                namespaceName,
+                "sendMessage",
+                () => `[${serialize(normalized[0])},${serializeMessage(normalized[1])},${serialize(normalized[2])}]`
+            );
+            return call(PromisePrototypeThen, promise, readMessage);
+        });
     }
 
     // A function of a stub, which does nothing in the Hub: its promise settles at once with what the implementation
@@ -2316,7 +2437,7 @@
                 if (call(StringPrototypeStartsWith, path, "/")) path = call(StringPrototypeSlice, path, 1);
                 return new URLConstructor(bootstrap.baseURL + path).href;
             },
-            sendMessage: runtimeFunction("sendMessage", normalizeSendMessageArguments),
+            sendMessage: messageFunction("runtime", takesCallbacks, normalizeSendMessageArguments),
             onMessage: onMessage.event,
             getManifest: () => JSONParse(manifestJSON),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getVersion
@@ -2474,7 +2595,7 @@
             ungroup: notSupported(takesCallbacks, "tabs.ungroup"),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
             connect: connectToTab,
-            sendMessage: tabsFunction("sendMessage", args => [args[0] ?? null, args[1], args[2] ?? null]),
+            sendMessage: messageFunction("tabs", takesCallbacks, args => [args[0] ?? null, args[1], args[2] ?? null]),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/insertCSS
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/removeCSS
