@@ -165,6 +165,11 @@ fn host_object_methods(table: &'static JSHostClass) -> ObjectMethods {
             "a host class has a get_indexed_value hook or a [[Get]] hook"
         );
         methods.internal_get = get_through_indexed_value_hook;
+        // Classes with both indexed hooks use indexed storage for the remaining indices. We can
+        // combine HasProperty and Get as long as neither operation has to call another hook.
+        if methods.has_own_index.is_some() && hooks.has_property.is_none() && hooks.get_prototype_of.is_none() {
+            methods.get_own_index = Some(get_own_index_through_hook);
+        }
     }
     methods
 }
@@ -324,6 +329,14 @@ fn has_property_through_hook(object: &Object, _vm: &Vm, key: &PropertyKey) -> Th
     bool_completion_from_hook(unsafe { hook(lend_object_to_hook(object), lend_property_key_to_abi(key)) })
 }
 
+fn get_own_index_through_hook(object: &Object, index: u32) -> ThrowCompletionOr<Value> {
+    let hook = hooks_of(object)
+        .get_indexed_value
+        .expect("the class has a get_indexed_value hook");
+    // SAFETY: The hook takes an object of its class and an index.
+    completion_from_abi(unsafe { hook(lend_object_to_hook(object), index) })
+}
+
 /// [[Get]] of a class with a get_indexed_value hook: the hook's value for an array index it answers, and otherwise
 /// OrdinaryGet.
 fn get_through_indexed_value_hook(
@@ -335,11 +348,7 @@ fn get_through_indexed_value_hook(
     phase: PropertyLookupPhase,
 ) -> ThrowCompletionOr<Value> {
     if key.is_number() {
-        let hook = hooks_of(object)
-            .get_indexed_value
-            .expect("the class has a get_indexed_value hook");
-        // SAFETY: The hook takes an object of its class and an index.
-        let value = completion_from_abi(unsafe { hook(lend_object_to_hook(object), key.as_number()) })?;
+        let value = get_own_index_through_hook(object, key.as_number())?;
         if !value.is_empty() {
             return Ok(value);
         }

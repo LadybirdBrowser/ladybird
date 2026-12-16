@@ -184,7 +184,8 @@ typedef struct JSHostObjectHooks {
     // [[Get]] goes on as it would without it.
     JSCompletion (*get_indexed_value)(JSObject*, uint32_t index);
     // Optional. For an exotic [[GetOwnProperty]] that can answer whether the array index is present
-    // without fetching its value or throwing.
+    // without fetching its value or throwing. A class providing both indexed hooks must use
+    // ordinary indexed storage for indices that get_indexed_value leaves unanswered.
     bool (*has_own_index)(JSObject*, uint32_t index);
     // Optional. Runs when script makes the identity of the object outlive the references to it: when the object is
     // held weakly, by a WeakRef, a WeakMap, a WeakSet or a FinalizationRegistry, or gains a private element. An

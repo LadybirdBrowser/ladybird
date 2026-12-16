@@ -27,6 +27,38 @@
         println(`${3 in nodes} ${Object.hasOwn(nodes, 3)} ${nodes[3]}`);
         delete NodeList.prototype[3];
 
+        // slice reads the length before converting the start index. Shrinking the list
+        // exposes an inherited property at the next index and leaves the last index absent.
+        container.append(first, document.createElement("b"));
+        let gets = 0;
+        Object.defineProperty(NodeList.prototype, 1, {
+            get() {
+                ++gets;
+                return this === nodes ? first : null;
+            },
+            configurable: true,
+        });
+        const kept = Array.prototype.slice.call(nodes, {
+            valueOf() {
+                container.replaceChildren(second);
+                return 0;
+            },
+        });
+        delete NodeList.prototype[1];
+        println(`${kept.map(node => node.localName).join(",")} ${Object.hasOwn(kept, 2)} ${gets}`);
+
+        // A proxy above the collection can add the index to the receiver during HasProperty.
+        const receiver = Object.create(nodes, { length: { value: 2 } });
+        Object.setPrototypeOf(nodes, new Proxy(NodeList.prototype, {
+            has(target, key) {
+                if (key === "1")
+                    Object.defineProperty(receiver, key, { value: first });
+                return true;
+            },
+        }));
+        println(Array.prototype.slice.call(receiver).map(node => node.localName).join(","));
+        Object.setPrototypeOf(nodes, NodeList.prototype);
+
         const tokens = container.classList;
         tokens.add("a", "b");
         println(`${0 in tokens} ${Object.hasOwn(tokens, 1)} ${2 in tokens}`);
