@@ -111,11 +111,11 @@ pub(super) fn finish_table_fixup(host: &mut TreeBuilderHost<'_>, plan: &SubtreeP
 }
 
 /// What committing the plan of a child list planned again (see `list_unit.rs`) is told of the list: the anonymous boxes
-/// of the plan that boxes the list had took over, by the box that took each over, the boxes the list had that hold new
-/// boxes now, the list's own box among them, and the boxes the list kept.
+/// of the plan that boxes the list had took over, by the box that took each over, the set of boxes that took them
+/// over, and the boxes the list kept.
 pub(super) struct UnitCommit<'a> {
     pub(super) taken_over: &'a HashMap<NodeSlotId, NodeSlotId>,
-    pub(super) old_parents: &'a HashSet<NodeSlotId>,
+    pub(super) reused_wrappers: &'a HashSet<NodeSlotId>,
     pub(super) kept: &'a dyn Fn(NodeSlotId) -> bool,
 }
 
@@ -219,10 +219,8 @@ pub(super) fn commit_plan(
     // The rows the walk left to the commit to derive, which it attaches in pre-order once their parents have their
     // styles, and the boxes absolutely positioned rows escape, once the boxes above them know whether they contain
     // them.
-    let parent_is_planned = |parent: NodeSlotId| match unit {
-        Some(unit) => !unit.old_parents.contains(&parent),
-        None => parent != root,
-    };
+    let parent_is_planned =
+        |parent: NodeSlotId| parent != root && unit.is_none_or(|unit| !unit.reused_wrappers.contains(&parent));
     for subtree_root in rows_derived_on_commit {
         let mut slot = subtree_root;
         loop {
@@ -505,10 +503,7 @@ fn commit_row_one_by_one(
         }
         return;
     }
-    let parent_is_planned = match unit {
-        Some(unit) => !unit.old_parents.contains(&parent_slot),
-        None => parent_slot != root,
-    };
+    let parent_is_planned = parent_slot != root && unit.is_none_or(|unit| !unit.reused_wrappers.contains(&parent_slot));
     if host.arena_mut().note_planned_child_attached_with_derived_facts(
         parent_slot,
         slot,
