@@ -15,8 +15,9 @@ use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::visitor::Visitor;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
+use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::completion::ThrowCompletionOr;
+use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::declarative_environment::{
     BindingAndIndex, DECLARATIVE_ENVIRONMENT_METHODS, DeclarativeEnvironment, allocate_environment,
     inline_binding_cell_sizes,
@@ -41,6 +42,39 @@ unsafe impl Trace for IndirectBindings {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         for indirect_binding in self.0.values() {
             indirect_binding.trace(visitor);
+        }
+    }
+}
+
+/// What reading an export of a module gives, which stays the same once ResolveExport has found it: a module namespace
+/// object, or the value that a binding has at the time.
+#[derive(Clone, Copy, Trace)]
+pub enum ExportTarget {
+    Namespace(Gc<Object>),
+    Binding {
+        environment: Gc<ModuleEnvironment>,
+        binding_index: usize,
+    },
+}
+
+impl ExportTarget {
+    /// The binding `binding_name`, which `environment` must hold itself.
+    pub fn binding(environment: Gc<ModuleEnvironment>, binding_name: &Utf16FlyString) -> Self {
+        let mut binding_index = None;
+        environment.has_binding(binding_name, Some(&mut binding_index)).must();
+        Self::Binding {
+            environment,
+            binding_index: binding_index.expect("the target module binds the name directly"),
+        }
+    }
+
+    pub fn value(self, vm: &Vm) -> ThrowCompletionOr<Value> {
+        match self {
+            Self::Namespace(namespace) => Ok(Value::from_object(namespace)),
+            Self::Binding {
+                environment,
+                binding_index,
+            } => environment.get_binding_value_direct(vm, binding_index),
         }
     }
 }
