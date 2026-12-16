@@ -8,7 +8,7 @@
 #include <AK/Random.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegFunctions.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegHardwareDecoderSession.h>
-#include <LibMediaCodecs/FFmpeg/FFmpegHardwareVideoDecoder.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegHardwareHelpers.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegHelpers.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVAAPIVideoDecoderBackend.h>
 #include <LibMediaCodecs/VAAPI/VAAPIDisplay.h>

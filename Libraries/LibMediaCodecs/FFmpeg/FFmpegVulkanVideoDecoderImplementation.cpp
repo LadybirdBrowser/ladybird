@@ -12,7 +12,7 @@
 #include <AK/ScopeGuard.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegFunctions.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegHardwareDecoderSession.h>
-#include <LibMediaCodecs/FFmpeg/FFmpegHardwareVideoDecoder.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegHardwareHelpers.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegHelpers.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVulkanVideoDecoderBackend.h>
 #include <LibMediaCodecs/GpuDeviceFailure.h>

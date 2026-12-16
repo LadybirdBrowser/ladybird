@@ -6,7 +6,7 @@
 
 #include <AK/ScopeGuard.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegHardwareDecoderSession.h>
-#include <LibMediaCodecs/FFmpeg/FFmpegHardwareVideoDecoder.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegHardwareHelpers.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegHelpers.h>
 #include <LibMediaCodecs/Limits.h>
 

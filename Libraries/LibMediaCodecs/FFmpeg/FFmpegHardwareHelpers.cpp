@@ -8,7 +8,7 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/ScopeGuard.h>
 #include <AK/Vector.h>
-#include <LibMediaCodecs/FFmpeg/FFmpegHardwareVideoDecoder.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegHardwareHelpers.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegHelpers.h>
 
 namespace FFMPEG_ABI_NAMESPACE {
