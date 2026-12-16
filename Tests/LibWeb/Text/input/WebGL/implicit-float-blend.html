@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function checkBlending(version, extension) {
+        const gl = document.createElement("canvas").getContext(version);
+        const extensions = gl.getSupportedExtensions();
+        const supported = extensions.includes("EXT_float_blend");
+        if (!extensions.includes(extension))
+            return;
+        if (!gl.getExtension(extension))
+            println(version + ": could not enable " + extension);
+
+        const program = gl.createProgram();
+        function attach(type, source) {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            gl.attachShader(program, shader);
+        }
+        attach(gl.VERTEX_SHADER, "void main() { gl_Position = vec4(0, 0, 0, 1); gl_PointSize = 1.0; }");
+        attach(gl.FRAGMENT_SHADER, "void main() { gl_FragColor = vec4(0.5); }");
+        gl.linkProgram(program);
+        gl.useProgram(program);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+
+        function draw(label, format, type) {
+            gl.texImage2D(gl.TEXTURE_2D, 0, format, 1, 1, 0, gl.RGBA, type, null);
+            const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+            const renderable = version === "webgl2" || extensions.includes("WEBGL_color_buffer_float");
+            if (gl.getError() !== gl.NO_ERROR || (renderable && !complete))
+                println(version + ": unexpected framebuffer setup failure");
+            if (!complete && !supported)
+                return;
+
+            let expected = gl.NO_ERROR;
+            if (!complete)
+                expected = gl.INVALID_FRAMEBUFFER_OPERATION;
+            else if (type === gl.FLOAT && !supported)
+                expected = gl.INVALID_OPERATION;
+            gl.drawArrays(gl.POINTS, 0, 1);
+            const error = gl.getError();
+            if (error !== expected)
+                println(`${version} ${label}: expected 0x${expected.toString(16)}, got 0x${error.toString(16)}`);
+        }
+
+        const floatFormat = version === "webgl2" ? gl.RGBA32F : gl.RGBA;
+        draw("implicit", floatFormat, gl.FLOAT);
+        if (version === "webgl2")
+            draw("half float", gl.RGBA16F, gl.HALF_FLOAT);
+
+        if (gl.getSupportedExtensions().includes("EXT_float_blend") !== supported)
+            println(version + ": support changed");
+        const blend = gl.getExtension("EXT_float_blend");
+        if (!!blend !== supported || blend !== gl.getExtension("ext_float_blend"))
+            println(version + ": unexpected extension object");
+        if (blend)
+            draw("explicit", floatFormat, gl.FLOAT);
+    }
+
+    test(() => {
+        checkBlending("webgl", "OES_texture_float");
+        checkBlending("webgl2", "EXT_color_buffer_float");
+        println("Done");
+    });
+</script>
