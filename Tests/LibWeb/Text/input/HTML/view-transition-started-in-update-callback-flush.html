@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        let inner;
+        const outer = document.startViewTransition(() => {
+            println("outer callback");
+            inner = document.startViewTransition(() => println("inner callback"));
+            inner.ready.catch(() => {});
+            inner.skipTransition();
+        });
+        outer.ready.catch(() => {});
+        outer.skipTransition();
+
+        await outer.finished;
+        println("outer finished");
+        await inner.updateCallbackDone;
+        println("inner update callback done");
+        await inner.finished;
+        println("inner finished");
+        done();
+    });
+</script>
