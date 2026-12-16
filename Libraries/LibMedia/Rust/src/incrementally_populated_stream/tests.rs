@@ -1248,6 +1248,35 @@ fn idling_stops_the_request_once_no_read_is_waiting() {
 }
 
 #[test]
+fn a_chunk_near_the_largest_offset_does_not_restart_the_request_for_a_read_behind_it() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+
+    let stream = IncrementallyPopulatedStream::create_empty();
+    let (requests, callback) = record_requests();
+    stream.set_data_request_callback(event_loop.handle(), Some(callback));
+    stream.add_chunk_at(0, &make_test_data(100));
+
+    stream.add_chunk_at(u64::MAX - 10, &[0; 5]);
+
+    // The data arriving near the largest offset is far past the read, so the read waits on the initial fetch.
+    let mut cursor = stream.create_cursor();
+    let control = cursor.control();
+    cursor.seek((2 * MIB) as i64, StreamSeekMode::SetPosition).unwrap();
+    let read_blocked = Arc::new(AtomicBool::new(false));
+    control.set_blocked_change_handler(Some(record_blocked_state(&read_blocked)));
+    let thread = spawn_thread("TestRead", move || {
+        let mut buffer = [0u8; 10];
+        cursor.read_into(&mut buffer)
+    });
+    spin_until_set(&read_blocked);
+    event_loop.pump();
+    assert!(requests.lock().unwrap().is_empty());
+
+    control.abort();
+    assert!(thread.join().unwrap().is_err());
+}
+
+#[test]
 fn withdrawing_idle_asks_for_the_data_a_read_is_waiting_on() {
     let event_loop = ManuallyPumpedEventLoop::create();
 

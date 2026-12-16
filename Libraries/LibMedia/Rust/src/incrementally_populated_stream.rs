@@ -502,7 +502,7 @@ impl IncrementallyPopulatedStream {
             if state
                 .currently_requested_position
                 .is_none_or(|currently_requested_position| currently_requested_position > request_position)
-                || request_position > state.current_append_head.wrapping_add(FORWARD_REQUEST_THRESHOLD)
+                || request_position > state.current_append_head.saturating_add(FORWARD_REQUEST_THRESHOLD)
             {
                 self.begin_new_request_while_locked(state, request_position);
             }
