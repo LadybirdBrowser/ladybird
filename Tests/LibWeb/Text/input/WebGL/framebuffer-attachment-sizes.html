@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const gl = document.createElement("canvas").getContext("webgl2");
+        gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+        function sizes(attachment) {
+            const bits = ["RED", "GREEN", "BLUE", "ALPHA", "DEPTH", "STENCIL"].map(component =>
+                gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, attachment, gl[`FRAMEBUFFER_ATTACHMENT_${component}_SIZE`])
+            );
+            println(`${bits.join(", ")} error: ${gl.getError()}`);
+        }
+
+        const missing = gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.FRAMEBUFFER_ATTACHMENT_RED_SIZE);
+        println(`missing: ${missing === null && gl.getError() === gl.INVALID_OPERATION}`);
+
+        gl.getExtension("EXT_color_buffer_float");
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 1, 1, 0, gl.RGBA, gl.FLOAT, null);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        sizes(gl.COLOR_ATTACHMENT0);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, 1, 1, 0, gl.RG, gl.UNSIGNED_BYTE, null);
+        sizes(gl.COLOR_ATTACHMENT0);
+
+        const buffer = gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER, buffer);
+        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH24_STENCIL8, 1, 1);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, buffer);
+        sizes(gl.DEPTH_ATTACHMENT);
+        sizes(gl.STENCIL_ATTACHMENT);
+    });
+</script>

@@ -71,6 +71,7 @@ use super::constants::{
     GL_VERTEX_ATTRIB_ARRAY_STRIDE, GL_VERTEX_ATTRIB_ARRAY_TYPE, GL_VIEWPORT,
 };
 use super::constants::{GL_BACK, GL_COLOR_ATTACHMENT0, GL_DRAW_BUFFER0, GL_DRAW_BUFFER15};
+use super::constants::{GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE, GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE};
 use super::gl_string::utf16_string_from_gl_string;
 use super::state::{
     ContextState, RenderingContext, TextureTargets, Version, VertexArrayBinding, VertexAttribValueType, WebGL2,
@@ -638,6 +639,20 @@ impl<V: Version> RenderingContext<V> {
 
         if !is_valid_framebuffer_attachment(self.version(), self.extension_enabled("WEBGL_draw_buffers"), attachment) {
             return Ok(null_with_invalid_enum_error(self));
+        }
+
+        if self.is_webgl2()
+            && (GL_FRAMEBUFFER_ATTACHMENT_RED_SIZE..=GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE).contains(&pname)
+        {
+            let mut size = [0];
+            let length = self
+                .proxy
+                .get_framebuffer_attachment_parameteriv_robust_angle(target, attachment, pname, 1, &mut size);
+            return Ok(if length == 1 {
+                Value::from_i32(size[0])
+            } else {
+                Value::NULL
+            });
         }
 
         let Some(framebuffer_attachment) = framebuffer.attachment(attachment) else {
