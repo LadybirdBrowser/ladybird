@@ -239,7 +239,7 @@ describe("target Set behavior", () => {
         const source = { a: 1, b: 2 };
         const target = {
             set a(value) {
-                for (let i = 0; i < 100; ++i) source["key" + i] = i;
+                for (let i = 0; i < 200; ++i) source["key" + i] = i;
                 source.b = 99;
             },
         };
@@ -248,7 +248,7 @@ describe("target Set behavior", () => {
         expect(target).not.toHaveProperty("key0");
         const copy = Object.assign({}, source);
         expect(copy.b).toBe(99);
-        expect(copy.key99).toBe(99);
+        expect(copy.key199).toBe(199);
     });
 
     test("handles null prototypes and exotic sources and targets", () => {
@@ -511,14 +511,14 @@ describe("copies without the internal methods", () => {
                 return 0;
             },
         };
-        for (let i = 0; i < 100; ++i) source["key" + i] = i;
+        for (let i = 0; i < 200; ++i) source["key" + i] = i;
         const result = Object.assign({}, source);
         expect(Object.hasOwn(result, "key50")).toBeFalse();
-        expect(Object.keys(result)).toHaveLength(100);
+        expect(Object.keys(result)).toHaveLength(200);
         expect(result.first).toBe(0);
         expect(result.key49).toBe(49);
         expect(result.key51).toBe(51);
-        expect(result.key99).toBe(99);
+        expect(result.key199).toBe(199);
     });
 
     test("instances of a class", () => {
@@ -535,11 +535,11 @@ describe("copies without the internal methods", () => {
 
     test("sources and targets with many properties", () => {
         const source = {};
-        for (let i = 0; i < 100; ++i) source["key" + i] = i;
+        for (let i = 0; i < 200; ++i) source["key" + i] = i;
         const result = Object.assign({}, source, { extra: 1 }, source);
-        expect(Object.keys(result)).toHaveLength(101);
-        expect(Object.keys(result)[64]).toBe("key64");
-        expect(result.key99).toBe(99);
+        expect(Object.keys(result)).toHaveLength(201);
+        expect(Object.keys(result)[128]).toBe("key128");
+        expect(result.key199).toBe(199);
         expect(result.extra).toBe(1);
     });
 

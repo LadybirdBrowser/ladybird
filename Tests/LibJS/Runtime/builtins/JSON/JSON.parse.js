@@ -258,7 +258,7 @@ test("repeated keys keep the place of their first value", () => {
 });
 
 test("objects with many keys", () => {
-    for (const count of [2, 3, 64, 65, 200]) {
+    for (const count of [2, 3, 128, 129, 200]) {
         const object = Object.fromEntries(Array.from({ length: count }, (_, i) => ["key" + i, i]));
         const text = JSON.stringify([object, object]);
         const parsed = JSON.parse(text);

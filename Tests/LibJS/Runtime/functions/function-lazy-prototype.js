@@ -88,19 +88,19 @@ describe("the prototype property of normal functions that never had it looked at
 
     test("many added properties", () => {
         function f() {}
-        for (let i = 0; i < 100; ++i) f["p" + i] = i;
+        for (let i = 0; i < 200; ++i) f["p" + i] = i;
         const names = Object.getOwnPropertyNames(f);
-        expect(names.length).toBe(103);
+        expect(names.length).toBe(203);
         expect(names.slice(0, 4)).toEqual(["length", "name", "prototype", "p0"]);
-        for (let i = 0; i < 100; ++i) expect(f["p" + i]).toBe(i);
+        for (let i = 0; i < 200; ++i) expect(f["p" + i]).toBe(i);
         expect(f.prototype.constructor).toBe(f);
 
         function g() {}
         expect(g.name).toBe("g");
-        for (let i = 0; i < 100; ++i) g["p" + i] = i;
+        for (let i = 0; i < 200; ++i) g["p" + i] = i;
         expect(g.prototype.constructor).toBe(g);
         expect(Object.getOwnPropertyNames(g).slice(0, 4)).toEqual(["length", "name", "prototype", "p0"]);
-        for (let i = 0; i < 100; ++i) expect(g["p" + i]).toBe(i);
+        for (let i = 0; i < 200; ++i) expect(g["p" + i]).toBe(i);
     });
 
     test("a function that is a prototype", () => {
