@@ -5,12 +5,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use libipc_rust::wire::{Decode, Encode};
 use std::fmt;
 use std::fmt::Write;
 use std::mem::offset_of;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Encode, Decode)]
 #[repr(u8)]
+#[ipc(validate = Self::validate)]
 pub enum Channel {
     Unknown,
     FrontLeft,
@@ -34,6 +36,15 @@ pub enum Channel {
     TopSideLeft,
     TopSideRight,
     Count,
+}
+
+impl Channel {
+    fn validate(&self) -> Result<(), &'static str> {
+        if *self == Self::Count {
+            return Err("Channel");
+        }
+        Ok(())
+    }
 }
 
 impl TryFrom<u8> for Channel {
@@ -245,6 +256,7 @@ impl fmt::Display for ChannelMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use libipc_rust::wire::{DecodeError, Decoder, EncodeError, Encoder};
 
     #[test]
     fn channels_convert_from_their_underlying_values() {
@@ -253,6 +265,49 @@ mod tests {
         }
         assert_eq!(Channel::try_from(Channel::Count as u8 + 1), Err(22));
         assert_eq!(Channel::try_from(0xff), Err(0xff));
+    }
+
+    #[test]
+    fn channels_go_as_their_byte_and_the_count_is_refused() {
+        let channels = [
+            Channel::Unknown,
+            Channel::FrontLeft,
+            Channel::FrontRight,
+            Channel::FrontCenter,
+            Channel::LowFrequency,
+            Channel::BackLeft,
+            Channel::BackRight,
+            Channel::FrontLeftOfCenter,
+            Channel::FrontRightOfCenter,
+            Channel::BackCenter,
+            Channel::SideLeft,
+            Channel::SideRight,
+            Channel::TopCenter,
+            Channel::TopFrontLeft,
+            Channel::TopFrontCenter,
+            Channel::TopFrontRight,
+            Channel::TopBackLeft,
+            Channel::TopBackCenter,
+            Channel::TopBackRight,
+            Channel::TopSideLeft,
+            Channel::TopSideRight,
+        ];
+        for (byte, channel) in (0u8..).zip(channels) {
+            let mut encoder = Encoder::new();
+            encoder.encode(&channel).unwrap();
+            assert_eq!(encoder.finish().0, [byte]);
+            assert_eq!(Decoder::new(&[byte], []).decode::<Channel>(), Ok(channel));
+        }
+        for byte in Channel::Count as u8..=u8::MAX {
+            assert_eq!(
+                Decoder::new(&[byte], []).decode::<Channel>(),
+                Err(DecodeError::InvalidValue("Channel"))
+            );
+        }
+        assert!(matches!(
+            Encoder::new().encode(&Channel::Count),
+            Err(EncodeError::InvalidValue("Channel"))
+        ));
     }
 
     #[test]
