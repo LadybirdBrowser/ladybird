@@ -9,7 +9,7 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Trace, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
 use libweb_rust::dom::node_class::node_classes;
 
 use super::view_transition::{Phase, SkipReason, ViewTransition};
@@ -106,16 +106,18 @@ impl CppDocument {
         };
         let update_callback_queue = &view_transitions.update_callback_queue;
 
-        // 1. For each transition in document’s update callback queue, call the update callback given transition.
-        // FIXME: Step 2 drops a transition that one of the callbacks adds to the queue without calling its callback.
-        let length = update_callback_queue.borrow().len();
-        for index in 0..length {
-            let transition = update_callback_queue.borrow()[index];
-            ViewTransition::call_the_update_callback(&transition, vm);
-        }
+        // AD-HOC: Step 2 comes first, so that a transition that a callback adds to the queue stays there for the flush
+        //         that is queued along with it.
+        let transitions = MarkedVec::new(vm);
+        transitions.extend_from_slice(&update_callback_queue.borrow());
 
         // 2. Set document’s update callback queue to an empty list.
-        *update_callback_queue.borrow_mut(vm) = Vec::new();
+        update_callback_queue.borrow_mut(vm).clear();
+
+        // 1. For each transition in document’s update callback queue, call the update callback given transition.
+        for transition in transitions.values().iter() {
+            ViewTransition::call_the_update_callback(transition, vm);
+        }
     }
 
     // https://drafts.csswg.org/css-view-transitions-1/#perform-pending-transition-operations
