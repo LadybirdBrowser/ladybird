@@ -224,6 +224,18 @@ impl ContextState {
             self.proxy.request_extension_angle(required_extension.as_bytes());
         }
 
+        // https://registry.khronos.org/webgl/extensions/EXT_float_blend/
+        // On supported systems, this extension is implicitly enabled when any of the following extensions are enabled:
+        // EXT_color_buffer_float
+        // OES_texture_float
+        // WEBGL_color_buffer_float
+        if matches!(
+            extension.name,
+            "EXT_color_buffer_float" | "OES_texture_float" | "WEBGL_color_buffer_float"
+        ) {
+            self.extension(cx, &Utf16String::from_ascii(b"EXT_float_blend"));
+        }
+
         match extension.kind {
             Kind::Interface(interface) => {
                 let object = interface.create(cx.vm(), self);
