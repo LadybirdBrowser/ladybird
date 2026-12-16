@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        // A transition only advances when something else causes a rendering update.
+        requestAnimationFrame(function frame() { requestAnimationFrame(frame); });
+
+        window.addEventListener("unhandledrejection", event => println(`unhandled rejection: ${event.reason}`));
+
+        const transition = document.startViewTransition(() => { throw "thrown"; });
+        await transition.updateCallbackDone.catch(reason => println(`updateCallbackDone: ${reason}`));
+        await transition.finished.catch(reason => println(`finished: ${reason}`));
+        await new Promise(resolve => setTimeout(resolve));
+        await transition.ready.catch(reason => println(`ready: ${reason}`));
+        done();
+    });
+</script>
