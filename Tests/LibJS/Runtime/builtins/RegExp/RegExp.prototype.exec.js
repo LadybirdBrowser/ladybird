@@ -591,3 +591,21 @@ test("matches start only where the pattern can start", () => {
     expect(/(?:x?y|[0-9])$/i.exec("xy XY").index).toBe(3);
     expect(/(?:[0-9]|😃)b/u.exec("a😃b").index).toBe(1);
 });
+
+test("greedy quantifiers before the end of the input", () => {
+    expect(/^[a-c]+$/.exec("abcabc")[0]).toBe("abcabc");
+    expect(/^[a-c]+$/.exec("abcabx")).toBeNull();
+    expect(/[a-c]+$/.exec("abxbc").index).toBe(3);
+    expect(/a*$/.exec("aab").index).toBe(3);
+    expect(/a{2,3}$/u.exec("aaaa").index).toBe(1);
+
+    // The end of a line can be before the end of a greedy run.
+    expect(/[^x]+$/m.exec("ab\ncx")[0]).toBe("ab");
+    expect(/(?m:[^x]+$)/.exec("ab\ncx")[0]).toBe("ab");
+    expect(/(?-m:[^x]+$)/m.exec("ab\ncx")).toBeNull();
+
+    // Alternatives are still tried, and lookbehinds match backward.
+    expect(/^(?:a+$|aab)/.exec("aab")[0]).toBe("aab");
+    expect(/(?:(a*)$|ab)c/.exec("abc").slice()).toEqual(["abc", undefined]);
+    expect(/(?<=^[a-c]+$)/.exec("abc").index).toBe(3);
+});

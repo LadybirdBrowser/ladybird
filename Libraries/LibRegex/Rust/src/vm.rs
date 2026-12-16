@@ -3085,6 +3085,10 @@ impl<'a, I: Input> Vm<'a, I> {
                             pos
                         } else {
                             match (next_inst, self.program.leading_code_unit(next_inst)) {
+                                // Every position the loop could give back is before the end of the input.
+                                (Some(Instruction::AssertEnd { multiline: false }), _) if !self.modifiers.multiline => {
+                                    return self.backtrack();
+                                }
                                 (_, Some(target)) if !self.modifiers.ignore_case => {
                                     // BMP char: scan code units directly.
                                     let mut scan_pos = if current_pos > 0 { current_pos - 1 } else { 0 };
