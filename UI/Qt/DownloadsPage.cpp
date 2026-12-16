@@ -99,28 +99,53 @@ DownloadsPage::DownloadsPage(u64 web_ui_id, WebView::IsPrivate is_private)
 {
 }
 
+static Optional<FileDownloader::Download const&> download_from_message(JsonValue const& data, WebView::IsPrivate is_private)
+{
+    if (!data.is_object())
+        return {};
+
+    auto id = data.as_object().get_integer<u64>("id"sv);
+    if (!id.has_value())
+        return {};
+
+    auto download = RemoteDownloads::the().download(*id);
+    if (!download.has_value() || !is_download_of_session(*download, is_private))
+        return {};
+    return download;
+}
+
 void DownloadsPage::received_message(String const& name, JsonValue const& data)
 {
-    if (name == "loadDownloads"sv)
+    auto& downloads = RemoteDownloads::the();
+    if (name == "loadDownloads"sv) {
         load_downloads();
-    else if (name == "pruneInactiveDownloads"sv)
-        RemoteDownloads::the().prune_inactive_downloads(m_is_private);
-    else if (name == "cancelDownload"sv)
-        cancel_download(data);
+        return;
+    }
+    if (name == "pruneInactiveDownloads"sv) {
+        downloads.prune_inactive_downloads(m_is_private);
+        return;
+    }
+
+    auto download = download_from_message(data, m_is_private);
+    if (!download.has_value())
+        return;
+
+    if (name == "cancelDownload"sv)
+        downloads.cancel_download(download->id);
     else if (name == "pauseDownload"sv)
-        pause_download(data);
+        downloads.pause_download(download->id);
     else if (name == "resumeDownload"sv)
-        resume_download(data);
+        downloads.resume_download(download->id);
     else if (name == "retryDownload"sv)
-        retry_download(data);
-    else if (name == "openDownload"sv)
-        open_download(data);
-    else if (name == "showDownloadInFolder"sv)
-        show_download_in_folder(data);
-    else if (name == "copyDownloadLink"sv)
-        copy_download_link(data);
+        downloads.retry_download(download->id);
     else if (name == "removeDownload"sv)
-        remove_download(data);
+        downloads.remove_inactive_download(download->id);
+    else if (name == "openDownload"sv)
+        open_download(*download);
+    else if (name == "showDownloadInFolder"sv)
+        show_download_in_folder(*download);
+    else if (name == "copyDownloadLink"sv)
+        copy_download_link(*download);
 }
 
 void DownloadsPage::download_added(FileDownloader::Download const& download)
@@ -153,116 +178,33 @@ void DownloadsPage::load_downloads()
     send_message("loadDownloads"_string, move(serialized_downloads));
 }
 
-static Optional<FileDownloader::Download const&> download_from_message(JsonValue const& data, WebView::IsPrivate is_private)
-{
-    if (!data.is_object())
-        return {};
-
-    auto id = data.as_object().get_integer<u64>("id"sv);
-    if (!id.has_value())
-        return {};
-
-    auto download = RemoteDownloads::the().download(*id);
-    if (!download.has_value() || !is_download_of_session(*download, is_private))
-        return {};
-    return download;
-}
-
-void DownloadsPage::cancel_download(JsonValue const& data)
-{
-    auto download = download_from_message(data, m_is_private);
-    if (!download.has_value())
-        return;
-
-    if (!FileDownloader::status_is_active(download->status))
-        return;
-
-    RemoteDownloads::the().cancel_download(download->id);
-}
-
-void DownloadsPage::pause_download(JsonValue const& data)
-{
-    auto download = download_from_message(data, m_is_private);
-    if (!download.has_value())
-        return;
-
-    if (download->status != FileDownloader::DownloadStatus::InProgress || !download->can_resume)
-        return;
-
-    RemoteDownloads::the().pause_download(download->id);
-}
-
-void DownloadsPage::resume_download(JsonValue const& data)
-{
-    auto download = download_from_message(data, m_is_private);
-    if (!download.has_value())
-        return;
-
-    if (download->status != FileDownloader::DownloadStatus::Paused)
-        return;
-
-    RemoteDownloads::the().resume_download(download->id);
-}
-
-void DownloadsPage::retry_download(JsonValue const& data)
-{
-    auto download = download_from_message(data, m_is_private);
-    if (!download.has_value() || !download->can_retry)
-        return;
-
-    RemoteDownloads::the().retry_download(download->id);
-}
-
 // Opening a download can run it, so only the user's own click in the page opens one or shows it in its folder.
-void DownloadsPage::open_download(JsonValue const& data)
+void DownloadsPage::open_download(FileDownloader::Download const& download)
 {
-    auto download = download_from_message(data, m_is_private);
-    if (!download.has_value())
+    if (download.status != FileDownloader::DownloadStatus::Completed || !consume_user_activation())
         return;
 
-    if (download->status != FileDownloader::DownloadStatus::Completed)
-        return;
-
-    if (!consume_user_activation())
-        return;
-
-    if (file_of_download_is_missing(*download)) {
-        download_updated(*download);
+    if (file_of_download_is_missing(download)) {
+        download_updated(download);
         return;
     }
-    RemoteDownloads::the().open(download->id);
+    RemoteDownloads::the().open(download.id);
 }
 
-void DownloadsPage::show_download_in_folder(JsonValue const& data)
+void DownloadsPage::show_download_in_folder(FileDownloader::Download const& download)
 {
-    auto download = download_from_message(data, m_is_private);
-    if (!download.has_value())
+    if (download.status != FileDownloader::DownloadStatus::Completed || !consume_user_activation())
         return;
 
-    if (download->status != FileDownloader::DownloadStatus::Completed)
-        return;
+    RemoteDownloads::the().show_in_folder(download.id);
+}
 
+void DownloadsPage::copy_download_link(FileDownloader::Download const& download)
+{
     if (!consume_user_activation())
         return;
-    RemoteDownloads::the().show_in_folder(download->id);
-}
 
-void DownloadsPage::remove_download(JsonValue const& data)
-{
-    auto download = download_from_message(data, m_is_private);
-    if (!download.has_value() || FileDownloader::status_is_active(download->status))
-        return;
-
-    RemoteDownloads::the().remove_inactive_download(download->id);
-}
-
-void DownloadsPage::copy_download_link(JsonValue const& data)
-{
-    auto download = download_from_message(data, m_is_private);
-    if (!download.has_value() || !consume_user_activation())
-        return;
-
-    Application::the().set_clipboard_text(MUST(String::from_byte_string(WebView::url_text_to_copy(download->url))));
+    Application::the().set_clipboard_text(MUST(String::from_byte_string(WebView::url_text_to_copy(download.url))));
 }
 
 }
