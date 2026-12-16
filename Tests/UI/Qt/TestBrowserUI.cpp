@@ -429,6 +429,30 @@ static auto delete_after_test(BrowserWindow& window)
     return ScopeGuard([window = QPointer { &window }] { delete window.data(); });
 }
 
+static void drag_tab_to_position(BrowserWindow& window, QPoint start, QPoint destination, Function<void()> const& before_release = {})
+{
+    auto* bar = window.tab_widget().tab_bar();
+    QMouseEvent press(QEvent::MouseButtonPress, start, bar->mapToGlobal(start), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(bar, &press);
+
+    // NB: The drag starts at the cursor, which a synthetic mouse move leaves in place.
+    auto global_destination = bar->mapToGlobal(destination);
+    QCursor::setPos(global_destination);
+    QMouseEvent move(QEvent::MouseMove, destination, global_destination, Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(bar, &move);
+    if (before_release)
+        before_release();
+
+    QMouseEvent release(QEvent::MouseButtonRelease, destination, global_destination, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(bar, &release);
+}
+
+static void drag_tab(BrowserWindow& window, int index, int target_index, Function<void()> const& before_release = {})
+{
+    auto* bar = window.tab_widget().tab_bar();
+    drag_tab_to_position(window, bar->tabRect(index).center(), bar->tabRect(target_index).center(), before_release);
+}
+
 static QAction& tab_menu_action(Tab& tab, QString const& label)
 {
     auto& menu = *tab.context_menu();
@@ -2977,4 +3001,14 @@ TEST_CASE(moving_a_background_tab_to_another_window_dismisses_its_menu)
 
     source.move_tab_to_window(1, destination, 1, Web::HTML::ActivateTab::No);
     EXPECT(!menu->isVisible());
+}
+
+TEST_CASE(changing_the_active_tab_during_a_strip_drag_cancels_the_move)
+{
+    auto& window = new_window_with_blank_tabs(2);
+    auto cleanup = delete_after_test(window);
+    auto* first_tab = window.tab_at(0);
+    drag_tab(window, 1, 0, [&] { window.activate_tab(0); });
+    EXPECT_EQ(window.tab_at(0), first_tab);
+    EXPECT_EQ(window.current_tab(), first_tab);
 }
