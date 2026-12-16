@@ -2670,8 +2670,8 @@ public:
 
     static void run_removing_steps(Node* node, Node::IsSubtreeRoot is_subtree_root, Node* parent, Node* parent_root, bool was_tracked_by_style_engine)
     {
-        // NB: For plain HTML elements below the removed root, libweb_rust can leave out this call when only
-        //     the editable flag needs clearing, see descendant_removing_steps_do_nothing() in Rust/src/dom/steps.rs.
+        // NB: libweb_rust handles some HTML elements below the removed root directly.
+        //     See try_finish_descendant_removing_steps() in Rust/src/dom/steps.rs.
         auto* element = as_if<Element>(*node);
         // OPTIMIZATION: An element whose animations were never created has none to cancel.
         if (element && was_tracked_by_style_engine && element->element_animations_if_created())
@@ -4502,6 +4502,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .create_slider_shadow_tree = RustDOMHooks::create_slider_shadow_tree,
         .set_slider_fill_width = RustDOMHooks::set_slider_fill_width,
         .invalidate_style_after_validity_change = RustDOMHooks::invalidate_style_after_validity_change,
+        .invalidate_style_after_form_control_left = [](Node* old_parent) { CSS::Invalidation::invalidate_style_after_form_control_left(*old_parent); },
         .is_fully_active = RustDOMHooks::is_fully_active,
         .is_search_cancel_button = RustDOMHooks::is_search_cancel_button,
         .set_associated_shadow_host_pseudo_element = HTML::set_associated_shadow_host_pseudo_element,

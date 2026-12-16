@@ -3,3 +3,5 @@ Placeholder: 12px
 Form owners: true, true, true
 Invalid: 34px, 34px
 Removed: true, true, true
+Hidden control: 34px
+After removal: 0px

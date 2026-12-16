@@ -715,6 +715,8 @@ pub struct ElementStepHooks {
     pub set_slider_fill_width: unsafe extern "C" fn(fill: RawNodeRef, has_width: bool, percentage: f64),
     /// See [`invalidate_style_after_validity_change`].
     pub invalidate_style_after_validity_change: unsafe extern "C" fn(element: RawNodeRef),
+    /// See [`invalidate_style_after_form_control_left`].
+    pub invalidate_style_after_form_control_left: unsafe extern "C" fn(old_parent: RawNodeRef),
     /// See [`is_fully_active`].
     pub is_fully_active: unsafe extern "C" fn(document: RawNodeRef) -> bool,
     /// See [`is_search_cancel_button`].
@@ -1160,6 +1162,19 @@ pub(crate) fn click_labeled_control(
 pub(crate) fn invalidate_style_after_validity_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.invalidate_style_after_validity_change)(element) };
+}
+
+/// Record validity changes for forms and fieldsets at and above `old_parent` after a control left.
+///
+/// Allocates. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(super) fn invalidate_style_after_form_control_left(main_thread: &mut MainThread<'_>, old_parent: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe {
+        (hooks(main_thread)
+            .element_steps
+            .invalidate_style_after_form_control_left)(old_parent);
+    }
 }
 
 /// Whether `document` is fully active.
