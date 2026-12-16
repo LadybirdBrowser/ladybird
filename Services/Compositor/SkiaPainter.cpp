@@ -134,7 +134,7 @@ struct SkiaPainter::PainterCallbacks {
             .draw_glyph_run = [](void* context, u8 const* payload, size_t payload_size, bool lcd_antialiased) { PainterCallbacks::painter(context).play_glyph_run({ payload, payload_size }, lcd_antialiased); },
             .fill_rect = [](void* context, RustFFI::ResolvedFillRect const* fill) { PainterCallbacks::painter(context).fill_rect(*fill); },
             .fill_rect_with_rounded_corners = [](void* context, RustFFI::ResolvedFillRectWithRoundedCorners const* fill) { PainterCallbacks::painter(context).fill_rect_with_rounded_corners(*fill); },
-            .paint_scrollbar = [](void* context, PresentedScrollbar const* scrollbar) { PainterCallbacks::painter(context).paint_scrollbar(*scrollbar); },
+            .stroke_rect = [](void* context, RustFFI::ResolvedStrokeRect const* stroke) { PainterCallbacks::painter(context).stroke_rect(*stroke); },
             .draw_composited_context = [](void* context, RustFFI::CompositedContextDraw const* draw) { PainterCallbacks::painter(context).draw_composited_context(*draw); },
             .play_command_with_tile = [](void* context, DisplayListCommandType command_type, u8 const* payload, size_t payload_size, RustFFI::TileRaster const* tile, void (*paint_tile)(void*, RustFFI::FfiRasterPainter*), void* paint_tile_context) { PainterCallbacks::painter(context).play_command_with_tile(command_type, { payload, payload_size }, *tile, { paint_tile, paint_tile_context }); },
             .draw_vector_image_from_raster = [](void* context, RustFFI::VectorImagePlacement const* placement, bool may_make_raster, void (*paint_image)(void*, RustFFI::FfiRasterPainter*), void* paint_image_context) { return PainterCallbacks::painter(context).draw_vector_image_from_raster(*placement, may_make_raster, { paint_image, paint_image_context }); },
@@ -183,51 +183,6 @@ static void clip_to_rounded_rect(SkCanvas& canvas, auto const& rect, Gfx::Corner
         canvas.clipRRect(to_skia_rrect(rect, corner_radii), clip_op, anti_aliased);
     else
         canvas.clipRect(to_skia_rect(rect), clip_op, anti_aliased);
-}
-
-static bool rect_is_pixel_aligned(SkRect const& rect)
-{
-    return rect.left() == roundf(rect.left()) && rect.top() == roundf(rect.top()) && rect.right() == roundf(rect.right()) && rect.bottom() == roundf(rect.bottom());
-}
-
-void SkiaPainter::paint_scrollbar(PresentedScrollbar const& scrollbar)
-{
-    auto opacity = scrollbar.opacity;
-    if (opacity <= 0)
-        return;
-
-    auto gutter_rect = to_skia_rect(scrollbar.gutter_rect);
-
-    auto thumb_rect = to_skia_rect(scrollbar.thumb_rect);
-    auto radius = thumb_rect.width() / 2;
-    auto thumb_rrect = SkRRect::MakeRectXY(thumb_rect, radius, radius);
-
-    auto& canvas = surface().canvas();
-
-    SkPaint gutter_fill_paint;
-    gutter_fill_paint.setColor(to_skia_color(scrollbar.track_color));
-    gutter_fill_paint.setAlphaf(gutter_fill_paint.getAlphaf() * opacity);
-    gutter_fill_paint.setAntiAlias(!rect_is_pixel_aligned(gutter_rect));
-    if (gutter_fill_paint.getAlphaf() > 0)
-        canvas.drawRect(gutter_rect, gutter_fill_paint);
-
-    if (thumb_rect.isEmpty())
-        return;
-
-    SkPaint thumb_fill_paint;
-    thumb_fill_paint.setColor(to_skia_color(scrollbar.thumb_color));
-    thumb_fill_paint.setAlphaf(thumb_fill_paint.getAlphaf() * opacity);
-    // A thumb that is growing or shrinking has edges between pixels.
-    thumb_fill_paint.setAntiAlias(!rect_is_pixel_aligned(thumb_rect));
-    canvas.drawRRect(thumb_rrect, thumb_fill_paint);
-
-    SkPaint stroke_paint;
-    stroke_paint.setStroke(true);
-    stroke_paint.setStrokeWidth(1);
-    stroke_paint.setAntiAlias(true);
-    stroke_paint.setColor(to_skia_color(scrollbar.thumb_outline_color));
-    stroke_paint.setAlphaf(stroke_paint.getAlphaf() * opacity);
-    canvas.drawRRect(thumb_rrect, stroke_paint);
 }
 
 // The turn that sets a run laid out as horizontal text, from the top-left corner of rect, along a vertical line.
@@ -307,23 +262,37 @@ static void set_blended_shader(SkPaint& paint, sk_sp<SkShader> shader, auto cons
     paint.setShader(move(shader));
 }
 
-void SkiaPainter::fill_rect(RustFFI::ResolvedFillRect const& fill)
+static SkPaint paint_of_color(Gfx::Color color, float opacity, bool anti_aliased)
 {
-    auto& canvas = surface().canvas();
     SkPaint paint;
-    paint.setAntiAlias(true);
-    paint.setColor(to_skia_color(fill.color));
-    apply_compositing_and_blending_operator(paint, fill.compositing_and_blending_operator);
-    canvas.drawRect(to_skia_rect(fill.rect), paint);
+    paint.setAntiAlias(anti_aliased);
+    paint.setColor(to_skia_color(color));
+    paint.setAlphaf(paint.getAlphaf() * opacity);
+    return paint;
 }
 
-void SkiaPainter::play_command(PaintCaret const& command)
+// NB: MakeRectXY(), not to_skia_rrect(), which rounds the corners of scrollbar thumbs differently.
+static void draw_rect_with_corner_radius(SkCanvas& canvas, Gfx::FloatRect const& rect, float corner_radius, SkPaint const& paint)
 {
-    auto& canvas = surface().canvas();
-    SkPaint paint;
-    paint.setAntiAlias(true);
-    paint.setColor(to_skia_color(command.color));
-    canvas.drawRect(to_skia_rect(command.rect), paint);
+    if (corner_radius > 0)
+        canvas.drawRRect(SkRRect::MakeRectXY(to_skia_rect(rect), corner_radius, corner_radius), paint);
+    else
+        canvas.drawRect(to_skia_rect(rect), paint);
+}
+
+void SkiaPainter::fill_rect(RustFFI::ResolvedFillRect const& fill)
+{
+    auto paint = paint_of_color(fill.color, fill.opacity, fill.anti_aliased);
+    apply_compositing_and_blending_operator(paint, fill.compositing_and_blending_operator);
+    draw_rect_with_corner_radius(surface().canvas(), fill.rect, fill.corner_radius, paint);
+}
+
+void SkiaPainter::stroke_rect(RustFFI::ResolvedStrokeRect const& stroke)
+{
+    auto paint = paint_of_color(stroke.color, stroke.opacity, true);
+    paint.setStroke(true);
+    paint.setStrokeWidth(stroke.line_width);
+    draw_rect_with_corner_radius(surface().canvas(), stroke.rect, stroke.corner_radius, paint);
 }
 
 void SkiaPainter::draw_composited_context(RustFFI::CompositedContextDraw const& command)

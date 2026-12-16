@@ -482,6 +482,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "DrawGlyphRun",
         "FillRect",
         "FillRectWithRoundedCorners",
+        "PaintCaret",
         "PaintScrollBar",
         "DrawCompositedContext",
         "DeclareMaskContent",

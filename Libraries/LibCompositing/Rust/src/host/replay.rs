@@ -18,9 +18,12 @@ use std::ffi::c_void;
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
 pub struct ResolvedFillRect {
-    pub rect: IntRect,
+    pub rect: FloatRect,
+    pub corner_radius: f32,
     pub color: Color,
+    pub opacity: f32,
     pub compositing_and_blending_operator: CompositingAndBlendingOperator,
+    pub anti_aliased: bool,
 }
 
 /// A rounded rect fill whose color the replay resolved for the frame.
@@ -32,29 +35,14 @@ pub struct ResolvedFillRectWithRoundedCorners {
     pub corner_radii: CornerRadii,
 }
 
-/// A scrollbar as it is painted, somewhere between its thin and its expanded geometry.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
-pub struct PresentedScrollbar {
-    pub gutter_rect: FloatRect,
-    pub thumb_rect: FloatRect,
-    pub thumb_color: Color,
-    pub thumb_outline_color: Color,
-    pub track_color: Color,
+pub struct ResolvedStrokeRect {
+    pub rect: FloatRect,
+    pub corner_radius: f32,
+    pub color: Color,
     pub opacity: f32,
-}
-
-impl Default for PresentedScrollbar {
-    fn default() -> Self {
-        Self {
-            gutter_rect: Default::default(),
-            thumb_rect: Default::default(),
-            thumb_color: Default::default(),
-            thumb_outline_color: Default::default(),
-            track_color: Default::default(),
-            opacity: 1.0,
-        }
-    }
+    pub line_width: f32,
 }
 
 /// The frame of another context drawn from the surface that holds it: the part of the surface the frame is in, and
@@ -142,7 +130,7 @@ pub struct FfiRasterPainter {
     pub draw_glyph_run: unsafe extern "C" fn(*mut c_void, *const u8, usize, bool),
     pub fill_rect: unsafe extern "C" fn(*mut c_void, *const ResolvedFillRect),
     pub fill_rect_with_rounded_corners: unsafe extern "C" fn(*mut c_void, *const ResolvedFillRectWithRoundedCorners),
-    pub paint_scrollbar: unsafe extern "C" fn(*mut c_void, *const PresentedScrollbar),
+    pub stroke_rect: unsafe extern "C" fn(*mut c_void, *const ResolvedStrokeRect),
     pub draw_composited_context: unsafe extern "C" fn(*mut c_void, *const CompositedContextDraw),
     /// Plays a command that draws with a raster of a tile. Arguments: the command type, the payload with its size, the
     /// tile, and what paints the tile with the context that it takes. A painter that holds no raster of the tile makes
@@ -249,9 +237,9 @@ impl ReplayPainter for FfiRasterPainter {
         unsafe { (self.fill_rect_with_rounded_corners)(self.context, fill) };
     }
 
-    fn paint_scrollbar(&mut self, scrollbar: &PresentedScrollbar) {
-        // SAFETY: The C++ painter reads the scrollbar synchronously.
-        unsafe { (self.paint_scrollbar)(self.context, scrollbar) };
+    fn stroke_rect(&mut self, stroke: &ResolvedStrokeRect) {
+        // SAFETY: The C++ painter reads the stroke synchronously.
+        unsafe { (self.stroke_rect)(self.context, stroke) };
     }
 
     fn draw_composited_context(&mut self, draw: &CompositedContextDraw) {
