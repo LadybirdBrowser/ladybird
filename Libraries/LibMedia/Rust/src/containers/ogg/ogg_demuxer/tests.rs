@@ -184,6 +184,53 @@ fn buffered_scan_resynchronizes_after_an_invalid_header_near_the_end() {
 }
 
 #[test]
+fn buffered_scan_reaches_the_pages_after_megabytes_of_junk() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let fixture_data = read_fixture("buffered-ranges/tone_vorbis.ogg");
+    let headers = page_headers(&fixture_data);
+    let junk_position = headers[headers.len() / 2].position;
+    let mut data = fixture_data[..junk_position].to_vec();
+    data.resize(data.len() + 10 * MIB, 0);
+    data.extend_from_slice(&fixture_data[junk_position..]);
+
+    let demuxer = demuxer_for(&data).unwrap();
+    demuxer.set_scan_state_change_handler(event_loop.handle(), Some(Box::new(|_| {})));
+    let expected_end = time_of_sample(headers.last().unwrap().granule_position, 44100);
+    assert!(spin_until_or_deadline(&event_loop, || {
+        demuxer.scan_state().buffered_ranges().highest_end_time() == expected_end
+    }));
+}
+
+#[test]
+fn buffered_scan_retries_a_page_after_junk_that_was_cut_off_by_the_buffered_range() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let fixture_data = read_fixture("buffered-ranges/tone_vorbis.ogg");
+    let headers = page_headers(&fixture_data);
+    let last_page = headers[headers.len() - 1];
+    let mut data = fixture_data[..last_page.position].to_vec();
+    data.resize(data.len() + MIB, 0);
+    let cut_page_position = data.len();
+    data.extend_from_slice(&fixture_data[last_page.position..]);
+    let split_position = cut_page_position + last_page.byte_size / 2;
+
+    let stream = IncrementallyPopulatedStream::create_empty();
+    stream.add_chunk_at(0, &data[..split_position]);
+    let demuxer = demuxer_for_stream(&stream).unwrap();
+    demuxer.set_scan_state_change_handler(event_loop.handle(), Some(Box::new(|_| {})));
+    let preceding_page_end = time_of_sample(headers[headers.len() - 2].granule_position, 44100);
+    assert!(spin_until_or_deadline(&event_loop, || {
+        demuxer.scan_state().duration == preceding_page_end
+    }));
+
+    stream.add_chunk_at(split_position as u64, &data[split_position..]);
+    stream.close();
+    let expected_end = time_of_sample(last_page.granule_position, 44100);
+    assert!(spin_until_or_deadline(&event_loop, || {
+        demuxer.scan_state().buffered_ranges().highest_end_time() == expected_end
+    }));
+}
+
+#[test]
 fn buffered_scan_waits_for_a_partial_page_to_finish() {
     let event_loop = ManuallyPumpedEventLoop::create();
     let data = read_fixture("buffered-ranges/tone_vorbis.ogg");
