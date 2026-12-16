@@ -2455,33 +2455,6 @@ impl Generator<'_> {
         self.bind_label(next);
     }
 
-    /// What gets called on top of the stack is what an optional chain gives if it gets to its end, and if it does not,
-    /// `undefined` is what gets called and what it gets called on.
-    pub(super) fn chain_end_of_callee(&mut self) {
-        let Some(Control::Chain {
-            dst,
-            short_circuit,
-            first_temporary,
-        }) = self.context.stream.controls.pop()
-        else {
-            unreachable!("an optional chain is what is going on")
-        };
-        let callee = self.pop_value();
-        let this_value = self.temporary();
-        self.emit_mov(this_value, callee.b);
-        self.emit_mov(dst, callee.a);
-        let end = self.new_label();
-        self.jump(end);
-        self.bind_label(short_circuit);
-        let undefined = self.context.constants.add_undefined();
-        self.emit_mov(dst, undefined);
-        self.emit_mov(this_value, undefined);
-        self.bind_label(end);
-        self.push_callee(dst, this_value, first_temporary);
-    }
-
-    /// The value on top of the stack is what an optional chain gives if it gets to its end, and if it does not, it gives
-    /// `true` if it is what a `delete` is about, or else `undefined`.
     pub(super) fn chain_end(&mut self, is_delete: bool) {
         let Some(Control::Chain {
             dst,
@@ -2491,8 +2464,17 @@ impl Generator<'_> {
         else {
             unreachable!("an optional chain is what is going on")
         };
-        let (value, _) = self.pop_operand();
-        self.move_value_to(dst, value);
+        let this_value = if self.top_value_kind() == ValKind::Callee {
+            let callee = self.pop_value();
+            let this_value = self.temporary();
+            self.emit_mov(this_value, callee.b);
+            self.emit_mov(dst, callee.a);
+            Some(this_value)
+        } else {
+            let (value, _) = self.pop_operand();
+            self.move_value_to(dst, value);
+            None
+        };
         let end = self.new_label();
         self.jump(end);
         self.bind_label(short_circuit);
@@ -2502,9 +2484,16 @@ impl Generator<'_> {
             self.context.constants.add_undefined()
         };
         self.emit_mov(dst, src);
+        if let Some(this_value) = this_value {
+            self.emit_mov(this_value, src);
+        }
         self.bind_label(end);
-        self.release_temporaries_from(dst.index() + 1);
-        self.push_value(dst, first_temporary);
+        if let Some(this_value) = this_value {
+            self.push_callee(dst, this_value, first_temporary);
+        } else {
+            self.release_temporaries_from(dst.index() + 1);
+            self.push_value(dst, first_temporary);
+        }
     }
 
     // --- Operators ---
