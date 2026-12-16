@@ -3014,6 +3014,17 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             .intrinsic_inline_size_measurement_cache_put(node, key, value);
     }
 
+    fn intrinsic_inline_sizing_space_from_containing_block(constraints: ContainingBlockConstraints) -> AvailableSpace {
+        AvailableSpace {
+            inline_size: AvailableSize::MaxContent,
+            block_size: constraints
+                .percentage_basis_block_size
+                .map_or(AvailableSize::Indefinite, |size| {
+                    AvailableSize::definite(clamp_to_max_dimension_value(size))
+                }),
+        }
+    }
+
     fn transferred_intrinsic_inline_sizing_space(
         &self,
         sized: SizedBox<'_>,
@@ -3024,12 +3035,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         //     own size, which a layout may already have given it, is no percentage basis for its width or height here.
         //     Its containing block's is.
         if self.facts(sized.node).is_replaced_box() {
-            return AvailableSpace {
-                inline_size: AvailableSize::MaxContent,
-                block_size: constraints
-                    .percentage_basis_block_size
-                    .map_or(AvailableSize::Indefinite, AvailableSize::definite),
-            };
+            return Self::intrinsic_inline_sizing_space_from_containing_block(constraints);
         }
         sized
             .metrics()
@@ -3089,19 +3095,20 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         self.content_inline_size_from_aspect_ratio(sized, block_size)
     }
 
-    fn calculate_transferred_inline_size_for_replaced_element(
+    fn calculate_transferred_inline_size(
         &self,
         sized: SizedBox<'_>,
         constraints: ContainingBlockConstraints,
     ) -> Option<CssPixels> {
         let node = sized.node;
         let style = self.style(node);
-        if self.facts(node).is_replaced_box()
-            && self.facts(node).has_preferred_aspect_ratio()
+        let facts = self.facts(node);
+        if facts.has_preferred_aspect_ratio()
             && style.width().is_intrinsic_sizing_constraint()
+            && (facts.is_replaced_box() || node_facts::has_flag(facts.data(), NodeFlag::IsGridItem))
             && self.preferred_block_size(node, constraints).is_length_percentage()
         {
-            let available = self.transferred_intrinsic_inline_sizing_space(sized, constraints);
+            let available = Self::intrinsic_inline_sizing_space_from_containing_block(constraints);
             if !self.should_treat_block_size_as_auto(sized, available, constraints) {
                 // A definite block size in the item's metrics has already resolved its percentage against the container.
                 // NB: But it had its minimum applied before its maximum, so clamp it again, with the minimum taking
@@ -3534,7 +3541,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             }
             return answered_from_style(minimum);
         }
-        if let Some(transferred) = self.calculate_transferred_inline_size_for_replaced_element(sized, constraints) {
+        if let Some(transferred) = self.calculate_transferred_inline_size(sized, constraints) {
             return answered_from_style(transferred);
         }
         if let Some(transferred) = self.inline_size_transferred_from_assigned_block_size(sized, block_size) {
@@ -3585,7 +3592,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         let style = self.style(node);
         let answered_from_style = |size| Some(self.content_inline_size_answered_from_style(node, block_size, size));
         let mut auto_size = self.auto_content_size(node);
-        if let Some(transferred) = self.calculate_transferred_inline_size_for_replaced_element(sized, constraints) {
+        if let Some(transferred) = self.calculate_transferred_inline_size(sized, constraints) {
             return answered_from_style(transferred);
         }
         if let Some(transferred) = self.inline_size_transferred_from_assigned_block_size(sized, block_size) {
