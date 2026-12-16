@@ -34,6 +34,17 @@
             await check("/metrics/", "xhr", "POST", "@@/metrics/$xhr,method=post");
             await check("/metrics/", "xhr", "GET", "@@/metrics/$xhr,method=post");
             await check("/metrics/", "xhr,method=post,important", "POST", "@@/metrics/$xhr");
+
+            const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "X-Test" };
+            const other = new URL(await server.createEcho("OPTIONS", "/preflight", { status: 204, headers }));
+            await server.createEcho("GET", "/preflight", { status: 200, headers, body: "allowed" });
+            other.hostname = location.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
+            internals.setContentBlockers("/preflight$xhr\n@@/preflight$xhr,method=get");
+            const options = { headers: { "X-Test": "1" } };
+            println(await fetch(other, options).then(() => "allowed", () => "blocked"));
+            internals.setContentBlockers("");
+            println(`preflight requests: ${await (await fetch(server.recordedRequestCountURL(other))).text()}`);
+            println(await (await fetch(other, options)).text());
         } finally {
             internals.setContentBlockers("");
         }

@@ -1,0 +1,12 @@
+/preflight-allowed: 200
+requests: 2
+/preflight-blocked: network error
+requests: 1
+/401-allowed: 200
+requests: 2
+/401-blocked: network error
+requests: 1
+/421-allowed: 421
+requests: 2
+/421-blocked: network error
+requests: 1

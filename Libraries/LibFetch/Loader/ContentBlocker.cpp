@@ -185,27 +185,29 @@ bool ContentBlocker::is_filtered(URL::URL const& url, URL::URL const& source_url
 
 bool ContentBlocker::is_filtered(URL::URL const& url, URL::URL const& source_url, ResourceType resource_type, StringView method) const
 {
-    if (!has_rules())
-        return false;
+    return check_request(url, source_url, resource_type, method).blocked;
+}
 
-    if (url.scheme() == "data"sv)
-        return false;
+ContentBlocker::Result ContentBlocker::check_request(URL::URL const& url, URL::URL const& source_url, ResourceType resource_type, StringView method) const
+{
+    if (!has_rules() || url.scheme() == "data"sv)
+        return {};
 
     auto url_string = serialized_url_for_matching(url);
-    auto normalized_source_url = source_url_for_matching(source_url);
-    auto source_url_string = serialized_url_for_matching(normalized_source_url);
+    auto source_url_string = serialized_url_for_matching(source_url_for_matching(source_url));
     auto request_type = resource_type_to_adblock_request_type(resource_type);
 
-    MutexLocker locker(m_mutex);
-    auto* engine = m_engine.load();
-    if (!engine)
-        return false;
-    return ContentBlocking::FFI::rust_content_blocker_matches(
-        engine,
-        url_string.bytes(),
-        source_url_string.bytes(),
-        request_type.bytes(),
-        method.bytes());
+    auto result = [&] {
+        MutexLocker locker(m_mutex);
+        return ContentBlocking::FFI::rust_content_blocker_check(m_engine.load(), url_string.bytes(), source_url_string.bytes(), request_type.bytes(), method.bytes());
+    }();
+
+    Optional<URL::URL> rewritten_url;
+    if (auto& rewritten = result.rewritten_url; rewritten.data) {
+        rewritten_url = URL::Parser::basic_parse(StringView { reinterpret_cast<char const*>(rewritten.data), rewritten.length });
+        ContentBlocking::FFI::rust_content_blocker_free_string(rewritten.data, rewritten.length);
+    }
+    return { result.blocked, move(rewritten_url) };
 }
 
 Utf16String ContentBlocker::cosmetic_style_sheet_for_url(URL::URL const& url) const

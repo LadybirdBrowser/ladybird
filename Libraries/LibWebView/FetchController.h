@@ -112,7 +112,7 @@ public:
 private:
     NetworkLoader(ClientProvider, ContentBlocking, MayReadLocalFile);
 
-    bool content_blocking_applies_to(Web::Fetch::Engine::NetworkLoadRequest const&) const;
+    virtual bool content_blocking_enabled_for_url(Optional<URL::URL> const&) const override;
     RefPtr<Web::Fetch::Engine::NetworkTransportHandle> load_over_the_network(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnCachedBodyAvailable, OnComplete, Requests::RequestClient::TransferLease);
     void load_local_file(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnComplete);
     void load_local_resource(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnComplete);

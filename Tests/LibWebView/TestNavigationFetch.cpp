@@ -10,6 +10,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
 #include <LibCore/Timer.h>
+#include <LibFetch/Fetch/Fetching/EngineFetching.h>
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
 #include <LibIPC/Transport.h>
 #include <LibRequests/RequestClient.h>
@@ -579,6 +580,45 @@ TEST_CASE(the_pdf_viewer_uses_its_own_document_params_and_keeps_the_pdf_response
     EXPECT_EQ(pdf.response.url_list.last().serialize(), "https://b.test/file.pdf"sv);
     VERIFY(loader->history_entry_updates().request_referrer.has_value());
     EXPECT_EQ(*loader->history_entry_updates().request_referrer, fetched_request_referrer);
+}
+
+TEST_CASE(a_rewritten_url_needs_its_own_read_permission)
+{
+    Test::HeadlessTestEnvironment environment { "TestRewrittenURLPermission"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    class ReadableURLs final : public Web::Fetch::Fetching::URLSet {
+    public:
+        virtual bool contains(URL::URL const& url) const override { return url.serialize() == "https://a.test/page?ref=x"sv; }
+    };
+
+    auto origin = URL::Parser::basic_parse("https://b.test/"sv)->origin();
+    Web::Fetch::Fetching::set_urls_readable_by_origin(origin, adopt_ref(*new ReadableURLs));
+    WebView::Application::settings().set_custom_content_blocker_filters("/page$removeparam=ref"_string);
+    ScopeGuard clear_settings = [&] {
+        WebView::Application::settings().set_custom_content_blocker_filters({});
+        Web::Fetch::Fetching::set_urls_readable_by_origin(origin, nullptr);
+    };
+
+    auto request = Request::create();
+    request->set_url_list({ URL::Parser::basic_parse("https://a.test/page?ref=x"sv).release_value() });
+    request->set_origin(origin);
+    request->set_mode(Request::Mode::CORS);
+    request->set_initiator_type(Request::InitiatorType::Fetch);
+    request->set_use_cors_preflight(true);
+    request->set_policy_container(Web::HTML::PolicyContainer::create());
+    request->set_referrer(Request::Referrer::NoReferrer);
+
+    Clients clients;
+    auto outcome = make_ref_counted<Outcome>();
+    auto fetch = WebView::fetch(WebView::Application::default_session(), move(request), clients.loader(NetworkLoader::ContentBlocking::Enabled), FetchController::ResponseBody::Delivered, FetchController::ManualRedirects::NotProcessed, recording(outcome));
+    auto& server = clients.wait_for_request_server(0);
+    auto id = server.wait_for_request("OPTIONS"sv);
+    EXPECT_EQ(server.url_of(id).serialize(), "https://a.test/page"sv);
+    server.send_headers(id, 200);
+    server.send_finished(id);
+    spin_until([&] { return outcome->responses.size() == 1; });
+    EXPECT(outcome->responses[0]->is_network_error());
 }
 
 TEST_CASE(a_blocked_request_gets_no_client)

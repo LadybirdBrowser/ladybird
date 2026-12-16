@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+
+        async function check(name, block) {
+            const path = `/${name}-${block ? "blocked" : "allowed"}`;
+            const token = uniqueID();
+            const headers = { "Cache-Control": "no-store" };
+            const url = new URL(server.echoURL(path));
+            const xhr = new XMLHttpRequest();
+            if (name === "preflight") {
+                headers["Access-Control-Allow-Origin"] = "*";
+                headers["Access-Control-Allow-Headers"] = "X-Test";
+                await server.createEcho("OPTIONS", path, { status: 204, headers, wait_for_unblock: token });
+                await server.createEcho("GET", path, { status: 200, headers });
+                url.hostname = location.hostname === "127.0.0.1" ? "localhost" : "127.0.0.1";
+                xhr.open("GET", url);
+                xhr.setRequestHeader("X-Test", "1");
+            } else if (name === "401") {
+                await server.createEcho("GET", path, {
+                    status: 200,
+                    headers,
+                    authorization: "Basic " + btoa("user:pass"),
+                    wait_for_unblock: token,
+                });
+                xhr.open("GET", url, true, "user", "pass");
+            } else {
+                await server.createEcho("GET", path, { status: 421, headers, wait_for_unblock: token });
+                xhr.open("GET", url);
+            }
+
+            const result = new Promise(resolve => {
+                xhr.onload = () => resolve(xhr.status);
+                xhr.onerror = () => resolve("network error");
+            });
+            xhr.send();
+            await server.waitForRequest(url);
+            try {
+                if (block)
+                    internals.setContentBlockers(`${path}$xhr,method=get`);
+                await fetch(`${server.baseURL}/unblock/${token}`);
+                println(`${path}: ${await result}`);
+            } finally {
+                internals.setContentBlockers("");
+            }
+            println(`requests: ${await (await fetch(server.recordedRequestCountURL(url))).text()}`);
+        }
+
+        for (const name of ["preflight", "401", "421"]) {
+            await check(name, false);
+            await check(name, true);
+        }
+    });
+</script>
