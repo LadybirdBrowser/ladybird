@@ -1,0 +1,10 @@
+Ladybird selects the Serbian form of U+0431 and four regional forms
+of U+9AA8 in a single face. Chrome 159.0.8154.58, Firefox 151.0, and
+WebKit 26.5 gave the same advances as Ladybird after every change to
+the language of the parent.
+
+Blink passes the language to HarfBuzz in HarfBuzzShaper::ShapeSegment()
+and Gecko in gfxHarfBuzzShaper::ShapeText(). WebKit on macOS supplies
+kCTLanguageAttributeName in getCFStringAttributes(). This checks the
+choice of glyph within a face. The font covers both characters, so
+the test makes no request for system fallback.
