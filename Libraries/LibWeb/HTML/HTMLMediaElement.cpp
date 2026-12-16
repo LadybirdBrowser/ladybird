@@ -1510,6 +1510,7 @@ void HTMLMediaElement::run_remote_mode_resource_fetch_steps(u64 first_byte, u32 
             // AD-HOC: A server answers 416 when no bytes exist from the start of the range, so the resource ends there.
             if (response->status() == 416) {
                 fetch_data->fetch_controller = nullptr;
+                fetch_data->stream->set_expected_size(first_byte);
                 fetch_data->stream->close();
                 return;
             }

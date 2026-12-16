@@ -705,6 +705,32 @@ fn close_ends_a_stream_of_unknown_size_after_its_furthest_chunk() {
 }
 
 #[test]
+fn reading_at_the_end_of_a_closed_stream_past_its_last_chunk_ends_the_stream() {
+    let stream = IncrementallyPopulatedStream::create_empty();
+    stream.add_chunk_at(0, &make_test_data(100));
+    stream.set_expected_size(150);
+    stream.close();
+
+    let mut cursor = stream.create_cursor();
+    cursor.seek(150, StreamSeekMode::SetPosition).unwrap();
+    let read_blocked = Arc::new(AtomicBool::new(false));
+    cursor
+        .control()
+        .set_blocked_change_handler(Some(record_blocked_state(&read_blocked)));
+
+    let thread = spawn_thread("TestReadAtClosedEnd", move || {
+        let mut buffer = [0u8; 10];
+        error_category(&cursor.read_into(&mut buffer))
+    });
+    while !thread.is_finished() && !read_blocked.load(Ordering::SeqCst) {
+        std::hint::spin_loop();
+    }
+    // Release a read that is waiting so that the assertion below can report it.
+    stream.make_missing_data_permanently_unavailable();
+    assert_eq!(thread.join().unwrap(), Some(DecoderErrorCategory::EndOfStream));
+}
+
+#[test]
 fn remove_byte_range_splits_chunk() {
     let data = make_test_data(100);
     let stream = IncrementallyPopulatedStream::create_from_data(&data);
