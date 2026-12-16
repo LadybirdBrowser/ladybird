@@ -1,0 +1,10 @@
+Ladybird includes installed font assets in its catalog, so a family
+and a local face name can both select PingFang SC. In Ladybird and
+in Chrome 159.0.8154.58, Firefox 151.0, and WebKit 26.5, the family
+and the PostScript name PingFangSC-Regular gave identical glyphs,
+distinct from the next family in the list, Songti SC.
+
+Blink calls MatchFontFamily() and MatchUniqueFont() from the font
+cache. Gecko lists CoreText families and uses CGFontCreateWithFontName()
+in CoreTextFontList::LookupLocalFont(). WebKit queries CoreText font
+descriptors in FontDatabase and selects a face in fontWithFamily().
