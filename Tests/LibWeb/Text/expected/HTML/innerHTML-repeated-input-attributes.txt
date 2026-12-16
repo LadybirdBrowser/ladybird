@@ -22,3 +22,6 @@
 ["text","ab",true]
 ["checkbox","on",false]
 ["checkbox","a\nb",true]
+["text","ab","a\nb",true]
+["checkbox","ab","ab",true]
+["checkbox","a\nb","a\nb",true]
