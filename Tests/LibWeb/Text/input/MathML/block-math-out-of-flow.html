@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 30px; }
+    math { position: relative; width: 400px; text-align: left; }
+    mspace { display: inline math; }
+</style>
+<math display="block">
+    <mspace width="80px" height="10px"></mspace>
+    <mspace width="30px" height="12px" style="width: 30px; height: 12px"></mspace>
+</math>
+<script>
+    test(() => {
+        const math = document.querySelector("math");
+        const [flow, box] = math.children;
+        for (const position of ["absolute", "fixed"]) {
+            for (const insets of ["auto", "9px auto auto 17px"]) {
+                box.style.position = position;
+                box.style.inset = insets;
+                const left = flow.getBoundingClientRect().left - math.getBoundingClientRect().left;
+                const rect = box.getBoundingClientRect();
+                println(`${position} ${insets}: ${left}, box ${rect.left},${rect.top} ${rect.width}x${rect.height}`);
+            }
+        }
+    });
+</script>

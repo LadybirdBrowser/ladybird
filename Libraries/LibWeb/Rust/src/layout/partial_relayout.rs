@@ -181,6 +181,7 @@ impl LayoutNodeArena {
                 style,
                 node_facts::node_is_flex_or_grid_container(parent_style),
                 || parent_style.map(|style| style.writing_mode()),
+                || self.uses_math_layout(node),
             ),
             Some(
                 FormattingContextType::Block
@@ -613,6 +614,7 @@ impl LayoutNodeArena {
                 parent_style,
                 node_facts::node_is_flex_or_grid_container(grandparent_style),
                 || grandparent_style.map(|style| style.writing_mode()),
+                || self.uses_math_layout(parent),
             ),
             None | Some(FormattingContextType::Block | FormattingContextType::Flex)
         ) {
