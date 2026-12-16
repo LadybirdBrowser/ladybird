@@ -11,7 +11,6 @@ use crate::bytecode::operand::*;
 
 use super::context::Generator;
 use super::environment::BindingLocation;
-use super::environment::location_for_instructions;
 
 pub(super) fn emit_get_binding(
     generator: &mut Generator<'_>,
@@ -35,7 +34,7 @@ pub(super) fn emit_get_binding_at(
     // the binding lives in a known declarative environment. The dynamic forms
     // remain necessary for script and eval code, eval-poisoned scopes, and
     // `with`.
-    match location_for_instructions(location) {
+    match location {
         Some(BindingLocation::Import(import_index)) => generator.put(op::GetImport {
             dst,
             identifier,
@@ -117,9 +116,7 @@ pub(super) fn emit_set_lexical_binding(
     // Only mutable bindings can use the direct store. Leave assignments to immutable
     // names to SetMutableBinding, which checks the TDZ before strictness and can
     // silently ignore an assignment to a named function expression in sloppy code.
-    if let Some(BindingLocation::Mutable(cache)) =
-        location_for_instructions(generator.binding_location_for_identifier(identifier))
-    {
+    if let Some(BindingLocation::Mutable(cache)) = generator.binding_location_for_identifier(identifier) {
         generator.note_binding_name(identifier);
         if known_initialized {
             generator.put(op::SetInitializedBinding { cache, src });
@@ -138,9 +135,7 @@ pub(super) fn emit_set_variable_binding(generator: &mut Generator<'_>, identifie
     // anchor so nested lexical scopes do not affect the coordinate hops.
     // These stores run after parameter initialization and the creation of
     // var bindings with their initial value of undefined.
-    if let Some(BindingLocation::Mutable(cache)) =
-        location_for_instructions(generator.variable_binding_location_for_identifier(identifier))
-    {
+    if let Some(BindingLocation::Mutable(cache)) = generator.variable_binding_location_for_identifier(identifier) {
         generator.note_binding_name(identifier);
         generator.put(op::SetVariableBinding { cache, src });
     } else {
@@ -155,7 +150,7 @@ pub(super) fn emit_typeof_binding(
     identifier: IdentifierTableIndex,
     known_initialized: bool,
 ) {
-    let location = location_for_instructions(generator.binding_location_for_identifier(identifier));
+    let location = generator.binding_location_for_identifier(identifier);
     if location.is_none() {
         let cache = generator.next_environment_coordinate_cache();
         generator.put(op::DynamicTypeofBinding { dst, identifier, cache });
