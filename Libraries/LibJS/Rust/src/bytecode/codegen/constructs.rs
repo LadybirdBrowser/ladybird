@@ -1109,7 +1109,7 @@ impl Generator<'_> {
             object: source,
             cache,
         });
-        let zero = self.add_constant_i32(0);
+        let zero = self.context.constants.add_i32(0);
         self.emit_mov(cursor, zero);
 
         self.bind_reachable_label(update_label);

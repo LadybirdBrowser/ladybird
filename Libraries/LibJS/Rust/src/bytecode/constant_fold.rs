@@ -93,7 +93,7 @@ pub(super) fn try_constant_fold_unary(constants: &mut ConstantTable, op: UnaryOp
                 return Some(constants.add_bigint(result));
             }
             let n = constant_to_number(constant)?;
-            Some(constants.add_number((!to_int32(n)) as f64))
+            Some(constants.add_i32(!to_int32(n)))
         }
         UnaryOp::Not => {
             let as_bool = constant_to_boolean(constant)?;

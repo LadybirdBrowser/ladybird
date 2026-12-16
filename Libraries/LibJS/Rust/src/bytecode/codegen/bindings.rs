@@ -195,7 +195,7 @@ pub(super) fn emit_set_resolved_global(
 
     // NB: PutValue of an unresolvable reference throws a ReferenceError in strict mode code.
     generator.bind_label(unresolvable_block);
-    let null = generator.add_constant_null();
+    let null = generator.context.constants.add_null();
     generator.put(op::SetResolvedBinding {
         environment: null,
         identifier,

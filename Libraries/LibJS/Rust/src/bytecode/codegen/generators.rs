@@ -28,7 +28,7 @@ fn jump_if_resumed_with(
     true_target: Label,
     false_target: Label,
 ) {
-    let kind = generator.add_constant_number(f64::from(completion_type as u8));
+    let kind = generator.context.constants.add_i32(completion_type as i32);
     generator.emit_comparison_jump(BinaryOp::StrictlyEquals, RESUME_TYPE, kind, true_target, false_target);
 }
 
@@ -146,7 +146,7 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand) -> Operand
     // 7. Let _received_ be NormalCompletion(*undefined*).
     // NB: The first iteration of the loop is known to take the normal branch, so received.[[Type]] is only read once
     //     the generator is resumed.
-    let undef = generator.add_constant_undefined();
+    let undef = generator.context.constants.add_undefined();
     generator.emit_mov(RESUME_VALUE, undef);
 
     // 8. Repeat,
@@ -367,7 +367,10 @@ fn generate_async_generator_yield(generator: &mut Generator<'_>, value: Operand)
     // 4. Assert: _awaited_ is a normal completion.
     // 5. Return ReturnCompletion(_awaited_.[[Value]]).
     generator.bind_label(awaited_normal_block);
-    let return_type = generator.add_constant_number(f64::from(CompletionType::Return as u8));
+    let return_type = generator
+        .context
+        .constants
+        .add_number(f64::from(CompletionType::Return as u8));
     generator.emit_mov(RESUME_TYPE, return_type);
     generator.bind_label(continuation);
 }
@@ -394,8 +397,11 @@ pub(super) fn emit_dispose_resources(
             //     time, with an Await after each step that asks for one.
             let done = generator.held_register();
             let awaited_value = generator.held_register();
-            let normal_type = generator.add_constant_number(f64::from(CompletionType::Normal as u8));
-            let undefined = generator.add_constant_undefined();
+            let normal_type = generator
+                .context
+                .constants
+                .add_number(f64::from(CompletionType::Normal as u8));
+            let undefined = generator.context.constants.add_undefined();
             generator.emit_mov(RESUME_TYPE, normal_type);
             generator.emit_mov(RESUME_VALUE, undefined);
 
