@@ -68,7 +68,6 @@ public:
         , m_buffer(other.m_buffer)
         , m_shared_header(other.m_shared_header)
         , m_sample_rate(other.m_sample_rate)
-        , m_last_estimated_frames_played(other.m_last_estimated_frames_played.load(AK::MemoryOrder::memory_order_relaxed))
     {
     }
     SharedAudioFrameRing(SharedAudioFrameRing&& other)
@@ -76,7 +75,6 @@ public:
         , m_buffer(move(other.m_buffer))
         , m_shared_header(exchange(other.m_shared_header, nullptr))
         , m_sample_rate(other.m_sample_rate)
-        , m_last_estimated_frames_played(other.m_last_estimated_frames_played.load(AK::MemoryOrder::memory_order_relaxed))
     {
     }
     SharedAudioFrameRing& operator=(SharedAudioFrameRing const& other)
@@ -87,7 +85,6 @@ public:
         m_buffer = other.m_buffer;
         m_shared_header = other.m_shared_header;
         m_sample_rate = other.m_sample_rate;
-        m_last_estimated_frames_played.store(other.m_last_estimated_frames_played.load(AK::MemoryOrder::memory_order_relaxed), AK::MemoryOrder::memory_order_relaxed);
         return *this;
     }
     SharedAudioFrameRing& operator=(SharedAudioFrameRing&& other)
@@ -98,7 +95,6 @@ public:
         m_buffer = move(other.m_buffer);
         m_shared_header = exchange(other.m_shared_header, nullptr);
         m_sample_rate = other.m_sample_rate;
-        m_last_estimated_frames_played.store(other.m_last_estimated_frames_played.load(AK::MemoryOrder::memory_order_relaxed), AK::MemoryOrder::memory_order_relaxed);
         return *this;
     }
 
@@ -107,8 +103,7 @@ public:
 
     // Producer only.
     u64 frames_written() const { return m_header->tail.load(AK::MemoryOrder::memory_order_relaxed); }
-    // Monotonic and never past what was written; extrapolates from the anchor while the consumer was playing. Any thread.
-    u64 estimate_frames_played(i64 monotonic_ns) const;
+    Optional<PlaybackStreamConsumptionAnchor> consumption_anchor() const { return m_shared_header->consumption.read(); }
     // Like try_push(), for frames whose first was captured at the given time.
     size_t try_push_captured(ReadonlySpan<float> interleaved_samples, MonotonicTime captured_at);
 
@@ -150,7 +145,6 @@ private:
     Core::AnonymousBuffer m_buffer;
     Header* m_shared_header { nullptr };
     u32 m_sample_rate { 0 };
-    mutable Atomic<u64> m_last_estimated_frames_played { 0 };
 };
 
 }

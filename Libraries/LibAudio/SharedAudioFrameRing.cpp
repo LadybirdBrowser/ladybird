@@ -67,13 +67,6 @@ SharedAudioFrameRing::SharedAudioFrameRing(Core::AnonymousBuffer buffer, Header*
     set_storage(header->ring, channel_count, frame_capacity, { samples, static_cast<size_t>(frame_capacity * channel_count) });
 }
 
-static u64 frames_in_nanoseconds(i64 nanoseconds, u32 sample_rate)
-{
-    auto whole_seconds = nanoseconds / 1'000'000'000;
-    auto remainder_ns = nanoseconds % 1'000'000'000;
-    return static_cast<u64>(whole_seconds * sample_rate + (remainder_ns * sample_rate) / 1'000'000'000);
-}
-
 // Capture times this close to where contiguous frames would put them are taken to follow on, which keeps timing
 // jitter from splitting up audio that has none of its frames missing.
 static constexpr AK::Duration CAPTURE_TIME_TOLERANCE = AK::Duration::from_milliseconds(5);
@@ -143,31 +136,6 @@ SharedAudioFrameRing::CapturedFrames SharedAudioFrameRing::try_pop_captured(Span
         frame_count = min<u64>(frame_count, anchors.anchors[anchor_index + 1].frame_index - head);
     auto captured_at = capture_time_of(anchors.anchors[anchor_index], head, m_sample_rate);
     return { .frame_count = try_pop(interleaved_samples.trim(frame_count * m_channel_count)), .captured_at = captured_at };
-}
-
-u64 SharedAudioFrameRing::estimate_frames_played(i64 monotonic_ns) const
-{
-    auto previous_estimate = m_last_estimated_frames_played.load(AK::MemoryOrder::memory_order_relaxed);
-    auto anchor = m_shared_header->consumption.read();
-    if (!anchor.has_value())
-        return previous_estimate;
-
-    u64 estimate = anchor->frames_consumed;
-    if (monotonic_ns < anchor->played_at_ns) {
-        // The device still holds the tail of what it consumed.
-        auto pending_frames = frames_in_nanoseconds(anchor->played_at_ns - monotonic_ns, m_sample_rate);
-        estimate = pending_frames >= estimate ? 0 : estimate - pending_frames;
-    } else if (anchor->playing) {
-        estimate += frames_in_nanoseconds(monotonic_ns - anchor->played_at_ns, m_sample_rate);
-    }
-    estimate = min(estimate, frames_written());
-
-    // Only ever raise the published estimate, whichever thread gets there first.
-    while (estimate > previous_estimate) {
-        if (m_last_estimated_frames_played.compare_exchange_strong(previous_estimate, estimate, AK::MemoryOrder::memory_order_relaxed))
-            return estimate;
-    }
-    return previous_estimate;
 }
 
 size_t SharedAudioFrameRing::pop_mixing_into(Span<float> mix, float gain)
