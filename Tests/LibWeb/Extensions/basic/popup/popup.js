@@ -174,6 +174,30 @@ channel.onmessage = async event => {
             document.body.replaceChildren(container);
             return;
         }
+        case "zoom":
+            internals.setBrowserZoom(command.factor);
+            post({ type: "zoomed" });
+            return;
+        case "fill viewport": {
+            // NB: A page as tall as its viewport, with a header over a pane that scrolls, as many popups are.
+            document.documentElement.style.height = "100%";
+            Object.assign(document.body.style, { height: "100%", display: "flex", flexDirection: "column" });
+            const header = document.createElement("header");
+            Object.assign(header.style, { flex: "none", width: "200px", height: "40px" });
+            const pane = document.createElement("main");
+            Object.assign(pane.style, { flex: "1", minHeight: "0", overflow: "auto" });
+            box.style.width = "200px";
+            box.style.height = "150px";
+            pane.append(box);
+            document.body.prepend(header, pane);
+            return;
+        }
+        case "viewport": {
+            const matches = () => innerWidth === command.width && innerHeight === command.height;
+            while (!matches()) await new Promise(resolve => addEventListener("resize", resolve, { once: true }));
+            post({ type: "viewport", width: innerWidth, height: innerHeight });
+            return;
+        }
         case "svg":
             location.href = `size.svg#${token}`;
             return;

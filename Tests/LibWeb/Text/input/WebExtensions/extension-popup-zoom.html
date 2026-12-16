@@ -1,0 +1,61 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A zoomed popup is as big as its zoomed content, and keeps its size when its page is as tall as its viewport.
+    const extensionId = "basic@extensions.tests.ladybird.org";
+
+    // The state of the popup once the predicate holds for it, which only a change that the browser makes can bring.
+    async function popupState(predicate) {
+        let state = internals.extensionPopupState();
+        while (!predicate(JSON.parse(state))) state = await internals.extensionPopupStateChange(state);
+        return JSON.parse(state);
+    }
+
+    promiseTest(async () => {
+        const messages = [];
+        let waiter = null;
+        addEventListener("message", event => {
+            messages.push(event.data);
+            waiter?.();
+        });
+        let token = null;
+        async function nextMessage(type) {
+            for (;;) {
+                const index = messages.findIndex(
+                    message => message.type === type && (type === "relay ready" || message.token === token)
+                );
+                if (index !== -1) return messages.splice(index, 1)[0];
+                await new Promise(resolve => (waiter = resolve));
+            }
+        }
+        const iframe = document.createElement("iframe");
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/popup-relay.html";
+        document.body.appendChild(iframe);
+        await nextMessage("relay ready");
+        const send = command => iframe.contentWindow.postMessage({ ...command, token }, "*");
+
+        println(`Opened: "${await internals.openExtensionPopup(extensionId)}"`);
+        // NB: The popup puts a fragment of its own in its URL as it runs, which is before its page has loaded.
+        const opened = JSON.parse(internals.extensionPopupState());
+        token = new URL(opened.url).hash.substring(1);
+        const sizeOf = state => `${state.width}x${state.height}`;
+
+        send({ type: "zoom", factor: 2 });
+        await nextMessage("zoomed");
+        // NB: Content that is the smallest CSS length over a whole number of pixels still rounds up.
+        send({ type: "resize", width: 150 + 1 / 64, height: 50 });
+        println(`Just over a pixel: ${sizeOf(await popupState(state => sizeOf(state) === "301x100"))}`);
+        send({ type: "resize", width: 300, height: 120 });
+        println(`Zoomed content: ${sizeOf(await popupState(state => sizeOf(state) === "600x240"))}`);
+
+        send({ type: "fill viewport" });
+        println(`As tall as its viewport: ${sizeOf(await popupState(state => sizeOf(state) === "400x240"))}`);
+        send({ type: "viewport", width: 200, height: 120 });
+        const viewport = await nextMessage("viewport");
+        println(`Viewport in CSS pixels: ${viewport.width}x${viewport.height}`);
+        println(`Still: ${sizeOf(JSON.parse(internals.extensionPopupState()))}`);
+
+        send({ type: "close" });
+        println(`Closed: ${JSON.stringify(await popupState(state => state === null))}`);
+    });
+</script>
