@@ -22,10 +22,6 @@ pub const EXCEPTION_REGISTER: u32 = 1;
 /// The reserved register holding the frame's `this` value.
 pub const THIS_VALUE_REGISTER: u32 = 2;
 
-/// The `yield_continuation` of a frame whose generator completes
-/// (`ExecutionContext::NO_YIELD_CONTINUATION`).
-pub const NO_YIELD_CONTINUATION: u32 = u32::MAX;
-
 /// The `kind` of a `PutByValue` or `PutById` of a plain assignment
 /// (`PutKind::Normal` in `Libraries/LibJS/ABI`).
 pub const PUT_KIND_NORMAL: u8 = 0;

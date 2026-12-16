@@ -689,7 +689,6 @@ fn try_field_type_info(ty: &str) -> Option<FieldType> {
             "Operand" => ("Operand", OPERAND_SIZE, "operand"),
             "Optional<Operand>" => ("Option<Operand>", OPERAND_SIZE, "optional_operand"),
             "Label" => ("Label", 4, "label"),
-            "Optional<Label>" => ("Option<Label>", 5, "optional_label"),
             "IdentifierTableIndex" => ("IdentifierTableIndex", 2, "u32_newtype"),
             "Optional<IdentifierTableIndex>" => ("Option<IdentifierTableIndex>", 2, "optional_u32_newtype"),
             "PropertyKeyTableIndex" => ("PropertyKeyTableIndex", 2, "u32_newtype"),

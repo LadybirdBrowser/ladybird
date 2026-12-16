@@ -48,10 +48,6 @@ fn is_operand_type(ty: &str) -> bool {
     ty == "Operand" || ty == "Optional<Operand>"
 }
 
-fn is_label_type(ty: &str) -> bool {
-    ty == "Label" || ty == "Optional<Label>"
-}
-
 /// Binds the fields selected by `bind` by name and ignores the others.
 fn binding_pattern(op: &InstructionDefinition, bind: impl Fn(&Field) -> bool) -> String {
     let fields = &op.fields;
@@ -259,12 +255,8 @@ fn generate_for_each_jump_target_method(mut w: impl Write, ops: &[InstructionDef
     )?;
     writeln!(w, "        match self {{")?;
     for op in ops {
-        let pattern = binding_pattern(op, |field| is_label_type(&field.ty));
-        let label_fields = op
-            .fields
-            .iter()
-            .filter(|field| is_label_type(&field.ty))
-            .collect::<Vec<_>>();
+        let pattern = binding_pattern(op, |field| field.ty == "Label");
+        let label_fields = op.fields.iter().filter(|field| field.ty == "Label").collect::<Vec<_>>();
         if label_fields.is_empty() {
             writeln!(w, "            {pattern} => {{}}")?;
             continue;
@@ -272,14 +264,10 @@ fn generate_for_each_jump_target_method(mut w: impl Write, ops: &[InstructionDef
         writeln!(w, "            {pattern} => {{")?;
         for field in label_fields {
             let name = rust_field_name(&field.name);
-            match (field.is_array, field.ty == "Optional<Label>") {
-                (true, true) => writeln!(
-                    w,
-                    "                for label in {name}.iter().flatten() {{ visitor(*label); }}"
-                )?,
-                (true, false) => writeln!(w, "                for label in *{name} {{ visitor(*label); }}")?,
-                (false, true) => writeln!(w, "                if let Some(label) = {name} {{ visitor(*label); }}")?,
-                (false, false) => writeln!(w, "                visitor(*{name});")?,
+            if field.is_array {
+                writeln!(w, "                for label in *{name} {{ visitor(*label); }}")?;
+            } else {
+                writeln!(w, "                visitor(*{name});")?;
             }
         }
         writeln!(w, "            }}")?;

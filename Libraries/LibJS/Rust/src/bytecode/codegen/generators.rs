@@ -492,7 +492,7 @@ fn generate_yield(
             });
         } else {
             generator.put(op::Yield {
-                continuation_label: Some(continuation.resumed),
+                continuation_label: continuation.resumed,
                 value: argument,
             });
         }
@@ -508,7 +508,7 @@ fn generate_yield(
     // Yield, then UnwrapYieldResumption.
     let unwrap_block = generator.new_label();
     generator.put(op::Yield {
-        continuation_label: Some(unwrap_block),
+        continuation_label: unwrap_block,
         value: argument,
     });
     generator.bind_label(unwrap_block);

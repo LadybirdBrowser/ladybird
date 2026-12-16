@@ -533,12 +533,11 @@ define_ops! {
         /// The suspension of the `Yield`, `YieldIteratorResult` and `Await`
         /// bytecodes, right before the `Return` of the yielded or awaited value:
         /// records in the frame where its generator or async function resumes
-        /// (`continuation`, or nowhere once it completes) and what the value is
-        /// (`kind`). The `StoreSlot`s before it put every slot live at the
-        /// continuation in frame memory, from where the runtime resumes the
-        /// frame.
+        /// (`continuation`) and what the value is (`kind`). The `StoreSlot`s
+        /// before it put every slot live at the continuation in frame memory,
+        /// from where the runtime resumes the frame.
         Suspend {
-            continuation: Option<u32>,
+            continuation: u32,
             kind: SuspendKind,
         },
         /// The environment the environment at the `Repr::Pointer` input 0 is in

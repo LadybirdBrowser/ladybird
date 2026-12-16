@@ -1370,8 +1370,6 @@ pub struct RuntimeInfo {
     pub object_prototype: CellId,
     /// `%Array%` of the realm of the compiled code.
     pub array_constructor: CellId,
-    /// `ExecutionContext::no_yield_continuation`.
-    pub no_yield_continuation: u32,
     /// `js_heap_region_base`: cell pointers are this plus the offset bits of a cell value.
     pub heap_region_base: u64,
     /// `GC::HEAP_REGION_OFFSET_MASK`.

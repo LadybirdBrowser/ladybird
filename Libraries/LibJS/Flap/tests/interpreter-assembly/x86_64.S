@@ -12637,7 +12637,7 @@ asm_handler_Await_cold_end:
 asm_handler_Yield:
     mov DWORD PTR [rbx + -72], r13d
     lea r11, [r14 + r13]
-    movzx r10d, BYTE PTR [r11 + 6]
+    movzx r10d, BYTE PTR [r11 + 5]
     mov rax, QWORD PTR [rbx + r10 * 8]
 .Lasm_Yield.scalar_value_ready_0:
     mov rcx, rax

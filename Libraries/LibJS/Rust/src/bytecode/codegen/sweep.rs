@@ -79,7 +79,7 @@ pub(super) fn sweep_function_body(generator: &mut Generator<'_>, function: NodeI
         let start = generator.new_label();
         let undefined = generator.context.constants.add_undefined();
         generator.put(op::Yield {
-            continuation_label: Some(start),
+            continuation_label: start,
             value: undefined,
         });
         generator.bind_label(start);

@@ -1113,7 +1113,7 @@ impl Generator<'_> {
         }
         match exit {
             Exit::Jump { target, .. } => self.jump(target),
-            Exit::Return => self.put_return(value),
+            Exit::Return => self.put(op::Return { value }),
         }
         if self.handler() != handler {
             self.set_handler(handler);
@@ -1356,18 +1356,6 @@ impl Generator<'_> {
             cache,
         });
         self.jump(after);
-    }
-
-    /// What it takes for the function to return `value`, wherever it is.
-    pub(super) fn put_return(&mut self, value: Operand) {
-        if self.is_in_generator_or_async_function() {
-            self.put(op::Yield {
-                continuation_label: None,
-                value,
-            });
-        } else {
-            self.put(op::Return { value });
-        }
     }
 
     /// Makes room for `count` more values, which are about to come.
@@ -3841,14 +3829,7 @@ impl Generator<'_> {
                 None => self.context.constants.add_undefined(),
             };
             self.current_source_offset = SourceOffset::NONE;
-            if self.is_in_generator_or_async_function() {
-                self.put(op::Yield {
-                    continuation_label: None,
-                    value,
-                });
-            } else {
-                self.put(op::End { value });
-            }
+            self.put(op::End { value });
         }
         self.insert_body_head();
     }

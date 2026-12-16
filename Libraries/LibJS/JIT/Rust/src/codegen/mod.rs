@@ -85,7 +85,6 @@ use crate::asm::disassembler;
 use crate::bytecode::DecodedInstruction;
 use crate::bytecode::EXCEPTION_REGISTER;
 use crate::bytecode::Instruction;
-use crate::bytecode::NO_YIELD_CONTINUATION;
 use crate::bytecode::OpCode;
 use crate::bytecode::OperandRole;
 use crate::bytecode::SlowPathAbi;
@@ -1685,12 +1684,11 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             }
             Op::Suspend { continuation, kind } => {
                 let offsets = self.runtime.offsets;
-                let continuation = continuation.unwrap_or(NO_YIELD_CONTINUATION);
                 let mut fields = [
                     (
                         offsets.execution_context_yield_continuation,
                         4,
-                        Field::Bits(u64::from(continuation)),
+                        Field::Bits(u64::from(*continuation)),
                     ),
                     (
                         offsets.execution_context_yield_is_await,

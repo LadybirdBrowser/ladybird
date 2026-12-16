@@ -215,10 +215,6 @@ impl<'t> Generator<'t> {
         self.enclosing_function_kind == FunctionKind::AsyncGenerator
     }
 
-    pub(super) fn is_in_generator_or_async_function(&self) -> bool {
-        self.enclosing_function_kind != FunctionKind::Normal
-    }
-
     // --- Constant pool ---
 
     #[inline(always)]

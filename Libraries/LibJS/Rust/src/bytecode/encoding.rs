@@ -42,19 +42,6 @@ impl OptionalOperand {
 #[repr(C, packed)]
 pub struct Label(pub u32);
 
-#[derive(Clone, Copy, Debug)]
-#[repr(C, packed)]
-pub struct OptionalLabel {
-    pub label: Label,
-    pub has_value: bool,
-}
-
-impl OptionalLabel {
-    pub fn get(self) -> Option<Label> {
-        self.has_value.then_some(self.label)
-    }
-}
-
 /// The coordinate of a binding as an instruction holds it: a byte of hops and two bytes of binding index. The generator
 /// looks bindings up by name where a coordinate does not fit.
 #[derive(Clone, Copy, Debug)]

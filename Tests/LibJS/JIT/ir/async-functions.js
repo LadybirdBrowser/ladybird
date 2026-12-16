@@ -31,8 +31,8 @@ for (let i = 0; i < 10; ++i) warm_up.push(sum([1, 2, 3]));
 // CHECK-NEXT: BoxInt32
 // CHECK-NEXT: LoadGeneratorCompletionValue ([[GENERATOR]])
 // CHECK-NOT: Exit NoFeedback
-// CHECK: Suspend completed
-// CHECK-NEXT: Return
+// CHECK-NOT: Suspend
+// CHECK: Return
 // CHECK-NOT: osr entry
 // CHECK: osr entry at pc [[NEXT]]: [[RESUME]]
 // CHECK-NOT: osr entry

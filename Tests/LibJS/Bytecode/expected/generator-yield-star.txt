@@ -13,7 +13,7 @@ block0:
   [  2a] End value:reg5
 
 
-f$5eac5b38 generator-yield-star.js:4:5
+f$5be86a28 generator-yield-star.js:4:5
   Registers: 14
   Blocks:    16
   Constants:
@@ -24,61 +24,61 @@ block0:
   [   1] Yield continuation_label:block1, value:Undefined
 
 block1:
-  [   8] GetIterator dst_iterator_object:reg7, dst_iterator_next:reg8, dst_iterator_done:reg10, iterable:arg0, mode:Sync
-  [  10] Mov dst:reg6, src:Undefined
+  [   7] GetIterator dst_iterator_object:reg7, dst_iterator_next:reg8, dst_iterator_done:reg10, iterable:arg0, mode:Sync
+  [   f] Mov dst:reg6, src:Undefined
 
 block2:
-  [  13] Call call_feedback:0, dst:reg9, callee:reg8, this_value:reg7, arguments:[reg6]
+  [  12] Call call_feedback:0, dst:reg9, callee:reg8, this_value:reg7, arguments:[reg6]
 
 block3:
-  [  1b] ThrowIfNotObject src:reg9
-  [  1d] GetById dst:reg10, base:reg9, `done`
-  [  24] JumpFalse condition:reg10, target:block5
+  [  1a] ThrowIfNotObject src:reg9
+  [  1c] GetById dst:reg10, base:reg9, `done`
+  [  23] JumpFalse condition:reg10, target:block5
 
 block4:
-  [  2a] GetById dst:reg11, base:reg9, `value`
-  [  31] Jump target:block15
+  [  29] GetById dst:reg11, base:reg9, `value`
+  [  30] Jump target:block15
 
 block5:
-  [  36] YieldIteratorResult continuation_label:block14, value:reg9
+  [  35] YieldIteratorResult continuation_label:block14, value:reg9
 
 block6:
-  [  3c] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:5, true_target:block7, false_target:block10
+  [  3b] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:5, true_target:block7, false_target:block10
 
 block7:
-  [  4c] GetMethod dst:reg12, object:reg7, `throw`
-  [  53] JumpUndefined condition:reg12, true_target:block9, false_target:block8
+  [  4b] GetMethod dst:reg12, object:reg7, `throw`
+  [  52] JumpUndefined condition:reg12, true_target:block9, false_target:block8
 
 block8:
-  [  5d] Call call_feedback:1, dst:reg9, callee:reg12, this_value:reg7, arguments:[reg6]
-  [  65] JumpLoop target:block3
+  [  5c] Call call_feedback:1, dst:reg9, callee:reg12, this_value:reg7, arguments:[reg6]
+  [  64] JumpLoop target:block3
 
 block9:
-  [  6a] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
-  [  71] NewTypeError dst:reg13, yield* protocol violation: iterator must have a throw method
-  [  75] Throw src:reg13
+  [  69] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
+  [  70] NewTypeError dst:reg13, yield* protocol violation: iterator must have a throw method
+  [  74] Throw src:reg13
 
 block10:
-  [  77] GetMethod dst:reg12, object:reg7, `return`
-  [  7e] JumpUndefined condition:reg12, true_target:block11, false_target:block12
+  [  76] GetMethod dst:reg12, object:reg7, `return`
+  [  7d] JumpUndefined condition:reg12, true_target:block11, false_target:block12
 
 block11:
-  [  88] Yield value:reg6
+  [  87] Return value:reg6
 
 block12:
-  [  8f] Call call_feedback:2, dst:reg9, callee:reg12, this_value:reg7, arguments:[reg6]
-  [  97] ThrowIfNotObject src:reg9
-  [  99] GetById dst:reg10, base:reg9, `done`
-  [  a0] JumpFalseLoop condition:reg10, target:block5
+  [  89] Call call_feedback:2, dst:reg9, callee:reg12, this_value:reg7, arguments:[reg6]
+  [  91] ThrowIfNotObject src:reg9
+  [  93] GetById dst:reg10, base:reg9, `done`
+  [  9a] JumpFalseLoop condition:reg10, target:block5
 
 block13:
-  [  a6] GetById dst:reg13, base:reg9, `value`
-  [  ad] Yield value:reg13
+  [  a0] GetById dst:reg13, base:reg9, `value`
+  [  a7] Return value:reg13
 
 block14:
-  [  b4] GetCompletionFields type_dst:reg5, value_dst:reg6, completion:reg0
-  [  b8] JumpStrictlyEqualsLoopRhsInt32 arith_feedback:1, lhs:reg5, rhs:1, true_target:block2, false_target:block6
+  [  a9] GetCompletionFields type_dst:reg5, value_dst:reg6, completion:reg0
+  [  ad] JumpStrictlyEqualsLoopRhsInt32 arith_feedback:1, lhs:reg5, rhs:1, true_target:block2, false_target:block6
 
 block15:
-  [  c8] Mov dst:reg5, src:reg11
-  [  cb] Yield value:Undefined
+  [  bd] Mov dst:reg5, src:reg11
+  [  c0] End value:Undefined

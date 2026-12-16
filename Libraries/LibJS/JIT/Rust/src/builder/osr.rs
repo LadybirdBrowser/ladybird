@@ -157,7 +157,7 @@ impl<'a> GraphBuilder<'a, '_> {
         debug_assert!(!self.function.is_virtual());
         for index in 0..self.function.instructions.len() {
             let (Instruction::Yield {
-                continuation_label: Some(continuation),
+                continuation_label: continuation,
                 ..
             }
             | Instruction::YieldIteratorResult {

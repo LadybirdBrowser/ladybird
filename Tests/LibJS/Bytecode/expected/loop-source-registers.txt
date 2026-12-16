@@ -127,7 +127,7 @@ block8:
   [  7c] End value:Undefined
 
 
-forAwait$46e53760 loop-source-registers.js:18:22
+forAwait$2079cb31 loop-source-registers.js:18:22
   Registers: 17
   Blocks:    31
   Locals:    row~0, cell~1
@@ -250,7 +250,7 @@ block29:
   [ 13a] Throw src:reg9
 
 block30:
-  [ 13c] Yield value:Undefined
+  [ 13c] End value:Undefined
 
 Exception handlers:
   [  48 ..   92] => handler block22

@@ -12,7 +12,7 @@ block0:
   [  13] End value:reg5
 
 
-f$658f8364 async-return-bare.js:2:5
+f$d776391f async-return-bare.js:2:5
   Registers: 5
   Blocks:    1
   Constants:
@@ -20,4 +20,4 @@ f$658f8364 async-return-bare.js:2:5
 
 block0:
   [   0] Enter
-  [   1] Yield value:Undefined
+  [   1] Return value:Undefined

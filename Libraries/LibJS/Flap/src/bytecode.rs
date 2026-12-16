@@ -179,7 +179,7 @@ fn bytecode_field_type_matches(field: &crate::metadata::Field, parameter_type: &
         "u64" => *parameter_type == Type::U64,
         "i32" => *parameter_type == Type::InlineInt32,
         "Operand" | "Optional<Operand>" => *parameter_type == Type::Operand,
-        "Label" | "Optional<Label>" => *parameter_type == Type::BytecodeOffset,
+        "Label" => *parameter_type == Type::BytecodeOffset,
         "EnvironmentCoordinate" => *parameter_type == Type::EnvironmentCoordinate,
         "EnvironmentCoordinateCacheIndex" => *parameter_type == Type::EnvironmentCoordinateCacheIndex,
         "ObjectShapeCacheIndex" => *parameter_type == Type::ObjectShapeCacheIndex,

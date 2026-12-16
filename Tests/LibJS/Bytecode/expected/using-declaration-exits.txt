@@ -171,7 +171,7 @@ Exception handlers:
   [   3 ..    f] => handler block2
 
 
-asyncReturnOnly$0863e8c2 using-declaration-exits.js:31:17
+asyncReturnOnly$1aa31c9f using-declaration-exits.js:31:17
   Registers: 12
   Blocks:    8
   Locals:    r~0
@@ -211,7 +211,7 @@ block6:
   [  3d] JumpLoop target:block4
 
 block7:
-  [  42] Yield value:reg7
+  [  42] Return value:reg7
 
 Exception handlers:
   [   3 ..   18] => handler block2
