@@ -87,6 +87,24 @@ struct Binding {
     has_value_from_start: bool,
 }
 
+impl Binding {
+    /// A binding that no block declares, with none of the flags set.
+    fn new(name: Name, location: Location, kind: Option<DeclarationKind>) -> Self {
+        Self {
+            name,
+            location,
+            kind,
+            is_global: false,
+            block: BlockId::default(),
+            shadowed: None,
+            is_catch_parameter: false,
+            in_parameters: false,
+            is_parameter: false,
+            has_value_from_start: false,
+        }
+    }
+}
+
 /// What is known of a name in the function being generated.
 #[derive(Clone, Copy, Default)]
 struct NameEntry {
@@ -399,16 +417,9 @@ impl CodeScope {
             BindingKind::Let | BindingKind::Plain => DeclarationKind::Let,
         };
         self.add_binding(Binding {
-            name: binding.name,
-            location,
-            kind: Some(kind),
-            is_global: false,
             block: self.current_block,
             shadowed,
-            is_catch_parameter: false,
-            in_parameters: false,
-            is_parameter: false,
-            has_value_from_start: false,
+            ..Binding::new(binding.name, location, Some(kind))
         })
     }
 
@@ -899,16 +910,9 @@ impl Generator<'_> {
         }
         let shadowed = scope.binding_of(name);
         scope.add_binding(Binding {
-            name,
-            location,
-            kind: Some(DeclarationKind::Var),
-            is_global: false,
-            block: BlockId::default(),
             shadowed,
-            is_catch_parameter: false,
-            in_parameters: false,
             is_parameter: parameter.is_some_and(|parameter| parameter.is_parameter),
-            has_value_from_start: false,
+            ..Binding::new(name, location, Some(DeclarationKind::Var))
         })
     }
 
@@ -1015,16 +1019,8 @@ impl Generator<'_> {
             let scope = &mut self.context.scope;
             scope.parameters.push((name, !is_captured));
             scope.add_binding(Binding {
-                name,
-                location,
-                kind: None,
-                is_global: false,
-                block: BlockId::default(),
-                shadowed: None,
-                is_catch_parameter: false,
-                in_parameters: false,
-                is_parameter: false,
                 has_value_from_start: true,
+                ..Binding::new(name, location, None)
             });
         }
         if reads_arguments_from_frame {
@@ -1116,16 +1112,8 @@ impl Generator<'_> {
         let scope = &mut self.context.scope;
         scope.parameters.push((name, !is_captured));
         scope.add_binding(Binding {
-            name,
-            location,
-            kind: None,
-            is_global: false,
-            block: BlockId::default(),
-            shadowed: None,
-            is_catch_parameter: false,
-            in_parameters: false,
-            is_parameter: false,
             has_value_from_start: true,
+            ..Binding::new(name, location, None)
         });
     }
 
@@ -1157,16 +1145,9 @@ impl Generator<'_> {
             scope.parameters.push((name, !is_captured));
         }
         scope.add_binding(Binding {
-            name,
-            location,
-            kind: None,
-            is_global: false,
-            block: BlockId::default(),
-            shadowed: None,
-            is_catch_parameter: false,
             in_parameters: true,
             is_parameter: true,
-            has_value_from_start: false,
+            ..Binding::new(name, location, None)
         });
     }
 
@@ -1185,16 +1166,8 @@ impl Generator<'_> {
         scope.arguments_from_frame = Some(kind);
         let in_parameters = scope.has_parameter_scope;
         scope.add_binding(Binding {
-            name: Name(N_ARGUMENTS),
-            location: Location::Frame,
-            kind: Some(DeclarationKind::Var),
-            is_global: false,
-            block: BlockId::default(),
-            shadowed: None,
-            is_catch_parameter: false,
             in_parameters,
-            is_parameter: false,
-            has_value_from_start: false,
+            ..Binding::new(Name(N_ARGUMENTS), Location::Frame, Some(DeclarationKind::Var))
         });
     }
 
@@ -1240,16 +1213,8 @@ impl Generator<'_> {
         });
         let in_parameters = self.context.scope.has_parameter_scope;
         self.context.scope.add_binding(Binding {
-            name,
-            location,
-            kind: Some(DeclarationKind::Var),
-            is_global: false,
-            block: BlockId::default(),
-            shadowed: None,
-            is_catch_parameter: false,
             in_parameters,
-            is_parameter: false,
-            has_value_from_start: false,
+            ..Binding::new(name, location, Some(DeclarationKind::Var))
         });
     }
 
@@ -1466,16 +1431,8 @@ impl Generator<'_> {
             }
         };
         self.context.scope.add_binding(Binding {
-            name,
-            location: Location::Outer,
-            kind: None,
             is_global,
-            block: BlockId::default(),
-            shadowed: None,
-            is_catch_parameter: false,
-            in_parameters: false,
-            is_parameter: false,
-            has_value_from_start: false,
+            ..Binding::new(name, Location::Outer, None)
         })
     }
 
@@ -1498,16 +1455,9 @@ impl Generator<'_> {
         let unshadowed =
             !outer.is_inside_scope_with_eval() && !self.is_own_function_name(name) && !self.has_direct_eval();
         self.context.scope.add_binding(Binding {
-            name,
-            location: Location::Outer,
-            kind: outer.declaration_kind(),
             is_global: unshadowed && outer.is_global(),
-            block: BlockId::default(),
-            shadowed: None,
-            is_catch_parameter: false,
-            in_parameters: false,
-            is_parameter: false,
             has_value_from_start: unshadowed && outer.is_initialized(),
+            ..Binding::new(name, Location::Outer, outer.declaration_kind())
         })
     }
 
