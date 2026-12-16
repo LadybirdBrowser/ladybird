@@ -22,6 +22,10 @@
 #include <UI/Qt/WebContentView.h>
 
 #include <QAction>
+#include <QCheckBox>
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFileInfo>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QLabel>
@@ -29,6 +33,7 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPointer>
+#include <QPushButton>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QtCore/qtestsupport_core.h>
@@ -231,6 +236,51 @@ static HubWindow* open_popup_window(WebView::WindowRequest const& request)
             return window;
     }
     return nullptr;
+}
+
+TEST_CASE(unsigned_extension_install_requires_opt_in_and_confirmation)
+{
+    auto& settings = Application::settings();
+    constexpr auto allow_unsigned = WebView::ConfigVariableID::AllowUnsignedExtensions;
+    EXPECT(!settings.config_variable_as_bool(allow_unsigned));
+
+    auto path = QFileInfo(__FILE__).dir().absoluteFilePath("../../LibWeb/Extensions/packed.xpi");
+    VERIFY(QFileInfo::exists(path));
+    auto ask_to_install = [&] {
+        HubConnection::the().async_install_extension_from_file(ak_byte_string_from_qstring(path));
+        VERIFY(QTest::qWaitFor([] { return QApplication::activeModalWidget(); }));
+        return QPointer<QDialog>(qobject_cast<QDialog*>(QApplication::activeModalWidget()));
+    };
+
+    auto notice = ask_to_install();
+    auto* message = qobject_cast<QMessageBox*>(notice.data());
+    VERIFY(message);
+    EXPECT(message->informativeText().contains("Allow unsigned extensions"));
+    message->accept();
+    VERIFY(QTest::qWaitFor([&] { return !notice; }));
+
+    settings.set_config_variable(allow_unsigned, true);
+    auto prompt = ask_to_install();
+    VERIFY(prompt);
+    auto* confirmation = prompt->findChild<QCheckBox*>();
+    auto* buttons = prompt->findChild<QDialogButtonBox*>();
+    VERIFY(confirmation && buttons);
+    EXPECT(buttons->button(QDialogButtonBox::Cancel)->isDefault());
+    QAbstractButton* accept = nullptr;
+    for (auto* button : buttons->buttons()) {
+        if (buttons->buttonRole(button) == QDialogButtonBox::AcceptRole)
+            accept = button;
+    }
+    VERIFY(accept);
+    EXPECT(!confirmation->isChecked());
+    EXPECT(!accept->isEnabled());
+    confirmation->click();
+    EXPECT(accept->isEnabled());
+    confirmation->click();
+    EXPECT(!accept->isEnabled());
+    prompt->reject();
+    VERIFY(QTest::qWaitFor([&] { return !prompt; }));
+    settings.set_config_variable(allow_unsigned, false);
 }
 
 static QPointer<ExtensionWindow> open_extension_window()
