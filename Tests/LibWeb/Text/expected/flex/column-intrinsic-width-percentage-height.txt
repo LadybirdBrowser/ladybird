@@ -1,0 +1,5 @@
+fixed basis: 0x100, child height 100
+growable: 0x100, child height 100
+specified height: 100x100, child height 100
+sibling: 0x150, child height 100
+wrapping: 0x100, child height 100

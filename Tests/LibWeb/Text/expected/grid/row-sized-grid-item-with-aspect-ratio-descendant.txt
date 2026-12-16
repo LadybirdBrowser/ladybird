@@ -1,0 +1,8 @@
+min: 269 269
+auto: 269 269
+max: 269 269
+fixed: 140 140
+span: 112 112
+half: 135 135
+zero: 0 0
+carousel: 269 269

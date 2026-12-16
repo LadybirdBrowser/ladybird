@@ -2914,11 +2914,8 @@ impl<'pass> GridFormattingContext<'pass> {
         item: GridItem,
         mut constraints: ContainingBlockConstraints,
     ) -> ContainingBlockConstraints {
-        let facts = self.item_facts(item);
-        // NB: A percentage height of an item with a preferred aspect ratio, replaced or not, resolves against its grid
-        //     area, not the grid container, so its row's size is its basis here.
         if constraints.percentage_basis_block_size.is_none()
-            || (facts.has_preferred_aspect_ratio() && !self.is_grid_lanes_stacking_axis(Axis::Row))
+            || (!self.is_grid_lanes_stacking_axis(Axis::Row) && !self.item_establishes_orthogonal_flow(item))
         {
             constraints.percentage_basis_block_size = if self.use_row_sizes_for_column_percentages {
                 Some(self.percentage_basis_size(item, Axis::Row))
@@ -2932,22 +2929,18 @@ impl<'pass> GridFormattingContext<'pass> {
         constraints
     }
 
-    // The items whose column contributions can change once the rows are sized: a percentage block size of a box with a
-    // preferred aspect ratio transfers to its inline size, and so does the block size of its row.
     fn items_with_column_contributions_depending_on_row_sizes(&self) -> Vec<usize> {
         (0..self.items.len())
             .filter(|&index| {
                 let item = self.items[index];
-                if !self.item_facts(item).has_preferred_aspect_ratio() {
-                    return false;
-                }
                 let style = self.item_style(item);
                 self.item_inline_size_follows_row_size(item)
                     || ((style.height().contains_percentage()
                         || style.min_height().contains_percentage()
                         || style.max_height().contains_percentage())
                         && (self.fixed_track_span_size(item, Axis::Row).is_none()
-                            || self.item_spans_percentage_row_of_indefinite_grid(item)))
+                            || self.item_spans_percentage_row_of_indefinite_grid(item))
+                        && self.sizing().intrinsic_inline_size_may_depend_on_block_size(item.box_))
             })
             .collect()
     }
@@ -3274,7 +3267,7 @@ impl<'pass> GridFormattingContext<'pass> {
                 axis.sizing_axis(),
                 property,
                 self.available_space.unwrap(),
-                self.track_sizing_constraints(),
+                self.preferred_size_contribution_constraints(item, axis),
             )
         };
         let content = self.block_size_contribution_with_aspect_ratio_minimum(item, axis, content);
@@ -3322,11 +3315,19 @@ impl<'pass> GridFormattingContext<'pass> {
                 axis.sizing_axis(),
                 axis.select(SizingProperty::Width, SizingProperty::Height),
                 area_space,
-                self.track_sizing_constraints(),
+                self.preferred_size_contribution_constraints(item, axis),
             )
         };
         let content = self.block_size_contribution_with_aspect_ratio_minimum(item, axis, content);
         self.clamp_contribution(item, axis, content, maximum, AvailableSize::MaxContent)
+    }
+
+    fn preferred_size_contribution_constraints(&self, item: GridItem, axis: Axis) -> ContainingBlockConstraints {
+        if axis.is_column() && self.preferred_size(item, axis).is_intrinsic_sizing_constraint() {
+            self.column_sizing_constraints(item, self.track_sizing_constraints())
+        } else {
+            self.track_sizing_constraints()
+        }
     }
 
     // https://drafts.csswg.org/css-sizing-3/#intrinsic-contribution
