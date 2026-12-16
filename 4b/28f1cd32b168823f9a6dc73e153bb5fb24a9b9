@@ -1,0 +1,164 @@
+Ladybird adds “by” animations and animations with additive set to sum
+to the value beneath them. A “to” animation takes that value as its
+starting point and replaces it with the interpolated result.
+
+On Text/input/SVG/animate-additive.html, Chrome 159, Firefox 151 and
+WebKit 26.5 all give the same widths and motion offsets as Ladybird.
+They differ only after a script changes the base value or the additive
+attribute of a paused animation: Ladybird samples again at once (24px,
+then 4px), Firefox picks up only the new base (24px, then 24px), and
+Chrome and WebKit keep the old result (14px for both).
+
+Blink sets the additive flag in SVGAnimationElement::
+ComputeEffectParameters() for “by” animations and explicit sums, except
+on “to” animations. WebKit includes “by” animations in SVGAnimation-
+Element::isAdditive() and excludes “to” animations when applying the
+sum. Gecko calls SandwichAdd in SMILAnimationFunction::ComposeResult()
+for additive animations, and replaces the value when the type has no
+addition operation.
+
+Ladybird adds matching path coordinates and leaves the base path
+intact on a mismatch. Blink adds compatible path streams in SVGPath::
+CalculateAnimatedValue(). WebKit uses addToSVGPathByteStream() in
+SVGAnimationPathFunction::animate() for a nonempty base. Gecko checks
+path lengths and normalizes commands in SVGPathData::animate().
+
+Ladybird adds the opacity endpoint once per completed iteration,
+keeping the opacity wrapper so the sum gets clamped as usual.
+
+In the engine sources, Blink’s ComputeAnimatedNumber() and WebKit’s
+SVGAnimationAdditiveFunction::animate() multiply the endpoint by
+the repeat count. Gecko’s SMILAnimationFunction::ComposeResult()
+passes the count to Add(), which SMILCSSValueType implements with
+the Accumulate operation for CSS properties.
+
+Ladybird adds the two coordinates of a “from-by” motion separately.
+It leaves relative lengths for the target’s style to resolve, even
+when one coordinate mixes absolute and relative units.
+
+In Gecko’s source, SVGMotionSMILPathUtils::PathGenerator resolves
+lengths against the target in ParseCoordinatePair() before adding
+the offset in LineToRelative(). Blink’s ParsePointInternal() and
+WebKit’s parsePoint() parse numbers. Ladybird accepts lengths as
+SVG Animations specifies for motion coordinates.
+
+An opacity animation from 0.1 to 0.2 with repeatCount="3" and
+accumulate="sum" gives 0.15, 0.35, and 0.55 at 0.5s, 1.5s, and 2.5s
+in Ladybird, as in Chrome 159 and WebKit 26.5; Firefox 151 stops at
+0.50 in the third iteration. For animateMotion with from="1em 0" and
+by="2em 0", Ladybird ends at the summed lengths, as Firefox does;
+Chrome and WebKit don’t move the element at all for these values.
+
+Ladybird adds matching dash lengths in additive SVG animations. For a
+base of 2px, 2px and a “by” value of 8px, 8px, Chrome 159 and WebKit
+26.5 both give 6px, 6px halfway through and 10px, 10px at the end.
+Firefox 151 keeps the base value throughout the animation.
+
+Blink’s SVGLengthList::CalculateAnimatedValue() and WebKit’s
+SVGAnimationLengthListFunction::animate() animate each length. Gecko
+rejects addition in AddOrAccumulate() in SMILCSSValueType.cpp, as
+SVG 2 specifies. Ladybird follows Chrome and WebKit for SMIL. It
+keeps the non-additive rule for CSS and Web Animations.
+
+Ladybird adds the final sRGB channels, including alpha, once for
+each completed iteration of an SVG animation. On the color and
+fill test at 1.5s, Ladybird, Chrome 159, Firefox 151 and WebKit 26.5
+all paint red 35. With half-transparent endpoints, Ladybird matches
+Chrome and WebKit at (35, 70, 105). Firefox paints (18, 35, 53).
+
+Blink calls ComputeAnimatedNumber() for channels in SVGColorProperty::
+CalculateAnimatedValue(), and for angles and integers in SVGAngle and
+SVGInteger. WebKit uses SVGAnimationAdditiveFunction::animate() for
+colors, angles and integers. Gecko passes the number of repeats to
+Add() in SMILAnimationFunction::ComposeResult(). SMILCSSValueType::
+Add() uses Servo_AnimationValues_Accumulate() for CSS properties.
+
+Ladybird adds the final motion coordinates without repeating the
+rotation, as Blink and WebKit do in SVGAnimateMotionElement and
+Gecko does in SVGMotionSMILType::Add(). Like Blink and Gecko, it
+multiplies by the repeat count even for very large iteration numbers.
+
+Ladybird converts each pair of dash lengths with different absolute
+units to px before adding them. Halfway from “1in 1in” by “10px 10px”,
+Ladybird, Chrome 159 and WebKit 26.5 give “101px, 101px”, just as they
+do with “96px 96px”. Blink calls SVGLength::Add() for each pair in
+SVGLengthList::Add(). WebKit adds the lengths in user units in
+SVGAnimationLengthListFunction::addFromAndToValues(). Firefox 151
+keeps the base value of “5px, 5px” in both cases. Gecko rejects sums
+for stroke-dasharray in AddOrAccumulate() in SMILCSSValueType.cpp.
+
+Ladybird samples SMIL at the SVG timeline time when committing a Web
+Animation. At the end of a repeated animation with fill=“remove”, a
+1px addition to a 4px width commits 5px. While SMIL animates width,
+animVal reflects just the SMIL value. At the end it returns 4 again.
+
+Chrome 159 and WebKit 26.5 do the same. Blink removes inactive effects
+in SMILAnimationSandwich::UpdateActiveAnimationStack() and reads the
+attribute through SVGAnimatedPropertyCommon::CurrentValue(). WebKit
+checks the end in SVGSMILElement::determineActiveState() and detaches
+the animated value in SVGAnimatedValueProperty::stopAnimation().
+
+Firefox 151 agrees on both animVal readings. Gecko ends the interval in
+SMILTimedElement::DoSampleAt() and reads the animated length through
+DOMSVGAnimatedLength::AnimVal(). But Animation::CommitStyles() commits
+5px even during the second iteration, when Ladybird, Chrome and WebKit
+add 1px to the accumulated 35px and commit 36px.
+
+Ladybird adds SVG lengths with different units as a calculation.
+The target’s computed style resolves any relative lengths. With a
+20px font, animating width from 1em by 10px gives 25px halfway
+through and 30px at the end, as in Chrome 159, Firefox 151 and
+WebKit 26.5. All three also agree on the widths with the units
+reversed, with rem or percentages, and with two absolute lengths.
+
+Blink’s SVGLength::Add() and WebKit’s SVGAnimationLengthFunction::
+addFromAndToValues() resolve both lengths against the target before
+adding them. Gecko’s SVGLengthAndInfo::Add() converts the lengths
+to pixels using the target’s SVGElementMetrics, and expresses the
+sum in the units of the offset.
+
+Ladybird ignores a “by” animation with a non-color keyword or a
+display value. An ordinary “to” animation can still hide the rect.
+
+With “by” set to “hidden”, visibility stayed visible at 1s and 3s
+in Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5. All three
+also kept the default line cap and display. With “to” instead,
+Chrome and WebKit showed the rect at 1s but hid it by 1.5s. Ladybird
+still showed it at 1.5s and hid it by 3s. Firefox hid it by 1s.
+
+Blink calls AnimatedPropertyTypeSupportsAddition() to check the
+type in SVGAnimateElement::CalculateAnimationMode(). WebKit rejects
+discrete animators in SVGAnimateElementBase::setFromAndByValues().
+Gecko drops the animation in SMILAnimationFunction::GetValues()
+when it can’t add the offset to the starting value.
+
+Ladybird adds each dash in a “by” animation to the corresponding
+base dash. Missing dashes count as zero, including the ones in the
+implicit starting value. With unequal explicit “from” and “by”
+lists, Ladybird switches between them halfway through.
+
+With two 2px dashes and four 8px offsets, Chrome 159.0.8154.59 and
+WebKit 26.5 gave “6px, 6px, 4px, 4px” at 1s and “10px, 10px, 8px,
+8px” at 3s. Both kept any extra base dashes, including the last two
+of three when given a single offset. Firefox 151.0 kept the base
+throughout, even for equal lengths.
+
+Blink pads the animated list in AdjustFromToListValues() and adds
+each length in SVGLengthList::CalculateAnimatedValue(). WebKit’s
+SVGAnimationLengthListFunction::animate() uses adjustAnimatedList()
+before applying each offset. Both switch unequal explicit lists
+discretely. Gecko rejects stroke-dasharray in AddOrAccumulate()
+in the SMILCSSValueType.cpp implementation.
+
+Ladybird ignores a “by” animation of fill or stroke when the offset
+is a paint server, even with a fallback color. It resolves currentcolor
+before adding the two colors. Chrome 159.0.8154.59, Firefox 151.0 and
+WebKit 26.5 all kept the red fill at 1s and 3s for a URL or none.
+Adding blue, directly or through currentcolor, gave magenta in all
+three. With “from” set to green and “by” set to a URL, Ladybird,
+Chrome and Firefox kept the red fill. WebKit used green.
+
+Blink parses both fill and stroke as colors in SVGColorProperty::
+SetValueAsString(). WebKit checks both colors in the animation’s
+SVGAnimationColorFunction::setFromAndToValues(). In Gecko, a failed
+addition in SMILAnimationFunction::GetValues() cancels the effect.
