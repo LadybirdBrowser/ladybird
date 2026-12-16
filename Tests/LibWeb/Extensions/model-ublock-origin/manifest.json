@@ -1,0 +1,31 @@
+{
+    "manifest_version": 2,
+    "name": "Model uBlock Origin",
+    "version": "1.0",
+    "permissions": [
+        "webRequest",
+        "webRequestBlocking",
+        "webNavigation",
+        "tabs",
+        "storage",
+        "unlimitedStorage",
+        "privacy",
+        "<all_urls>"
+    ],
+    "background": {
+        "scripts": ["bg.js"],
+        "persistent": true
+    },
+    "browser_action": {
+        "default_title": "Model uBlock Origin"
+    },
+    "web_accessible_resources": ["noop.js"],
+    "content_scripts": [
+        {
+            "matches": ["*://*/*/ubo-*/*.html"],
+            "js": ["cs.js"],
+            "run_at": "document_end",
+            "all_frames": true
+        }
+    ]
+}

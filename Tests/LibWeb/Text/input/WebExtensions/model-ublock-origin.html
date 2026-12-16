@@ -1,0 +1,82 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="support-model.js"></script>
+<body>
+    <script>
+        const target = `<!doctype html>
+            <style>#styled { color: rgb(1, 2, 3); }</style>
+            <script>
+                window.firstScript = {
+                    scriptlet: window.uboScriptlet === true,
+                    isolated: document.documentElement.dataset.uboIsolated === "1",
+                };
+            <\/script>
+            <div id="styled">styled</div>
+            <div id="ad-banner" style="display: block !important">an ad</div>
+            <img id="pixel" src="pixel.gif">
+            <script src="ad.js" onerror="window.adFailed = true"><\/script>
+            <script src="tracker.js"><\/script>`;
+
+        promiseTest(() =>
+            withModel("model-ublock-origin", async (uuid, echo) => {
+                const serve = (name, type, body) => echo(`/ubo-${uuid}/${name}`, type, body);
+                await serve("ad.js", "text/javascript", "window.adRan = true;");
+                await serve("tracker.js", "text/javascript", "window.trackerRan = true;");
+                await serve("pixel.gif", "image/gif", "not a gif");
+                const url = await serve("target.html", "text/html", target);
+
+                const tab = window.open(
+                    await serve(
+                        "top.html",
+                        "text/html",
+                        '<div id="ad-banner" style="display: block !important">ad</div>'
+                    )
+                );
+                while (tab.document?.documentElement?.dataset.contentScriptReady !== "1")
+                    await new Promise(resolve => setTimeout(resolve, 20));
+
+                const frame = tab.document.createElement("iframe");
+                await new Promise(resolve => {
+                    frame.onload = resolve;
+                    frame.src = url;
+                    tab.document.body.append(frame);
+                });
+                const page = frame.contentWindow;
+                while (page.document.documentElement.dataset.cosmeticApplied !== "1")
+                    await new Promise(resolve => setTimeout(resolve, 20));
+                const display = (document_, id) =>
+                    document_.defaultView.getComputedStyle(document_.getElementById(id)).display;
+
+                println(`before the page's first script: ${JSON.stringify(page.firstScript)}`);
+                println(`ad.js: ran ${page.adRan === true}, failed ${page.adFailed === true}`);
+                println(`pixel.gif: ${page.document.getElementById("pixel").naturalWidth}px wide`);
+                println(`tracker.js: ran ${page.trackerRan === true}, neutered ${page.noopRan === true}`);
+                const probe = page.document.createElement("script");
+                probe.src = `moz-extension://${uuid}/noop.js`;
+                const result = new Promise(resolve => {
+                    probe.onload = () => resolve("loaded");
+                    probe.onerror = () => resolve("blocked");
+                });
+                page.document.body.append(probe);
+                println(`unmarked script: ${await result}`);
+                println(`the appended policy: ${page.getComputedStyle(page.document.getElementById("styled")).color}`);
+                println(
+                    `hidden: top ${display(tab.document, "ad-banner")}, frame ${display(page.document, "ad-banner")}`
+                );
+
+                await sendToBackground(tab, "uncosmetic");
+                println(
+                    `unhidden in the frame: top ${display(tab.document, "ad-banner")}, frame ${display(page.document, "ad-banner")}`
+                );
+
+                println(`header records: ${JSON.stringify(await sendToBackground(tab, "records"))}`);
+                println(`badge: ${await sendToBackground(tab, "badge")}`);
+                const privacy = await httpTestServer().withLock("privacy-settings", () =>
+                    sendToBackground(tab, "privacy")
+                );
+                println(`privacy: ${JSON.stringify(privacy)}`);
+                tab.close();
+            })
+        );
+    </script>
+</body>
