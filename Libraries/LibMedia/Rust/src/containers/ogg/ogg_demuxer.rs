@@ -37,7 +37,6 @@ const KIB: usize = 1024;
 const MIB: usize = 1024 * KIB;
 
 const MAXIMUM_SEEK_PROBE_COUNT: usize = 16;
-const MAXIMUM_RESYNC_BYTES_PER_SCAN: usize = 4 * MIB;
 // Header packets may contain large cover images.
 const MAXIMUM_LINK_HEADER_BYTE_COUNT: usize = 64 * MIB;
 const MAXIMUM_LINK_STREAM_COUNT: usize = 64;
@@ -669,19 +668,14 @@ impl BufferedScanner {
             let next_page_position = range.next_page_position.unwrap();
             self.walker.set_position(next_page_position);
             if range.needs_resync {
-                let bound = range
-                    .byte_range
-                    .byte_end
-                    .min(next_page_position.wrapping_add(MAXIMUM_RESYNC_BYTES_PER_SCAN));
-                let found = self.walker.resync_forward(bound);
+                let found = self.walker.resync_forward(range.byte_range.byte_end);
                 let Ok(found) = found else {
                     return;
                 };
                 if !found {
                     // Retain enough overlap to retry a page cut off by the buffered range.
-                    if bound == next_page_position.wrapping_add(MAXIMUM_RESYNC_BYTES_PER_SCAN) {
-                        range.next_page_position = Some(bound.wrapping_sub(MAXIMUM_PAGE_SIZE));
-                    }
+                    let retry_position = range.byte_range.byte_end.saturating_sub(MAXIMUM_PAGE_SIZE);
+                    range.next_page_position = Some(next_page_position.max(retry_position));
                     return;
                 }
                 range.next_page_position = Some(self.walker.position());
