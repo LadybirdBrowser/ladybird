@@ -15,6 +15,17 @@ chrome callback: answered with a promise, lastError: undefined
 hasListeners: true
 message and empty options: "a message without an extension ID"
 message and null options: "a message without an extension ID"
+empty ID: "answered with a promise"
+boolean option: "a message without an extension ID"
+explicit ID and options: "a message without an extension ID"
+undefined option: "answered with a promise"
+explicit ID and undefined option: "answered with a promise"
+null option: "answered with a promise"
+explicit ID and null option: "answered with a promise"
+invalid ID: TypeError
+unknown option: TypeError
+invalid option without ID: TypeError
+invalid option: TypeError
 response too long: error: The response is too long
 throwing then: undefined
 throwing message: error: An unexpected error occurred
