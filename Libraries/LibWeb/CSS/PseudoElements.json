@@ -130,7 +130,8 @@
       "#inline-typesetting-properties",
       "#text-decoration-properties",
       "#custom-properties",
-      "ruby-position"
+      "ruby-position",
+      "text-align"
     ],
     "implementation": "element-reference"
   },

@@ -1,0 +1,6 @@
+input inherited: right
+input override: center
+input host: right
+textarea inherited: right
+textarea override: center
+textarea host: right
