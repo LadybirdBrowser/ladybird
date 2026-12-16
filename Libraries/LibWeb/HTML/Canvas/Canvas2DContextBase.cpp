@@ -490,7 +490,7 @@ void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind kind, 
         // NB: The natural size of an SVG image can take a style update of its document to find.
         if (wanted == ImageSourceFactsWanted::OriginCleanliness)
             return;
-        auto natural_size = shown_image_of(image)->natural_size;
+        auto natural_size = image_data ? image_data->natural_size() : CSS::SizeWithAspectRatio {};
         if (auto width = natural_size.width; width.has_value()) {
             facts.has_natural_width = true;
             facts.natural_width = width->raw_value();
@@ -565,8 +565,7 @@ Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasIma
             canvas.prepare_for_compositing();
             return canvas.get_frame_from_surface();
         }
-        auto shown_image = shown_image_of(image_element_from(source, kind));
-        auto image_data = shown_image->data;
+        auto image_data = shown_image_data_of(image_element_from(source, kind));
         if (!image_data)
             return {};
 
@@ -579,7 +578,7 @@ Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasIma
         }
 
         Gfx::IntSize size;
-        auto const& natural_size = shown_image->natural_size;
+        auto natural_size = image_data->natural_size();
         if (natural_size.width.has_value() && natural_size.height.has_value())
             size = { natural_size.width->to_int(), natural_size.height->to_int() };
 
