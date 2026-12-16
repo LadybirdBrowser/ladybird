@@ -292,6 +292,10 @@ unsafe extern "C" {
         sample_rate: *mut i64,
         channel_map: *mut ChannelMap,
     ) -> FFmpegResult;
+    fn ladybird_media_ffmpeg_decoder_audio_frame_plane_count_up_to(
+        session: *const CppFFmpegDecoderSession,
+        maximum_plane_count: u32,
+    ) -> u32;
     fn ladybird_media_ffmpeg_decoder_flush(session: *mut CppFFmpegDecoderSession);
     fn ladybird_media_ffmpeg_decoder_release_frame(session: *mut CppFFmpegDecoderSession);
 
@@ -440,6 +444,13 @@ impl FFmpegDecoderSession {
             )
         };
         (sample_rate, channel_map, result)
+    }
+
+    pub fn audio_frame_plane_count_up_to(&self, maximum_plane_count: u32) -> u32 {
+        // SAFETY: `self` owns the session until Drop.
+        unsafe {
+            ladybird_media_ffmpeg_decoder_audio_frame_plane_count_up_to(self.session.as_ptr(), maximum_plane_count)
+        }
     }
 
     pub fn flush(&mut self) {

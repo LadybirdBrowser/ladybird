@@ -69,6 +69,7 @@ static_assert(sizeof(void*) != 8 || (sizeof(AVChannelCustom) == 32 && offsetof(A
     F(av_frame_ref)                         \
     F(av_frame_move_ref)                    \
     F(av_frame_get_buffer)                  \
+    F(av_frame_get_plane_buffer)            \
     F(av_buffer_ref)                        \
     F(av_buffer_unref)                      \
     F(av_hwdevice_ctx_alloc)                \

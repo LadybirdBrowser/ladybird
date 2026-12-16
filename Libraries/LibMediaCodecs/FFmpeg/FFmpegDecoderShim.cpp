@@ -391,6 +391,11 @@ LadybirdMediaFFmpegResult ladybird_media_ffmpeg_decoder_audio_frame_specificatio
     return success();
 }
 
+u32 ladybird_media_ffmpeg_decoder_audio_frame_plane_count_up_to(FFmpegDecoderSession const* session, u32 maximum_plane_count)
+{
+    return audio_frame_plane_count_up_to(session->functions, *session->frame, maximum_plane_count);
+}
+
 void ladybird_media_ffmpeg_decoder_flush(FFmpegDecoderSession* session)
 {
     session->functions.avcodec_flush_buffers(session->codec_context);

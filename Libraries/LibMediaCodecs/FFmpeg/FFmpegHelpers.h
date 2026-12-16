@@ -155,6 +155,8 @@ MEDIACODECS_API DecoderErrorOr<void> add_new_extradata_to_packet(FFmpegFunctions
 
 MEDIACODECS_API CodingIndependentCodePoints coding_independent_code_points_of(FFmpegFunctions const&, AVCodecContext&, CodingIndependentCodePoints const& container_cicp);
 
+MEDIACODECS_API u32 audio_frame_plane_count_up_to(FFmpegFunctions const&, AVFrame&, u32 maximum_plane_count);
+
 constexpr StringView av_error_code_to_string(int error)
 {
     switch (error) {
