@@ -10,7 +10,6 @@ use crate::codec_parameters::ParsedCodec;
 use crate::color::color_metadata::ColorMetadata;
 use crate::track_type::TrackType;
 use ak::Utf16View;
-use libaudio_rust::channel_map::{Channel, ChannelMap};
 use libaudio_rust::sample_specification::SampleSpecification;
 use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder, Utf16String};
 use std::hash::{Hash, Hasher};
@@ -188,13 +187,7 @@ impl Encode for Track {
                 encoder.encode(&video_data.color_metadata)?;
             }
             TrackType::Audio => {
-                let sample_specification = &self.audio_data().sample_specification;
-                encoder.encode(&sample_specification.sample_rate())?;
-                let channel_map = sample_specification.channel_map();
-                encoder.encode(&channel_map.channel_count())?;
-                for i in 0..channel_map.channel_count() {
-                    encoder.encode(&(channel_map.channel_at(i) as u8))?;
-                }
+                encoder.encode(&self.audio_data().sample_specification)?;
             }
             TrackType::Subtitles | TrackType::Unknown => {}
         }
@@ -224,21 +217,8 @@ impl Decode for Track {
                 track.set_video_data(video_data);
             }
             TrackType::Audio => {
-                let sample_rate = decoder.decode::<u32>()?;
-                let channel_count = decoder.decode::<u8>()?;
-                if usize::from(channel_count) > ChannelMap::capacity() {
-                    return Err(DecodeError::InvalidValue("IPC: Too many audio channels"));
-                }
-                let mut channels = Vec::with_capacity(ChannelMap::capacity());
-                for _ in 0..channel_count {
-                    let channel = decoder.decode::<u8>()?;
-                    if channel >= Channel::Count as u8 {
-                        return Err(DecodeError::InvalidValue("IPC: Invalid audio channel"));
-                    }
-                    channels.push(Channel::try_from(channel).expect("the channel is below the count"));
-                }
                 track.set_audio_data(AudioData {
-                    sample_specification: SampleSpecification::new(sample_rate, ChannelMap::from_slice(&channels)),
+                    sample_specification: decoder.decode::<SampleSpecification>()?,
                 });
             }
             TrackType::Subtitles | TrackType::Unknown => {}

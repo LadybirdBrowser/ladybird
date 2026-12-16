@@ -80,7 +80,7 @@ impl Encode for SampleSpecification {
         let channel_map = self.channel_map();
         encoder.encode(&channel_map.channel_count())?;
         for i in 0..channel_map.channel_count() {
-            encoder.encode(&(channel_map.channel_at(i) as u8))?;
+            encoder.encode(&channel_map.channel_at(i))?;
         }
         Ok(())
     }
@@ -97,11 +97,7 @@ impl Decode for SampleSpecification {
         }
         let mut channels = Vec::with_capacity(Channel::Count as usize);
         for _ in 0..channel_count {
-            let channel = decoder.decode::<u8>()?;
-            if channel >= Channel::Count as u8 {
-                return Err(DecodeError::InvalidValue("Sample specification has an invalid channel"));
-            }
-            channels.push(Channel::try_from(channel).expect("the channel is below the count"));
+            channels.push(decoder.decode::<Channel>()?);
         }
         Ok(SampleSpecification::new(sample_rate, ChannelMap::from_slice(&channels)))
     }
@@ -219,7 +215,7 @@ mod tests {
             let bytes = expected_bytes(48_000, 2, &[1, invalid_channel]);
             assert_eq!(
                 Decoder::new(&bytes, []).decode::<SampleSpecification>(),
-                Err(DecodeError::InvalidValue("Sample specification has an invalid channel"))
+                Err(DecodeError::InvalidValue("Channel"))
             );
         }
     }

@@ -399,7 +399,7 @@ fn audio_tracks_go_as_their_track_decoding_and_decoded_format() {
 fn audio_tracks_with_an_invalid_decoded_format_are_refused() {
     assert_eq!(
         decode::<AudioTrackDebugInfo>(&audio_track_debug_info_bytes(&[1, 99])).unwrap_err(),
-        DecodeError::InvalidValue("Sample specification has an invalid channel")
+        DecodeError::InvalidValue("Channel")
     );
 }
 

@@ -8,6 +8,7 @@ use super::*;
 use crate::color::coding_independent_code_points::{
     CodingIndependentCodePoints, ColorPrimaries, MatrixCoefficients, TransferCharacteristics, VideoFullRangeFlag,
 };
+use libaudio_rust::channel_map::{Channel, ChannelMap};
 use std::collections::hash_map::DefaultHasher;
 
 fn decode<T: Decode>(bytes: &[u8]) -> Result<T, DecodeError> {
@@ -247,7 +248,7 @@ fn audio_tracks_with_too_many_channels_are_refused() {
     let channels = [1u8; 22];
     assert_eq!(
         decode::<Track>(&audio_track_bytes(22, &channels)).unwrap_err(),
-        DecodeError::InvalidValue("IPC: Too many audio channels")
+        DecodeError::InvalidValue("Sample specification has too many channels")
     );
     let channels = [1u8; 21];
     let track = decode::<Track>(&audio_track_bytes(21, &channels)).unwrap();
@@ -258,7 +259,7 @@ fn audio_tracks_with_too_many_channels_are_refused() {
 fn audio_tracks_with_an_invalid_channel_are_refused() {
     assert_eq!(
         decode::<Track>(&audio_track_bytes(2, &[1, Channel::Count as u8])).unwrap_err(),
-        DecodeError::InvalidValue("IPC: Invalid audio channel")
+        DecodeError::InvalidValue("Channel")
     );
 }
 
