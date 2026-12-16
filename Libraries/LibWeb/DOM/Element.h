@@ -80,7 +80,7 @@ enum class ScrollLogicalPosition : u8;
 //     Bindings/Rust/src/bindings/reflection.rs. C++ keeps them as the foreign cells they are.
 WEB_API GC::Ptr<GC::ForeignCell> cached_reflected_element_array(DOM::Element&, WrapperWorld const&, Utf16FlyString const&);
 WEB_API void set_cached_reflected_element_array(DOM::Element&, WrapperWorld const&, Utf16FlyString const&, GC::Ptr<GC::ForeignCell>);
-WEB_API bool cached_reflected_element_array_contains_same_elements(GC::Ptr<GC::ForeignCell>, Optional<GC::RootVector<GC::Ref<DOM::Element>>> const&);
+WEB_API bool cached_reflected_element_array_contains_same_elements(GC::Ptr<GC::ForeignCell>, GC::RootVector<GC::Ref<DOM::Element>> const&);
 
 }
 

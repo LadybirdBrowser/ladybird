@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="a"></div>
+<div id="b"></div>
+<div id="target"></div>
+<script>
+    test(() => {
+        customElements.define("array-caching", class extends HTMLElement {
+            internals = this.attachInternals();
+        });
+        const a = document.getElementById("a");
+        const b = document.getElementById("b");
+        const target = document.getElementById("target");
+        const internals = document.body.appendChild(document.createElement("array-caching")).internals;
+        const ids = elements => (elements ? `[${elements.map(element => element.id).join(", ")}]` : elements);
+
+        const check = (name, object, changes) => {
+            let previous;
+            const results = changes.map(change => {
+                change(object);
+                const current = object.ariaLabelledByElements;
+                const result = `${ids(current)}${current === previous ? " same" : ""}`;
+                previous = current;
+                return result;
+            });
+            println(`${name}: ${results.join(", ")}`);
+        };
+        const set = value => object => {
+            object.ariaLabelledByElements = value;
+        };
+        const setAttribute = value => object => object.setAttribute("aria-labelledby", value);
+
+        for (const [name, object] of [["Element", target], ["ElementInternals", internals]]) {
+            check(`${name} first set to an empty list`, object, [set([])]);
+            check(`${name} set to the same elements`, object, [set([a, b]), set([a, b])]);
+            check(`${name} set to the elements in another order`, object, [set([a, b]), set([b, a])]);
+            check(`${name} set to a repeated element`, object, [set([a, b]), set([a, a])]);
+            check(`${name} set to an empty list twice`, object, [set([a]), set([]), set([])]);
+
+            object.ariaLabelledByElements = [a];
+            const array = object.ariaLabelledByElements;
+            object.ariaLabelledByElements = null;
+            object.ariaLabelledByElements = [a];
+            println(`${name} set to null and back: ${object.ariaLabelledByElements === array}`);
+            object.ariaLabelledByElements = null;
+            println(`${name} set to null and read: ${object.ariaLabelledByElements}`);
+            object.ariaLabelledByElements = [a];
+            println(`${name} set back after the read: ${object.ariaLabelledByElements === array}`);
+        }
+
+        check("attribute set to the same IDs", target, [setAttribute("a b"), setAttribute("a  b")]);
+        check("attribute set to the IDs in another order", target, [setAttribute("a b"), setAttribute("b a")]);
+        check("attribute set to a repeated ID", target, [setAttribute("a b"), setAttribute("a a")]);
+        check("attribute and then the same elements", target, [setAttribute("a b"), set([a, b])]);
+    });
+</script>

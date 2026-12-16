@@ -825,18 +825,23 @@ fn element_internals_reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowComp
         ReflectedType::Elements => {
             // 1. Let elements be the result of running this's get the attr-associated elements.
             let Some(elements) = internals.get_the_attr_associated_elements(vm, content_attribute) else {
+                cx.with_brand(|cx| internals.set_cached_attr_associated_elements_object(cx, content_attribute, None));
                 return Ok(Value::NULL);
             };
 
             // 2. If the contents of elements is equal to the contents of this's cached attr-associated elements, then
             //    return this's cached attr-associated elements object.
+            // AD-HOC: An empty list does not equal the initial cached attr-associated elements, whose object is null.
+            //         https://github.com/whatwg/html/pull/12148
             let cached_object =
                 cx.with_brand(|cx| internals.cached_attr_associated_elements_object(cx, content_attribute));
             let elements = elements.values();
             if let Some(cached_object) = cached_object
-                && frozen_element_array_contains_same_elements(vm, cached_object, elements.len(), |element| {
-                    elements.contains(element)
-                })
+                && frozen_element_array_contains_same_elements(
+                    vm,
+                    cached_object,
+                    elements.iter().map(|element| element.as_ptr()),
+                )
             {
                 return Ok(Value::from_object(cached_object));
             }
@@ -872,7 +877,7 @@ fn element_internals_reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowComp
 fn element_internals_reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionOr<Value> {
     let name = const { REFLECTED_ATTRIBUTES[NUMBER].name };
     let value = vm.argument(0);
-    let (_, internals, cx) = this_implementation::<ElementInternals>(vm, name, SecurityCheckType::Setter)?;
+    let (_, internals, _) = this_implementation::<ElementInternals>(vm, name, SecurityCheckType::Setter)?;
     let content_attribute = content_attribute::<NUMBER>();
     // NB: The value is converted in the steps that [CEReactions] wraps. Undefined converts to null.
     let steps = || -> ThrowCompletionOr<()> {
@@ -920,9 +925,6 @@ fn element_internals_reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowComp
                         to_dom_node(vm, next, NodeClassId::Element, "Element")
                     })?)
                 };
-
-                // AD-HOC: The getter returns a new array after each set, even where the elements are the same.
-                cx.with_brand(|cx| internals.set_cached_attr_associated_elements_object(cx, content_attribute, None));
 
                 // 1. If the given value is null:
                 let Some(given_value) = given_value else {
@@ -974,12 +976,10 @@ unsafe extern "C" {
         create_frozen_array: unsafe extern "C" fn(*mut c_void, *const *mut c_void, usize) -> *mut c_void,
     ) -> *mut c_void;
 
-    /// Sets the reflected Element? or FrozenArray<Element>? attribute of the element, whose wrapper is in the
-    /// Bindings::WrapperWorld, that reflects the interned content attribute whose raw word is `content_attribute`, to
-    /// null or to the elements.
+    /// Sets the reflected Element? or FrozenArray<Element>? attribute of the element that reflects the interned
+    /// content attribute whose raw word is `content_attribute`, to null or to the elements.
     fn web_aria_set_reflected_element_attribute(
         element: *const NodeCell,
-        wrapper_world: *mut c_void,
         content_attribute: usize,
         is_list: bool,
         is_null: bool,
@@ -1017,24 +1017,22 @@ unsafe extern "C" fn create_frozen_element_array(
     frozen_element_array(cx, elements).as_ptr().cast()
 }
 
-/// Compares the elements in any order.
 fn frozen_element_array_contains_same_elements(
     vm: &Vm,
     array: Gc<Object>,
-    count: usize,
-    contains: impl Fn(&DomNode) -> bool,
+    elements: impl ExactSizeIterator<Item = *mut c_void>,
 ) -> bool {
     let size = array.indexed_array_like_size();
-    if u32::try_from(count) != Ok(size) {
+    if u32::try_from(elements.len()) != Ok(size) {
         return false;
     }
-    (0..size).all(|index| {
+    (0..size).zip(elements).all(|(index, element)| {
         let cached_value = array.get_without_side_effects(vm, &PropertyKey::from(index));
         let cached_element = (cached_value.is_object())
             .then(|| DomNode::of_wrapper(&cached_value.as_object(), NodeClassId::Element))
             .flatten()
             .expect("the frozen array holds the wrappers of elements");
-        contains(&cached_element)
+        cached_element.as_ptr() == element
     })
 }
 
@@ -1048,9 +1046,7 @@ pub extern "C" fn web_bindings_frozen_element_array_contains_same_elements(
     let array = unsafe { Gc::<Object>::from_non_null(array.cast()) };
     // SAFETY: LibWeb lends the elements for the call.
     let elements = unsafe { ak::slice_from_raw_parts(elements, count) };
-    frozen_element_array_contains_same_elements(vm_of_array(array), array, count, |element| {
-        elements.contains(&element.as_ptr())
-    })
+    frozen_element_array_contains_same_elements(vm_of_array(array), array, elements.iter().copied())
 }
 
 /// The VM whose heap the array lives in.
@@ -1116,22 +1112,14 @@ fn reflected_element_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionOr<V
         ReflectedType::Elements
     );
     let value = vm.argument(0);
-    let class = match const { REFLECTED_ATTRIBUTES[NUMBER].target } {
-        ReflectedTarget::Element(class) => class,
-        ReflectedTarget::ElementInternals => unreachable!("element_internals_reflected_setter() sets it"),
-    };
-    let interface = const { REFLECTED_ATTRIBUTES[NUMBER].interface };
-    let name = const { REFLECTED_ATTRIBUTES[NUMBER].name };
-    let (element, realm) = this_node(vm, class, interface, name, SecurityCheckType::Setter)?;
+    let element = this_element::<NUMBER>(vm, SecurityCheckType::Setter)?;
     let content_attribute = content_attribute::<NUMBER>().raw();
-    let wrapper_world = wrapper_world_of(vm, realm).as_ptr();
     let set = |is_null: bool, elements: &[*mut c_void]| {
-        // SAFETY: The element, which its wrapper keeps alive, the wrapper world, which the realm keeps alive, and the
-        //         elements are live, and the content attribute is interned for as long as the program runs.
+        // SAFETY: The element, which its wrapper keeps alive, and the elements are live, and the content attribute is
+        //         interned for as long as the program runs.
         unsafe {
             web_aria_set_reflected_element_attribute(
                 element.cell(),
-                wrapper_world,
                 content_attribute,
                 is_list,
                 is_null,
