@@ -214,7 +214,10 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                 let may_call = properties.is_call
                     || matches!(
                         data.op,
-                        Op::StrictlyEquals { .. } | Op::StringsEqual { .. } | Op::StringEqualsValue { .. }
+                        Op::SameValue
+                            | Op::StrictlyEquals { .. }
+                            | Op::StringsEqual { .. }
+                            | Op::StringEqualsValue { .. }
                     );
                 let movable = !matches!(data.op, Op::Refine { .. })
                     && !(may_call && rarely_runs)
