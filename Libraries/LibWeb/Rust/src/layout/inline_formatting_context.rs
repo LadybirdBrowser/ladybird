@@ -3462,9 +3462,9 @@ impl<'context> InlineFormattingContext<'context> {
         )
     }
 
-    /// With break-spaces, a word and the space after it wrap together. While each next pair of
-    /// space and word fits, including the space that would follow, neither a soft wrap nor an
-    /// overflow break can split it. Keep building the same fragments without testing each break.
+    /// While each next space and word fit, neither a soft wrap nor an overflow break can split them.
+    /// Include the following space in the fit test too, since with break-spaces it wraps with the
+    /// word. Keep building the same fragments without testing each break.
     fn append_fitting_words<'builder>(
         &'builder self,
         iterator: &mut inline_level_iterator::InlineLevelIterator,
@@ -3482,7 +3482,6 @@ impl<'context> InlineFormattingContext<'context> {
                 item.node == node
                     && item.type_ == inline_level_iterator::ItemType::Text
                     && item.length_in_node != 0
-                    && !item.is_collapsible_whitespace
                     && item.inline_size >= CssPixels::default()
                     && !item.carries_inline_box_edges()
                     && !item.continues_grapheme(prepared)
@@ -3491,6 +3490,7 @@ impl<'context> InlineFormattingContext<'context> {
                 || !plain_text(word)
                 || !plain_text(after)
                 || !space.is_whitespace(self, prepared)
+                || space.collapses_into_preceding_space(prepared)
                 || word.is_whitespace(self, prepared)
                 || word.trailing_whitespace.length_in_code_units != 0
                 || !after.is_whitespace(self, prepared)
@@ -3503,6 +3503,10 @@ impl<'context> InlineFormattingContext<'context> {
             remaining -= space.inline_size;
             remaining -= word.inline_size;
             let mut space = iterator.take_next_item();
+            // This space follows a word on the same line, so it survives collapsing.
+            if space.is_collapsible_whitespace {
+                line_builder.add_struts_of_inline_boxes_around(node, CssPixels::default());
+            }
             line_builder.append_text_item(&mut space, iterator.prepared_content(), style);
             let mut word = iterator.take_next_item();
             item_index += 2;
@@ -3934,8 +3938,10 @@ impl<'context> InlineFormattingContext<'context> {
                             style
                         }
                     };
+                    let mut wrapping_word = false;
                     if style.text_wrap_mode() == text_wrap_mode::WRAP {
                         let is_whitespace = item.is_whitespace(self, iterator.prepared_content());
+                        wrapping_word = !is_whitespace && item.trailing_whitespace.length_in_code_units == 0;
                         let line_ends_in_whitespace = || {
                             self.line_data()
                                 .line_boxes
@@ -4076,10 +4082,7 @@ impl<'context> InlineFormattingContext<'context> {
                     line_builder.append_text_item(&mut item, iterator.prepared_content(), style);
                     // The last word leaves the same state as this one, including the opportunity
                     // for a break after overflow-breakable text.
-                    if can_append_fitting_words
-                        && item_state.previous_text_item_allows_overflow_break_after
-                        && style.white_space_collapse() == white_space_collapse::BREAK_SPACES
-                    {
+                    if can_append_fitting_words && wrapping_word && iterator.items().len() >= 3 {
                         self.append_fitting_words(iterator, line_builder, item.node, style, item_index);
                     }
                 }
