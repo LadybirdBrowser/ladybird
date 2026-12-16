@@ -325,7 +325,7 @@ impl PointerEvent {
         Ok(Self::create(
             cx.vm(),
             event,
-            MouseEvent::data_from_init(mouse),
+            mouse.data(cx.vm()),
             data,
             Utf16FlyString::from_utf16_string(&event_init_dict.pointer_type),
             &event_init_dict.coalesced_events.values(),

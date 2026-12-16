@@ -3012,6 +3012,13 @@ GC::Ref<WebIDL::Promise> Internals::report_window_for_testing(Utf16String const&
     });
 }
 
+GC::Ref<WebIDL::Promise> Internals::take_opened_tabs_for_testing()
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_extension_change_for_testing("take-opened-tabs"_string, {}, on_answer);
+    });
+}
+
 GC::Ref<WebIDL::Promise> Internals::window_request_for_testing()
 {
     return promise_for_extension_popup_answer(window(), [&](auto on_answer) {

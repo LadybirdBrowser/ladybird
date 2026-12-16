@@ -13,6 +13,7 @@
 #include <AK/Vector.h>
 #include <LibGfx/Rect.h>
 #include <LibURL/URL.h>
+#include <LibWebCommon/HTML/ActivateTab.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
@@ -160,7 +161,7 @@ void handle_request(WebContentPage&, Extension const&, CanonicalNavigable const&
 // What views tell of themselves, for the events of tabs.
 void view_did_open(ViewImplementation&);
 // A page in the opener opened the view, as with window.open().
-void view_did_open_from(ViewImplementation const& opener, ViewImplementation&);
+void view_did_open_from(ViewImplementation const& opener, ViewImplementation&, Web::HTML::ActivateTab);
 void view_did_change(ViewImplementation const&);
 // Makes the changes of the callback to the view, and tells extensions of them only once all of them are made.
 void change_view(ViewImplementation const&, Function<void()> const&);

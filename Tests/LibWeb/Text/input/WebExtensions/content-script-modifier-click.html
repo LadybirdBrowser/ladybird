@@ -1,0 +1,122 @@
+<!doctype html>
+<script src="../include.js"></script>
+<button>Open</button>
+<a href="about:blank">Link</a>
+<span></span>
+<script>
+    const link = document.querySelector("a");
+    const button = document.querySelector("button");
+    const relay = document.querySelector("span");
+    const mac = /mac/i.test(navigator.platform);
+    const click = shiftKey =>
+        new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: !mac, metaKey: mac, shiftKey });
+    const follow = () => document.dispatchEvent(new Event("follow-link"));
+    let fromContent;
+    relay.addEventListener("click", event => (fromContent = event));
+    button.onclick = () => {
+        switch (link.dataset.mode) {
+            case "page":
+            case "page-shift":
+                link.dispatchEvent(click(link.dataset.mode === "page-shift"));
+                break;
+            case "from-content":
+            case "pointer":
+            case "wheel":
+            case "drag":
+            case "legacy":
+            case "legacy-drag":
+            case "legacy-reinit":
+                document.dispatchEvent(new Event("prepare-click"));
+                if (link.dataset.mode === "legacy-reinit")
+                    fromContent.initMouseEvent("click", true, true, window, 0, 0, 0, 0, 0, !mac, false, false, mac);
+                link.dispatchEvent(fromContent);
+                break;
+            case "from-page":
+                relay.dispatchEvent(click(false));
+                follow();
+                break;
+            default:
+                follow();
+        }
+    };
+    var ready = new Promise(resolve => {
+        if (document.documentElement.dataset.ready) resolve();
+        else document.addEventListener("content-ready", resolve, { once: true });
+    });
+
+    if (self === top) {
+        promiseTest(async () => {
+            await ready;
+            const report = async label => {
+                const tabs = JSON.parse(await internals.takeOpenedTabsForTesting());
+                println(`${label}: ${tabs.join(", ") || "no tab"}`);
+            };
+            const press = (mode, frame) => {
+                const doc = frame ? frame.contentDocument : document;
+                doc.querySelector("a").dataset.mode = mode;
+                const rect = doc.querySelector("button").getBoundingClientRect();
+                const offset = frame?.getBoundingClientRect();
+                internals.click(
+                    (offset?.x ?? 0) + rect.x + rect.width / 2,
+                    (offset?.y ?? 0) + rect.y + rect.height / 2
+                );
+            };
+
+            await internals.takeOpenedTabsForTesting();
+            follow();
+            await report("content without activation, popups allowed");
+            internals.setBlocksPopUps(true);
+            try {
+                link.dispatchEvent(click(false));
+                await report("page without activation");
+                follow();
+                await report("content without activation");
+                for (const mode of [
+                    "content",
+                    "shift",
+                    "page",
+                    "page-shift",
+                    "from-page",
+                    "from-content",
+                    "pointer",
+                    "wheel",
+                    "drag",
+                    "legacy",
+                    "legacy-drag",
+                    "legacy-reinit",
+                ]) {
+                    press(mode);
+                    await report(mode);
+                }
+                link.dataset.mode = "content";
+                follow();
+                await report("content after activation was consumed");
+                link.target = "_blank";
+                press("content");
+                await report("content target=_blank");
+                link.removeAttribute("target");
+
+                const frame = document.createElement("iframe");
+                frame.style.border = "none";
+                frame.src = "?frame";
+                await new Promise(resolve => {
+                    frame.onload = resolve;
+                    document.body.append(frame);
+                });
+                await frame.contentWindow.ready;
+                press("content", frame);
+                await report("content in iframe");
+
+                for (const mode of ["plain", "method"]) {
+                    link.href = "#" + mode;
+                    const navigated = new Promise(resolve => addEventListener("hashchange", resolve, { once: true }));
+                    press(mode);
+                    await navigated;
+                    await report(location.hash);
+                }
+            } finally {
+                internals.setBlocksPopUps(false);
+            }
+        });
+    }
+</script>

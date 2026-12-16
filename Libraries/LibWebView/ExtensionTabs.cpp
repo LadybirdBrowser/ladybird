@@ -506,6 +506,7 @@ static HashMap<u64, u64>& test_window_owners()
 
 // The requests that the page of a test plays the UI for and did not ask for yet, and its question for the next one.
 struct TestUi {
+    Optional<JsonArray> opened_tabs;
     Vector<String> requests;
     Function<void(String)> waiting;
     // NB: The tabs that the page opens wait for their place in a window until it releases them, as tabs wait for the UI.
@@ -776,6 +777,12 @@ void play_ui_for_testing(ViewImplementation& view, StringView action, StringView
         report_window_for_testing(view, json, move(answer));
         return;
     }
+    if (action == "take-opened-tabs"sv) {
+        auto& tabs = test_uis().ensure(view.view_id()).opened_tabs;
+        auto opened = exchange(tabs, JsonArray {});
+        answer(opened.has_value() ? opened->serialized() : "[]"_string);
+        return;
+    }
     if (action == "tab-placement-hold"sv) {
         test_uis().ensure(view.view_id()).holds_tab_placement = true;
         answer({});
@@ -878,9 +885,14 @@ static void place_opened_tab(WeakPtr<ViewImplementation> const& view)
     placement_did_change(move(events));
 }
 
-void view_did_open_from(ViewImplementation const& opener, ViewImplementation& view)
+void view_did_open_from(ViewImplementation const& opener, ViewImplementation& view, Web::HTML::ActivateTab activate_tab)
 {
-    if (auto ui = test_uis().find(opener.view_id()); ui != test_uis().end() && ui->value.holds_tab_placement)
+    auto ui = test_uis().find(opener.view_id());
+    if (ui == test_uis().end())
+        return;
+    if (ui->value.opened_tabs.has_value())
+        ui->value.opened_tabs->must_append(activate_tab == Web::HTML::ActivateTab::Yes ? "foreground"sv : "background"sv);
+    if (ui->value.holds_tab_placement)
         ui->value.held_tabs.append(view.make_weak_ptr());
 }
 

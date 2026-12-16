@@ -479,6 +479,7 @@ interface Internals {
     // Answers a request as the UI does once it did it, from the JSON {id, error, window}, where window is the key of a
     // window that the request opened. Resolves with the empty string, or with why the answer was not taken.
     Promise<DOMString> answerWindowRequestForTesting(DOMString answer);
+    Promise<DOMString> takeOpenedTabsForTesting();
     // The tabs that this page opens from now on wait for their place in a window, as tabs wait for the UI, until
     // releaseTabPlacementForTesting() places them, or only the one with the tab ID if it is given. Both resolve with the
     // empty string once the browser took them.

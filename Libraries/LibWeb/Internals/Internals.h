@@ -349,6 +349,7 @@ public:
     GC::Ref<WebIDL::Promise> extension_background_page_loaded(Utf16String const& id);
     GC::Ref<WebIDL::Promise> report_window_for_testing(Utf16String const& report);
     GC::Ref<WebIDL::Promise> window_request_for_testing();
+    GC::Ref<WebIDL::Promise> take_opened_tabs_for_testing();
     GC::Ref<WebIDL::Promise> answer_window_request_for_testing(Utf16String const& answer);
     GC::Ref<WebIDL::Promise> hold_tab_placement_for_testing();
     GC::Ref<WebIDL::Promise> release_tab_placement_for_testing(Utf16String const& tab_id);

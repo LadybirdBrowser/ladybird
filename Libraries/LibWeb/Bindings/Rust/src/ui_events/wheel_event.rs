@@ -143,7 +143,7 @@ impl WheelEvent {
         Ok(Self::create(
             cx.vm(),
             event,
-            MouseEvent::data_from_init(mouse),
+            mouse.data(cx.vm()),
             event_init_dict.delta_x,
             event_init_dict.delta_y,
             event_init_dict.delta_z,

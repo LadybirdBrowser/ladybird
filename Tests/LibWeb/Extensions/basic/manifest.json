@@ -45,6 +45,14 @@
     },
     "content_scripts": [
         {
+            "matches": [
+                "http://*.shared.localhost/static/Text/input/WebExtensions/content-script-modifier-click.html*"
+            ],
+            "js": ["content/modifier-click.js"],
+            "run_at": "document_end",
+            "all_frames": true
+        },
+        {
             "matches": ["*://*.contentscript.localhost/*"],
             "exclude_globs": ["*excluded*"],
             "js": ["content/start.js"],

@@ -3333,7 +3333,12 @@ public:
         RustFFI::HyperlinkActivationFacts facts {};
         if (auto mouse_event = UIEvents::mouse_event_attributes(*event); mouse_event.has_value()) {
             facts.is_mouse_event = true;
-            facts.platform_ctrl_key = mouse_event->platform_ctrl_key();
+            if (mouse_event->platform_ctrl_key()) {
+                facts.target = RustFFI::HyperlinkTarget::ForegroundTab;
+                // AD-HOC: HTML leaves tab selection open. For isolated-world clicks, only Shift selects the tab.
+                if (!event->is_trusted() && mouse_event->constructed_in_isolated_world && !mouse_event->shift_key())
+                    facts.target = RustFFI::HyperlinkTarget::BackgroundTab;
+            }
             facts.offset_x = CSSPixels { mouse_event->offset_x }.raw_value();
             facts.offset_y = CSSPixels { mouse_event->offset_y }.raw_value();
         }
@@ -3342,12 +3347,12 @@ public:
         return facts;
     }
 
-    static void follow_the_hyperlink(Node* element, size_t hyperlink_suffix, u8 user_involvement, bool in_new_top_level_traversable)
+    static void follow_the_hyperlink(Node* element, size_t hyperlink_suffix, u8 user_involvement, RustFFI::HyperlinkTarget target)
     {
         Optional<Utf16String> suffix;
         if (hyperlink_suffix)
             suffix = Utf16String::from_raw(hyperlink_suffix);
-        as<Element>(*element).follow_the_hyperlink(move(suffix), static_cast<HTML::UserNavigationInvolvement>(user_involvement), in_new_top_level_traversable ? Element::InNewTopLevelTraversable::Yes : Element::InNewTopLevelTraversable::No);
+        as<Element>(*element).follow_the_hyperlink(move(suffix), static_cast<HTML::UserNavigationInvolvement>(user_involvement), target);
     }
 
     static void download_the_hyperlink(Node* element, size_t hyperlink_suffix, u8 user_involvement)

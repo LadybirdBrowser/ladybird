@@ -702,7 +702,7 @@ pub struct ElementStepHooks {
         element: RawNodeRef,
         hyperlink_suffix: usize,
         user_involvement: u8,
-        in_new_top_level_traversable: bool,
+        target: HyperlinkTarget,
     ),
     /// See [`download_the_hyperlink`].
     pub download_the_hyperlink:
@@ -3347,6 +3347,14 @@ pub(crate) fn hyperlink_state_changed(
     unsafe { (hooks(main_thread).element_steps.hyperlink_state_changed)(element, href_attribute_changed) }
 }
 
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HyperlinkTarget {
+    FromElement,
+    ForegroundTab,
+    BackgroundTab,
+}
+
 /// What the activation behavior of an element that creates hyperlinks reads of the element and of the event that
 /// activates it, which C++ keeps.
 #[repr(C)]
@@ -3354,8 +3362,8 @@ pub(crate) fn hyperlink_state_changed(
 pub struct HyperlinkActivationFacts {
     /// Whether the event is a MouseEvent.
     pub is_mouse_event: bool,
-    /// Whether the event is a MouseEvent with the modifier key of the platform for opening a link in a new tab.
-    pub platform_ctrl_key: bool,
+    /// Whether to use the element's target or open a new tab in the foreground or background.
+    pub target: HyperlinkTarget,
     /// Whether the element is editable or an editing host.
     pub is_editable_or_editing_host: bool,
     /// The user navigation involvement of the event, as HTML::UserNavigationInvolvement numbers it.
@@ -3378,8 +3386,7 @@ pub(crate) fn hyperlink_activation_facts(
     unsafe { (hooks(main_thread).element_steps.hyperlink_activation_facts)(element, event) }
 }
 
-/// Follows the hyperlink that `element` creates, with `hyperlink_suffix` and `user_involvement`, and with
-/// `in_new_top_level_traversable` as if it had target="_blank" and rel="noopener".
+/// Follows the hyperlink that `element` creates, with `hyperlink_suffix` and `user_involvement`.
 /// https://html.spec.whatwg.org/multipage/links.html#following-hyperlinks-2
 ///
 /// Can run script, allocate and change the tree.
@@ -3388,7 +3395,7 @@ pub(crate) fn follow_the_hyperlink(
     element: NodeRef,
     hyperlink_suffix: Option<&ak::Utf16String>,
     user_involvement: u8,
-    in_new_top_level_traversable: bool,
+    target: HyperlinkTarget,
 ) {
     // SAFETY: The callback is called on the main thread with a live element, and the suffix lives for the call.
     unsafe {
@@ -3396,7 +3403,7 @@ pub(crate) fn follow_the_hyperlink(
             element,
             hyperlink_suffix.map_or(0, ak::Utf16String::raw_identity),
             user_involvement,
-            in_new_top_level_traversable,
+            target,
         );
     }
 }

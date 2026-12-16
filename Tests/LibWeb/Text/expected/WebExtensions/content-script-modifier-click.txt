@@ -1,0 +1,20 @@
+content without activation, popups allowed: background
+page without activation: no tab
+content without activation: no tab
+content: background
+shift: foreground
+page: foreground
+page-shift: foreground
+from-page: foreground
+from-content: background
+pointer: background
+wheel: background
+drag: background
+legacy: background
+legacy-drag: background
+legacy-reinit: background
+content after activation was consumed: no tab
+content target=_blank: background
+content in iframe: background
+#plain: no tab
+#method: no tab

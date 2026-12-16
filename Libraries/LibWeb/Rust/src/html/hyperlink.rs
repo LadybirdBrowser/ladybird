@@ -874,8 +874,7 @@ fn activate_the_hyperlink(
     //         browser process open the link in a new tab.
     // INTEROP: Other browsers open the link in a new tab for such a click that script dispatched, as a popup that
     //          script opens, so it is followed as if it had target="_blank" and rel="noopener".
-    let in_new_top_level_traversable = facts.is_mouse_event && facts.platform_ctrl_key;
-    if in_new_top_level_traversable && event.is_trusted() {
+    if facts.target != hooks::HyperlinkTarget::FromElement && event.is_trusted() {
         return;
     }
 
@@ -931,7 +930,7 @@ fn activate_the_hyperlink(
         element,
         hyperlink_suffix.as_ref(),
         user_involvement,
-        in_new_top_level_traversable,
+        facts.target,
     );
 }
 

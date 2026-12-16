@@ -31,6 +31,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::event_target::{CppEvent, UIEventKind};
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate};
+use crate::bindings::realm_data::running_script_is_of_other_world;
 use crate::bindings::world::BrandedCallContext;
 use crate::html::drag_event::DragEvent;
 
@@ -81,9 +82,17 @@ pub(crate) struct MouseEventData {
     button: i16,
     buttons: u16,
     modifiers: u16,
+    constructed_in_isolated_world: bool,
 }
 
 impl MouseEventData {
+    pub(crate) fn for_script(vm: &Vm) -> Self {
+        Self {
+            constructed_in_isolated_world: running_script_is_of_other_world(vm),
+            ..Self::default()
+        }
+    }
+
     /// The state of a MouseEvent that the user agent creates for user interaction, with the movement left at zero.
     #[allow(clippy::too_many_arguments, reason = "the members of the state")]
     pub(crate) fn of_user_interaction(
@@ -128,7 +137,7 @@ pub(crate) struct MouseEventInit {
 
 impl MouseEventInit {
     /// The state of a new MouseEvent that the dictionary describes.
-    fn data(&self) -> MouseEventData {
+    pub(crate) fn data(&self, vm: &Vm) -> MouseEventData {
         let modifiers = &self.parent;
         let flags = [
             (modifiers.ctrl_key, MODIFIER_CTRL),
@@ -167,6 +176,7 @@ impl MouseEventInit {
                 .iter()
                 .filter(|(set, _)| *set)
                 .fold(0, |flags, (_, flag)| flags | flag),
+            ..MouseEventData::for_script(vm)
         }
     }
 
@@ -254,12 +264,7 @@ impl MouseEvent {
         event_init_dict: MouseEventInit,
     ) -> WebIdlResult<Ref<Self>> {
         let event = event_init_dict.create_event(cx.realm(), &r#type, UIEventKind::MouseEvent);
-        Ok(Self::create(cx.vm(), event, event_init_dict.data()))
-    }
-
-    /// The state of a new MouseEvent that the dictionary describes.
-    pub(crate) fn data_from_init(init: &MouseEventInit) -> MouseEventData {
-        init.data()
+        Ok(Self::create(cx.vm(), event, event_init_dict.data(cx.vm())))
     }
 
     /// The MouseEvent that the owner of the RustUIEvent of a mouse event is, or holds as its parent.
@@ -531,7 +536,7 @@ impl MouseEvent {
 
 /// Makes the RustUIEvent a MouseEvent whose members have their initial values, for createEvent().
 pub(crate) fn initialize_mouse_event_for_create_event(vm: &Vm, event: CppEvent) {
-    MouseEvent::create(vm, event, MouseEventData::default());
+    MouseEvent::create(vm, event, MouseEventData::for_script(vm));
 }
 
 /// Makes the RustUIEvent a MouseEvent with the state.

@@ -5382,7 +5382,7 @@ Messages::WebContentClient::DidRequestNewWebViewResponse WebContentPage::did_req
         return { {}, {}, {}, {}, {}, {}, {}, Web::HTML::VisibilityState::Hidden, move(window_handle) };
     }
     traversable.represent_group_everywhere();
-    ExtensionTabs::view_did_open_from(view(), *traversable.view());
+    ExtensionTabs::view_did_open_from(view(), *traversable.view(), activate_tab);
     if (auto source = hosted_navigable(current_navigable_id); source.has_value() && !picture_in_picture_navigable.has_value())
         ExtensionWebNavigation::navigation_target_did_open(*source, traversable);
 

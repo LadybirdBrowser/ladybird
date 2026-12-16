@@ -74,7 +74,7 @@ impl DragEvent {
         Ok(Self::create(
             cx.vm(),
             event,
-            MouseEvent::data_from_init(mouse),
+            mouse.data(cx.vm()),
             init.data_transfer,
             false,
         ))
@@ -95,7 +95,7 @@ impl DragEvent {
 
 /// Makes the RustUIEvent the DragEvent of Document.createEvent("dragevent"), which has no data transfer.
 pub(crate) fn initialize_drag_event_for_create_event(vm: &Vm, event: CppEvent) {
-    DragEvent::create(vm, event, MouseEventData::default(), None, false);
+    DragEvent::create(vm, event, MouseEventData::for_script(vm), None, false);
 }
 
 impl DragEvent {
