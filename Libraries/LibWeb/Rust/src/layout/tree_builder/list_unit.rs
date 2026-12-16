@@ -971,6 +971,7 @@ fn reconcile(
     // like it.
     let mut taken_over: HashMap<NodeSlotId, NodeSlotId> = HashMap::default();
     let mut taken: HashSet<NodeSlotId> = HashSet::default();
+    let mut new_wrappers_with_kept_rows = HashSet::default();
     {
         let arena = host.arena();
         let old_wrappers: HashSet<NodeSlotId> = old_rows
@@ -1025,6 +1026,10 @@ fn reconcile(
             if let Some(old) = candidate {
                 taken_over.insert(wrapper.slot, old);
                 taken.insert(old);
+            } else if first_kept.is_some() {
+                // This new wrapper sits directly under the root or a reused wrapper. It is
+                // one of the new top rows below, but its subtree is not entirely new.
+                new_wrappers_with_kept_rows.insert(wrapper.slot);
             }
         }
     }
@@ -1203,16 +1208,8 @@ fn reconcile(
     }
     // NB: A new anonymous box that holds a kept box, at any depth, is not new as a whole: the kept box noted its move
     //     above.
-    let parents_in_plan: HashMap<NodeSlotId, NodeSlotId> = planned.iter().map(|row| (row.slot, row.parent)).collect();
-    let mut ancestors_of_kept_rows: HashSet<NodeSlotId> = HashSet::default();
-    for row in planned.iter().filter(|row| row.role == PlannedRole::Kept) {
-        let mut ancestor = row.parent;
-        while ancestor != root && ancestors_of_kept_rows.insert(ancestor) {
-            ancestor = parents_in_plan[&ancestor];
-        }
-    }
     for &row in &new_top_rows {
-        if !ancestors_of_kept_rows.contains(&row) {
+        if !new_wrappers_with_kept_rows.contains(&row) {
             host.arena_mut().note_new_layout_subtree_attached(row);
             state.fresh_subtree_roots.push(row);
         }
