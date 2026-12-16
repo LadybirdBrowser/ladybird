@@ -151,7 +151,11 @@ public:
 
     // Installs the extension in the packed file at the path, which the user picked, once the user accepts the prompt
     // that this has the UI show. Nothing is copied into the profile for good or loaded before then.
-    void begin_extension_install(StringView path);
+    enum class ExtensionInstallSource {
+        File,
+        Installed,
+    };
+    void begin_extension_install(StringView source, ExtensionInstallSource = ExtensionInstallSource::File);
     void answer_extension_install(u64 request_id, bool accepted);
     // Enables, disables or removes an extension that the user installed, which loads or unloads it at once. What cannot
     // take effect at once, as in a browser that does not own the profile, does at the next start, which the UI tells.

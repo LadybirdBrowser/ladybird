@@ -60,6 +60,10 @@ void ExtensionsUI::register_interfaces()
             return;
         Application::the().set_installed_extension_enabled(*id, *enabled);
     });
+    register_interface("review"sv, [](auto const& data) {
+        if (auto id = id_of(data); id.has_value())
+            Application::the().begin_extension_install(*id, Application::ExtensionInstallSource::Installed);
+    });
     register_interface("remove"sv, [](auto const& data) {
         auto id = id_of(data);
         if (!id.has_value())
@@ -99,6 +103,10 @@ void ExtensionsUI::load_extensions()
         object.set("version"sv, extension.version);
         object.set("enabled"sv, extension.enabled);
         object.set("loaded"sv, extension.is_loaded);
+        object.set("canReview"sv, extension.can_review);
+        object.set("installTime"sv, extension.install_time);
+        if (extension.load_error.has_value())
+            object.set("loadError"sv, *extension.load_error);
         object.set("updatePending"sv, extension.is_update_pending);
         object.set("removed"sv, extension.removed);
         object.set("removalPending"sv, extension.is_removal_pending);
