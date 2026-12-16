@@ -1849,7 +1849,7 @@ void TabBar::mouseMoveEvent(QMouseEvent* event)
 
     if (m_pressed_tab && event->buttons().testFlag(Qt::LeftButton)) {
         auto pressed_tab_index = m_tab_widget ? m_tab_widget->index_of(m_pressed_tab) : -1;
-        if (pressed_tab_index < 0) {
+        if (pressed_tab_index < 0 || pressed_tab_index != currentIndex()) {
             m_pressed_tab = nullptr;
         } else if ((event->pos() - m_drag_start_position).manhattanLength() >= TAB_DRAG_START_DISTANCE) {
             start_tab_drag(pressed_tab_index);
@@ -2644,10 +2644,12 @@ void TabBar::start_strip_drag(int index)
 
     m_strip_drag_card->show();
     m_strip_drag_card->raise();
-    m_strip_drag_cancellation_filter = new TabDragCancellationFilter(*this, [this] {
+    auto cancel = [this] {
         end_strip_drag();
         clear_drop_preview();
-    });
+    };
+    connect(this, &TabBar::selection_changed, m_strip_drag_card, cancel);
+    m_strip_drag_cancellation_filter = new TabDragCancellationFilter(*this, AK::move(cancel));
     QApplication::instance()->installEventFilter(m_strip_drag_cancellation_filter);
 
     update_tab_button_geometry();
