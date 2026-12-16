@@ -1,0 +1,69 @@
+<!doctype html>
+<title>Data collection permissions</title>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    // An extension shares the kinds of data that its manifest requires, and asks the user for its optional ones from a
+    // click on one of its pages, as for its optional permissions.
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("data-collection"));
+        const { nextMessage } = messageQueue();
+        try {
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/page.html`;
+            document.body.appendChild(iframe);
+            await nextMessage(message => message.ready);
+            const answer = async () => (await nextMessage(message => message.answer)).answer;
+            const call = async command => {
+                iframe.contentWindow.postMessage({ command }, "*");
+                return await answer();
+            };
+            // NB: The page is in another process, which the input reaches only through the UI process.
+            const click = async command => {
+                iframe.contentWindow.postMessage({ onClick: true, command }, "*");
+                await nextMessage(message => message.armed);
+                iframe.scrollIntoView();
+                const rect = iframe.getBoundingClientRect();
+                const [x, y] = [rect.left + iframe.clientLeft + 5, rect.top + iframe.clientTop + 5];
+                await internals.mouseEventThroughUIProcess("mousedown", x, y);
+                await internals.mouseEventThroughUIProcess("mouseup", x, y);
+                return await answer();
+            };
+            const event = async name => (await nextMessage(message => message.event === name)).permissions;
+            const show = (label, value) => println(`${label}: ${JSON.stringify(value)}`);
+            const searchTerms = { data_collection: ["searchTerms"] };
+
+            show("getAll", await call({ call: "getAll" }));
+            show(
+                "contains required",
+                await call({ call: "contains", permissions: { data_collection: ["locationInfo"] } })
+            );
+            show(
+                "request of what is required",
+                await click({ call: "request", permissions: { data_collection: ["locationInfo"] } })
+            );
+            show(
+                "request of what is not optional",
+                await click({ call: "request", permissions: { data_collection: ["healthInfo"] } })
+            );
+
+            await internals.answerNextExtensionPermissionPrompt(id, "deny");
+            show("denied", await click({ call: "request", permissions: searchTerms }));
+            show("contains", await call({ call: "contains", permissions: searchTerms }));
+
+            await internals.answerNextExtensionPermissionPrompt(id, "allow");
+            show("allowed", await click({ call: "request", permissions: searchTerms }));
+            show("onAdded", await event("onAdded"));
+            show("contains", await call({ call: "contains", permissions: searchTerms }));
+            show("getAll", await call({ call: "getAll" }));
+            show("request again", await click({ call: "request", permissions: searchTerms }));
+
+            show("remove required", await call({ call: "remove", permissions: { data_collection: ["locationInfo"] } }));
+            show("remove", await call({ call: "remove", permissions: searchTerms }));
+            show("onRemoved", await event("onRemoved"));
+            show("getAll", await call({ call: "getAll" }));
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

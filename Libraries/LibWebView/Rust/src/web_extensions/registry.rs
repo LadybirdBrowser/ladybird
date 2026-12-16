@@ -1301,7 +1301,11 @@ impl ExtensionRegistry {
                 || change
                     .hosts
                     .iter()
-                    .any(|host| !granted.hosts.contains(host) && !required.hosts.contains(host)))
+                    .any(|host| !granted.hosts.contains(host) && !required.hosts.contains(host))
+                || change
+                    .data_collection
+                    .iter()
+                    .any(|kind| !granted.has_data_collection(kind) && !required.has_data_collection(kind)))
         {
             return Err("The extension has too many permissions".to_owned());
         }
@@ -3512,6 +3516,7 @@ mod tests {
         let grant = Permissions {
             api: vec!["cookies".to_owned()],
             hosts: vec!["https://a.example.org/*".to_owned()],
+            ..Permissions::default()
         };
         registry.installed.set_granted_permissions(&id, &grant).unwrap();
         remove_package_approvals(&profile);
@@ -3532,7 +3537,8 @@ mod tests {
     #[test]
     fn granted_optional_permissions_are_kept_across_a_restart_while_the_manifest_names_them() {
         const OPTIONAL_V1: &str = r#"{ "manifest_version": 2, "name": "Optional", "version": "1",
-            "browser_specific_settings": { "gecko": { "id": "optional@example.com" } },
+            "browser_specific_settings": { "gecko": { "id": "optional@example.com", "data_collection_permissions": {
+                "required": ["locationInfo"], "optional": ["searchTerms"] } } },
             "permissions": ["storage"], "optional_permissions": ["cookies", "https://*.example.org/*"] }"#;
         const OPTIONAL_V2: &str = r#"{ "manifest_version": 2, "name": "Optional", "version": "2",
             "browser_specific_settings": { "gecko": { "id": "optional@example.com" } },
@@ -3548,12 +3554,17 @@ mod tests {
         let grant = Permissions {
             api: vec!["cookies".to_owned()],
             hosts: vec!["https://a.example.org/*".to_owned()],
+            data_collection: vec!["searchTerms".to_owned()],
         };
         registry
             .change_granted_permissions(&mut extension, &grant, true)
             .unwrap();
         assert_eq!(extension.manifest.permissions.api, ["storage", "cookies"]);
         assert_eq!(extension.manifest.permissions.hosts, ["https://a.example.org/*"]);
+        assert_eq!(
+            extension.manifest.permissions.data_collection,
+            ["locationInfo", "searchTerms"]
+        );
 
         let mut restarted = profile_registry(&profile);
         let mut extension = restarted.load_installed(&id).unwrap();
@@ -3561,7 +3572,7 @@ mod tests {
         assert_eq!(extension.manifest.permissions.hosts, ["https://a.example.org/*"]);
         let cookies = Permissions {
             api: vec!["cookies".to_owned()],
-            hosts: Vec::new(),
+            ..Permissions::default()
         };
         // NB: A change that cannot be kept changes nothing, and the same call works once the list can be written.
         restarted.installed.fail_list_writes = true;
@@ -3593,6 +3604,7 @@ mod tests {
             hosts: (0..permissions::MAX_GRANTED)
                 .map(|index| format!("https://a{index}.example.org/*"))
                 .collect(),
+            ..Permissions::default()
         };
         assert!(
             restarted
@@ -3661,7 +3673,7 @@ mod tests {
         let mut extension = registry.load(&directory.path).unwrap();
         let cookies = Permissions {
             api: vec!["cookies".to_owned()],
-            hosts: Vec::new(),
+            ..Permissions::default()
         };
         registry
             .change_granted_permissions(&mut extension, &cookies, true)
