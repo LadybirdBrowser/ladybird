@@ -911,7 +911,6 @@ private:
     SyntheticPseudoElement& ensure_synthetic_pseudo_element(CSS::PseudoElement) const;
 
     friend class Attr;
-    friend class NamedNodeMap;
     friend struct RustAttributeHooks;
     friend struct RustElementObjectHooks;
     friend class RustDOMHooks;
