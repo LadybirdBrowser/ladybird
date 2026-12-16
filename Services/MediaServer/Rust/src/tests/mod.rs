@@ -12,6 +12,7 @@ pub use libmediadecoders_rust::test_support::SetsFlagWhenDropped;
 
 #[cfg(cpp_media_libraries)]
 mod demuxed_media_decoding;
+pub mod read_counting_cursor;
 // The helpers that decode test media.
 pub mod streams;
 #[cfg(not(cpp_media_libraries))]
