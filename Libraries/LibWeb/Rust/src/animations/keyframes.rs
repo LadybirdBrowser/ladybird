@@ -255,12 +255,14 @@ pub(crate) type KeyframeAsGiven = (
     Vec<(KeyframeProperty, KeyframeValue)>,
 );
 
+type PendingDeclaration = (KeyframeProperty, KeyframeValue);
+
 /// A keyframe as a builder collects it, before the set lays its declarations out.
-struct PendingKeyframe {
+struct PendingKeyframe<D = Vec<PendingDeclaration>> {
     key: u64,
     composite: CompositeOperationOrAuto,
     easing: KeyframeEasing,
-    declarations: Vec<(KeyframeProperty, KeyframeValue)>,
+    declarations: D,
 }
 
 impl PendingKeyframe {
@@ -563,8 +565,8 @@ impl KeyframeSet {
                 }
                 keyframe
             })
-            .collect();
-        Self::laid_out(keyframes, &animated_properties, resource_context)
+            .collect::<Vec<_>>();
+        Self::laid_out(keyframes, &animated_properties.0, resource_context)
     }
 
     /// The keyframes of a CSS transition of `property` from `start` to `end`, values computed at the effective zoom
@@ -575,16 +577,17 @@ impl KeyframeSet {
         end: RetainedStyleValueData,
         computed_value_zoom: f32,
     ) -> Self {
-        let keyframe = |key, value| {
-            let mut keyframe = PendingKeyframe::new(key);
-            keyframe.set(property.clone(), KeyframeValue::Declared(value));
-            keyframe
+        // A transition always has two keyframes declaring one property each. Lay them out
+        // directly from arrays without growing declaration and property lists first.
+        let keyframe = |key, value| PendingKeyframe {
+            key,
+            composite: CompositeOperationOrAuto::Auto,
+            easing: KeyframeEasing::None,
+            declarations: [(property.clone(), KeyframeValue::Declared(value))],
         };
-        let mut animated_properties = AnimatedProperties::default();
-        animated_properties.insert(property.clone());
         let mut set = Self::laid_out(
-            vec![keyframe(INITIAL_KEY, start), keyframe(FINAL_KEY, end)],
-            &animated_properties,
+            [keyframe(INITIAL_KEY, start), keyframe(FINAL_KEY, end)],
+            &[property],
             None,
         );
         set.origin = KeyframeOrigin::Transition;
@@ -610,8 +613,8 @@ impl KeyframeSet {
                     declarations,
                 }
             })
-            .collect();
-        Self::laid_out(keyframes, &animated_properties, None)
+            .collect::<Vec<_>>();
+        Self::laid_out(keyframes, &animated_properties.0, None)
     }
 
     /// The set of `keyframes`, once the initial and final keyframes are generated for `animated_properties`.
@@ -623,12 +626,12 @@ impl KeyframeSet {
         // NB: The keyframes are used in the order of their keys, and those of one key in the order they were given.
         keyframes.sort_by_key(|keyframe| keyframe.key);
         generate_initial_and_final_frames(&mut keyframes, animated_properties);
-        Self::laid_out(keyframes, animated_properties, resource_context)
+        Self::laid_out(keyframes, &animated_properties.0, resource_context)
     }
 
-    fn laid_out(
-        keyframes: Vec<PendingKeyframe>,
-        animated_properties: &AnimatedProperties,
+    fn laid_out<D: IntoIterator<Item = PendingDeclaration>>(
+        keyframes: impl IntoIterator<Item = PendingKeyframe<D>>,
+        animated_properties: &[KeyframeProperty],
         resource_context: Option<ResourceContext>,
     ) -> Self {
         use crate::css::property_metadata::{property_id, property_is_inherited};
@@ -677,7 +680,7 @@ impl KeyframeSet {
 
         let mut target_properties: Vec<u16> = Vec::new();
         let mut target_custom_properties = Vec::new();
-        for property in &animated_properties.0 {
+        for property in animated_properties {
             match property {
                 KeyframeProperty::Id(property_id) => target_properties.push(*property_id),
                 KeyframeProperty::Custom(name) => target_custom_properties.push(name.clone()),
