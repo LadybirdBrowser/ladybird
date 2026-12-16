@@ -1112,7 +1112,7 @@ static Compositing::RustFFI::CanvasAtStart canvas_at_start_of(RustFFI::TargetSta
     matrix[1, 1] = state.scale_y;
     matrix[0, 3] = state.translate_x;
     matrix[1, 3] = state.translate_y;
-    return { .matrix = matrix, .clip_bounds = state.device_clip };
+    return { .matrix = matrix, .clip_bounds = state.device_clip, .allows_lcd_text = false };
 }
 
 Compositing::RustFFI::FfiRasterPainter CompositorState::begin_painting(Web::CompositorContextId context_id, Gfx::PaintingSurface& surface, RustFFI::TargetState const& target_state, RustFFI::PaintingResources resources, bool allows_lcd_text, float gain_map_headroom)
@@ -1127,7 +1127,9 @@ Compositing::RustFFI::FfiRasterPainter CompositorState::begin_painting(Web::Comp
         }
         VERIFY_NOT_REACHED();
     }();
-    auto painter = make<SkiaPainter>(surface, canvas_at_start_of(target_state), painter_resources, PainterOptions { .allows_lcd_text = allows_lcd_text, .gain_map_headroom = gain_map_headroom });
+    auto canvas_at_start = canvas_at_start_of(target_state);
+    canvas_at_start.allows_lcd_text = allows_lcd_text && surface.canvas().getTopProps().pixelGeometry() != kUnknown_SkPixelGeometry;
+    auto painter = make<SkiaPainter>(surface, canvas_at_start, painter_resources, PainterOptions { .gain_map_headroom = gain_map_headroom });
     auto raster_painter = painter->raster_painter();
     // The painter lives until the core ends the painting.
     (void)painter.leak_ptr();
@@ -1337,8 +1339,8 @@ bool CompositorState::begin_staged_rasterization(WebContentClientId client, u64 
             return this->current_video_frame(web_content_client, handle);
         };
     }
-    Compositing::RustFFI::CanvasAtStart whole_surface_as_it_is { .matrix = Gfx::FloatMatrix4x4::identity(), .clip_bounds = rasterization->target_surface->rect() };
-    rasterization->painter = make<SkiaPainter>(*rasterization->target_surface, whole_surface_as_it_is, *rasterization->painter_resources, PainterOptions { .allows_lcd_text = false, .gain_map_headroom = 1.f });
+    Compositing::RustFFI::CanvasAtStart whole_surface_as_it_is { .matrix = Gfx::FloatMatrix4x4::identity(), .clip_bounds = rasterization->target_surface->rect(), .allows_lcd_text = false };
+    rasterization->painter = make<SkiaPainter>(*rasterization->target_surface, whole_surface_as_it_is, *rasterization->painter_resources, PainterOptions { .gain_map_headroom = 1.f });
     painter = rasterization->painter->raster_painter();
     return true;
 }

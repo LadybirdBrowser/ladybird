@@ -195,7 +195,6 @@ pub enum LayerColorFilter {
 pub struct ReplayLayer {
     pub opacity: f32,
     pub blend_mode: CompositingAndBlendingOperator,
-    pub can_draw_directly_for_lcd_text: bool,
     pub filter_bytes: *const u8,
     pub filter_bytes_size: usize,
     pub backdrop_filter_bytes: *const u8,
@@ -216,6 +215,7 @@ pub struct ReplayLayer {
     /// Whether a layer that masks this one is composited into it before it is popped, which takes away from all that
     /// it holds, its backdrop included.
     pub is_masked: bool,
+    pub draws_content_onto_canvas_below: bool,
 }
 
 impl ContextRef {

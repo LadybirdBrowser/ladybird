@@ -116,6 +116,7 @@ pub struct VectorImagePlacement {
 pub struct CanvasAtStart {
     pub matrix: FloatMatrix4x4,
     pub clip_bounds: IntRect,
+    pub allows_lcd_text: bool,
 }
 
 /// The raster primitives the replay drives a C++ painter through. The painter knows nothing of the visual context
@@ -138,6 +139,7 @@ pub struct FfiRasterPainter {
     pub push_clip_path_bytes: unsafe extern "C" fn(*mut c_void, *const u8, usize, WindingRule, ClipMode),
     // Arguments: the command type, and the payload that starts with the command struct, with its size.
     pub play_command: unsafe extern "C" fn(*mut c_void, DisplayListCommandType, *const u8, usize),
+    pub draw_glyph_run: unsafe extern "C" fn(*mut c_void, *const u8, usize, bool),
     pub fill_rect: unsafe extern "C" fn(*mut c_void, *const ResolvedFillRect),
     pub fill_rect_with_rounded_corners: unsafe extern "C" fn(*mut c_void, *const ResolvedFillRectWithRoundedCorners),
     pub paint_scrollbar: unsafe extern "C" fn(*mut c_void, *const PresentedScrollbar),
@@ -230,6 +232,11 @@ impl ReplayPainter for FfiRasterPainter {
     fn play_command(&mut self, command_type: DisplayListCommandType, payload: &[u8]) {
         // SAFETY: The C++ painter reads the payload synchronously.
         unsafe { (self.play_command)(self.context, command_type, payload.as_ptr(), payload.len()) };
+    }
+
+    fn draw_glyph_run(&mut self, payload: &[u8], lcd_antialiased: bool) {
+        // SAFETY: The C++ painter reads the payload synchronously.
+        unsafe { (self.draw_glyph_run)(self.context, payload.as_ptr(), payload.len(), lcd_antialiased) };
     }
 
     fn fill_rect(&mut self, fill: &ResolvedFillRect) {

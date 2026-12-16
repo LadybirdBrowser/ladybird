@@ -54,7 +54,6 @@ struct PainterResources {
 };
 
 struct PainterOptions {
-    bool allows_lcd_text { false };
     // How much brighter than white the surface can show an image with a gain map, which is 1 where it cannot.
     float gain_map_headroom { 1.f };
 };
@@ -103,6 +102,7 @@ private:
     }
 
     void play_command_bytes(Compositing::DisplayListCommandType, ReadonlyBytes payload);
+    void play_glyph_run(ReadonlyBytes payload, bool lcd_antialiased);
 #define DECLARE_PLAY_COMMAND(command_type) \
     void play_command(Compositing::command_type const&);
     ENUMERATE_DISPLAY_LIST_COMMANDS_PLAYED_AS_RECORDED(DECLARE_PLAY_COMMAND)
@@ -152,12 +152,6 @@ private:
     ReadonlyBytes m_current_command_payload;
 
     int m_save_count_of_canvas_before_painting { 0 };
-    // How many levels the save stack of the canvas had as the painting began. A fill at that level passed through no
-    // clip but the one that the painting began with.
-    int m_save_count_of_canvas_at_start { 0 };
-    // Whole pixels of the surface under an opaque fill, where text can be drawn with LCD antialiasing. Empty until the
-    // painting draws such a fill.
-    Gfx::IntRect m_opaque_text_background;
 };
 
 }
