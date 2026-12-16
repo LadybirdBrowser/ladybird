@@ -295,7 +295,7 @@ unsafe extern "C" {
     fn ladybird_media_ffmpeg_decoder_flush(session: *mut CppFFmpegDecoderSession);
     fn ladybird_media_ffmpeg_decoder_release_frame(session: *mut CppFFmpegDecoderSession);
 
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(any(test, feature = "test-support"), target_os = "linux"))]
     fn ladybird_media_ffmpeg_load_system_library();
     #[cfg(all(test, target_os = "linux"))]
     fn ladybird_media_ffmpeg_library_load_from_path(
@@ -454,7 +454,7 @@ impl FFmpegDecoderSession {
 }
 
 // Loads the libavcodec that the process would use from the system, if it has not been loaded already.
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(any(test, feature = "test-support"), target_os = "linux"))]
 pub fn load_system_library() {
     // SAFETY: The function takes nothing, and only loads the library once.
     unsafe { ladybird_media_ffmpeg_load_system_library() };

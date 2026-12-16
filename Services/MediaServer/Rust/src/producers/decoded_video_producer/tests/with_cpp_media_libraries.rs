@@ -16,6 +16,8 @@ use libmedia_rust::monotonic_media_clock::MonotonicMediaClock;
 use libmedia_rust::sinks::displaying_video_sink::{DisplayingVideoSink, DisplayingVideoSinkEffect};
 use libmedia_rust::video_decoder::{DecodeCompletedCallback, StorageFreedCallback};
 use libmedia_rust::video_decoder_registry::VideoDecoderRegistration;
+#[cfg(target_os = "linux")]
+use libmediadecoders_rust::ffmpeg::ffmpeg_decoder_shim::load_system_library;
 
 // Presents one track whose coded frames come from one demuxer and then another, so that the codec of a track's
 // frames changes partway through as it does when a new initialization segment selects a different one.
@@ -419,6 +421,8 @@ fn decode_two_vp9_streams_in_sequence() -> DecodedFrameCounts {
 }
 
 fn has_h264_decoder() -> bool {
+    #[cfg(target_os = "linux")]
+    load_system_library();
     if video_decoder_capabilities(&ParsedCodec::new(CodecID::H264)).is_some() {
         return true;
     }
