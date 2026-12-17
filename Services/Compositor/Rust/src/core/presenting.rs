@@ -125,6 +125,7 @@ impl CompositorCore {
                 .layer_of(context_id)
                 .map(RemoteLayer::layer_of_context),
             raster: &self.raster,
+            raster_caches_of_contexts: &self.raster_caches_of_contexts,
             host: &self.host,
             now,
             has_gpu: self.has_gpu,

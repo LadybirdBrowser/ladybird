@@ -54,7 +54,7 @@ pub enum SurfaceSampling {
 }
 
 /// Whose resources a painting draws with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum PaintingResources {
     Page,

@@ -23,7 +23,10 @@ use crate::webgl::host::{ContextOptions, MappedMemory};
 use crate::webgl::replay::ReplayError;
 use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::commands::CanvasId;
-use libcompositing_rust::display_list::replay::{ReplayFrame, ReplayPainter, ReplaySelection, replay_display_list};
+use libcompositing_rust::display_list::raster_caches::RasterCaches;
+use libcompositing_rust::display_list::replay::{
+    ReplayCanvas, ReplayFrame, ReplayPainter, ReplaySelection, replay_display_list,
+};
 use libcompositing_rust::ipc_types::compositor_control_server::messages::{
     AwaitSynchronizedResizeFrame, BeginSynchronizedResize, BindPresentation, BindPresentationResponse,
     CommitSynchronizedResize, CreateRemoteLayer, CreateRemoteLayerResponse, DestroyRemoteLayer,
@@ -310,7 +313,14 @@ impl MessagesFromWebContent<'_> {
                 }
                 None => ReplaySelection::default(),
             };
-            replay_display_list(&tree, &storage, root_group_color, &frame, selection, start, painter);
+            replay_display_list(
+                &tree,
+                &storage,
+                root_group_color,
+                &frame,
+                selection,
+                ReplayCanvas::new(start, painter, &mut RasterCaches::default()),
+            );
         });
         Ok(success)
     }

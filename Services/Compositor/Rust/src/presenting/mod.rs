@@ -33,11 +33,12 @@ use layer_overlay::LayerOverlaySwitch;
 use layers::ContextLayers;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::display_list::layers::SpaceToFrame;
+use libcompositing_rust::display_list::raster_caches::RasterCaches;
 use libcompositing_rust::display_list::replay::{
     CompositedContexts, CompositedInto, CompositingInsideEffects, NoCompositedContexts, ReplayCanvas, ReplayFrame,
     ReplaySelection, ResolvedCompositedContext, composite_inside_effects, replay_display_list,
 };
-use libcompositing_rust::host::FfiRasterPainter;
+use libcompositing_rust::host::{FfiRaster, FfiRasterPainter};
 use libcompositing_rust::ipc_types::Compositing_CompositorLayersDescription as CompositorLayersDescription;
 use libcompositing_rust::scrolling::DisplayList;
 use libgfx_rust::{
@@ -45,6 +46,8 @@ use libgfx_rust::{
     enclosing_int_rect,
 };
 use pacing::PacedTickRequest;
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::io::Write;
 use std::rc::Rc;
 use tile_keying::{PendingTileKeying, TileKeyingAttempt};
@@ -82,6 +85,7 @@ pub struct PresentingEnvironment<'a> {
     /// The remote layer that the context belongs to, if it belongs to one.
     pub remote_layer: Option<LayerOfContext>,
     pub raster: &'a RasterHost,
+    pub raster_caches_of_contexts: &'a RasterCachesOfContexts,
     pub host: &'a Host,
     pub now: MonotonicTime,
     pub has_gpu: bool,
@@ -94,6 +98,43 @@ impl PresentingEnvironment<'_> {
         self.remote_layer
             .as_ref()
             .map(|remote_layer| &*remote_layer.window_server)
+    }
+
+    fn paint(
+        &self,
+        surface: &Rc<PaintingSurface>,
+        resources: PaintingResources,
+        allows_lcd_text: bool,
+        gain_map_headroom: Option<f32>,
+        paint: impl FnOnce(ReplayCanvas<'_, FfiRasterPainter>),
+    ) {
+        let key = (self.context_id, resources);
+        let mut raster_caches = self
+            .raster_caches_of_contexts
+            .0
+            .borrow_mut()
+            .remove(&key)
+            .unwrap_or_default();
+        self.raster.paint(
+            self.context_id,
+            surface,
+            resources,
+            allows_lcd_text,
+            gain_map_headroom,
+            |painter| paint(ReplayCanvas::new(painter.start, painter, &mut raster_caches)),
+        );
+        self.raster_caches_of_contexts.0.borrow_mut().insert(key, raster_caches);
+    }
+}
+
+#[derive(Default)]
+pub struct RasterCachesOfContexts(RefCell<HashMap<(CompositorContextId, PaintingResources), RasterCaches<FfiRaster>>>);
+
+impl RasterCachesOfContexts {
+    pub fn forget_context(&self, context_id: CompositorContextId) {
+        self.0
+            .borrow_mut()
+            .retain(|(cached_context_id, _), _| *cached_context_id != context_id);
     }
 }
 
@@ -1646,33 +1687,15 @@ impl ContextPresenting {
         target: &Rc<PaintingSurface>,
         frame_inputs: &FrameInputs,
     ) {
-        env.raster.paint(
-            env.context_id,
-            target,
-            PaintingResources::Overlays,
-            false,
-            None,
-            |painter| {
-                let start = painter.start;
-                frame_inputs.overlays.paint(&mut ReplayCanvas::new(painter, start));
-            },
-        );
+        env.paint(target, PaintingResources::Overlays, false, None, |mut canvas| {
+            frame_inputs.overlays.paint(&mut canvas);
+        });
         let Some(layer_overlay_frame) = self.layer_overlay.latest_frame() else {
             return;
         };
-        env.raster.paint(
-            env.context_id,
-            target,
-            PaintingResources::Overlays,
-            false,
-            None,
-            |painter| {
-                let start = painter.start;
-                layer_overlay_frame
-                    .records
-                    .paint(&mut ReplayCanvas::new(painter, start));
-            },
-        );
+        env.paint(target, PaintingResources::Overlays, false, None, |mut canvas| {
+            layer_overlay_frame.records.paint(&mut canvas);
+        });
     }
 
     /// Until when the compositor layers overlay needs frames without anything else changing.
@@ -1709,13 +1732,12 @@ pub(crate) fn replay_with_scroll_offsets(
         display_list.compatible_visual_context_tree_structural_epoch(),
         frame_inputs.visual_context_tree.structural_epoch
     );
-    env.raster.paint(
-        env.context_id,
+    env.paint(
         target,
         PaintingResources::Page,
         selection.allows_lcd_text,
         selection.gain_map_headroom,
-        |painter| {
+        |canvas| {
             let replay_frame = ReplayFrame {
                 scroll_offsets,
                 scrollbars: &frame_inputs.scrollbars,
@@ -1730,8 +1752,7 @@ pub(crate) fn replay_with_scroll_offsets(
                 display_list.root_group_color(),
                 &replay_frame,
                 selection,
-                painter.start,
-                painter,
+                canvas,
             );
         },
     );
@@ -1748,33 +1769,25 @@ pub(crate) fn composite_inside_effects_of_frame(
 ) {
     let frame_inputs = frame.frame_inputs;
     let display_list = frame.display_list;
-    env.raster.paint(
-        env.context_id,
-        target,
-        PaintingResources::Page,
-        false,
-        None,
-        |painter| {
-            let replay_frame = ReplayFrame {
-                scroll_offsets: frame_inputs.presented_scroll_state_snapshot.device_offsets(),
-                scrollbars: &frame_inputs.scrollbars,
-                time_ns: frame_inputs.painted_at.nanoseconds(),
-                composited_contexts: env.nested_contexts,
-            };
-            let storage = display_list.storage();
-            let tree = &frame_inputs.visual_context_tree;
-            composite_inside_effects(
-                tree,
-                storage,
-                display_list.root_group_color(),
-                &replay_frame,
-                composited_into,
-                painter.start,
-                painter,
-                composite,
-            );
-        },
-    );
+    env.paint(target, PaintingResources::Page, false, None, |canvas| {
+        let replay_frame = ReplayFrame {
+            scroll_offsets: frame_inputs.presented_scroll_state_snapshot.device_offsets(),
+            scrollbars: &frame_inputs.scrollbars,
+            time_ns: frame_inputs.painted_at.nanoseconds(),
+            composited_contexts: env.nested_contexts,
+        };
+        let storage = display_list.storage();
+        let tree = &frame_inputs.visual_context_tree;
+        composite_inside_effects(
+            tree,
+            storage,
+            display_list.root_group_color(),
+            &replay_frame,
+            composited_into,
+            canvas,
+            composite,
+        );
+    });
 }
 
 #[cfg(test)]

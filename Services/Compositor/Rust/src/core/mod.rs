@@ -24,7 +24,7 @@ use crate::host::{
 };
 use crate::overlays::UIOverlays;
 use crate::prepared_web_content::PreparedWebContentMessage;
-use crate::presenting::ContextPresenting;
+use crate::presenting::{ContextPresenting, RasterCachesOfContexts};
 use crate::raster_host::{FfiDrawnResources, RasterHost};
 use crate::remote_layers::RemoteLayers;
 use crate::surfaces::painting_surface::PaintingSurface;
@@ -45,6 +45,7 @@ use std::sync::Arc;
 pub struct CompositorCore {
     host: Rc<Host>,
     raster: RasterHost,
+    raster_caches_of_contexts: RasterCachesOfContexts,
     has_gpu: bool,
     contexts: HashMap<CompositorContextId, RefCell<ContextState>>,
     presenting: HashMap<CompositorContextId, RefCell<ContextPresenting>>,
@@ -179,6 +180,7 @@ impl CompositorCore {
         Self {
             host,
             raster,
+            raster_caches_of_contexts: RasterCachesOfContexts::default(),
             has_gpu,
             contexts: HashMap::new(),
             presenting: HashMap::new(),
@@ -277,6 +279,7 @@ impl CompositorCore {
         }
         self.contexts.remove(&context_id);
         self.presenting.remove(&context_id);
+        self.raster_caches_of_contexts.forget_context(context_id);
         self.remote_layers.borrow_mut().context_destroyed(context_id);
         self.host
             .destroy_timers(|timer| matches!(timer, Timer::Context(id, _) if *id == context_id));

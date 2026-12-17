@@ -13,6 +13,7 @@ use libgfx_rust::{
     IntRect, IntSize, ScalingMode, WindingRule,
 };
 use std::ffi::c_void;
+use std::ptr::NonNull;
 
 /// A rect fill whose color the replay resolved for the frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,19 +70,6 @@ pub struct SurfaceDraw {
     pub filtered: bool,
 }
 
-/// A raster of tile records that a command repeats, or that a pattern paints with. A cacheable raster stays the same
-/// for as long as its key does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub struct TileRaster {
-    pub key: u64,
-    pub size: IntSize,
-    /// How many raster pixels the tile has for each pixel of `size`: a power of two, at which the raster has a pixel
-    /// for each pixel of the canvas that shows it.
-    pub raster_scale: i32,
-    pub cacheable: bool,
-}
-
 /// Where the records of an SVG image are painted, and the size they were recorded at. The records stay the same for as
 /// long as the id does.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -98,6 +86,18 @@ pub struct VectorImagePlacement {
     pub apply_force_dark: bool,
 }
 
+pub struct FfiRaster {
+    raster: NonNull<c_void>,
+    release_raster: unsafe extern "C" fn(*mut c_void),
+}
+
+impl Drop for FfiRaster {
+    fn drop(&mut self) {
+        // SAFETY: The raster holds the one reference that the C++ painter handed over with it.
+        unsafe { (self.release_raster)(self.raster.as_ptr()) };
+    }
+}
+
 /// The matrix of the canvas of a target and the bounds of its clip, in pixels of the target, where a paint begins.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
@@ -109,7 +109,7 @@ pub struct CanvasAtStart {
 
 /// The raster primitives the replay drives a C++ painter through. The painter knows nothing of the visual context
 /// tree, of scroll offsets or of the frame: every value it gets is resolved for what it draws. It answers nothing but
-/// whether it drew a vector image from a raster.
+/// the rasters it makes, and whether it drew a vector image from a raster.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct FfiRasterPainter {
@@ -132,18 +132,16 @@ pub struct FfiRasterPainter {
     pub fill_rect_with_rounded_corners: unsafe extern "C" fn(*mut c_void, *const ResolvedFillRectWithRoundedCorners),
     pub stroke_rect: unsafe extern "C" fn(*mut c_void, *const ResolvedStrokeRect),
     pub draw_composited_context: unsafe extern "C" fn(*mut c_void, *const CompositedContextDraw),
-    /// Plays a command that draws with a raster of a tile. Arguments: the command type, the payload with its size, the
-    /// tile, and what paints the tile with the context that it takes. A painter that holds no raster of the tile makes
-    /// one, and calls that with a painter of the raster, which it made for the call.
-    pub play_command_with_tile: unsafe extern "C" fn(
+    pub make_raster: unsafe extern "C" fn(
         *mut c_void,
-        DisplayListCommandType,
-        *const u8,
-        usize,
-        *const TileRaster,
+        IntSize,
+        *const CanvasAtStart,
         unsafe extern "C" fn(*mut c_void, *mut FfiRasterPainter),
         *mut c_void,
-    ),
+    ) -> *mut c_void,
+    pub play_command_with_raster:
+        unsafe extern "C" fn(*mut c_void, DisplayListCommandType, *const u8, usize, *mut c_void),
+    pub release_raster: unsafe extern "C" fn(*mut c_void),
     /// Draws a vector image from a raster of its records. Arguments: the placement, whether a raster may be made of
     /// records that the painter holds none of, and what paints the records with the context that it takes. A painter
     /// that makes the raster calls that with a painter of the raster, which it made for the call. Answers whether
@@ -176,6 +174,8 @@ unsafe extern "C" fn paint_raster_through_its_painter(paint_raster: *mut c_void,
 }
 
 impl ReplayPainter for FfiRasterPainter {
+    type Raster = FfiRaster;
+
     fn set_matrix(&mut self, matrix: &FloatMatrix4x4) {
         // SAFETY: The C++ painter reads the matrix synchronously.
         unsafe { (self.set_matrix)(self.context, matrix) };
@@ -247,25 +247,37 @@ impl ReplayPainter for FfiRasterPainter {
         unsafe { (self.draw_composited_context)(self.context, draw) };
     }
 
-    fn play_command_with_tile(
+    fn make_raster(
+        &mut self,
+        size: IntSize,
+        start: CanvasAtStart,
+        mut paint: PaintRaster<'_, Self>,
+    ) -> Option<FfiRaster> {
+        // SAFETY: The C++ painter reads the canvas, and has the raster painted, before it returns.
+        let raster = unsafe {
+            (self.make_raster)(
+                self.context,
+                size,
+                &raw const start,
+                paint_raster_through_its_painter,
+                (&raw mut paint).cast(),
+            )
+        };
+        Some(FfiRaster {
+            raster: NonNull::new(raster)?,
+            release_raster: self.release_raster,
+        })
+    }
+
+    fn play_command_with_raster(
         &mut self,
         command_type: DisplayListCommandType,
         payload: &[u8],
-        tile: &TileRaster,
-        mut paint_tile: PaintRaster<'_, Self>,
+        raster: Option<&FfiRaster>,
     ) {
-        // SAFETY: The C++ painter reads the payload and the tile, and has the tile painted, before it returns.
-        unsafe {
-            (self.play_command_with_tile)(
-                self.context,
-                command_type,
-                payload.as_ptr(),
-                payload.len(),
-                tile,
-                paint_raster_through_its_painter,
-                (&raw mut paint_tile).cast(),
-            );
-        };
+        let raster = raster.map_or(std::ptr::null_mut(), |raster| raster.raster.as_ptr());
+        // SAFETY: The raster is live or null, and the C++ painter reads the payload synchronously.
+        unsafe { (self.play_command_with_raster)(self.context, command_type, payload.as_ptr(), payload.len(), raster) };
     }
 
     fn draw_vector_image_from_raster(
