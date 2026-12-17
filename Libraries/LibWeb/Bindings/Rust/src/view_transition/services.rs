@@ -6,17 +6,15 @@
 
 use core::ffi::c_void;
 
-use ak::Utf16FlyString;
+use ak::{Utf16FlyString, Utf16String};
 
-use crate::bindings::interface::{Ref, cell_from_abi};
-use crate::css::css_style_sheet::CSSStyleSheet;
 use crate::dom::document::CppDocument;
 use crate::dom::element::CppElement;
 use crate::html::navigable::CppNavigable;
 
 unsafe extern "C" {
     fn web_dom_document_ensure_dynamic_view_transition_style_sheet(document: *mut c_void);
-    fn web_dom_document_dynamic_view_transition_style_sheet(document: *mut c_void) -> *mut c_void;
+    fn web_dom_document_set_dynamic_view_transition_style_sheet_rules(document: *mut c_void, rules: usize);
     fn web_dom_document_set_rendering_suppression_for_view_transitions(document: *mut c_void, value: bool);
     fn web_view_transition_document_set_captured_classes(
         document: *mut c_void,
@@ -55,10 +53,13 @@ impl CppDocument {
         unsafe { web_dom_document_ensure_dynamic_view_transition_style_sheet(self.as_ptr()) };
     }
 
+    /// Replaces the rules of the dynamic view transition style sheet with those `rules` is the text of.
     /// https://drafts.csswg.org/css-view-transitions-1/#document-dynamic-view-transition-style-sheet
-    pub(super) fn dynamic_view_transition_style_sheet(&self) -> Ref<CSSStyleSheet> {
-        // SAFETY: The Document is live, and LibWeb returns the live cell of a CSSStyleSheet.
-        unsafe { cell_from_abi(web_dom_document_dynamic_view_transition_style_sheet(self.as_ptr())) }
+    pub(super) fn set_dynamic_view_transition_style_sheet_rules(&self, rules: Utf16String) {
+        // SAFETY: The Document is live and has the style sheet, and the text is handed over.
+        unsafe {
+            web_dom_document_set_dynamic_view_transition_style_sheet_rules(self.as_ptr(), rules.into_raw());
+        }
     }
 
     /// https://drafts.csswg.org/css-view-transitions-1/#document-rendering-suppression-for-view-transitions

@@ -16,6 +16,7 @@ use libweb_rust::dom::node_class::node_classes;
 use libweb_rust::typed_om::serialize_an_identifier;
 
 use super::services::Size;
+use crate::bindings::WebIdlResult;
 use crate::bindings::callback::PromiseCallbackFunction;
 use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::interface::{
@@ -23,12 +24,9 @@ use crate::bindings::interface::{
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::{
-    self, BrandedCallContext, ReactionSteps, StoredPromise, StoredValue, Value, on_main_thread, with_call_context,
+    self, BrandedCallContext, ReactionSteps, StoredPromise, StoredValue, Value, on_main_thread,
 };
-use crate::bindings::{Exception, WebIdlResult};
-use crate::css::css_keyframes_rule::CSSKeyframesRule;
-use crate::css::css_rule::AnyCSSRule;
-use crate::css::css_style_rule::CSSStyleRule;
+use crate::css::css_rule::RuleText;
 use crate::dom::document::CppDocument;
 use crate::dom::element::CppElement;
 use crate::dom::node::node_of;
@@ -123,11 +121,9 @@ struct CapturedElement {
     #[gc(untraced)]
     class_list: Vec<Utf16FlyString>,
 
-    group_keyframes: Option<Ref<CSSKeyframesRule>>,
-    group_animation_name_rule: Option<Ref<CSSStyleRule>>,
-    group_styles_rule: Option<Ref<CSSStyleRule>>,
-    image_pair_isolation_rule: Option<Ref<CSSStyleRule>>,
-    image_animation_name_rule: Option<Ref<CSSStyleRule>>,
+    /// The size that the group styles rule gives the group, or none while there is no such rule.
+    #[gc(untraced)]
+    group_styles_size: Option<Size>,
 }
 
 // https://drafts.csswg.org/css-view-transitions-1/#viewtransition-phase
@@ -182,6 +178,14 @@ pub(crate) struct ViewTransition {
     // https://drafts.csswg.org/css-view-transitions-1/#viewtransition-initial-snapshot-containing-block-size
     #[gc(untraced)]
     initial_snapshot_containing_block_size: Cell<Option<Size>>,
+
+    /// The style definitions of all captured elements, as the text of their rules, without the group styles rules.
+    #[gc(untraced)]
+    setup_rules: RefCell<Utf16String>,
+
+    /// Whether the dynamic view transition style sheet holds the style definitions as they are now.
+    #[gc(untraced)]
+    dynamic_style_sheet_is_current: Cell<bool>,
 }
 
 impl Wrappable for ViewTransition {}
@@ -212,6 +216,8 @@ impl ViewTransition {
                 None,
             )),
             initial_snapshot_containing_block_size: Cell::new(None),
+            setup_rules: RefCell::default(),
+            dynamic_style_sheet_is_current: Cell::new(true),
         })
     }
 
@@ -619,8 +625,12 @@ impl ViewTransition {
 
         let mut transition_root_pseudo_element = self.transition_root_pseudo_element.borrow_mut();
 
+        // OPTIMIZATION: Appending a rule to a style sheet makes the style engine go over all of its rules, so the rules
+        //               of all captured elements are written at once, as the pseudo-element styles are updated.
+        let mut rules = RuleText::default();
+
         // 3. For each transitionName → capturedElement of transition’s named elements:
-        for (transition_name, captured_element) in self.named_elements.borrow_mut(vm).iter_mut() {
+        for (transition_name, captured_element) in self.named_elements.borrow().iter() {
             // NB: The name is an arbitrary identifier, which must be escaped where it goes into CSS text.
             let serialized_transition_name = serialize_an_identifier(&utf16_formatted("{}", &[transition_name]));
             let serialized_keyframes_name = serialize_an_identifier(&utf16_formatted(
@@ -677,16 +687,13 @@ impl ViewTransition {
                 //       animation-name: -ua-view-transition-fade-in;
                 //     }
                 // NOTE: The above code example contains variables to be replaced.
-                captured_element.image_animation_name_rule = Some(self.append_style_rule(
-                    vm,
-                    &utf16_formatted(
-                        "
-                        :root::view-transition-new({}) {
-                            animation-name: -ua-view-transition-fade-in;
-                        }
-                        ",
-                        &[&serialized_transition_name],
-                    ),
+                rules.push(&utf16_formatted(
+                    "
+                    :root::view-transition-new({}) {
+                        animation-name: -ua-view-transition-fade-in;
+                    }
+                    ",
+                    &[&serialized_transition_name],
                 ));
             }
 
@@ -701,16 +708,13 @@ impl ViewTransition {
                 //       animation-name: -ua-view-transition-fade-out;
                 //     }
                 // NOTE: The above code example contains variables to be replaced.
-                captured_element.image_animation_name_rule = Some(self.append_style_rule(
-                    vm,
-                    &utf16_formatted(
-                        "
-                        :root::view-transition-old({}) {
-                            animation-name: -ua-view-transition-fade-out;
-                        }
-                        ",
-                        &[&serialized_transition_name],
-                    ),
+                rules.push(&utf16_formatted(
+                    "
+                    :root::view-transition-old({}) {
+                        animation-name: -ua-view-transition-fade-out;
+                    }
+                    ",
+                    &[&serialized_transition_name],
                 ));
             }
 
@@ -739,25 +743,19 @@ impl ViewTransition {
                 // NOTE: The above code example contains variables to be replaced.
                 // FIXME: The transform and the backdrop-filter should be the serialized variables, and the width and the
                 //        height should have a unit.
-                let AnyCSSRule::CSSKeyframesRule(group_keyframes) = self.append_rule(
-                    vm,
-                    &utf16_formatted(
-                        "
-                        @keyframes {} {
-                            from {
-                                transform: transform;
-                                width: {};
-                                height: {};
-                                backdrop-filter: backdrop_filter;
-                            }
+                rules.push(&utf16_formatted(
+                    "
+                    @keyframes {} {
+                        from {
+                            transform: transform;
+                            width: {};
+                            height: {};
+                            backdrop-filter: backdrop_filter;
                         }
-                        ",
-                        &[&serialized_keyframes_name, &width, &height],
-                    ),
-                ) else {
-                    unreachable!("the text is that of a @keyframes rule");
-                };
-                captured_element.group_keyframes = Some(group_keyframes);
+                    }
+                    ",
+                    &[&serialized_keyframes_name, &width, &height],
+                ));
 
                 // 6. Set capturedElement’s group animation name rule to a new CSSStyleRule representing the following
                 //    CSS, and append it to document’s dynamic view transition style sheet:
@@ -765,16 +763,13 @@ impl ViewTransition {
                 //       animation-name: -ua-view-transition-group-anim-transitionName;
                 //     }
                 // NOTE: The above code example contains variables to be replaced.
-                captured_element.group_animation_name_rule = Some(self.append_style_rule(
-                    vm,
-                    &utf16_formatted(
-                        "
-                        :root::view-transition-group({}) {
-                            animation-name: {};
-                        }
-                        ",
-                        &[&serialized_transition_name, &serialized_keyframes_name],
-                    ),
+                rules.push(&utf16_formatted(
+                    "
+                    :root::view-transition-group({}) {
+                        animation-name: {};
+                    }
+                    ",
+                    &[&serialized_transition_name, &serialized_keyframes_name],
                 ));
 
                 // 7. Set capturedElement’s image pair isolation rule to a new CSSStyleRule representing the following CSS,
@@ -783,16 +778,13 @@ impl ViewTransition {
                 //       isolation: isolate;
                 //     }
                 // NOTE: The above code example contains variables to be replaced.
-                captured_element.image_pair_isolation_rule = Some(self.append_style_rule(
-                    vm,
-                    &utf16_formatted(
-                        "
-                        :root::view-transition-image-pair({}) {
-                            isolation: isolate;
-                        }
-                        ",
-                        &[&serialized_transition_name],
-                    ),
+                rules.push(&utf16_formatted(
+                    "
+                    :root::view-transition-image-pair({}) {
+                        isolation: isolate;
+                    }
+                    ",
+                    &[&serialized_transition_name],
                 ));
 
                 // 8. Set capturedElement’s image animation name rule to a new CSSStyleRule representing the following
@@ -806,26 +798,22 @@ impl ViewTransition {
                 // NOTE: The above code example contains variables to be replaced.
                 // NOTE: mix-blend-mode: plus-lighter ensures that the blending of identical pixels from the old and new
                 //       images results in the same color value as those pixels, and achieves a “correct” cross-fade.
-                // AD-HOC: We can't use the given CSS exactly since it is two rules, not one.
-                //         Instead we turn it into one rule, with both of them nested inside.
-                captured_element.image_animation_name_rule = Some(self.append_style_rule(
-                    vm,
-                    &utf16_formatted(
-                        "
-                        :root {
-                            &::view-transition-old({}) {
-                                animation-name: -ua-view-transition-fade-out, -ua-mix-blend-mode-plus-lighter;
-                            }
-                            &::view-transition-new({}) {
-                                animation-name: -ua-view-transition-fade-in, -ua-mix-blend-mode-plus-lighter;
-                            }
-                        }
-                        ",
-                        &[&serialized_transition_name, &serialized_transition_name],
-                    ),
+                rules.push(&utf16_formatted(
+                    "
+                    :root::view-transition-old({}) {
+                        animation-name: -ua-view-transition-fade-out, -ua-mix-blend-mode-plus-lighter;
+                    }
+                    :root::view-transition-new({}) {
+                        animation-name: -ua-view-transition-fade-in, -ua-mix-blend-mode-plus-lighter;
+                    }
+                    ",
+                    &[&serialized_transition_name, &serialized_transition_name],
                 ));
             }
         }
+
+        self.setup_rules.replace(rules.finish());
+        self.dynamic_style_sheet_is_current.set(false);
     }
 
     // https://drafts.csswg.org/css-view-transitions-1/#call-the-update-callback
@@ -1044,9 +1032,6 @@ impl ViewTransition {
 
         // 1. For each transitionName → capturedElement of transition’s named elements:
         for (transition_name, captured_element) in self.named_elements.borrow_mut(vm).iter_mut() {
-            // NB: The name is an arbitrary identifier, which must be escaped where it goes into CSS text.
-            let serialized_transition_name = serialize_an_identifier(&utf16_formatted("{}", &[transition_name]));
-
             // 1. Let width, height, transform, writingMode, direction, textOrientation, mixBlendMode, backdropFilter and
             //    colorScheme be null.
             // FIXME: Add all of them but the width and the height.
@@ -1141,54 +1126,15 @@ impl ViewTransition {
                 }
             };
 
-            match captured_element.group_styles_rule {
-                // 4. If capturedElement’s group styles rule is null, then set capturedElement’s group styles rule to a new
-                //    CSSStyleRule representing the following CSS, and append it to transition’s relevant global object’s
-                //    associated document’s dynamic view transition style sheet.
-                //     :root::view-transition-group(transitionName) {
-                //       width: width;
-                //       height: height;
-                //       transform: transform;
-                //       writing-mode: writingMode;
-                //       direction: direction;
-                //       text-orientation: textOrientation;
-                //       mix-blend-mode: mixBlendMode;
-                //       backdrop-filter: backdropFilter;
-                //       color-scheme: colorScheme;
-                //     }
-                // NOTE: The above code example contains variables to be replaced.
-                // FIXME: All of the values should be the serialized variables, and the width and the height should have a
-                //        unit.
-                None => {
-                    captured_element.group_styles_rule = Some(self.append_style_rule(
-                        vm,
-                        &utf16_formatted(
-                            "
-                            :root::view-transition-group({}) {
-                                width: {};
-                                height: {};
-                                transform: transform;
-                                writing-mode: writing_mode;
-                                direction: direction;
-                                text-orientation: text_orientation;
-                                mix-blend-mode: mix_blend_mode;
-                                backdrop-filter: backdrop_filter;
-                                color-scheme: color_scheme;
-                            }
-                            ",
-                            &[&serialized_transition_name, &width, &height],
-                        ),
-                    ));
-                }
-
-                // Otherwise, update capturedElement’s group styles rule to match the following CSS:
-                // FIXME: Update the declarations as well.
-                Some(group_styles_rule) => {
-                    group_styles_rule.replace_selectors(&utf16_formatted(
-                        ":root::view-transition-group({})",
-                        &[&serialized_transition_name],
-                    ));
-                }
+            // 4. If capturedElement’s group styles rule is null, then set capturedElement’s group styles rule to a new
+            //    CSSStyleRule representing the following CSS, and append it to transition’s relevant global object’s
+            //    associated document’s dynamic view transition style sheet.
+            //    Otherwise, update capturedElement’s group styles rule to match the following CSS:
+            // NB: write_the_dynamic_style_sheet() has the CSS.
+            let group_styles_size = Some(Size { width, height });
+            if captured_element.group_styles_size != group_styles_size {
+                captured_element.group_styles_size = group_styles_size;
+                self.dynamic_style_sheet_is_current.set(false);
             }
 
             // 5. If capturedElement’s new element is not null, then:
@@ -1205,6 +1151,10 @@ impl ViewTransition {
                 }
             }
         }
+
+        if !self.dynamic_style_sheet_is_current.replace(true) {
+            self.write_the_dynamic_style_sheet();
+        }
         Ok(())
     }
 
@@ -1218,6 +1168,8 @@ impl ViewTransition {
         // 2. Assert: document’s active view transition is transition.
         assert!(document.active_view_transition() == Some(*this));
 
+        let mut has_style_definitions = false;
+
         // 3. For each capturedElement of transition’s named elements' values:
         for captured_element in this.named_elements.borrow().values() {
             // 1. If capturedElement’s new element is not null, then set capturedElement’s new element’s captured in a
@@ -1227,18 +1179,13 @@ impl ViewTransition {
             }
 
             // 2. For each style of capturedElement’s style definitions:
-            let style_definitions = [
-                captured_element.group_keyframes.map(AnyCSSRule::CSSKeyframesRule),
-                captured_element.group_animation_name_rule.map(AnyCSSRule::CSSStyleRule),
-                captured_element.group_styles_rule.map(AnyCSSRule::CSSStyleRule),
-                captured_element.image_pair_isolation_rule.map(AnyCSSRule::CSSStyleRule),
-                captured_element.image_animation_name_rule.map(AnyCSSRule::CSSStyleRule),
-            ];
-            for style in style_definitions.into_iter().flatten() {
-                // 1. If style is not null, and style is in document’s dynamic view transition style sheet, then remove
-                //    style from document’s dynamic view transition style sheet.
-                this.remove_rule(vm, style);
-            }
+            //     1. If style is not null, and style is in document’s dynamic view transition style sheet, then remove
+            //        style from document’s dynamic view transition style sheet.
+            // NB: The style sheet holds nothing but the style definitions of this transition.
+            has_style_definitions |= captured_element.group_styles_size.is_some();
+        }
+        if has_style_definitions {
+            document.set_dynamic_view_transition_style_sheet_rules(Utf16String::default());
         }
 
         // NB: With no captured element, the classes of a named view transition pseudo-element selector match nothing.
@@ -1271,35 +1218,53 @@ impl ViewTransition {
             .snapshot_containing_block_size()
     }
 
-    fn append_rule(&self, vm: &Vm, rule: &Utf16String) -> AnyCSSRule {
-        let stylesheet = self.document.dynamic_view_transition_style_sheet();
-        with_call_context(vm, self.relevant_realm(), |cx| {
-            let rules = stylesheet.css_rules(cx)?;
-            let index = stylesheet.insert_rule(cx, rule.clone(), rules.length(cx)?)?;
-            Ok(rules.rule_at(vm, index as usize))
-        })
-        .unwrap_or_else(|_: Exception| unreachable!("the rule is valid, and the style sheet can be modified"))
-    }
+    /// Replaces the rules of the dynamic view transition style sheet with the style definitions of all captured elements.
+    fn write_the_dynamic_style_sheet(&self) {
+        let mut rules = RuleText::default();
+        rules.push(&self.setup_rules.borrow());
 
-    fn append_style_rule(&self, vm: &Vm, rule: &Utf16String) -> Ref<CSSStyleRule> {
-        let AnyCSSRule::CSSStyleRule(style_rule) = self.append_rule(vm, rule) else {
-            unreachable!("the text is that of a style rule");
-        };
-        style_rule
-    }
+        for (transition_name, captured_element) in self.named_elements.borrow().iter() {
+            let Some(Size { width, height }) = captured_element.group_styles_size else {
+                continue;
+            };
+            // NB: The name is an arbitrary identifier, which must be escaped where it goes into CSS text.
+            let serialized_transition_name = serialize_an_identifier(&utf16_formatted("{}", &[transition_name]));
 
-    fn remove_rule(&self, vm: &Vm, rule: AnyCSSRule) {
-        let stylesheet = self.document.dynamic_view_transition_style_sheet();
-        with_call_context(vm, self.relevant_realm(), |cx| {
-            let rules = stylesheet.css_rules(cx)?;
-            for index in 0..rules.length(cx)? {
-                if rules.rule_at(vm, index as usize).cell() == rule.cell() {
-                    return stylesheet.delete_rule(cx, index);
+            // https://drafts.csswg.org/css-view-transitions-1/#update-pseudo-element-styles
+            //     :root::view-transition-group(transitionName) {
+            //       width: width;
+            //       height: height;
+            //       transform: transform;
+            //       writing-mode: writingMode;
+            //       direction: direction;
+            //       text-orientation: textOrientation;
+            //       mix-blend-mode: mixBlendMode;
+            //       backdrop-filter: backdropFilter;
+            //       color-scheme: colorScheme;
+            //     }
+            // NOTE: The above code example contains variables to be replaced.
+            // FIXME: All of the values should be the serialized variables, and the width and the height should have a
+            //        unit.
+            rules.push(&utf16_formatted(
+                "
+                :root::view-transition-group({}) {
+                    width: {};
+                    height: {};
+                    transform: transform;
+                    writing-mode: writing_mode;
+                    direction: direction;
+                    text-orientation: text_orientation;
+                    mix-blend-mode: mix_blend_mode;
+                    backdrop-filter: backdrop_filter;
+                    color-scheme: color_scheme;
                 }
-            }
-            Ok(())
-        })
-        .unwrap_or_else(|_: Exception| unreachable!("the rule is in the style sheet, which can be modified"));
+                ",
+                &[&serialized_transition_name, &width, &height],
+            ));
+        }
+
+        self.document
+            .set_dynamic_view_transition_style_sheet_rules(rules.finish());
     }
 }
 
