@@ -1,0 +1,3 @@
+while deferred script is pending: interactive
+declared after replacement DOMContentLoaded: yes
+injected after replacement DOMContentLoaded: yes

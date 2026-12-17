@@ -77,8 +77,6 @@ browser.webRequest.onBeforeRequest.addListener(
     { urls: ["*://*.unload.localhost/*"] }
 );
 
-// Puts a script into the tab of a request that names the ID of this extension with "inject", to run once its page is
-// complete, and then requests the URL that "injected" names, once the browser has taken the injection.
 browser.webRequest.onBeforeRequest.addListener(
     async details => {
         const parameters = new URL(details.url).searchParams;

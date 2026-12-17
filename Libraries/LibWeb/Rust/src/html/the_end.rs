@@ -978,6 +978,19 @@ pub extern "C" fn rust_html_the_end_schedule_progress_check(document: &NodeCell)
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn rust_html_the_end_has_dispatched_dom_content_loaded(document: &NodeCell) -> bool {
+    let document = node_of(document);
+    let core = document.document_core();
+    core.parser_end_state().get().is_some_and(|state| {
+        state.parser_generation == core.parser_generation()
+            && matches!(
+                state.phase.get(),
+                Phase::WaitingForASAPScripts | Phase::WaitingForLoadEventDelay | Phase::Completed
+            )
+    })
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn rust_html_stop_loading_after_parsing(document: &NodeCell) {
     if let Some(state) = node_of(document).document_core().parser_end_state().get() {
         abort(document);

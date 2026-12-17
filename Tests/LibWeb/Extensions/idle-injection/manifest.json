@@ -1,0 +1,15 @@
+{
+    "manifest_version": 2,
+    "name": "Idle injection",
+    "version": "1.0",
+    "permissions": ["webNavigation", "webRequest", "http://idle-injection.localhost/*"],
+    "background": { "scripts": ["background.js"] },
+    "content_scripts": [
+        {
+            "matches": ["http://idle-injection.localhost/*"],
+            "all_frames": true,
+            "run_at": "document_idle",
+            "js": ["idle.js"]
+        }
+    ]
+}

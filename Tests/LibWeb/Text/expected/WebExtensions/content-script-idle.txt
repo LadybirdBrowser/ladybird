@@ -1,0 +1,3 @@
+idle: interactive, after DOMContentLoaded: yes
+tabs.executeScript: interactive
+runs at load: 1
