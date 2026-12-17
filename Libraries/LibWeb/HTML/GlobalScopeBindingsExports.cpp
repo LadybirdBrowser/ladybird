@@ -48,10 +48,8 @@
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerRegistration.h>
 #include <LibWeb/Speech/SpeechSynthesis.h>
-#include <LibWeb/TrustedTypes/TrustedScript.h>
 #include <LibWeb/TrustedTypes/TrustedTypePolicyFactory.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
-#include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/HTML/SandboxingFlagSet.h>
 
@@ -130,12 +128,6 @@ enum class GlobalScopeString : u8 {
     WorkerName,
 };
 
-enum class TimerHandlerKind : u8 {
-    String,
-    Function,
-    TrustedScript,
-};
-
 static Window& as_window(DOM::EventTarget* target)
 {
     return static_cast<Window&>(*target);
@@ -209,9 +201,6 @@ Selection::Selection* web_html_window_get_selection(DOM::EventTarget*);
 void web_html_window_did_request_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_window_did_cancel_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_run_animation_frame_steps(GC::Function<void(double)>&, double now);
-EnvironmentSettingsObject* web_html_global_scope_relevant_settings_object(DOM::EventTarget*, bool is_window);
-bool web_html_global_scope_set_timer(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, TimerHandlerKind, FlatPtr string, void* handler, i32 timeout, GC::Cell* arguments, bool repeat, GC::Cell* world_realm, i32* id);
-void web_html_global_scope_clear_timer(DOM::EventTarget*, bool is_window, i32 id, bool repeat);
 bool web_html_worker_global_scope_import_scripts(DOM::RustFFI::HookException*, DOM::EventTarget*, FlatPtr const* urls, size_t count, bool (*run_classic_script)(void*, ClassicScript&), void* context);
 MessagePort* web_html_dedicated_worker_global_scope_internal_port(DOM::EventTarget*);
 void web_html_worker_global_scope_close(DOM::EventTarget*, bool is_dedicated);
@@ -547,42 +536,6 @@ void web_html_window_did_cancel_animation_frame(DOM::EventTarget* target, size_t
 void web_html_run_animation_frame_steps(GC::Function<void(double)>& steps, double now)
 {
     steps.function()(now);
-}
-
-EnvironmentSettingsObject* web_html_global_scope_relevant_settings_object(DOM::EventTarget* target, bool is_window)
-{
-    return &relevant_settings_object(as_window_or_worker_global_scope(target, is_window));
-}
-
-bool web_html_global_scope_set_timer(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, bool is_window, TimerHandlerKind kind, FlatPtr string, void* handler, i32 timeout, GC::Cell* arguments, bool repeat, GC::Cell* world_realm, i32* id)
-{
-    *id = 0;
-    TimerHandler timer_handler = [&]() -> TimerHandler {
-        switch (kind) {
-        case TimerHandlerKind::String:
-            return Utf16String::from_raw(string);
-        case TimerHandlerKind::Function:
-            return GC::Ref { *static_cast<WebIDL::CallbackType*>(handler) };
-        case TimerHandlerKind::TrustedScript:
-            return GC::Ref { *static_cast<TrustedTypes::TrustedScript*>(handler) };
-        }
-        VERIFY_NOT_REACHED();
-    }();
-    auto& global_scope = as_window_or_worker_global_scope(target, is_window);
-    auto result = repeat ? global_scope.set_interval(move(timer_handler), timeout, arguments, world_realm)
-                         : global_scope.set_timeout(move(timer_handler), timeout, arguments, world_realm);
-    if (!DOM::completed_normally(*exception, result))
-        return false;
-    *id = result.release_value();
-    return true;
-}
-
-void web_html_global_scope_clear_timer(DOM::EventTarget* target, bool is_window, i32 id, bool repeat)
-{
-    auto& global_scope = as_window_or_worker_global_scope(target, is_window);
-    if (repeat)
-        return global_scope.clear_interval(id);
-    global_scope.clear_timeout(id);
 }
 
 bool web_html_worker_global_scope_import_scripts(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, FlatPtr const* urls, size_t count, bool (*run_classic_script)(void*, ClassicScript&), void* context)

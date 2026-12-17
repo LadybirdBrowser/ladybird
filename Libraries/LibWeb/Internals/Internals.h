@@ -418,10 +418,6 @@ public:
     void set_preferred_color_scheme(Utf16String const& color_scheme);
     void set_page_focus(bool has_focus);
     void set_system_visibility_state(Utf16String const& state);
-    void set_hidden_document_timer_wake_up_interval(double milliseconds);
-    void set_hidden_document_intensive_timer_throttling(double wake_up_interval, double grace_period_once_loaded, double grace_period_while_loading);
-    size_t active_timer_count(HTML::Window&);
-    Vector<i32> active_timer_ids(HTML::Window&);
     WebIDL::UnsignedLongLong task_queue_length();
     GC::Ptr<DOM::Node> active_favicon();
     Utf16String canvas_color_scheme();

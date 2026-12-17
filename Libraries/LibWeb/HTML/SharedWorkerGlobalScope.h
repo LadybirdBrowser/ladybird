@@ -32,7 +32,6 @@ private:
     explicit SharedWorkerGlobalScope(GC::Ref<Web::Page>);
 
     virtual void initialize_web_interfaces_impl() override;
-    virtual void finalize() override;
 
     Optional<URL::Origin> m_constructor_origin;
     URL::URL m_constructor_url;

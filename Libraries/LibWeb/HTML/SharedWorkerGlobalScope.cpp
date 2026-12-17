@@ -19,12 +19,6 @@ SharedWorkerGlobalScope::SharedWorkerGlobalScope(GC::Ref<Web::Page> page)
 
 SharedWorkerGlobalScope::~SharedWorkerGlobalScope() = default;
 
-void SharedWorkerGlobalScope::finalize()
-{
-    Base::finalize();
-    WindowOrWorkerGlobalScopeMixin::finalize();
-}
-
 // https://html.spec.whatwg.org/multipage/workers.html#dom-sharedworkerglobalscope-close
 void SharedWorkerGlobalScope::close()
 {

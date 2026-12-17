@@ -23,13 +23,14 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_cell, window_proxy_from_object};
 use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
-use crate::bindings::global_object::realm_window_associated_document;
+use crate::bindings::global_object::{CppWindow, realm_window_associated_document};
 use crate::bindings::interface::Ref;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue, ValueOfOtherWorlds};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
 use crate::html::environments::realm_execution_context_of_cell;
 use crate::html::scripts::javascript_state_of;
+use crate::html::timers::{GlobalTimersRef, timers_of, timers_of_window_if_any};
 use crate::web_assembly::is_object_of_webassembly;
 use crate::web_rtc::rtc_encoded_audio_frame::{self, RTCEncodedAudioFrame};
 use crate::web_rtc::rtc_encoded_video_frame::{self, RTCEncodedVideoFrame};
@@ -64,17 +65,6 @@ unsafe extern "C" {
 
     /// Whether the wrappable, a global object, is a Window whose associated document has been destroyed.
     fn web_internals_window_has_destroyed_document(global: NonNull<c_void>) -> bool;
-
-    fn web_internals_active_timer_count(internals: *mut c_void, window: NonNull<c_void>) -> u64;
-
-    /// Writes the IDs of the active timers of the window to `ids`, up to `capacity` of them, and returns how many there
-    /// are.
-    fn web_internals_active_timer_ids(
-        internals: *mut c_void,
-        window: NonNull<c_void>,
-        ids: *mut i32,
-        capacity: usize,
-    ) -> usize;
 
     fn web_internals_compare_layout_tree_with_full_rebuild(
         internals: *mut c_void,
@@ -768,34 +758,61 @@ fn window_of_object(object: Gc<Object>) -> Option<NonNull<c_void>> {
 
 /// The number of active timers of the window of the object, a WindowProxy or a Window.
 pub(crate) fn active_timer_count<'w>(
-    this: &CppInterface,
-    _cx: &mut BrandedCallContext<'w>,
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
     object: world::Object<'w>,
 ) -> WebIdlResult<u64> {
-    let Some(window) = window_of_object(object.raw()) else {
-        return Ok(0);
-    };
-    // SAFETY: The Internals object and the window are live.
-    Ok(unsafe { web_internals_active_timer_count(this.cell_ptr().as_ptr(), window) })
+    Ok(timers_of_window_object(cx.vm(), object.raw()).map_or(0, |timers| timers.active_timer_count() as u64))
 }
 
 /// The IDs of the active timers of the window of the object, a WindowProxy or a Window.
 pub(crate) fn active_timer_ids<'w>(
-    this: &CppInterface,
-    _cx: &mut BrandedCallContext<'w>,
+    _this: &CppInterface,
+    cx: &mut BrandedCallContext<'w>,
     object: world::Object<'w>,
 ) -> WebIdlResult<Vec<i32>> {
-    let Some(window) = window_of_object(object.raw()) else {
-        return Ok(Vec::new());
-    };
-    let internals = this.cell_ptr().as_ptr();
-    // SAFETY: The Internals object and the window are live.
-    let count = unsafe { web_internals_active_timer_count(internals, window) };
-    let mut ids = vec![0; count as usize];
-    // SAFETY: As above, and `ids` has room for `count` IDs.
-    let written = unsafe { web_internals_active_timer_ids(internals, window, ids.as_mut_ptr(), ids.len()) };
-    ids.truncate(written);
-    Ok(ids)
+    Ok(timers_of_window_object(cx.vm(), object.raw()).map_or_else(Vec::new, |timers| timers.active_timer_ids()))
+}
+
+/// The timers of the window of the object, a WindowProxy or a Window, if it has one that armed any.
+fn timers_of_window_object(vm: &Vm, object: Gc<Object>) -> Option<GlobalTimersRef> {
+    let window = window_of_object(object)?;
+    // SAFETY: The object keeps its window alive.
+    timers_of_window_if_any(vm, &unsafe { CppWindow::from_raw(window.as_ptr()) })
+}
+
+/// The timers of the Window of the Internals object.
+fn timers_of_internals_window(cx: &BrandedCallContext<'_>) -> GlobalTimersRef {
+    // NB: The realm of the call is that of the Internals object, whose relevant global object is its window.
+    let vm = cx.vm();
+    timers_of(vm, settings_object_of_realm(vm, cx.realm()).global_object())
+}
+
+/// Sets the interval between the wake-ups that the timers of the window wait for while its document is hidden.
+pub(crate) fn set_hidden_document_timer_wake_up_interval(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    milliseconds: f64,
+) -> WebIdlResult<()> {
+    timers_of_internals_window(cx).set_hidden_document_timer_wake_up_interval(milliseconds);
+    Ok(())
+}
+
+/// Sets the interval between the rarer wake-ups of the chained timers of the window once its document has been hidden
+/// for the grace period, and the grace periods for a document that had or had not finished loading as it hid.
+pub(crate) fn set_hidden_document_intensive_timer_throttling(
+    _this: &CppInterface,
+    cx: &BrandedCallContext<'_>,
+    wake_up_interval: f64,
+    grace_period_once_loaded: f64,
+    grace_period_while_loading: f64,
+) -> WebIdlResult<()> {
+    timers_of_internals_window(cx).set_hidden_document_intensive_timer_throttling(
+        wake_up_interval,
+        grace_period_once_loaded,
+        grace_period_while_loading,
+    );
+    Ok(())
 }
 
 /// Defines the internals property of the global object of the realm, a Window, whose value is the wrapper in the realm

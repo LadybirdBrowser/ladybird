@@ -11,10 +11,11 @@ use core::ffi::c_void;
 use core::mem::ManuallyDrop;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{AsyncWaitHostHooks, AsyncWaitQueue, Gc, Object, Realm, Vm, wrappable_of};
+use libjs_rust::api::{AsyncWaitHostHooks, AsyncWaitQueue, Gc, Realm, Vm};
 
 use crate::bindings::interface::with_temporary_execution_context;
-use crate::bindings::promise::{TaskSource, pending_steps, queue_a_global_task, run_pending_steps};
+use crate::bindings::promise::{OnceSteps, TaskSource, queue_a_global_task};
+use crate::html::timers::{GlobalTimers, timers_of_global};
 
 unsafe extern "C" {
     fn web_html_async_wait_post_to_event_loop(
@@ -24,13 +25,6 @@ unsafe extern "C" {
         release: unsafe extern "C" fn(*mut c_void),
     );
     fn web_html_async_wait_destroy_event_loop(event_loop: *mut c_void);
-    fn web_html_async_wait_run_steps_after_a_timeout(
-        global: *mut c_void,
-        milliseconds: i32,
-        cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void),
-    ) -> i32;
-    fn web_html_async_wait_cancel_timeout(global: *mut c_void, timer: i32);
 }
 
 /// Has the VM schedule its asynchronous atomic waits on the event loop of its agent, which `event_loop` refers to
@@ -96,7 +90,7 @@ fn schedule_timeout(vm: &Vm, id: u64, realm: Gc<Realm>, milliseconds: f64) -> i3
     let global = realm.global_object();
     // 2. Let timeoutStep be an algorithm step which queues a global task on the JavaScript engine task source given
     //    global to perform job().
-    let timeout_step = pending_steps(vm, (realm, id), |vm, (realm, id)| {
+    let timeout_step = OnceSteps::new(vm, (realm, id), |vm, (realm, id)| {
         vm.async_wait_timer_fired(id);
         queue_a_global_task(
             vm,
@@ -112,22 +106,9 @@ fn schedule_timeout(vm: &Vm, id: u64, realm: Gc<Realm>, milliseconds: f64) -> i3
     //         waits into chunks; the runtime checks the deadline before timing out the waiter.
     let delay = milliseconds.ceil().min(f64::from(i32::MAX)) as i32;
     // 3. Run steps after a timeout given global, "JavaScript", milliseconds, and timeoutStep.
-    // SAFETY: The global object of a realm of LibWeb wraps its global scope, and LibWeb keeps the steps alive until
-    //         the timeout completes.
-    unsafe {
-        web_html_async_wait_run_steps_after_a_timeout(global_scope(global), delay, timeout_step, run_pending_steps)
-    }
+    GlobalTimers::run_steps_after_a_timeout(timers_of_global(vm, global), vm, delay as u64, timeout_step)
 }
 
-fn cancel_timeout(_vm: &Vm, realm: Gc<Realm>, timer: i32) {
-    // SAFETY: The global object of a realm of LibWeb wraps its global scope.
-    unsafe { web_html_async_wait_cancel_timeout(global_scope(realm.global_object()), timer) };
-}
-
-/// The cell of the global scope, a Window, a WorkerGlobalScope or a WorkletGlobalScope, that the global object of a
-/// realm wraps.
-fn global_scope(global: Gc<Object>) -> *mut c_void {
-    wrappable_of(&global)
-        .expect("the global object of a realm of LibWeb wraps its global scope")
-        .as_ptr()
+fn cancel_timeout(vm: &Vm, realm: Gc<Realm>, timer: i32) {
+    timers_of_global(vm, realm.global_object()).cancel_timeout_steps(vm, timer);
 }

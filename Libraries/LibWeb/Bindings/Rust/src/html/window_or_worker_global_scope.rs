@@ -15,19 +15,16 @@ use core::ptr::NonNull;
 use std::borrow::Cow;
 
 use ak::{Base64Alphabet, LastChunkHandling, Utf16String, Utf16StringUnits, decode_base64, encode_base64};
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Object, Trace, Value, Vm};
+use libjs_rust::api::{Gc, MarkedVec, Object, Trace, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{ByteString, UsvString};
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::{hook_exception, wrap_wrappable};
-use crate::bindings::environment_settings_object::{
-    CppEnvironmentSettingsObject, relevant_settings_object, settings_object_of_realm,
-};
-use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
-use crate::bindings::promise::{pending_steps, run_pending_steps};
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
+use crate::bindings::interface::{Ref, cell_from_abi};
+use crate::bindings::promise::OnceSteps;
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
 use crate::bindings::wrapper::main_world_wrapper;
@@ -42,17 +39,14 @@ use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::structured_serialize::{
     TransferListEntry, structured_deserialize_with_transfer, structured_serialize_with_transfer,
 };
+use crate::html::timers::{
+    GlobalTimers, TimerArguments, run_timer_initialization_steps, timers_of, timers_of_global_if_any,
+    timers_of_settings_object_if_any,
+};
 use crate::trusted_types::trusted_script::TrustedScript;
 use crate::trusted_types::trusted_type_policy_factory::TrustedTypePolicyFactory;
 
 unsafe extern "C" {
-    fn web_html_window_or_worker_global_scope_run_steps_after_a_timeout(
-        global_settings_object: *mut c_void,
-        milliseconds: u64,
-        cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void),
-    ) -> i32;
-    fn web_html_window_or_worker_global_scope_cancel_timeout_steps(global_settings_object: *mut c_void, timer_key: i32);
     fn web_html_window_or_worker_global_scope_trusted_types(global_settings_object: *mut c_void) -> *mut c_void;
 }
 
@@ -99,24 +93,16 @@ impl CppWindowOrWorkerGlobalScope {
         captures: C,
         steps: fn(&Vm, C),
     ) -> i32 {
-        let cell = pending_steps(vm, captures, steps);
-        let global_settings_object = &self.0;
-        // SAFETY: The settings object is that of a live Window or WorkerGlobalScope, and LibWeb keeps the steps alive
-        // until the timeout completes.
-        unsafe {
-            web_html_window_or_worker_global_scope_run_steps_after_a_timeout(
-                global_settings_object.as_ptr(),
-                milliseconds,
-                cell,
-                run_pending_steps,
-            )
-        }
+        let steps = OnceSteps::new(vm, captures, steps);
+        GlobalTimers::run_steps_after_a_timeout(timers_of(vm, self.0.global_object()), vm, milliseconds, steps)
     }
 
     /// Stops the timer of run_steps_after_a_timeout() with the key, so that its steps do not run.
     pub(crate) fn cancel_timeout_steps(&self, timer_key: i32) {
-        // SAFETY: The settings object is that of a live Window or WorkerGlobalScope.
-        unsafe { web_html_window_or_worker_global_scope_cancel_timeout_steps(self.0.as_ptr(), timer_key) };
+        let vm = Vm::of_this_thread();
+        if let Some(timers) = timers_of_settings_object_if_any(vm, &self.0) {
+            timers.cancel_timeout_steps(vm, timer_key);
+        }
     }
 }
 
@@ -172,15 +158,6 @@ pub(crate) enum GlobalScopeString {
     WorkerName = 2,
 }
 
-/// The kinds of a TimerHandler that web_html_global_scope_set_timer() takes.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum TimerHandlerKind {
-    String = 0,
-    Function = 1,
-    TrustedScript = 2,
-}
-
 unsafe extern "C" {
     fn web_html_global_scope_object(
         exception: *mut HookException,
@@ -191,21 +168,6 @@ unsafe extern "C" {
         result: *mut ObjectToWrap,
     ) -> bool;
     fn web_html_global_scope_string(global_scope: *mut c_void, which: GlobalScopeString) -> usize;
-    fn web_html_global_scope_relevant_settings_object(global_scope: *mut c_void, is_window: bool) -> *mut c_void;
-    fn web_html_global_scope_set_timer(
-        exception: *mut HookException,
-        global_scope: *mut c_void,
-        is_window: bool,
-        kind: TimerHandlerKind,
-        string: usize,
-        handler: *mut c_void,
-        timeout: i32,
-        arguments: *mut c_void,
-        repeat: bool,
-        world_realm: *mut c_void,
-        id: *mut i32,
-    ) -> bool;
-    fn web_html_global_scope_clear_timer(global_scope: *mut c_void, is_window: bool, id: i32, repeat: bool);
 }
 
 /// The global scope that a binding runs on, as LibWeb's exports for the bindings take it: the start of its cell.
@@ -384,17 +346,11 @@ pub(crate) fn atob(
     Ok(ByteString::from_bytes(decoded_data.bytes))
 }
 
-/// The arguments of a timer whose handler is a Function, which the timer initialization steps keep in the task that
-/// invokes the handler, and pass again when they run for a repeating timer.
-#[derive(Trace)]
-struct TimerArguments {
-    values: Box<[StoredValue]>,
-}
-
-static TIMER_ARGUMENTS_CLASS: EmbedderClass<TimerArguments> = EmbedderClass::new("HTMLTimerArguments");
-
-impl EmbedderValue for TimerArguments {
-    const CLASS: &'static EmbedderClass<Self> = &TIMER_ARGUMENTS_CLASS;
+/// The global object of the global scope, a Window or a WorkerGlobalScope: its wrapper in the main world.
+fn global_object_of(this: &DomEventTarget) -> Gc<Object> {
+    // SAFETY: The global scope is a live Bindings::GCAllocatedWrappable.
+    unsafe { main_world_wrapper(NonNull::from(this.cell()).cast()) }
+        .expect("a global scope has its wrapper in the main world")
 }
 
 /// The timer initialization steps of setTimeout() and setInterval(),
@@ -407,22 +363,13 @@ fn set_timer(
     arguments: &MarkedVec<'_, StoredValue>,
     repeat: bool,
 ) -> WebIdlResult<i32> {
-    let (global_scope, is_window) = window_or_worker(this, cx);
-    let (kind, string, handler_cell) = match &handler {
-        TimerHandler::DOMString(string) => (TimerHandlerKind::String, string.raw_identity(), core::ptr::null_mut()),
-        TimerHandler::Function(callback) => (TimerHandlerKind::Function, 0, callback.as_ptr()),
-        TimerHandler::TrustedScript(script) => (TimerHandlerKind::TrustedScript, 0, cell_into_abi(*script)),
-    };
     // NB: Only a Function handler is invoked with the arguments, so they are kept for no other handler, and not
     //     when there are none.
     let arguments = match &handler {
-        TimerHandler::Function(_) if !arguments.is_empty() => TIMER_ARGUMENTS_CLASS
-            .allocate(cx.vm(), |_| TimerArguments {
-                values: arguments.values().iter().copied().collect(),
-            })
-            .as_ptr()
-            .cast(),
-        _ => core::ptr::null_mut(),
+        TimerHandler::Function(_) if !arguments.is_empty() => {
+            Some(TimerArguments::create(cx.vm(), &arguments.values()))
+        }
+        _ => None,
     };
     // NB: The string of a handler is a script of the realm of the call if that is of a wrapper world other than the
     //     main one, as the realm of such a world has the settings object of the principal realm, whose scripts are of
@@ -432,81 +379,12 @@ fn set_timer(
         TimerHandler::DOMString(_) | TimerHandler::TrustedScript(_)
             if !wrapper_world_of(cx.vm(), cx.realm()).is_main_world() =>
         {
-            cx.realm().as_ptr().cast()
+            Some(cx.realm())
         }
-        _ => core::ptr::null_mut(),
+        _ => None,
     };
-    let mut exception = HookException::new();
-    let mut id = 0;
-    // SAFETY: The slot holds no exception, the global scope, the handler, the arguments and the realm are live, and the
-    //         string is lent for the call.
-    let completed = unsafe {
-        web_html_global_scope_set_timer(
-            &raw mut exception,
-            global_scope,
-            is_window,
-            kind,
-            string,
-            handler_cell,
-            timeout,
-            arguments,
-            repeat,
-            world_realm,
-            &raw mut id,
-        )
-    };
-    if !completed {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    Ok(id)
-}
-
-/// Step 5 of the task of the timer initialization steps: invokes the handler, a Function, given the arguments and
-/// "report", and with callback this value set to thisArg, given the global scope, a Window or a WorkerGlobalScope, and
-/// whether it is a Window, and the arguments that set_timer() kept, or null for none,
-/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timer-initialisation-steps
-///
-/// # Safety
-///
-/// `global_scope` must be the live cell of the global scope, and `arguments` null or live timer arguments.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_invoke_timer_handler(
-    callback: &LentCppCell<cpp_class::CallbackType>,
-    global_scope: NonNull<c_void>,
-    is_window: bool,
-    arguments: *mut c_void,
-) {
-    let vm = Vm::of_this_thread();
-    let callback = CallbackFunction::from_lent(callback);
-
-    // 2. Let thisArg be global if that is a WorkerGlobalScope object; otherwise let thisArg be the WindowProxy that
-    //    corresponds to global.
-    // NB: That is the this value of the global environment of the relevant realm of global.
-    // SAFETY: Guaranteed by the caller, and LibWeb returns the live relevant settings object.
-    let global = unsafe {
-        CppEnvironmentSettingsObject::from_raw(web_html_global_scope_relevant_settings_object(
-            global_scope.as_ptr(),
-            is_window,
-        ))
-    }
-    .global_object();
-    // NB: A handler of another world than the main one, such as that of a browser extension, gets the WindowProxy that
-    //     script of its world sees, which is the this value of the global environment of its realm for global.
-    let global_realm = global.shape().realm();
-    let callback_realm = callback.callback_realm();
-    let realm = if settings_object_of_realm(vm, callback_realm).realm() == global_realm {
-        callback_realm
-    } else {
-        global_realm
-    };
-    let this_value = realm.global_environment().global_this_value();
-
-    let arguments = NonNull::new(arguments).map(|arguments| {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { Gc::<EmbedderCell<TimerArguments>>::from_non_null(arguments.cast()) }
-    });
-    let values = arguments.as_ref().map_or(&[][..], |arguments| &arguments.values[..]);
-    callback.invoke_and_report(vm, Value::from_object(this_value), values);
+    let timers = timers_of(cx.vm(), global_object_of(this));
+    run_timer_initialization_steps(cx.vm(), timers, handler, timeout, arguments, world_realm, repeat)
 }
 
 /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-settimeout
@@ -533,18 +411,15 @@ pub(crate) fn set_interval(
 
 /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-cleartimeout
 pub(crate) fn clear_timeout(this: &DomEventTarget, cx: &BrandedCallContext<'_>, id: i32) -> WebIdlResult<()> {
-    let (global_scope, is_window) = window_or_worker(this, cx);
-    // SAFETY: The global scope is live.
-    unsafe { web_html_global_scope_clear_timer(global_scope, is_window, id, false) };
+    if let Some(timers) = timers_of_global_if_any(cx.vm(), global_object_of(this)) {
+        timers.clear_timeout(cx.vm(), id);
+    }
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-clearinterval
 pub(crate) fn clear_interval(this: &DomEventTarget, cx: &BrandedCallContext<'_>, id: i32) -> WebIdlResult<()> {
-    let (global_scope, is_window) = window_or_worker(this, cx);
-    // SAFETY: The global scope is live.
-    unsafe { web_html_global_scope_clear_timer(global_scope, is_window, id, true) };
-    Ok(())
+    clear_timeout(this, cx, id)
 }
 
 /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-queuemicrotask

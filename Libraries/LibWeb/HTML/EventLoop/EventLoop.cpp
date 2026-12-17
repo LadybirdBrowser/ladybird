@@ -332,9 +332,10 @@ bool EventLoop::run_one_turn_of_the_processing_model()
 
         // 5. Set the event loop's currently running task to oldestTask.
         m_currently_running_task = oldest_task.ptr();
-        m_microtasks_run_when_task_started = m_microtask_checkpoint_state.microtasks_run;
+        m_microtask_checkpoint_state.has_currently_running_task = true;
+        m_microtask_checkpoint_state.microtasks_run_when_task_started = m_microtask_checkpoint_state.microtasks_run;
         // NB: A task that spins the event loop runs other tasks in the middle of its own, so each restores what it found.
-        TemporaryChange timer_nesting_level_for_microtasks { m_timer_nesting_level_for_microtasks, oldest_task->timer_nesting_level() };
+        TemporaryChange timer_nesting_level { m_microtask_checkpoint_state.timer_nesting_level, oldest_task->timer_nesting_level() };
         // NB: A microtask that spins the event loop is not the currently running task while the tasks it runs do.
         TemporaryChange running_a_microtask { m_microtask_checkpoint_state.running_a_microtask, false };
 
@@ -343,6 +344,7 @@ bool EventLoop::run_one_turn_of_the_processing_model()
 
         // 7. Set the event loop's currently running task back to null.
         m_currently_running_task = nullptr;
+        m_microtask_checkpoint_state.has_currently_running_task = false;
 
         // 8. Perform a microtask checkpoint.
         perform_a_microtask_checkpoint();
@@ -1930,12 +1932,15 @@ DOM::Document* web_html_decoded_svg_responsible_document(EnvironmentSettingsObje
 void web_html_run_in_decoded_svg_document(DOM::Document&, void* context, void (*steps)(void*));
 }
 
-static_assert(sizeof(MicrotaskCheckpointState) == 32);
+static_assert(sizeof(MicrotaskCheckpointState) == 48);
 static_assert(offsetof(MicrotaskCheckpointState, execution_pause_depth) == 4);
 static_assert(offsetof(MicrotaskCheckpointState, microtask_checkpoint_deferrals) == 8);
 static_assert(offsetof(MicrotaskCheckpointState, script_forbidden_depth) == 12);
 static_assert(offsetof(MicrotaskCheckpointState, microtasks_run) == 16);
 static_assert(offsetof(MicrotaskCheckpointState, microtask_queue_size) == 24);
+static_assert(offsetof(MicrotaskCheckpointState, microtasks_run_when_task_started) == 32);
+static_assert(offsetof(MicrotaskCheckpointState, timer_nesting_level) == 40);
+static_assert(offsetof(MicrotaskCheckpointState, has_currently_running_task) == 44);
 
 void queue_a_microtask(GC::Ptr<DOM::Document const> document, GC::Ref<GC::Function<void()>> steps)
 {
@@ -1999,22 +2004,9 @@ Optional<TaskID> EventLoop::currently_running_task_id()
         }
         return m_microtask_id;
     }
-    if (m_currently_running_task && m_microtasks_run_when_task_started == m_microtask_checkpoint_state.microtasks_run)
+    if (m_currently_running_task && m_microtask_checkpoint_state.microtasks_run_when_task_started == m_microtask_checkpoint_state.microtasks_run)
         return m_currently_running_task->id();
     return {};
-}
-
-u32 EventLoop::timer_nesting_level_of_currently_running_task() const
-{
-    // AD-HOC: The spec gives a microtask no timer nesting level, so a timer it schedules starts over at 0 — even in the
-    //         checkpoint that ends a deeply-nested timer callback. A page that re-arms a 0ms timer from a promise
-    //         reaction then never reaches the 4ms clamp, and spins. Instead, a microtask carries the nesting level of
-    //         the task whose checkpoint runs it, just as the timer callback itself would have.
-    if (m_microtask_checkpoint_state.running_a_microtask)
-        return m_timer_nesting_level_for_microtasks;
-    if (m_currently_running_task && m_microtasks_run_when_task_started == m_microtask_checkpoint_state.microtasks_run)
-        return m_currently_running_task->timer_nesting_level();
-    return 0;
 }
 
 Vector<GC::Root<DOM::Document>> EventLoop::documents_in_this_event_loop_matching(Function<bool(DOM::Document&)> callback) const

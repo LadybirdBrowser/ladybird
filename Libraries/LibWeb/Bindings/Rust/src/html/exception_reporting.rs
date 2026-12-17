@@ -54,6 +54,12 @@ unsafe extern "C" {
     );
 }
 
+/// The filename of the HTML::Script, which is live.
+pub(crate) fn script_filename(script: NonNull<c_void>) -> Utf16String {
+    // SAFETY: The script is live, and LibWeb hands over the filename.
+    unsafe { Utf16String::from_raw_owned(web_html_script_filename(script.as_ptr())) }
+}
+
 /// The attributes of an ErrorEvent that extracting error information gives,
 /// https://html.spec.whatwg.org/multipage/webappapis.html#extract-error
 pub(crate) struct ErrorInformation {
@@ -333,8 +339,7 @@ pub(crate) fn report_an_exception(
         // NB: A parse error is created before its script runs, so take its location from the script.
         let state = javascript_state_of(script);
         if !state.parse_error().is_null() && state.parse_error().to_raw() == exception.to_raw() {
-            // SAFETY: The script is live, and LibWeb hands over the filename.
-            error_info.filename = unsafe { Utf16String::from_raw_owned(web_html_script_filename(script.as_ptr())) };
+            error_info.filename = script_filename(script);
             if let Some((line, column)) = state.parse_error_position() {
                 error_info.lineno = line;
                 error_info.colno = column;

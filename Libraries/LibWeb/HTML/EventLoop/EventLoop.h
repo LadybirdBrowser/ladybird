@@ -70,6 +70,14 @@ struct MicrotaskCheckpointState {
     u64 microtasks_run { 0 };
     // The size of the microtask queue, https://html.spec.whatwg.org/multipage/webappapis.html#microtask-queue
     u64 microtask_queue_size { 0 };
+    // NB: A microtask that runs in the middle of a task sets the currently running task back to null after it, so the
+    //     task is only the currently running one while no microtask has run since it started.
+    u64 microtasks_run_when_task_started { 0 };
+    // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timer-nesting-level
+    // NB: That of the task that runs, which the microtasks of its checkpoint carry as well.
+    u32 timer_nesting_level { 0 };
+    // Whether the event loop has a currently running task, https://html.spec.whatwg.org/multipage/webappapis.html#currently-running-task
+    bool has_currently_running_task { false };
 };
 
 class ForbidScript;
@@ -160,8 +168,6 @@ public:
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#currently-running-task
     Optional<TaskID> currently_running_task_id();
-    // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timer-nesting-level
-    u32 timer_nesting_level_of_currently_running_task() const;
 
     u64 task_generation() const { return m_task_generation; }
 
@@ -302,7 +308,6 @@ private:
     void note_clock_lanes(ClockAnimations);
 
     Type m_type { Type::Window };
-    u32 m_timer_nesting_level_for_microtasks { 0 };
 
     Vector<GC::Ref<GC::Function<void()>>> m_reached_step_1_tasks;
 
@@ -310,9 +315,6 @@ private:
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#currently-running-task
     GC::Ptr<Task> m_currently_running_task { nullptr };
-    // NB: A microtask that runs in the middle of a task sets the currently running task back to null after it, so the
-    //     task is only the currently running one while no microtask has run since it started.
-    u64 m_microtasks_run_when_task_started { 0 };
     // NB: The id of the microtask that runs, which it gets when first asked.
     u64 m_microtask_with_id { 0 };
     TaskID m_microtask_id {};

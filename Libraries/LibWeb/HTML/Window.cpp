@@ -225,7 +225,6 @@ void Window::visit_edges(GC::Cell::Visitor& visitor)
 void Window::finalize()
 {
     Base::finalize();
-    WindowOrWorkerGlobalScopeMixin::finalize();
     DOM::RustFFI::rust_html_close_watcher_manager_destroy(&m_close_watcher_manager);
 }
 

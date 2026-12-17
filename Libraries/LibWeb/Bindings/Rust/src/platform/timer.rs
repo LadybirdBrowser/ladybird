@@ -24,6 +24,7 @@ unsafe extern "C" {
         cell: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void, usize),
         data: usize,
+        repeating: bool,
     ) -> *mut c_void;
     fn web_platform_timer_restart(timer: *mut c_void, nanoseconds: i64);
 }
@@ -55,6 +56,20 @@ impl CppTimer {
         cell: Gc<EmbedderCell<T>>,
         steps: fn(&Vm, Gc<EmbedderCell<T>>),
     ) -> Self {
+        Self::create_not_started(cell, steps, false)
+    }
+
+    /// A timer that is not started, and runs the steps with the cell each time its interval passes once restarted,
+    /// until it is stopped. The timer keeps the cell alive.
+    pub(crate) fn create_repeating<T: 'static>(cell: Gc<EmbedderCell<T>>, steps: fn(&Vm, Gc<EmbedderCell<T>>)) -> Self {
+        Self::create_not_started(cell, steps, true)
+    }
+
+    fn create_not_started<T: 'static>(
+        cell: Gc<EmbedderCell<T>>,
+        steps: fn(&Vm, Gc<EmbedderCell<T>>),
+        repeating: bool,
+    ) -> Self {
         unsafe extern "C" fn run<T: 'static>(cell: *mut c_void, data: usize) {
             // SAFETY: The timer passes the cell and the steps it was created with, and keeps the cell alive.
             unsafe {
@@ -69,6 +84,7 @@ impl CppTimer {
                 cell.as_ptr().cast(),
                 run::<T>,
                 steps as usize,
+                repeating,
             ))
         })
     }

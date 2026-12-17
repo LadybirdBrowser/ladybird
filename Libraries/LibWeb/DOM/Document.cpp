@@ -263,6 +263,10 @@ void rust_dom_document_populate_with_html_head_and_body(Document&);
 // Defined in Bindings/Rust/src/paint_timing/paint_timing.rs.
 bool web_rust_paint_timing_has_reported_paint(Document const&, bool contentful);
 
+// Defined in Bindings/Rust/src/html/timers.rs.
+void web_html_window_timers_document_visibility_state_changed(HTML::Window&);
+void web_html_window_timers_document_audio_play_state_changed(HTML::Window&);
+
 // Called by Bindings/Rust/src/html/preload_entry.rs.
 GC::ForeignCell* web_dom_document_map_of_preloaded_resources(Document const&);
 void web_dom_document_set_map_of_preloaded_resources(Document&, GC::ForeignCell& preloads);
@@ -4913,12 +4917,12 @@ bool Document::is_playing_audio() const
     return page().has_media_element_playing_audio(*this);
 }
 
-// A hidden document playing audio keeps its timers on their own deadlines (see
-// WindowOrWorkerGlobalScopeMixin::timers_are_throttled()), so the Window has to hear when that starts or stops.
+// A hidden document playing audio keeps its timers on their own deadlines (see Bindings/Rust/src/html/timers.rs), so
+// the Window has to hear when that starts or stops.
 void Document::media_element_audio_play_state_changed(Badge<HTML::HTMLMediaElement>)
 {
     if (auto window = this->window(); window && &window->associated_document() == this)
-        window->document_audio_play_state_changed({});
+        web_html_window_timers_document_audio_play_state_changed(*window);
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#visibilitystateentry
@@ -4960,9 +4964,9 @@ void Document::update_the_visibility_state(HTML::VisibilityState visibility_stat
         return document_observer.document_visibility_state_observer();
     },
         m_visibility_state);
-    // The page visibility change steps for timers (see WindowOrWorkerGlobalScopeMixin::document_visibility_state_changed()).
+    // The page visibility change steps for timers (see Bindings/Rust/src/html/timers.rs).
     if (auto window = this->window(); window && &window->associated_document() == this)
-        window->document_visibility_state_changed({});
+        web_html_window_timers_document_visibility_state_changed(*window);
 
     // 7. Fire an event named visibilitychange at document, with its bubbles attribute initialized to true.
     auto event = DOM::Event::create(
@@ -6952,10 +6956,9 @@ void Document::set_initial_visibility_state(HTML::VisibilityState visibility_sta
     // 1. Set document's visibility state to visibility state.
     m_visibility_state = visibility_state;
     rendering_pending_document_changed(*this);
-    // The Window's timers follow the document's visibility from here on (see
-    // WindowOrWorkerGlobalScopeMixin::document_visibility_state_changed()).
+    // The Window's timers follow the document's visibility from here on (see Bindings/Rust/src/html/timers.rs).
     if (auto window = this->window(); window && &window->associated_document() == this)
-        window->document_visibility_state_changed({});
+        web_html_window_timers_document_visibility_state_changed(*window);
 
     // 2. Queue a new VisibilityStateEntry whose visibility state is document's visibility state and whose timestamp is 0.
     queue_a_new_visibility_state_entry(m_visibility_state, 0);
