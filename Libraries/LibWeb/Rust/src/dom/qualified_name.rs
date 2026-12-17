@@ -67,14 +67,17 @@ const _: () = assert!(offset_of!(QualifiedNameImpl, as_string) == 40);
 const _: () = assert!(offset_of!(QualifiedNameImpl, ascii_uppercased_as_string) == 48);
 
 /// The attribute types of the collections whose filters read an attribute without a namespace, as a mask of the bits
-/// of the HTMLCollection::AttributeInvalidationType values but None, less one.
+/// of the HTMLCollection::AttributeInvalidationType values but None, less one. The Class and Name bits also identify
+/// the class and name attributes themselves.
 pub(super) const LOCAL_NAME_COLLECTION_ATTRIBUTE_TYPES: u16 = 0b1_1111;
-/// The name is that of the slot attribute, or of the name attribute, without a namespace.
+pub(super) const LOCAL_NAME_IS_CLASS: u16 = 1 << 0;
+pub(super) const LOCAL_NAME_IS_NAME: u16 = 1 << 1;
+/// The name is that of the slot attribute, without a namespace.
 pub(super) const LOCAL_NAME_IS_SLOT: u16 = 1 << 5;
-pub(super) const LOCAL_NAME_IS_NAME: u16 = 1 << 6;
-/// The name is that of the id attribute, or of the class attribute, without a namespace.
+/// The name is that of a value or checked attribute, which the reset algorithm of a new input reads.
+pub(super) const LOCAL_NAME_IS_READ_BY_INPUT_RESET: u16 = 1 << 6;
+/// The name is that of the id attribute, without a namespace.
 pub(super) const LOCAL_NAME_IS_ID: u16 = 1 << 7;
-pub(super) const LOCAL_NAME_IS_CLASS: u16 = 1 << 8;
 /// The name is that of the dir attribute, without a namespace.
 pub(super) const LOCAL_NAME_IS_DIR: u16 = 1 << 9;
 /// The attribute change steps of every element act on each change to an attribute with the name, which has no
@@ -112,13 +115,14 @@ fn local_name_facts_of(local_name: Utf16StringUnits<'_>, has_namespace: bool) ->
         return facts_in_any_namespace;
     }
     let attribute_facts = match ascii {
-        b"class" => (1 << 0) | LOCAL_NAME_IS_CLASS,
-        b"name" => (1 << 1) | (1 << 2) | LOCAL_NAME_IS_NAME,
+        b"class" => LOCAL_NAME_IS_CLASS,
+        b"name" => LOCAL_NAME_IS_NAME | (1 << 2),
         b"id" => (1 << 2) | LOCAL_NAME_IS_ID,
         b"href" => 1 << 3,
         b"type" => 1 << 4,
         b"slot" => LOCAL_NAME_IS_SLOT,
         b"dir" => LOCAL_NAME_IS_DIR,
+        b"value" | b"checked" => LOCAL_NAME_IS_READ_BY_INPUT_RESET,
         _ => 0,
     };
     let step_facts = match ascii {

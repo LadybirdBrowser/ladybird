@@ -33,7 +33,6 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal_ascii;
-use crate::dom::strings::units_hash;
 use crate::editing::history::forget_steps_for;
 use crate::html::color_well;
 use crate::html::constraint_validation::VALIDITY_STOP_AT_FIRST;
@@ -556,13 +555,6 @@ enum ResetInput {
     New,
 }
 
-/// Whether the fragment parser may have appended a value or checked attribute so far. The element's subtree name
-/// filter includes the local name of each attribute as it is appended, even when it adopts a shared list.
-pub(super) fn may_have_value_or_checked_attribute(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
-    let bit = |name| 1u64 << (units_hash(&ak::Utf16StringUnits::Ascii(name)) % 64);
-    as_element(main_thread, input).subtree_name_filter() & (bit(b"value") | bit(b"checked")) != 0
-}
-
 /// The reset algorithm of `input`, an input element that the fragment parser just made and has not inserted yet, for
 /// the parser.
 /// https://html.spec.whatwg.org/multipage/input.html#the-input-element:concept-form-reset-control
@@ -579,7 +571,10 @@ pub(super) fn may_have_value_or_checked_attribute(main_thread: &MainThread<'_>, 
 pub(crate) fn reset_algorithm_of_new_input(main_thread: &mut MainThread<'_>, input: NodeRef) {
     // OPTIMIZATION: Without either attribute a new Text or Checkbox input already has its reset value, checkedness
     //               and flags. Neither state changes the empty string on sanitization.
-    if !may_have_value_or_checked_attribute(main_thread, input) {
+    if !as_element(main_thread, input)
+        .core()
+        .may_have_value_or_checked_attribute()
+    {
         return;
     }
     reset_algorithm_of(main_thread, input, ResetInput::New);
