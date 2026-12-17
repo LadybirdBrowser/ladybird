@@ -406,6 +406,19 @@ describe("scoping in modules", () => {
         expect(result.incrementThisValue).toBeUndefined();
         expect(result.valuesAfterIncrement).toEqual([1, 1, "number", "default value", true]);
         expect(result.assignmentThrows).toBeTrue();
+        expect(result.readBeforeInitializationThrows).toBeTrue();
+        expect(result.readAlias()).toBeTrue();
+    });
+
+    test("eval reads live imports by name and cannot assign to them", () => {
+        const result = expectModulePassed("./imported-bindings.mjs");
+        expect(result.errorsBeforeInitialization).toEqual(["ReferenceError", "TypeError"]);
+        const read = result.evaluateInModule("() => [counter, source.counter, nestedNamespace.passed, alias]");
+        expect(read()).toEqual([1, 1, true, true]);
+        expect(result.evaluateInModule("increment()")).toBeUndefined();
+        expect(() => result.evaluateInModule("counter = 10")).toThrow(TypeError);
+        expect(() => result.evaluateInModule("source = null")).toThrow(TypeError);
+        expect(read()).toEqual([2, 2, true, true]);
     });
 
     test("module-level bindings stay reachable across top-level await", () => {

@@ -257,9 +257,7 @@ fn is_global_environment_at_hops(
         let Some(declarative_environment) = environment.as_declarative_environment() else {
             return false;
         };
-        if environment.is_permanently_screwed_by_eval()
-            && declarative_environment.find_binding_and_index(identifier).is_some()
-        {
+        if environment.is_permanently_screwed_by_eval() && declarative_environment.find_binding(identifier).is_some() {
             return false;
         }
         let Some(outer_environment) = environment.outer_environment() else {
