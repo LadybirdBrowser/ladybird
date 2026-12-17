@@ -37,10 +37,11 @@ use crate::html::input_state::{INPUT_FACT_SELECTION_APPLIES, facts, type_state};
 use crate::html::microsyntaxes::{table_cell_column_span, table_cell_row_span};
 use crate::html::presentational_hints::{attribute, equals_ignoring_case};
 use crate::html::radio_button_group::{is_checked, is_indeterminate};
-use crate::html::text_control::{relevant_value, text_control_core};
-use crate::html::{gauges, hyperlink, input, option, table, text_area};
+use crate::html::text_control::{relevant_value, relevant_value_length, text_control_core, text_node};
+use crate::html::{gauges, hyperlink, input, input_shadow_tree, option, table, text_area};
 use crate::layout::inline_content::InlineContent;
 use crate::layout::node_data::NodeSlotId;
+use crate::layout::query::inline_cursor::{CaretPosition, InlineCursor};
 use crate::layout::script_entries::{
     TextRange, text_character_x_positions, text_geometry_sources, text_range_rects, text_visual_lines,
 };
@@ -48,7 +49,7 @@ use crate::layout::text_chunker::GraphemeSegmenter;
 use crate::painting::client_rects::{bounding_client_rect, can_compute_client_rects_without_visual_context_update};
 use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_data::SELECTION_STATE_FULL;
-use crate::painting::viewport_mapping::{ResolvedViewportMapping, resolved_viewport_mapping};
+use crate::painting::viewport_mapping::{ResolvedViewportMapping, ViewportSpace, resolved_viewport_mapping};
 use crate::render_state::DocumentHost;
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
@@ -126,14 +127,15 @@ pub struct AccessibilityTextStyleFields {
     pub text_decoration: usize,
 }
 
-/// The character geometry of a text leaf, see WebView::AccessibilityTextGeometry. `character_offsets` holds an x and a
-/// y for each character.
+/// The geometry of a text leaf or control, see WebView::AccessibilityTextGeometry. `character_offsets` holds an x and
+/// a y for each character.
 #[repr(C)]
 pub struct AccessibilityTextGeometryFields<'a> {
     pub character_offsets: ak::Span<'a, i32>,
     pub line_break_character_offsets: ak::Span<'a, i32>,
     pub line_tops: ak::Span<'a, i32>,
     pub line_heights: ak::Span<'a, i32>,
+    pub line_end_x: ak::Span<'a, i32>,
 }
 
 /// The line content of a containing block of a text node, the Layout::RustFFI::InlineContent, and the raw
@@ -158,6 +160,11 @@ pub struct AccessibilityNodeEnd<'a> {
     pub caret_offset: i32,
     pub selection_start: i32,
     pub selection_end: i32,
+    pub has_text_control_range: bool,
+    pub text_control_start_utf16: u32,
+    pub text_control_end_utf16: u32,
+    pub text_control_origin_x: i32,
+    pub text_control_origin_y: i32,
     pub child_ids: ak::Span<'a, i64>,
     pub record_version: u64,
     pub has_geometry_version: bool,
@@ -513,13 +520,19 @@ fn units_iter(units: Utf16StringUnits<'_>) -> impl Iterator<Item = u16> + '_ {
     (0..units.len()).map(move |index| units.code_unit_at(index))
 }
 
-/// The geometry that a text leaf's characters and lines have.
+/// The geometry of the characters and lines of a text leaf or control.
 #[derive(Default)]
 struct TextGeometry {
     character_offsets: Vec<i32>,
     line_break_character_offsets: Vec<i32>,
     line_tops: Vec<i32>,
     line_heights: Vec<i32>,
+    line_end_x: Vec<i32>,
+}
+
+enum TextGeometryTarget<'a> {
+    Leaf(&'a mut IntRect),
+    Control(CssPixelRect),
 }
 
 impl<'a, 'b> Build<'a, 'b> {
@@ -1203,6 +1216,11 @@ impl Build<'_, '_> {
                 caret_offset: -1,
                 selection_start: -1,
                 selection_end: -1,
+                has_text_control_range: false,
+                text_control_start_utf16: 0,
+                text_control_end_utf16: 0,
+                text_control_origin_x: 0,
+                text_control_origin_y: 0,
                 child_ids: ak::Span::default(),
                 record_version: 0,
                 has_geometry_version: true,
@@ -1257,7 +1275,7 @@ impl Build<'_, '_> {
             unsafe { (self.callbacks.begin_node)(sink, node.cell(), keeps_records, &mut is_password) };
         let mut bounds = IntRect::default();
         let mut is_focused = false;
-        let geometry_version;
+        let mut geometry_version;
         if record_version != 0 {
             (bounds, is_focused, geometry_version) = self.volatile_fields(node, sink);
         } else {
@@ -1296,8 +1314,13 @@ impl Build<'_, '_> {
                     if let Some(font) = self.text_style(parent, sink) {
                         let text = data.to_utf16();
                         let row = self.text_row(node);
-                        text_geometry_from_lines =
-                            self.text_geometry(&text, font.as_ref(), row.as_ref(), &mut bounds, sink);
+                        text_geometry_from_lines = self.text_geometry(
+                            &text,
+                            font.as_ref(),
+                            row.as_ref(),
+                            TextGeometryTarget::Leaf(&mut bounds),
+                            sink,
+                        );
                     }
                 }
             }
@@ -1316,7 +1339,25 @@ impl Build<'_, '_> {
             geometry_version = geometry;
         }
 
-        let (caret_offset, selection_start, selection_end) = self.caret_and_selection(node, is_focused, is_password);
+        let is_text_control = match node.class_id() {
+            NodeClassId::HTMLInputElement => {
+                let type_state = type_state(node);
+                facts(type_state) & INPUT_FACT_SELECTION_APPLIES != 0 || type_state == INPUT_TYPE_STATE_EMAIL
+            }
+            NodeClassId::HTMLTextAreaElement => true,
+            _ => false,
+        };
+        let mut control_origin = (0, 0);
+        let has_text_control_range = is_text_control && !is_password;
+        let (text_control_start_utf16, text_control_end_utf16) = if has_text_control_range {
+            geometry_version = self.text_control_geometry(node, bounds, &mut control_origin, sink);
+            let core = text_control_core(&node);
+            (core.selection_start(), core.selection_end())
+        } else {
+            (0, 0)
+        };
+        let (caret_offset, selection_start, selection_end) =
+            self.caret_and_selection(node, is_focused && is_text_control, is_password);
 
         let child_ids: Vec<i64> = children
             .iter()
@@ -1345,6 +1386,11 @@ impl Build<'_, '_> {
             caret_offset,
             selection_start,
             selection_end,
+            has_text_control_range,
+            text_control_start_utf16,
+            text_control_end_utf16,
+            text_control_origin_x: control_origin.0,
+            text_control_origin_y: control_origin.1,
             child_ids: ak::Span::new(&child_ids),
             record_version,
             has_geometry_version: geometry_version.is_some(),
@@ -1356,16 +1402,7 @@ impl Build<'_, '_> {
     }
 
     /// The caret offset of `node`, and the start and end of the selection in it, in characters, or -1.
-    fn caret_and_selection(&mut self, node: NodeRef, is_focused: bool, is_password: bool) -> (i32, i32, i32) {
-        let is_focused_control = is_focused
-            && match node.class_id() {
-                NodeClassId::HTMLInputElement => {
-                    let type_state = type_state(node);
-                    facts(type_state) & INPUT_FACT_SELECTION_APPLIES != 0 || type_state == INPUT_TYPE_STATE_EMAIL
-                }
-                NodeClassId::HTMLTextAreaElement => true,
-                _ => false,
-            };
+    fn caret_and_selection(&mut self, node: NodeRef, is_focused_control: bool, is_password: bool) -> (i32, i32, i32) {
         if is_focused_control {
             let value = relevant_value(self.main_thread, node);
             let text = value.to_utf16();
@@ -1437,26 +1474,34 @@ impl Build<'_, '_> {
         //     the same. Only its bounds are read again: They're viewport-relative, so scrolling moves them.
         let row = self.text_row(node);
         let sources = row.as_ref().and_then(|row| self.text_geometry_sources(row));
-        if let Some(sources) = &sources {
-            let borrowed = sources.borrowed();
-            // SAFETY: The sink and the node are live, and the sources hold their line content.
-            let version =
-                unsafe { (self.callbacks.reuse_text_geometry)(sink, node.cell(), borrowed.as_ptr(), borrowed.len()) };
-            if version != 0 {
-                if let Some(row) = &row
-                    && let Some(own_box) = self.text_bounding_client_rect(row)
-                {
-                    bounds = IntRect::of(own_box);
-                }
-                return (bounds, false, Some(version));
+        if let Some(version) = self.reuse_text_geometry(node, sources.as_ref(), sink) {
+            if let Some(row) = &row
+                && let Some(own_box) = self.text_bounding_client_rect(row)
+            {
+                bounds = IntRect::of(own_box);
             }
+            return (bounds, false, Some(version));
         }
         let text = node.read(self.main_thread).data().to_utf16_string();
-        let from_lines = self.text_geometry(&text.to_utf16(), font.as_ref(), row.as_ref(), &mut bounds, sink);
+        let from_lines = self.text_geometry(
+            &text.to_utf16(),
+            font.as_ref(),
+            row.as_ref(),
+            TextGeometryTarget::Leaf(&mut bounds),
+            sink,
+        );
         let Some(sources) = sources.filter(|_| from_lines) else {
             return (bounds, false, None);
         };
         (bounds, false, self.keep_text_geometry(node, sources, sink))
+    }
+
+    fn reuse_text_geometry(&self, node: NodeRef, sources: Option<&GeometrySources>, sink: *mut c_void) -> Option<u64> {
+        let borrowed = sources?.borrowed();
+        // SAFETY: The sink and the node are live, and the sources hold their line content.
+        let version =
+            unsafe { (self.callbacks.reuse_text_geometry)(sink, node.cell(), borrowed.as_ptr(), borrowed.len()) };
+        (version != 0).then_some(version)
     }
 
     fn keep_text_geometry(&mut self, text: NodeRef, sources: GeometrySources, sink: *mut c_void) -> Option<u64> {
@@ -1535,17 +1580,94 @@ impl Build<'_, '_> {
         Some(font)
     }
 
-    /// Hands `sink` where each character of a text leaf renders, relative to the text's own top-left; where its lines
-    /// break and how tall they are; and, once its lines are known, sets `bounds` to its own box. Any layout can change
-    /// all of that, with nothing changing in the text node itself, so it's computed again on every build of the tree.
-    /// Answers whether the geometry came from the lines layout rendered the text on, rather than from font metrics
-    /// alone.
+    fn text_control_start_caret(&self, row: &TextRow, position: CaretPosition) -> Option<(CssPixelRect, IntRect)> {
+        let mapping = self.viewport_mapping.as_ref()?.mapping();
+        row.host.read_rows(forced_read(), false, |rows| {
+            let caret = InlineCursor::new(rows).caret_rect(position)?;
+            let viewport_rect = mapping.line_content_rect_to_viewport(
+                rows,
+                caret.owner,
+                caret.node,
+                caret.rect,
+                ViewportSpace::LayoutViewport,
+            );
+            Some((caret.rect, IntRect::of(viewport_rect)))
+        })
+    }
+
+    fn text_control_geometry(
+        &mut self,
+        control: NodeRef,
+        bounds: IntRect,
+        origin: &mut (i32, i32),
+        sink: *mut c_void,
+    ) -> Option<u64> {
+        let empty = relevant_value_length(self.main_thread, control) == 0;
+        let text = text_node(&control);
+        let row = text.and_then(|text| self.text_row(text));
+        self.ensure_viewport_mapping();
+        let mut first = row.as_ref().and_then(|row| {
+            self.text_control_start_caret(
+                row,
+                CaretPosition::Text {
+                    text: row.slot,
+                    offset: 0,
+                    downstream: true,
+                },
+            )
+        });
+        if first.is_none() && empty {
+            let container = if control.class_id() == NodeClassId::HTMLInputElement {
+                input_shadow_tree::inner_text_element(control)
+            } else {
+                Some(control)
+            };
+            if let Some(row) = container.and_then(|node| self.text_row(node)) {
+                first = self.text_control_start_caret(&row, CaretPosition::StartOfBox { node: row.slot });
+            }
+        }
+        let Some((caret, viewport)) = first else {
+            return Some(0);
+        };
+        *origin = (viewport.x - bounds.x, viewport.y - bounds.y);
+        if empty {
+            let geometry = TextGeometry {
+                character_offsets: Vec::new(),
+                line_break_character_offsets: vec![0],
+                line_tops: vec![0],
+                line_heights: vec![viewport.height],
+                line_end_x: vec![0],
+            };
+            self.set_text_geometry(&geometry, sink);
+            return Some(viewport.height as u64);
+        }
+        let row = row.as_ref()?;
+        let sources = self.text_geometry_sources(row);
+        if let Some(version) = self.reuse_text_geometry(control, sources.as_ref(), sink) {
+            return Some(version);
+        }
+        let data = text?.read(self.main_thread).data().to_utf16_string();
+        if !self.text_geometry(
+            &data.to_utf16(),
+            None,
+            Some(row),
+            TextGeometryTarget::Control(caret),
+            sink,
+        ) {
+            return None;
+        }
+        self.keep_text_geometry(control, sources?, sink)
+    }
+
+    /// Positions are relative to a text leaf's own bounds or a control's first caret. Scrolling a control moves
+    /// that caret within the control's box, but leaves the character offsets unchanged. Returns true for geometry
+    /// from rendered lines, which the document can keep.
     fn text_geometry(
         &mut self,
         text: &[u16],
         font: Option<&libgfx_rust::font::FontHandle>,
         row: Option<&TextRow>,
-        bounds: &mut IntRect,
+        target: TextGeometryTarget<'_>,
         sink: *mut c_void,
     ) -> bool {
         // NB: Visual lines give the DOM offsets of each rendered line of this text node; the caret rect at a line's
@@ -1566,19 +1688,20 @@ impl Build<'_, '_> {
         if let Some(row) = row
             && let Some(first) = rendered_lines.first()
         {
-            if let Some(own_box) = self.text_bounding_client_rect(row) {
-                *bounds = IntRect::of(own_box);
-            }
-
-            // NB: Positions are relative to the text's own top-left (its leftmost line's left edge and its topmost
-            //     line's top): Caret rects are document-absolute, so the offsets don't move with scrolling, and the
-            //     bounds' top-left is that same point in viewport space, so the bounds' top-left plus an offset is where
-            //     the character is on screen.
-            let (mut origin_x, mut origin_y) = (first.start_caret_rect.x, first.start_caret_rect.y);
-            for line in &rendered_lines {
-                origin_x = origin_x.min(line.start_caret_rect.x);
-                origin_y = origin_y.min(line.start_caret_rect.y);
-            }
+            let (origin_x, origin_y, is_control) = match target {
+                TextGeometryTarget::Control(caret) => (caret.x, caret.y, true),
+                TextGeometryTarget::Leaf(bounds) => {
+                    if let Some(own_box) = self.text_bounding_client_rect(row) {
+                        *bounds = IntRect::of(own_box);
+                    }
+                    let (mut x, mut y) = (first.start_caret_rect.x, first.start_caret_rect.y);
+                    for line in &rendered_lines {
+                        x = x.min(line.start_caret_rect.x);
+                        y = y.min(line.start_caret_rect.y);
+                    }
+                    (x, y, false)
+                }
+            };
 
             // NB: The document-absolute x where each DOM offset's character starts, and where each fragment's text
             //     ends, from the glyph runs layout shaped the text into.
@@ -1680,6 +1803,9 @@ impl Build<'_, '_> {
                         .extend([x.unwrap_or_default() as i32, line_top_y]);
                     character_count += 1;
                 }
+                if is_control {
+                    geometry.line_end_x.push(end_x as i32);
+                }
                 rendered_end = Some((end_x as i32, line_top_y));
             }
             // NB: A trailing run that renders on no line, likewise.
@@ -1693,7 +1819,9 @@ impl Build<'_, '_> {
             self.set_text_geometry(&geometry, sink);
             return true;
         }
-        if font.is_some() {
+        if let TextGeometryTarget::Leaf(bounds) = target
+            && font.is_some()
+        {
             // NB: Without lines, a single line from font metrics.
             geometry.line_break_character_offsets.push(0);
             geometry.line_tops.push(0);
@@ -1714,6 +1842,7 @@ impl Build<'_, '_> {
             line_break_character_offsets: ak::Span::new(&geometry.line_break_character_offsets),
             line_tops: ak::Span::new(&geometry.line_tops),
             line_heights: ak::Span::new(&geometry.line_heights),
+            line_end_x: ak::Span::new(&geometry.line_end_x),
         };
         // SAFETY: The sink is live.
         unsafe { (self.callbacks.set_text_geometry)(sink, &fields) };

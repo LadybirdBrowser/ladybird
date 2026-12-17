@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <LibWebCommon/WebView/AccessibilityNodeData.h>
+
 #import <Cocoa/Cocoa.h>
 
 // The NSView that hosts the LadybirdAccessibilityElement tree: WebContentViewAccessibility.mm's overlay conforms to it.
@@ -15,6 +17,7 @@
 - (NSRect)accessibilityScreenRectForViewRect:(NSRect)viewRect;
 - (NSRect)accessibilityViewRectForScreenPoint:(NSPoint)screenPoint;
 - (void)performAccessibilityAction:(NSString*)action forNodeID:(int64_t)nodeID;
+- (void)performAccessibilityAction:(NSString*)action forNodeID:(int64_t)nodeID value:(WebView::AccessibilityActionValue)value;
 - (NSURL*)accessibilityPageURL;
 - (id)accessibilityFocusedUIElement;
 - (NSWindow*)window;

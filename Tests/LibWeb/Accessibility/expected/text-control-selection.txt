@@ -1,0 +1,3 @@
+document
+  generic
+    textbox name="Sample" value="A😀bc" focused editable selection=3-5

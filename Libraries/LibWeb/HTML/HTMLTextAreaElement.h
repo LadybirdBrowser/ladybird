@@ -55,7 +55,7 @@ public:
 
     // ^FormAssociatedTextControlElement
     virtual HTMLElement& text_control_to_html_element() override { return *this; }
-    virtual GC::Ptr<DOM::Element> text_control_scroll_container() override { return this; }
+    virtual GC::Ptr<DOM::Element const> text_control_scroll_container() const override { return this; }
 
     // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-mutable
     virtual bool is_mutable() const override;

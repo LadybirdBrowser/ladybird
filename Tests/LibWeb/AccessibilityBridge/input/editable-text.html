@@ -1,0 +1,43 @@
+<!doctype html>
+<meta charset="utf-8">
+<input aria-label="Sample" value="hello world">
+<input aria-label="Empty">
+<input aria-label="Email" type="email" value="a@example.com">
+<textarea aria-label="Notes">A&#x1f600;
+second</textarea>
+<textarea aria-label="Scroll" id="scrollable" rows="2">one
+two
+three
+four</textarea>
+<input aria-label="Scroll to end" onfocus="scrollable.scrollTop = scrollable.scrollHeight; report.value = 'scrolled'">
+<input aria-label="Read only" value="unchanged" readonly>
+<textarea aria-label="Disabled" disabled>unchanged</textarea>
+<input aria-label="Secret" type="password" value="secret">
+<input aria-label="Observed" value="hello">
+<input aria-label="Other">
+<input aria-label="Replacement" value="before">
+<input aria-label="Canceled" id="canceled" value="keep">
+<input aria-label="Redirect" value="keep" onfocus="sample.focus(); report.value = 'redirected'">
+<input aria-label="Report" id="report" readonly>
+<script>
+    const report = document.getElementById("report");
+    document.getElementById("canceled").addEventListener("beforeinput", event => {
+        if (event.data === "readonly")
+            event.target.readOnly = true;
+        else
+            event.preventDefault();
+        if (event.data === "move")
+            event.target.setSelectionRange(3, 3);
+        report.value = event.data;
+    });
+    const sample = document.querySelector("input");
+    sample.addEventListener("focus", () => sample.setSelectionRange(6, 11, "backward"));
+    sample.focus();
+    sample.addEventListener("select", () => {
+        if (sample.selectionStart === 0)
+            report.value = sample.selectionStart + "," + sample.selectionEnd;
+    });
+    document.addEventListener("input", event => {
+        report.value = event.inputType + ":" + event.target.value;
+    });
+</script>

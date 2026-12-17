@@ -2292,7 +2292,7 @@ void ConnectionFromClient::request_accessibility_tree(Web::PageId page_id)
     }
 }
 
-void ConnectionFromClient::perform_accessibility_action(Web::PageId page_id, i64 node_id, String action, Optional<double> value)
+void ConnectionFromClient::perform_accessibility_action(Web::PageId page_id, i64 node_id, String action, WebView::AccessibilityActionValue value)
 {
     if (auto page = this->page(page_id); page.has_value()) {
         auto* node = Web::DOM::Node::from_unique_id(Web::UniqueNodeID(node_id));
@@ -2320,9 +2320,46 @@ void ConnectionFromClient::perform_accessibility_action(Web::PageId page_id, i64
 
         if (action == "set_value"sv) {
             auto* input = as_if<Web::HTML::HTMLInputElement>(element);
-            if (!input || walked_up_from_text || !value.has_value() || &input->document().page() != &page->page() || !input->document().is_fully_active())
+            auto* number = value.get_pointer<double>();
+            if (!input || walked_up_from_text || !number || &input->document().page() != &page->page() || !input->document().is_fully_active())
                 return;
-            input->set_slider_value_from_user(*value, Web::HTML::HTMLInputElement::CommitChange::Yes);
+            input->set_slider_value_from_user(*number, Web::HTML::HTMLInputElement::CommitChange::Yes);
+        } else if (action == "set_text_selection"sv || action == "set_text"sv || action == "replace_selected_text"sv) {
+            auto* control = as_if<Web::HTML::FormAssociatedTextControlElement>(element);
+            if (walked_up_from_text || !control || !control->can_edit_accessible_text(page->page()))
+                return;
+            auto* range = value.get_pointer<WebView::AccessibilityTextRange>();
+            auto* text = value.get_pointer<Utf16String>();
+            if (action == "set_text_selection"sv ? !range : !text)
+                return;
+
+            element.document().set_accessibility_focus_target(nullptr);
+            element.document().run_focusing_steps(element, Web::HTML::FocusTrigger::Key);
+            if (!element.is_focused() || !control->can_edit_accessible_text(page->page()))
+                return;
+
+            if (range) {
+                if (range->start > range->end || range->end > control->relevant_value().length_in_code_units())
+                    return;
+                control->set_the_selection_range(range->start, range->end, Web::HTML::SelectionDirection::None, Web::HTML::SelectionSource::UI);
+            } else if (auto* navigable = as_if<Web::HTML::LocalNavigable>(element.document().navigable().ptr())) {
+                if (action == "set_text"sv) {
+                    auto start = control->selection_start();
+                    auto end = control->selection_end();
+                    auto direction = control->selection_direction_state();
+                    auto original_value = control->relevant_value();
+                    auto length = original_value.length_in_code_units();
+                    control->set_the_selection_range(0, length);
+                    (void)navigable->event_handler().insert_replacement_text(*text);
+                    if (control->relevant_value() == original_value
+                        && control->selection_start() == 0 && control->selection_end() == length
+                        && control->selection_direction_state() == Web::HTML::SelectionDirection::None)
+                        control->set_the_selection_range(start, end, direction);
+                } else {
+                    (void)navigable->event_handler().insert_replacement_text(*text);
+                }
+            }
+            update_input_method_state(page_id);
         } else if (action == "press"sv || action == "click"sv) {
             if (auto* html_element = as_if<Web::HTML::HTMLElement>(element))
                 html_element->click();
@@ -3135,6 +3172,8 @@ void ConnectionFromClient::request_internal_page_info(Web::PageId page_id, WebVi
                     builder.append(" selected"sv);
                 if (node->is_editable)
                     builder.append(" editable"sv);
+                if (auto const& range = node->details->text_control_selection_utf16; range.has_value() && range->start != range->end)
+                    builder.appendff(" selection={}-{}", range->start, range->end);
                 if (node->is_password)
                     builder.append(" password"sv);
                 if (node->is_multi_line)

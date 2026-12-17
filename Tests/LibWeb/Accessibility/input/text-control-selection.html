@@ -1,0 +1,8 @@
+<!doctype html>
+<meta charset="utf-8">
+<input aria-label="Sample" value="A&#x1f600;bc">
+<script>
+    const field = document.querySelector("input");
+    field.focus();
+    field.setSelectionRange(3, 5, "backward");
+</script>

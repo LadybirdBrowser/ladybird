@@ -85,6 +85,8 @@ public:
 
     // NB: Whether the selectionStart and selectionEnd IDL attributes apply to the element.
     bool selection_applies() const;
+    bool supports_accessible_text_ranges() const;
+    bool can_edit_accessible_text(Page const&) const;
 
     WebIDL::UnsignedLong selection_start() const { return min(m_text_control_core.selection_start, m_text_control_core.selection_end); }
     WebIDL::UnsignedLong selection_end() const { return max(m_text_control_core.selection_start, m_text_control_core.selection_end); }
@@ -107,7 +109,7 @@ public:
     GC::Ptr<DOM::Text> form_associated_element_to_text_node() { return m_text_node; }
     GC::Ptr<DOM::Text const> form_associated_element_to_text_node() const { return m_text_node; }
 
-    virtual GC::Ptr<DOM::Element> text_control_scroll_container() = 0;
+    virtual GC::Ptr<DOM::Element const> text_control_scroll_container() const = 0;
 
     GC::Ptr<DOM::Position> cursor_position() const;
 

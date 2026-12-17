@@ -12,6 +12,8 @@
 #include <AK/RefPtr.h>
 #include <AK/String.h>
 #include <AK/Utf16FlyString.h>
+#include <AK/Utf16String.h>
+#include <AK/Variant.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
 #include <LibCore/AnonymousBuffer.h>
@@ -21,6 +23,15 @@
 #include <LibWebCommon/Forward.h>
 
 namespace WebView {
+
+struct AccessibilityTextRange {
+    u32 start;
+    u32 end;
+
+    bool operator==(AccessibilityTextRange const&) const = default;
+};
+
+using AccessibilityActionValue = Variant<Empty, double, Utf16String, AccessibilityTextRange>;
 
 // A part of a node's data that most nodes leave at its defaults, or that many nodes hold the same value of. A node holds
 // it out of line, and only when it differs from the defaults, so a node without it costs one null pointer. Copies of a
@@ -74,6 +85,8 @@ private:
 struct WEBCOMMON_API AccessibilityNodeDetails {
     String description;
     String value;
+    Optional<AccessibilityTextRange> text_control_selection_utf16;
+    Gfx::IntPoint text_control_origin;
 
     // For link elements, the href URL. Empty for non-links.
     String url;
@@ -159,6 +172,7 @@ struct WEBCOMMON_API AccessibilityTextGeometry {
     //               each line's start, top and height, then each character's x, then, when they follow, each
     //               character's y.
     Vector<i32> data;
+    Vector<i32> line_end_x;
 
     bool operator==(AccessibilityTextGeometry const&) const = default;
 
@@ -251,7 +265,7 @@ struct WEBCOMMON_API AccessibilityNodeData {
     // For text leaf nodes, their formatting. Empty on non-text-leaf nodes.
     AccessibilityShared<AccessibilityTextStyle> text_style;
 
-    // For text leaf nodes, where each character renders. Empty on non-text-leaf nodes.
+    // Where each character of a text leaf or a text control renders.
     AccessibilityShared<AccessibilityTextGeometry> text_geometry;
 
     bool operator==(AccessibilityNodeData const&) const = default;

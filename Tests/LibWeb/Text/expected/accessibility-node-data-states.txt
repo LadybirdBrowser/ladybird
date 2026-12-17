@@ -1,6 +1,6 @@
 == initial
 n0 generic bounds=8,8 784x135
-  n1 textbox value="initial value" bounds=8,10 169x20 editable
+  n1 textbox value="initial value" bounds=8,10 169x20 editable characters=0,0 3,0 11,0 15,0 21,0 25,0 32,0 36,0 43,0 49,0 57,0 61,0 69,0 lines=0@14
   n2 checkbox bounds=189,11 13x13 checked=false
   n3 combobox bounds=213,10 83x20
     n4 option name="first" bounds=213,10 83x20 selected
@@ -15,7 +15,7 @@ n0 generic bounds=8,8 784x135
 
 == value property
 n0 generic bounds=8,8 784x135
-  n1 textbox value="typed value" bounds=8,10 169x20 editable
+  n1 textbox value="typed value" bounds=8,10 169x20 editable characters=0,0 5,0 11,0 19,0 26,0 33,0 40,0 46,0 54,0 58,0 66,0 lines=0@14
   n2 checkbox bounds=189,11 13x13 checked=false
   n3 combobox bounds=213,10 83x20
     n4 option name="first" bounds=213,10 83x20 selected
@@ -30,7 +30,7 @@ n0 generic bounds=8,8 784x135
 
 == checked property
 n0 generic bounds=8,8 784x135
-  n1 textbox value="typed value" bounds=8,10 169x20 editable
+  n1 textbox value="typed value" bounds=8,10 169x20 editable characters=0,0 5,0 11,0 19,0 26,0 33,0 40,0 46,0 54,0 58,0 66,0 lines=0@14
   n2 checkbox bounds=189,11 13x13 checked=true
   n3 combobox bounds=213,10 83x20
     n4 option name="first" bounds=213,10 83x20 selected
@@ -45,7 +45,7 @@ n0 generic bounds=8,8 784x135
 
 == indeterminate property
 n0 generic bounds=8,8 784x135
-  n1 textbox value="typed value" bounds=8,10 169x20 editable
+  n1 textbox value="typed value" bounds=8,10 169x20 editable characters=0,0 5,0 11,0 19,0 26,0 33,0 40,0 46,0 54,0 58,0 66,0 lines=0@14
   n2 checkbox bounds=189,11 13x13 checked=mixed
   n3 combobox bounds=213,10 83x20
     n4 option name="first" bounds=213,10 83x20 selected
@@ -60,7 +60,7 @@ n0 generic bounds=8,8 784x135
 
 == option selected
 n0 generic bounds=8,8 784x135
-  n1 textbox value="typed value" bounds=8,10 169x20 editable
+  n1 textbox value="typed value" bounds=8,10 169x20 editable characters=0,0 5,0 11,0 19,0 26,0 33,0 40,0 46,0 54,0 58,0 66,0 lines=0@14
   n2 checkbox bounds=189,11 13x13 checked=mixed
   n3 combobox bounds=213,10 83x20
     n4 option name="first" bounds=213,10 83x20
@@ -75,7 +75,7 @@ n0 generic bounds=8,8 784x135
 
 == fieldset disabled
 n0 generic bounds=8,8 784x135
-  n1 textbox value="typed value" bounds=8,10 169x20 editable
+  n1 textbox value="typed value" bounds=8,10 169x20 editable characters=0,0 5,0 11,0 19,0 26,0 33,0 40,0 46,0 54,0 58,0 66,0 lines=0@14
   n2 checkbox bounds=189,11 13x13 checked=mixed
   n3 combobox bounds=213,10 83x20
     n4 option name="first" bounds=213,10 83x20
@@ -90,7 +90,7 @@ n0 generic bounds=8,8 784x135
 
 == focus
 n0 generic bounds=8,8 784x135
-  n1 textbox value="typed value" bounds=8,10 169x20 focused editable caret=11
+  n1 textbox value="typed value" bounds=8,10 169x20 focused editable caret=11 characters=0,0 5,0 11,0 19,0 26,0 33,0 40,0 46,0 54,0 58,0 66,0 lines=0@14
   n2 checkbox bounds=189,11 13x13 checked=mixed
   n3 combobox bounds=213,10 83x20
     n4 option name="first" bounds=213,10 83x20
@@ -105,7 +105,7 @@ n0 generic bounds=8,8 784x135
 
 == focus moved
 n0 generic bounds=8,8 784x135
-  n1 textbox value="typed value" bounds=8,10 169x20 editable
+  n1 textbox value="typed value" bounds=8,10 169x20 editable characters=0,0 5,0 11,0 19,0 26,0 33,0 40,0 46,0 54,0 58,0 66,0 lines=0@14
   n2 checkbox bounds=189,11 13x13 checked=mixed
   n3 combobox bounds=213,10 83x20
     n4 option name="first" bounds=213,10 83x20
@@ -120,7 +120,7 @@ n0 generic bounds=8,8 784x135
 
 == selection
 n0 generic bounds=8,8 784x135
-  n1 textbox value="typed value" bounds=8,10 169x20 editable
+  n1 textbox value="typed value" bounds=8,10 169x20 editable characters=0,0 5,0 11,0 19,0 26,0 33,0 40,0 46,0 54,0 58,0 66,0 lines=0@14
   n2 checkbox bounds=189,11 13x13 checked=mixed
   n3 combobox bounds=213,10 83x20
     n4 option name="first" bounds=213,10 83x20
@@ -135,7 +135,7 @@ n0 generic bounds=8,8 784x135
 
 == selection collapsed
 n0 generic bounds=8,8 784x135
-  n1 textbox value="typed value" bounds=8,10 169x20 editable
+  n1 textbox value="typed value" bounds=8,10 169x20 editable characters=0,0 5,0 11,0 19,0 26,0 33,0 40,0 46,0 54,0 58,0 66,0 lines=0@14
   n2 checkbox bounds=189,11 13x13 checked=mixed
   n3 combobox bounds=213,10 83x20
     n4 option name="first" bounds=213,10 83x20
@@ -150,7 +150,7 @@ n0 generic bounds=8,8 784x135
 
 == aria-expanded and aria-pressed
 n0 generic bounds=8,8 784x135
-  n1 textbox value="typed value" bounds=8,10 169x20 editable
+  n1 textbox value="typed value" bounds=8,10 169x20 editable characters=0,0 5,0 11,0 19,0 26,0 33,0 40,0 46,0 54,0 58,0 66,0 lines=0@14
   n2 checkbox bounds=189,11 13x13 checked=mixed
   n3 combobox bounds=213,10 83x20
     n4 option name="first" bounds=213,10 83x20

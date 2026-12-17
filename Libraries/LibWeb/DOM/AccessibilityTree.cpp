@@ -155,7 +155,9 @@ static RustFFI::AccessibilityTreeCallbacks const s_callbacks {
         sink.document->intern_accessibility_text_style(sink.node.text_style); },
     .set_text_geometry = [](void* raw_sink, RustFFI::AccessibilityTextGeometryFields const* fields) {
         ReadonlySpan<Gfx::IntPoint> character_offsets { reinterpret_cast<Gfx::IntPoint const*>(fields->character_offsets.data()), fields->character_offsets.size() / 2 };
-        sink_of(raw_sink).node.text_geometry.set(WebView::AccessibilityTextGeometry::create(character_offsets, fields->line_break_character_offsets, fields->line_tops, fields->line_heights)); },
+        auto geometry = WebView::AccessibilityTextGeometry::create(character_offsets, fields->line_break_character_offsets, fields->line_tops, fields->line_heights);
+        geometry.line_end_x.append(fields->line_end_x.data(), fields->line_end_x.size());
+        sink_of(raw_sink).node.text_geometry.set(move(geometry)); },
     .reuse_text_geometry = [](void* raw_sink, Node const* text, RustFFI::TextGeometrySource const* sources, size_t count) -> u64 {
         auto& sink = sink_of(raw_sink);
         auto const* kept = sink.document->cached_text_geometry(*text);
@@ -191,6 +193,11 @@ static RustFFI::AccessibilityTreeCallbacks const s_callbacks {
         node.caret_offset = end->caret_offset;
         node.selection_start = end->selection_start;
         node.selection_end = end->selection_end;
+        if (end->has_text_control_range) {
+            auto& details = node.details.ensure();
+            details.text_control_selection_utf16 = WebView::AccessibilityTextRange { end->text_control_start_utf16, end->text_control_end_utf16 };
+            details.text_control_origin = { end->text_control_origin_x, end->text_control_origin_y };
+        }
         node.child_ids.append(end->child_ids.data(), end->child_ids.size());
         Optional<u64> geometry_version;
         if (end->has_geometry_version)
