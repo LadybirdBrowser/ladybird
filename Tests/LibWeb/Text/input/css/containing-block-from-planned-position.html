@@ -1,0 +1,37 @@
+<!doctype html>
+<style>
+    body { margin: 0 }
+    main { margin: 25px 0 0 40px; }
+    #parent { position: relative; margin-left: 12px; height: 100px; }
+    #parent::before { content: ''; position: absolute; inset: 5px; }
+    #parent > div { left: 3px; top: 4px; width: 10px; height: 10px; }
+</style>
+<main>
+    <div id="parent">
+        <div style="position: absolute"></div>
+        <div style="position: fixed"></div>
+    </div>
+</main>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.getElementById("parent");
+        function printPositions() {
+            const [absolute, fixed] = container.children;
+            const a = absolute.getBoundingClientRect();
+            const b = fixed.getBoundingClientRect();
+            println(`absolute (${a.x}, ${a.y}), fixed (${b.x}, ${b.y})`);
+        }
+
+        printPositions();
+        container.style.transform = "translateX(10px)";
+        printPositions();
+        container.style.display = "list-item";
+        container.style.transform = "none";
+        printPositions();
+        container.style.position = "static";
+        printPositions();
+        container.style.willChange = "transform";
+        printPositions();
+    });
+</script>

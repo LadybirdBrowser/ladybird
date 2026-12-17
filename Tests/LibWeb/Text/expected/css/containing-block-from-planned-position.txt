@@ -1,0 +1,5 @@
+absolute (55, 29), fixed (3, 4)
+absolute (65, 29), fixed (65, 29)
+absolute (55, 29), fixed (3, 4)
+absolute (3, 4), fixed (3, 4)
+absolute (55, 29), fixed (55, 29)
