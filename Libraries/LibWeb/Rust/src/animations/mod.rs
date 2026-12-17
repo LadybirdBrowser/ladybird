@@ -31,6 +31,7 @@ pub(crate) mod snapshot;
 pub(crate) mod throttling;
 pub(crate) mod timeline;
 pub(crate) mod timeline_host;
+pub(crate) mod timeline_source;
 pub(crate) mod timeline_state;
 pub(crate) mod transitions;
 pub(crate) mod weak_record_set;

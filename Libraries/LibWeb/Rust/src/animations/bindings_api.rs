@@ -17,7 +17,7 @@ use super::easing::CompactEasing;
 use super::effect::{AnimationEffectCell, EffectHandle};
 use super::effect::{EffectTimingAtLocalTime, resolve_effect_timing};
 use super::ffi::element_tree_order;
-use super::ffi::{FfiScrollTimelineSource, SCROLLER_NEAREST, retained_view_inset};
+use super::ffi::{SCROLLER_NEAREST, retained_view_inset};
 use super::ffi::{invalidate, run_procedure, run_procedure_on};
 use super::keyframes::{KeyframeProperty, KeyframeSet, ProcessedKeyframe, key_of_offset};
 use super::procedures::AnimationError;
@@ -682,8 +682,10 @@ impl TimelineRecordRef {
         let record = self.0.borrow();
         let scroll = record.scroll()?;
         scroll.view.as_ref()?;
-        let source: FfiScrollTimelineSource = scroll.source.into();
-        NonNull::new(source.target)
+        match scroll.source {
+            super::timeline::ScrollTimelineSource::Anonymous { target, .. } => Some(target),
+            super::timeline::ScrollTimelineSource::Element(_) => None,
+        }
     }
 
     /// The scroll offsets at the start and at the end of the cover range of a view timeline as its progress was last
