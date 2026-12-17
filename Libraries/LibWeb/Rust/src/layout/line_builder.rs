@@ -986,6 +986,26 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         self.max_block_size_on_current_line = self.max_block_size_on_current_line.max(line_block_length);
     }
 
+    /// A complete line of text from one node with no inline boxes,
+    /// clamping or bidi reordering.
+    pub(super) fn append_prepared_line(
+        &mut self,
+        prepared: &prepared_inline_content::PreparedInlineContent,
+        style: StyleValues,
+    ) {
+        self.prepare_to_append_inline_content();
+        let line_index = self.ensure_last_line_index();
+        let mut line = self.line_mut(line_index);
+        for (index, text) in prepared.items.iter().enumerate() {
+            let item = inline_level_iterator::Item::from_prepared_text(index, text);
+            let glyphs = item.glyph_run(prepared).expect("a text item has a glyph run");
+            self.add_text_fragment(&mut line, &item, prepared, style, glyphs, None);
+        }
+        let line_block_length = line.block_length;
+        drop(line);
+        self.max_block_size_on_current_line = self.max_block_size_on_current_line.max(line_block_length);
+    }
+
     /// The preceding word already started this line. Borrow both items from the queue,
     /// since neither needs splitting or tracking for a clamp.
     pub(super) fn append_fitting_pair(

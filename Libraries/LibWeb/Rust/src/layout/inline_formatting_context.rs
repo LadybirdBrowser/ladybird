@@ -4897,9 +4897,7 @@ impl<'context> InlineFormattingContext<'context> {
         }
 
         let mut builder = line_builder::LineBuilder::new(self);
-        for (index, item) in prepared.items.iter().enumerate() {
-            builder.append_text_item(&mut Item::from_prepared_text(index, item), prepared, style);
-        }
+        builder.append_prepared_line(prepared, style);
         builder.update_last_line(false);
         builder.remove_last_line_if_empty();
         true
