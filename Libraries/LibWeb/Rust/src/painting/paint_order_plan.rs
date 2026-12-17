@@ -386,7 +386,7 @@ impl PaintOrderInputs {
         let display = node_facts::node_display(node.and_then(PaintRow::style));
         let kind = node.map(|node| node.kind());
         let paintable = arena.paintable_data(row);
-        let z_index = style_queries::z_index(arena, row);
+        let z_index = node.and_then(|node| style_queries::z_index_for_row(arena, row, node));
         let (collapsed_borders, hidden_from_display, committed_containing_block) =
             link.map_or((false, false, NodeSlotId::INVALID), |link| {
                 (

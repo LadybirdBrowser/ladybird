@@ -729,26 +729,27 @@ pub(crate) fn is_text_decoration_propagation_boundary(arena: &impl PaintRead, no
 pub(crate) const TOP_LAYER_STACK_LEVEL: i32 = i32::MAX;
 
 pub(crate) fn z_index(arena: &impl PaintRead, node: NodeSlotId) -> Option<i32> {
+    z_index_for_row(arena, node, arena.node(node)?)
+}
+
+pub(crate) fn z_index_for_row<'a>(arena: &impl PaintRead, node: NodeSlotId, row: impl PaintRow<'a>) -> Option<i32> {
     // https://drafts.csswg.org/css-position-4/#top-layer
     // The top layer is painted in its own order, above everything else in the root stacking context, so z-index has
     // no effect on an element or ::backdrop in it.
     // NB: Every top-layer box takes the highest stack level. Boxes of one stack level paint in tree order, and the top
     //     layer's boxes follow the root element's box among the viewport's children, in the order they were shown.
-    if is_rendered_in_top_layer(arena, node) {
+    if is_rendered_in_top_layer(arena, node, row.parent()) {
         return Some(TOP_LAYER_STACK_LEVEL);
     }
-    let style = arena.node_style_if_live(node)?;
+    let style = row.style()?;
     let box_values = style.box_values();
     box_values.has_z_index.then_some(box_values.z_index)
 }
 
 // NB: The boxes of the top layer, and their ::backdrop boxes, are the children of the viewport after the root element's
 //     box.
-fn is_rendered_in_top_layer(arena: &impl PaintRead, node: NodeSlotId) -> bool {
-    let Some(parent) = arena.node_parent_if_live(node) else {
-        return false;
-    };
-    if arena.node_kind_if_live(parent) != Some(NodeKind::Viewport) {
+fn is_rendered_in_top_layer(arena: &impl PaintRead, node: NodeSlotId, parent: NodeSlotId) -> bool {
+    if parent.is_invalid() || arena.node_kind_if_live(parent) != Some(NodeKind::Viewport) {
         return false;
     }
     let Some(document_element_box) = document_element_box_under(arena, parent) else {
@@ -850,7 +851,7 @@ pub(crate) fn establishes_stacking_context(arena: &impl PaintRead, node: NodeSlo
 
     // https://drafts.csswg.org/css-position-4/#top-layer
     // Each element and ::backdrop in the top layer establishes a stacking context.
-    if is_rendered_in_top_layer(arena, node) {
+    if is_rendered_in_top_layer(arena, node, row.parent()) {
         return true;
     }
 
