@@ -1,0 +1,7 @@
+Ladybird restores focus to a modal dialog’s opener across a shadow
+boundary. Blink and WebKit save the focused element and restore it in
+HTMLDialogElement::close(). Gecko does so in HTMLDialogElement::Close().
+All three rendered the slotted heading and button and restored focus on
+close. The Ladybird test also clicks each button by its coordinates.
+
+Compared in Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5.
