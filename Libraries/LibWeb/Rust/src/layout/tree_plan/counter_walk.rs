@@ -253,8 +253,8 @@ struct Level {
     set: WalkSet,
     /// The counters the siblings before the next child instantiated, whose names `set` lacks.
     layer: Vec<WalkCounter>,
-    /// `set` and then `layer`: what the next child inherits, once asked for.
-    inherited: Option<WalkSet>,
+    /// The set including the siblings' counters, cached only for a nonempty layer.
+    inherited: WalkSet,
     compare: Compare,
     /// How many changes the tape had at the owner.
     changes_at_owner: u64,
@@ -269,16 +269,13 @@ struct Level {
 
 impl Level {
     fn inherited(&mut self) -> WalkSet {
-        if self.inherited.is_none() {
-            self.inherited = Some(if self.layer.is_empty() {
-                self.set.clone()
-            } else {
-                Some(Arc::new(
-                    counters_of(&self.set).iter().chain(&self.layer).cloned().collect(),
-                ))
-            });
+        if self.layer.is_empty() {
+            return self.set.clone();
         }
-        self.inherited.clone().expect("the inherited set was just made")
+        let inherited = self
+            .inherited
+            .get_or_insert_with(|| Arc::new(counters_of(&self.set).iter().chain(&self.layer).cloned().collect()));
+        Some(inherited.clone())
     }
 }
 
@@ -489,10 +486,10 @@ impl<'a> CounterWalk<'a> {
         self.settle_kept_element(arena, engine, sets);
         let level = self.levels.last_mut().expect("an owner is placed below an owner");
         let inherited = level.inherited();
-        let parent_set = level.set.clone();
+        let parent_count = counters_of(&level.set).len();
         let mut step = OwnStep {
             walk: self,
-            parent_count: counters_of(&parent_set).len(),
+            parent_count,
             counters: None,
             inherited: &inherited,
             owner,
@@ -508,8 +505,8 @@ impl<'a> CounterWalk<'a> {
             Some(counters) => {
                 // NB: The siblings after the owner hold the counters it holds that its parent's set has no counter of
                 //     the same name of.
-                let parent_counters = counters_of(&parent_set);
-                level.layer = counters[parent_counters.len()..]
+                let parent_counters = counters_of(&level.set);
+                level.layer = counters[parent_count..]
                     .iter()
                     .filter(|counter| {
                         let parent_counters = parent_counters
@@ -525,7 +522,7 @@ impl<'a> CounterWalk<'a> {
             None => inherited,
         };
         let takes_snapshot = set.is_some()
-            && (!same_set(&set, &parent_set) || level.values_changed_before_walk || changes > level.changes_at_owner);
+            && (!same_set(&set, &level.set) || level.values_changed_before_walk || changes > level.changes_at_owner);
         let compare = if takes_snapshot {
             let snapshot = self.plan.snapshots.len() as u32;
             self.plan.snapshots.push(Snapshot {
@@ -584,7 +581,6 @@ impl<'a> CounterWalk<'a> {
         let kept = sets.retained_counters_of(engine, owner);
         let level = self.levels.last_mut().expect("a kept element is below an owner");
         let inherited = level.inherited();
-        let parent_set = level.set.clone();
         let find = |counters: &[WalkCounter], counter: &Counter| {
             counters
                 .iter()
@@ -596,7 +592,7 @@ impl<'a> CounterWalk<'a> {
         let mut layer = Vec::new();
         let mut created = Vec::new();
         for counter in kept {
-            let parent_counters = counters_of(&parent_set)
+            let parent_counters = counters_of(&level.set)
                 .iter()
                 .map(|parent_counter| (&parent_counter.name, parent_counter.creator));
             if sibling_counter_is_shadowed(
@@ -648,13 +644,13 @@ impl<'a> CounterWalk<'a> {
     }
 
     /// Starts the walk of the children of the owner just placed as `placed`.
-    pub(crate) fn enter_children(&mut self, placed: &PlacedOwner) {
+    pub(crate) fn enter_children(&mut self, placed: PlacedOwner) {
         // OPTIMIZATION: See [`Self::resolves_counters`].
         if !self.resolves_counters {
             return;
         }
         self.levels.push(Level {
-            set: placed.set.clone(),
+            set: placed.set,
             layer: Vec::new(),
             inherited: None,
             compare: placed.compare,
