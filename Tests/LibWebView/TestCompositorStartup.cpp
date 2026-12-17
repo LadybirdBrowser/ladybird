@@ -9,6 +9,8 @@
 #include <AK/LexicalPath.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
+#include <LibCore/System.h>
+#include <LibCore/Timer.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
@@ -16,7 +18,33 @@
 #include <LibURL/URL.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/SystemProbeClient.h>
 #include <LibWebView/Utilities.h>
+
+namespace WebView {
+
+struct SystemProbeTestAccess {
+    static NonnullOwnPtr<Core::File> replace_probe(Application& app)
+    {
+        auto& probe = *app.m_system_probe;
+        probe.terminate_probe();
+        auto pipe = MUST(Core::System::pipe2(O_CLOEXEC));
+        probe.m_output = MUST(Core::File::adopt_handle(move(pipe[0]), Core::File::OpenMode::Read));
+        probe.start_reading();
+        return MUST(Core::File::adopt_handle(move(pipe[1]), Core::File::OpenMode::Write));
+    }
+
+    static void time_out(Application& app)
+    {
+        auto timer = app.m_system_probe->m_timeout_timer;
+        timer->stop();
+        timer->on_timeout();
+    }
+};
+
+}
+
+using WebView::SystemProbeTestAccess;
 
 namespace {
 
@@ -85,4 +113,29 @@ TEST_CASE(a_video_that_starts_before_the_compositor_launches_plays_once_it_does)
     EXPECT(!app->has_compositor_process());
     Core::EventLoop::current().spin_until([&] { return can_play; });
     view->on_title_change = nullptr;
+}
+
+static ByteString facts_cache_path()
+{
+    return LexicalPath::join(WebView::Application::profile().paths().cache, "SystemFacts.json"sv).string();
+}
+
+TEST_CASE(a_probe_report_already_in_the_pipe_is_read_before_timing_out)
+{
+    Test::HeadlessTestEnvironment environment { "TestCompositorStartup"sv };
+    Array arguments { "--temporary-profile"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>(arguments));
+    auto output = SystemProbeTestAccess::replace_probe(*app);
+    PlatformFeatures::SystemFacts facts;
+    facts.gpu.emplace();
+    facts.gpu->device_name = "Test GPU"_string;
+    TRY_OR_FAIL(output->write_formatted("{}{}", ByteString::repeated(' ', 4096), facts.to_json().serialized()));
+    output->close();
+
+    SystemProbeTestAccess::time_out(*app);
+    EXPECT(app->has_compositor_process());
+    auto report = app->platform_features_report();
+    EXPECT(!report.has("probe_failure"sv));
+    EXPECT(TRY_OR_FAIL(PlatformFeatures::SystemFacts::from_json(*report.get_object("facts"sv))) == facts);
+    EXPECT(FileSystem::exists(facts_cache_path()));
 }

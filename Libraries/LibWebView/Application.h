@@ -608,6 +608,8 @@ protected:
     bool keeps_spare_web_content_process() const;
 
 private:
+    friend struct SystemProbeTestAccess;
+
     ErrorOr<void> create_profile(Optional<StringView> profile_name, Optional<StringView> profile_path, bool temporary_profile);
     void create_mach_port_server(ByteString const& profile_identity);
     void update_website_color_scheme();
