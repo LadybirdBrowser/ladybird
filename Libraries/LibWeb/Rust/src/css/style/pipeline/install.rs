@@ -209,6 +209,14 @@ impl StyleInstallation {
     }
 }
 
+/// An element moving from a previous record, in installation order. Only those elements need a damage comparison.
+struct ElementMove<'a> {
+    index: usize,
+    old: computed::FinalStyleRecordID,
+    new: &'a Arc<Record>,
+    damage: u32,
+}
+
 impl RetainedState {
     /// The identity `record` is installed under: the one it names, the one another element took
     /// for a copy of it in this installation, kept in `installed`, or a new one.
@@ -236,55 +244,50 @@ impl RetainedState {
         id
     }
 
-    /// What moving each of `elements` from the record assigned it to the one `live` holds for it damages, on the threads
-    /// of the pool where many move. Installing an element reads only its own records, which none of this changes.
-    fn element_move_damages(&self, live: &Live, elements: &[(StyleNodeID, Option<StyleNodeID>)]) -> Vec<u32> {
+    /// Collect the elements that already have a record and compute the damage of their moves. Installing an
+    /// element reads only its own previous assignment. None of the installations before it changes that assignment.
+    fn element_moves<'a>(
+        &self,
+        live: &'a Live,
+        elements: &[(StyleNodeID, Option<StyleNodeID>)],
+    ) -> Vec<ElementMove<'a>> {
         const ELEMENTS_PER_TASK: usize = 64;
+        let mut moving: Vec<_> = elements
+            .iter()
+            .enumerate()
+            .filter_map(|(index, &(node, _))| {
+                Some(ElementMove {
+                    index,
+                    old: self.computed_group_sets.assigned_style_record(node)?,
+                    new: live.demanded_record(node)?,
+                    damage: 0,
+                })
+            })
+            .collect();
         // Restyling a list often moves many elements between the same two records. Compare each pair
         // once per task, keeping elements whose boxes react differently to the same change apart.
-        let moves = || {
+        let compare = |chunk: &mut [ElementMove<'_>]| {
             #[expect(
                 clippy::mutable_key_type,
                 reason = "only the address of the new record enters the key"
             )]
             let mut damages = HashMap::default();
-            move |&(index, old, new): &(usize, computed::FinalStyleRecordID, &Arc<Record>)| {
-                let facts = self.element_damage_facts(elements[index].0, false);
-                *damages
-                    .entry(PointerKey::new(new, (old, facts)))
-                    .or_insert_with(|| self.element_record_damage_to(facts, old, new))
+            for entry in chunk {
+                let facts = self.element_damage_facts(elements[entry.index].0, false);
+                entry.damage = *damages
+                    .entry(PointerKey::new(entry.new, (entry.old, facts)))
+                    .or_insert_with(|| self.element_record_damage_to(facts, entry.old, entry.new));
             }
         };
-        // NB: An element's first style moves from nothing, which is every element of a page arriving.
-        let moving: Vec<_> = elements
-            .iter()
-            .enumerate()
-            .filter_map(|(index, &(node, _))| {
-                let old = self.computed_group_sets.assigned_style_record(node)?;
-                Some((index, old, live.demanded_record(node)?))
-            })
-            .collect();
-        let pool = self.style_layout_pool.as_ref().and_then(|pool| pool.started());
-        let answers: Vec<u32> = match pool.as_deref() {
-            Some(pool) if moving.len() > ELEMENTS_PER_TASK => {
-                use rayon::prelude::*;
-                pool.install(|| {
-                    moving
-                        .par_chunks(ELEMENTS_PER_TASK)
-                        .flat_map_iter(|chunk| chunk.iter().map(moves()))
-                        .collect()
-                })
-            }
-            _ => moving
-                .chunks(ELEMENTS_PER_TASK)
-                .flat_map(|chunk| chunk.iter().map(moves()))
-                .collect(),
-        };
-        let mut damages = vec![0; elements.len()];
-        for (&(index, ..), answer) in moving.iter().zip(answers) {
-            damages[index] = answer;
+        if moving.len() > ELEMENTS_PER_TASK
+            && let Some(pool) = self.style_layout_pool.as_ref().and_then(|pool| pool.started())
+        {
+            use rayon::prelude::*;
+            pool.install(|| moving.par_chunks_mut(ELEMENTS_PER_TASK).for_each(compare));
+        } else {
+            moving.chunks_mut(ELEMENTS_PER_TASK).for_each(compare);
         }
-        damages
+        moving
     }
 
     /// The rows installing the records `live` holds for the elements of `changed`, in tree order,
@@ -307,9 +310,9 @@ impl RetainedState {
         scratch.start(&self.projection);
         scratch.order(&self.projection, root, changed);
         let ordered = std::mem::take(&mut scratch.ordered);
-        let element_damages = self.element_move_damages(live, &ordered);
+        let mut moves = self.element_moves(live, &ordered).into_iter().peekable();
         let mut rows = Vec::with_capacity(ordered.len());
-        for (index, (&(node, parent), &element_damage)) in ordered.iter().zip(&element_damages).enumerate() {
+        for (index, &(node, parent)) in ordered.iter().enumerate() {
             if let Some(ahead) = ordered
                 .get(index + super::records::RECORDS_AHEAD)
                 .and_then(|&(ahead, _)| live.demanded_record(ahead))
@@ -324,9 +327,17 @@ impl RetainedState {
             };
             let first_swap = installation.swaps.len();
             let records = &self.computed_group_sets;
-            let old_record = records
-                .assigned_style_record(node)
-                .unwrap_or(computed::FinalStyleRecordID::NONE);
+            let (old_record, element_damage) = moves
+                .next_if(|entry| entry.index == index)
+                .map_or((computed::FinalStyleRecordID::NONE, 0), |entry| {
+                    (entry.old, entry.damage)
+                });
+            debug_assert_eq!(
+                old_record,
+                records
+                    .assigned_style_record(node)
+                    .unwrap_or(computed::FinalStyleRecordID::NONE)
+            );
             let old = old_record.raw();
             // The record of the parent an element inherits from is installed before its own.
             debug_assert_eq!(parent, self.projection.inheritance_parent(node));
@@ -1147,14 +1158,14 @@ mod tests {
             state.computed_group_sets.assign_installed_record(node, installed);
         }
         let ordered = [nodes[1], nodes[2]].map(|node| (node, state.projection.inheritance_parent(node)));
-        let damages = state.element_move_damages(state.live_style.as_ref().unwrap(), &ordered);
+        let moves = state.element_moves(state.live_style.as_ref().unwrap(), &ordered);
         let rebuilds = |damage| {
             main_effects_of_damage(Some(damage), [])
                 .0
                 .intersects(MainEffects::REBUILD)
         };
-        assert!(!rebuilds(damages[0]));
-        assert!(rebuilds(damages[1]));
+        assert!(!rebuilds(moves[0].damage));
+        assert!(rebuilds(moves[1].damage));
     }
 
     #[test]
