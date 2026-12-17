@@ -1,0 +1,2 @@
+frame: {"first":[true,true],"blank":[true,true],"data":[true,true]}
+popup: {"first":[true,true],"blank":[true,true],"data":[true,true]}
