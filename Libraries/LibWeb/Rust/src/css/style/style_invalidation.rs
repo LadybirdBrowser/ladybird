@@ -1494,12 +1494,21 @@ pub(crate) fn element_record_damage_of_views(facts: ElementDamageFacts, record_m
     let mut damage = StyleInvalidation::unpack(packed);
     // Fieldsets with a rendered legend or flex or grid contents transfer overflow, and their flex or grid container
     // properties, to an anonymous content box during tree construction. Rebuild to refresh both boxes' overrides.
-    let fieldset_content_box_properties_changed = facts.is_field_set
-        && (overflow_changed
+    let fieldset_content_box_properties_changed = facts.is_field_set && {
+        let old = old_values.misc_interaction();
+        let new = new_values.misc_interaction();
+        overflow_changed
+            || old.overscroll_behavior_x != new.overscroll_behavior_x
+            || old.overscroll_behavior_y != new.overscroll_behavior_y
+            || old.scrollbar_width != new.scrollbar_width
+            || old.scroll_snap_axis != new.scroll_snap_axis
+            || old.scroll_snap_strictness != new.scroll_snap_strictness
+            || old.scroll_padding != new.scroll_padding
             || old_values.alignment() != new_values.alignment()
             || old_values.grid_values() != new_values.grid_values()
             || old_values.grid_auto_flow_row() != new_values.grid_auto_flow_row()
-            || old_values.grid_auto_flow_dense() != new_values.grid_auto_flow_dense());
+            || old_values.grid_auto_flow_dense() != new_values.grid_auto_flow_dense()
+    };
     if fieldset_content_box_properties_changed {
         damage.merge(StyleInvalidation::rebuild_layout_tree_from(REBUILD_ROOT_SELF));
     }

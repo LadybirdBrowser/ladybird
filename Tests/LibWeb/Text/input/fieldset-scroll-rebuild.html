@@ -1,0 +1,42 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    fieldset {
+        height: 100px;
+        overflow: auto;
+        padding: 0;
+        border: 0;
+    }
+    #content {
+        height: 300px;
+    }
+</style>
+<fieldset id="scroller">
+    <legend>Legend</legend>
+    <div id="content"></div>
+</fieldset>
+<script>
+    test(() => {
+        const legend = scroller.firstElementChild;
+        const item = scroller.lastElementChild;
+        const legendTop = legend.getBoundingClientRect().top;
+        const itemTop = item.getBoundingClientRect().top;
+        function report() {
+            const legendShift = legendTop - legend.getBoundingClientRect().top;
+            const itemShift = itemTop - item.getBoundingClientRect().top;
+            println(`scrollTop: ${scroller.scrollTop}, legend: ${legendShift}, item: ${itemShift}`);
+        }
+
+        scroller.scrollTop = 50;
+        report();
+        legend.style.display = "none";
+        const shift = scroller.getBoundingClientRect().top - item.getBoundingClientRect().top;
+        println(`scrollTop: ${scroller.scrollTop}, item: ${shift}`);
+        legend.style.display = "block";
+        report();
+        scroller.scrollTop = 70;
+        report();
+        scroller.style.display = "grid";
+        report();
+    });
+</script>

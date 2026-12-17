@@ -52,6 +52,19 @@ pub(crate) trait PaintRow<'a>: NodeShape + Copy {
     /// The node whose style the row carries.
     fn style_node(self) -> Option<StyleNodeID>;
 
+    fn is_anonymous_scroll_box(self) -> bool {
+        node_facts::has_flag(&self, NodeFlag::Anonymous)
+            && self.generated_for() == 0
+            && self.style().is_some_and(node_facts::style_makes_scroll_container)
+    }
+
+    fn scroll_owner(self, id: NodeSlotId, kind: impl FnOnce(NodeSlotId) -> Option<NodeKind>) -> NodeSlotId {
+        if self.is_anonymous_scroll_box() && kind(self.parent()) == Some(NodeKind::FieldSetBox) {
+            return self.parent();
+        }
+        id
+    }
+
     fn is_out_of_flow(self) -> bool {
         node_facts::node_is_out_of_flow(&self, self.style())
     }
@@ -205,6 +218,19 @@ pub(crate) trait PaintRead: GeometryRead {
         std::iter::successors(self.node_first_child_if_live(id), |&child| {
             self.node_next_sibling_if_live(child)
         })
+    }
+
+    fn fieldset_scroll_box(&self, id: NodeSlotId) -> Option<NodeSlotId> {
+        if self.node_kind_if_live(id) != Some(NodeKind::FieldSetBox) {
+            return None;
+        }
+        self.children(id)
+            .find(|&child| self.node(child).is_some_and(|row| row.is_anonymous_scroll_box()))
+    }
+
+    fn scroll_owner(&self, id: NodeSlotId) -> NodeSlotId {
+        self.node(id)
+            .map_or(id, |row| row.scroll_owner(id, |parent| self.node_kind_if_live(parent)))
     }
 
     fn node_generated_for(&self, id: NodeSlotId) -> u8 {

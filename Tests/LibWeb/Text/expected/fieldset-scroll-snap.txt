@@ -1,0 +1,6 @@
+fieldset snap: 90
+fieldset changed padding: 80
+fieldset no snap: 75
+div snap: 90
+div changed padding: 80
+div no snap: 75
