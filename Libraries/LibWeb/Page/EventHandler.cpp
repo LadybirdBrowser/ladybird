@@ -1297,6 +1297,22 @@ EventResult EventHandler::handle_mousewheel(CSSPixelPoint visual_viewport_positi
         .last_scroll_request_ids = move(last_scroll_request_ids),
     };
     auto answer = m_navigable->compositor_context().wheel_event_let_through(step, operation_tracking);
+    // The compositor learns of a document from its first frame, so it knows no scroller of a document that has not
+    // painted since it became active, such as one whose first wheel event arrives while it's still loading. The page
+    // scrolls by the step itself then, as it would for a scroll from script.
+    if (answer.routing_decision == InputRoutingDecision::ScrollerInOtherDocument && scroll_chain_start) {
+        CSSPixelPoint delta { wheel_delta_x, wheel_delta_y };
+        auto const* box_ending_scroll_chain = Painting::box_ending_scroll_chain(*scroll_chain_start, wheel_delta_x, wheel_delta_y);
+        if (scroll_containing_block_chain_smoothly(*m_navigable, *scroll_chain_start, delta, Painting::ScrollKind::Relative, Compositing::ScrollAnimationKind::Wheel, box_ending_scroll_chain))
+            answer.performed_default_action = true;
+        else if (!box_ending_scroll_chain || box_ending_scroll_chain->is_viewport()) {
+            // NB: The viewport scrolls only along the axes a wheel scrolls it along, as the compositor would.
+            auto axes = Painting::wheel_scrollable_axes(*document->layout_node(read));
+            CSSPixelPoint viewport_delta { axes.horizontal ? delta.x() : 0, axes.vertical ? delta.y() : 0 };
+            if (!viewport_delta.is_zero())
+                answer.performed_default_action = m_navigable->scroll_viewport_by_delta(viewport_delta, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Relative, Compositing::ScrollAnimationKind::Wheel);
+        }
+    }
     record_input_routing(answer.routing_decision.value_or(InputRoutingDecision::NoAnswerFromCompositor), answer.routed_scroller, {}, InputTraceStage::CompositorForMainThread);
     follow_operation_of(answer);
     // The compositor scrolled by the step a moment ago.
