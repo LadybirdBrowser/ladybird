@@ -3264,7 +3264,7 @@ impl<'context> InlineFormattingContext<'context> {
             line_builder.set_balancing_reductions(reductions.clone());
             let mut group_items = iterator.duplicate(group_start..group_end + 1, look_ahead_end);
             let item_count = group_items.items().len();
-            self.break_items_into_lines(&mut group_items, &mut line_builder, item_count, None, None, None);
+            self.break_items_into_lines(&mut group_items, &mut line_builder, item_count, None, None, None, None);
             group_start = group_end + 1;
         }
         self.line_data_mut().line_boxes.clear();
@@ -3343,7 +3343,7 @@ impl<'context> InlineFormattingContext<'context> {
         line_builder.set_balancing_reductions(reductions);
         let mut group_items = iterator.duplicate(group, look_ahead_end);
         let item_count = group_items.items().len();
-        self.break_items_into_lines(&mut group_items, &mut line_builder, item_count, None, None, None);
+        self.break_items_into_lines(&mut group_items, &mut line_builder, item_count, None, None, None, None);
         let mut data = self.line_data_mut();
         let lines = &mut data.line_boxes;
         let mut end = lines.len();
@@ -3414,6 +3414,7 @@ impl<'context> InlineFormattingContext<'context> {
                 pending_resume_offset,
                 None,
                 None,
+                None,
                 item_state.clone(),
                 true,
             );
@@ -3438,6 +3439,7 @@ impl<'context> InlineFormattingContext<'context> {
 
     /// Breaks the items left in `iterator` into lines with `line_builder`. `item_count` is the number of items the
     /// iterator started with.
+    #[allow(clippy::too_many_arguments)]
     fn break_items_into_lines<'builder>(
         &'builder self,
         iterator: &mut inline_level_iterator::InlineLevelIterator,
@@ -3446,6 +3448,7 @@ impl<'context> InlineFormattingContext<'context> {
         pending_resume_offset: Option<usize>,
         line_limit: Option<FragmentainerLineLimit>,
         consumed_item_nodes: Option<Vec<(usize, Node)>>,
+        blocks: Option<&mut block_formatting_context::FragmentationState>,
     ) -> BrokenLines<'builder, 'context> {
         self.break_items_into_lines_with_float_fitting(
             iterator,
@@ -3454,6 +3457,7 @@ impl<'context> InlineFormattingContext<'context> {
             pending_resume_offset,
             line_limit,
             consumed_item_nodes,
+            blocks,
             InlineItemRunState {
                 collapsed_whitespace_node: NodeSlotId::INVALID,
                 ..Default::default()
@@ -3537,6 +3541,7 @@ impl<'context> InlineFormattingContext<'context> {
         mut pending_resume_offset: Option<usize>,
         mut line_limit: Option<FragmentainerLineLimit>,
         mut consumed_item_nodes: Option<Vec<(usize, Node)>>,
+        mut blocks: Option<&mut block_formatting_context::FragmentationState>,
         mut item_state: InlineItemRunState,
         float_fit_trial: bool,
     ) -> BrokenLines<'builder, 'context> {
@@ -3871,7 +3876,7 @@ impl<'context> InlineFormattingContext<'context> {
                         break;
                     }
                     let relative_insets = self.relative_insets_of_inline_ancestors(self.pass.parent(item.node));
-                    let collapses_through = self.parent.layout_interrupting_block_inside_inline_context(
+                    let Some((collapses_through, step)) = self.parent.layout_interrupting_block_inside_inline_context(
                         self.run,
                         item.node,
                         self.block_container,
@@ -3887,10 +3892,19 @@ impl<'context> InlineFormattingContext<'context> {
                         } else {
                             FfiCssPixelPoint::default()
                         },
-                    );
+                        blocks.as_deref_mut(),
+                    ) else {
+                        if let Some(consumed) = consumed_item_nodes.as_mut() {
+                            consumed.pop();
+                        }
+                        break;
+                    };
                     self.margins_collapse_through_interrupting_blocks
                         .borrow_mut()
                         .insert(item.node, collapses_through);
+                    if step == block_formatting_context::FragmentationStep::Stop {
+                        break;
+                    }
                     line_builder.add_struts_of_inline_boxes_around(item.node, CssPixels::default());
                 }
                 inline_level_iterator::ItemType::AbsolutelyPositionedElement => {
@@ -4202,8 +4216,44 @@ impl<'context> InlineFormattingContext<'context> {
     pub(crate) fn generate_line_boxes(&mut self, mut iterator: inline_level_iterator::InlineLevelIterator) {
         self.fragmented_inlines_in_pre_order = iterator.fragmented_inlines_in_pre_order(self);
         self.text_box_trim_end_of_latest_formatted_line.set(None);
-        let fragmentation = self.parent.line_root_fragmentation(self.containing_block);
-        let resume = fragmentation.as_ref().and_then(|fragmentation| fragmentation.resume);
+        let mut blocks = self
+            .run
+            .fragmentainer
+            .as_ref()
+            .filter(|_| {
+                self.parent.allows_unforced_breaks()
+                    && !self.parent.has_line_clamp()
+                    && iterator
+                        .items()
+                        .iter()
+                        .any(|item| item.type_ == inline_level_iterator::ItemType::BlockLevelBox)
+                    && iterator.items().iter().all(|item| {
+                        item.type_ == inline_level_iterator::ItemType::BlockLevelBox || item.is_collapsible_whitespace
+                    })
+            })
+            .map(|space| {
+                Box::new(self.parent.fragmentation_state(
+                    space,
+                    self.containing_block,
+                    self.containing_block_position_in_bfc_root.y,
+                ))
+            });
+        let fragmentation = if blocks.is_none() {
+            self.parent.line_root_fragmentation(self.containing_block)
+        } else {
+            None
+        };
+        let resume = fragmentation
+            .as_ref()
+            .and_then(|fragmentation| fragmentation.resume)
+            .or_else(|| {
+                let child = blocks.as_ref()?.resume.as_ref()?.resume_child()?;
+                let item_index = iterator.items().iter().position(|item| item.node == child)?;
+                Some(fragmentation::LinePosition {
+                    item_index,
+                    offset_in_node: 0,
+                })
+            });
         self.fragments_lines.set(
             fragmentation.is_some()
                 && !self.parent.has_line_clamp()
@@ -4368,6 +4418,7 @@ impl<'context> InlineFormattingContext<'context> {
             pending_resume_offset,
             line_limit,
             consumed_item_nodes,
+            blocks.as_deref_mut(),
         );
 
         if let Some(state_at_clamp_point) = state_at_clamp_point {
@@ -4538,6 +4589,8 @@ impl<'context> InlineFormattingContext<'context> {
                     self.discard_unplaced_atomic_inline(node);
                 }
             }
+        } else if let Some(state) = blocks.as_mut() {
+            self.fragmentainer_stop_token.replace(state.container_stop_token.take());
         } else if let Some(last_line) = self.line_data().line_boxes.iter().rfind(|line| !line.is_empty()) {
             let lines_block_end_in_root = self.content_box_position_in_bfc_root().y + last_line.block_end;
             self.parent
@@ -4583,7 +4636,7 @@ impl<'context> InlineFormattingContext<'context> {
             }
         }
         if let Some(consumed_item_nodes) = consumed_item_nodes {
-            let present_inline_boxes = lines_are_fragmented.then(|| {
+            let present_inline_boxes = (lines_are_fragmented || blocks.is_some()).then(|| {
                 self.inline_boxes_present_in_lines(
                     iterator.entered_inline_boxes(),
                     &consumed_item_nodes,

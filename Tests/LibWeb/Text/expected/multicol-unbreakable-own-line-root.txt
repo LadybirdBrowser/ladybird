@@ -1,7 +1,7 @@
-container: 530
+container: 180
 block: 0,0
 block: 0,90
-block: 0,180
-block: 0,270
-block: 0,360
-block: 0,450
+block: 200,0
+block: 200,90
+block: 400,0
+block: 400,90

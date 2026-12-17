@@ -13,7 +13,7 @@ const MAXIMUM_BALANCING_ROUNDS: usize = 16;
 const MAXIMUM_EARLY_BREAK_ATTEMPTS: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FragmentationStep {
+pub(super) enum FragmentationStep {
     LayOut,
     Stop,
 }
@@ -425,11 +425,11 @@ impl ChildrenSummary {
     }
 }
 
-struct FragmentationState {
+pub(super) struct FragmentationState {
     container_content_box_block_start_in_root: CssPixels,
     /// The break token of the container, once the fragmentainer stops inside it.
-    container_stop_token: Option<std::rc::Rc<fragmentation::BlockBreakToken>>,
-    resume: Option<fragmentation::BlockResume>,
+    pub(super) container_stop_token: Option<std::rc::Rc<fragmentation::BlockBreakToken>>,
+    pub(super) resume: Option<fragmentation::BlockResume>,
     deferred_floats: Vec<Node>,
     fragmentainer_had_content_before_container: bool,
     fragmentainer_had_content_before_child: bool,
@@ -7425,17 +7425,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             .fragmentainer
             .filter(|_| self.break_mode.get() != BreakMode::NoBreaks);
         let mut fragmentation_state = fragmentainer.as_ref().map(|fragmentainer| {
-            let incoming = if block_container.node == self.run.box_ {
-                fragmentainer.incoming.clone()
-            } else {
-                self.incoming_container_token.take()
-            };
-            FragmentationState::new(
-                incoming.as_deref(),
-                containing_block_position_in_root.y,
-                self.fragmentainer_has_content.get(),
-                self.discard_block_start_margin_of_next_child.get(),
-            )
+            self.fragmentation_state(fragmentainer, block_container.node, containing_block_position_in_root.y)
         });
         let mut first_child = fragmentation_state
             .as_ref()
@@ -7609,6 +7599,25 @@ impl<'pass> BlockFormattingContext<'pass> {
         self.can_start_in_flow_jobs.set(could_start_in_flow_jobs);
         summary.fragmentainer_stop_token = fragmentation_state.and_then(|state| state.container_stop_token);
         summary
+    }
+
+    pub(super) fn fragmentation_state(
+        &self,
+        fragmentainer: &fragmentation::Fragmentainer<'_>,
+        container: Node,
+        block_start: CssPixels,
+    ) -> FragmentationState {
+        let incoming = if container == self.run.box_ {
+            fragmentainer.incoming.clone()
+        } else {
+            self.incoming_container_token.take()
+        };
+        FragmentationState::new(
+            incoming.as_deref(),
+            block_start,
+            self.fragmentainer_has_content.get(),
+            self.discard_block_start_margin_of_next_child.get(),
+        )
     }
 
     fn fragmentation_step_before_child(
@@ -7873,7 +7882,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             && self.style(child).white_space_collapse() == white_space_collapse::COLLAPSE)
     }
 
-    fn allows_unforced_breaks(&self) -> bool {
+    pub(super) fn allows_unforced_breaks(&self) -> bool {
         self.break_mode.get() == BreakMode::AllBreaks
     }
 
@@ -8933,7 +8942,7 @@ impl<'pass> BlockFormattingContext<'pass> {
     /// Lays out `node`, a block-level box that interrupts the lines of `containing_block`, and returns whether margins
     /// collapse through it.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn layout_interrupting_block_inside_inline_context(
+    pub(super) fn layout_interrupting_block_inside_inline_context(
         &self,
         run: &FormattingContextRun<'pass>,
         node: Node,
@@ -8943,7 +8952,14 @@ impl<'pass> BlockFormattingContext<'pass> {
         line_builder: &mut line_builder::LineBuilder<'_, '_>,
         is_after_clamp_point: bool,
         offset_from_relatively_positioned_inline_ancestors: FfiCssPixelPoint,
-    ) -> bool {
+        mut fragmentation: Option<&mut FragmentationState>,
+    ) -> Option<(bool, FragmentationStep)> {
+        if let (Some(space), Some(state)) = (run.fragmentainer.as_ref(), fragmentation.as_deref_mut())
+            && self.fragmentation_step_before_child(space, state, containing_block.node, node)
+                == FragmentationStep::Stop
+        {
+            return None;
+        }
         let line_index = line_builder.line_index_for_block_level_box();
         // NB: The outside marker line goes to the first line box in the contents of its list item. A line before this
         // block holding content is past that; otherwise the block's own contents may hold it.
@@ -8958,7 +8974,10 @@ impl<'pass> BlockFormattingContext<'pass> {
         if is_after_clamp_point {
             self.laying_out_invisible_line_clamp_content.set(true);
         }
-        let break_mode_outside = self.break_mode.replace(BreakMode::NoBreaks);
+        let break_mode_outside = self.break_mode.get();
+        if fragmentation.is_none() {
+            self.break_mode.set(BreakMode::NoBreaks);
+        }
         let outcome = self.layout_block_level_box(
             run,
             node,
@@ -8995,6 +9014,11 @@ impl<'pass> BlockFormattingContext<'pass> {
         let block_end_margin = self
             .margin_state()
             .collapsed_margin_at_block_end_of(&self.facts(containing_block.node));
+        let step = if let (Some(space), Some(state)) = (run.fragmentainer.as_ref(), fragmentation) {
+            self.fragmentation_step_after_child(space, state, containing_block.node, node, Some(&outcome))
+        } else {
+            FragmentationStep::LayOut
+        };
         line_builder.append_block_level_box(
             node,
             line_index,
@@ -9006,7 +9030,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 baselines: outcome.baselines_in_containing_block,
             },
         );
-        outcome.collapses_through
+        Some((outcome.collapses_through, step))
     }
 
     /// Resolves the block size of a float that has no run of its own, sized at the inline size its block formatting

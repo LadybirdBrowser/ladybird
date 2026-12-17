@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    main { width: 400px; height: 100px; columns: 2; column-fill: auto; font: 24px/40px sans-serif; }
+    b { display: block; }
+</style>
+<main><span><b>A</b><b>B</b><b>C</b></span></main>
+<script>
+    test(() => {
+        const main = document.querySelector("main");
+        const span = main.firstElementChild;
+        function positions() {
+            const origin = main.getBoundingClientRect();
+            println(Array.from(main.querySelectorAll("b"), b => {
+                const rect = b.getBoundingClientRect();
+                return `${rect.x - origin.x},${rect.y - origin.y}`;
+            }).join(" "));
+        }
+        positions();
+        span.innerHTML = "<span>" + span.innerHTML + "</span>";
+        positions();
+        main.style.direction = "rtl";
+        positions();
+        main.style.direction = "";
+        main.style.height = "40px";
+        positions();
+        main.style.height = "100px";
+        span.querySelector("b").style.height = "0";
+        positions();
+    });
+</script>
