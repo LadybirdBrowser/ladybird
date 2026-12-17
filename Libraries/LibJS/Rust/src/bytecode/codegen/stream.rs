@@ -2074,10 +2074,8 @@ impl Generator<'_> {
         });
     }
 
-    /// `#name in value`, for the value on top of the stack, which the name stands in for below it.
     pub(super) fn private_name_in(&mut self, name: Name) {
-        let (base, _) = self.pop_operand();
-        let (_, first_temporary) = self.pop_operand();
+        let (base, first_temporary) = self.pop_operand();
         let property = intern_private_name(self, name);
         self.push_result_of(first_temporary, |dst| op::HasPrivateId { dst, base, property });
     }

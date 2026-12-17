@@ -108,6 +108,22 @@ test("private identifier not followed by 'in' throws", () => {
     expect(`class A { #field = 2; method() { return #field in 1; }}`).toEval();
 });
 
+test("a private brand check takes its operand from a conditional expression", () => {
+    class C {
+        #field;
+
+        static check(value, replace) {
+            return [value, #field in (replace ? (value = {}) : value)];
+        }
+    }
+    const instance = new C();
+    for (const replace of [false, true]) {
+        const [original, result] = C.check(instance, replace);
+        expect(original).toBe(instance);
+        expect(result).toBe(!replace);
+    }
+});
+
 test("private identifier followed by 'in' with invalid grammar throws", () => {
     expect(`
 class C {
