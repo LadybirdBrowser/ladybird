@@ -1,0 +1,17 @@
+Ladybird enables EXT_float_blend where supported when a page enables
+EXT_color_buffer_float in WebGL 2 or OES_texture_float in WebGL 1.
+ANGLE’s ValidateDrawStates() checks floatBlendEXT for blended draws
+to active 32-bit floating-point color attachments.
+
+Blink’s EXTColorBufferFloat, OESTextureFloat and WebGLColorBufferFloat
+constructors call EnableExtensionIfSupported(). Gecko’s WebGLContext::
+RequestExtension() requests EXT_float_blend for all three. WebKit’s
+EXTColorBufferFloat and WebGLColorBufferFloat constructors call
+getExtension(). Its OESTextureFloat constructor enables the latter.
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 all blended into
+RGBA32F with either WebGL 1 extension alone or EXT_color_buffer_float
+alone in WebGL 2. All three still listed EXT_float_blend and returned
+the same object on repeated requests. Ladybird doesn’t expose the
+WEBGL_color_buffer_float extension, so a WebGL 1 float texture can leave
+the framebuffer incomplete even with float blending enabled.
