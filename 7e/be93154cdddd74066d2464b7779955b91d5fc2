@@ -1,0 +1,12 @@
+Ladybird applies text-align to the block that holds the placeholder
+text in inputs and textareas. Blink creates a separate block in
+TextFieldInputType::UpdatePlaceholderText() and HTMLTextAreaElement::
+UpdatePlaceholderText(). WebKit’s TextControlPlaceholderElement::
+resolveCustomStyle() gives the visible placeholder a block box.
+Gecko’s PropertyRestrictions.placeholder() allows text-align on
+the inline-block that TextControlElement creates for the placeholder.
+
+Chrome 159.0.8154.59, Firefox 151.0, and WebKit 26.5 all honored
+center and right on ::placeholder and resolved start and end in RTL
+inputs to right and left. Chrome and WebKit applied text-indent to
+the placeholder, but Firefox ignored it, as Ladybird does.
