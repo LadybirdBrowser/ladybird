@@ -6316,8 +6316,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 ..Default::default()
             };
             let delta = formatting_context::committed_offset_delta_at_placement(
-                pass,
-                child,
+                &NodeFacts::new(pass, child),
                 used_insets,
                 FfiCssPixelPoint::default(),
             );
