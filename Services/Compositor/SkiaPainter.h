@@ -124,11 +124,11 @@ private:
         void* context;
     };
     sk_sp<SkImage> make_raster(Gfx::IntSize, Compositing::RustFFI::CanvasAtStart const&, RasterContent);
+    void draw_raster(SkImage&, Compositing::RustFFI::RasterDraw const&);
     void play_command_with_raster(Compositing::DisplayListCommandType, ReadonlyBytes payload, sk_sp<SkImage>);
     void draw_repeated_tile(Compositing::DrawRepeatedTile const&, sk_sp<SkImage> tile_raster);
     void fill_path(Compositing::FillPath const&, sk_sp<SkImage> pattern_tile_raster);
     void stroke_path(Compositing::StrokePath const&, sk_sp<SkImage> pattern_tile_raster);
-    bool draw_vector_image_from_raster(Compositing::RustFFI::VectorImagePlacement const&, bool may_make_raster, RasterContent);
     void draw_surface(Compositing::RustFFI::SurfaceDraw const&);
 
     void clip_path(SkPath, Gfx::WindingRule, bool anti_aliased);
