@@ -4,6 +4,8 @@
 const proto = { inherited: "p" };
 function make(i) {
     const o = Object.create(proto);
+    // Give the same property different offsets as the order of the receivers changes.
+    for (let j = 0; j < i % 8; ++j) o["padding" + j] = j;
     o["k" + (i % 40)] = i;
     if (i % 3 === 0) o.own = "o" + i;
     if (i % 7 === 0)
@@ -41,7 +43,7 @@ for (let round = 0; round < 60; round++) {
         });
     if (round === 50) String.prototype.own = "string own";
     let s = "";
-    for (const o of objects) s += read(o) + ",";
+    for (let i = 0; i < objects.length; ++i) s += read(objects[(round + i) % objects.length]) + ",";
     for (const p of primitives) s += read(p) + ",";
     out.push(s);
 }
@@ -50,3 +52,14 @@ for (const c of out.join("|")) hash = (hash * 31 + c.charCodeAt(0)) | 0;
 print(out[0].slice(0, 200));
 print(out[59].slice(-200));
 print(hash);
+
+// A proxy wrapping a familiar receiver must still run each trap.
+let calls = 0;
+const proxy = new Proxy(objects[9], {
+    get(target, key, receiver) {
+        ++calls;
+        return Reflect.get(target, key, receiver);
+    },
+});
+print(read(proxy));
+print(calls);

@@ -483,8 +483,8 @@ impl SnapshotBuilder<'_> {
         }
     }
 
-    /// What property lookup cache `cache` of `caller` knows. Of a megamorphic cache, that is the entry for
-    /// `known_shape` if it has one: JIT code only uses megamorphic entries for objects whose shape it knows.
+    /// Capture the property lookup cache of `caller`. For a megamorphic cache, prefer the entry
+    /// for `known_shape` so the compiler can specialize on the shape of a freshly constructed object.
     fn property_cache(
         &mut self,
         cache: &PropertyLookupCache,
@@ -511,6 +511,16 @@ impl SnapshotBuilder<'_> {
         };
         for slot in slots {
             let entry = slot.get();
+            // The most recent entry of a megamorphic site can vary between identical loads.
+            // Generated probes consult the live cache. Only specialize on an entry selected
+            // for a known shape, an accessor or a property addition that can size an allocation.
+            if kind == PropertyCacheKind::Megamorphic
+                && known_shape_slot.is_none()
+                && entry.entry_type != PropertyLookupCacheEntryType::AddOwnProperty
+                && !entry_holds_accessor(&entry)
+            {
+                continue;
+            }
             let shape = entry.shape.map(|key| key.shape);
             if let Some(shape) = shape
                 && primitive_prototypes.iter().any(|prototype| prototype.shape() == shape)
