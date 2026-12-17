@@ -81,6 +81,25 @@ test("generator instances use the intrinsic prototype when function prototype is
     }
 });
 
+test("return and throw before the first next complete the generator without running its body", () => {
+    let entered = false;
+    function* generator() {
+        entered = true;
+        yield 1;
+    }
+
+    const returned = generator();
+    expect(returned.return(2)).toEqual({ value: 2, done: true });
+    expect(() => returned.throw(new Error("after return"))).toThrowWithMessage(Error, "after return");
+    expect(returned.next()).toEqual({ value: undefined, done: true });
+
+    const thrown = generator();
+    expect(() => thrown.throw(new Error("before next"))).toThrowWithMessage(Error, "before next");
+    expect(thrown.return(3)).toEqual({ value: 3, done: true });
+    expect(thrown.next()).toEqual({ value: undefined, done: true });
+    expect(entered).toBeFalse();
+});
+
 test("yield-star yields delegated iterator results directly", () => {
     const firstResult = { value: 1 };
     const terminalResult = { value: 34, done: true };
