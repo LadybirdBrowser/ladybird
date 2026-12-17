@@ -8,6 +8,7 @@
 
 use super::ast::*;
 use super::diagnostic::{Diagnostic, SourceLocation, SourceSpan};
+use crate::metadata::{Field, InstructionDefinition, RawOpcode, Specialization};
 use crate::types::{BlockTemperature, Type};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -268,17 +269,27 @@ fn is_identifier_continue(character: char) -> bool {
     character.is_ascii_alphanumeric() || matches!(character, '_' | '.')
 }
 
+/// Declarations and encoded instruction layouts come from the same handler signatures.
+#[derive(Debug)]
+pub(crate) struct ParsedProgram {
+    pub(crate) ast: Program,
+    pub(crate) ops: Vec<InstructionDefinition>,
+    pub(crate) specializations: Vec<Specialization>,
+}
+
 struct Parser<'a> {
     filename: &'a str,
+    source: &'a str,
     tokens: Vec<Token>,
     index: usize,
     next_synthetic_binding: u64,
 }
 
 impl<'a> Parser<'a> {
-    fn new(filename: &'a str, tokens: Vec<Token>) -> Self {
+    fn new(filename: &'a str, source: &'a str, tokens: Vec<Token>) -> Self {
         Self {
             filename,
+            source,
             tokens,
             index: 0,
             next_synthetic_binding: 0,
@@ -322,6 +333,19 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Encoded names become Rust identifiers.
+    fn consume_encoded_name(&mut self, description: &str) -> Result<String, Diagnostic> {
+        let (name, span) = self.consume_identifier(description)?;
+        if name.contains('.') {
+            return Err(Diagnostic::new(
+                self.filename,
+                span,
+                format!("invalid {description} '{name}'"),
+            ));
+        }
+        Ok(name)
+    }
+
     fn consume_keyword(&mut self, keyword: &str) -> Result<Token, Diagnostic> {
         match &self.current().kind {
             TokenKind::Identifier(identifier) if identifier == keyword => Ok(self.advance()),
@@ -333,35 +357,71 @@ impl<'a> Parser<'a> {
         matches!(&self.current().kind, TokenKind::Identifier(identifier) if identifier == keyword)
     }
 
-    fn parse_program(&mut self) -> Result<Program, Diagnostic> {
+    fn parse_program(&mut self) -> Result<ParsedProgram, Diagnostic> {
         let mut declarations = Vec::new();
+        let mut ops = Vec::new();
+        let mut specializations = Vec::new();
         while self.current().kind != TokenKind::End {
             if self.at_keyword("specialize") {
                 if self.index > 0 && self.tokens[self.index - 1].span.end.line == self.current().span.start.line {
                     return self.error("a specialization declaration must begin on a new line");
                 }
-                self.skip_specialization_declaration()?;
+                specializations.push(self.parse_specialization()?);
             } else if self.at_keyword("inline") {
                 declarations.push(Declaration::InlineFunction(self.parse_inline_function()?));
             } else if self.at_keyword("handler") {
-                declarations.push(Declaration::Handler(self.parse_handler()?));
+                let (handler, op) = self.parse_handler()?;
+                declarations.push(Declaration::Handler(handler));
+                ops.push(op);
             } else {
                 return self.error("expected 'specialize', 'inline fn', or 'handler'");
             }
         }
-        Ok(Program { declarations })
+        Ok(ParsedProgram {
+            ast: Program { declarations },
+            ops,
+            specializations,
+        })
     }
 
-    fn skip_specialization_declaration(&mut self) -> Result<(), Diagnostic> {
+    fn parse_specialization(&mut self) -> Result<Specialization, Diagnostic> {
         self.consume_keyword("specialize")?;
-        while self.current().kind != TokenKind::Semicolon {
-            if self.current().kind == TokenKind::End {
-                return self.error("expected ';'");
+        let (bytecode, _) = self.consume_identifier("bytecode name")?;
+        self.consume(TokenKind::LeftParen, "'('")?;
+        let mut parameters = Vec::new();
+        while self.current().kind != TokenKind::RightParen {
+            let (parameter, _) = self.consume_identifier("parameter name")?;
+            self.consume(TokenKind::Colon, "':'")?;
+            let (constraint, span) = self.consume_identifier("specialization constraint")?;
+            if constraint != "Int32" {
+                return Err(Diagnostic::new(
+                    self.filename,
+                    span,
+                    format!("unknown specialization constraint '{constraint}'"),
+                ));
+            }
+            parameters.push(parameter);
+            if self.current().kind != TokenKind::Comma {
+                break;
             }
             self.advance();
         }
-        self.advance();
-        Ok(())
+        if parameters.is_empty() {
+            return self.error("a specialization requires at least one parameter");
+        }
+        self.consume(TokenKind::RightParen, "')'")?;
+        let name = if self.at_keyword("as") {
+            self.advance();
+            Some(self.consume_encoded_name("specialization name")?)
+        } else {
+            None
+        };
+        self.consume(TokenKind::Semicolon, "';'")?;
+        Ok(Specialization {
+            bytecode,
+            parameters,
+            name,
+        })
     }
 
     fn parse_inline_function(&mut self) -> Result<InlineFunctionDeclaration, Diagnostic> {
@@ -375,7 +435,7 @@ impl<'a> Parser<'a> {
         start: SourceLocation,
     ) -> Result<InlineFunctionDeclaration, Diagnostic> {
         let (name, _) = self.consume_identifier("inline function name")?;
-        let parameters = self.parse_parameters()?;
+        let parameters = self.parse_parameters(None)?;
         let return_type = if self.current().kind == TokenKind::Arrow {
             self.advance();
             Some(self.parse_type()?)
@@ -420,10 +480,53 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn parse_handler(&mut self) -> Result<HandlerDeclaration, Diagnostic> {
+    fn parse_opcode(&mut self) -> Result<RawOpcode, Diagnostic> {
+        self.consume(TokenKind::LeftParen, "'('")?;
+        let token = self.advance();
+        let TokenKind::Integer(value) = token.kind else {
+            return Err(Diagnostic::new(self.filename, token.span, "expected opcode byte"));
+        };
+        let byte = u8::try_from(value).map_err(|_| {
+            Diagnostic::new(
+                self.filename,
+                token.span,
+                format!("opcode {value:#x} does not fit in a byte"),
+            )
+        })?;
+        let opcode = if self.current().kind == TokenKind::Comma {
+            self.advance();
+            let token = self.advance();
+            let TokenKind::Integer(value) = token.kind else {
+                return Err(Diagnostic::new(self.filename, token.span, "expected sub-opcode"));
+            };
+            let sub_opcode = u32::try_from(value).map_err(|_| {
+                Diagnostic::new(self.filename, token.span, format!("sub-opcode {value:#x} is too large"))
+            })?;
+            RawOpcode::Prefixed {
+                prefix: byte,
+                sub_opcode,
+            }
+        } else {
+            RawOpcode::Primary(byte)
+        };
+        self.consume(TokenKind::RightParen, "')'")?;
+        Ok(opcode)
+    }
+
+    fn parse_handler(&mut self) -> Result<(HandlerDeclaration, InstructionDefinition), Diagnostic> {
         let start = self.consume_keyword("handler")?.span.start;
-        let (name, _) = self.consume_identifier("handler name")?;
-        let parameters = self.parse_parameters()?;
+        let name = self.consume_encoded_name("handler name")?;
+        let mut op = InstructionDefinition {
+            name: name.clone(),
+            fields: Vec::new(),
+            is_terminator: false,
+            falls_through: false,
+            opcode: None,
+            is_fallback: false,
+            fixed_size: 0,
+            array: None,
+        };
+        let parameters = self.parse_parameters(Some(&mut op.fields))?;
         if parameters.iter().any(|parameter| parameter.is_else) {
             return self.error("a handler cannot declare an else parameter");
         }
@@ -433,16 +536,11 @@ impl<'a> Parser<'a> {
             let (annotation, span) = self.consume_identifier("handler annotation")?;
             match annotation.as_str() {
                 "cold" => temperature = BlockTemperature::Cold,
-                "terminator" | "fallthrough" | "fallback" => {}
-                // The bytecode metadata reads the opcode a raw-bytes handler
-                // dispatches on; the handler body does not depend on it.
-                "opcode" => {
-                    self.consume(TokenKind::LeftParen, "'('")?;
-                    while self.current().kind != TokenKind::RightParen {
-                        self.advance();
-                    }
-                    self.consume(TokenKind::RightParen, "')'")?;
-                }
+                "terminator" => op.is_terminator = true,
+                "fallthrough" => op.falls_through = true,
+                "fallback" => op.is_fallback = true,
+                "opcode" if op.opcode.is_none() => op.opcode = Some(self.parse_opcode()?),
+                "opcode" => return Err(Diagnostic::new(self.filename, span, "duplicate @opcode")),
                 _ => {
                     return Err(Diagnostic::new(
                         self.filename,
@@ -468,19 +566,22 @@ impl<'a> Parser<'a> {
         } else {
             self.parse_block()?
         };
-        Ok(HandlerDeclaration {
-            name,
-            parameters,
-            temperature,
-            span: SourceSpan {
-                start,
-                end: body.span.end,
+        Ok((
+            HandlerDeclaration {
+                name,
+                parameters,
+                temperature,
+                span: SourceSpan {
+                    start,
+                    end: body.span.end,
+                },
+                body,
             },
-            body,
-        })
+            op,
+        ))
     }
 
-    fn parse_parameters(&mut self) -> Result<Vec<Parameter>, Diagnostic> {
+    fn parse_parameters(&mut self, mut fields: Option<&mut Vec<Field>>) -> Result<Vec<Parameter>, Diagnostic> {
         self.consume(TokenKind::LeftParen, "'('")?;
         let mut parameters = Vec::new();
         while self.current().kind != TokenKind::RightParen {
@@ -490,9 +591,35 @@ impl<'a> Parser<'a> {
             } else {
                 false
             };
-            let (name, span) = self.consume_identifier("parameter name")?;
+            let span = self.current().span;
+            let name = self.consume_encoded_name("parameter name")?;
             self.consume(TokenKind::Colon, "':'")?;
-            let (mode, ty) = self.parse_parameter_type()?;
+            let mode = self.parse_parameter_mode();
+            let type_start = self.index;
+            let ty = self.parse_type()?;
+            if let Some(fields) = &mut fields {
+                // Keep the encoded type spelling before lowering loses distinctions such as
+                // Optional<Operand> vs Operand and IdentifierTableIndex vs u16.
+                let tokens = &self.tokens[type_start..self.index];
+                let is_array = tokens.last().is_some_and(|token| token.kind == TokenKind::RightBracket);
+                let tokens = if is_array { &tokens[..tokens.len() - 2] } else { tokens };
+                let spelling = tokens
+                    .iter()
+                    .map(|token| &self.source[token.span.start.offset..token.span.end.offset])
+                    .collect::<String>();
+                let encoded_type = match spelling.as_str() {
+                    "Int32" => "i32".to_string(),
+                    "BytecodeOffset" => "Label".to_string(),
+                    _ => spelling,
+                };
+                fields.push(Field {
+                    offset: 0,
+                    name: format!("m_{name}"),
+                    ty: encoded_type,
+                    is_array,
+                    mode,
+                });
+            }
             if is_else && (mode != ParameterMode::In || ty != Type::label()) {
                 return self.error("an else parameter must have type Label");
             }
@@ -531,20 +658,18 @@ impl<'a> Parser<'a> {
         Ok(arguments)
     }
 
-    fn parse_parameter_type(&mut self) -> Result<(ParameterMode, Type), Diagnostic> {
-        let mode = match &self.current().kind {
-            TokenKind::Identifier(identifier) if identifier == "in" => Some(ParameterMode::In),
-            TokenKind::Identifier(identifier) if identifier == "out" => Some(ParameterMode::Out),
-            TokenKind::Identifier(identifier) if identifier == "inout" => Some(ParameterMode::InOut),
-            _ => None,
-        };
-        if let Some(mode) = mode {
-            self.advance();
-            let ty = self.parse_type()?;
-            Ok((mode, ty))
+    fn parse_parameter_mode(&mut self) -> ParameterMode {
+        let mode = if self.at_keyword("in") {
+            ParameterMode::In
+        } else if self.at_keyword("out") {
+            ParameterMode::Out
+        } else if self.at_keyword("inout") {
+            ParameterMode::InOut
         } else {
-            Ok((ParameterMode::In, self.parse_type()?))
-        }
+            return ParameterMode::In;
+        };
+        self.advance();
+        mode
     }
 
     fn parse_type(&mut self) -> Result<Type, Diagnostic> {
@@ -1645,9 +1770,36 @@ impl<'a> Parser<'a> {
     }
 }
 
+pub(crate) fn parse_program(filename: &str, source: &str) -> Result<ParsedProgram, Diagnostic> {
+    let tokens = Lexer::new(filename, source).lex()?;
+    let mut program = Parser::new(filename, source, tokens).parse_program()?;
+    let mut names = crate::hash::HashSet::default();
+    let handlers = program
+        .ast
+        .declarations
+        .iter()
+        .filter_map(|declaration| match declaration {
+            Declaration::Handler(handler) => Some(handler),
+            Declaration::InlineFunction(_) => None,
+        });
+    for (handler, op) in handlers.zip(&mut program.ops) {
+        if !names.insert(handler.name.as_str()) {
+            return Err(Diagnostic::new(
+                filename,
+                handler.span,
+                format!("duplicate handler '{}'", handler.name),
+            ));
+        }
+        crate::metadata::validate_op(op).map_err(|message| Diagnostic::new(filename, handler.span, message))?;
+    }
+    Ok(program)
+}
+
+/// AST-only fixtures may use types without a bytecode encoding.
+#[cfg(test)]
 pub(crate) fn parse(filename: &str, source: &str) -> Result<Program, Diagnostic> {
     let tokens = Lexer::new(filename, source).lex()?;
-    Parser::new(filename, tokens).parse_program()
+    Ok(Parser::new(filename, source, tokens).parse_program()?.ast)
 }
 
 #[cfg(test)]
@@ -1809,6 +1961,23 @@ handler Increment(dst: inout Operand) { dispatch_next; }
         .unwrap();
 
         assert_eq!(program.declarations.len(), 1);
+    }
+
+    #[test]
+    fn rejects_dots_in_encoded_names() {
+        for (source, message) in [
+            ("handler Foo.Bar() { dispatch_next; }", "invalid handler name 'Foo.Bar'"),
+            (
+                "handler Add(value.part: Operand) { dispatch_next; }",
+                "invalid parameter name 'value.part'",
+            ),
+            (
+                "handler Add(rhs: Operand) { dispatch_next; }\nspecialize Add(rhs: Int32) as Hot.Loop;",
+                "invalid specialization name 'Hot.Loop'",
+            ),
+        ] {
+            assert_eq!(parse("test.flap", source).unwrap_err().message, message);
+        }
     }
 
     #[test]

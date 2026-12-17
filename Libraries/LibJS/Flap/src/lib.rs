@@ -47,12 +47,6 @@ use std::fmt;
 use std::time::{Duration, Instant};
 use target::emitter::DISPATCH_TABLE_SIZE;
 
-pub fn validate_specializations(
-    ops: &[metadata::InstructionDefinition],
-    specializations: &[metadata::Specialization],
-) -> Result<(), String> {
-    bytecode::validate_specializations(ops, specializations)
-}
 use types::BlockTemperature;
 
 pub use frontend::diagnostic::{SourceLocation, SourceSpan};
@@ -127,6 +121,43 @@ pub struct SourceInput<'a> {
 pub struct CompilationUnit<'a> {
     pub source: SourceInput<'a>,
     pub constants: Option<SourceInput<'a>>,
+}
+
+/// A parsed interpreter that can be compiled with and without profiling.
+pub struct ParsedCompilationUnit<'a> {
+    filename: &'a str,
+    ast: frontend::ast::Program,
+    layouts: Option<LayoutDatabase>,
+    pub instructions: rust_bytecode::InstructionSet,
+}
+
+impl<'a> CompilationUnit<'a> {
+    pub fn parse(self) -> Result<ParsedCompilationUnit<'a>, CompileError> {
+        let layouts = self
+            .constants
+            .map(|source| {
+                LayoutDatabase::parse(source.contents).map_err(|error| CompileError::from_layout_error(source, error))
+            })
+            .transpose()?;
+        let filename = self.source.name;
+        let mut program = frontend::parser::parse_program(filename, self.source.contents)
+            .map_err(|error| CompileError::from_diagnostic(CompileStage::Parse, error))?;
+        program
+            .expand_specializations()
+            .map_err(|message| CompileError::new(CompileStage::Semantic, None, message))?;
+        let frontend::parser::ParsedProgram {
+            ast,
+            ops,
+            specializations,
+        } = program;
+        let instructions = rust_bytecode::InstructionSet { ops, specializations };
+        Ok(ParsedCompilationUnit {
+            filename,
+            ast,
+            layouts,
+            instructions,
+        })
+    }
 }
 
 /// Timing and IR size measurements collected by an instrumented compilation.
@@ -269,29 +300,6 @@ impl CompileError {
             message,
         }
     }
-
-    fn from_flap_metadata_error(source: SourceInput<'_>, error: metadata::ParseError) -> Self {
-        let line_offset = source
-            .contents
-            .split_inclusive('\n')
-            .take(error.line.saturating_sub(1))
-            .map(str::len)
-            .sum::<usize>();
-        let location = SourceLocation {
-            offset: line_offset + error.column.saturating_sub(1),
-            line: error.line,
-            column: error.column,
-        };
-        Self {
-            stage: CompileStage::Parse,
-            handler: None,
-            span: Some(SourceSpan {
-                start: location,
-                end: location,
-            }),
-            message: error.to_string(),
-        }
-    }
 }
 
 impl fmt::Display for CompileError {
@@ -412,6 +420,11 @@ impl Compiler {
 
     /// Parse, type-check, inline, and optimize all reusable handler templates.
     pub fn prepare(&self, unit: CompilationUnit<'_>) -> Result<PreparedProgram, CompileError> {
+        self.prepare_parsed(&unit.parse()?)
+    }
+
+    /// Prepare a variant of an already parsed interpreter.
+    pub fn prepare_parsed(&self, unit: &ParsedCompilationUnit<'_>) -> Result<PreparedProgram, CompileError> {
         self.prepare_internal(unit, None).map(|(prepared, _)| prepared)
     }
 
@@ -421,35 +434,16 @@ impl Compiler {
         unit: CompilationUnit<'_>,
         options: OptimizationReportOptions,
     ) -> Result<(PreparedProgram, OptimizationReport), CompileError> {
-        let (prepared, report) = self.prepare_internal(unit, Some(options))?;
+        let (prepared, report) = self.prepare_internal(&unit.parse()?, Some(options))?;
         Ok((prepared, report.expect("optimization reporting was requested")))
     }
 
     fn prepare_internal(
         &self,
-        unit: CompilationUnit<'_>,
+        unit: &ParsedCompilationUnit<'_>,
         report_options: Option<OptimizationReportOptions>,
     ) -> Result<(PreparedProgram, Option<OptimizationReport>), CompileError> {
-        let layouts = unit
-            .constants
-            .map(|source| {
-                LayoutDatabase::parse(source.contents).map_err(|error| CompileError::from_layout_error(source, error))
-            })
-            .transpose()?;
-
-        let mut ops = metadata::parse_flap_metadata(unit.source.name, unit.source.contents)
-            .map_err(|error| CompileError::from_flap_metadata_error(unit.source, error))?;
-        let specializations = metadata::parse_specializations(unit.source.name, unit.source.contents)
-            .map_err(|error| CompileError::from_flap_metadata_error(unit.source, error))?;
-        bytecode::validate_specializations(&ops, &specializations)
-            .map_err(|message| CompileError::new(CompileStage::Semantic, None, message))?;
-        let specialized_ops = metadata::derive_specialized_instructions(&ops, &specializations)
-            .map_err(|message| CompileError::new(CompileStage::Semantic, None, message))?;
-        ops.extend(
-            specialized_ops
-                .iter()
-                .map(|specialization| specialization.definition.clone()),
-        );
+        let ops = &unit.instructions.ops;
         let encoding = self.options.profile.instruction_encoding();
         if self.options.profile == Profile::WebAssembly
             && self.options.target.architecture == Architecture::Aarch64
@@ -475,21 +469,15 @@ impl Compiler {
             ));
         }
 
-        let mut ast = frontend::parser::parse(unit.source.name, unit.source.contents)
-            .map_err(|diagnostic| CompileError::from_diagnostic(CompileStage::Parse, diagnostic))?;
-        if !self.options.profiling {
-            ast.strip_profiling_code();
-        }
-        frontend::specialize::expand_declarative_specializations(unit.source.name, &mut ast, &specialized_ops)
+        let fields = unit.layouts.as_ref().map(LayoutDatabase::fields).unwrap_or_default();
+        let typed_program = hir::check_program(unit.filename, &unit.ast, fields, self.options.profiling)
             .map_err(|diagnostic| CompileError::from_diagnostic(CompileStage::Semantic, diagnostic))?;
-        let typed_program = if let Some(layouts) = &layouts {
-            hir::check_with_layouts(unit.source.name, &ast, layouts.fields())
-        } else {
-            hir::check(unit.source.name, &ast)
-        }
-        .map_err(|diagnostic| CompileError::from_diagnostic(CompileStage::Semantic, diagnostic))?;
-
-        let constants = layouts.map(LayoutDatabase::into_constants).unwrap_or_default();
+        let constants = unit
+            .layouts
+            .as_ref()
+            .map(LayoutDatabase::constants)
+            .cloned()
+            .unwrap_or_default();
 
         let ssa_inline_functions = typed_program
             .inline_functions
@@ -555,7 +543,7 @@ impl Compiler {
                     .collect(),
                 identity::DispatchLayout::default(),
             ),
-            profile::InstructionEncoding::RawBytes => raw_bytes_dispatch(&ops, &handler_ids)?,
+            profile::InstructionEncoding::RawBytes => raw_bytes_dispatch(ops, &handler_ids)?,
         };
         let ops_by_name = ops.iter().map(|op| (op.name.as_str(), op)).collect::<HashMap<_, _>>();
         let handler_layouts = handlers
@@ -1134,11 +1122,7 @@ handler Test(lhs: Mystery) { dispatch_next; }
             .expect("unknown encoded handler parameter type should fail");
 
         assert_eq!(error.stage, CompileStage::Parse);
-        assert!(
-            error
-                .message
-                .contains("unknown encoded handler parameter type 'Mystery'")
-        );
+        assert!(error.message.contains("unknown type 'Mystery'"));
     }
 
     #[test]
@@ -1168,7 +1152,21 @@ handler Test(lhs: Mystery) { dispatch_next; }
     }
 
     #[test]
-    fn rejects_undefined_output_parameter_specializations() {
+    fn continues_after_terminal_profiling_functions_without_profiling() {
+        compiler(Architecture::X86_64)
+            .prepare(unit(
+                r#"
+inline fn restart() @profiling { goto_handler(pc); }
+inline fn restart_if_profiling() { restart(); }
+handler Direct() { restart(); dispatch_next; }
+handler Wrapped() { restart_if_profiling(); dispatch_next; }
+"#,
+            ))
+            .unwrap();
+    }
+
+    #[test]
+    fn rejects_output_parameter_specializations() {
         let error = compiler(Architecture::X86_64)
             .prepare(unit(
                 r#"
@@ -1176,16 +1174,16 @@ handler Clear(dst: inout Operand) {
     dst = dst;
     dispatch_next;
 }
-specialize Clear(dst: Undefined);
+specialize Clear(dst: Int32);
 "#,
             ))
             .err()
-            .expect("undefined output parameter specializations should fail");
+            .expect("output parameter specializations should fail");
 
         assert!(
             error
                 .message
-                .contains("cannot constrain output parameter 'Clear.dst' to Undefined"),
+                .contains("cannot constrain output parameter 'Clear.dst' to Int32"),
             "{}",
             error.message
         );
@@ -1273,11 +1271,11 @@ specialize Clear(dst: Undefined);
         assert_eq!(bytecode_error.stage, CompileStage::Parse);
         let span = bytecode_error.span.unwrap();
         assert_eq!(span.start.line, 1);
-        assert_eq!(span.start.column, 1);
+        assert_eq!(span.start.column, 20);
         assert!(
             bytecode_error
                 .message
-                .contains("Broken.flap:1:1: error: unknown encoded handler parameter type 'Mystery'")
+                .contains("Broken.flap:1:20: error: unknown type 'Mystery'")
         );
 
         let emission_error = compiler

@@ -412,13 +412,8 @@ impl LayoutDatabase {
         &self.fields
     }
 
-    #[cfg(test)]
     pub(crate) fn constants(&self) -> &LayoutConstants {
         &self.constants
-    }
-
-    pub(crate) fn into_constants(self) -> LayoutConstants {
-        self.constants
     }
 }
 

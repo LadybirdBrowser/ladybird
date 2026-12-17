@@ -24,7 +24,6 @@ use crate::metadata::Field;
 use crate::metadata::InstructionDefinition;
 use crate::metadata::OPERAND_SIZE;
 use crate::metadata::Specialization;
-use crate::metadata::SpecializedInstruction;
 use crate::metadata::field_type_info;
 use std::error::Error;
 use std::io::Write;
@@ -38,8 +37,7 @@ pub struct InstructionSet {
     /// Every opcode, in opcode order. The specialized instructions follow the
     /// handlers they were derived from.
     pub ops: Vec<InstructionDefinition>,
-    /// Each specialization declaration paired with the instruction derived from it.
-    pub specializations: Vec<(Specialization, SpecializedInstruction)>,
+    pub(crate) specializations: Vec<Specialization>,
 }
 
 impl InstructionSet {
@@ -47,20 +45,23 @@ impl InstructionSet {
     pub fn load(flap_path: &Path) -> Result<Self, Box<dyn Error>> {
         let content = std::fs::read_to_string(flap_path)
             .map_err(|error| format!("failed to read {}: {error}", flap_path.display()))?;
-        let source_name = flap_path.to_string_lossy();
-        let mut ops = crate::metadata::parse_flap_metadata(&source_name, &content)?;
-        let specializations = crate::metadata::parse_specializations(&source_name, &content)?;
-        crate::validate_specializations(&ops, &specializations)?;
-        let specialized_ops = crate::metadata::derive_specialized_instructions(&ops, &specializations)?;
-        ops.extend(
-            specialized_ops
-                .iter()
-                .map(|specialization| specialization.definition.clone()),
-        );
-        Ok(Self {
-            ops,
-            specializations: specializations.into_iter().zip(specialized_ops).collect(),
-        })
+        let unit = crate::CompilationUnit {
+            source: crate::SourceInput {
+                name: &flap_path.to_string_lossy(),
+                contents: &content,
+            },
+            constants: None,
+        };
+        Ok(unit.parse()?.instructions)
+    }
+
+    /// The handlers that can have slow paths, before operand specializations.
+    pub fn base_ops(&self) -> &[InstructionDefinition] {
+        &self.ops[..self.ops.len() - self.specializations.len()]
+    }
+
+    pub fn specializations(&self) -> impl Iterator<Item = (&Specialization, &InstructionDefinition)> {
+        self.specializations.iter().zip(&self.ops[self.base_ops().len()..])
     }
 }
 
@@ -142,7 +143,7 @@ pub fn generate_field_reads(w: &mut impl Write, op: &InstructionDefinition, read
             continue;
         }
         let rname = rust_field_name(&f.name);
-        let offset = op.layout.field_offsets.get(&f.name).expect("field offset missing");
+        let offset = f.offset;
         let expr = read_expr_for_type(&f.ty, &format!("at + {offset}"), reader);
         writeln!(w, "            let {rname} = {expr};")?;
     }
@@ -227,8 +228,8 @@ pub fn generate_instruction_length_from_bytes(
     // leaving variable-length instructions and invalid opcodes to the decoder below.
     let mut lengths = [0u8; 256];
     for (i, op) in ops.iter().enumerate() {
-        if let Some(size) = op.layout.size {
-            lengths[i] = u8::try_from(size)?;
+        if op.array.is_none() {
+            lengths[i] = u8::try_from(op.fixed_size)?;
         }
     }
     writeln!(w, "    const LENGTHS: [u8; 256] = {lengths:?};")?;
@@ -244,10 +245,9 @@ pub fn generate_instruction_length_from_bytes(
     writeln!(w, "    match opcode {{")?;
 
     for (i, op) in ops.iter().enumerate() {
-        if op.layout.size.is_none() {
-            let minimum_length = op.layout.minimum_size;
-            let array = op.array.as_ref().expect("variable op missing array metadata");
-            let count_offset = op.layout.field_offsets[&op.fields[array.count_field_index].name];
+        if let Some(array) = &op.array {
+            let minimum_length = op.fixed_size;
+            let count_offset = op.fields[array.count_field_index].offset;
             let element_size = array.element_size;
             let op_name = &op.name;
             writeln!(w, "        {i} => {{ // {op_name} (variable-length)")?;
@@ -400,7 +400,7 @@ fn name_index_fields(op: &InstructionDefinition) -> Vec<&Field> {
 /// Emit the statements that encode `op`, whose fields are bound by reference.
 fn generate_encode_body(mut w: impl Write, op: &InstructionDefinition) -> GeneratorResult {
     // The fixed part of the instruction goes through one buffer of its exact size.
-    let fixed_size = op.layout.minimum_size;
+    let fixed_size = op.fixed_size;
     writeln!(w, "                let mut out = [0u8; {fixed_size}];")?;
     writeln!(w, "                out[0] = OpCode::{} as u8;", op.name)?;
 
@@ -444,7 +444,7 @@ fn generate_encode_body(mut w: impl Write, op: &InstructionDefinition) -> Genera
             continue;
         }
         let info = field_type_info(&f.ty);
-        let field_offset = op.layout.field_offsets[&f.name];
+        let field_offset = f.offset;
         assert!(
             field_offset + info.size <= fixed_size,
             "{}: field {} does not fit the fixed part",

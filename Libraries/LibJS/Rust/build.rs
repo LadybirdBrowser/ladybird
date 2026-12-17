@@ -117,8 +117,6 @@ fn main() {
     println!("cargo:rerun-if-changed={}", layout_fixture.display());
     println!("cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
 
-    instructions::generate(&interpreter_source, &output_directory).expect("generate the frontend's instruction types");
-
     let target = target();
     let address_sanitizer = env::var_os("CARGO_FEATURE_ADDRESS_SANITIZER").is_some();
     let configuration = layout_table::LayoutConfiguration {
@@ -160,7 +158,7 @@ fn main() {
     // of them calls. Without the JIT, only the plain variant is assembled, but the runtime still defines the
     // functions of both, so that its interface with the interpreter is the same in every build.
     let jit = env::var_os("CARGO_FEATURE_JIT").is_some();
-    let source = || flapc::CompilationUnit {
+    let unit = flapc::CompilationUnit {
         source: flapc::SourceInput {
             name: &interpreter_source_name,
             contents: &interpreter_source_text,
@@ -169,13 +167,16 @@ fn main() {
             name: "layout.conf",
             contents: &layout.text,
         }),
-    };
+    }
+    .parse()
+    .unwrap_or_else(|error| panic!("parse the interpreter's bytecode definitions: {error}"));
+    instructions::generate(&unit.instructions, &output_directory).expect("generate the frontend's instruction types");
     let mut functions: Vec<flapc::runtime_interface::RuntimeFunction> = Vec::new();
     let mut assemblies = Vec::new();
     for profiling in [false, true] {
         let compiler = interpreter_compiler(&target, profiling);
         let prepared = compiler
-            .prepare(source())
+            .prepare_parsed(&unit)
             .unwrap_or_else(|error| panic!("flapc failed to compile the interpreter:\n{error}"));
         let variant_functions = compiler
             .runtime_functions(&prepared)
@@ -198,9 +199,8 @@ fn main() {
             .unwrap_or_else(|error| panic!("flapc failed to compile the interpreter:\n{error}"));
         assemblies.push((profiling, assembly));
     }
-    let instructions = flapc::metadata::parse_flap_metadata(&interpreter_source_name, &interpreter_source_text)
-        .unwrap_or_else(|error| panic!("parse the interpreter's bytecode definitions: {error}"));
-    add_jit_only_slow_paths(&target, &instructions, &mut functions);
+    let instructions = unit.instructions.base_ops();
+    add_jit_only_slow_paths(&target, instructions, &mut functions);
     functions.sort_by(|a, b| a.symbol.cmp(&b.symbol));
     let instructions_with_values = functions
         .iter()
@@ -212,11 +212,11 @@ fn main() {
         .collect();
     write_if_changed(
         &output_directory.join("bytecode_ops.rs"),
-        &ops::generate(&instructions, &instructions_with_values),
+        &ops::generate(instructions, &instructions_with_values),
     );
     write_if_changed(
         &output_directory.join("runtime_functions.rs"),
-        &runtime_functions::generate(&functions, &instructions),
+        &runtime_functions::generate(&functions, instructions),
     );
     write_if_changed(
         &output_directory.join("jit_slow_paths.rs"),

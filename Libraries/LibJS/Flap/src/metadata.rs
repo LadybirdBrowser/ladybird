@@ -4,29 +4,22 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Shared Flap handler metadata parser and instruction layout computation.
+//! Flap handler metadata and instruction layout computation.
 //!
 //! Used by both `Libraries/LibJS/Rust/build.rs` (bytecode codegen) and
 //! `Libraries/LibJS/Flap` (interpreter codegen) to ensure a single source
 //! of truth for instruction names, fields, offsets, and sizes.
 
-use std::collections::HashMap;
-use std::error::Error;
-use std::fmt;
+pub use crate::types::ParameterMode;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Field {
+    /// Offset in the encoded instruction, including the opcode byte.
+    pub offset: usize,
     pub name: String,
     pub ty: String,
     pub is_array: bool,
     pub mode: ParameterMode,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParameterMode {
-    In,
-    Out,
-    InOut,
 }
 
 /// One `Value` of the `op::NameValues` record of an operation.
@@ -116,14 +109,14 @@ impl SlowPathLayout {
                 let array = op.array.as_ref().expect("operand array has a count");
                 layout.array = Some(SlowPathArray {
                     name: field.name.clone(),
-                    instruction_offset: array.offset,
-                    count_offset: op.layout.field_offsets[&op.fields[array.count_field_index].name],
+                    instruction_offset: field.offset,
+                    count_offset: op.fields[array.count_field_index].offset,
                     optional,
                 });
             } else {
                 layout.fields.push(SlowPathField {
                     name: field.name.clone(),
-                    instruction_offset: op.layout.field_offsets[&field.name],
+                    instruction_offset: field.offset,
                     value_offset: layout.fields.len() * 8,
                     mode: field.mode,
                     optional,
@@ -135,51 +128,11 @@ impl SlowPathLayout {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SpecializationConstraint {
-    Int32,
-    Undefined,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SpecializationParameter {
-    pub name: String,
-    pub constraint: SpecializationConstraint,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Specialization {
     pub bytecode: String,
-    pub parameters: Vec<SpecializationParameter>,
+    /// Input operands encoded inline as Int32 values.
+    pub parameters: Vec<String>,
     pub name: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SpecializedParameterBinding {
-    Field(String),
-    Undefined,
-}
-
-#[derive(Debug, Clone)]
-pub struct SpecializedInstruction {
-    pub definition: InstructionDefinition,
-    pub bytecode: String,
-    pub parameters: HashMap<String, SpecializedParameterBinding>,
-}
-
-pub fn specialization_name(specialization: &Specialization) -> String {
-    if let Some(name) = &specialization.name {
-        return name.clone();
-    }
-    let mut name = specialization.bytecode.clone();
-    for parameter in &specialization.parameters {
-        name.push_str(&parameter.name[..1].to_ascii_uppercase());
-        name.push_str(&parameter.name[1..]);
-        match parameter.constraint {
-            SpecializationConstraint::Int32 => name.push_str("Int32"),
-            SpecializationConstraint::Undefined => name.push_str("Undefined"),
-        }
-    }
-    name
 }
 
 #[derive(Debug, Clone)]
@@ -192,7 +145,8 @@ pub struct InstructionDefinition {
     /// The terminator may also continue with the next instruction, like a
     /// conditional jump with a single target (`@fallthrough`).
     pub falls_through: bool,
-    pub layout: OpLayout,
+    /// Number of bytes before the trailing array, or the whole instruction if there is none.
+    pub fixed_size: usize,
     pub array: Option<ArrayLayout>,
     /// The opcode a raw-bytes instruction dispatches on (`@opcode(...)`).
     pub opcode: Option<RawOpcode>,
@@ -219,7 +173,6 @@ pub enum RawOpcode {
 pub struct ArrayLayout {
     pub field_index: usize,
     pub count_field_index: usize,
-    pub offset: usize,
     pub element_size: usize,
 }
 
@@ -244,438 +197,6 @@ impl From<(&'static str, usize, &'static str)> for FieldType {
 pub const OPERAND_SIZE: usize = 1;
 /// The encoding of an absent optional operand.
 pub const NO_OPERAND: i64 = u8::MAX as i64;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ParseError {
-    pub source_name: String,
-    pub line: usize,
-    pub column: usize,
-    pub message: String,
-}
-
-impl ParseError {
-    fn new(source_name: &str, line: usize, column: usize, message: impl Into<String>) -> Self {
-        Self {
-            source_name: source_name.to_string(),
-            line,
-            column,
-            message: message.into(),
-        }
-    }
-}
-
-impl fmt::Display for ParseError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "{}:{}:{}: error: {}",
-            self.source_name, self.line, self.column, self.message
-        )
-    }
-}
-
-impl Error for ParseError {}
-
-fn is_identifier(name: &str) -> bool {
-    let mut characters = name.chars();
-    characters
-        .next()
-        .is_some_and(|character| character.is_ascii_alphabetic() || character == '_')
-        && characters.all(|character| character.is_ascii_alphanumeric() || character == '_')
-}
-
-pub fn parse_flap_metadata(source_name: &str, content: &str) -> Result<Vec<InstructionDefinition>, ParseError> {
-    let mut ops = Vec::new();
-    let mut op_names = HashMap::new();
-    let lines = content.lines().collect::<Vec<_>>();
-    let mut line_index = 0;
-    while line_index < lines.len() {
-        let raw_line = lines[line_index];
-        let stripped = raw_line.split_once('#').map_or(raw_line, |(source, _)| source).trim();
-        if !stripped.starts_with("handler ") {
-            line_index += 1;
-            continue;
-        }
-
-        let start_line = line_index + 1;
-        let mut declaration = stripped.to_string();
-        let mut parenthesis_depth = declaration.chars().fold(0i32, |depth, character| match character {
-            '(' => depth + 1,
-            ')' => depth - 1,
-            _ => depth,
-        });
-        while parenthesis_depth > 0 {
-            line_index += 1;
-            let Some(next_line) = lines.get(line_index) else {
-                return Err(ParseError::new(
-                    source_name,
-                    start_line,
-                    1,
-                    "unterminated handler parameter list",
-                ));
-            };
-            let next_line = next_line
-                .split_once('#')
-                .map_or(*next_line, |(source, _)| source)
-                .trim();
-            declaration.push(' ');
-            declaration.push_str(next_line);
-            parenthesis_depth += next_line.chars().fold(0i32, |depth, character| match character {
-                '(' => depth + 1,
-                ')' => depth - 1,
-                _ => depth,
-            });
-        }
-
-        let declaration = declaration.strip_prefix("handler ").unwrap();
-        let Some(open) = declaration.find('(') else {
-            return Err(ParseError::new(source_name, start_line, 1, "handler is missing '('"));
-        };
-        let name = declaration[..open].trim();
-        if !is_identifier(name) {
-            return Err(ParseError::new(
-                source_name,
-                start_line,
-                1,
-                format!("invalid handler name '{name}'"),
-            ));
-        }
-        if let Some(previous_line) = op_names.insert(name.to_string(), start_line) {
-            return Err(ParseError::new(
-                source_name,
-                start_line,
-                1,
-                format!("duplicate handler '{name}' previously defined on line {previous_line}"),
-            ));
-        }
-
-        let close = find_matching_parenthesis(declaration, open)
-            .ok_or_else(|| ParseError::new(source_name, start_line, 1, "unterminated handler parameter list"))?;
-        let fields = parse_handler_fields(source_name, start_line, &declaration[open + 1..close])?;
-        let has_annotation = |annotation: &str| {
-            declaration[close + 1..]
-                .split_whitespace()
-                .any(|token| token == annotation)
-        };
-        let opcode = parse_opcode_annotation(&declaration[close + 1..])
-            .map_err(|message| ParseError::new(source_name, start_line, 1, format!("handler '{name}': {message}")))?;
-        let mut op = InstructionDefinition {
-            name: name.to_string(),
-            fields,
-            is_terminator: has_annotation("@terminator"),
-            falls_through: has_annotation("@fallthrough"),
-            layout: OpLayout::default(),
-            array: None,
-            opcode,
-            is_fallback: has_annotation("@fallback"),
-        };
-        if op.falls_through && !op.is_terminator {
-            return Err(ParseError::new(
-                source_name,
-                start_line,
-                1,
-                format!("handler '{name}' is @fallthrough but not @terminator"),
-            ));
-        }
-        validate_op(&mut op).map_err(|message| ParseError::new(source_name, start_line, 1, message))?;
-        ops.push(op);
-        line_index += 1;
-    }
-    Ok(ops)
-}
-
-fn parse_integer_literal(text: &str) -> Option<u64> {
-    let text = text.trim();
-    if let Some(hexadecimal) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
-        if !hexadecimal.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-            return None;
-        }
-        return u64::from_str_radix(hexadecimal, 16).ok();
-    }
-    text.parse().ok()
-}
-
-/// Parse the `@opcode(primary)` or `@opcode(prefix, sub_opcode)` annotation
-/// that follows a handler's parameter list, if it has one.
-fn parse_opcode_annotation(annotations: &str) -> Result<Option<RawOpcode>, String> {
-    let Some(start) = annotations.find("@opcode") else {
-        return Ok(None);
-    };
-    let rest = annotations[start + "@opcode".len()..].trim_start();
-    let arguments = rest
-        .strip_prefix('(')
-        .and_then(|rest| rest.split_once(')'))
-        .map(|(arguments, _)| arguments)
-        .ok_or("malformed @opcode annotation")?;
-    let values = arguments
-        .split(',')
-        .map(|argument| parse_integer_literal(argument).ok_or(format!("invalid opcode '{}'", argument.trim())))
-        .collect::<Result<Vec<_>, _>>()?;
-    let byte = |value: u64| u8::try_from(value).map_err(|_| format!("opcode {value:#x} does not fit in a byte"));
-    match values.as_slice() {
-        [primary] => Ok(Some(RawOpcode::Primary(byte(*primary)?))),
-        [prefix, sub_opcode] => Ok(Some(RawOpcode::Prefixed {
-            prefix: byte(*prefix)?,
-            sub_opcode: u32::try_from(*sub_opcode).map_err(|_| format!("sub-opcode {sub_opcode:#x} is too large"))?,
-        })),
-        _ => Err("@opcode takes an opcode byte, or a prefix byte and a sub-opcode".to_string()),
-    }
-}
-
-fn find_matching_parenthesis(source: &str, open: usize) -> Option<usize> {
-    let mut depth = 0i32;
-    for (offset, character) in source[open..].char_indices() {
-        match character {
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(open + offset);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-fn parse_handler_fields(source_name: &str, line: usize, source: &str) -> Result<Vec<Field>, ParseError> {
-    let mut fields = Vec::new();
-    let mut names = std::collections::HashSet::new();
-    let mut start = 0;
-    let mut depth = 0i32;
-    for (offset, character) in source.char_indices().chain([(source.len(), ',')]) {
-        match character {
-            '<' | '[' => depth += 1,
-            '>' | ']' => depth -= 1,
-            ',' if depth == 0 => {
-                let parameter = source[start..offset].trim();
-                start = offset + 1;
-                if parameter.is_empty() {
-                    continue;
-                }
-                let (name, ty) = parameter
-                    .split_once(':')
-                    .ok_or_else(|| ParseError::new(source_name, line, 1, "malformed handler parameter"))?;
-                let name = name.trim();
-                if !is_identifier(name) {
-                    return Err(ParseError::new(
-                        source_name,
-                        line,
-                        1,
-                        format!("invalid handler parameter name '{name}'"),
-                    ));
-                }
-                if !names.insert(name) {
-                    return Err(ParseError::new(
-                        source_name,
-                        line,
-                        1,
-                        format!("duplicate handler parameter '{name}'"),
-                    ));
-                }
-                let ty = ty.trim();
-                let mode = if ty.starts_with("out ") {
-                    ParameterMode::Out
-                } else if ty.starts_with("inout ") {
-                    ParameterMode::InOut
-                } else {
-                    ParameterMode::In
-                };
-                let ty = ["inout ", "in ", "out "]
-                    .into_iter()
-                    .find_map(|mode| ty.strip_prefix(mode))
-                    .unwrap_or(ty);
-                let is_array = ty.ends_with("[]");
-                let ty = ty.strip_suffix("[]").unwrap_or(ty);
-                let ty = match ty {
-                    "BytecodeOffset" => "Label",
-                    "Int32" => "i32",
-                    other => other,
-                };
-                if try_field_type_info(ty).is_none() {
-                    return Err(ParseError::new(
-                        source_name,
-                        line,
-                        1,
-                        format!("unknown encoded handler parameter type '{ty}'"),
-                    ));
-                }
-                fields.push(Field {
-                    name: format!("m_{name}"),
-                    ty: ty.to_string(),
-                    is_array,
-                    mode,
-                });
-            }
-            _ => {}
-        }
-    }
-    Ok(fields)
-}
-
-pub fn parse_specializations(source_name: &str, content: &str) -> Result<Vec<Specialization>, ParseError> {
-    let mut specializations = Vec::new();
-    let mut declaration = None::<(usize, String)>;
-    for (line_index, raw_line) in content.lines().enumerate() {
-        let line = line_index + 1;
-        let stripped = raw_line.split_once('#').map_or(raw_line, |(source, _)| source).trim();
-        if declaration.is_none() && stripped.starts_with("specialize ") {
-            declaration = Some((line, stripped.to_string()));
-        } else if let Some((_, source)) = declaration.as_mut() {
-            source.push(' ');
-            source.push_str(stripped);
-        } else {
-            continue;
-        }
-        if stripped.ends_with(';') {
-            let (start_line, source) = declaration.take().unwrap();
-            specializations.push(parse_specialization(source_name, start_line, &source)?);
-        }
-    }
-    if let Some((line, _)) = declaration {
-        return Err(ParseError::new(
-            source_name,
-            line,
-            1,
-            "unterminated specialization declaration",
-        ));
-    }
-    Ok(specializations)
-}
-
-fn parse_specialization(source_name: &str, line: usize, source: &str) -> Result<Specialization, ParseError> {
-    let tokens = tokenize_specialization(source_name, line, source)?;
-    let mut parser = SpecializationParser {
-        source_name,
-        line,
-        tokens: &tokens,
-        index: 0,
-    };
-    parser.expect("specialize")?;
-    let bytecode = parser.identifier("bytecode name")?.to_string();
-    let parameters = parser.parse_parameters()?;
-    let name = if parser.consume("as") {
-        Some(parser.identifier("specialization name")?.to_string())
-    } else {
-        None
-    };
-    parser.expect(";")?;
-    if parser.index != tokens.len() {
-        return Err(parser.error("unexpected token after specialization declaration"));
-    }
-    Ok(Specialization {
-        bytecode,
-        parameters,
-        name,
-    })
-}
-
-fn tokenize_specialization(source_name: &str, line: usize, source: &str) -> Result<Vec<String>, ParseError> {
-    let mut tokens = Vec::new();
-    let mut current = String::new();
-    for character in source.chars() {
-        if character.is_ascii_alphanumeric() || character == '_' {
-            current.push(character);
-            continue;
-        }
-        if !current.is_empty() {
-            tokens.push(std::mem::take(&mut current));
-        }
-        if character.is_whitespace() {
-            continue;
-        }
-        if matches!(character, '(' | ')' | ',' | ':' | ';') {
-            tokens.push(character.to_string());
-        } else {
-            return Err(ParseError::new(
-                source_name,
-                line,
-                1,
-                format!("unexpected character '{character}' in specialization"),
-            ));
-        }
-    }
-    if !current.is_empty() {
-        tokens.push(current);
-    }
-    Ok(tokens)
-}
-
-struct SpecializationParser<'a> {
-    source_name: &'a str,
-    line: usize,
-    tokens: &'a [String],
-    index: usize,
-}
-
-impl SpecializationParser<'_> {
-    fn error(&self, message: impl Into<String>) -> ParseError {
-        ParseError::new(self.source_name, self.line, 1, message)
-    }
-
-    fn current(&self) -> Option<&str> {
-        self.tokens.get(self.index).map(String::as_str)
-    }
-
-    fn consume(&mut self, token: &str) -> bool {
-        if self.current() == Some(token) {
-            self.index += 1;
-            true
-        } else {
-            false
-        }
-    }
-
-    fn expect(&mut self, token: &str) -> Result<(), ParseError> {
-        self.consume(token)
-            .then_some(())
-            .ok_or_else(|| self.error(format!("expected '{token}' in specialization")))
-    }
-
-    fn identifier(&mut self, description: &str) -> Result<&str, ParseError> {
-        let Some(token) = self.current() else {
-            return Err(self.error(format!("expected {description}")));
-        };
-        if !is_identifier(token) {
-            return Err(self.error(format!("expected {description}")));
-        }
-        self.index += 1;
-        Ok(&self.tokens[self.index - 1])
-    }
-
-    fn parse_parameters(&mut self) -> Result<Vec<SpecializationParameter>, ParseError> {
-        self.expect("(")?;
-        let mut parameters = Vec::new();
-        while !self.consume(")") {
-            let name = self.identifier("parameter name")?.to_string();
-            self.expect(":")?;
-            let constraint = self.parse_constraint()?;
-            parameters.push(SpecializationParameter { name, constraint });
-            if self.consume(")") {
-                break;
-            }
-            self.expect(",")?;
-        }
-        if parameters.is_empty() {
-            return Err(self.error("a specialization requires at least one parameter"));
-        }
-        Ok(parameters)
-    }
-
-    fn parse_constraint(&mut self) -> Result<SpecializationConstraint, ParseError> {
-        let spelling = self
-            .current()
-            .ok_or_else(|| self.error("expected specialization constraint"))?
-            .to_string();
-        self.index += 1;
-        match spelling.as_str() {
-            "Int32" => Ok(SpecializationConstraint::Int32),
-            "Undefined" => Ok(SpecializationConstraint::Undefined),
-            _ => Err(self.error(format!("unknown specialization constraint '{spelling}'"))),
-        }
-    }
-}
 
 fn try_field_type_info(ty: &str) -> Option<FieldType> {
     Some(
@@ -734,161 +255,66 @@ fn count_field_index(op: &InstructionDefinition, array_field: &Field) -> Option<
     })
 }
 
-fn validate_op(op: &mut InstructionDefinition) -> Result<(), String> {
-    let mut offset = 1usize;
-    let mut field_offsets = HashMap::new();
-    let array_indices = op
-        .fields
-        .iter()
-        .enumerate()
-        .filter_map(|(index, field)| field.is_array.then_some(index))
-        .collect::<Vec<_>>();
-    if array_indices.len() > 1 {
-        return Err(format!("op '{}' has more than one flexible array field", op.name));
+pub(crate) fn validate_op(op: &mut InstructionDefinition) -> Result<(), String> {
+    if op.falls_through && !op.is_terminator {
+        return Err(format!("handler '{}' is @fallthrough but not @terminator", op.name));
     }
-    if let Some(array_index) = array_indices.first()
-        && *array_index + 1 != op.fields.len()
-    {
-        return Err(format!(
-            "flexible array field '{}' in op '{}' must be last",
-            op.fields[*array_index].name, op.name
-        ));
-    }
-
-    for field in &op.fields {
-        if field.is_array {
+    op.fixed_size = 1; // The opcode.
+    op.array = None;
+    for index in 0..op.fields.len() {
+        op.fields[index].offset = op.fixed_size;
+        let field = &op.fields[index];
+        if op.fields[..index].iter().any(|other| other.name == field.name) {
+            return Err(format!("duplicate handler parameter '{}'", &field.name[2..]));
+        }
+        let info = try_field_type_info(&field.ty)
+            .ok_or_else(|| format!("unknown encoded handler parameter type '{}'", field.ty))?;
+        if !field.is_array {
+            op.fixed_size = op
+                .fixed_size
+                .checked_add(info.size)
+                .ok_or_else(|| format!("layout of op '{}' overflows usize", op.name))?;
             continue;
         }
-        let info = try_field_type_info(&field.ty).expect("field types are checked while parsing");
-        field_offsets.insert(field.name.clone(), offset);
-        offset = offset
-            .checked_add(info.size)
-            .ok_or_else(|| format!("layout of op '{}' overflows usize", op.name))?;
-    }
-
-    let array = if let Some(array_index) = array_indices.first().copied() {
-        let count_field_index = count_field_index(op, &op.fields[array_index]).ok_or_else(|| {
-            format!(
-                "array field '{}' in op '{}' requires a matching u8 or u32 count field",
-                op.fields[array_index].name, op.name
-            )
-        })?;
-        if op.fields[array_index].ty == "Operand" && op.fields[count_field_index].ty != "u8" {
+        if index + 1 != op.fields.len() {
             return Err(format!(
-                "operand array field '{}' in op '{}' requires a u8 count field",
-                op.fields[array_index].name, op.name
+                "flexible array field '{}' in op '{}' must be last",
+                field.name, op.name
             ));
         }
-        let info = try_field_type_info(&op.fields[array_index].ty).expect("field types are checked while parsing");
-        field_offsets.insert(op.fields[array_index].name.clone(), offset);
-        Some(ArrayLayout {
-            field_index: array_index,
-            count_field_index,
-            offset,
-            element_size: info.size,
-        })
-    } else {
-        None
-    };
-    let size = array.is_none().then_some(offset);
-    let minimum_size = offset;
-    op.layout = OpLayout {
-        field_offsets,
-        size,
-        minimum_size,
-    };
-    op.array = array;
-    Ok(())
-}
-
-/// Computed layout info for a single opcode.
-#[derive(Debug, Clone, Default)]
-pub struct OpLayout {
-    /// Byte offset of each field within the instruction (keyed by field name, e.g. "m_dst").
-    pub field_offsets: HashMap<String, usize>,
-    /// Total encoded size (for fixed-size instructions), or None for variable-length.
-    pub size: Option<usize>,
-    /// Minimum encoded size: the fixed fields, without the array.
-    pub minimum_size: usize,
-}
-
-pub fn derive_specialized_instructions(
-    ops: &[InstructionDefinition],
-    specializations: &[Specialization],
-) -> Result<Vec<SpecializedInstruction>, String> {
-    let ops_by_name = ops.iter().map(|op| (op.name.as_str(), op)).collect::<HashMap<_, _>>();
-    let mut derived = Vec::with_capacity(specializations.len());
-
-    for specialization in specializations {
-        let name = specialization_name(specialization);
-        let op = ops_by_name.get(specialization.bytecode.as_str()).ok_or_else(|| {
+        let count_field_index = count_field_index(op, field).ok_or_else(|| {
             format!(
-                "specialization references unknown bytecode '{}'",
-                specialization.bytecode
+                "array field '{}' in op '{}' requires a matching u8 or u32 count field",
+                field.name, op.name
             )
         })?;
-        let constraints = specialization
-            .parameters
-            .iter()
-            .map(|parameter| (parameter.name.as_str(), &parameter.constraint))
-            .collect::<HashMap<_, _>>();
-        let mut fields = Vec::new();
-        let mut parameters = HashMap::new();
-
-        for field in &op.fields {
-            let source_name = field.name.strip_prefix("m_").unwrap_or(&field.name);
-            let constraint = constraints.get(source_name).copied();
-            let binding = match constraint {
-                Some(SpecializationConstraint::Undefined) => SpecializedParameterBinding::Undefined,
-                constraint => {
-                    let ty = match constraint {
-                        Some(SpecializationConstraint::Int32) => "i32",
-                        _ => field.ty.as_str(),
-                    };
-                    fields.push(Field {
-                        name: format!("m_{source_name}"),
-                        ty: ty.to_string(),
-                        is_array: field.is_array,
-                        mode: field.mode,
-                    });
-                    SpecializedParameterBinding::Field(source_name.to_string())
-                }
-            };
-            parameters.insert(source_name.to_string(), binding);
+        if field.ty == "Operand" && op.fields[count_field_index].ty != "u8" {
+            return Err(format!(
+                "operand array field '{}' in op '{}' requires a u8 count field",
+                field.name, op.name
+            ));
         }
-
-        let mut definition = InstructionDefinition {
-            name,
-            fields,
-            is_terminator: op.is_terminator,
-            falls_through: op.falls_through,
-            layout: OpLayout::default(),
-            array: None,
-            opcode: None,
-            is_fallback: false,
-        };
-        validate_op(&mut definition)?;
-        derived.push(SpecializedInstruction {
-            definition,
-            bytecode: specialization.bytecode.clone(),
-            parameters,
+        op.array = Some(ArrayLayout {
+            field_index: index,
+            count_field_index,
+            element_size: info.size,
         });
     }
-
-    Ok(derived)
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frontend::parser::parse_program;
 
     #[test]
     fn lays_out_explicit_helper_values_with_operand_modes() {
-        let ops = parse_flap_metadata(
+        let ops = parse_program(
             "test.flap",
             "handler Call(dst: out Operand, callee: in Operand, state: inout Optional<Operand>, argument_count: u8, arguments: Operand[]) = call_slow_path(call);",
         )
-        .unwrap();
+        .unwrap().ops;
         let op = &ops[0];
         let layout = SlowPathLayout::new(op);
         assert_eq!(layout.abi(false), SlowPathAbi::Record);
@@ -902,7 +328,7 @@ mod tests {
         .enumerate()
         {
             assert_eq!(layout.fields[index].name, name);
-            assert_eq!(layout.fields[index].instruction_offset, op.layout.field_offsets[name]);
+            assert_eq!(layout.fields[index].instruction_offset, op.fields[index].offset);
             assert_eq!(layout.fields[index].value_offset, index * 8);
             assert_eq!(layout.fields[index].mode, mode);
             assert_eq!(layout.fields[index].optional, index == 2);
@@ -911,8 +337,8 @@ mod tests {
             layout.array,
             Some(SlowPathArray {
                 name: "m_arguments".to_string(),
-                instruction_offset: op.array.as_ref().unwrap().offset,
-                count_offset: op.layout.field_offsets["m_argument_count"],
+                instruction_offset: op.fields[4].offset,
+                count_offset: op.fields[3].offset,
                 optional: false,
             })
         );
@@ -920,10 +346,10 @@ mod tests {
 
     #[test]
     fn uses_scalar_arguments_for_at_most_one_required_output_without_inout_operands() {
-        let ops = parse_flap_metadata(
+        let ops = parse_program(
             "test.flap",
             "handler Get(dst: out Operand, base: Operand, property: Optional<Operand>) { dispatch_next; }\nhandler Update(dst: out Operand, src: inout Operand) { dispatch_next; }\nhandler OptionalOutput(dst: out Optional<Operand>) { dispatch_next; }\nhandler Put(base: Operand, value: Operand) { dispatch_next; }",
-        ).unwrap();
+        ).unwrap().ops;
         assert_eq!(SlowPathLayout::new(&ops[0]).abi(false), SlowPathAbi::Scalar);
         assert_eq!(SlowPathLayout::new(&ops[1]).abi(false), SlowPathAbi::Mixed);
         assert_eq!(SlowPathLayout::new(&ops[2]).abi(false), SlowPathAbi::Mixed);
@@ -935,7 +361,7 @@ mod tests {
 
     #[test]
     fn parses_operations_fields_and_annotations() {
-        let ops = parse_flap_metadata(
+        let ops = parse_program(
             "interpreter.flap",
             r#"
 handler Call(
@@ -944,7 +370,8 @@ handler Call(
 ) @terminator = call_slow_path(call);
 "#,
         )
-        .unwrap();
+        .unwrap()
+        .ops;
 
         assert_eq!(ops.len(), 1);
         assert_eq!(ops[0].name, "Call");
@@ -955,12 +382,48 @@ handler Call(
     }
 
     #[test]
+    fn preserves_encoded_fields_and_annotations_across_lines() {
+        let program = parse_program(
+            "test.flap",
+            r#"
+handler Read(
+    value: out Optional < Operand >,
+    name: Optional< # The name need not be present.
+        IdentifierTableIndex >,
+    target: BytecodeOffset
+)
+    @terminator
+    @fallthrough
+    { dispatch_next; }
+handler Extended()
+    @opcode(0xfc,
+            0x1234)
+    { exit; }
+"#,
+        )
+        .unwrap();
+        let read = &program.ops[0];
+        assert!(read.is_terminator && read.falls_through);
+        assert_eq!(read.fields[0].mode, ParameterMode::Out);
+        assert_eq!(read.fields[0].ty, "Optional<Operand>");
+        assert_eq!(read.fields[1].ty, "Optional<IdentifierTableIndex>");
+        assert_eq!(read.fields[2].ty, "Label");
+        assert_eq!(
+            program.ops[1].opcode,
+            Some(RawOpcode::Prefixed {
+                prefix: 0xfc,
+                sub_opcode: 0x1234
+            })
+        );
+    }
+
+    #[test]
     fn parses_fallthrough_terminators() {
-        let ops = parse_flap_metadata(
+        let ops = parse_program(
             "test.flap",
             "handler JumpTrue(condition: in Operand, target: BytecodeOffset) @terminator @fallthrough { dispatch_next; }\nhandler Jump(target: BytecodeOffset) @terminator = jump(target);",
         )
-        .unwrap();
+        .unwrap().ops;
 
         assert!(ops[0].is_terminator && ops[0].falls_through);
         assert!(ops[1].is_terminator && !ops[1].falls_through);
@@ -968,16 +431,18 @@ handler Call(
 
     #[test]
     fn ignores_comments_in_handler_declarations() {
-        let ops = parse_flap_metadata(
+        let ops = parse_program(
             "test.flap",
             r#"
 handler First(
     value: Value # Ignore unmatched ( and @terminator.
 ) # This is not an @terminator annotation.
+{ dispatch_next; }
 handler Second() { dispatch_next; }
 "#,
         )
-        .unwrap();
+        .unwrap()
+        .ops;
 
         assert_eq!(ops.len(), 2);
         assert!(!ops[0].is_terminator);
@@ -985,18 +450,19 @@ handler Second() { dispatch_next; }
 
     #[test]
     fn parses_current_interpreter_handlers() {
-        let ops = parse_flap_metadata(
+        let ops = parse_program(
             "Libraries/LibJS/Interpreter/interpreter.flap",
             include_str!("../../Interpreter/interpreter.flap"),
         )
-        .unwrap();
+        .unwrap()
+        .ops;
 
         assert!(ops.len() > 100);
     }
 
     #[test]
     fn parses_specializations() {
-        let specializations = parse_specializations(
+        let specializations = parse_program(
             "test.flap",
             r#"
 specialize Add(rhs: Int32);
@@ -1004,88 +470,29 @@ specialize JumpTrue(
     condition: Int32) as HotLoop;
 "#,
         )
-        .unwrap();
+        .unwrap()
+        .specializations;
 
         assert_eq!(specializations.len(), 2);
         assert_eq!(specializations[0].bytecode, "Add");
-        assert_eq!(
-            specializations[0].parameters[0].constraint,
-            SpecializationConstraint::Int32
-        );
+        assert_eq!(specializations[0].parameters, ["rhs"]);
         assert_eq!(specializations[1].name.as_deref(), Some("HotLoop"));
     }
 
     #[test]
     fn ignores_comments_in_multiline_specializations() {
-        let specializations = parse_specializations(
+        let specializations = parse_program(
             "test.flap",
             r#"
 specialize JumpLessThan( # Only the right-hand side is constant.
     rhs: Int32); # End the declaration.
 "#,
         )
-        .unwrap();
+        .unwrap()
+        .specializations;
 
         assert_eq!(specializations.len(), 1);
         assert_eq!(specializations[0].parameters.len(), 1);
-    }
-
-    #[test]
-    fn derives_compact_instruction_layouts() {
-        let source = r#"
-handler Add(dst: out Operand, lhs: in Operand, rhs: in Operand) {
-    dispatch_next;
-}
-handler Mov(dst: out Operand, src: in Operand) {
-    dispatch_next;
-}
-handler JumpLessThan(lhs: in Operand, rhs: in Operand, target: Label) @terminator {
-    dispatch_next;
-}
-specialize Add(rhs: Int32);
-specialize Mov(src: Undefined);
-specialize JumpLessThan(rhs: Int32);
-"#;
-        let ops = parse_flap_metadata("test.flap", source).unwrap();
-        let specializations = parse_specializations("test.flap", source).unwrap();
-        let derived = derive_specialized_instructions(&ops, &specializations).unwrap();
-
-        assert_eq!(derived[0].definition.name, "AddRhsInt32");
-        assert_eq!(
-            derived[0]
-                .definition
-                .fields
-                .iter()
-                .map(|field| (field.name.as_str(), field.ty.as_str()))
-                .collect::<Vec<_>>(),
-            [("m_dst", "Operand"), ("m_lhs", "Operand"), ("m_rhs", "i32")]
-        );
-        assert_eq!(derived[1].definition.name, "MovSrcUndefined");
-        assert_eq!(
-            derived[1]
-                .definition
-                .fields
-                .iter()
-                .map(|field| (field.name.as_str(), field.ty.as_str()))
-                .collect::<Vec<_>>(),
-            [("m_dst", "Operand")]
-        );
-        assert_eq!(derived[1].parameters["src"], SpecializedParameterBinding::Undefined);
-        assert_eq!(derived[2].definition.name, "JumpLessThanRhsInt32");
-        assert_eq!(
-            derived[2]
-                .definition
-                .fields
-                .iter()
-                .map(|field| (field.name.as_str(), field.ty.as_str()))
-                .collect::<Vec<_>>(),
-            [("m_lhs", "Operand"), ("m_rhs", "i32"), ("m_target", "Label")]
-        );
-        assert!(derived[2].definition.is_terminator);
-        assert_eq!(
-            derived[2].parameters["lhs"],
-            SpecializedParameterBinding::Field("lhs".to_string())
-        );
     }
 
     #[test]
@@ -1096,25 +503,22 @@ specialize JumpLessThan(rhs: Int32);
                 "a specialization requires at least one parameter",
             ),
             ("specialize Add(rhs: Mystery);", "unknown specialization constraint"),
-            ("specialize Add(rhs: Int32)", "unterminated specialization declaration"),
+            ("specialize Add(rhs: Int32)", "expected ';'"),
         ] {
-            let error = parse_specializations("broken.flap", source).unwrap_err();
+            let error = parse_program("broken.flap", source).unwrap_err();
             assert!(error.message.contains(message), "expected '{message}', got '{error}'");
         }
     }
 
     #[test]
     fn reports_structured_parse_errors() {
-        let error = parse_flap_metadata("broken.flap", "handler Add(value: Mystery) { dispatch_next; }\n").unwrap_err();
+        let error = parse_program("broken.flap", "handler Add(value: Mystery) { dispatch_next; }\n").unwrap_err();
 
-        assert_eq!(error.source_name, "broken.flap");
-        assert_eq!(error.line, 1);
-        assert_eq!(error.column, 1);
-        assert_eq!(error.message, "unknown encoded handler parameter type 'Mystery'");
-        assert_eq!(
-            error.to_string(),
-            "broken.flap:1:1: error: unknown encoded handler parameter type 'Mystery'"
-        );
+        assert_eq!(error.filename, "broken.flap");
+        assert_eq!(error.span.start.line, 1);
+        assert_eq!(error.span.start.column, 20);
+        assert_eq!(error.message, "unknown type 'Mystery'");
+        assert_eq!(error.to_string(), "broken.flap:1:20: error: unknown type 'Mystery'");
     }
 
     #[test]
@@ -1125,7 +529,7 @@ specialize JumpLessThan(rhs: Int32);
                 let mut mutated = seed.to_vec();
                 mutated[index] = replacement;
                 let source = std::str::from_utf8(&mutated).unwrap();
-                let _ = parse_flap_metadata("mutated.flap", source);
+                let _ = parse_program("mutated.flap", source);
             }
         }
     }
@@ -1133,13 +537,14 @@ specialize JumpLessThan(rhs: Int32);
     #[test]
     fn rejects_malformed_definitions() {
         for (source, message) in [
-            ("handler Open(\n", "unterminated handler parameter list"),
-            ("handler Missing { dispatch_next; }\n", "missing '('"),
-            ("handler 42() { dispatch_next; }\n", "invalid handler name"),
-            (
-                "handler Bad(42: u32) { dispatch_next; }\n",
-                "invalid handler parameter name",
-            ),
+            ("handler Bad() @opcode(0x100) { exit; }", "does not fit in a byte"),
+            ("handler Bad() @opcode(0xfc, 0x100000000) { exit; }", "is too large"),
+            ("handler Bad() @opcode(1) @opcode(2) { exit; }", "duplicate @opcode"),
+            ("handler Bad() @opcode(1", "expected ')'"),
+            ("handler Open(\n", "expected parameter name"),
+            ("handler Missing { dispatch_next; }\n", "expected '('"),
+            ("handler 42() { dispatch_next; }\n", "expected handler name"),
+            ("handler Bad(42: u32) { dispatch_next; }\n", "expected parameter name"),
             (
                 "handler First() { dispatch_next; }\nhandler First() { dispatch_next; }\n",
                 "duplicate handler 'First'",
@@ -1165,7 +570,7 @@ specialize JumpLessThan(rhs: Int32);
                 "must be last",
             ),
         ] {
-            let error = parse_flap_metadata("broken.flap", source).unwrap_err();
+            let error = parse_program("broken.flap", source).unwrap_err();
             assert!(
                 error.message.contains(message),
                 "expected '{message}', got '{}'",
