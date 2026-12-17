@@ -1,0 +1,7 @@
+Ladybird dismisses a select or datalist left open by a test when
+ViewImplementation::reset_state_for_testing() runs. The view sends
+the close request with the menu’s request ID and no selected item.
+WebContentPage::reset_state_for_testing() flushes the connection,
+and TestConnection::reset_state_for_testing() dispatches its pending
+messages before acknowledging the reset. So, the next test can open
+a picker even if the view reuses the same Page.
