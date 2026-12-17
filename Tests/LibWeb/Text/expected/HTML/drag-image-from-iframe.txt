@@ -1,4 +1,6 @@
 Pointer inside the iframe: [100,60 60x40], (0, 0) rgb(0, 128, 0), (59, 39) rgb(0, 128, 0)
 Pointer at the corner of the iframe: [260,170 60x40], (0, 0) rgb(0, 128, 0), (59, 39) rgb(0, 128, 0)
 After the drop: no drag image
+Pointer outside the iframe: [370,280 60x40], (0, 0) rgb(0, 128, 0), (59, 39) rgb(0, 128, 0)
+After the drop outside the iframe: no drag image
 After the iframe is removed: no drag image

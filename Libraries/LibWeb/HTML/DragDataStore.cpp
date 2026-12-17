@@ -48,7 +48,7 @@ void web_drag_data_store_encode_file_data(ReadonlyBytes, ErrorOr<String>*);
 DragImage* web_drag_data_store_generate_drag_image(DOM::Element&);
 void web_drag_data_store_delete_drag_image(DragImage*);
 DragImage* web_drag_data_store_generate_default_feedback(DOM::Element&, double drag_origin_x, double drag_origin_y, double* hot_spot_x, double* hot_spot_y);
-void web_drag_data_store_show_drag_image(DOM::Document&, DragImage const*, double hot_spot_x, double hot_spot_y, double x, double y);
+void web_drag_data_store_show_drag_image(DOM::Document&, DragImage const*, double hot_spot_x, double hot_spot_y, double x, double y, u64 input_event_id);
 }
 
 NonnullRefPtr<DragDataStore> DragDataStore::create()
@@ -184,7 +184,7 @@ DragImage* web_drag_data_store_generate_default_feedback(DOM::Element& element, 
     return new DragImage { move(snapshot->snapshot), snapshot->size };
 }
 
-void web_drag_data_store_show_drag_image(DOM::Document& document, DragImage const* image, double hot_spot_x, double hot_spot_y, double x, double y)
+void web_drag_data_store_show_drag_image(DOM::Document& document, DragImage const* image, double hot_spot_x, double hot_spot_y, double x, double y, u64 input_event_id)
 {
     if (!image) {
         document.hide_drag_image();
@@ -192,7 +192,7 @@ void web_drag_data_store_show_drag_image(DOM::Document& document, DragImage cons
     }
     if (!image->snapshot)
         return;
-    document.show_drag_image(*image->snapshot, image->size, { CSSPixels(hot_spot_x), CSSPixels(hot_spot_y) }, { CSSPixels(x), CSSPixels(y) });
+    document.show_drag_image(*image->snapshot, image->size, { CSSPixels(hot_spot_x), CSSPixels(hot_spot_y) }, { CSSPixels(x), CSSPixels(y) }, input_event_id);
 }
 
 void web_drag_data_store_encode_file_data(ReadonlyBytes bytes, ErrorOr<String>* result)

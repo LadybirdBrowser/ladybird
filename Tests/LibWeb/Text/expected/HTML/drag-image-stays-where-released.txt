@@ -1,0 +1,4 @@
+Dragged: [100,100 60x40]
+Released while the page is busy: [200,200 60x40]
+Moved away while the page is busy: [200,200 60x40]
+After the drop: null

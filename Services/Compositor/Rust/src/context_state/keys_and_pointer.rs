@@ -311,6 +311,31 @@ impl ContextState {
         self.handle_mouse_event_at(event, position, now)
     }
 
+    /// The UI sent the context a press of the primary button, which begins another drag of the pointer.
+    pub fn note_press_of_primary_button(&mut self, input_event_id: u64) {
+        self.pointer_drag = PointerDrag {
+            press: input_event_id,
+            latest_move: None,
+        };
+    }
+
+    /// The UI sent the context a mouse move of the pointer to the position with the primary button held.
+    pub fn note_pointer_dragged_to(&mut self, position: FloatPoint, input_event_id: u64) {
+        self.pointer_drag.latest_move = Some((input_event_id, position));
+    }
+
+    /// Whether the input event with the ID is of the latest drag of the pointer, and not of one before it.
+    pub fn is_of_latest_pointer_drag(&self, input_event_id: u64) -> bool {
+        input_event_id != 0 && input_event_id >= self.pointer_drag.press
+    }
+
+    /// Where the latest drag moved the pointer to, as of the mouse move with the ID or a newer one, if the mouse move is
+    /// of that drag and the context saw it.
+    pub fn position_of_pointer_drag_as_of(&self, input_event_id: u64) -> Option<FloatPoint> {
+        let (latest_input_event_id, position) = self.pointer_drag.latest_move?;
+        (self.is_of_latest_pointer_drag(input_event_id) && latest_input_event_id >= input_event_id).then_some(position)
+    }
+
     /// Where the pointer is in this context's device pixels, as the mouse event the context takes or hands on says, or
     /// nowhere, as the pointer leaves it.
     pub fn note_pointer_position(&mut self, position: Option<FloatPoint>) {

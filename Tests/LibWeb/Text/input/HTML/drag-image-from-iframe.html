@@ -40,6 +40,15 @@
         internals.mouseUp(290, 190);
         println(`After the drop: ${describeDragImage()}`);
 
+        // Input through the UI process reaches the compositor, which moves the image with the pointer, also where the
+        // iframe does not see the pointer.
+        await internals.mouseEventThroughUIProcess("mousedown", 130, 70);
+        await internals.mouseEventThroughUIProcess("mousemove", 130, 80, { buttons: 1 });
+        await internals.mouseEventThroughUIProcess("mousemove", 400, 300, { buttons: 1 });
+        println(`Pointer outside the iframe: ${describeDragImage()}`);
+        await internals.mouseEventThroughUIProcess("mouseup", 400, 300);
+        println(`After the drop outside the iframe: ${describeDragImage()}`);
+
         internals.mouseDown(130, 70);
         internals.mouseMove(130, 80);
         frame.remove();

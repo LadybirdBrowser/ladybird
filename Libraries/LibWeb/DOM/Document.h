@@ -1616,8 +1616,8 @@ public:
 
     void set_caret_hit_test_debug_rect(Optional<CSSPixelRect>);
     // Has the compositor show the snapshot of the size over the page as the image of a drag that started here, with the
-    // hot spot under the pointer, at the position in the viewport.
-    void show_drag_image(Compositor::Snapshot const&, CSSPixelSize, CSSPixelPoint hot_spot, CSSPixelPoint position);
+    // hot spot under the pointer, at the position in the viewport that the input event with the ID moved it to.
+    void show_drag_image(Compositor::Snapshot const&, CSSPixelSize, CSSPixelPoint hot_spot, CSSPixelPoint position, u64 input_event_id);
     void hide_drag_image();
 
     RenderingStats* rendering_stats() const { return m_rendering_stats.ptr(); }

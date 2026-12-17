@@ -88,6 +88,8 @@ pub struct DragImage {
     pub hot_spot: FloatPoint,
     /// None until the pointer is known.
     pub pointer: Option<FloatPoint>,
+    /// The latest input event that the client showed the image for.
+    pub input_event_id: u64,
 }
 
 impl DragImage {
