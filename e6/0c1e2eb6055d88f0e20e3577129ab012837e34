@@ -1,0 +1,12 @@
+Ladybird adds the content blocker’s policies to the document’s HTTP
+response. Each policy applies independently. A page with one policy
+allowing only same-origin scripts and another allowing only inline
+scripts runs neither. Chrome 159.0.8154.59, Firefox 151.0 and WebKit
+26.5 gave the same result with equivalent HTTP response headers.
+
+From source, Blink’s AllowInline() and AllowScriptFromSource() check
+the policies parsed by ParseContentSecurityPolicies(). WebKit’s
+didReceiveHeaders() calls didReceiveHeader() for each policy, and
+allowInlineScript() and allowScriptFromSource() check those policies.
+Gecko’s Document::InitCSP() calls CSP_AppendCSPFromHeader(), and
+nsCSPContext checks policies in GetAllowsInline() and permitsInternal().
