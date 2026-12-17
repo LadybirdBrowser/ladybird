@@ -10,6 +10,7 @@
 
 use core::marker::PhantomData;
 use core::num::NonZeroU64;
+use core::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 
 use libgc_api::capi::{
@@ -43,6 +44,26 @@ pub fn cage_base() -> usize {
     static CAGE_BASE: OnceLock<usize> = OnceLock::new();
     // NB: The function reserves the cage once and then returns its address.
     *CAGE_BASE.get_or_init(|| capi::gc_primitive_storage_cage_base())
+}
+
+// NB: The words that the interpreter's and_cage_offset_mask reads, which are only written here.
+unsafe extern "C" {
+    safe static js_interpreter_cage_offset_mask: AtomicU64;
+    #[cfg(feature = "jit")]
+    safe static js_interpreter_cage_offset_mask_profiling: AtomicU64;
+}
+
+/// gc_primitive_storage_cage_offset_mask(): the size of the cage less one, which the interpreter and JIT code mask
+/// offsets with. The first call hands it to the interpreter, which the VM makes when it is created.
+pub fn cage_offset_mask() -> usize {
+    static CAGE_OFFSET_MASK: OnceLock<usize> = OnceLock::new();
+    *CAGE_OFFSET_MASK.get_or_init(|| {
+        let mask = capi::gc_primitive_storage_cage_offset_mask();
+        js_interpreter_cage_offset_mask.store(mask as u64, Ordering::Relaxed);
+        #[cfg(feature = "jit")]
+        js_interpreter_cage_offset_mask_profiling.store(mask as u64, Ordering::Relaxed);
+        mask
+    })
 }
 
 fn address_in_cage(offset: usize) -> *mut u8 {

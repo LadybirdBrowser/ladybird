@@ -113,7 +113,6 @@ struct CAPI {
             .block_size = HeapBlockBase::BLOCK_SIZE,
             .block_foreign_type_offset = offsetof(HeapBlockBase, m_foreign_type),
             .heap_region_offset_mask = HEAP_REGION_OFFSET_MASK,
-            .primitive_storage_cage_offset_mask = PrimitiveStorage::cage_offset_mask,
             .visitor_marker_offset = static_cast<uint32_t>(Cell::Visitor::marker_offset()),
             .identity_hash_state_offset = FFI::IDENTITY_HASH_STATE_OFFSET,
             .identity_hash_hashed = FFI::IDENTITY_HASH_HASHED,
@@ -237,6 +236,13 @@ uintptr_t gc_primitive_storage_cage_base(void)
 {
     MUST(PrimitiveStorage::the().ensure_cage());
     return js_primitive_storage_cage_base;
+}
+
+uintptr_t gc_primitive_storage_cage_offset_mask(void)
+{
+    auto& storage = PrimitiveStorage::the();
+    MUST(storage.ensure_cage());
+    return storage.cage_size() - 1;
 }
 
 GCHeap* gc_heap_create(GCGatherRootsCallback gather_roots, void* context, bool become_thread_default)

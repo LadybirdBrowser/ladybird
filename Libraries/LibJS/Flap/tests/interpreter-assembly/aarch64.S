@@ -5168,7 +5168,9 @@ asm_handler_PutByValue:
     b .Lasm_PutByValue.ssa_block_6
 .Lasm_PutByValue.ssa_block_15:
     add x0, x2, x0
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x0, x0, x1
     strb w4, [x0]
     ldrb w9, [x21, #9]
@@ -5177,7 +5179,9 @@ asm_handler_PutByValue:
     br x10
 .Lasm_PutByValue.ssa_block_16:
     add x0, x2, x0, lsl #1
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x0, x0, x1
     strh w4, [x0]
     ldrb w9, [x21, #9]
@@ -5186,7 +5190,9 @@ asm_handler_PutByValue:
     br x10
 .Lasm_PutByValue.ssa_block_17:
     add x0, x2, x0
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x0, x0, x1
     tbz w4, #31, .Lasm_PutByValue.ssa_block_22
     mov x4, #0
@@ -5203,7 +5209,9 @@ asm_handler_PutByValue:
     b .Lasm_PutByValue.ssa_block_23
 .Lasm_PutByValue.ssa_block_18:
     add x0, x2, x0, lsl #2
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x0, x0, x1
     str w4, [x0]
     ldrb w9, [x21, #9]
@@ -5212,7 +5220,9 @@ asm_handler_PutByValue:
     br x10
 .Lasm_PutByValue.ssa_block_19:
     add x0, x2, x0, lsl #2
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x0, x0, x1
     scvtf d0, w4
     fcvt s0, d0
@@ -5223,7 +5233,9 @@ asm_handler_PutByValue:
     br x10
 .Lasm_PutByValue.ssa_block_20:
     add x0, x2, x0, lsl #3
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x0, x0, x1
     scvtf d0, w4
     fmov x1, d0
@@ -5240,7 +5252,9 @@ asm_handler_PutByValue:
     cmp w5, w9
     b.eq .Lasm_PutByValue.ssa_block_6
     add x0, x2, x0, lsl #2
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x0, x0, x1
     fmov d0, x4
     fcvt s0, d0
@@ -5268,7 +5282,9 @@ asm_handler_PutByValue:
     cmp w5, w9
     b.eq .Lasm_PutByValue.ssa_block_6
     add x0, x2, x0, lsl #3
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x0, x0, x1
     str x4, [x0]
     ldrb w9, [x21, #9]
@@ -5288,7 +5304,9 @@ asm_handler_PutByValue:
     sxtw x3, w4
 .Lasm_PutByValue.ssa_block_38:
     add x0, x2, x0
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x0, x0, x1
     strb w3, [x0]
     ldrb w9, [x21, #9]
@@ -5308,7 +5326,9 @@ asm_handler_PutByValue:
     sxtw x3, w4
 .Lasm_PutByValue.ssa_block_42:
     add x0, x2, x0, lsl #1
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x0, x0, x1
     strh w3, [x0]
     ldrb w9, [x21, #9]
@@ -5328,7 +5348,9 @@ asm_handler_PutByValue:
     sxtw x3, w4
 .Lasm_PutByValue.ssa_block_46:
     add x0, x2, x0, lsl #2
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x1, x1, x0
     str w3, [x1]
     ldrb w9, [x21, #9]
@@ -5660,7 +5682,9 @@ asm_handler_GetByValue:
     cmp x3, #2
     b.hs .Lasm_GetByValue.ssa_switch_20_after_preferred
     add x0, x2, x0
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x0, x0, x1
     ldrb w0, [x0]
     movk x0, #0x7ffa, lsl #48
@@ -5688,31 +5712,41 @@ asm_handler_GetByValue:
     b .Lasm_GetByValue.ssa_block_4
 .Lasm_GetByValue.ssa_block_25:
     add x0, x2, x0, lsl #2
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x0, x0, x1
     ldr w0, [x0]
     b .Lasm_GetByValue.ssa_block_11
 .Lasm_GetByValue.ssa_block_26:
     add x0, x2, x0, lsl #1
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x0, x0, x1
     ldrh w0, [x0]
     b .Lasm_GetByValue.ssa_block_11
 .Lasm_GetByValue.ssa_block_27:
     add x0, x2, x0
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x0, x0, x1
     ldrsb w0, [x0]
     b .Lasm_GetByValue.ssa_block_11
 .Lasm_GetByValue.ssa_block_28:
     add x0, x2, x0, lsl #1
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x0, x0, x1
     ldrsh w0, [x0]
     b .Lasm_GetByValue.ssa_block_11
 .Lasm_GetByValue.ssa_block_29:
     add x0, x2, x0, lsl #2
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x0, x0, x1
     ldr w0, [x0]
     tbz x0, #31, 1f
@@ -5728,7 +5762,9 @@ asm_handler_GetByValue:
     br x10
 .Lasm_GetByValue.ssa_block_30:
     add x0, x2, x0, lsl #2
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x0, x0, x1
     ldr s0, [x0]
     fcvt d0, s0
@@ -5743,7 +5779,9 @@ asm_handler_GetByValue:
     b .Lasm_GetByValue.ssa_block_9
 .Lasm_GetByValue.ssa_block_31:
     add x0, x2, x0, lsl #3
-    and x0, x0, #0x3ffffffffff
+    adrp x9, asm_cage_offset_mask
+    ldr x9, [x9, :lo12:asm_cage_offset_mask]
+    and x0, x0, x9
     adds x1, x1, x0
     ldr x0, [x1]
     fmov d0, x0

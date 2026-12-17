@@ -5123,8 +5123,7 @@ asm_handler_PutByValue:
     jmp .Lasm_PutByValue.ssa_block_6
 .Lasm_PutByValue.ssa_block_15:
     lea rax, [rsi + rax * 1]
-    movabs rcx, 4398046511103
-    and rax, rcx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rax, rdx
     mov BYTE PTR [rax], dil
     add r13d, 9
@@ -5132,8 +5131,7 @@ asm_handler_PutByValue:
     jmp [r12 + rax * 8]
 .Lasm_PutByValue.ssa_block_16:
     lea rax, [rsi + rax * 2]
-    movabs rcx, 4398046511103
-    and rax, rcx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rax, rdx
     mov WORD PTR [rax], di
     add r13d, 9
@@ -5141,8 +5139,7 @@ asm_handler_PutByValue:
     jmp [r12 + rax * 8]
 .Lasm_PutByValue.ssa_block_17:
     lea rax, [rsi + rax * 1]
-    movabs rcx, 4398046511103
-    and rax, rcx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rax, rdx
     test edi, edi
     jns .Lasm_PutByValue.ssa_block_22
@@ -5159,8 +5156,7 @@ asm_handler_PutByValue:
     jmp .Lasm_PutByValue.ssa_block_23
 .Lasm_PutByValue.ssa_block_18:
     lea rax, [rsi + rax * 4]
-    movabs rcx, 4398046511103
-    and rax, rcx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rax, rdx
     mov DWORD PTR [rax], edi
     add r13d, 9
@@ -5168,8 +5164,7 @@ asm_handler_PutByValue:
     jmp [r12 + rax * 8]
 .Lasm_PutByValue.ssa_block_19:
     lea rax, [rsi + rax * 4]
-    movabs rcx, 4398046511103
-    and rax, rcx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rax, rdx
     cvtsi2sd xmm0, edi
     cvtsd2ss xmm0, xmm0
@@ -5179,8 +5174,7 @@ asm_handler_PutByValue:
     jmp [r12 + rax * 8]
 .Lasm_PutByValue.ssa_block_20:
     lea rax, [rsi + rax * 8]
-    movabs rcx, 4398046511103
-    and rax, rcx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rax, rdx
     cvtsi2sd xmm0, edi
     movq rcx, xmm0
@@ -5195,8 +5189,7 @@ asm_handler_PutByValue:
     cmp r8w, 32760
     je .Lasm_PutByValue.ssa_block_6
     lea rax, [rsi + rax * 4]
-    movabs rcx, 4398046511103
-    and rax, rcx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rax, rdx
     movq xmm0, rdi
     cvtsd2ss xmm0, xmm0
@@ -5225,8 +5218,7 @@ asm_handler_PutByValue:
     cmp r8w, 32760
     je .Lasm_PutByValue.ssa_block_6
     lea rax, [rsi + rax * 8]
-    movabs rcx, 4398046511103
-    and rax, rcx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rax, rdx
     mov QWORD PTR [rax], rdi
     add r13d, 9
@@ -5245,8 +5237,7 @@ asm_handler_PutByValue:
     movsxd rdi, edi
 .Lasm_PutByValue.ssa_block_38:
     lea rax, [rsi + rax * 1]
-    movabs rcx, 4398046511103
-    and rax, rcx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rax, rdx
     mov BYTE PTR [rax], dil
     add r13d, 9
@@ -5265,8 +5256,7 @@ asm_handler_PutByValue:
     movsxd rdi, edi
 .Lasm_PutByValue.ssa_block_42:
     lea rax, [rsi + rax * 2]
-    movabs rcx, 4398046511103
-    and rax, rcx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rax, rdx
     mov WORD PTR [rax], di
     add r13d, 9
@@ -5285,8 +5275,7 @@ asm_handler_PutByValue:
     movsxd rdi, edi
 .Lasm_PutByValue.ssa_block_46:
     lea rax, [rsi + rax * 4]
-    movabs rcx, 4398046511103
-    and rax, rcx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rdx, rax
     mov DWORD PTR [rdx], edi
     add r13d, 9
@@ -5644,8 +5633,7 @@ asm_handler_GetByValue:
     cmp rsi, 2
     jae .Lasm_GetByValue.ssa_switch_20_after_preferred
     lea rax, [rdx + rax * 1]
-    movabs rdx, 4398046511103
-    and rax, rdx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rax, rcx
     movzx eax, BYTE PTR [rax]
     movabs r11, 9221683186994511872
@@ -5673,36 +5661,31 @@ asm_handler_GetByValue:
     jmp .Lasm_GetByValue.ssa_block_4
 .Lasm_GetByValue.ssa_block_25:
     lea rax, [rdx + rax * 4]
-    movabs rdx, 4398046511103
-    and rax, rdx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rax, rcx
     mov eax, DWORD PTR [rax]
     jmp .Lasm_GetByValue.ssa_block_11
 .Lasm_GetByValue.ssa_block_26:
     lea rax, [rdx + rax * 2]
-    movabs rdx, 4398046511103
-    and rax, rdx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rax, rcx
     movzx eax, WORD PTR [rax]
     jmp .Lasm_GetByValue.ssa_block_11
 .Lasm_GetByValue.ssa_block_27:
     lea rax, [rdx + rax * 1]
-    movabs rdx, 4398046511103
-    and rax, rdx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rax, rcx
     movsx eax, BYTE PTR [rax]
     jmp .Lasm_GetByValue.ssa_block_11
 .Lasm_GetByValue.ssa_block_28:
     lea rax, [rdx + rax * 2]
-    movabs rdx, 4398046511103
-    and rax, rdx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rax, rcx
     movsx eax, WORD PTR [rax]
     jmp .Lasm_GetByValue.ssa_block_11
 .Lasm_GetByValue.ssa_block_29:
     lea rax, [rdx + rax * 4]
-    movabs rdx, 4398046511103
-    and rax, rdx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rax, rcx
     mov eax, DWORD PTR [rax]
     test eax, eax
@@ -5717,8 +5700,7 @@ asm_handler_GetByValue:
     jmp [r12 + rax * 8]
 .Lasm_GetByValue.ssa_block_30:
     lea rax, [rdx + rax * 4]
-    movabs rdx, 4398046511103
-    and rax, rdx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rax, rcx
     movss xmm0, DWORD PTR [rax]
     cvtss2sd xmm0, xmm0
@@ -5735,8 +5717,7 @@ asm_handler_GetByValue:
     jmp .Lasm_GetByValue.ssa_block_9
 .Lasm_GetByValue.ssa_block_31:
     lea rax, [rdx + rax * 8]
-    movabs rdx, 4398046511103
-    and rax, rdx
+    and rax, QWORD PTR [rip + asm_cage_offset_mask]
     add rcx, rax
     mov rax, QWORD PTR [rcx]
     movq xmm0, rax

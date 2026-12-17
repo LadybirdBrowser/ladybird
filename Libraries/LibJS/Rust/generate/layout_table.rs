@@ -51,7 +51,6 @@ use libjs_abi::direct_getter::DirectGetter;
 /// Build configuration that the layout depends on but Rust's own cfg cannot see.
 pub struct LayoutConfiguration {
     pub heap_region_offset_mask: u64,
-    pub primitive_storage_cage_offset_mask: u64,
     pub vm_stack_space_limit: u64,
 }
 
@@ -614,16 +613,6 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     field!(w, "TYPED_ARRAY_KIND", "Object.typed_array_kind", "u8", TypedArrayBase, kind, 1, "nullable", "scalar");
     field!(w, "TYPED_ARRAY_CACHED_DATA_OFFSET", "Object.typed_array_cached_data_offset", "u64", TypedArrayBase, cached_data_offset, 8, "nullable", "scalar");
     w.hex_constant("TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID", TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID as u64);
-    w.hex_constant("PRIMITIVE_STORAGE_CAGE_OFFSET_MASK", configuration.primitive_storage_cage_offset_mask);
-    // NB: The offset mask is the low bits, which shifting the others out and back masks off.
-    assert_eq!(
-        configuration.primitive_storage_cage_offset_mask.leading_zeros() + configuration.primitive_storage_cage_offset_mask.trailing_ones(),
-        64
-    );
-    w.constant(
-        "PRIMITIVE_STORAGE_CAGE_OFFSET_SHIFT",
-        configuration.primitive_storage_cage_offset_mask.leading_zeros(),
-    );
     w.hex_constant("HEAP_REGION_OFFSET_MASK", configuration.heap_region_offset_mask);
 
     w.section("ByteLength layout");
