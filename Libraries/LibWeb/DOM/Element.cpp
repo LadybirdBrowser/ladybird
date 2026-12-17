@@ -4312,6 +4312,14 @@ Optional<Utf16FlyString> Element::document_scoped_view_transition_name()
     // 1. Let scopedViewTransitionName be the computed value of view-transition-name for element.
     auto const* values = style_group<CSS::ComputedValues::MiscInteractionValues>();
     VERIFY(values);
+
+    // https://drafts.csswg.org/css-view-transitions-2/#additions-to-vt-name
+    // Return a unique string starting with "-ua-". The string should remain consistent and unique for this element and
+    // Document, at least for the lifetime of element's node document's active view transition.
+    // NB: This is the used value of match-element.
+    if (values->view_transition_name_is_match_element())
+        return Utf16FlyString { Utf16String::formatted("-ua-match-element-{}", unique_id().value()) };
+
     auto scoped_view_transition_name = values->view_transition_name_value();
 
     // 2. If scopedViewTransitionName is associated with element’s node document, then return

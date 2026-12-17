@@ -229,8 +229,10 @@ pub(crate) fn clip_path_is_url(mask: &MaskValues) -> bool {
 }
 
 fn view_transition_name_has_value(style: ComputedValuesView<'_>) -> bool {
-    handle_value(&style.misc_interaction().view_transition_name)
-        .is_some_and(|value| matches!(value, StyleValueData::CustomIdent { .. }))
+    handle_value(&style.misc_interaction().view_transition_name).is_some_and(|value| match value {
+        StyleValueData::Keyword { keyword } => *keyword != crate::css::css_enums::keyword::NONE,
+        _ => true,
+    })
 }
 
 fn containment_applies_to_display(arena: &impl PaintRead, node: NodeSlotId, style: ComputedValuesView<'_>) -> bool {

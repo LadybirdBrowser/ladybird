@@ -6627,9 +6627,10 @@
     "initial": "none",
     "requires-computation": "never",
     "valid-types": [
-      "custom-ident ![auto,none]"
+      "custom-ident ![auto,match-element,none]"
     ],
     "valid-identifiers": [
+      "match-element",
       "none"
     ]
   },

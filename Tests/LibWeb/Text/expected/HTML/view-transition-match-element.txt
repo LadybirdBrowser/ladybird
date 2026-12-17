@@ -1,0 +1,2 @@
+view-transition-name: match-element
+ready: fulfilled
