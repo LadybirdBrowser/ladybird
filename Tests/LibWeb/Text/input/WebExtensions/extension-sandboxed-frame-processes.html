@@ -1,0 +1,104 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // No document of the web shares the process that hosts an extension's sandboxed documents, which may load every
+    // file of the extension: not one that such a document opens or links to, and not one that it navigates to.
+    promiseTest(async () => {
+        const { uuid } = JSON.parse(await internals.loadTestExtension("sandboxed-frame"));
+        const other = JSON.parse(await internals.loadTestExtension("sandboxed-frame-other"));
+        const nextMessage = () =>
+            new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        let pages = 0;
+
+        // NB: Each page has an origin that no process hosts yet, so that it joins no tab of its origin.
+        async function webPage(server, name, next) {
+            const report = await server.createEcho("POST", `/${name}-report`, { status: 200, body: "ok" });
+            const url = new URL(
+                await server.createEcho("GET", `/${name}`, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html" },
+                    body: `<!doctype html><script>
+                        fetch("${report}", { method: "POST", mode: "no-cors", body: String(internals.webContentProcessId()) })
+                            .catch(() => {})
+                            .then(() => { ${next ? `location.href = "${next}";` : "if (self === top) close();"} });
+                    <\/script>`,
+                })
+            );
+            url.hostname = `page-${++pages}-${crypto.randomUUID()}.localhost`;
+            return url.href;
+        }
+        async function check(server, name, sandboxProcess) {
+            const report = server.echoURL(`/${name}-report`);
+            await server.waitForRequest(report);
+            // NB: The server records the headers of a request before it has read the body.
+            let response;
+            while (!(response = await fetch(server.recordedRequestBodyURL(report))).ok) await timeout(10);
+            const processId = Number(await response.text());
+            if (!Number.isInteger(processId) || processId <= 0) throw new Error(`Missing process ID for ${name}`);
+            println(`${name}: shares the sandboxed frame's process: ${processId === sandboxProcess}`);
+            return processId;
+        }
+        for (const escape of [true, false]) {
+            println(escape ? "Popups leave the sandbox:" : "Popups inherit the sandbox:");
+            const server = httpTestServer().withEchoScope(crypto.randomUUID());
+            const frame = document.createElement("iframe");
+            frame.sandbox = "allow-scripts allow-popups";
+            if (escape) frame.sandbox.add("allow-popups-to-escape-sandbox");
+            const ready = nextMessage();
+            frame.src = `moz-extension://${uuid}/processes.html`;
+            document.body.append(frame);
+            const sandboxProcess = await ready;
+            println(`The frame has a process of its own: ${sandboxProcess !== internals.webContentProcessId()}`);
+            // NB: The documents that the frame's document makes stay with it.
+            if (escape) println(internals.dumpSiteIsolationProcessTree().trimEnd());
+
+            for (const action of ["noopener", "plain", "link", "blank"]) {
+                const next = action === "noopener" ? await webPage(server, `${action}-next`) : null;
+                const url = await webPage(server, action, next);
+                const blank = action === "blank" ? nextMessage() : null;
+                frame.contentWindow.postMessage({ action, url }, "*");
+                if (blank)
+                    println(`blank: starts in the sandboxed frame's process: ${(await blank) === sandboxProcess}`);
+                await check(server, action, sandboxProcess);
+                if (next) await check(server, `${action}-next`, sandboxProcess);
+            }
+            // NB: A frame that the frame's document made navigates itself here, so no document above it does.
+            const own = nextMessage();
+            frame.contentWindow.postMessage({ action: "own", url: "data:text/html,own" }, "*");
+            await own;
+            const tree = internals.dumpSiteIsolationProcessTree().trimEnd().split("\n");
+            println(`own: shares the sandboxed frame's process: ${tree.at(-1).endsWith(": local")}`);
+            // NB: The page that embeds the frame can navigate the frames in it, to content of its own.
+            const reports = [];
+            for (const name of ["embedder", "embedder-child"])
+                reports.push(await server.createEcho("POST", `/${name}-report`, { status: 200, body: "ok" }));
+            const reporting = report =>
+                `<script>fetch("${report}", { method: "POST", mode: "no-cors", body: String(internals.webContentProcessId()) })<\/script>`;
+            const child = document.createElement("iframe");
+            child.srcdoc = reporting(reports[1]);
+            frame.contentWindow.frames[1].location = `data:text/html,${encodeURIComponent(reporting(reports[0]) + child.outerHTML)}`;
+            await check(server, "embedder", sandboxProcess);
+            await check(server, "embedder-child", sandboxProcess);
+            // NB: A page of another extension navigates itself here, in a frame that a page of the extension sandboxed
+            //     once it had loaded.
+            const page = document.createElement("iframe");
+            const loaded = nextMessage();
+            page.src = `moz-extension://${uuid}/processes.html`;
+            document.body.append(page);
+            await loaded;
+            const left = nextMessage();
+            page.contentWindow.postMessage({ action: "other", url: `moz-extension://${other.uuid}/leave.html` }, "*");
+            await left;
+            const processes = internals
+                .dumpSiteIsolationProcessTree()
+                .trimEnd()
+                .split("\n")
+                .map(line => line.split(": ").at(-1));
+            println(`other: shares the sandboxed frame's process: ${processes.at(-1) === processes[1]}`);
+            page.remove();
+            frame.contentWindow.postMessage({ action: "self", url: await webPage(server, "self") }, "*");
+            await check(server, "self", sandboxProcess);
+            frame.remove();
+        }
+    });
+</script>

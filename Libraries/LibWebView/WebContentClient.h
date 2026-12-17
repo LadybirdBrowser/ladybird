@@ -175,6 +175,12 @@ public:
     // The extension whose pages the process has hosted, while it is loaded. The process acts for the extension as it
     // was when the process got its first page, so it acts for none once the extension unloads, even if it loads again.
     RefPtr<Extension> hosted_extension() const;
+    // The extension whose pages' sandboxed documents the process has hosted, while it is loaded. Site isolation gives
+    // such documents a process of their own, which may load every file of the extension as it was then.
+    RefPtr<Extension> extension_of_hosted_sandboxed_documents() const;
+    void set_extension_of_hosted_sandboxed_documents(Extension&);
+    // Whether the process has hosted such documents, of an extension that may have unloaded since.
+    bool has_hosted_sandboxed_documents_of_an_extension() const { return m_extension_of_hosted_sandboxed_documents; }
     // The process of the browsing session that hosts the pages of the extension with the UUID, if there is one.
     static RefPtr<WebContentClient> process_hosting_extension(StringView extension_uuid, IsPrivate);
     // A process can take in a tab of an origin only if all it has ever hosted, and so may still hold, is tabs of that
@@ -340,6 +346,7 @@ private:
     Optional<String> m_hosted_web_ui;
     Optional<String> m_hosted_extension_uuid;
     RefPtr<Extension> m_hosted_extension;
+    RefPtr<Extension> m_extension_of_hosted_sandboxed_documents;
     Optional<URL::Origin> m_origin_of_hosted_tabs;
     bool m_hosted_tabs_are_origin_keyed { false };
     bool m_has_hosted_more_than_tabs_of_one_origin { false };

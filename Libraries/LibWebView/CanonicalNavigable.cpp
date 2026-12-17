@@ -13,6 +13,8 @@
 #include <LibCore/StatsLog.h>
 #include <LibFetch/Fetch/Fetching/Checks.h>
 #include <LibHTTP/HeaderList.h>
+#include <LibURL/ExtensionScheme.h>
+#include <LibURL/Parser.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/HTML/HistoryOperation.h>
@@ -1119,17 +1121,38 @@ static auto const serialized_file_origin = "file://"sv;
 // The serialized origin of a URL a document can be fetched from, or nothing for a URL that holds its own content.
 static Optional<String> serialized_origin_of_fetched_url(URL::URL const& url)
 {
-    if (url.scheme().is_one_of("http"sv, "https"sv))
+    if (url.scheme().is_one_of("http"sv, "https"sv) || URL::is_extension_scheme(url.scheme()))
         return url.origin().serialize();
     if (url.scheme() == "file"sv)
         return String::from_utf8_without_validation(serialized_file_origin.bytes());
     return {};
 }
 
+// Whether the navigation to the document was started by the extension page, by the navigable's own document, or by a
+// document between them, which is a page of the extension or is hosted with its sandboxed documents. A page that
+// embeds the extension page can navigate the frames in it as well.
+static bool was_made_within_extension_page(CanonicalNavigable const& navigable, CanonicalDocument const& document, CanonicalNavigable const& extension_page, String const& origin, Optional<URL::Origin> const& initiator_origin)
+{
+    if (!initiator_origin.has_value())
+        return false;
+    auto host = document.browsing_context().top_level_browsing_context().group()->process_hosting_sandboxed_documents_of_origin(origin);
+    for (auto const* candidate = &navigable; candidate; candidate = candidate->parent()) {
+        auto const& initiator = candidate->active_document();
+        if (initiator.origin() == *initiator_origin) {
+            if (initiator.extension_uuid().has_value())
+                return initiator.origin().serialize() == origin;
+            return host && initiator.host() && &initiator.host()->client() == host;
+        }
+        if (candidate == &extension_page)
+            break;
+    }
+    return false;
+}
+
 // The origin whose sandboxed documents a sandboxed document is hosted with: that of its URL when it was fetched, or
 // that of the nearest ancestor fetched so when it holds what its embedder gave it, as a srcdoc or data: URL iframe
 // does. Any other document stays with its initiator, as an about:blank document can, since nothing else can script it.
-static Optional<String> origin_of_sandboxed_document(CanonicalNavigable const& navigable, CanonicalDocument const& document)
+static Optional<String> origin_of_sandboxed_document(CanonicalNavigable const& navigable, CanonicalDocument const& document, Optional<URL::Origin> const& initiator_origin)
 {
     if (!document.origin().is_opaque() || !has_flag(document.active_sandboxing_flag_set(), Web::HTML::SandboxingFlagSet::SandboxedOrigin))
         return {};
@@ -1141,10 +1164,30 @@ static Optional<String> origin_of_sandboxed_document(CanonicalNavigable const& n
         return {};
 
     for (auto const* ancestor = navigable.parent(); ancestor; ancestor = ancestor->parent()) {
-        if (auto origin = serialized_origin_of_fetched_url(ancestor->active_document().creation_url()); origin.has_value())
-            return origin;
+        auto const& ancestor_url = ancestor->active_document().creation_url();
+        auto origin = serialized_origin_of_fetched_url(ancestor_url);
+        if (!origin.has_value())
+            continue;
+        // NB: The process that hosts the sandboxed documents of an extension's pages loads the files of the extension,
+        //     so a document that an embedder of the page put into one of its frames stays with its initiator.
+        if (URL::is_extension_scheme(ancestor_url.scheme()) && !was_made_within_extension_page(navigable, document, *ancestor, *origin, initiator_origin))
+            return {};
+        return origin;
     }
     return {};
+}
+
+// The extension whose pages' sandboxed documents the sandboxed document is hosted with, if it is one of them or holds
+// what one of them gave it.
+static RefPtr<Extension> extension_of_sandboxed_document(CanonicalNavigable const& navigable, CanonicalDocument const& document, Optional<URL::Origin> const& initiator_origin)
+{
+    auto origin = origin_of_sandboxed_document(navigable, document, initiator_origin);
+    if (!origin.has_value())
+        return nullptr;
+    auto origin_url = URL::Parser::basic_parse(*origin);
+    if (!origin_url.has_value() || !URL::is_extension_scheme(origin_url->scheme()))
+        return nullptr;
+    return Application::extension_registry().extension_for_url(*origin_url);
 }
 
 static RefPtr<WebContentClient> lowest_process_hosting_only_tabs_like(CanonicalDocument const& document, BrowsingSession const& session)
@@ -1174,7 +1217,7 @@ RefPtr<WebContentClient> CanonicalNavigable::process_to_host_for_site_isolation(
     // A sandboxed document stays out of its initiator's process, and the sandboxed documents of an origin share one
     // process rather than having a process per agent cluster. A traversable's first document can still take the process
     // its initial about:blank came with, below.
-    auto sandboxed_origin = origin_of_sandboxed_document(*this, document);
+    auto sandboxed_origin = origin_of_sandboxed_document(*this, document, initiator_origin);
     if (sandboxed_origin.has_value()) {
         if (auto process = document.browsing_context().top_level_browsing_context().group()->process_hosting_sandboxed_documents_of_origin(*sandboxed_origin))
             return process;
@@ -1240,6 +1283,7 @@ RefPtr<WebContentClient> CanonicalNavigable::process_to_host(CanonicalDocument c
     auto process_has_hosted_local_file_content = process && process->has_hosted_local_file_content();
     auto process_has_hosted_web_ui = process && process->hosted_web_ui().has_value();
     auto process_has_hosted_extension = process && process->hosted_extension_uuid().has_value();
+    auto process_has_hosted_sandboxed_documents_of_an_extension = process && process->has_hosted_sandboxed_documents_of_an_extension();
 
     if (document.web_ui_host().has_value())
         return process && process->hosted_web_ui() == document.web_ui_host() ? process : nullptr;
@@ -1257,9 +1301,16 @@ RefPtr<WebContentClient> CanonicalNavigable::process_to_host(CanonicalDocument c
             return nullptr;
         return WebContentClient::process_hosting_extension(*extension_uuid, *is_private);
     }
+    // NB: The sandboxed documents of an extension's pages load the files of the extension as those pages do, so they
+    //     go only to the process that hosts them, which no other document made it host. A process that hosted them for
+    //     an extension that unloaded since hosts no more of them, even if the extension loaded again.
+    if (auto extension = extension_of_sandboxed_document(*this, document, initiator_origin)) {
+        auto host = document.browsing_context().top_level_browsing_context().group()->process_hosting_sandboxed_documents_of_origin(*origin_of_sandboxed_document(*this, document, initiator_origin));
+        return host && host->extension_of_hosted_sandboxed_documents() == extension ? host : nullptr;
+    }
     if (document.is_local_file_content())
         return process_has_hosted_local_file_content ? process : nullptr;
-    if (!process_has_hosted_local_file_content && !process_has_hosted_web_ui && !process_has_hosted_extension)
+    if (!process_has_hosted_local_file_content && !process_has_hosted_web_ui && !process_has_hosted_extension && !process_has_hosted_sandboxed_documents_of_an_extension)
         return process;
     if (process_has_hosted_local_file_content && document.origin().is_file_origin())
         return process;
@@ -1284,11 +1335,13 @@ ErrorOr<NonnullRefPtr<WebContentPage>> CanonicalNavigable::obtain_page_to_host(C
 {
     auto page = TRY(obtain_page_to_host_in(process_to_host(document, initiator_origin)));
     if (Application::the().tab_processes() != TabProcesses::PerTabWithoutSiteIsolation) {
-        if (auto origin = origin_of_sandboxed_document(*this, document); origin.has_value()) {
+        if (auto origin = origin_of_sandboxed_document(*this, document, initiator_origin); origin.has_value()) {
             document.browsing_context().top_level_browsing_context().group()->set_process_hosting_sandboxed_documents_of_origin(*origin, page->client());
             // NB: A sandboxed srcdoc or data: URL iframe of local file content loads files as that content can.
             if (*origin == serialized_file_origin)
                 page->client().set_has_hosted_local_file_content();
+            if (auto extension = extension_of_sandboxed_document(*this, document, initiator_origin))
+                page->client().set_extension_of_hosted_sandboxed_documents(*extension);
         }
     }
     if (document.is_local_file_content())

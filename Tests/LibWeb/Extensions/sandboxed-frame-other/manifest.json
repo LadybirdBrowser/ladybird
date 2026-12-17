@@ -1,0 +1,6 @@
+{
+    "manifest_version": 2,
+    "name": "Sandboxed frames of another extension",
+    "version": "1.0",
+    "web_accessible_resources": ["leave.html", "leave.js", "probe.html", "probe.js"]
+}

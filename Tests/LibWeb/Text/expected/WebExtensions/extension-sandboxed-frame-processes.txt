@@ -1,0 +1,30 @@
+Popups leave the sandbox:
+The frame has a process of its own: true
+WebContent#0
+  iframe#0: remote WebContent#1
+    iframe#0: local
+    iframe#1: local
+noopener: shares the sandboxed frame's process: false
+noopener-next: shares the sandboxed frame's process: false
+plain: shares the sandboxed frame's process: false
+link: shares the sandboxed frame's process: false
+blank: starts in the sandboxed frame's process: true
+blank: shares the sandboxed frame's process: false
+own: shares the sandboxed frame's process: true
+embedder: shares the sandboxed frame's process: false
+embedder-child: shares the sandboxed frame's process: false
+other: shares the sandboxed frame's process: false
+self: shares the sandboxed frame's process: false
+Popups inherit the sandbox:
+The frame has a process of its own: true
+noopener: shares the sandboxed frame's process: false
+noopener-next: shares the sandboxed frame's process: false
+plain: shares the sandboxed frame's process: false
+link: shares the sandboxed frame's process: false
+blank: starts in the sandboxed frame's process: true
+blank: shares the sandboxed frame's process: false
+own: shares the sandboxed frame's process: true
+embedder: shares the sandboxed frame's process: false
+embedder-child: shares the sandboxed frame's process: false
+other: shares the sandboxed frame's process: false
+self: shares the sandboxed frame's process: false

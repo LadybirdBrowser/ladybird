@@ -361,6 +361,19 @@ RefPtr<Extension> WebContentClient::hosted_extension() const
     return m_hosted_extension;
 }
 
+RefPtr<Extension> WebContentClient::extension_of_hosted_sandboxed_documents() const
+{
+    if (!m_extension_of_hosted_sandboxed_documents || !m_extension_of_hosted_sandboxed_documents->is_loaded())
+        return nullptr;
+    return m_extension_of_hosted_sandboxed_documents;
+}
+
+void WebContentClient::set_extension_of_hosted_sandboxed_documents(Extension& extension)
+{
+    if (!m_extension_of_hosted_sandboxed_documents)
+        m_extension_of_hosted_sandboxed_documents = extension;
+}
+
 RefPtr<WebContentClient> WebContentClient::process_hosting_extension(StringView extension_uuid, IsPrivate is_private)
 {
     RefPtr<WebContentClient> process;

@@ -1,0 +1,73 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const { uuid } = JSON.parse(await internals.loadTestExtension("sandboxed-frame"));
+        const other = JSON.parse(await internals.loadTestExtension("sandboxed-frame-other")).uuid;
+        const base = `moz-extension://${uuid}/`;
+        const rows = [];
+        let expected = 13;
+        let finish;
+        const collect = count =>
+            new Promise(resolve => {
+                rows.length = 0;
+                expected = count;
+                finish = resolve;
+            });
+        addEventListener("message", event => {
+            if (!event.data?.probe) return;
+            rows.push(event.data.probe);
+            if (rows.length === expected) finish();
+        });
+        const again = async name => {
+            const done = collect(1);
+            frames[name].postMessage("again", "*");
+            await done;
+            return rows[0];
+        };
+        let done = collect(13);
+        const add = (label, set) => {
+            const frame = document.createElement("iframe");
+            frame.name = label;
+            set(frame);
+            document.body.append(frame);
+        };
+        const viaBase = `<base href="${base}"><script src="probe.js"><\/script>`;
+        add("container", frame => (frame.src = base + "container.html"));
+        add("web-ext", frame => (frame.src = base + "probe.html"));
+        add("web-sandboxed-ext", frame => {
+            frame.sandbox = "allow-scripts";
+            frame.src = base + "probe.html";
+        });
+        add("nest", frame => {
+            frame.sandbox = "allow-scripts";
+            frame.src = base + "nest.html";
+        });
+        add("web-srcdoc", frame => (frame.srcdoc = viaBase));
+        add("web-srcdoc-sandboxed", frame => {
+            frame.sandbox = "allow-scripts";
+            frame.srcdoc = viaBase;
+        });
+        add("web-data", frame => (frame.src = "data:text/html," + encodeURIComponent(viaBase)));
+        add("other-sandboxed", frame => {
+            frame.sandbox = "allow-scripts";
+            frame.src = `moz-extension://${other}/probe.html?base=${encodeURIComponent(base)}`;
+        });
+        await done;
+        for (const row of rows.sort()) println(row);
+
+        // NB: The extension keeps its origin when it reloads itself, and its pages from before lose its files.
+        frames["container"].postMessage("reload", "*");
+        let row;
+        for (let attempt = 0; attempt < 100 && !row?.endsWith("refused"); ++attempt) row = await again("web-ext");
+        println(row);
+        println(await again("web-sandboxed-ext"));
+        done = collect(1);
+        add("web-sandboxed-ext-again", frame => {
+            frame.sandbox = "allow-scripts";
+            frame.src = base + "probe.html";
+        });
+        await done;
+        println(rows[0]);
+    });
+</script>
