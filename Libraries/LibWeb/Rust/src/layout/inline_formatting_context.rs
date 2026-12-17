@@ -4606,7 +4606,7 @@ impl<'context> InlineFormattingContext<'context> {
         }
 
         self.place_atomic_inlines();
-        self.register_contained_abspos_children(&absolute_boxes, lines_are_fragmented);
+        self.register_contained_abspos_children(&absolute_boxes, lines_are_fragmented, None);
         // Every piece belongs to an inline box the iterator entered. Without one there are
         // no edges to collect and no inline containing block to find for a positioned box.
         if self.run.fragments.is_some() && !iterator.entered_inline_boxes().is_empty() {
@@ -4661,11 +4661,16 @@ impl<'context> InlineFormattingContext<'context> {
             child = self.pass.next_sibling(child);
         }
         line_builder.update_last_line(false);
-        self.register_contained_abspos_children(&boxes, false);
+        self.register_contained_abspos_children(&boxes, false, None);
         child
     }
 
-    fn register_contained_abspos_children(&self, absolute_boxes: &[Node], lines_are_fragmented: bool) {
+    fn register_contained_abspos_children(
+        &self,
+        absolute_boxes: &[Node],
+        lines_are_fragmented: bool,
+        empty_line_offset: Option<CssPixels>,
+    ) {
         if absolute_boxes.is_empty() || self.run.fragments.is_none() {
             return;
         }
@@ -4687,22 +4692,25 @@ impl<'context> InlineFormattingContext<'context> {
                 inline_safe_fallback: None,
                 block_safe_fallback: None,
             };
-            if let Some((line, marker)) = markers.next_if(|(_, marker)| marker.box_ == box_) {
+            let position = empty_line_offset.map(|x| (x, CssPixels::default(), None)).or_else(|| {
+                let (line, marker) = markers.next_if(|(_, marker)| marker.box_ == box_)?;
+                let (x, y) = marker.offset();
+                Some((
+                    x,
+                    y,
+                    marker.preceded_by_in_flow_content.then(|| line.physical_vertical_end()),
+                ))
+            });
+            if let Some((x, y, after_content)) = position {
                 if self
                     .facts(box_)
                     .display_before_box_type_transformation_is_block_outside()
                 {
-                    let block_position = if marker.preceded_by_in_flow_content {
-                        line.physical_vertical_end()
-                    } else {
-                        marker.offset().1
-                    };
                     let inline_size = self.input.containing_block_constraints.inline_basis();
                     static_position.rect.offset.inline_offset = CssPixels::default();
-                    static_position.rect.offset.block_offset = block_position;
+                    static_position.rect.offset.block_offset = after_content.unwrap_or(y);
                     static_position.rect.size.inline_size = inline_size;
                 } else {
-                    let (x, y) = marker.offset();
                     static_position.rect.offset.inline_offset = x;
                     static_position.rect.offset.block_offset = y;
                 }
@@ -4728,7 +4736,7 @@ impl<'context> InlineFormattingContext<'context> {
 
     /// An inline-level absolute box before a block can end up in an anonymous block of its own.
     /// When all the children are such boxes there are no inline edges, struts or breaks to prepare.
-    /// Still lay out the empty line for its markers, including indentation, alignment and floats.
+    /// Position their markers as on an empty line, including indentation, alignment and floats.
     fn position_children_on_empty_line(&self) -> bool {
         if !self.facts(self.containing_block).is_anonymous()
             || self.run.fragmentainer.is_some()
@@ -4750,12 +4758,46 @@ impl<'context> InlineFormattingContext<'context> {
             return false;
         }
 
+        // With only the strut of the block container the first line is also
+        // the last, and the indent is its entire advance. Every marker sits
+        // there. Record the float read even if no float reaches the line.
+        if !self.text_box_trim_sides.start
+            && !self.text_box_trim_sides.end
+            && !self.facts(self.containing_block).document_in_line_height_quirks_mode()
+        {
+            let style = self.style(self.containing_block);
+            let floats = self.intrusion_by_floats_into_containing_block(
+                CssPixels::default(),
+                style.line_height().max(CssPixels::default()),
+            );
+            let available = match self.input.available_space.inline_size {
+                AvailableSize::Definite(width) => floats.space_left_in(width),
+                other => other,
+            };
+            let indent = TextIndentation::of(style, self.input.containing_block_constraints.inline_basis())
+                .indent_of_line(true, false);
+            let start = line_builder::aligned_line_start(
+                available,
+                indent,
+                floats.left,
+                style.direction(),
+                line_builder::line_text_align(style, true),
+            );
+            let offset = if style.direction() == direction::RTL {
+                start
+            } else {
+                start + indent
+            };
+            self.register_contained_abspos_children(&boxes, false, Some(offset));
+            return true;
+        }
+
         let mut builder = line_builder::LineBuilder::new(self);
         for &box_ in &boxes {
             builder.append_static_position_marker(box_, false);
         }
         builder.update_last_line(false);
-        self.register_contained_abspos_children(&boxes, false);
+        self.register_contained_abspos_children(&boxes, false, None);
         builder.remove_last_line_if_empty();
         true
     }
