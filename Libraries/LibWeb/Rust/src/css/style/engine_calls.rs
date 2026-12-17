@@ -484,11 +484,13 @@ pub extern "C" fn style_engine_stage_element_declaration_delta(
     unpublished.declarations.push(*delta);
 }
 
-/// Whether the host noted arrivals or wrote anything of its elements it has not published yet.
+/// Whether the host has arrivals, changes to placeholder visibility or unpublished writes.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_has_recorded_input(host: &DocumentHost) -> bool {
     let memo = host.engine_memo();
-    memo.arrivals.has_pending() || memo.has_unpublished_element_writes()
+    memo.arrivals.has_pending()
+        || memo.has_unpublished_element_writes()
+        || memo.initial_features.pending_placeholder_styles.get()
 }
 
 /// Publishes what the host wrote of its elements since its last barrier, which the engine takes in order with the

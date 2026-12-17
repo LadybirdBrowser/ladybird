@@ -1,0 +1,7 @@
+text true block
+text false none
+text true block
+search true block
+search false none
+number false none
+number true block

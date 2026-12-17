@@ -8,7 +8,7 @@
 //! records its arrival, and a publication writes the features an element arrives with in the same row.
 
 use core::ffi::c_void;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
@@ -40,7 +40,7 @@ use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::units_equal_ascii;
 use crate::dom::{slots, top_layer};
 use crate::html::custom_states::with_custom_states;
-use crate::html::{directionality, frameset, html_element, table};
+use crate::html::{directionality, frameset, html_element, input_shadow_tree, table};
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
 
@@ -99,6 +99,9 @@ pub(crate) struct InitialFeatures {
     /// The queue of those waiting to be prepared, in the order noted, with the slot of a canceled one cleared.
     awaiting_preparation: RefCell<Vec<Option<StyleNodeID>>>,
     awaiting_preparation_slots: RefCell<HashMap<StyleNodeID, usize>>,
+    /// Preparation also holds changes to elements with installed styles. Reads of
+    /// those styles must wait for them even if the host's selector state did not move.
+    pub(super) pending_placeholder_styles: Cell<bool>,
     /// The language tag last interned, its atom and the atom generation it was interned in.
     last_language: RefCell<(Vec<u16>, StyleAtomID, u64)>,
 }
@@ -751,6 +754,24 @@ pub(super) fn record_hover(host: &DocumentHost, document: NodeRef, target: Optio
         .request_frame_for_first_recorded_input(host, document, false);
 }
 
+/// Script may change the control's value several times before anything needs to
+/// display it. Keep the host in the existing preparation queue once, and let the
+/// next style update read the final value.
+pub(crate) fn defer_placeholder_style(input: NodeRef) -> bool {
+    let Some(host) = identified_host(&input) else {
+        return false;
+    };
+    let memo = host.engine_memo();
+    if !memo.initial_features.pending_placeholder_styles.get() {
+        memo.arrivals
+            .request_frame_for_first_recorded_input(host, input.document(), false);
+        memo.initial_features.pending_placeholder_styles.set(true);
+    }
+    memo.initial_features
+        .note_awaiting_preparation(input.style_node_id().expect("the element has an identity"));
+    true
+}
+
 fn needs_preparation_for_style_computation(element: NodeRef) -> bool {
     let class = element.class_id();
     if class.is_a(NodeClassId::SVGUseElement) {
@@ -762,7 +783,10 @@ fn needs_preparation_for_style_computation(element: NodeRef) -> bool {
         unsafe { web_css_element_arrival_facts(element.cell(), ARRIVAL_ASKS_NEEDS_PREPARATION_ONLY, &mut facts) };
         return facts.answers & ARRIVAL_ANSWERS_NEEDS_PREPARATION != 0;
     }
+    // Departure cancels a queued update. Check an existing placeholder again
+    // when the control reconnects, including in another document.
     class.is_a(NodeClassId::HTMLDetailsElement)
+        || (class.is_a(NodeClassId::HTMLInputElement) && input_shadow_tree::placeholder_element(element).is_some())
 }
 
 fn note_element_awaiting_preparation(host: &DocumentHost, element: NodeRef) {
@@ -1224,19 +1248,30 @@ pub extern "C" fn style_engine_note_element_awaiting_preparation(host: &Document
     }
 }
 
-/// Hands `append` each identity of an element of the document of `host` that waits to be prepared for its style
-/// computation, and forgets them.
+/// Prepares input placeholders and hands `append` each remaining identity awaiting preparation.
 ///
 /// # Safety
 ///
-/// `append` must be callable with `context`.
+/// The call must be on the document's thread with script forbidden. `append` must be callable with `context`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_take_elements_awaiting_preparation(
     host: &DocumentHost,
     context: *mut c_void,
     append: unsafe extern "C" fn(context: *mut c_void, style_node: u32),
 ) {
-    for node in host.engine_memo().initial_features.take_awaiting_preparation() {
+    let memo = host.engine_memo();
+    memo.initial_features.pending_placeholder_styles.set(false);
+    for node in memo.initial_features.take_awaiting_preparation() {
+        if let Some(element) = memo.style_nodes.node(node)
+            && element.class_id().is_a(NodeClassId::HTMLInputElement)
+        {
+            if element.is_connected() {
+                // SAFETY: Guaranteed by the caller.
+                let mut main_thread = unsafe { main_thread() };
+                input_shadow_tree::prepare_placeholder_for_style(&mut main_thread, element);
+            }
+            continue;
+        }
         // SAFETY: Guaranteed by the caller.
         unsafe { append(context, node.raw()) };
     }

@@ -314,8 +314,22 @@ pub(crate) fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, inp
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlaceholderUpdate {
+    Immediate,
+    BeforeStyle,
+}
+
 /// Has the shadow tree of `input` show its value and its attributes.
 pub(crate) fn update_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    update_shadow_tree_with_placeholder_policy(main_thread, input, PlaceholderUpdate::Immediate);
+}
+
+fn update_shadow_tree_with_placeholder_policy(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    placeholder_update: PlaceholderUpdate,
+) {
     match type_state(input) {
         INPUT_TYPE_STATE_COLOR => update_color_well_element(main_thread, input),
         INPUT_TYPE_STATE_FILE_UPLOAD => update_file_input_shadow_tree(main_thread, input),
@@ -324,7 +338,7 @@ pub(crate) fn update_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
         INPUT_TYPE_STATE_BUTTON | INPUT_TYPE_STATE_RESET_BUTTON | INPUT_TYPE_STATE_SUBMIT_BUTTON => {
             update_button_input_shadow_tree(main_thread, input);
         }
-        _ => update_text_input_shadow_tree(main_thread, input),
+        _ => update_text_input_shadow_tree(main_thread, input, placeholder_update),
     }
 }
 
@@ -385,7 +399,7 @@ pub(crate) fn show_value_set_by_script(main_thread: &mut MainThread<'_>, input: 
         );
     }
 
-    update_shadow_tree(main_thread, input);
+    update_shadow_tree_with_placeholder_policy(main_thread, input, PlaceholderUpdate::BeforeStyle);
     refresh_data_list_suggestions(main_thread, input);
 }
 
@@ -438,6 +452,10 @@ fn placeholder(main_thread: &MainThread<'_>, input: NodeRef) -> ak::Utf16String 
 
 /// Shows or hides the decorations of the text input of `input`, which follow its relevant value.
 pub(crate) fn update_text_input_decorations(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    update_text_decorations(main_thread, input, PlaceholderUpdate::Immediate);
+}
+
+fn update_text_decorations(main_thread: &mut MainThread<'_>, input: NodeRef, placeholder_update: PlaceholderUpdate) {
     // Whether the placeholder shows is decided by the control's value, which no attribute carries,
     // so `:placeholder-shown` moves with it and the style engine has to be told.
     hooks::input_step(
@@ -455,9 +473,46 @@ pub(crate) fn update_text_input_decorations(main_thread: &mut MainThread<'_>, in
         }
     }
 
-    let Some(placeholder_element) = text_input_parts(input).and_then(|parts| part(&parts.placeholder_element)) else {
+    let Some(placeholder) = placeholder_element(input) else {
         return;
     };
+    // Only the visibility of the shadow element can wait. The host already
+    // reflects the new value, selection and :placeholder-shown state.
+    if placeholder_update == PlaceholderUpdate::BeforeStyle
+        && can_defer_placeholder(input, placeholder)
+        && crate::css::style::arrival_walk::defer_placeholder_style(input)
+    {
+        return;
+    }
+    update_placeholder_style(main_thread, input, placeholder);
+}
+
+fn can_defer_placeholder(input: NodeRef, placeholder: NodeRef) -> bool {
+    use crate::dom::node_core::{
+        DOCUMENT_HAS_EDITING_HISTORY, DOCUMENT_HAS_MUTATION_LISTENER, DOCUMENT_OBSERVES_ATTRIBUTES,
+    };
+
+    let document = input.document_core();
+    placeholder.is_connected()
+        && !document.may_have_deferred_style_change_event()
+        && document.flags() & (DOCUMENT_HAS_EDITING_HISTORY | DOCUMENT_HAS_MUTATION_LISTENER) == 0
+        && (document.flags() & DOCUMENT_OBSERVES_ATTRIBUTES == 0
+            || !crate::dom::mutation_observers::has_observed_inclusive_ancestor(placeholder))
+}
+
+/// A type change can replace the shadow tree between a change of value and the next style update.
+pub(crate) fn placeholder_element(input: NodeRef) -> Option<NodeRef> {
+    let placeholder = part(&text_input_parts(input)?.placeholder_element)?;
+    (Some(placeholder.root()) == input.shadow_root()).then_some(placeholder)
+}
+
+pub(crate) fn prepare_placeholder_for_style(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    if let Some(placeholder) = placeholder_element(input) {
+        update_placeholder_style(main_thread, input, placeholder);
+    }
+}
+
+fn update_placeholder_style(main_thread: &mut MainThread<'_>, input: NodeRef, placeholder_element: NodeRef) {
     if shows_placeholder(main_thread, input) {
         set_style(main_thread, placeholder_element, PLACEHOLDER_STYLE_WHEN_VISIBLE);
     } else {
@@ -493,8 +548,12 @@ fn update_button_input_shadow_tree(main_thread: &mut MainThread<'_>, input: Node
     }
 }
 
-fn update_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
-    update_text_input_decorations(main_thread, input);
+fn update_text_input_shadow_tree(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    placeholder_update: PlaceholderUpdate,
+) {
+    update_text_decorations(main_thread, input, placeholder_update);
     if has_date_picker(input) {
         date_time_fields::update(main_thread, input);
     }
@@ -754,7 +813,7 @@ fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRe
         );
     }
 
-    update_text_input_shadow_tree(main_thread, input);
+    update_text_input_shadow_tree(main_thread, input, PlaceholderUpdate::Immediate);
 }
 
 // OPTIMIZATION: Most text inputs have no placeholder attribute, so the element that shows the placeholder and its text
