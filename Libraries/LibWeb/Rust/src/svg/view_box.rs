@@ -75,25 +75,6 @@ pub(crate) fn write_view_box_facts(element: Element<'_>, facts: &mut SvgAttribut
     }
 }
 
-/// Writes the value of the ‘viewBox’ attribute of `element` into `view_box`, and returns whether it is present and
-/// valid.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_view_box(element: &NodeCell, view_box: &mut FfiSvgViewBox) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let node = unsafe { Node::from_cell(element, &main_thread) };
-    let Some(parsed) = view_box_attribute(node.as_element().expect("a view box is an attribute of an element")) else {
-        return false;
-    };
-    *view_box = parsed;
-    true
-}
-
 /// The alignment and meet-or-slice value of the ‘preserveAspectRatio’ attribute of `element`, as the attribute parser
 /// numbers them.
 ///

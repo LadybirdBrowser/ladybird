@@ -23,12 +23,9 @@ use crate::html::decoded_image::{
 };
 use crate::layout::used_values::OptionalCssPixels;
 use crate::painting::host::{FfiImageContent, FfiImageContentKind, FfiNaturalSize};
+use crate::svg::svg_svg_element::active_view_box;
 
 crate::stage::main_thread_ffi_entries!(without_host);
-
-mod svg_calls;
-
-use svg_calls::web_svg_image_has_active_view_box;
 
 /// The image of an element that shows the image of a shared resource request, which C++ embeds in SVGImageElement,
 /// HTMLObjectElement and HTMLEmbedElement, and at the start of the type specific state of HTMLInputElement.
@@ -242,12 +239,11 @@ pub(crate) unsafe fn content_of_image_data(image_data: Option<NonNull<c_void>>) 
         DecodedImageKind::Vector => {
             content.kind = FfiImageContentKind::Vector;
             content.vector_content_identity = facts.vector_content_identity.get();
+            // SAFETY: Guaranteed by the caller.
+            let main_thread = unsafe { main_thread() };
             // SAFETY: The content of an SVG image is its root element, which the image data keeps alive.
-            content.vector_has_active_view_box = unsafe {
-                web_svg_image_has_active_view_box(
-                    NonNull::new(facts.content.cast_mut()).expect("an SVG image has a root"),
-                )
-            };
+            let root = unsafe { NodeRef::from_cell(&*facts.content.cast::<NodeCell>(), &main_thread) };
+            content.vector_has_active_view_box = active_view_box(&main_thread, root).is_some();
         }
         DecodedImageKind::Bitmap => {
             content.kind = FfiImageContentKind::Raster;

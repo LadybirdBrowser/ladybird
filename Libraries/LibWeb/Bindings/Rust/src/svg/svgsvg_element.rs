@@ -20,15 +20,26 @@ use crate::geometry::dictionaries::DOMMatrix2DInit;
 use crate::geometry::dom_matrix::DOMMatrix;
 use crate::geometry::dom_matrix_read_only::DOMMatrixReadOnly;
 use crate::geometry::dom_point::DOMPoint;
+use crate::geometry::dom_point_read_only::DOMPointReadOnly;
 use crate::geometry::dom_rect::DOMRect;
 use crate::geometry::dom_rect_read_only::AnyDOMRectReadOnly;
 use crate::geometry::matrix::Matrix4;
+use crate::svg::reflection::reflected_object;
 use crate::svg::svg_angle::{self, SVGAngle};
 use crate::svg::svg_animated_length::SVGAnimatedLength;
 use crate::svg::svg_length::{Directionality, LengthValue, SVGLength};
 use crate::svg::svg_number::SVGNumber;
 use crate::svg::svg_transform::{self, SVGTransform};
 use crate::svg::svg_transform_list;
+
+// https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentTranslate
+pub(crate) fn current_translate(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMPointReadOnly>> {
+    // On getting currentTranslate, the SVGSVGElement object's current translate point object is returned.
+    // NB: The element keeps the point with the objects of its reflecting IDL attributes, under the name of this one.
+    Ok(reflected_object(this, "currentTranslate", 0, None, |vm, _, _| {
+        allocate(vm, |_| DOMPointReadOnly::new(0.0, 0.0, 0.0, 1.0))
+    }))
+}
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__createSVGNumber
 pub(crate) fn create_svg_number(_: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGNumber>> {
@@ -87,21 +98,14 @@ pub(crate) fn create_svg_transform_from_matrix(
 pub(crate) use crate::dom::node::get_element_by_id;
 pub(crate) use crate::svg::svg_fit_to_view_box::{preserve_aspect_ratio, view_box};
 
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum SVGSVGElementNodeList {
-    Intersection = 0,
-    Enclosure = 1,
-}
-
 unsafe extern "C" {
-    fn web_svg_svg_element_node_list(element: *mut c_void, which: SVGSVGElementNodeList) -> *mut c_void;
+    /// A new, empty StaticNodeList.
+    fn web_dom_create_empty_static_node_list() -> *mut c_void;
 }
 
-fn node_list(this: &DomNode, cx: &BrandedCallContext<'_>, which: SVGSVGElementNodeList) -> CppInterface {
-    // SAFETY: The node is a live svg element, and LibWeb returns a live NodeList.
-    unsafe { wrapped_cpp_object(cx, web_svg_svg_element_node_list(this.as_ptr(), which)) }
-        .expect("the svg element returns a NodeList")
+fn empty_node_list(cx: &BrandedCallContext<'_>) -> CppInterface {
+    // SAFETY: LibWeb returns a live NodeList.
+    unsafe { wrapped_cpp_object(cx, web_dom_create_empty_static_node_list()) }.expect("LibWeb returns a NodeList")
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentScale
@@ -118,22 +122,24 @@ pub(crate) fn set_current_scale(_: &DomNode, _: &BrandedCallContext<'_>, _: f32)
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__getIntersectionList
 pub(crate) fn get_intersection_list(
-    this: &DomNode,
+    _: &DomNode,
     cx: &BrandedCallContext<'_>,
     _: AnyDOMRectReadOnly,
     _: Option<DomNode>,
 ) -> WebIdlResult<CppInterface> {
-    Ok(node_list(this, cx, SVGSVGElementNodeList::Intersection))
+    // FIXME: Implement the intersection list.
+    Ok(empty_node_list(cx))
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__getEnclosureList
 pub(crate) fn get_enclosure_list(
-    this: &DomNode,
+    _: &DomNode,
     cx: &BrandedCallContext<'_>,
     _: AnyDOMRectReadOnly,
     _: Option<DomNode>,
 ) -> WebIdlResult<CppInterface> {
-    Ok(node_list(this, cx, SVGSVGElementNodeList::Enclosure))
+    // FIXME: Implement the enclosure list.
+    Ok(empty_node_list(cx))
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__checkIntersection

@@ -225,7 +225,6 @@ static Gfx::IntSize raster_size_of(Painting::VectorImageKey const& key)
 
 extern "C" {
 void web_svg_image_sizing(SVGSVGElement& root, DOM::RustFFI::VectorSizing* sizing);
-bool web_svg_image_has_active_view_box(SVGSVGElement const& root);
 Layout::RustFFI::DocumentHost const* web_svg_image_kept_rendering(SVGSVGElement& root, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme);
 Layout::RustFFI::DocumentHost const* web_svg_image_render(SVGSVGElement& root, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme, bool color_scheme_changed);
 Gfx::DecodedImageFrame* web_svg_image_rasterize(SVGSVGElement& root, Layout::RustFFI::DocumentHost const* host, i32 css_width, i32 css_height, u8 color_scheme, i32 width, i32 height);
@@ -255,16 +254,6 @@ void web_svg_image_sizing(SVGSVGElement& root, DOM::RustFFI::VectorSizing* sizin
         absolute_length(sizing_values->width, sizing->has_width, sizing->width);
         absolute_length(sizing_values->height, sizing->has_height, sizing->height);
     }
-    if (auto const& view_box = root.view_box(); view_box.has_value()) {
-        sizing->has_view_box = true;
-        sizing->view_box_width = view_box->width;
-        sizing->view_box_height = view_box->height;
-    }
-}
-
-bool web_svg_image_has_active_view_box(SVGSVGElement const& root)
-{
-    return root.active_view_box().has_value();
 }
 
 Layout::RustFFI::DocumentHost const* web_svg_image_kept_rendering(SVGSVGElement& root, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme)

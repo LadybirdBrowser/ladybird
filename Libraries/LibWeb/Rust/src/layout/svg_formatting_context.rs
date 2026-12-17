@@ -326,19 +326,6 @@ pub const SVG_LENGTH_KIND_NUMBER: u8 = 1;
 pub const SVG_LENGTH_KIND_LENGTH: u8 = 2;
 pub const SVG_LENGTH_KIND_PERCENTAGE: u8 = 3;
 
-/// The natural size and active view box of an <svg>, which its DOM element supplies to layout.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-#[repr(C)]
-pub struct FfiSvgViewportFacts {
-    pub has_active_view_box: bool,
-    pub active_view_box: FfiSvgViewBox,
-    pub natural_width: FfiSvgLengthValue,
-    pub natural_height: FfiSvgLengthValue,
-    pub has_view_box_aspect_ratio: bool,
-    pub view_box_aspect_ratio_numerator: CssPixels,
-    pub view_box_aspect_ratio_denominator: CssPixels,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum SvgMarkerUnits {
     #[default]

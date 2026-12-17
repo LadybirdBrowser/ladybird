@@ -156,7 +156,7 @@
                         },
                         "SVG::SVGImageElement": {},
                         "SVG::SVGMaskElement": "shell",
-                        "SVG::SVGSVGElement": {},
+                        "SVG::SVGSVGElement": ["shell", "insertion steps", "moving steps", "adopting steps", "children changed steps"],
                         "SVG::SVGSwitchElement": "shell",
                         "SVG::SVGSymbolElement": "shell",
                         "SVG::SVGTextContentElement": {
