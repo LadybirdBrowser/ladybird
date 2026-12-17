@@ -914,6 +914,9 @@ define_ops! {
         /// object, a symbol, a boolean, undefined or null: a value strictly
         /// equal to exactly the values with the same bits.
         CheckIdentityComparable,
+        /// Exits if the two tagged values have the same bits. Loop invariant code
+        /// motion uses this to keep a store from changing a hoisted load.
+        CheckNoAlias,
         /// Exits unless input 0 is an object.
         CheckObject,
         /// Exits unless input 0 is an object or null.

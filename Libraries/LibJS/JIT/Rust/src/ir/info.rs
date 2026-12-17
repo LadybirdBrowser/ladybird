@@ -447,6 +447,7 @@ impl Op<'_> {
                 })
                 .exiting(ExitKind::ArgumentsIndex)
                 .never_empty(),
+            Op::CheckNoAlias => OpInfo::pure(I::TAGGED_2).exiting(ExitKind::Hoisted),
             Op::CheckIdentityComparable => OpInfo::check(ExitKind::BadType, I::TAGGED_2),
             Op::CheckObject => OpInfo::check(ExitKind::NotObject, I::TAGGED),
             Op::CheckObjectOrNull => OpInfo::check(ExitKind::BadType, I::TAGGED),

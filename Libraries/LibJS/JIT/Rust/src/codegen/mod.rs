@@ -1750,6 +1750,11 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::CheckInt32 => self.emit_check_int32(node_id),
             Op::CheckFloat64Int32 => self.emit_check_float64_int32(node_id),
             Op::CheckNumber => self.emit_check_number(node_id),
+            Op::CheckNoAlias => {
+                let exit = self.exit_site(node_id);
+                self.masm
+                    .branch64(Condition::Equal, self.input(node_id, 0), self.input(node_id, 1), exit);
+            }
             Op::CheckIdentityComparable => self.emit_check_identity_comparable(node_id),
             Op::BoxInt32 => {
                 let (output, input) = (self.output(node_id), self.input(node_id, 0));
