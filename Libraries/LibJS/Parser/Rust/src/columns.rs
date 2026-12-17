@@ -443,6 +443,16 @@ impl FunctionIndexView<'_> {
     }
 }
 
+/// What happens to the value of an expression, kept in `b` of the rows that decide where it goes.
+pub mod result_use {
+    pub const VALUE: u32 = 0;
+    pub const NONE: u32 = 1;
+    pub const STATEMENT: u32 = 2;
+    pub const TEST: u32 = 3;
+    pub const IF_TEST: u32 = 4;
+    pub const SHIFT: u32 = 8;
+}
+
 pub mod function_flag {
     pub const ARROW: u32 = 1 << 0;
     pub const ASYNC: u32 = 1 << 1;

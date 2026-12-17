@@ -63,12 +63,18 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         let mark = self.scratch.len();
         self.scratch.push(first);
         while self.eat(T::Comma) {
-            self.mark(tag::MARK_DISCARD, 0);
+            self.discard_last_item();
             let next = self.parse_assign(no_in, cover_ok);
             self.scratch.push(next);
         }
         let list = self.finish_list(mark);
         self.ast.push(tag::SEQUENCE, start, list, 0)
+    }
+
+    fn discard_last_item(&mut self) {
+        let item = *self.scratch.last().expect("a comma comes after something");
+        self.note_result_use(item, result_use::NONE);
+        self.mark(tag::MARK_DISCARD, 0);
     }
 
     pub(crate) fn parse_assign(&mut self, no_in: bool, cover_ok: bool) -> u32 {
@@ -156,6 +162,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
             return test;
         }
         let operator_pos = self.tok_start;
+        self.note_result_use(test, result_use::TEST);
         self.mark(tag::MARK_CONDITIONAL_TEST, 0);
         self.next();
         let consequent = self.parse_assign(false, false);
@@ -1339,7 +1346,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                     last_is_comma = true;
                     break;
                 }
-                self.mark(tag::MARK_DISCARD, 0);
+                self.discard_last_item();
             }
             first = false;
             if self.tok == T::Ellipsis {
