@@ -4494,7 +4494,7 @@ handler SuperCallWithArgumentArray(
     dst: out Operand,
     super_constructor: Operand,
     arguments: Operand
-) @cold = call_slow_path(super_call_with_argument_array);
+) @cold = call_slow_path(super_call_with_spread_arguments);
 
 handler SuperCall(
     call_feedback: CallFeedbackIndex,

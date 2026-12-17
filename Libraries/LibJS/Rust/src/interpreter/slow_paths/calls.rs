@@ -47,7 +47,7 @@ use crate::runtime::function_environment::FunctionEnvironment;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::iterator::get_iterator_values;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
-use crate::runtime::object::{Object, StackFrameInfo};
+use crate::runtime::object::{IndexedStorageKind, Object, StackFrameInfo};
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
@@ -679,20 +679,59 @@ pub fn call_construct_with_argument_array(
 
 // 13.3.7.1 Runtime Semantics: Evaluation, https://tc39.es/ecma262/#sec-super-keyword-runtime-semantics-evaluation
 // SuperCall : super Arguments
+pub fn super_call_with_spread_arguments(
+    vm: &Vm,
+    pc: u32,
+    instruction: &op::SuperCallWithArgumentArray,
+    values: &mut op::SuperCallWithArgumentArrayValues,
+) -> SlowPathControl {
+    let control = super_call_with_argument_array(vm, pc, instruction, values);
+    finish_call(vm, control)
+}
+
+/// Steps 1, 2, 5 and 6 for a spread call. The preceding instructions
+/// already iterated the arguments and put the results in an array.
 pub fn super_call_with_argument_array(
     vm: &Vm,
     pc: u32,
     instruction: &op::SuperCallWithArgumentArray,
     values: &mut op::SuperCallWithArgumentArrayValues,
 ) -> SlowPathControl {
+    let argument_array = as_array_exotic_object(values.arguments);
+    let argument_count = argument_array.indexed_array_like_size();
+    // Give small packed argument lists the same chance to enter an
+    // inline frame as arguments that came from operands. Take a copy
+    // before creating the receiver, which can run arbitrary code.
+    if argument_count == 0
+        || (argument_count as usize <= ArgumentStorage::INLINE_CAPACITY
+            && argument_array.indexed_storage_kind() == IndexedStorageKind::Packed
+            && argument_count == argument_array.indexed_packed_element_count())
+    {
+        let mut storage = ArgumentStorage::empty();
+        if argument_count != 0 {
+            storage.fill(vm, argument_count as usize, |slots| {
+                argument_array.copy_indexed_packed_elements(slots);
+            });
+        }
+        let arguments = storage.values();
+        return super_call_with_arguments(
+            vm,
+            pc,
+            pc + op::SuperCallWithArgumentArray::LENGTH,
+            instruction.dst.0.into(),
+            values.super_constructor,
+            &arguments,
+            instruction.call_feedback,
+            &mut values.dst,
+        );
+    }
+
     feedback::record_call(
         vm,
         instruction.call_feedback,
         values.super_constructor,
         call_feedback_flags::SAW_CONSTRUCT,
     );
-    let argument_array = as_array_exotic_object(values.arguments);
-    let argument_count = argument_array.indexed_array_like_size();
     let result = asm_try!(
         vm,
         pc,

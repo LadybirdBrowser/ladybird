@@ -16017,7 +16017,7 @@ asm_handler_SuperCallWithArgumentArray:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     lea rdx, [r14 + r13]
-    call CSYM(asm_slow_path_super_call_with_argument_array)
+    call CSYM(asm_slow_path_super_call_with_spread_arguments)
     test rax, rax
     js .Lasm_SuperCallWithArgumentArray.scalar_result_done_2
     bt rax, 32
