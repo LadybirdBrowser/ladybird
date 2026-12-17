@@ -1,0 +1,5 @@
+width: max-content: 30 -> 400 -> 200, layout PARTIAL BlockContainer<DIV>#counter
+width: min-content: 30 -> 400 -> 200, layout PARTIAL BlockContainer<DIV>#counter
+width: fit-content: 30 -> 400 -> 200, layout PARTIAL BlockContainer<DIV>#counter
+float: left: 30 -> 400 -> 200, layout PARTIAL BlockContainer<DIV>#counter
+display: inline-block: 30 -> 400 -> 200, layout PARTIAL BlockContainer<DIV>#counter

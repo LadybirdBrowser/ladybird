@@ -88,6 +88,7 @@ struct FlexItem {
     max_main_size_is_none: bool,
     max_cross_size_is_none: bool,
     used_flex_basis_is_definite: bool,
+    line_has_room_for_hypothetical_sizes: bool,
     main_size_was_resolved_from_aspect_ratio: bool,
     cross_size_was_resolved_from_aspect_ratio: bool,
     frozen: bool,
@@ -173,6 +174,7 @@ impl FlexItem {
             max_main_size_is_none: false,
             max_cross_size_is_none: false,
             used_flex_basis_is_definite: false,
+            line_has_room_for_hypothetical_sizes: false,
             main_size_was_resolved_from_aspect_ratio: false,
             cross_size_was_resolved_from_aspect_ratio: false,
             frozen: false,
@@ -2137,6 +2139,8 @@ impl<'pass> FlexFormattingContext<'pass> {
                 self.flex_item_details[index].inputs.flex_shrink_factor
             };
             let item = &mut self.flex_items[index];
+            item.line_has_room_for_hypothetical_sizes =
+                matches!(available_main_size, AvailableSize::Definite(size) if size >= hypothetical_sum);
             // 2. Each item in the flex line has a target main size, initially set to its flex base size.
             //    Each item is initially unfrozen and may become frozen.
             item.target_main_size = item.flex_base_size;
@@ -3963,7 +3967,22 @@ impl<'pass> FlexFormattingContext<'pass> {
         self.flex_item_details[index].orthogonal_flow_baselines = laid_out.orthogonal_flow_baselines();
         laid_out.report_percentage_block_size_dependency_of(run, node);
         self.flex_item_details[index].content_baselines = laid_out.baselines();
-        let placed_item = laid_out.placed_child();
+        let mut placed_item = laid_out.placed_child();
+        let item = &self.flex_items[index];
+        placed_item.facts_decided_by_parent.fragment_facts.show.item_sizing = if self.cross_axis_is_horizontal() {
+            let width = self.computed_cross_size(index);
+            fragment_tree::ItemSizing::FlexColumn {
+                line_has_room: item.line_has_room_for_hypothetical_sizes,
+                width_follows_container: self.is_single_line()
+                    && self.cross_axis_stretch_basis().is_some()
+                    && (width.is_percentage()
+                        || (sizing_context::is_plain_auto(width) && self.flex_item_is_stretched(index))),
+            }
+        } else if item.used_flex_basis_is_definite {
+            fragment_tree::ItemSizing::FlexRowWithDefiniteBasis
+        } else {
+            fragment_tree::ItemSizing::Unknown
+        };
         let fragment_arrival = laid_out.into_fragment_arrival(run);
 
         let container = &self.container_cells;

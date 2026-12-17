@@ -2892,6 +2892,43 @@ impl<'pass> GridFormattingContext<'pass> {
         container_constraints
     }
 
+    fn item_column_sizing(&self, item: GridItem) -> fragment_tree::ItemSizing {
+        use fragment_tree::ItemSizing;
+
+        let width = self.item_preferred_size(item, Axis::Column);
+        if self.lanes.is_some()
+            || self.container_is_subgridded(Axis::Column)
+            || !(width.is_length() || width.is_percentage() || self.item_is_stretched(item, Axis::Column))
+        {
+            return ItemSizing::Unknown;
+        }
+        let Ok(start) = usize::try_from(item.position(Axis::Column)) else {
+            return ItemSizing::Unknown;
+        };
+        let Some(columns) = self
+            .axis_tracks(Axis::Column)
+            .get(start..start + item.span(Axis::Column))
+        else {
+            return ItemSizing::Unknown;
+        };
+        let mut sizing = ItemSizing::FixedGridColumns;
+        for track in columns {
+            if !track.min_sizing.is_fixed(AvailableSize::Indefinite) {
+                return ItemSizing::Unknown;
+            }
+            if track.max_sizing.is_fixed(AvailableSize::Indefinite) {
+                continue;
+            }
+            if track.max_sizing.flex_factor().is_none()
+                || !matches!(self.axis_available(Axis::Column), AvailableSize::Definite(_))
+            {
+                return ItemSizing::Unknown;
+            }
+            sizing = ItemSizing::FlexibleGridColumns;
+        }
+        sizing
+    }
+
     // The sum of the max track sizing functions of the tracks the item spans in the axis, and the gutters between them,
     // if those functions are all fixed.
     fn fixed_track_span_size(&self, item: GridItem, axis: Axis) -> Option<CssPixels> {
@@ -6116,7 +6153,8 @@ impl<'pass> GridFormattingContext<'pass> {
                 orthogonal_flow_baselines: laid_out.orthogonal_flow_baselines(),
                 content_offset: None,
             }));
-            let placed_item = laid_out.placed_child();
+            let mut placed_item = laid_out.placed_child();
+            placed_item.facts_decided_by_parent.fragment_facts.show.item_sizing = self.item_column_sizing(item);
             let fragment_arrival = laid_out.into_fragment_arrival(run);
             let offset = FfiCssPixelPoint {
                 x: area.offset.inline_offset + self.item_margin_box_start(item, Axis::Column),

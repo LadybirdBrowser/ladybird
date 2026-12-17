@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url("../../../Ref/data/fonts/Ahem.ttf"); }
+    section { width: 100px; height: 60px; overflow: auto; font: 10px/10px Ahem; }
+    #box { width: 50px; height: 20px; }
+</style>
+<section><div><div id="box"><span>XXX</span></div></div></section>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("10px Ahem");
+        const host = document.querySelector("section");
+        const box = document.getElementById("box");
+        const output = [];
+        function snapshot(root) {
+            return [root.firstChild.scrollWidth, root.scrollWidth, root.scrollLeft].join(", ");
+        }
+        for (const display of ["block", "flow-root"]) {
+            box.style.display = display;
+            host.offsetWidth;
+            for (const count of [20, 14, 3]) {
+                host.scrollLeft = 1000;
+                const offset = host.scrollLeft;
+                internals.beginLayoutTrace();
+                box.firstChild.textContent = "X".repeat(count);
+                const actual = snapshot(host);
+                const roots = internals.takeLayoutTrace().split("\n").filter(line => line.startsWith("layout"));
+                const fresh = host.cloneNode(true);
+                host.after(fresh);
+                fresh.scrollLeft = offset;
+                output.push(`${display} ${count}: ${roots.join(", ")}, ${actual}, matches: ${actual === snapshot(fresh)}`);
+                fresh.remove();
+                host.offsetWidth;
+            }
+        }
+        for (const line of output)
+            println(line);
+        done();
+    });
+</script>

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    * { box-sizing: border-box; }
+    main { display: flex; width: 1280px; min-height: fit-content; }
+    article { flex: 1; min-width: 1120px; max-width: 1080px; }
+    section, header { display: flex; flex-direction: column; width: 100%; }
+    header { height: 100%; overflow: clip; align-items: center; justify-content: center; }
+    aside { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    aside > div { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; }
+    span { display: block; width: 100%; height: 32px; text-align: center; font: 24px monospace; }
+</style>
+<main><article><header><section><section><aside>
+    <div><span id="a">0</span>One</div>
+    <div><span id="b">0</span>Two</div>
+    <div><span id="c">0</span>Three</div>
+    <div><span id="d">0</span>Four</div>
+</aside></section></section></header></article></main>
+<script>
+    asyncTest(async done => {
+        const row = document.querySelector("main");
+        const counters = row.querySelectorAll("span");
+        const samples = [];
+        function geometry(root) {
+            const origin = root.getBoundingClientRect();
+            return [...root.querySelectorAll("*")].map(element => {
+                const rect = element.getBoundingClientRect();
+                return [rect.x - origin.x, rect.y - origin.y, rect.width, rect.height, element.scrollWidth];
+            });
+        }
+
+        async function check(name, value) {
+            await new Promise(requestAnimationFrame);
+            row.offsetWidth;
+            internals.beginLayoutTrace();
+            for (const counter of counters)
+                counter.textContent = value;
+            const actual = geometry(row);
+            const roots = internals.takeLayoutTrace().split("\n").filter(line => line.startsWith("layout")).sort();
+            samples.push({ name, roots, actual, fresh: row.cloneNode(true) });
+        }
+
+        for (const value of ["1007919", "1015838", "123456789012345678901234", "9"])
+            await check(value, value);
+
+        counters[0].style.width = "auto";
+        await check("centered auto counter", "123456789");
+        counters[0].style.width = "";
+        const grid = row.querySelector("aside");
+        grid.parentElement.style.flexWrap = "wrap";
+        await check("wrapping column", "100");
+        grid.parentElement.style.flexWrap = "";
+        grid.style.alignSelf = "center";
+        await check("centered auto grid", "123456789");
+        grid.style.alignSelf = "";
+        const column = row.querySelector("section");
+        column.style.width = "auto";
+        await check("centered auto column", "9");
+        column.style.width = "";
+        row.firstElementChild.style.flexBasis = "content";
+        await check("content basis", "123456789");
+        row.firstElementChild.style.cssText = "min-width: auto; max-width: none";
+        await check("automatic row minimum", "123456789012345678901234567890");
+        for (const { name, roots, actual, fresh } of samples) {
+            row.after(fresh);
+            const matches = JSON.stringify(actual) === JSON.stringify(geometry(fresh));
+            fresh.remove();
+            println(`${name}: ${matches}, ${roots.join(", ")}`);
+        }
+        done();
+    });
+</script>

@@ -1,0 +1,6 @@
+block 20: layout FULL, 200, 200, 0, matches: true
+block 14: layout FULL, 140, 140, 40, matches: true
+block 3: layout FULL, 100, 100, 0, matches: true
+flow-root 20: layout PARTIAL BlockContainer<DIV>#box, 200, 200, 0, matches: true
+flow-root 14: layout PARTIAL BlockContainer<DIV>#box, 140, 140, 40, matches: true
+flow-root 3: layout PARTIAL BlockContainer<DIV>#box, 100, 100, 0, matches: true

@@ -1,0 +1,27 @@
+auto: layout FULL, 100 -> 200, matches: true
+minmax(auto, 1fr): layout FULL, 100 -> 200, matches: true
+minmax(min-content, 1fr): layout FULL, 100 -> 200, matches: true
+1fr: layout FULL, 100 -> 200, matches: true
+min-content: layout FULL, 30 -> 200, matches: true
+max-content: layout FULL, 30 -> 200, matches: true
+fit-content(150px): layout FULL, 30 -> 200, matches: true
+intrinsic grid: layout FULL, 30 -> 200, matches: true
+intrinsic ancestor: layout FULL, 30 -> 200, matches: true
+centered auto item: layout FULL, 30 -> 200, matches: true
+float: layout FULL, 30 -> 200, matches: true
+inline-block: layout FULL, 30 -> 200, matches: true
+abspos: layout FULL, 30 -> 200, matches: true
+table cell: layout FULL, 30 -> 200, matches: true
+flex content: layout FULL, 30 -> 200, matches: true
+flex auto: layout FULL, 30 -> 200, matches: true
+fit-content: layout FULL, 30 -> 200, matches: true
+min-content: layout FULL, 30 -> 200, matches: true
+max-content: layout FULL, 30 -> 200, matches: true
+percentage height: layout FULL, 10 -> 40, matches: true
+flex shrink: layout FULL, 15 -> 32, matches: true
+mixed span: layout FULL, 400 -> 400, matches: true
+fixed span: layout PARTIAL BlockContainer<DIV>#box, 120 -> 120, matches: true
+implicit column: layout FULL, 350 -> 350, matches: true
+non-stretch: layout FULL, 30 -> 200, matches: true
+fixed ancestor: layout PARTIAL BlockContainer<DIV>#box, 100 -> 100, matches: true
+nested percentage: layout PARTIAL BlockContainer<DIV>#box, 100 -> 100, matches: true

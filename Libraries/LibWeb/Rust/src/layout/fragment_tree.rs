@@ -428,12 +428,26 @@ impl SizeHeld {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ItemSizing {
+    #[default]
+    Unknown,
+    FixedGridColumns,
+    FlexibleGridColumns,
+    FlexColumn {
+        line_has_room: bool,
+        width_follows_container: bool,
+    },
+    FlexRowWithDefiniteBasis,
+}
+
 /// What the layout of its parent decides about how a box shows, which the link placing the box's fragment holds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ParentShowFacts {
     /// What the formatting context that placed the box holds of its sizes and its place, whatever changes inside or
     /// beside it.
     pub(crate) size_held: SizeHeld,
+    pub(crate) item_sizing: ItemSizing,
     /// For table cells and table-column(-group) boxes: the first grid column the box occupies and the number of grid
     /// columns it spans, so painting can find the cells that originate in a column (CSS 2.2 §17.5.1).
     pub(crate) table_column_index: u32,
@@ -485,6 +499,7 @@ pub(crate) struct LinkPlacement {
     block_end_margin_collapsed_in_flow: CssPixels,
     has_block_end_margin_collapsed_in_flow: bool,
     size_held: SizeHeld,
+    pub(crate) item_sizing: ItemSizing,
     pub(crate) containing_block: crate::layout::node_data::NodeSlotId,
     /// The index of the line box the box is on, or [`NOT_ON_A_LINE_BOX`]: every box of a document of inline-level
     /// boxes has one.
@@ -525,6 +540,7 @@ impl LinkPlacement {
     pub(crate) fn places_as_apart_from_margin_collapsed_in_flow(&self, other: &Self) -> bool {
         self.margins == other.margins
             && self.size_held == other.size_held
+            && self.item_sizing == other.item_sizing
             && self.containing_block == other.containing_block
             && self.containing_line_box_index == other.containing_line_box_index
             && match (&self.rare, &other.rare) {
@@ -561,6 +577,7 @@ impl LinkPlacement {
             block_end_margin_collapsed_in_flow: shown_as.facts.block_end_margin_collapsed_in_flow.unwrap_or_default(),
             has_block_end_margin_collapsed_in_flow: shown_as.facts.block_end_margin_collapsed_in_flow.is_some(),
             size_held: shown_as.facts.size_held,
+            item_sizing: shown_as.facts.item_sizing,
             containing_block,
             containing_line_box_index: containing_line_box_index.unwrap_or(NOT_ON_A_LINE_BOX),
             rare: (rare != RareLinkPlacement::default()).then(|| Box::new(rare)),
@@ -575,6 +592,7 @@ impl LinkPlacement {
             block_end_margin_collapsed_in_flow: CssPixels::default(),
             has_block_end_margin_collapsed_in_flow: false,
             size_held: SizeHeld::NONE,
+            item_sizing: ItemSizing::default(),
             containing_block: crate::layout::node_data::NodeSlotId::INVALID,
             containing_line_box_index: NOT_ON_A_LINE_BOX,
             rare: None,
@@ -617,6 +635,7 @@ impl LinkPlacement {
             clip_decided_by_parent: rare.and_then(|rare| rare.clip_decided_by_parent),
             block_end_margin_collapsed_in_flow: self.block_end_margin_collapsed_in_flow(),
             size_held: self.size_held,
+            item_sizing: self.item_sizing,
         }
     }
 

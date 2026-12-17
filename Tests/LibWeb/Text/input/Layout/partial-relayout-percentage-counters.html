@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    section { display: grid; grid-template-columns: 280px 280px 280px 280px; }
+    section > div {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        border: 1px solid;
+    }
+    div > span {
+        display: block;
+        width: 100%;
+        height: 32px;
+        text-align: center;
+        font: 24px monospace;
+        font-variant-numeric: tabular-nums;
+    }
+</style>
+<section>
+    <div><span id="a"><span>100</span></span></div>
+    <div><span id="b"><span>100</span></span></div>
+    <div><span id="c"><span>100</span></span></div>
+    <div><span id="d"><span>100</span></span></div>
+</section>
+<script>
+    asyncTest(async done => {
+        const grid = document.querySelector("section");
+        const counters = [...grid.querySelectorAll("span span")];
+        const output = [];
+        function geometry(section) {
+            const origin = section.getBoundingClientRect();
+            return [...section.querySelectorAll("*")].map(element => {
+                const rect = element.getBoundingClientRect();
+                return [rect.x - origin.x, rect.y - origin.y, rect.width, rect.height, element.scrollWidth];
+            });
+        }
+
+        grid.offsetWidth;
+        for (const value of ["1234", "12345678901234567890", "9", "10"]) {
+            await new Promise(requestAnimationFrame);
+            internals.beginLayoutTrace();
+            for (const counter of counters)
+                counter.textContent = value;
+            const actual = geometry(grid);
+            const trace = internals.takeLayoutTrace();
+            const roots = trace.split("\n").filter(line => line.startsWith("layout")).sort();
+            const fresh = grid.cloneNode(true);
+            grid.after(fresh);
+            const matches = JSON.stringify(actual) === JSON.stringify(geometry(fresh));
+            fresh.remove();
+            grid.offsetWidth;
+            output.push(`${value}: ${matches}, ${roots.join(", ")}`);
+        }
+        for (const line of output)
+            println(line);
+        done();
+    });
+</script>

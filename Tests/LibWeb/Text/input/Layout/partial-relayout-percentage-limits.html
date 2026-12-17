@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url("../../../Ref/data/fonts/Ahem.ttf"); }
+    section { width: 400px; position: relative; font: 10px/10px Ahem; }
+    #box { display: flow-root; width: 100%; height: 32px; }
+</style>
+<body>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("10px Ahem");
+        const output = [];
+        function check(name, outer, parent = "", box = "", siblings = "", multiline = false) {
+            const host = document.createElement("section");
+            host.style.cssText = outer;
+            host.innerHTML = `<div style="${parent}"><div id="box" style="${box}"><span>XXX</span></div></div>${siblings}`;
+            document.body.append(host);
+            const text = host.querySelector("span");
+            function geometry(root) {
+                const origin = root.getBoundingClientRect();
+                return [root, ...root.querySelectorAll("*")].map(element => {
+                    const rect = element.getBoundingClientRect();
+                    return [rect.x - origin.x, rect.y - origin.y, rect.width, rect.height, element.scrollWidth];
+                });
+            }
+            const before = geometry(host);
+            internals.beginLayoutTrace();
+            text.textContent = multiline ? "X\nX\nX\nX" : "X".repeat(20);
+            const after = geometry(host);
+            const dimension = multiline ? 3 : 2;
+            const roots = internals.takeLayoutTrace().split("\n").filter(line => line.startsWith("layout"));
+            const fresh = host.cloneNode(true);
+            host.after(fresh);
+            const matches = JSON.stringify(after) === JSON.stringify(geometry(fresh));
+            output.push(`${name}: ${roots.join(", ")}, ${before[2][dimension]} -> ${after[2][dimension]}, matches: ${matches}`);
+            fresh.remove();
+            host.remove();
+        }
+
+        check("auto", "display: grid; grid-template-columns: auto 100px 100px 100px");
+        for (const track of ["minmax(auto, 1fr)", "minmax(min-content, 1fr)", "1fr", "min-content", "max-content", "fit-content(150px)"]) {
+            check(track, `display: grid; grid-template-columns: repeat(4, ${track})`, "", "", "<div>XXX</div>".repeat(3));
+        }
+        check("intrinsic grid", "display: grid; width: max-content; grid-template-columns: minmax(0, 1fr)");
+        check("intrinsic ancestor", "display: grid; grid-template-columns: minmax(0, 1fr); float: left; width: auto");
+        check("centered auto item", "display: flex; flex-direction: column; align-items: center");
+        check("float", "display: flow-root", "float: left");
+        check("inline-block", "", "display: inline-block");
+        check("abspos", "", "position: absolute");
+        check("table cell", "display: table; width: auto", "display: table-cell");
+        check("flex content", "display: flex", "flex-basis: content; width: 250px");
+        check("flex auto", "display: flex");
+        for (const size of ["fit-content", "min-content", "max-content"])
+            check(size, "", `width: ${size}`);
+        check("percentage height", "", "", "height: 100%; white-space: pre", "", true);
+        check("flex shrink", "", "display: flex; flex-direction: column; height: 15px", "white-space: pre", "", true);
+        check("mixed span", "display: grid; grid-template-columns: 50px auto", "grid-column: span 2");
+        check("fixed span", "display: grid; grid-template-columns: repeat(2, 60px) auto", "grid-column: span 2");
+        check("implicit column", "display: grid; grid-template-columns: 50px", "grid-column: 2");
+        check("non-stretch", "display: grid; grid-template-columns: 280px", "justify-self: center");
+        check("fixed ancestor", "", "width: 200px", "width: 50%; overflow: hidden");
+        check("nested percentage", "", "width: 50%", "width: 50%");
+        for (const line of output)
+            println(line);
+        done();
+    });
+</script>
