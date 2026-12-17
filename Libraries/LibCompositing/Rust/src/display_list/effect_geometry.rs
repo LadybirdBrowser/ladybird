@@ -430,6 +430,8 @@ pub struct EffectGeometry {
     pub content: Extent,
     /// The content once the effect's filter has spread it.
     pub output: Extent,
+    /// The number of runs and child effects contributing to the content, saturated at 255.
+    pub input_count: u8,
 }
 
 pub fn compute_effect_geometry<'a>(
@@ -444,6 +446,7 @@ pub fn compute_effect_geometry<'a>(
         EffectGeometry {
             content: Extent::Nothing,
             output: Extent::Nothing,
+            input_count: 0,
         },
     );
 
@@ -460,6 +463,8 @@ pub fn compute_effect_geometry<'a>(
         if run.ink_bounds.is_empty() || run.context.effect.is_none() {
             continue;
         }
+        let inputs = &mut geometry[run.context.effect.0 as usize].input_count;
+        *inputs = inputs.saturating_add(1);
         let ink = run.ink_bounds.to_float();
         match &mut ink_of_consecutive_runs_in_one_effect_and_space {
             Some((first_run, united_ink))
@@ -492,8 +497,11 @@ pub fn compute_effect_geometry<'a>(
         }
         let parent_spatial = tree.effect_nodes[node.parent.0 as usize].spatial;
         let output_in_parent_space = extent_mapped_between_spaces(output, world, node.spatial, parent_spatial);
-        let parent_content = &mut geometry[node.parent.0 as usize].content;
-        *parent_content = parent_content.united(output_in_parent_space);
+        let parent = &mut geometry[node.parent.0 as usize];
+        parent.content = parent.content.united(output_in_parent_space);
+        if output != Extent::Nothing {
+            parent.input_count = parent.input_count.saturating_add(1);
+        }
     }
 }
 
@@ -578,6 +586,7 @@ mod tests {
             EffectGeometry {
                 content: within(10.0, 20.0, 50.0, 40.0),
                 output: within(4.0, 14.0, 62.0, 52.0),
+                input_count: 2,
             }
         );
     }
@@ -631,6 +640,7 @@ mod tests {
             EffectGeometry {
                 content: within(0.0, 0.0, 40.0, 70.0),
                 output: within(0.0, 0.0, 40.0, 70.0),
+                input_count: 2,
             }
         );
     }

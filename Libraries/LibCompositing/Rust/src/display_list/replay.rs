@@ -5,7 +5,8 @@
  */
 
 use crate::display_list::builder::{
-    bounding_rect_computed_from_payload, for_each_command, inline_clips_of, inline_transform_of, read_command,
+    HEADER_SIZE, bounding_rect_computed_from_payload, for_each_command, inline_clips_of, inline_transform_of,
+    read_command,
 };
 use crate::display_list::commands::{
     CanvasId, ClipMode, ClipNodeIndex, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
@@ -2172,6 +2173,7 @@ fn replay_layer_of(
         color_filter: LayerColorFilter::None,
         is_masked: false,
         draws_content_onto_canvas_below: false,
+        filters_single_image: false,
     }
 }
 
@@ -2192,6 +2194,7 @@ fn plain_layer_of_bounds(content_bounds: Option<FloatRect>) -> ReplayLayer {
         color_filter: LayerColorFilter::None,
         is_masked: false,
         draws_content_onto_canvas_below: false,
+        filters_single_image: false,
     }
 }
 
@@ -2239,6 +2242,21 @@ fn first_backdrop_drawn_by_masks_by_reading_mask(
 }
 
 impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
+    fn run_can_filter_image_directly(&self, run: ListSpan) -> bool {
+        let (header, payload) = self.display_list.record_at(run.begin);
+        if header.command_type != DisplayListCommandType::DrawScaledDecodedImageFrame
+            || HEADER_SIZE + payload.len() != (run.end.offset - run.begin.offset) as usize
+        {
+            return false;
+        }
+        let image = read_command::<DrawScaledDecodedImageFrame>(payload);
+        // Interpolated samples round to the surface precision before the filter is applied.
+        // Keep the layer for those images so that the filter sees the same colors.
+        matches!(image.scaling_mode, ScalingMode::None | ScalingMode::NearestNeighbor)
+            && image.compositing_and_blending_operator == CompositingAndBlendingOperator::Normal
+            && !image.isolated_backdrop_color.has_value
+    }
+
     fn clip_is_left_to_composite(&self, clip: ClipNodeIndex) -> bool {
         clip_is_left_to_composite(
             self.selection.clips_left_to_composite,
@@ -2604,7 +2622,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
 
     // OPTIMIZATION: A layer whose whole output the clips entered so far cull is not pushed, which spares off-screen
     //               elements a saveLayer/restore. Those clips are all outside the layer, so the test is conservative.
-    fn switch_to_context(&mut self, context: ContextRef, may_cull_layers: bool) -> SwitchResult {
+    fn switch_to_context(&mut self, context: ContextRef, run: Option<ListSpan>) -> SwitchResult {
         if self.clip_and_effect_of_canvas_stack == Some((context.clip, context.effect)) {
             return SwitchResult::Switched;
         }
@@ -2650,7 +2668,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                 }
                 CanvasStackEntry::Effect(effect) => {
                     let node = &tree.effect_nodes[effect.0 as usize];
-                    if node.data.pushes_layer() && may_cull_layers {
+                    if node.data.pushes_layer() && run.is_some() {
                         let layer_output_is_culled = match self.effect_geometry(effect).output {
                             Extent::Nothing => true,
                             Extent::Within(output) => self.canvas.hides(&self.world.draw_matrix(node.spatial), output),
@@ -2680,6 +2698,14 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                                 } else if effects.backdrop_filter.is_some() {
                                     layer.backdrop_base_color = self.backdrop_base_color(effect);
                                     layer.backdrop_blur_edge = self.backdrop_blur_edge(effect);
+                                } else if effects.filter.is_some()
+                                    && effects.opacity == 1.0
+                                    && effects.blend_mode == CompositingAndBlendingOperator::Normal
+                                    && effect == context.effect
+                                    && let Some(run) = run
+                                    && self.effect_geometry(effect).input_count == 1
+                                {
+                                    layer.filters_single_image = self.run_can_filter_image_directly(run);
                                 }
                                 // The canvas fill was recorded before this group. Where it painted opaque pixels,
                                 // the painter can blend text directly into them.
@@ -2753,7 +2779,9 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
         if run.ink_bounds.is_empty() {
             return;
         }
-        if self.switch_to_context(run.context, true) == SwitchResult::CulledByEffect {
+        // NB: A tile may replay just part of the run. Only the whole run tells us whether an image is alone.
+        let whole_run = ListSpan::of_run(chunk_index, &run);
+        if self.switch_to_context(run.context, Some(whole_run)) == SwitchResult::CulledByEffect {
             return;
         }
         if self
@@ -2874,7 +2902,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                                     clip: ClipNodeIndex::NONE,
                                     effect: root_isolation_effect,
                                 },
-                                false,
+                                None,
                             );
                         }
                         self.restore_canvas_stack_to_length(canvas_stack_length_below_plane_clips);
@@ -3003,7 +3031,7 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
             clip: node.output_clip,
             effect,
         };
-        self.driver.switch_to_context(context, false);
+        self.driver.switch_to_context(context, None);
         self.canvas_stack_lengths_inside_entered_effects
             .push(self.driver.canvas_stack.len());
     }
@@ -3346,6 +3374,7 @@ mod tests {
         base_matrix: FloatMatrix4x4,
         clip_bounds: IntRect,
         layer_content_bounds: Vec<Option<FloatRect>>,
+        layers_filtering_one_image: Vec<bool>,
         backdrop_base_colors: Vec<Color>,
         masked_layers_starting_with_backdrop: Vec<bool>,
         run_record_sizes: Vec<usize>,
@@ -3359,6 +3388,7 @@ mod tests {
                 base_matrix: translation_matrix(100.0, 200.0, 0.0),
                 clip_bounds: IntRect::new(i32::MIN / 2, i32::MIN / 2, i32::MAX, i32::MAX),
                 layer_content_bounds: Vec::new(),
+                layers_filtering_one_image: Vec::new(),
                 backdrop_base_colors: Vec::new(),
                 masked_layers_starting_with_backdrop: Vec::new(),
                 run_record_sizes: Vec::new(),
@@ -3396,6 +3426,7 @@ mod tests {
         fn push_layer(&mut self, layer: &ReplayLayer) {
             self.events.push(PainterEvent::PushLayer(layer.opacity));
             self.layer_content_bounds.push(layer.content_bounds.get());
+            self.layers_filtering_one_image.push(layer.filters_single_image);
             if layer.backdrop_filter_bytes_size != 0 {
                 self.backdrop_base_colors.push(layer.backdrop_base_color);
             }
@@ -3458,13 +3489,15 @@ mod tests {
     }
 
     fn blurring(radius: f32) -> EffectNodeData {
+        filtering(Filter::blur(radius, radius, None))
+    }
+
+    fn filtering(filter: Filter) -> EffectNodeData {
         EffectNodeData::Effects(EffectsData {
             isolation: false,
             opacity: 1.0,
             blend_mode: CompositingAndBlendingOperator::Normal,
-            filter: Some(std::sync::Arc::new(
-                libgfx_rust::filter::Filter::blur(radius, radius, None).serialize(),
-            )),
+            filter: Some(std::sync::Arc::new(filter.serialize())),
             backdrop_filter: None,
         })
     }
@@ -3613,6 +3646,67 @@ mod tests {
             .events
             .retain(|event| !matches!(event, PainterEvent::SetMatrix(_)));
         painter
+    }
+
+    #[test]
+    fn filtering_one_image_depends_on_the_whole_layer_even_when_replaying_a_span() {
+        use crate::display_list::builder::{DisplayListBuilder, PendingInlineClip};
+
+        let mut tree = identity_tree();
+        let brightness = filtering(Filter::color(libgfx_rust::ColorFilterType::Brightness, 0.6, None));
+        let layer = effect_under(&mut tree, brightness, EffectNodeIndex::NONE, ClipNodeIndex::NONE);
+        let context = context_of(ClipNodeIndex::NONE, layer);
+        let image = DrawScaledDecodedImageFrame {
+            dst_rect: visible_bounds().to_float(),
+            src_rect: OptionalFloatRect::none(),
+            frame_id: ImageFrameResourceId(1),
+            scaling_mode: ScalingMode::NearestNeighbor,
+            compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
+            isolated_backdrop_color: OptionalColor::none(),
+            apply_force_dark: false,
+            force_dark_as_fill: false,
+        };
+        let clip = root_clip(&mut tree, visible_bounds().to_float());
+        let child = effect_under(&mut tree, effects(0.5), layer, ClipNodeIndex::NONE);
+        let replay_image = |image: DrawScaledDecodedImageFrame, other_content: Option<ContextRef>| {
+            let mut builder = DisplayListBuilder::new();
+            builder.append_with_inline_clips(
+                &image,
+                &[],
+                context,
+                &[PendingInlineClip::intersecting_device_rect(visible_bounds())],
+            );
+            let image_span = ListSpan::of_run(ChunkIndexInList(0), &builder.command_runs()[0]);
+            if let Some(other_content) = other_content {
+                builder.append(&fill(visible_bounds(), Color::default()), &[], other_content);
+            }
+            let mut painter = RecordingPainter::new();
+            replay_display_list(
+                &tree,
+                &list_of_one_chunk(builder.bytes(), builder.command_runs()),
+                Color::TRANSPARENT,
+                &ReplayFrame::unscrolled(0),
+                ReplaySelection {
+                    record_spans: Some(&[image_span]),
+                    ..Default::default()
+                },
+                ReplayCanvas::new(painter.start(), &mut painter, &mut RasterCaches::default()),
+            );
+            painter.layers_filtering_one_image
+        };
+        assert_eq!(replay_image(image, None), [true]);
+        let interpolated = DrawScaledDecodedImageFrame {
+            scaling_mode: ScalingMode::Bilinear,
+            ..image
+        };
+        assert_eq!(replay_image(interpolated, None), [false]);
+        // A second draw in the same run, a different run, or a child effect all need the group.
+        assert_eq!(replay_image(image, Some(context)), [false]);
+        assert_eq!(replay_image(image, Some(context_of(clip, layer))), [false]);
+        assert_eq!(
+            replay_image(image, Some(context_of(ClipNodeIndex::NONE, child))),
+            [false]
+        );
     }
 
     #[test]

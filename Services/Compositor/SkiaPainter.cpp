@@ -15,6 +15,7 @@
 #include <core/SkCanvas.h>
 #include <core/SkColorFilter.h>
 #include <core/SkColorSpace.h>
+#include <core/SkImageFilter.h>
 #include <core/SkMaskFilter.h>
 #include <core/SkPath.h>
 #include <core/SkPathBuilder.h>
@@ -365,6 +366,8 @@ void SkiaPainter::draw_image(RustFFI::FfiImageSource const& source, RustFFI::Ima
 
     if (should_force_dark)
         paint.setColorFilter(force_dark_image_color_filter());
+    if (m_single_image_filter)
+        paint.setColorFilter(m_single_image_filter->makeComposed(paint.refColorFilter()));
     apply_compositing_and_blending_operator(paint, draw.compositing_and_blending_operator);
     if (gain_map_shader) {
         paint.setShader(move(gain_map_shader));
@@ -756,6 +759,20 @@ void SkiaPainter::push_transform(Gfx::AffineTransform const& transform)
     canvas.concat(to_skia_matrix(transform));
 }
 
+// Moving a filter from the layer to the draw puts it ahead of antialiasing and clipping. The coverage
+// of a pixel can be applied last if the color matrix preserves alpha and doesn't use it to compute RGB.
+static RefPtr<SkColorFilter> color_filter_for_single_image(SkImageFilter const& filter)
+{
+    SkColorFilter* raw_filter = nullptr;
+    if (!filter.asAColorFilter(&raw_filter))
+        return {};
+    sk_sp<SkColorFilter> color_filter { raw_filter };
+    float matrix[20];
+    if (!color_filter->isAlphaUnchanged() || !color_filter->asAColorMatrix(matrix) || matrix[3] != 0 || matrix[8] != 0 || matrix[13] != 0)
+        return {};
+    return color_filter.get();
+}
+
 // https://drafts.fxtf.org/filter-effects-2/#BackdropFilterProperty
 // Skia reads a layer's backdrop from the layer's parent, so the filtered backdrop has to become the
 // layer's initial content here, where the layer is opened. The canvas clip is not narrowed to the
@@ -771,8 +788,20 @@ void SkiaPainter::push_layer(ReplayLayer const& layer)
     if (layer.blend_mode != Gfx::CompositingAndBlendingOperator::Normal)
         paint.setBlender(Gfx::to_skia_blender(layer.blend_mode));
 
-    if (layer.filter_bytes_size)
-        paint.setImageFilter(layer_image_filter(layer));
+    if (layer.filter_bytes_size) {
+        auto filter = layer_image_filter(layer);
+        // OPTIMIZATION: With just one image there is nothing to composite before filtering. Keep the
+        //               filter on the draw across any inline clips, without an offscreen surface.
+        if (layer.filters_single_image && filter) {
+            VERIFY(!m_single_image_filter);
+            m_single_image_filter = color_filter_for_single_image(*filter);
+            if (m_single_image_filter) {
+                m_save_count_before_image_filter = canvas.save();
+                return;
+            }
+        }
+        paint.setImageFilter(move(filter));
+    }
 
     switch (layer.color_filter) {
     case LayerColorFilter::None:
@@ -887,7 +916,10 @@ sk_sp<SkImageFilter> SkiaPainter::image_filter_from_bytes(ReadonlyBytes filter_b
 
 void SkiaPainter::pop()
 {
-    surface().canvas().restore();
+    auto& canvas = surface().canvas();
+    canvas.restore();
+    if (m_single_image_filter && canvas.getSaveCount() == m_save_count_before_image_filter)
+        m_single_image_filter.clear();
 }
 
 void SkiaPainter::push_device_space_plane_clip(ReadonlySpan<Gfx::FloatVector3> polygon_vertices)

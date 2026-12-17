@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/color-filter-on-a-single-image-ref.html">
+<style>
+    div {
+        /* Keep the unfiltered image after the filtered one in paint order. */
+        position: relative;
+        width: 64px;
+        height: 64px;
+        background: url("../data/solid-red-4x4.png") center / 100% 100% no-repeat;
+        image-rendering: pixelated;
+    }
+    .filtered { filter: invert(1); }
+    .outlined { outline: 4px solid white; outline-offset: -4px; }
+</style>
+<div class="filtered"></div>
+<div></div>
+<div class="filtered outlined"></div>
+<div class="filtered" style="opacity: 0.5"></div>
