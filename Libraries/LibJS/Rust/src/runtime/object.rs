@@ -13,7 +13,9 @@ use libgc_api::Trace;
 use libjs_abi::{Builtin, PutKind};
 
 use crate::bytecode::executable::PropertyLookupCache;
-use crate::bytecode::property_access::{Strict, get_with_property_lookup_cache, put_by_property_key};
+use crate::bytecode::property_access::{
+    Strict, get_by_value_with_keyed_cache, get_with_property_lookup_cache, put_by_property_key,
+};
 use crate::gc::class::{Class, Extends, GcCell, cast_ref, class_at, define_cell};
 use crate::gc::defer_gc::DeferGc;
 use crate::gc::heap::{Heap, RuntimeClassAllocator, SizeClassAllocator};
@@ -1001,6 +1003,12 @@ impl Object {
         // 1. Return ? O.[[Get]](P, O).
         let object = self.as_gc();
         get_with_property_lookup_cache(vm, object, property_key, Value::from_object(object), cache, 0)
+    }
+
+    /// Get a property through the VM's shared cache of lookups by shape and name.
+    pub fn get_with_keyed_cache(&self, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<Value> {
+        let object = self.as_gc();
+        get_by_value_with_keyed_cache(vm, object, Value::from_object(object), property_key, None)
     }
 
     // NOTE: 7.3.3 GetV ( V, P ) is implemented as Value::get().

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const prototype = {};
+        const init = Object.create(prototype);
+        let addKey = false;
+        Object.defineProperty(init, "bubbles", {
+            get() {
+                if (addKey)
+                    prototype.key = "added";
+                return true;
+            },
+        });
+
+        const key = () => new KeyboardEvent("keydown", init).key;
+        println(JSON.stringify(key()));
+        // Reading the parent dictionary can add an inherited member that was previously missing.
+        addKey = true;
+        println(key());
+        addKey = false;
+        Object.defineProperty(prototype, "key", {
+            get() {
+                return this === init ? "inherited" : "wrong receiver";
+            },
+            configurable: true,
+        });
+        println(key());
+        delete prototype.key;
+        println(JSON.stringify(key()));
+
+        const proxy = new Proxy(init, {
+            get(target, name, receiver) {
+                if (name === "key")
+                    return "proxy";
+                return Reflect.get(target, name, receiver);
+            },
+        });
+        println(new KeyboardEvent("keydown", proxy).key);
+    });
+</script>
