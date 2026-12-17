@@ -1,0 +1,3 @@
+before: focused inside, modal true, button hovered true, html hovered false
+during: focused inside, modal true, button hovered true, html hovered false
+after: focused inside, modal true, button hovered true, html hovered false

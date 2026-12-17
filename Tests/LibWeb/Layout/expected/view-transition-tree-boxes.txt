@@ -1,0 +1,32 @@
+Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children: not-inline
+  BlockContainer <html> at [0,0] [0+0+0 800 0+0+0] [0+0+0 70 0+0+0] [BFC] children: not-inline
+    BlockContainer <body> at [0,0] [0+0+0 800 0+0+0] [0+0+0 70 0+0+0] children: not-inline
+      BlockContainer <div#a> at [0,0] [0+0+0 40 0+0+760] [0+0+0 20 0+0+0] children: not-inline
+      BlockContainer <div#b> at [0,20] [0+0+0 30 0+0+770] [0+0+0 10 0+0+0] children: not-inline
+      BlockContainer <div#c> at [0,30] [0+0+0 20 0+0+780] [0+0+0 40 0+0+0] children: not-inline
+  BlockContainer <(anonymous)> at [0,0] positioned [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children: not-inline
+  BlockContainer <dialog#dialog> at [0,0] positioned [0+0+0 50 0+0+0] [0+0+0 50 0+0+0] [BFC] children: not-inline
+  BlockContainer <div> at [0,0] positioned [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children: inline
+    BlockContainer <div> at [0,0] positioned [0+0+0 100 0+0+0] [0+0+0 100 0+0+0] [BFC] children: inline
+      BlockContainer <div> at [0,0] positioned [0+0+0 100 0+0+0] [0+0+0 100 0+0+0] [BFC] children: inline
+        ImageBox <div> at [0,0] positioned [0+0+0 100 0+0+0] [0+0+0 50 0+0+0] children: not-inline
+        ImageBox <div> at [0,0] positioned [0+0+0 100 0+0+0] [0+0+0 50 0+0+0] children: not-inline
+    BlockContainer <div> at [0,0] positioned [0+0+0 100 0+0+0] [0+0+0 100 0+0+0] [BFC] children: inline
+      BlockContainer <div> at [0,0] positioned [0+0+0 100 0+0+0] [0+0+0 100 0+0+0] [BFC] children: inline
+        ImageBox <div> at [0,0] positioned [0+0+0 100 0+0+0] [0+0+0 33.328125 0+0+0] children: not-inline
+    BlockContainer <div> at [0,0] positioned [0+0+0 100 0+0+0] [0+0+0 100 0+0+0] [BFC] children: inline
+      BlockContainer <div> at [0,0] positioned [0+0+0 100 0+0+0] [0+0+0 100 0+0+0] [BFC] children: inline
+        ImageBox <div> at [0,0] positioned [0+0+0 100 0+0+0] [0+0+0 200 0+0+0] children: not-inline
+
+SC for Viewport<#document> [0,0 800x600] (z-index: auto)
+ SC for BlockContainer<HTML> [0,0 800x70] (z-index: auto)
+  SC for BlockContainer<DIV>#a [0,0 40x20] (z-index: auto)
+  SC for BlockContainer<DIV>#c [0,30 20x40] (z-index: auto)
+ SC for BlockContainer(anonymous) [0,0 800x600] (z-index: top layer)
+ SC for BlockContainer<DIALOG>#dialog [0,0 50x50] (z-index: top layer)
+ SC for BlockContainer<DIV> [0,0 800x600] (z-index: top layer)
+  SC for BlockContainer<DIV> [0,0 100x100] (z-index: auto)
+   SC for ImageBox<DIV> [0,0 100x50] (z-index: auto)
+   SC for ImageBox<DIV> [0,0 100x50] (z-index: auto)
+  SC for ImageBox<DIV> [0,0 100x33.328125] (z-index: auto)
+  SC for ImageBox<DIV> [0,0 100x200] (z-index: auto)
