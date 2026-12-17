@@ -673,7 +673,6 @@ class SharedWorkerGlobalScope;
 class Storage;
 class TextTrack;
 class TextTrackList;
-class Timer;
 class TimeRanges;
 class UserActivation;
 class VideoTrack;

@@ -37,8 +37,6 @@ class TrustedTypePolicy final : public Bindings::RustInterfaceCell {
 // NB: These take the relevant settings object of the global object.
 WebIDL::ExceptionOr<Optional<TrustedType>> process_value_with_a_default_policy(TrustedTypeName, HTML::EnvironmentSettingsObject&, Variant<GC::Ref<TrustedHTML>, GC::Ref<TrustedScript>, GC::Ref<TrustedScriptURL>, Utf16String>, InjectionSink);
 
-WebIDL::ExceptionOr<Utf16String> get_trusted_type_compliant_string(TrustedTypeName, HTML::EnvironmentSettingsObject&, Variant<GC::Ref<TrustedHTML>, GC::Ref<TrustedScript>, GC::Ref<TrustedScriptURL>, Utf16String> input, InjectionSink sink, Utf16View sink_group);
-
 // NB: Get Trusted Type compliant string for the text of a script element as it is prepared, which the policies govern
 //     whatever world runs, as the element remembers instead whether another world set its text.
 WebIDL::ExceptionOr<Utf16String> get_trusted_type_compliant_script_text(HTML::EnvironmentSettingsObject&, Utf16String script_text, InjectionSink sink);

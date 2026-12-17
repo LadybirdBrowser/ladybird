@@ -49,8 +49,6 @@
 #include <LibWeb/HTML/Scripting/WorkerAgent.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
-#include <LibWeb/HTML/WorkerGlobalScope.h>
-#include <LibWeb/HTML/WorkletGlobalScope.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Page/Page.h>
@@ -133,8 +131,6 @@ extern "C" {
 
 void web_html_async_wait_post_to_event_loop(AsyncWaitEventLoop*, void* context, void (*run)(void*), void (*release)(void*));
 void web_html_async_wait_destroy_event_loop(AsyncWaitEventLoop*);
-i32 web_html_async_wait_run_steps_after_a_timeout(Wrappable* global, i32 milliseconds, GC::Cell*, void (*steps)(void*));
-void web_html_async_wait_cancel_timeout(Wrappable* global, i32 timer);
 
 void web_html_async_wait_post_to_event_loop(AsyncWaitEventLoop* event_loop, void* context, void (*run)(void*), void (*release)(void*))
 {
@@ -154,28 +150,6 @@ void web_html_async_wait_post_to_event_loop(AsyncWaitEventLoop* event_loop, void
 void web_html_async_wait_destroy_event_loop(AsyncWaitEventLoop* event_loop)
 {
     delete event_loop;
-}
-
-i32 web_html_async_wait_run_steps_after_a_timeout(Wrappable* global, i32 milliseconds, GC::Cell* cell, void (*steps)(void*))
-{
-    auto timeout_step = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *cell }, steps), [](auto& cell, auto& steps) {
-        steps(cell.ptr());
-    });
-    if (auto* worklet = as_if<HTML::WorkletGlobalScope>(*global))
-        return worklet->run_steps_after_a_timeout(milliseconds, timeout_step);
-    if (auto* window = as_if<HTML::Window>(*global))
-        return window->run_steps_after_a_timeout(milliseconds, timeout_step);
-    return as<HTML::WorkerGlobalScope>(*global).run_steps_after_a_timeout(milliseconds, timeout_step);
-}
-
-void web_html_async_wait_cancel_timeout(Wrappable* global, i32 timer)
-{
-    if (auto* worklet = as_if<HTML::WorkletGlobalScope>(*global))
-        worklet->cancel_timeout_steps(timer);
-    else if (auto* window = as_if<HTML::Window>(*global))
-        window->cancel_timeout_steps(timer);
-    else
-        as<HTML::WorkerGlobalScope>(*global).cancel_timeout_steps(timer);
 }
 }
 

@@ -140,12 +140,6 @@ void DedicatedWorkerGlobalScope::run_rendering_update()
         schedule_rendering_update();
 }
 
-void DedicatedWorkerGlobalScope::finalize()
-{
-    Base::finalize();
-    WindowOrWorkerGlobalScopeMixin::finalize();
-}
-
 void DedicatedWorkerGlobalScope::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);

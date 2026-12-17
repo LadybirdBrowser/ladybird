@@ -4220,26 +4220,6 @@ void Internals::set_system_visibility_state(Utf16String const& state)
     page().client().page_did_request_set_system_visibility_state(visibility_state);
 }
 
-void Internals::set_hidden_document_timer_wake_up_interval(double milliseconds)
-{
-    window().set_hidden_document_timer_wake_up_interval({}, milliseconds);
-}
-
-void Internals::set_hidden_document_intensive_timer_throttling(double wake_up_interval, double grace_period_once_loaded, double grace_period_while_loading)
-{
-    window().set_hidden_document_intensive_timer_throttling({}, wake_up_interval, grace_period_once_loaded, grace_period_while_loading);
-}
-
-size_t Internals::active_timer_count(HTML::Window& window)
-{
-    return window.active_timer_count({});
-}
-
-Vector<i32> Internals::active_timer_ids(HTML::Window& window)
-{
-    return window.active_timer_ids({});
-}
-
 WebIDL::UnsignedLongLong Internals::task_queue_length()
 {
     return HTML::main_thread_event_loop().task_queue().size_slow();
@@ -4671,8 +4651,6 @@ GC::Cell* web_internals_create_world_script(HTML::EnvironmentSettingsObject&, GC
 bool web_internals_has_pending_activity(Bindings::Wrappable&, DOM::Document*, Bindings::Wrappable& relevant_global);
 HTML::Window* web_internals_window_of(HTML::WindowProxy*, Bindings::Wrappable*);
 bool web_internals_window_has_destroyed_document(Bindings::Wrappable&);
-u64 web_internals_active_timer_count(Internals&, HTML::Window&);
-size_t web_internals_active_timer_ids(Internals&, HTML::Window&, i32* ids, size_t capacity);
 }
 
 GC::Cell* web_internals_world_realm_execution_context(Internals& internals, FlatPtr world_name)
@@ -4708,19 +4686,6 @@ bool web_internals_window_has_destroyed_document(Bindings::Wrappable& global)
 {
     auto* window = as_if<HTML::Window>(global);
     return window && window->associated_document().has_been_destroyed();
-}
-
-u64 web_internals_active_timer_count(Internals& internals, HTML::Window& window)
-{
-    return internals.active_timer_count(window);
-}
-
-size_t web_internals_active_timer_ids(Internals& internals, HTML::Window& window, i32* ids, size_t capacity)
-{
-    auto active_timer_ids = internals.active_timer_ids(window);
-    for (size_t index = 0; index < min(capacity, active_timer_ids.size()); ++index)
-        ids[index] = active_timer_ids[index];
-    return active_timer_ids.size();
 }
 
 extern "C" {

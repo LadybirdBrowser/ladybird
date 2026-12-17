@@ -125,8 +125,6 @@ protected:
 
     void close_a_worker();
 
-    virtual void finalize() override;
-
     GC::Ptr<MessagePort> m_internal_port;
 
 private:

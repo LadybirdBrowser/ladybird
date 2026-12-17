@@ -12,7 +12,7 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{CompilationType, ErrorKind, Gc, Realm, ThrowCompletionOr, Utf16View, Value, Vm};
 
-use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::implementation_if_wrapper;
 use crate::bindings::realm_data::wrapper_world_if_set_up;
 use crate::trusted_types::trusted_script::TrustedScript;
@@ -63,6 +63,23 @@ fn is_trusted_script_with_data(value: Value, data: Utf16View<'_>) -> bool {
 // FIXME: An extension world should get the content script policy of its extension.
 pub(crate) fn policies_of_global_govern_compilation_in(vm: &Vm, realm: Gc<Realm>) -> bool {
     wrapper_world_if_set_up(vm, realm).is_none_or(|world| world.is_main_world())
+}
+
+/// Whether steps 3 to 5 of EnsureCSPDoesNotBlockStringCompilation, given the settings object and the source string,
+/// result in "Blocked", as they decide for a compilation type of "TIMER", whose earlier steps check nothing.
+pub(crate) fn blocks_timer_string_compilation(
+    settings_object: &CppEnvironmentSettingsObject,
+    source: &Utf16String,
+) -> bool {
+    // SAFETY: The settings object is live, and the source string is lent for the call.
+    let result = unsafe {
+        web_content_security_policy_ensure_does_not_block_string_compilation(
+            settings_object.as_ptr(),
+            source.raw_identity(),
+            false,
+        )
+    };
+    result == STRING_COMPILATION_BLOCKED
 }
 
 /// https://w3c.github.io/webappsec-csp/#can-compile-strings

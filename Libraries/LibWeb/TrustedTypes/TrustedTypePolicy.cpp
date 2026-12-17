@@ -19,7 +19,6 @@ namespace Web::TrustedTypes {
 
 extern "C" {
 // Defined in Bindings/Rust/src/trusted_types/trusted_type_policy.rs.
-u8 web_rust_trusted_types_get_trusted_type_compliant_string(u8 expected_type, HTML::EnvironmentSettingsObject& global_settings_object, u8 input_kind, void* input_cell, FlatPtr input_string, FlatPtr sink, FlatPtr sink_group, FlatPtr* string);
 u8 web_rust_trusted_types_get_trusted_type_compliant_script_text(HTML::EnvironmentSettingsObject& global_settings_object, FlatPtr script_text, FlatPtr sink, FlatPtr* string);
 u8 web_rust_trusted_types_get_trusted_types_compliant_attribute_value(FlatPtr attribute_name, FlatPtr attribute_ns, FlatPtr element_local_name, FlatPtr element_namespace, HTML::EnvironmentSettingsObject& global_settings_object, u8 input_kind, void* input_cell, FlatPtr input_string, FlatPtr* string);
 bool web_rust_trusted_types_process_value_with_a_default_policy(u8 trusted_type_name, HTML::EnvironmentSettingsObject& global_settings_object, u8 input_kind, void* input_cell, FlatPtr input_string, FlatPtr sink, void** result);
@@ -80,24 +79,6 @@ WebIDL::ExceptionOr<Optional<TrustedType>> process_value_with_a_default_policy(T
         return TrustedType { GC::Ref { *static_cast<TrustedScriptURL*>(result) } };
     }
     VERIFY_NOT_REACHED();
-}
-
-// https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-string-algorithm
-WebIDL::ExceptionOr<Utf16String> get_trusted_type_compliant_string(TrustedTypeName expected_type, HTML::EnvironmentSettingsObject& global_settings_object, Variant<GC::Ref<TrustedHTML>, GC::Ref<TrustedScript>, GC::Ref<TrustedScriptURL>, Utf16String> input, InjectionSink sink, Utf16View sink_group)
-{
-    // NB: Steps 1 to 3, so that pages that don't require Trusted Types never call into Rust.
-    auto input_is_expected_type = input.visit(
-        [&](GC::Ref<TrustedHTML> const&) { return expected_type == TrustedTypeName::TrustedHTML; },
-        [&](GC::Ref<TrustedScript> const&) { return expected_type == TrustedTypeName::TrustedScript; },
-        [&](GC::Ref<TrustedScriptURL> const&) { return expected_type == TrustedTypeName::TrustedScriptURL; },
-        [](Utf16String const&) { return false; });
-    if (input_is_expected_type || !does_sink_require_trusted_types(global_settings_object, sink_group, IncludeReportOnlyPolicies::Yes))
-        return stringified(input);
-
-    auto input_abi = input_to_abi(input);
-    FlatPtr string = 0;
-    auto result = web_rust_trusted_types_get_trusted_type_compliant_string(to_underlying(expected_type), global_settings_object, input_abi.kind, input_abi.cell, input_abi.string, to_string(sink).into_raw(), Utf16String::from_utf16(sink_group).into_raw(), &string);
-    return result_from_abi(result, string);
 }
 
 WebIDL::ExceptionOr<Utf16String> get_trusted_type_compliant_script_text(HTML::EnvironmentSettingsObject& global_settings_object, Utf16String script_text, InjectionSink sink)

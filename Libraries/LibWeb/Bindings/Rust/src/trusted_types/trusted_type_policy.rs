@@ -982,32 +982,6 @@ fn trusted_type_or_string_from_abi(
     }
 }
 
-/// https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-string-algorithm
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_trusted_types_get_trusted_type_compliant_string(
-    expected_type: u8,
-    global_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    input_kind: u8,
-    input_cell: Option<&InterfaceCell>,
-    input_string: Option<Utf16String>,
-    sink: Utf16String,
-    sink_group: Utf16String,
-    string: &mut usize,
-) -> u8 {
-    let vm = global_settings_object.vm();
-    let global = CppEnvironmentSettingsObject::from_lent(global_settings_object).global_object();
-    let input = trusted_type_or_string_from_abi(input_kind, input_cell, input_string);
-    let result = get_trusted_type_compliant_string(
-        vm,
-        TrustedTypeName::from_abi(expected_type),
-        global,
-        &input,
-        &sink,
-        &sink_group,
-    );
-    result_into_abi(result, string)
-}
-
 /// The steps of get Trusted Type compliant string for the text of a script element as it is prepared, which the policies
 /// govern whatever world runs, as the element remembers instead whether another world set its text.
 /// https://w3c.github.io/trusted-types/dist/spec/#prepare-script-text

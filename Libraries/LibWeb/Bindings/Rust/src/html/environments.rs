@@ -202,6 +202,23 @@ pub(crate) fn clean_up_after_running_script(vm: &Vm, settings: &CppEnvironmentSe
     }
 }
 
+/// Runs the steps with the settings object prepared to run script and to run a callback, and cleans up after both, as
+/// an HTML::TemporaryExecutionContext with CallbacksEnabled::Yes does for C++.
+pub(crate) fn with_settings_prepared_to_run_a_callback<R>(
+    vm: &Vm,
+    settings: &CppEnvironmentSettingsObject,
+    steps: impl FnOnce() -> R,
+) -> R {
+    prepare_to_run_script(vm, settings);
+    prepare_to_run_a_callback(vm, settings);
+    let result = steps();
+    // NB: In the reverse order, so that the callback cleanup finds the topmost script-having execution context that its
+    //     preparation found.
+    clean_up_after_running_a_callback(vm, settings);
+    clean_up_after_running_script(vm, settings);
+    result
+}
+
 /// Runs the steps with the realm as the current realm, once its settings object was prepared to run script, and with
 /// the script or module as that of the realm's execution context.
 ///

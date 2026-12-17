@@ -33,8 +33,6 @@ public:
     void display_ticked();
     void display_tick_was_refused();
 
-    virtual void finalize() override;
-
 private:
     explicit DedicatedWorkerGlobalScope(GC::Ref<Web::Page>);
 

@@ -66,6 +66,7 @@ void* web_bindings_wrapper_world(HostDefined*, bool* is_main_world);
 void web_bindings_deferred_invoke(void* cell, void (*steps)(void*));
 void web_bindings_queue_a_task(u8 task_source, void* cell, void (*steps)(void*));
 u64 web_bindings_queue_a_global_task(HTML::EnvironmentSettingsObject& global_settings_object, u8 task_source, u8 priority, void* cell, void (*steps)(void*));
+void web_bindings_queue_a_timer_task(HTML::EnvironmentSettingsObject& global_settings_object, u32 timer_nesting_level, void* cell, void (*steps)(void*));
 void web_bindings_remove_tasks(HTML::EnvironmentSettingsObject*, ReadonlySpan<u64> task_ids);
 u64 web_bindings_currently_running_task(HTML::EnvironmentSettingsObject*);
 void web_bindings_spin_until(GC::Cell* cell, bool (*condition)(GC::Cell*));
@@ -665,6 +666,22 @@ u64 web_bindings_queue_a_global_task(HTML::EnvironmentSettingsObject& global_set
     }),
         static_cast<HTML::Task::Priority>(priority));
     return task_id.value();
+}
+
+// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timer-initialisation-steps
+// NB: Steps 12 and 13 of the timer initialization steps: the task that queue_global_task() queues on the timer task
+//     source, which carries the timer nesting level.
+void web_bindings_queue_a_timer_task(HTML::EnvironmentSettingsObject& global_settings_object, u32 timer_nesting_level, void* cell, void (*steps)(void*))
+{
+    GC::Ptr<DOM::Document const> document;
+    if (auto* window = as_if<HTML::Window>(global_settings_object.global_object_impl()))
+        document = &window->associated_document();
+    // NB: The task's captures, which the collector traces, keep the cell alive until the steps run.
+    auto task = HTML::Task::create(HTML::Task::Source::TimerTask, document, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& cell, auto& steps) {
+        steps(cell.ptr());
+    }));
+    task->set_timer_nesting_level(timer_nesting_level);
+    HTML::relevant_agent(global_settings_object).event_loop->task_queue().add(task);
 }
 
 void web_bindings_remove_tasks(HTML::EnvironmentSettingsObject* settings_object, ReadonlySpan<u64> task_ids)

@@ -41,11 +41,7 @@ namespace Web::TrustedTypes {
     __ENUMERATE_INJECTION_SINKS(ShadowRoot_setHTMLUnsafe, "ShadowRoot setHTMLUnsafe")             \
     __ENUMERATE_INJECTION_SINKS(SharedWorker_constructor, "SharedWorker constructor")             \
     __ENUMERATE_INJECTION_SINKS(SVGScriptElement_href, "SVGScriptElement href")                   \
-    __ENUMERATE_INJECTION_SINKS(SVGScriptElement_text, "SVGScriptElement text")                   \
-    __ENUMERATE_INJECTION_SINKS(Window_setInterval, "Window setInterval")                         \
-    __ENUMERATE_INJECTION_SINKS(Window_setTimeout, "Window setTimeout")                           \
-    __ENUMERATE_INJECTION_SINKS(WorkerGlobalScope_setInterval, "WorkerGlobalScope setInterval")   \
-    __ENUMERATE_INJECTION_SINKS(WorkerGlobalScope_setTimeout, "WorkerGlobalScope setTimeout")
+    __ENUMERATE_INJECTION_SINKS(SVGScriptElement_text, "SVGScriptElement text")
 
 enum class InjectionSink {
 #define __ENUMERATE_INJECTION_SINKS(name, value) name,

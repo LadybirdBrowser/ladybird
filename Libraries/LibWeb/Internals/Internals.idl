@@ -673,10 +673,10 @@ interface Internals {
     // Simulates the page being shown or hidden (e.g. switching to another tab). Accepts "visible" or "hidden".
     undefined setSystemVisibilityState(DOMString state);
     // Overrides the interval between the wake-ups a hidden document holds its delayed timers back to (1000 ms by default).
-    undefined setHiddenDocumentTimerWakeUpInterval(double milliseconds);
+    [ImplementedIn=Rust] undefined setHiddenDocumentTimerWakeUpInterval(double milliseconds);
     // Overrides the interval between the wake-ups a hidden document holds its chained timers back to once it has been
     // hidden for the grace period, and that grace period, both in milliseconds (60000 ms and 300000 ms by default).
-    undefined setHiddenDocumentIntensiveTimerThrottling(double wakeUpInterval, double gracePeriodOnceLoaded, double gracePeriodWhileLoading);
+    [ImplementedIn=Rust] undefined setHiddenDocumentIntensiveTimerThrottling(double wakeUpInterval, double gracePeriodOnceLoaded, double gracePeriodWhileLoading);
     // Returns how many timers are armed on the given window (a Window or WindowProxy object).
     [ImplementedIn=Rust] unsigned long long activeTimerCount(object window);
     [ImplementedIn=Rust] sequence<long> activeTimerIds(object window);

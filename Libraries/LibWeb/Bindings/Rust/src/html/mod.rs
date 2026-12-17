@@ -408,6 +408,8 @@ pub(crate) mod text_track_list;
 #[cfg(not(test))]
 pub(crate) mod time_ranges;
 #[cfg(not(test))]
+pub(crate) mod timers;
+#[cfg(not(test))]
 pub(crate) mod toggle_event;
 #[cfg(not(test))]
 pub(crate) mod track_event;

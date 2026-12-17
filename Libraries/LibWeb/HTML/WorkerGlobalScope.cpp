@@ -82,12 +82,6 @@ void WorkerGlobalScope::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_font_computer);
 }
 
-void WorkerGlobalScope::finalize()
-{
-    Base::finalize();
-    WindowOrWorkerGlobalScopeMixin::finalize();
-}
-
 void WorkerGlobalScope::set_internal_port(GC::Ref<MessagePort> port)
 {
     m_internal_port = port;

@@ -78,9 +78,14 @@ pub(crate) struct MicrotaskCheckpointState {
     script_forbidden_depth: Cell<u32>,
     microtasks_run: Cell<u64>,
     microtask_queue_size: Cell<u64>,
+    microtasks_run_when_task_started: Cell<u64>,
+    /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timer-nesting-level
+    timer_nesting_level: Cell<u32>,
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#currently-running-task
+    has_currently_running_task: Cell<bool>,
 }
 
-const _: () = assert!(size_of::<MicrotaskCheckpointState>() == 32);
+const _: () = assert!(size_of::<MicrotaskCheckpointState>() == 48);
 
 /// A microtask, https://html.spec.whatwg.org/multipage/webappapis.html#microtask, by what its steps are.
 #[derive(Trace)]
@@ -465,19 +470,37 @@ fn active_script_realm(record: ScriptOrModule) -> Option<Gc<Realm>> {
 }
 
 /// The active script, https://html.spec.whatwg.org/multipage/webappapis.html#active-script, as the cell of its
-/// HTML::Script, or null if there is none, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_active_script() -> *mut c_void {
+/// HTML::Script, or None if there is none.
+pub(crate) fn active_script(vm: &Vm) -> Option<NonNull<c_void>> {
     // 1. Let record be GetActiveScriptOrModule().
-    let record = Vm::of_this_thread().get_active_script_or_module();
+    let record = vm.get_active_script_or_module();
     // 2. If record is null, return null.
     // 3. Return record.[[HostDefined]].
-    let host_defined = match record {
+    match record {
         ScriptOrModule::Empty => None,
         ScriptOrModule::Script(script) => script.host_defined(),
         ScriptOrModule::Module(module) => module.host_defined(),
-    };
-    host_defined.map_or(core::ptr::null_mut(), |script| script.as_ptr().cast())
+    }
+}
+
+/// The timer nesting level of the surrounding agent's event loop's currently running task, or 0 if it has none,
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timer-nesting-level
+pub(crate) fn timer_nesting_level_of_currently_running_task(vm: &Vm) -> u32 {
+    let data = agent_data(vm);
+    let state = data.event_loop().checkpoint_state();
+    // AD-HOC: The spec gives a microtask no timer nesting level, so a timer it schedules starts over at 0 — even in the
+    //         checkpoint that ends a deeply-nested timer callback. A page that re-arms a 0ms timer from a promise
+    //         reaction then never reaches the 4ms clamp, and spins. Instead, a microtask carries the nesting level of
+    //         the task whose checkpoint runs it, just as the timer callback itself would have.
+    if state.running_a_microtask.get() {
+        return state.timer_nesting_level.get();
+    }
+    if state.has_currently_running_task.get()
+        && state.microtasks_run_when_task_started.get() == state.microtasks_run.get()
+    {
+        return state.timer_nesting_level.get();
+    }
+    0
 }
 
 /// The [[HostDefined]] field of a JobCallback Record that HostMakeJobCallback makes.
