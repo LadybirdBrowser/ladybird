@@ -1,0 +1,9 @@
+Ladybird resolves each canvas line with LibUnicode using the context’s
+direction. It shapes each font run in the resolved direction, and
+positions the runs in visual order for drawing and measurement.
+
+Blink passes a directed TextRun to PlainTextPainter’s bidi-aware
+DrawWithBidiReorder(). WebKit’s drawTextUnchecked() draws mixed
+text with FontProxy::drawBidiText(). Gecko’s DrawOrMeasureText()
+passes the base level to nsBidiPresUtils::ProcessText() for both
+measurement and drawing. This comparison is from source inspection.
