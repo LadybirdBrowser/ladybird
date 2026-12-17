@@ -1,0 +1,38 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    #parent { position: relative; width: 120px; height: 80px; }
+    #parent > div { position: absolute; width: 50%; }
+    #automatic { top: 4px; left: 5px; }
+    #ratio { right: 0; bottom: 0; aspect-ratio: 3; }
+    #stretch { top: 3px; bottom: 7px; left: 0; }
+    #contained { right: 0; top: 0; contain: size; contain-intrinsic-block-size: 15px; }
+</style>
+<div id="parent">
+    <div id="automatic"></div>
+    <div id="ratio"></div>
+    <div id="stretch"></div>
+    <div id="contained"></div>
+</div>
+<script>
+    test(() => {
+        const container = document.getElementById("parent");
+        function dump() {
+            const origin = container.getBoundingClientRect();
+            for (const child of container.children) {
+                const box = child.getBoundingClientRect();
+                println(`${child.id} at ${box.left - origin.left},${box.top - origin.top} is ${box.width}x${box.height}`);
+            }
+        }
+
+        dump();
+        const content = document.createElement("div");
+        content.style.height = "17px";
+        document.getElementById("automatic").appendChild(content);
+        container.style.width = "180px";
+        container.style.height = "60px";
+        dump();
+        content.remove();
+        dump();
+    });
+</script>

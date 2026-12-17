@@ -1,0 +1,12 @@
+automatic at 5,4 is 60x0
+ratio at 60,60 is 60x20
+stretch at 0,3 is 60x70
+contained at 60,0 is 60x15
+automatic at 5,4 is 90x17
+ratio at 90,30 is 90x30
+stretch at 0,3 is 90x50
+contained at 90,0 is 90x15
+automatic at 5,4 is 90x0
+ratio at 90,30 is 90x30
+stretch at 0,3 is 90x50
+contained at 90,0 is 90x15
