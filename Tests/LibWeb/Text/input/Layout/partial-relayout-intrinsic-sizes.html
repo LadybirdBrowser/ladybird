@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url("../../../Ref/data/fonts/Ahem.ttf"); }
+    main { font: 10px/10px Ahem; }
+    #counter { display: flow-root; width: 100%; height: 32px; }
+</style>
+<main><section><div id="counter">XXX</div></section></main>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        const outer = document.querySelector("main");
+        const counter = document.getElementById("counter");
+        const results = [];
+        function check(style) {
+            counter.textContent = "XXX";
+            outer.style.cssText = style;
+            const before = outer.offsetWidth;
+            outer.style.cssText = "width: 400px";
+            outer.offsetWidth;
+            internals.beginLayoutTrace();
+            counter.append("X".repeat(17));
+            const used = counter.scrollWidth;
+            const roots = internals.takeLayoutTrace().split("\n").filter(line => line.startsWith("layout"));
+            outer.style.cssText = style;
+            results.push(`${style}: ${before} -> ${used} -> ${outer.offsetWidth}, ${roots.join(", ")}`);
+        }
+        check("width: max-content");
+        check("width: min-content");
+        check("width: fit-content");
+        check("float: left");
+        check("display: inline-block");
+        for (const line of results)
+            println(line);
+    });
+</script>

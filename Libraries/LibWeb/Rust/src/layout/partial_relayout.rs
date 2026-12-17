@@ -4,12 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::css_enums::{continue_value, display_inside, overflow, writing_mode};
+use crate::css::css_enums::{continue_value, display_inside, flex_direction, flex_wrap, overflow, writing_mode};
 use crate::layout::abspos_inputs::AbsposLayoutInputs;
 use crate::layout::box_alignment::SelfKeyword;
 use crate::layout::formatting_context::{FormattingContextType, formatting_context_type_created_by_node_data};
+use crate::layout::fragment_tree::{ItemSizing, SizeHeld};
 use crate::layout::layout_node_arena::{AncestorIntrinsicSizes, AncestorInvalidation};
-use crate::layout::node_data::{AncestorFact, NodeData, NodeFlag, NodeKind, NodeSlotId};
+use crate::layout::node_data::{AncestorFact, NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts;
 use crate::layout::sizing_context::is_plain_auto;
 use crate::layout::{ComputedValuesView, LayoutNodeArena};
@@ -144,7 +145,7 @@ impl LayoutNodeArena {
             return false;
         }
         if !style_is_absolutely_positioned {
-            return style.is_some_and(|style| self.can_reuse_in_flow_geometry(data, style));
+            return style.is_some_and(|style| self.can_reuse_in_flow_geometry(node, style));
         }
         if self.saved_abspos_layout_inputs(node).is_none() {
             return false;
@@ -191,13 +192,14 @@ impl LayoutNodeArena {
         )
     }
 
-    fn can_reuse_in_flow_geometry(&self, data: &NodeData, style: ComputedValuesView<'_>) -> bool {
+    fn can_reuse_in_flow_geometry(&self, node: NodeSlotId, style: ComputedValuesView<'_>) -> bool {
+        let data = self.data(node);
         if data.kind.get() != NodeKind::BlockContainer
             || !node_facts::has_flag(data, NodeFlag::HasCommittedFragmentLink)
-            || !style.width().is_length()
+            || !(style.width().is_length() || style.width().is_percentage())
             || !style.height().is_length()
-            || style.overflow_x() != overflow::HIDDEN
-            || style.overflow_y() != overflow::HIDDEN
+            || !matches!(style.overflow_x(), overflow::HIDDEN | overflow::VISIBLE)
+            || style.overflow_y() != style.overflow_x()
             || !style.display().is_block_outside()
             || !matches!(style.display().inside, display_inside::FLOW | display_inside::FLOW_ROOT)
             || style.is_floating()
@@ -214,8 +216,6 @@ impl LayoutNodeArena {
             return false;
         }
 
-        // Hidden overflow establishes a block formatting context and makes a flex or grid item's automatic minimum
-        // zero. An intrinsic limit or flex basis can still make the box's size depend on its contents.
         if !(is_plain_auto(style.min_width()) || style.min_width().is_length())
             || !(is_plain_auto(style.min_height()) || style.min_height().is_length())
             || !(style.max_width().is_none() || style.max_width().is_length())
@@ -229,7 +229,116 @@ impl LayoutNodeArena {
             return false;
         }
 
+        let visible = style.overflow_x() == overflow::VISIBLE;
+        if visible
+            && !style.own_style_establishes_block_formatting_context()
+            && !node_facts::has_flag(data, NodeFlag::IsFlexItem)
+            && !node_facts::has_flag(data, NodeFlag::IsGridItem)
+        {
+            return false;
+        }
+        if (visible || style.width().is_percentage()) && !self.item_size_is_independent_of_contents(node, style) {
+            return false;
+        }
+        if style.width().is_percentage()
+            && !node_facts::has_flag(data, NodeFlag::IsGridItem)
+            && !self.percentage_width_has_independent_basis(data.parent.get())
+        {
+            return false;
+        }
         self.ancestors_ignore_content_baselines(data.parent.get(), style)
+    }
+
+    fn item_sizing(&self, node: NodeSlotId) -> ItemSizing {
+        self.with_committed_fragment_link(node, |link| {
+            link.map_or(ItemSizing::Unknown, |link| link.placement.item_sizing)
+        })
+    }
+
+    fn item_size_is_independent_of_contents(&self, node: NodeSlotId, style: ComputedValuesView<'_>) -> bool {
+        let data = self.data(node);
+        if node_facts::has_flag(data, NodeFlag::IsGridItem) {
+            return self.item_sizing(node) == ItemSizing::FixedGridColumns
+                && (style.overflow_x() == overflow::HIDDEN || style.min_height().is_length());
+        }
+        if !node_facts::has_flag(data, NodeFlag::IsFlexItem) {
+            return true;
+        }
+        let Some(parent) = self.style_view(data.parent.get()) else {
+            return false;
+        };
+        if !matches!(
+            parent.effective_flex_direction(),
+            flex_direction::COLUMN | flex_direction::COLUMN_REVERSE
+        ) || parent.flex_wrap() != flex_wrap::NOWRAP
+        {
+            return false;
+        }
+        // The specified height caps the automatic minimum. With an auto basis, the minimum can only affect the
+        // result if the line has to shrink its items.
+        style.overflow_x() == overflow::HIDDEN
+            || style.min_height().is_length()
+            || (is_plain_auto(style.flex_basis())
+                && matches!(
+                    self.item_sizing(node),
+                    ItemSizing::FlexColumn {
+                        line_has_room: true,
+                        ..
+                    }
+                ))
+    }
+
+    fn percentage_width_has_independent_basis(&self, mut node: NodeSlotId) -> bool {
+        while !node.is_invalid() {
+            let data = self.data(node);
+            if data.kind.get() == NodeKind::Viewport {
+                return true;
+            }
+            let Some(style) = node_facts::node_style_view(data) else {
+                return false;
+            };
+            if style.is_floating()
+                || style.is_absolutely_positioned()
+                || style.box_values().aspect_ratio.has_preferred_ratio
+                || !(is_plain_auto(style.min_width()) || style.min_width().is_length())
+                || !(style.max_width().is_none() || style.max_width().is_length())
+            {
+                return false;
+            }
+            if node_facts::has_flag(data, NodeFlag::IsGridItem) || node_facts::has_flag(data, NodeFlag::IsFlexItem) {
+                match self.item_sizing(node) {
+                    ItemSizing::FixedGridColumns => return true,
+                    ItemSizing::FlexRowWithDefiniteBasis => {
+                        return style.min_width().is_length()
+                            && style.max_width().is_length()
+                            && style.min_width().to_px(Default::default())
+                                >= style.max_width().to_px(Default::default());
+                    }
+                    // A definite width in the last layout can itself have come from the contents of the grid.
+                    ItemSizing::FlexibleGridColumns
+                    | ItemSizing::FlexColumn {
+                        width_follows_container: true,
+                        ..
+                    } => {
+                        node = data.parent.get();
+                        continue;
+                    }
+                    _ => return false,
+                }
+            }
+            if style.width().is_length() {
+                return true;
+            }
+            if !(is_plain_auto(style.width()) || style.width().is_percentage())
+                || !self.with_committed_fragment_link(node, |link| {
+                    link.is_some_and(|link| link.placement.size_held().holds(SizeHeld::INLINE))
+                })
+            {
+                return false;
+            }
+            node = data.parent.get();
+        }
+        false
     }
 
     fn ancestors_ignore_content_baselines<'a>(
@@ -848,12 +957,14 @@ impl LayoutNodeArena {
                 data.parent.get(),
             )
         };
-        let ancestor_intrinsic_sizes_after_change =
-            if node_is_box && Self::box_contributes_to_no_ancestor_intrinsic_size(data) {
-                AncestorIntrinsicSizes::Kept
-            } else {
-                AncestorIntrinsicSizes::Reset
-            };
+        // A boundary can keep its used width while its percentage width acts as auto for intrinsic sizing.
+        let mut ancestor_intrinsic_sizes = if (node_is_box && Self::box_contributes_to_no_ancestor_intrinsic_size(data))
+            || (!propagate_through_ancestors && data.kind.get() == NodeKind::SVGSVGBox)
+        {
+            AncestorIntrinsicSizes::Kept
+        } else {
+            AncestorIntrinsicSizes::Reset
+        };
         self.invalidate_one(node, AncestorInvalidation::ContentChange, node_is_box);
 
         // A dirty node normally implies dirty ancestors, but the walk that marked a partial
@@ -869,7 +980,7 @@ impl LayoutNodeArena {
             self.invalidate_ancestors_for_change_below(
                 node,
                 AncestorInvalidation::ContentChange,
-                ancestor_intrinsic_sizes_after_change,
+                ancestor_intrinsic_sizes,
             );
             return;
         }
@@ -899,11 +1010,7 @@ impl LayoutNodeArena {
         }
 
         let mut marks_ancestors_for_layout_update = propagate_through_ancestors;
-        let mut ancestor_intrinsic_sizes = if propagate_through_ancestors {
-            ancestor_intrinsic_sizes_after_change
-        } else {
-            AncestorIntrinsicSizes::Kept
-        };
+        let mut descendant = node;
         let mut ancestor = parent;
         while !ancestor.is_invalid() {
             ancestor_intrinsic_sizes = self.invalidate_ancestor_for_change_below(
@@ -925,11 +1032,21 @@ impl LayoutNodeArena {
                 } else {
                     self.set_node_flag(ancestor, NodeFlag::NeedsLayoutUpdate, true);
                     if ancestor_is_box && self.node_is_partial_relayout_boundary(ancestor) {
+                        if self
+                            .style_view(ancestor)
+                            .is_some_and(|style| style.is_absolutely_positioned() && is_plain_auto(style.width()))
+                            && self
+                                .style_view(descendant)
+                                .is_some_and(|style| style.width().is_percentage())
+                        {
+                            self.record_partial_relayout_escape();
+                        }
                         self.register_partial_relayout_boundary_root(ancestor);
                         marks_ancestors_for_layout_update = false;
                     }
                 }
             }
+            descendant = ancestor;
             ancestor = ancestor_parent;
         }
 

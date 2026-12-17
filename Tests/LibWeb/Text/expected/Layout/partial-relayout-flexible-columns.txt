@@ -1,0 +1,10 @@
+1007919: true, layout PARTIAL BlockContainer<SPAN>#a, layout PARTIAL BlockContainer<SPAN>#b, layout PARTIAL BlockContainer<SPAN>#c, layout PARTIAL BlockContainer<SPAN>#d
+1015838: true, layout PARTIAL BlockContainer<SPAN>#a, layout PARTIAL BlockContainer<SPAN>#b, layout PARTIAL BlockContainer<SPAN>#c, layout PARTIAL BlockContainer<SPAN>#d
+123456789012345678901234: true, layout PARTIAL BlockContainer<SPAN>#a, layout PARTIAL BlockContainer<SPAN>#b, layout PARTIAL BlockContainer<SPAN>#c, layout PARTIAL BlockContainer<SPAN>#d
+9: true, layout PARTIAL BlockContainer<SPAN>#a, layout PARTIAL BlockContainer<SPAN>#b, layout PARTIAL BlockContainer<SPAN>#c, layout PARTIAL BlockContainer<SPAN>#d
+centered auto counter: true, layout FULL
+wrapping column: true, layout FULL
+centered auto grid: true, layout FULL
+centered auto column: true, layout FULL
+content basis: true, layout FULL
+automatic row minimum: true, layout FULL

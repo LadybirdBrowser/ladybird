@@ -232,6 +232,19 @@ channel.onmessage = async event => {
             post({ type: "viewport", width: innerWidth, height: innerHeight });
             return;
         }
+        case "counter": {
+            const counter = document.createElement("div");
+            counter.id = "counter";
+            counter.style.cssText = "display: flow-root; width: 100%; height: 40px";
+            const content = document.createElement("div");
+            content.style.cssText = "width: 120px; height: 40px";
+            counter.append(content);
+            document.body.replaceChildren(counter);
+            return;
+        }
+        case "grow counter":
+            document.getElementById("counter").firstChild.style.cssText = "width: 320px; height: 70px";
+            return;
         case "svg":
             location.href = `size.svg#${token}`;
             return;

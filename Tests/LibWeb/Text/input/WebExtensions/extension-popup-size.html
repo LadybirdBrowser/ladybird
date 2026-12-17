@@ -94,6 +94,13 @@
             `Clipped by the containing block of a fixed box: ${sizeOf(await popupState(state => sizeOf(state) === "100x100"))}`
         );
 
+        send({ type: "counter" });
+        println(`Percentage width: ${sizeOf(await popupState(state => sizeOf(state) === "120x40"))}`);
+        send({ type: "viewport", width: 120, height: 40 });
+        await nextMessage("viewport");
+        send({ type: "grow counter" });
+        println(`After growth: ${sizeOf(await popupState(state => sizeOf(state) === "320x70"))}`);
+
         // A popup that shows an SVG document is as big as its svg element.
         send({ type: "svg" });
         println(`An SVG document: ${sizeOf(await popupState(state => sizeOf(state) === "150x70"))}`);
