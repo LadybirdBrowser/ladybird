@@ -114,9 +114,6 @@ private:
     void push_layer(Compositing::ReplayLayer const&);
     void pop();
     void push_device_space_plane_clip(ReadonlySpan<Gfx::FloatVector3> polygon_vertices);
-    void fill_rect(Compositing::RustFFI::ResolvedFillRect const&);
-    void fill_rect_with_rounded_corners(Compositing::RustFFI::ResolvedFillRectWithRoundedCorners const&);
-    void stroke_rect(Compositing::RustFFI::ResolvedStrokeRect const&);
     void draw_composited_context(Compositing::RustFFI::CompositedContextDraw const&);
     // Has the Rust replay paint a raster, through the painter that is made for the raster.
     struct RasterContent {

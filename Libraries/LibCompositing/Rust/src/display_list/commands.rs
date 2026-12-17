@@ -126,7 +126,6 @@ macro_rules! command_types_played_as_recorded {
             | DisplayListCommandType::PaintInnerBoxShadow
             | DisplayListCommandType::PaintPathBoxShadow
             | DisplayListCommandType::PaintTextShadow
-            | DisplayListCommandType::FillRoundedRectRing
     };
 }
 pub(crate) use command_types_played_as_recorded;

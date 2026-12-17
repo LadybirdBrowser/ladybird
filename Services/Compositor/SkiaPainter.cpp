@@ -120,9 +120,6 @@ struct SkiaPainter::PainterCallbacks {
             .push_clip_path_bytes = [](void* context, u8 const* path_bytes, size_t path_bytes_size, Gfx::WindingRule winding_rule, Compositing::ClipMode mode) { PainterCallbacks::painter(context).push_clip_path_bytes({ path_bytes, path_bytes_size }, winding_rule, mode); },
             .play_command = [](void* context, DisplayListCommandType command_type, u8 const* payload, size_t payload_size) { PainterCallbacks::painter(context).play_command_bytes(command_type, { payload, payload_size }); },
             .draw_glyph_run = [](void* context, u8 const* payload, size_t payload_size, bool lcd_antialiased) { PainterCallbacks::painter(context).play_glyph_run({ payload, payload_size }, lcd_antialiased); },
-            .fill_rect = [](void* context, RustFFI::ResolvedFillRect const* fill) { PainterCallbacks::painter(context).fill_rect(*fill); },
-            .fill_rect_with_rounded_corners = [](void* context, RustFFI::ResolvedFillRectWithRoundedCorners const* fill) { PainterCallbacks::painter(context).fill_rect_with_rounded_corners(*fill); },
-            .stroke_rect = [](void* context, RustFFI::ResolvedStrokeRect const* stroke) { PainterCallbacks::painter(context).stroke_rect(*stroke); },
             .draw_composited_context = [](void* context, RustFFI::CompositedContextDraw const* draw) { PainterCallbacks::painter(context).draw_composited_context(*draw); },
             .make_raster = [](void* context, Gfx::IntSize size, RustFFI::CanvasAtStart const* canvas_at_start, void (*paint)(void*, RustFFI::FfiRasterPainter*), void* paint_context) -> void* { return PainterCallbacks::painter(context).make_raster(size, *canvas_at_start, { paint, paint_context }).release(); },
             .draw_raster = [](void* context, void* raster, RustFFI::RasterDraw const* draw) { PainterCallbacks::painter(context).draw_raster(*static_cast<SkImage*>(raster), *draw); },
@@ -165,6 +162,20 @@ static SkRRect to_skia_rrect(auto const& rect, Gfx::CornerRadii const& corner_ra
     radii[2].set(corner_radii.bottom_right.horizontal_radius, corner_radii.bottom_right.vertical_radius);
     radii[3].set(corner_radii.bottom_left.horizontal_radius, corner_radii.bottom_left.vertical_radius);
     rrect.setRectRadii(to_skia_rect(rect), radii);
+    return rrect;
+}
+
+// NB: MakeRectXY() rounds the corners of scrollbar thumbs differently than setRectRadii().
+static SkRRect to_skia_rrect(RustFFI::RoundedRect const& rounded_rect)
+{
+    auto const& radii = rounded_rect.corner_radii;
+    if (radii[0].width() == radii[0].height() && radii[1] == radii[0] && radii[2] == radii[0] && radii[3] == radii[0])
+        return SkRRect::MakeRectXY(to_skia_rect(rounded_rect.rect), radii[0].width(), radii[0].height());
+    SkVector skia_radii[4];
+    for (size_t i = 0; i < 4; ++i)
+        skia_radii[i].set(radii[i].width(), radii[i].height());
+    SkRRect rrect;
+    rrect.setRectRadii(to_skia_rect(rounded_rect.rect), skia_radii);
     return rrect;
 }
 
@@ -251,39 +262,6 @@ static void set_blended_shader(SkPaint& paint, sk_sp<SkShader> shader, auto cons
         apply_compositing_and_blending_operator(paint, command.compositing_and_blending_operator);
     }
     paint.setShader(move(shader));
-}
-
-static SkPaint paint_of_color(Gfx::Color color, float opacity, bool anti_aliased)
-{
-    SkPaint paint;
-    paint.setAntiAlias(anti_aliased);
-    paint.setColor(to_skia_color(color));
-    paint.setAlphaf(paint.getAlphaf() * opacity);
-    return paint;
-}
-
-// NB: MakeRectXY(), not to_skia_rrect(), which rounds the corners of scrollbar thumbs differently.
-static void draw_rect_with_corner_radius(SkCanvas& canvas, Gfx::FloatRect const& rect, float corner_radius, SkPaint const& paint)
-{
-    if (corner_radius > 0)
-        canvas.drawRRect(SkRRect::MakeRectXY(to_skia_rect(rect), corner_radius, corner_radius), paint);
-    else
-        canvas.drawRect(to_skia_rect(rect), paint);
-}
-
-void SkiaPainter::fill_rect(RustFFI::ResolvedFillRect const& fill)
-{
-    auto paint = paint_of_color(fill.color, fill.opacity, fill.anti_aliased);
-    apply_compositing_and_blending_operator(paint, fill.compositing_and_blending_operator);
-    draw_rect_with_corner_radius(surface().canvas(), fill.rect, fill.corner_radius, paint);
-}
-
-void SkiaPainter::stroke_rect(RustFFI::ResolvedStrokeRect const& stroke)
-{
-    auto paint = paint_of_color(stroke.color, stroke.opacity, true);
-    paint.setStroke(true);
-    paint.setStrokeWidth(stroke.line_width);
-    draw_rect_with_corner_radius(surface().canvas(), stroke.rect, stroke.corner_radius, paint);
 }
 
 void SkiaPainter::draw_composited_context(RustFFI::CompositedContextDraw const& command)
@@ -740,6 +718,22 @@ static void draw_shape(SkCanvas& canvas, RustFFI::FfiShape const& shape, SkPaint
     case RustFFI::ShapeKind::Ellipse:
         canvas.drawOval(to_skia_rect(shape.rect), paint);
         return;
+    case RustFFI::ShapeKind::RoundedRect:
+        canvas.drawRRect(to_skia_rrect(shape.rounded_rect), paint);
+        return;
+    case RustFFI::ShapeKind::RoundedRectRing: {
+        auto outer = to_skia_rrect(shape.rounded_rect);
+        auto inner = to_skia_rrect(shape.inner_rounded_rect);
+        auto const& outer_bounds = outer.rect();
+        auto const& inner_bounds = inner.rect();
+        if (inner_bounds.left() > outer_bounds.left() && inner_bounds.top() > outer_bounds.top() && inner_bounds.right() < outer_bounds.right() && inner_bounds.bottom() < outer_bounds.bottom()) {
+            canvas.drawDRRect(outer, inner, paint);
+            return;
+        }
+        // Skia's GPU drawDRRect leaves ghost edges where the outlines coincide. A single path cancels those edges.
+        canvas.drawPath(SkPathBuilder(SkPathFillType::kEvenOdd).addRRect(outer).addRRect(inner).setIsVolatile(true).detach(), paint);
+        return;
+    }
     }
     VERIFY_NOT_REACHED();
 }
@@ -895,90 +889,6 @@ void SkiaPainter::play_command(PaintTextShadow const& command)
         draw_glyph_run(canvas, *blob, command.rect, command.translation, command.orientation, shadow_paint);
         canvas.restore();
     }
-}
-
-void SkiaPainter::fill_rect_with_rounded_corners(RustFFI::ResolvedFillRectWithRoundedCorners const& fill)
-{
-    auto& canvas = surface().canvas();
-    SkPaint paint;
-    paint.setColor(to_skia_color(fill.color));
-    paint.setAntiAlias(true);
-
-    auto rounded_rect = to_skia_rrect(fill.rect, fill.corner_radii);
-    canvas.drawRRect(rounded_rect, paint);
-}
-
-void SkiaPainter::play_command(FillRoundedRectRing const& command)
-{
-    auto& canvas = surface().canvas();
-    SkPaint paint;
-    paint.setColor(to_skia_color(command.color));
-    paint.setAntiAlias(true);
-
-    auto const& rect = command.rect;
-    int top_width = clamp(command.top_width, 0, rect.height());
-    int bottom_width = clamp(command.bottom_width, 0, rect.height() - top_width);
-    int left_width = clamp(command.left_width, 0, rect.width());
-    int right_width = clamp(command.right_width, 0, rect.width() - left_width);
-    Gfx::IntRect inner_rect {
-        rect.x() + left_width,
-        rect.y() + top_width,
-        rect.width() - left_width - right_width,
-        rect.height() - top_width - bottom_width,
-    };
-
-    auto outer_rounded_rect = to_skia_rrect(rect, command.corner_radii);
-    // Without curved corners the ring is four bands, which Skia batches as plain rects. Their shared
-    // edges only stay invisible while they land on whole device pixels, so any other canvas transform
-    // takes the single-draw route below, which resolves coverage once for the whole ring.
-    auto const& canvas_matrix = canvas.getTotalMatrix();
-    bool bands_stay_on_whole_pixels = canvas_matrix.isTranslate()
-        && SkScalarIsInt(canvas_matrix.getTranslateX())
-        && SkScalarIsInt(canvas_matrix.getTranslateY());
-    if (outer_rounded_rect.isRect() && bands_stay_on_whole_pixels) {
-        if (top_width > 0)
-            canvas.drawRect(to_skia_rect(Gfx::IntRect { rect.x(), rect.y(), rect.width(), top_width }), paint);
-        if (bottom_width > 0)
-            canvas.drawRect(to_skia_rect(Gfx::IntRect { rect.x(), inner_rect.y() + inner_rect.height(), rect.width(), bottom_width }), paint);
-        if (left_width > 0 && inner_rect.height() > 0)
-            canvas.drawRect(to_skia_rect(Gfx::IntRect { rect.x(), inner_rect.y(), left_width, inner_rect.height() }), paint);
-        if (right_width > 0 && inner_rect.height() > 0)
-            canvas.drawRect(to_skia_rect(Gfx::IntRect { inner_rect.x() + inner_rect.width(), inner_rect.y(), right_width, inner_rect.height() }), paint);
-        return;
-    }
-
-    if (inner_rect.is_empty()) {
-        canvas.drawRRect(outer_rounded_rect, paint);
-        return;
-    }
-
-    // An inner corner keeps its curve only while both radii stay positive after the adjacent edges
-    // are taken off, which is how SkRRect treats a corner with one zero radius as well.
-    auto inner_corner = [](Gfx::CornerRadius const& outer_corner, int horizontal_edge_width, int vertical_edge_width) {
-        return Gfx::CornerRadius {
-            max(outer_corner.horizontal_radius - horizontal_edge_width, 0),
-            max(outer_corner.vertical_radius - vertical_edge_width, 0),
-        };
-    };
-    Gfx::CornerRadii inner_corner_radii {
-        inner_corner(command.corner_radii.top_left, left_width, top_width),
-        inner_corner(command.corner_radii.top_right, right_width, top_width),
-        inner_corner(command.corner_radii.bottom_right, right_width, bottom_width),
-        inner_corner(command.corner_radii.bottom_left, left_width, bottom_width),
-    };
-    if (top_width > 0 && right_width > 0 && bottom_width > 0 && left_width > 0) {
-        canvas.drawDRRect(outer_rounded_rect, to_skia_rrect(inner_rect, inner_corner_radii), paint);
-        return;
-    }
-
-    // Skia's GPU drawDRRect leaves ghost edges where the outlines coincide. A single path cancels those edges.
-    auto path = SkPathBuilder(SkPathFillType::kEvenOdd)
-                    .addRRect(outer_rounded_rect)
-                    .addRRect(to_skia_rrect(inner_rect, inner_corner_radii))
-                    .setIsVolatile(true)
-                    .detach();
-
-    canvas.drawPath(path, paint);
 }
 
 SkPath SkiaPainter::path_from_data(DisplayListDataSpan path_data) const
