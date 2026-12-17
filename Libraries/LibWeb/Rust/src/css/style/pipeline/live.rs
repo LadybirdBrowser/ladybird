@@ -618,7 +618,7 @@ impl Live {
             .note_moved(transaction.style_inputs.iter().map(|&(node, _)| node));
         self.kept_hidden_records
             .note_left(changes.iter().filter_map(|&(node, change)| match change {
-                ElementChange::Relations(_, None) => Some(node),
+                ElementChange::Relations { new: None, .. } => Some(node),
                 _ => None,
             }));
         if transaction.has_no_element_inputs() && changes.is_empty() && transaction.rule_changes.is_empty() {
@@ -628,7 +628,10 @@ impl Live {
             .extend(transaction.style_inputs.iter().map(|&(node, _)| node));
         self.kept_hidden
             .extend(changes.iter().filter_map(|&(node, change)| match change {
-                ElementChange::ArrivingFacts | ElementChange::Id(..) => Some(node),
+                ElementChange::Relations {
+                    arriving_facts: true, ..
+                }
+                | ElementChange::Id(..) => Some(node),
                 _ => None,
             }));
         self.note_rule_changes(state, &transaction.rule_changes);
@@ -1205,7 +1208,7 @@ impl Live {
         };
         for &(node, change) in element_changes {
             match change {
-                ElementChange::Relations(old, new) => {
+                ElementChange::Relations { old, new, .. } => {
                     let old_parent = old.and_then(|relations| relations.parent);
                     let new_parent = new.and_then(|relations| relations.parent);
                     match (old, new) {
@@ -1273,7 +1276,6 @@ impl Live {
                     }
                 }
                 // An element arriving is restyled with its descendants.
-                ElementChange::ArrivingFacts => self.hints.add(node, RESTYLE_SELF | RESTYLE_DESCENDANTS),
                 ElementChange::State(fact) => add_trigger(by_element, node, Trigger::State(fact)),
                 ElementChange::Feature(feature) => {
                     match feature {
@@ -2012,7 +2014,7 @@ impl Live {
                 .into_iter()
                 .all(|id| id.is_none() || untested(Trigger::Id(id))),
             ElementChange::State(fact) => untested(Trigger::State(fact)),
-            ElementChange::Relations(..) | ElementChange::ArrivingFacts => false,
+            ElementChange::Relations { .. } => false,
             ElementChange::Feature(feature) => match feature {
                 LocalFeatureKey::Class(class) => untested(Trigger::Class(class)),
                 LocalFeatureKey::Attribute(name) => {
