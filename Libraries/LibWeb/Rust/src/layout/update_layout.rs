@@ -21,10 +21,12 @@ use super::tree_mutation::{HostWorkDue, OwedHostWork};
 use super::tree_plan::GeneratedImage;
 use super::{ArenaHandle, LayoutNodeArena};
 use crate::abort_on_panic;
+use crate::css::computed_value_views::StyleRecordGroups;
 use crate::css::css_pixels::CssPixelPoint;
 use crate::css::style::engine_calls::{has_size_containers_needing_evaluation_after_layout, with_engine};
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::StyleValueData;
+use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::painting::host::FfiNodeIdentity;
 use crate::painting::recording_slot::FlightLicense;
@@ -221,6 +223,8 @@ pub struct FfiLayoutUpdateHostCallbacks {
     attach_generated_image: extern "C" fn(*mut c_void, NodeSlotId, *const c_void),
     /// Attaches the image resources a box's style asks for.
     attach_style_resources: extern "C" fn(*mut c_void, &BegunRead, NodeSlotId, FfiStyleImageFacts),
+    /// Loads the style images of an element's box directly when the row needs no layout node.
+    attach_style_images: extern "C" fn(*mut c_void, NodeSlotId, *const StyleRecordGroups, &NodeCell),
 }
 
 /// What the loop needs to know about the document at one point in time. Every host call can
@@ -353,13 +357,10 @@ impl FfiLayoutUpdateHostCallbacks {
         (self.record_stabilization_bound_failure)(self.context, read)
     }
 
-    /// Whether attaching the style resources of `row`, whose style holds what `images` says, would do nothing: its
-    /// style holds no image, its kind takes no paint facts from its element, it has no layout node that could hold
-    /// what an earlier style asked for, and its element has no image map.
-    ///
-    /// OPTIMIZATION: Attaching makes the row's layout node, and that is all it does for almost every box of a
-    ///               document. A row keeps doing without one until something asks for it.
-    fn style_owes_box_nothing(
+    /// A box that takes no paint facts from its element can do without a layout node even when its style
+    /// holds images. The row owns its image observers, and a layout node made later binds to the same row.
+    fn try_attach_style_resources_without_shell(
+        &self,
         main_thread: &MainThread,
         host: &DocumentHost,
         read: &BegunRead,
@@ -368,23 +369,41 @@ impl FfiLayoutUpdateHostCallbacks {
         images: FfiStyleImageFacts,
     ) -> bool {
         let row = facts.id;
-        if images.holds_image_values
-            || node_facts::kind_takes_paint_facts_from_element(facts.kind)
+        if node_facts::kind_takes_paint_facts_from_element(facts.kind)
             || host.host_tables().shells.borrow().contains_key(&row)
         {
             return false;
         }
         // What another record holds says nothing of the one the row has now.
-        if host.row_styles_of(row, read).style_record(row) != images.style_record {
+        let styles = host.row_styles_of(row, read);
+        if styles.style_record(row) != images.style_record {
             return false;
         }
         let is_anonymous = identities.identity_flags(row) & NodeFlag::Anonymous as u32 != 0;
-        let node = identities.style_node(row).filter(|_| !is_anonymous);
-        let image = node.and_then(|node| host.engine_memo().style_nodes.node(node));
-        !image.is_some_and(|image| {
-            image.class_id() == NodeClassId::HTMLImageElement
-                && crate::html::image::associated_map_element(main_thread, image).is_some()
-        })
+        let node = identities
+            .style_node(row)
+            .filter(|_| !is_anonymous)
+            .and_then(|node| host.engine_memo().style_nodes.node(node));
+        if node.is_some_and(|node| {
+            node.class_id() == NodeClassId::HTMLImageElement
+                && crate::html::image::associated_map_element(main_thread, node).is_some()
+        }) {
+            return false;
+        }
+        if !images.holds_image_values {
+            // An earlier style may have installed images that must now be cleared.
+            return !host.host_tables().style_images.borrow().contains_key(&row);
+        }
+        // Only a box whose element is still there takes its background images for that element. Generated
+        // boxes and boxes the document styles for itself resolve their image owner on the layout node.
+        let Some(element) = node.filter(|node| node.is_element() && identities.generated_for(row) == 0) else {
+            return false;
+        };
+        let Some(style) = styles.style(row) else {
+            return false;
+        };
+        (self.attach_style_images)(self.context, row, style.as_ptr(), element.cell());
+        true
     }
 
     /// Hands the boxes the tree builds of the update stamped the image resources they are owed,
@@ -410,7 +429,14 @@ impl FfiLayoutUpdateHostCallbacks {
                     owns_content_replacement_image,
                 } => {
                     if !owns_content_replacement_image
-                        && Self::style_owes_box_nothing(main_thread, host, read, &identities, facts, images)
+                        && self.try_attach_style_resources_without_shell(
+                            main_thread,
+                            host,
+                            read,
+                            &identities,
+                            facts,
+                            images,
+                        )
                     {
                         continue;
                     }
