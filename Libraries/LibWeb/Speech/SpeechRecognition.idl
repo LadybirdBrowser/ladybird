@@ -1,5 +1,5 @@
 // https://wicg.github.io/speech-api/#speechrecognition
-[SecureContext, Exposed=Window, ImplementedIn=Rust]
+[SecureContext, Exposed=Window, LegacyWindowAlias=webkitSpeechRecognition, ImplementedIn=Rust]
 interface SpeechRecognition : EventTarget {
     constructor();
 

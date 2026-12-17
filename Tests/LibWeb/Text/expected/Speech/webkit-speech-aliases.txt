@@ -1,0 +1,7 @@
+Same recognition constructor: true
+Same grammar list constructor: true
+Same event constructor: true
+Same grammar list: true
+data:application/xml,%23JSGF%20V1.0%3B weight=1
+data:application/xml, weight=1
+data:application/xml,a%2Fb's%20%252F weight=0

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const recognition = new webkitSpeechRecognition();
+        const grammars = new webkitSpeechGrammarList();
+        println(`Same recognition constructor: ${webkitSpeechRecognition === SpeechRecognition}`);
+        println(`Same grammar list constructor: ${webkitSpeechGrammarList === SpeechGrammarList}`);
+        println(`Same event constructor: ${webkitSpeechRecognitionEvent === SpeechRecognitionEvent}`);
+
+        grammars.addFromString("#JSGF V1.0;", 1);
+        recognition.grammars = grammars;
+        println(`Same grammar list: ${recognition.grammars === grammars}`);
+
+        grammars.addFromString("");
+        grammars.addFromString("a/b's %2F", 0);
+        for (let i = 0; i < grammars.length; ++i) {
+            const grammar = grammars[i];
+            println(`${grammar.src} weight=${grammar.weight}`);
+        }
+    });
+</script>

@@ -2,13 +2,14 @@ Harness status: OK
 
 Found 9 tests
 
-9 Pass
+6 Pass
+3 Fail
 Pass	SpeechRecognitionError interface should not exist
 Pass	webkitSpeechGrammar interface should not exist
-Pass	webkitSpeechGrammarList interface should not exist
-Pass	webkitSpeechRecognition interface should not exist
+Fail	webkitSpeechGrammarList interface should not exist
+Fail	webkitSpeechRecognition interface should not exist
 Pass	webkitSpeechRecognitionError interface should not exist
-Pass	webkitSpeechRecognitionEvent interface should not exist
+Fail	webkitSpeechRecognitionEvent interface should not exist
 Pass	SpeechRecognition's serviceURI attribute should not exist
 Pass	SpeechRecognitionEvent's interpretation attribute should not exist
 Pass	SpeechRecognitionEvent's emma attribute should not exist
