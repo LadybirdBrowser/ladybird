@@ -1,5 +1,5 @@
-$40f708e3 logical-assignment-register-order.js:2:1
-  Registers: 9
+$912347f4 logical-assignment-register-order.js:2:1
+  Registers: 8
   Blocks:    3
   Constants:
     [0] = Undefined
@@ -8,13 +8,12 @@ block0:
   [   0] Enter
   [   1] Mov dst:reg5, src:Undefined
   [   4] GetGlobal value_feedback:0, dst:reg6, `value`
-  [   c] Mov dst:reg7, src:reg6
-  [   f] JumpFalse condition:reg7, target:block2
+  [   c] JumpFalse condition:reg6, target:block2
 
 block1:
-  [  15] NewFunction dst:reg7, shared_function_data_index:0 (value)
-  [  1a] SetGlobal `value`, src:reg7
+  [  12] NewFunction dst:reg6, shared_function_data_index:0 (value)
+  [  17] SetGlobal `value`, src:reg6
 
 block2:
-  [  20] Mov dst:reg5, src:reg7
-  [  23] End value:reg5
+  [  1d] Mov dst:reg5, src:reg6
+  [  20] End value:reg5
