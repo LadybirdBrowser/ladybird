@@ -16,5 +16,10 @@
             const style = getComputedStyle(target, pseudo);
             println(`${pseudo}: --own ${style.getPropertyValue("--own")}, --inherited ${style.getPropertyValue("--inherited")}, color ${style.color}`);
         }
+        const after = document.styleSheets[0].cssRules[2];
+        after.style.content = '"generated"';
+        println(`with content: ${target.offsetHeight > 0}, --own ${getComputedStyle(target, "::after").getPropertyValue("--own")}`);
+        after.style.removeProperty("content");
+        println(`without content: ${target.offsetHeight > 0}, --own ${getComputedStyle(target, "::after").getPropertyValue("--own")}`);
     });
 </script>
