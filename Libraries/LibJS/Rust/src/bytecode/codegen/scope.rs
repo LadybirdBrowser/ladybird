@@ -72,10 +72,18 @@ pub(super) enum Identifier {
 enum Location {
     Slot(Operand),
     Environment,
-    Outer,
+    Outer {
+        is_global: bool,
+    },
     /// The arguments object of a function that reads only `arguments.length` and `arguments[key]` of it, which its frame
     /// answers without the object.
     Frame,
+}
+
+impl Location {
+    fn is_outer(self) -> bool {
+        matches!(self, Self::Outer { .. })
+    }
 }
 
 /// A binding of the function being generated, or what a free name means.
@@ -84,7 +92,6 @@ struct Binding {
     name: Name,
     location: Location,
     kind: Option<DeclarationKind>,
-    is_global: bool,
     /// The block that declares it.
     block: BlockId,
     /// The binding of the same name that this one hides.
@@ -106,7 +113,6 @@ impl Binding {
             name,
             location,
             kind,
-            is_global: false,
             block: BlockId::default(),
             shadowed: None,
             is_catch_parameter: false,
@@ -718,7 +724,7 @@ impl Generator<'_> {
             let scope = &mut self.context.scope;
             let existing = scope
                 .binding_of(early.name)
-                .filter(|&binding| scope.binding(binding).location != Location::Outer);
+                .filter(|&binding| !scope.binding(binding).location.is_outer());
             match existing {
                 Some(parameter) if scope.binding(parameter).in_parameters => {
                     self.add_var_of_parameter(parameter, early.is_captured);
@@ -1276,7 +1282,7 @@ impl Generator<'_> {
                     || scope
                         .bindings
                         .iter()
-                        .any(|binding| matches!(binding.location, Location::Environment | Location::Outer))));
+                        .any(|binding| matches!(binding.location, Location::Environment | Location::Outer { .. }))));
         if needs_variable_environment {
             self.note_creates_environment();
             self.keeps_own_environments = true;
@@ -1330,7 +1336,7 @@ impl Generator<'_> {
         if let Some(index) = existing {
             let binding = self.context.scope.binding(index);
             // NB: This one got its place when the code around it started.
-            if binding.block == block && binding.location != Location::Outer && binding.kind == Some(kind) {
+            if binding.block == block && !binding.location.is_outer() && binding.kind == Some(kind) {
                 return self.identifier_of_binding(index);
             }
         }
@@ -1355,7 +1361,7 @@ impl Generator<'_> {
         while let Some(index) = next {
             let binding = self.context.scope.binding(index);
             if binding.block == BlockId::default() {
-                if binding.location != Location::Outer {
+                if !binding.location.is_outer() {
                     if binding.in_parameters {
                         let is_captured = self.next_binding_is_captured();
                         let var = self.add_var_of_parameter(index, is_captured);
@@ -1402,22 +1408,22 @@ impl Generator<'_> {
         let initialized = binding.kind == Some(DeclarationKind::Var)
             || ((matches!(binding.location, Location::Slot(_)) || !scope.is_in_with())
                 && (binding.has_value_from_start || scope.is_initialized_at(id, scope.nested_functions.len())));
-        if let Location::Slot(slot) = binding.location {
-            return Identifier::Local {
+        match binding.location {
+            Location::Slot(slot) => Identifier::Local {
                 name,
                 slot,
                 is_const: binding.kind == Some(DeclarationKind::Const),
                 initialized,
-            };
+            },
+            Location::Outer { is_global: true } if !scope.is_in_with() => Identifier::Global(name),
+            location => {
+                debug_assert!(
+                    location != Location::Frame,
+                    "the frame only answers for arguments.length and arguments[key]"
+                );
+                Identifier::Environment { name, initialized }
+            }
         }
-        debug_assert!(
-            binding.location != Location::Frame,
-            "the frame only answers for arguments.length and arguments[key]"
-        );
-        if binding.is_global && !scope.is_in_with() {
-            return Identifier::Global(name);
-        }
-        Identifier::Environment { name, initialized }
     }
 
     /// What a reference to `name` is at this point of the code.
@@ -1442,10 +1448,9 @@ impl Generator<'_> {
                     && !self.knows_binding_of_identifier(identifier)
             }
         };
-        self.context.scope.add_binding(Binding {
-            is_global,
-            ..Binding::new(name, Location::Outer, None)
-        })
+        self.context
+            .scope
+            .add_binding(Binding::new(name, Location::Outer { is_global }, None))
     }
 
     fn resolve_free_name(&mut self, name: Name) -> BindingId {
@@ -1466,10 +1471,12 @@ impl Generator<'_> {
         // NB: The name a function expression has for itself is in an environment that goes unnoticed from out there.
         let unshadowed =
             !outer.is_inside_scope_with_eval() && !self.is_own_function_name(name) && !self.has_direct_eval();
-        self.context.scope.add_binding(Binding {
+        let location = Location::Outer {
             is_global: unshadowed && outer.is_global(),
+        };
+        self.context.scope.add_binding(Binding {
             has_value_from_start: unshadowed && outer.is_initialized(),
-            ..Binding::new(name, Location::Outer, outer.declaration_kind())
+            ..Binding::new(name, location, outer.declaration_kind())
         })
     }
 
@@ -1592,7 +1599,7 @@ impl Generator<'_> {
             let scope = &mut self.context.scope;
             let binding = scope
                 .binding_of(name)
-                .filter(|&id| scope.binding(id).location != Location::Outer);
+                .filter(|&id| !scope.binding(id).location.is_outer());
             let Some(binding) = binding else {
                 if has_direct_eval {
                     let mut resolution = Resolution::default();
@@ -1765,7 +1772,7 @@ impl Generator<'_> {
         };
         let outer_binding = self.context.scope.binding(outer);
         if outer_binding.block != BlockId::default()
-            || outer_binding.location == Location::Outer
+            || outer_binding.location.is_outer()
             || outer_binding.is_parameter
             || !matches!(outer_binding.kind, Some(DeclarationKind::Var))
         {
