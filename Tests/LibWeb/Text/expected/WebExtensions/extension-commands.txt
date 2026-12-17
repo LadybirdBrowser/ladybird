@@ -1,0 +1,10 @@
+toggle: "Toggle", ""
+toggle: "Changed", "Ctrl+T"
+Unknown command "unknown"
+Invalid command shortcut
+toggle: "Changed", ""
+toggle: "Toggle", ""
+toggle, _execute_action, _execute_page_action
+toggle: "" to "Ctrl+T"
+toggle: "Ctrl+T" to ""
+toggle: "" to "Alt+Shift+D"

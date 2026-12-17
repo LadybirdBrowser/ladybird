@@ -1,0 +1,14 @@
+{
+    "manifest_version": 3,
+    "name": "Commands",
+    "version": "1",
+    "permissions": ["activeTab", "sidePanel"],
+    "action": {},
+    "side_panel": { "default_path": "panel.html" },
+    "commands": {
+        "toggle": { "description": "Toggle" },
+        "_execute_action": {},
+        "_execute_page_action": {}
+    },
+    "web_accessible_resources": [{ "resources": ["page.html"], "matches": ["<all_urls>"] }]
+}

@@ -416,6 +416,7 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
 /// The longest JSON of the arguments of the function of the namespace, or none if the Hub has no such function.
 fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
     match (namespace, function) {
+        ("commands", "getAll" | "reset" | "update") => Some(SMALL_ARGUMENTS_LENGTH),
         ("runtime", "getPlatformInfo" | "openOptionsPage") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: Each character of the URL may take six bytes of JSON, as an escape.
         ("runtime", "setUninstallURL") => Some(6 * MAX_UNINSTALL_URL_LENGTH + 16),

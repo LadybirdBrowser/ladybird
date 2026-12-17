@@ -946,6 +946,45 @@ pub unsafe extern "C" fn web_extensions_registry_forget(
 }
 
 /// # Safety
+/// The caller lends the strings and the registry for the call. Each callback copies its string before returning.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_command_request(
+    registry: &mut ExtensionRegistry,
+    id: FfiBytes,
+    function: FfiBytes,
+    arguments: FfiBytes,
+    ctx: *mut c_void,
+    on_answer: OnString,
+    on_change: OnString,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (id, function, arguments) = unsafe {
+            (
+                id.to_string_lossy(),
+                function.to_string_lossy(),
+                arguments.to_string_lossy(),
+            )
+        };
+        let result = api::read_arguments("commands", &function, &arguments)
+            .and_then(|args| registry.commands.request(&id, &function, &args));
+        match result {
+            Ok((answer, change)) => {
+                report(ctx, on_answer, &answer.to_string());
+                if let Some(change) = change {
+                    report(ctx, on_change, &json!([change]).to_string());
+                }
+                true
+            }
+            Err(error) => {
+                report(ctx, on_answer, &error);
+                false
+            }
+        }
+    })
+}
+
+/// # Safety
 /// `registry` must be live, and `id` must lend its bytes for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_registry_is_pinned_to_toolbar(

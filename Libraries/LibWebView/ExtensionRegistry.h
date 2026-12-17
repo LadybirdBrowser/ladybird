@@ -131,6 +131,12 @@ public:
     // --forget-extension.
     ErrorOr<void, String> forget(StringView id);
 
+    struct CommandResponse {
+        String result;
+        String change;
+    };
+    ErrorOr<CommandResponse, String> command_request(StringView id, StringView function, StringView arguments);
+
     // Whether the toolbar button of the extension with the ID shows in the toolbar, rather than only in the extensions
     // menu. Each one does until the user takes it off.
     bool is_pinned_to_toolbar(StringView id) const;

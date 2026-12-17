@@ -17,7 +17,7 @@ notifications.getAll(): resolves {}
 notifications events: true
 contextMenus.onClicked: true
 commands.getAll(): resolves [{"name":"lock","description":"Lock the extension","shortcut":""}]
-commands.update(): rejects commands.update() is not supported
+commands.update(): rejects Unknown command "x"
 commands.onCommand: true
 windows.WINDOW_ID_NONE: -1, WINDOW_ID_CURRENT: -2
 windows.getCurrent(): the tab's window true, normal, normal, incognito false

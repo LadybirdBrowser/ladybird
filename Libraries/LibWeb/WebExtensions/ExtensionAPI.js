@@ -313,6 +313,8 @@
     const settingChangeEvents = new MapConstructor();
     // The functions that only throw that a permission is missing, which a permission change replaces.
     const missingPermissionFunctions = new WeakSetConstructor();
+    const onCommand = makeEvent();
+    const onCommandChanged = makeEvent();
     const onActionClicked = makeEvent();
     const onPanelOpened = makeEvent();
     const onPanelClosed = makeEvent();
@@ -1540,6 +1542,10 @@
             dispatchEvent(onStartup, []);
             return;
         }
+        if (text === "commands.onChanged") {
+            dispatchEvent(onCommandChanged, JSONParse(json));
+            return;
+        }
         if (bootstrap.action !== null && text === `${bootstrap.action}.onClicked`) {
             // NB: The Hub asks whether a page listens, to note a click that nothing hears.
             dispatchClick(id, onActionClicked, JSONParse(json));
@@ -2493,27 +2499,14 @@
         }
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/commands
-        // NB: A stub. The commands of the manifest have no shortcuts, so none is ever run, and none can be given one.
         if (manifest.commands !== null && typeof manifest.commands === "object") {
-            const commands = ObjectEntries(manifest.commands);
+            const command = hubFunctions("commands");
             api.commands = {
-                getAll: stubFunction(takesCallbacks, () => {
-                    const result = [];
-                    for (let i = 0; i < commands.length; ++i) {
-                        const command = commands[i][1];
-                        const description = command !== null && typeof command === "object" ? command.description : "";
-                        result[i] = {
-                            name: commands[i][0],
-                            description: localizedManifestString(description),
-                            shortcut: "",
-                        };
-                    }
-                    return result;
-                }),
-                update: notSupported(isChrome, "commands.update"),
-                reset: stubFunction(isChrome, nothing),
-                onCommand: makeEvent().event,
-                onChanged: makeEvent().event,
+                getAll: command("getAll", () => []),
+                update: command("update", firstArgument, nothing, isChrome),
+                reset: command("reset", firstArgument, nothing, isChrome),
+                onCommand: onCommand.event,
+                onChanged: onCommandChanged.event,
             };
         }
 
