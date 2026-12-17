@@ -32,7 +32,7 @@ static Vector<Optional<ExtensionActionState>> shown_states(Extension const& exte
 {
     Vector<Optional<ExtensionActionState>> states;
     states.append(extension.action_state({}));
-    for (auto tab_id : ExtensionTabs::tab_ids()) {
+    for (auto tab_id : ExtensionTabs::tab_ids_of(extension)) {
         if (is_shown(tab_id))
             states.append(extension.action_state(tab_id));
     }
@@ -88,12 +88,13 @@ ErrorOr<Optional<String>, String> handle_sidebar_request(Extension& extension, O
                     window = current_window;
                 else if (*window_id >= 0)
                     window = *window_id;
-                if (!window.has_value() || !ExtensionTabs::active_tab_of(*window).has_value())
+                auto active_tab = window.has_value() ? ExtensionTabs::active_tab_of(*window) : Optional<ViewImplementation&> {};
+                if (!active_tab.has_value() || !ExtensionTabs::is_tab_of(extension, *active_tab))
                     return MUST(String::formatted("No window with id: {}.", *window_id));
             }
             if (tab_id.has_value()) {
                 auto tab = ViewImplementation::find_view_by_id(*tab_id);
-                auto owner = tab.has_value() && ExtensionTabs::is_tab(*tab) ? ExtensionTabs::window_id_of(*tab) : Optional<u64> {};
+                auto owner = tab.has_value() && ExtensionTabs::is_tab_of(extension, *tab) ? ExtensionTabs::window_id_of(*tab) : Optional<u64> {};
                 if (!owner.has_value())
                     return MUST(String::formatted("No tab with id: {}.", *tab_id));
                 if (window.has_value() && window != owner)
@@ -138,7 +139,7 @@ ErrorOr<Optional<String>, String> handle_sidebar_request(Extension& extension, O
         TRY(app.open_extension_sidebar(*window, extension));
         return Optional<String> {};
     }
-    auto tab_ids = ExtensionTabs::tab_ids();
+    auto tab_ids = ExtensionTabs::tab_ids_of(extension);
     auto answer = extension.handle_action_request(namespace_name, function_name, arguments_json, tab_ids);
     if (answer.is_error)
         return move(answer.value);
@@ -159,7 +160,7 @@ void handle_request(WebContentPage& page, Extension& extension, Web::HTML::Cross
         page.async_deliver_extension_api_response(document_id, {}, request_id, {}, settings.serialized());
         return;
     }
-    auto tab_ids = ExtensionTabs::tab_ids();
+    auto tab_ids = ExtensionTabs::tab_ids_of(extension);
     auto states_before = shown_states(extension);
     auto answer = extension.handle_action_request(namespace_name, function_name, arguments_json, tab_ids);
     if (answer.is_error)
@@ -225,7 +226,7 @@ ErrorOr<void, String> toggle_sidebar(ViewImplementation& tab, StringView extensi
 {
     auto extension = loaded_extension(extension_id);
     auto window = ExtensionTabs::window_id_of(tab);
-    if (!extension || !ExtensionTabs::is_tab(tab) || !window.has_value()
+    if (!extension || !ExtensionTabs::is_tab_of(*extension, tab) || !window.has_value()
         || (!extension->has_sidebar() && !(extension->has_browser_action() && extension->opens_sidebar_on_click()))
         || !extension->sidebar_state(tab.view_id()).has_value())
         return "The extension has no toolbar button"_string;
@@ -242,6 +243,8 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
         return "No extension has this ID"_string;
     if (!ExtensionTabs::is_tab(tab))
         return "Only a tab has the toolbar buttons of extensions"_string;
+    if (!extension->may_run_in(tab.is_private()))
+        return "The extension does not run in private browsing"_string;
     if (!ExtensionTabs::tab_json(*extension, tab).has_value())
         return "The tab is in no window yet"_string;
     auto state = extension->action_state(tab.view_id());
@@ -265,7 +268,7 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
     auto event_name = MUST(String::formatted("{}.onClicked", *extension->action_namespace()));
     auto arguments = MUST(String::formatted("[{},{{\"modifiers\":[],\"button\":0}}]", *tab_json));
     ClickAwaitingListeners click { .token = Extension::allocate_event_token(), .event_name = event_name, .awaited_documents = {} };
-    WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
+    WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
         click.awaited_documents.set(document_id, &page);
         page.note_extension_click(document_id, click.token);
         page.async_deliver_extension_event(document_id, {}, click.token, event_name, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);

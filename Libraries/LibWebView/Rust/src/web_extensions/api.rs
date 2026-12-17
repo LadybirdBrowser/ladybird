@@ -86,7 +86,8 @@ fn system_languages(languages: &str) -> Vec<&str> {
 /// What the pages of the extension need from their start, as JSON, from which the renderer builds their API: the
 /// extension's ID, the base of its URLs, its manifest and the permissions it asks for, its messages in the user's
 /// locale, what the browser is, and the quotas of its storage if it may use storage.
-pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -> String {
+/// What the API of the extension is built from, in a session that is private or not.
+pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo, incognito: bool) -> String {
     let permissions = &extension.manifest.permissions;
     let storage = if permissions.has("storage") {
         storage::quota_constants()
@@ -114,6 +115,9 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -
         "permissions": { "api": extension.manifest.permissions.api, "hosts": extension.manifest.permissions.hosts },
         // NB: The names of the settings of the privacy and browserSettings APIs that the extension may read.
         "settings": browser_settings::names(permissions),
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extension/inIncognitoContext
+        "incognito": incognito,
+        "privateBrowsingAllowed": extension.private_browsing_allowed,
     })
     .to_string()
 }

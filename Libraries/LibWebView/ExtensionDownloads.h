@@ -22,4 +22,8 @@ void handle_request(WebContentPage&, Extension const&, Web::HTML::CrossProcessId
 // NB: The downloads that the extension started keep running, as they are the user's files, but no longer belong to it.
 void extension_did_unload(String const& extension_uuid);
 
+// The private session with the ID ended or was reset, so the extensions forget its downloads, as they hear with
+// downloads.onErased.
+void private_session_did_end(u64 private_session_id);
+
 }

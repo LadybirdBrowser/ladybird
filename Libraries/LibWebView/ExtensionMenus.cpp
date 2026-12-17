@@ -86,7 +86,7 @@ static Vector<ExtensionMenu> build(ViewImplementation& view, String context_json
     ShownMenu shown { .context_json = context_json, .items = {}, .menus = {} };
     Vector<ExtensionMenu> menus;
     for (auto const& extension : Application::extension_registry().extensions()) {
-        if (!extension->is_loaded() || (only_extension_id.has_value() && extension->id() != *only_extension_id))
+        if (!extension->is_loaded() || !extension->may_run_in(view.is_private()) || (only_extension_id.has_value() && extension->id() != *only_extension_id))
             continue;
         auto items = JsonValue::from_string(extension->menu_items_json(context_json));
         if (items.is_error() || !items.value().is_array() || items.value().as_array().is_empty())
@@ -128,16 +128,15 @@ static Vector<ExtensionMenu> build(ViewImplementation& view, String context_json
 
 bool shows_extension_items(ViewImplementation const& view)
 {
-    // NB: Extensions do not run in private windows, so they add nothing to their menus.
-    return view.is_private() == IsPrivate::No && ExtensionTabs::is_tab(view);
+    return ExtensionTabs::is_tab(view);
 }
 
 bool shows_selection_items(ViewImplementation const& view)
 {
     if (!shows_extension_items(view))
         return false;
-    return any_of(Application::extension_registry().extensions(), [](auto const& extension) {
-        return extension->is_loaded() && extension->has_selection_menu_items();
+    return any_of(Application::extension_registry().extensions(), [&](auto const& extension) {
+        return extension->is_loaded() && extension->may_run_in(view.is_private()) && extension->has_selection_menu_items();
     });
 }
 
@@ -244,7 +243,8 @@ static ErrorOr<void, String> click_item(ViewImplementation& view, u64 item_id, u
     if (!item.has_value())
         return "The menu has no such item"_string;
     auto extension = loaded_extension(item->extension_id);
-    if (!extension)
+    // NB: The user may have let the extension out of private windows since the menu was made.
+    if (!extension || !extension->may_run_in(view.is_private()))
         return "The extension of the item is gone"_string;
     auto info_json = extension->click_menu_item(item->item_id_json, shown->context_json, view.url());
     if (!info_json.has_value())
@@ -270,7 +270,7 @@ static ErrorOr<void, String> click_item(ViewImplementation& view, u64 item_id, u
     auto owner_arguments = MUST(String::formatted("[{},{},true]", object.serialized(), tab_json.value_or("null"_string)));
     auto event_name = "menus.onClicked"_string;
     auto token = Extension::allocate_event_token();
-    WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
+    WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
         page.note_extension_click(document_id, token);
         page.async_deliver_extension_event(document_id, {}, token, event_name, document_id == onclick_document ? owner_arguments : arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
     return {};

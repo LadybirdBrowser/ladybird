@@ -1683,8 +1683,9 @@ void BrowserWindow::sync_session_tab_order()
 
 void BrowserWindow::report_window_to_hub(Optional<u64> moved_view_id)
 {
-    // NB: Nothing of a private window reaches extensions, and a window that closes says nothing after that.
-    if (m_is_private == WebView::IsPrivate::Yes || m_reported_closing_to_hub || !m_tabs_container)
+    // NB: A window that closes says nothing after that. The Hub tells of a private window only to the extensions that run
+    //     in private windows.
+    if (m_reported_closing_to_hub || !m_tabs_container)
         return;
     // NB: A window that is not shown yet has no bounds of its own yet, so it is reported first as it shows.
     if (!isVisible() && !m_closing_for_hub)
@@ -1701,6 +1702,7 @@ void BrowserWindow::report_window_to_hub(Optional<u64> moved_view_id)
     auto report = report_without_tabs();
     report.is_popup = m_is_popup_window == IsPopupWindow::Yes;
     report.is_closing = m_closing_for_hub;
+    report.is_private = m_is_private == WebView::IsPrivate::Yes;
     // NB: The Hub keeps no more tabs of a window than a report holds, so the report holds those that come first.
     auto count = min(static_cast<size_t>(m_tabs_container->count()), WebView::WindowReport::max_view_count);
     report.view_ids.ensure_capacity(count);

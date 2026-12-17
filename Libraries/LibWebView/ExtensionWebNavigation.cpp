@@ -206,6 +206,7 @@ static Optional<ExtensionNavigation> navigation_of(CanonicalNavigable const& nav
         return {};
     ExtensionNavigation navigation;
     navigation.tab_id = view->view_id();
+    navigation.is_private = view->is_private() == IsPrivate::Yes;
     navigation.frame_id = navigable.extension_frame_id();
     if (auto const* parent = navigable.parent())
         navigation.parent_frame_id = parent->extension_frame_id();
@@ -219,11 +220,11 @@ static void fire(StringView event_name, ExtensionNavigation const& navigation, O
 {
     auto full_event_name = MUST(String::formatted("webNavigation.{}", event_name));
     for (auto const& extension : Application::extension_registry().extensions()) {
-        if (!extension->uses_web_navigation())
+        if (!extension->uses_web_navigation() || !extension->may_run_in(navigation.is_private ? IsPrivate::Yes : IsPrivate::No))
             continue;
         Vector<Web::HTML::CrossProcessId> documents;
         HashMap<Web::HTML::CrossProcessId, NonnullRefPtr<WebContentPage>> pages;
-        WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
+        WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
             documents.append(document_id);
             pages.set(document_id, page); }, WebContentPage::IncludeDocumentsToCommit::Yes);
         // NB: A listener may inject into an about:blank or about:srcdoc document through the document that it inherits
@@ -236,7 +237,7 @@ static void fire(StringView event_name, ExtensionNavigation const& navigation, O
         // NB: Only an active document is waited for: one that is yet to commit may never run its listeners.
         HashTable<Web::HTML::CrossProcessId> active_documents;
         if (awaits_recipients)
-            WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage&, Web::HTML::CrossProcessId document_id) { active_documents.set(document_id); });
+            WebContentPage::for_each_extension_document(*extension, [&](WebContentPage&, Web::HTML::CrossProcessId document_id) { active_documents.set(document_id); });
         extension->for_each_web_navigation_recipient(event_name, navigation, documents, [&](Web::HTML::CrossProcessId document_id, String arguments_json) {
             auto page = pages.get(document_id);
             if (!page.has_value())
@@ -270,23 +271,23 @@ static void fire(StringView event_name, CanonicalNavigable const& navigable, URL
     fire(event_name, *navigation, held_parser_start_token);
 }
 
-// NB: Extensions put nothing into the documents of private sessions, into the browser's own pages, or into those of a
-//     process that hosts a frame of an extension, and need not act before their scripts run.
+// NB: Extensions put nothing into the browser's own pages, or into those of a process that hosts a frame of an extension,
+//     and need not act before their scripts run. Only those that run in private sessions put anything into theirs.
 bool hold_parser_start(Web::HTML::CrossProcessId operation_id, CanonicalNavigable const& navigable, WebContentPage& page, CanonicalDocument const& document)
 {
     if (!s_an_extension_uses_web_navigation)
         return false;
-    if (page.client().is_private() == IsPrivate::Yes || page.client().hosted_extension_uuid().has_value() || document.is_the_browsers_own() || document.creation_url() == URL::about_error())
+    if (page.client().hosted_extension_uuid().has_value() || document.is_the_browsers_own() || document.creation_url() == URL::about_error())
         return false;
     auto navigation = navigation_of(navigable, document.creation_url());
     if (!navigation.has_value())
         return false;
     auto principal_url = ExtensionContentScripts::principal_url_of(navigable, document.origin());
     auto holds = any_of(Application::extension_registry().extensions(), [&](auto const& extension) {
-        if (!extension->uses_web_navigation())
+        if (!extension->uses_web_navigation() || !extension->may_run_in(page.client().is_private()))
             return false;
         Vector<Web::HTML::CrossProcessId> documents;
-        WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage&, Web::HTML::CrossProcessId document_id) { documents.append(document_id); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+        WebContentPage::for_each_extension_document(*extension, [&](WebContentPage&, Web::HTML::CrossProcessId document_id) { documents.append(document_id); }, WebContentPage::IncludeDocumentsToCommit::Yes);
         return extension->holds_parser_start(document.creation_url(), principal_url, navigation->tab_id, documents);
     });
     if (!holds)
@@ -494,7 +495,7 @@ void handle_frames_request(WebContentPage& page, Extension const& extension, Web
     }
     Vector<ExtensionFrame> frames;
     if (auto view = tab_id.has_value() ? ViewImplementation::find_view_by_id(*tab_id) : OptionalNone {};
-        view.has_value() && ExtensionTabs::is_tab(*view) && view->has_traversable()) {
+        view.has_value() && ExtensionTabs::is_tab_of(extension, *view) && view->has_traversable()) {
         view->traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
             auto frame = navigation_of(navigable, navigable.active_document_url());
             if (frame.has_value())

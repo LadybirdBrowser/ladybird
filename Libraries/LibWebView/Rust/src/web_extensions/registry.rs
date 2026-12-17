@@ -7,7 +7,7 @@
 //! The extensions that are loaded, each from an unpacked directory or from a packed one.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -296,6 +296,8 @@ pub struct Extension {
     pub previous_version: Option<String>,
     /// The optional permissions that the user granted the extension, which `manifest.permissions` has too.
     pub granted_optional_permissions: Permissions,
+    /// Whether the extension runs in private windows, which the user decides. It stays the same while it is loaded.
+    pub private_browsing_allowed: bool,
 }
 
 // Where an extension loaded from, and the ID that it was given, if any, so that it can load again from there.
@@ -818,6 +820,7 @@ impl Extension {
             is_new_to_profile,
             previous_version,
             granted_optional_permissions: Permissions::default(),
+            private_browsing_allowed: false,
         })
     }
 
@@ -973,6 +976,10 @@ pub struct ExtensionRegistry {
     /// The optional permissions that the user granted extensions that are not installed, by ID, which are kept for as
     /// long as the browser runs.
     session_grants: HashMap<String, Permissions>,
+    /// The extensions that are not installed that may run in private windows, by ID, for as long as the browser runs.
+    session_private_browsing: HashSet<String>,
+    /// The loaded extensions whose manifest keeps them out of private windows, by ID.
+    private_browsing_refused: HashSet<String>,
 }
 
 #[derive(Debug)]
@@ -981,6 +988,7 @@ struct InstalledGrants {
     version: String,
     update_time: u64,
     grants: Grants,
+    incognito_not_allowed: bool,
 }
 
 #[derive(Debug)]
@@ -1159,6 +1167,8 @@ impl ExtensionRegistry {
             install_generations: HashMap::new(),
             forgotten_origins: Vec::new(),
             session_grants: HashMap::new(),
+            session_private_browsing: HashSet::new(),
+            private_browsing_refused: HashSet::new(),
         }
     }
 
@@ -1230,7 +1240,12 @@ impl ExtensionRegistry {
         self.load_sources.insert(extension.id.clone(), source);
         browser_settings::did_load(&extension.id);
         let mut extension = extension;
+        if extension.manifest.incognito_not_allowed {
+            self.private_browsing_refused.insert(extension.id.clone());
+            self.session_private_browsing.remove(&extension.id);
+        }
         if !is_installed {
+            extension.private_browsing_allowed = self.session_private_browsing.contains(&extension.id);
             let granted = self.session_grants.get(&extension.id).cloned().unwrap_or_default();
             // NB: Grants that this version does not name as optional are forgotten, so that a later one that names
             //     them again does not get them back unasked.
@@ -1320,8 +1335,45 @@ impl ExtensionRegistry {
         Ok(delta)
     }
 
+    /// Lets the extension with the ID run in private windows, or stops it, which the browser does by loading it again if
+    /// it is loaded. The installed extension keeps that in the list of installed extensions, and another one for as long
+    /// as the browser runs. Nothing changes for an extension whose manifest keeps it out of private windows.
+    pub fn set_private_browsing_allowed(&mut self, id: &str, allowed: bool) -> Result<InstalledChange, String> {
+        if allowed && self.is_private_browsing_refused(id) {
+            return Err(format!(
+                "The extension with the ID {id} does not run in private windows"
+            ));
+        }
+        if self.loaded_installed.contains_key(id) || !self.loaded_versions.contains_key(id) {
+            self.installed.set_private_browsing_allowed(id, allowed)?;
+        } else if allowed {
+            self.session_private_browsing.insert(id.to_owned());
+        } else {
+            self.session_private_browsing.remove(id);
+        }
+        Ok(if self.loaded_versions.contains_key(id) {
+            InstalledChange::ReloadNow
+        } else {
+            InstalledChange::Done
+        })
+    }
+
+    /// Whether the manifest of the extension with the ID keeps it out of private windows: that of the loaded version, or
+    /// else that of the installed package. A package that cannot be read keeps it out too.
+    pub fn is_private_browsing_refused(&self, id: &str) -> bool {
+        if self.loaded_versions.contains_key(id) {
+            return self.private_browsing_refused.contains(id);
+        }
+        self.installed_entry(id).is_some_and(|installed| {
+            self.read_installed_manifest(installed)
+                .ok()
+                .is_none_or(|(_, refused)| refused)
+        })
+    }
+
     pub fn did_unload(&mut self, id: &str) {
         browser_settings::did_unload(id);
+        self.private_browsing_refused.remove(id);
         self.loaded_versions.remove(id);
         self.loaded_installed.remove(id);
     }
@@ -1337,6 +1389,7 @@ impl ExtensionRegistry {
         //     so that a failure leaves the ID to be forgotten again.
         self.toolbar_pins.set_pinned(id, true)?;
         self.session_grants.remove(id);
+        self.session_private_browsing.remove(id);
         forget_with(
             &mut self.uuids,
             self.storage_root.as_ref(),
@@ -1562,6 +1615,7 @@ impl ExtensionRegistry {
         let previous_version = extension.previous_version.clone();
         let approved_hosts = extension.approved_hosts.clone();
         let granted_permissions = extension.granted_permissions.clone();
+        let private_browsing_allowed = extension.private_browsing_allowed;
         // NB: The package in the profile was installed with this ID, so another one means it was changed since.
         let digest = extension.package_digest.clone();
         let verified_id = extension.verified_id.clone();
@@ -1583,6 +1637,14 @@ impl ExtensionRegistry {
                 self.installed_warnings.push(error);
             }
         }
+        // NB: As other browsers do, a version whose manifest keeps it out of private windows loses what the user allowed.
+        if private_browsing_allowed
+            && loaded.manifest.incognito_not_allowed
+            && let Err(error) = self.installed.set_private_browsing_allowed(id, false)
+        {
+            self.installed_warnings.push(error);
+        }
+        loaded.private_browsing_allowed = private_browsing_allowed && !loaded.manifest.incognito_not_allowed;
         self.loaded_installed.insert(id.to_owned(), update_time);
         // NB: The UUID of an installed extension is bound as the user accepts the install, before it first loads, so the
         //     list tells whether it is new to the profile, or updated. Only the browser that owns the profile installs,
@@ -1878,6 +1940,11 @@ impl ExtensionRegistry {
     // What the installed extension was granted, as its package in the profile tells, read as it loads but with its
     // UUID kept in memory only.
     fn grants_of_installed(&self, installed: &InstalledExtension) -> Result<Grants, String> {
+        self.read_installed_manifest(installed).map(|(grants, _)| grants)
+    }
+
+    /// What the package of the installed extension grants, and whether its manifest keeps it out of private windows.
+    fn read_installed_manifest(&self, installed: &InstalledExtension) -> Result<(Grants, bool), String> {
         // NB: A package in the profile changes only as it is installed again. Another browser of the profile that does
         //     that gives it another update time.
         if let Some(known) = self.installed_grants.borrow().get(&installed.id)
@@ -1885,7 +1952,7 @@ impl ExtensionRegistry {
             && known.version == installed.version
             && known.update_time == installed.update_time
         {
-            return Ok(known.grants.clone());
+            return Ok((known.grants.clone(), known.incognito_not_allowed));
         }
         let path = self
             .installed
@@ -1917,9 +1984,10 @@ impl ExtensionRegistry {
                 version: installed.version.clone(),
                 update_time: installed.update_time,
                 grants: grants.clone(),
+                incognito_not_allowed: manifest.incognito_not_allowed,
             },
         );
-        Ok(grants)
+        Ok((grants, manifest.incognito_not_allowed))
     }
 
     /// What the installed extension with the ID may do, in plain words, as its package in the profile tells.
@@ -3819,6 +3887,33 @@ mod tests {
             Some((id.to_owned(), InstalledChange::LoadNow))
         );
         assert!(registry.installed()[0].extension.enabled);
+    }
+
+    #[test]
+    fn a_disabled_extension_whose_manifest_keeps_it_out_of_private_windows_is_not_allowed_there() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let id = "installed@example.com";
+        let not_allowed = INSTALLED_V1.replace(r#""version": "1","#, r#""version": "1", "incognito": "not_allowed","#);
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", &not_allowed))
+            .unwrap();
+        registry.answer_install(request, true, 1).unwrap();
+        registry.set_installed_enabled(id, false).unwrap();
+        assert!(registry.is_private_browsing_refused(id));
+        assert!(registry.set_private_browsing_allowed(id, true).is_err());
+        assert!(!registry.installed()[0].extension.private_browsing_allowed);
+
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "v2.xpi", INSTALLED_V2))
+            .unwrap();
+        registry.answer_install(request, true, 2).unwrap();
+        assert!(!registry.is_private_browsing_refused(id));
+        assert_eq!(
+            registry.set_private_browsing_allowed(id, true).unwrap(),
+            InstalledChange::Done
+        );
     }
 
     #[test]

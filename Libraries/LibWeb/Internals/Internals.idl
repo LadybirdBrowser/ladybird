@@ -435,6 +435,9 @@ interface Internals {
     // Unloads the extension with the ID, as disabling it would. Resolves with the empty string once it is unloaded, or
     // with why it was not.
     Promise<DOMString> unloadExtension(DOMString id);
+    // Lets the extension with the ID run in private windows, or not, as the user would, which loads it again. Resolves
+    // with the empty string once it loaded again, or with why it did not.
+    Promise<DOMString> setExtensionPrivateBrowsingAllowed(DOMString id, boolean allowed);
     // Resolves with the URL that opens once the user removes the loaded extension with the ID, or the empty string.
     Promise<DOMString> extensionUninstallURL(DOMString id);
     // The next prompt that asks the user whether the loaded extension with the ID gets optional permissions is answered

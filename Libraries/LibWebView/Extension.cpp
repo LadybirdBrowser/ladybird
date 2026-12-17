@@ -16,6 +16,7 @@
 #include <LibURL/Parser.h>
 #include <LibURL/Site.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/BrowsingSession.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionRegistry.h>
@@ -75,6 +76,7 @@ Extension::Extension(FFI::FfiExtension* extension)
     if (info.options_url_path.length != 0)
         m_options_url_path = string_of(info.options_url_path);
     m_is_new_to_profile = info.is_new_to_profile;
+    m_private_browsing_allowed = info.private_browsing_allowed;
     if (info.was_updated)
         m_previous_version = string_of(info.previous_version);
     // NB: The path is one that the manifest parser made, so it parses as it is.
@@ -88,6 +90,11 @@ Extension::Extension(FFI::FfiExtension* extension)
     });
 }
 
+bool Extension::may_run_in(IsPrivate is_private) const
+{
+    return is_private == IsPrivate::No || m_private_browsing_allowed;
+}
+
 void Extension::permissions_did_change(Badge<ExtensionRegistry>)
 {
     read_permission_state();
@@ -99,9 +106,11 @@ void Extension::read_permission_state()
     m_has_side_panel_permission = info.has_side_panel_permission;
     m_uses_web_requests = info.uses_web_requests;
     m_uses_web_navigation = info.uses_web_navigation;
-    FFI::web_extensions_extension_api_bootstrap(m_extension, bytes_of(BROWSER_NAME ""sv), bytes_of(BROWSER_VERSION ""sv), &m_api_bootstrap_json, [](void* context, FFI::FfiBytes json) {
-        *static_cast<String*>(context) = string_of(json);
-    });
+    for (auto* bootstrap_json : { &m_api_bootstrap_json, &m_private_api_bootstrap_json }) {
+        FFI::web_extensions_extension_api_bootstrap(m_extension, bytes_of(BROWSER_NAME ""sv), bytes_of(BROWSER_VERSION ""sv), bootstrap_json == &m_private_api_bootstrap_json, bootstrap_json, [](void* context, FFI::FfiBytes json) {
+            *static_cast<String*>(context) = string_of(json);
+        });
+    }
 }
 
 bool Extension::has_selection_menu_items() const
@@ -620,13 +629,14 @@ static bool cookie_jar_counts_as_secure(FFI::FfiBytes url_bytes)
     return url.has_value() && HTTP::Cookie::denotes_secure_connection(*url);
 }
 
-ExtensionCookiesAnswer Extension::handle_cookies_request(StringView function_name, StringView arguments_json, StringView cookies_json, ReadonlySpan<u64> tab_ids) const
+ExtensionCookiesAnswer Extension::handle_cookies_request(StringView function_name, StringView arguments_json, StringView cookies_json, ReadonlySpan<u64> tab_ids, Optional<ReadonlySpan<u64>> private_tab_ids, IsPrivate caller) const
 {
     // NB: A page of the extension can still send requests after the extension is unloaded.
     if (!m_extension)
         return { .kind = ExtensionCookiesAnswer::Kind::Error, .value = "The extension is not loaded"_string, .cookie_json = {} };
     ExtensionCookiesAnswer answer;
-    FFI::web_extensions_extension_cookies_request(m_extension, bytes_of(function_name), bytes_of(arguments_json), bytes_of(cookies_json), tab_ids.data(), tab_ids.size(), partition_site_of, cookie_jar_counts_as_secure, &answer, [](void* context, FFI::FfiCookiesAnswerKind kind, FFI::FfiBytes value, FFI::FfiBytes cookie) {
+    auto open_private_tab_ids = private_tab_ids.value_or({});
+    FFI::web_extensions_extension_cookies_request(m_extension, bytes_of(function_name), bytes_of(arguments_json), bytes_of(cookies_json), tab_ids.data(), tab_ids.size(), private_tab_ids.has_value(), open_private_tab_ids.data(), open_private_tab_ids.size(), caller == IsPrivate::Yes, partition_site_of, cookie_jar_counts_as_secure, &answer, [](void* context, FFI::FfiCookiesAnswerKind kind, FFI::FfiBytes value, FFI::FfiBytes cookie) {
         auto& answer = *static_cast<ExtensionCookiesAnswer*>(context);
         switch (kind) {
         case FFI::FfiCookiesAnswerKind::Result:
@@ -704,7 +714,7 @@ static i64 ffi_total_size(Optional<u64> total_size)
     return total_size.has_value() && *total_size <= static_cast<u64>(NumericLimits<i64>::max()) ? static_cast<i64>(*total_size) : -1;
 }
 
-Optional<String> Extension::download_created(u64 id, StringView url, StringView path, Optional<u64> total_size, Vector<u64>& evicted_ids) const
+Optional<String> Extension::download_created(u64 id, StringView url, StringView path, Optional<u64> total_size, Optional<u64> private_session_id, Vector<u64>& evicted_ids) const
 {
     if (!m_extension)
         return {};
@@ -713,7 +723,7 @@ Optional<String> Extension::download_created(u64 id, StringView url, StringView 
         Vector<u64>& evicted_ids;
     } context { {}, evicted_ids };
     FFI::web_extensions_extension_downloads_created(
-        m_extension, id, bytes_of(url), bytes_of(path), ffi_total_size(total_size), &context,
+        m_extension, id, bytes_of(url), bytes_of(path), ffi_total_size(total_size), private_session_id.value_or(0), &context,
         [](void* context, FFI::FfiBytes string) {
             static_cast<Context*>(context)->json = string_of(string);
         },
@@ -743,6 +753,17 @@ Optional<String> Extension::download_changed(u64 id, DownloadState state, String
         *static_cast<Optional<String>*>(context) = string_of(string);
     });
     return json;
+}
+
+Vector<u64> Extension::forget_private_downloads(u64 private_session_id) const
+{
+    Vector<u64> ids;
+    if (m_extension) {
+        FFI::web_extensions_extension_downloads_forget_private(m_extension, private_session_id, &ids, [](void* context, u64 id) {
+            static_cast<Vector<u64>*>(context)->append(id);
+        });
+    }
+    return ids;
 }
 
 bool Extension::download_erased(u64 id) const
@@ -928,10 +949,10 @@ bool Extension::has_host_permission(URL::URL const& url) const
     return m_extension && FFI::web_extensions_extension_has_host_permission(m_extension, bytes_of(serialized_url.bytes_as_string_view()));
 }
 
-bool Extension::web_request_holds_at_start(StringView event_name, URL::URL const& url, StringView resource_type) const
+bool Extension::web_request_holds_at_start(StringView event_name, URL::URL const& url, StringView resource_type, IsPrivate is_private) const
 {
     auto serialized_url = url.serialize();
-    return m_extension && FFI::web_extensions_extension_web_request_holds_at_start(m_extension, bytes_of(event_name), bytes_of(serialized_url.bytes_as_string_view()), bytes_of(resource_type));
+    return m_extension && FFI::web_extensions_extension_web_request_holds_at_start(m_extension, bytes_of(event_name), bytes_of(serialized_url.bytes_as_string_view()), bytes_of(resource_type), is_private == IsPrivate::Yes);
 }
 
 bool Extension::clear_primed_web_request_listeners()
@@ -1037,6 +1058,7 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
         .request_body_bytes = request_body_bytes ? bytes_of(StringView { request_body_bytes->bytes() }) : FFI::FfiBytes {},
         .request_body_size = request.request_body.has_value() ? request.request_body->size : 0,
         .request_body_error = bytes_of(request_body_error),
+        .incognito = request.is_private,
     };
     FFI::web_extensions_extension_web_request_recipients(m_extension, bytes_of(event_name), &ffi_request, document_ids.data(), documents.size(), const_cast<void*>(static_cast<void const*>(&callback)), [](void* context, u64 namespace_id, u64 local_id, bool blocking, FFI::FfiBytes arguments_json) {
         auto const& callback = *static_cast<Function<void(Web::HTML::CrossProcessId, bool, String)> const*>(context);
@@ -1184,15 +1206,19 @@ static FFI::FfiTab ffi_tab_of(ExtensionTab const& tab)
         .url = bytes_of(tab.url),
         .title = bytes_of(tab.title),
         .fav_icon_url = bytes_of(tab.favicon_url),
+        .incognito = tab.is_private,
     };
 }
 
-static Vector<FFI::FfiTab> ffi_tabs_of(ReadonlySpan<ExtensionTab> tabs)
+// The tabs that an extension sees, which are those outside private windows unless it runs in them.
+static Vector<FFI::FfiTab> ffi_tabs_of(ReadonlySpan<ExtensionTab> tabs, bool private_browsing_allowed)
 {
     Vector<FFI::FfiTab> ffi_tabs;
     ffi_tabs.ensure_capacity(tabs.size());
-    for (auto const& tab : tabs)
-        ffi_tabs.unchecked_append(ffi_tab_of(tab));
+    for (auto const& tab : tabs) {
+        if (!tab.is_private || private_browsing_allowed)
+            ffi_tabs.unchecked_append(ffi_tab_of(tab));
+    }
     return ffi_tabs;
 }
 
@@ -1204,7 +1230,7 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         action.string = "The extension is not loaded"_string;
         return action;
     }
-    auto ffi_tabs = ffi_tabs_of(tabs);
+    auto ffi_tabs = ffi_tabs_of(tabs, m_private_browsing_allowed);
     ExtensionTabsAction action;
     FFI::web_extensions_extension_handle_tabs_request(m_extension, bytes_of(function_name), bytes_of(arguments_json), ffi_tabs.data(), ffi_tabs.size(), &windows, sender_tab_id.value_or(0), sender_window_id.value_or(0), &action, [](void* context, FFI::FfiTabsAction const* ffi_action) {
         auto& action = *static_cast<ExtensionTabsAction*>(context);
@@ -1329,6 +1355,7 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         if (ffi_action->window_state >= 0)
             action.window_state = static_cast<WindowState>(ffi_action->window_state);
         action.is_popup = ffi_action->is_popup;
+        action.is_private = ffi_action->is_private;
         Array<Optional<i32>*, 4> bounds { &action.left, &action.top, &action.width, &action.height };
         for (size_t index = 0; index < bounds.size(); ++index) {
             if (ffi_action->bounds_given & (1 << index))
@@ -1364,7 +1391,7 @@ String Extension::tab_json(ExtensionTab const& tab) const
 
 Optional<String> Extension::tab_updated_event_arguments(ExtensionTab const& tab, ExtensionTabChanges changes) const
 {
-    if (!m_extension)
+    if (!m_extension || (tab.is_private && !m_private_browsing_allowed))
         return {};
     Optional<String> arguments;
     auto ffi_tab = ffi_tab_of(tab);
@@ -1378,7 +1405,7 @@ void Extension::for_each_placement_event(FFI::FfiPlacementEvent const& event, Re
 {
     if (!m_extension)
         return;
-    auto ffi_tabs = ffi_tabs_of(tabs);
+    auto ffi_tabs = ffi_tabs_of(tabs, m_private_browsing_allowed);
     FFI::web_extensions_extension_placement_event(m_extension, &event, ffi_tabs.data(), ffi_tabs.size(), &windows, const_cast<Function<void(StringView, String const&)>*>(&callback), [](void* context, FFI::FfiBytes name, FFI::FfiBytes arguments) {
         (*static_cast<Function<void(StringView, String const&)>*>(context))(StringView { name.data, name.length }, string_of(arguments));
     });
@@ -1459,8 +1486,7 @@ bool Extension::may_inject_into(URL::URL const& url, Optional<URL::URL> const& p
 
 void Extension::grant_active_tab(ViewImplementation const& tab) const
 {
-    // NB: Extensions see no tab of a private session.
-    if (!m_extension || !ExtensionTabs::is_tab(tab))
+    if (!m_extension || !ExtensionTabs::is_tab_of(*this, tab))
         return;
     auto url = tab.url().serialize();
     (void)FFI::web_extensions_extension_grant_active_tab(m_extension, tab.view_id(), bytes_of(url));
@@ -1474,7 +1500,12 @@ void Extension::tab_did_change(u64 tab_id, Optional<URL::URL> const& url) const
     FFI::web_extensions_extension_tab_did_change(m_extension, tab_id, bytes_of(serialized_url), !url.has_value());
 }
 
-Optional<Web::WebExtensions::ContentScriptsOfExtension> Extension::content_scripts_of_document(URL::URL const& url, Optional<URL::URL> const& principal_url, bool is_top_level) const
+String const& Extension::api_bootstrap_json(IsPrivate is_private) const
+{
+    return is_private == IsPrivate::Yes ? m_private_api_bootstrap_json : m_api_bootstrap_json;
+}
+
+Optional<Web::WebExtensions::ContentScriptsOfExtension> Extension::content_scripts_of_document(URL::URL const& url, Optional<URL::URL> const& principal_url, bool is_top_level, IsPrivate is_private) const
 {
     if (!m_extension)
         return {};
@@ -1486,7 +1517,7 @@ Optional<Web::WebExtensions::ContentScriptsOfExtension> Extension::content_scrip
         {
             .extension_uuid = m_uuid,
             .extension_load_serial = m_load_serial,
-            .api_bootstrap_json = m_api_bootstrap_json,
+            .api_bootstrap_json = api_bootstrap_json(is_private),
             .style_sheets = {},
             .user_style_sheets = {},
             .document_start_scripts = {},

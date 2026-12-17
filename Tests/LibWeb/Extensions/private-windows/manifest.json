@@ -1,0 +1,9 @@
+{
+    "manifest_version": 2,
+    "name": "Private windows test extension",
+    "version": "1.0",
+    "permissions": ["tabs", "cookies", "webRequest", "<all_urls>"],
+    "content_scripts": [{ "matches": ["*://*/*private-windows-target*"], "js": ["content.js"] }],
+    "options_ui": { "page": "options.html" },
+    "web_accessible_resources": ["page.html", "page.js"]
+}

@@ -337,6 +337,7 @@ public:
     GC::Ref<WebIDL::Promise> load_test_extension(Utf16String const& name);
     GC::Ref<WebIDL::Promise> answer_next_extension_permission_prompt(Utf16String const& id, Utf16String const& answer);
     GC::Ref<WebIDL::Promise> unload_extension(Utf16String const& id);
+    GC::Ref<WebIDL::Promise> set_extension_private_browsing_allowed(Utf16String const& id, bool allowed);
     GC::Ref<WebIDL::Promise> forget_extension_and_load_again(Utf16String const& id);
     GC::Ref<WebIDL::Promise> extension_uninstall_url(Utf16String const& id);
     GC::Ref<WebIDL::Promise> restart_extension_as_at_browser_start(Utf16String const& id);

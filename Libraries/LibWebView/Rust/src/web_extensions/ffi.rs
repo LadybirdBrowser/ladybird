@@ -254,7 +254,8 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         .options_ui
         .as_ref()
         .and_then(|options| popup::popup_file_url_path(&extension, &options.page).ok());
-    let tabs = TabAccess::new(&extension.manifest, extension.flavor, &extension.uuid);
+    let mut tabs = TabAccess::new(&extension.manifest, extension.flavor, &extension.uuid);
+    tabs.private_browsing_allowed = extension.private_browsing_allowed;
     let content_scripts = ContentScripts::new(extension.content_scripts.iter().map(|script| &script.entry));
     let action = ActionState::new(&extension);
     let mut extension = FfiExtension {
@@ -378,11 +379,15 @@ fn permissions_did_change(registry: &ExtensionRegistry, ffi_extension: &mut FfiE
         permissions.has("menus") || permissions.has("contextMenus"),
         || Some(ExtensionMenus::new(button_context)),
     );
-    ffi_extension.cookies = CookieAccess::new(&extension.manifest);
+    ffi_extension.cookies = CookieAccess::new(&extension.manifest).map(|mut access| {
+        access.private_browsing_allowed = extension.private_browsing_allowed;
+        access
+    });
     // NB: An extension that loses the downloads permission forgets its downloads, which keep running for the user.
     if !permissions.has("downloads") {
         ffi_extension.downloads = ExtensionDownloads::default();
     }
+    ffi_extension.downloads.private_browsing_allowed = extension.private_browsing_allowed;
     // NB: An extension that loses the sessions permission loses the session IDs that it was given.
     if !permissions.has("sessions") {
         ffi_extension.session_ids = SessionIds::default();
@@ -796,6 +801,8 @@ pub unsafe extern "C" fn web_extensions_registry_installed(
                     "removalPending": state.is_removal_pending,
                     "installTime": extension.install_time,
                     "updateTime": extension.update_time,
+                    "privateBrowsingAllowed": extension.private_browsing_allowed,
+                    "privateBrowsingRefused": registry.is_private_browsing_refused(&extension.id),
                 })
             })
             .collect();
@@ -872,6 +879,23 @@ pub unsafe extern "C" fn web_extensions_registry_set_installed_enabled(
         // SAFETY: The caller lends the bytes.
         let id = unsafe { id.to_string_lossy() };
         change_or_report(registry.set_installed_enabled(&id, enabled), ctx, on_error)
+    })
+}
+
+/// # Safety
+/// `registry` must be live, `id` must lend its bytes for the call, and `on_error` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_set_private_browsing_allowed(
+    registry: &mut ExtensionRegistry,
+    id: FfiBytes,
+    allowed: bool,
+    ctx: *mut c_void,
+    on_error: OnString,
+) -> FfiInstalledChange {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let id = unsafe { id.to_string_lossy() };
+        change_or_report(registry.set_private_browsing_allowed(&id, allowed), ctx, on_error)
     })
 }
 
@@ -1010,6 +1034,7 @@ pub struct FfiExtensionInfo {
     pub was_updated: bool,
     /// The version that ran before the update, if the extension was updated.
     pub previous_version: FfiBytes,
+    pub private_browsing_allowed: bool,
 }
 
 /// # Safety
@@ -1039,6 +1064,7 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
             is_new_to_profile: inner.is_new_to_profile,
             was_updated: inner.previous_version.is_some(),
             previous_version: bytes(inner.previous_version.as_deref().unwrap_or("")),
+            private_browsing_allowed: inner.private_browsing_allowed,
         }
     })
 }
@@ -1212,6 +1238,7 @@ pub unsafe extern "C" fn web_extensions_extension_api_bootstrap(
     extension: &FfiExtension,
     browser_name: FfiBytes,
     browser_version: FfiBytes,
+    incognito: bool,
     ctx: *mut c_void,
     on_bootstrap: OnString,
 ) {
@@ -1225,7 +1252,7 @@ pub unsafe extern "C" fn web_extensions_extension_api_bootstrap(
         report(
             ctx,
             on_bootstrap,
-            &api::bootstrap(&extension.extension, &extension.base_url, &browser),
+            &api::bootstrap(&extension.extension, &extension.base_url, &browser, incognito),
         );
     });
 }
@@ -1549,9 +1576,10 @@ pub enum FfiCookiesAnswerKind {
     Remove,
 }
 
-/// Runs the function of the cookies API with the arguments, a JSON array, on the cookies of the jar, a JSON list of
-/// what cookies::JarCookie::from_json() reads. `tab_ids` are the tabs that extensions see. Calls `on_answer` with what
-/// the Hub does, a JSON value or an error, and for a cookie to set or remove, its JSON.
+/// Runs the function of the cookies API with the arguments, a JSON array, on the cookies of the jars, a JSON list of
+/// what cookies::JarCookie::from_json() reads. `tab_ids` are the tabs of the default store, and `private_tab_ids` those
+/// of the private one if `has_private_store`, see cookies::Stores. Calls `on_answer` with what the Hub does, a JSON value
+/// or an error, and for a cookie to set or remove, its JSON.
 ///
 /// # Safety
 /// `extension` must be live, the bytes and the IDs must be lent for the call, and `site_of`, `is_secure` and `on_answer`
@@ -1564,6 +1592,10 @@ pub unsafe extern "C" fn web_extensions_extension_cookies_request(
     cookies_json: FfiBytes,
     tab_ids: *const u64,
     tab_count: usize,
+    has_private_store: bool,
+    private_tab_ids: *const u64,
+    private_tab_count: usize,
+    caller_is_private: bool,
     site_of: SiteOf,
     is_secure: IsSecureUrl,
     ctx: *mut c_void,
@@ -1571,12 +1603,13 @@ pub unsafe extern "C" fn web_extensions_extension_cookies_request(
 ) {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes and the IDs.
-        let (function, arguments_json, cookies_json, tab_ids) = unsafe {
+        let (function, arguments_json, cookies_json, tab_ids, private_tab_ids) = unsafe {
             (
                 function.to_string_lossy(),
                 arguments_json.to_string_lossy(),
                 cookies_json.to_string_lossy(),
                 ak::slice_from_raw_parts(tab_ids, tab_count),
+                ak::slice_from_raw_parts(private_tab_ids, private_tab_count),
             )
         };
         let now = alarms::now();
@@ -1591,7 +1624,11 @@ pub unsafe extern "C" fn web_extensions_extension_cookies_request(
                 &function,
                 &arguments,
                 &JarCookie::list_from_json(&cookies_json, now),
-                tab_ids,
+                &cookies::Stores {
+                    tab_ids,
+                    private_tab_ids: has_private_store.then_some(private_tab_ids),
+                    caller_is_private,
+                },
                 now,
                 &JarRules {
                     site_of: &|url| site_by(site_of, url),
@@ -1711,7 +1748,8 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_request(
             Ok(downloads::Outcome::Result(value)) => (FfiDownloadsAnswerKind::Result, value.to_string(), false),
             Ok(downloads::Outcome::Start(request)) => (
                 FfiDownloadsAnswerKind::Start,
-                serde_json::json!({ "url": request.url, "filename": request.filename }).to_string(),
+                serde_json::json!({ "url": request.url, "filename": request.filename, "incognito": request.incognito })
+                    .to_string(),
                 request.save_as,
             ),
             Ok(downloads::Outcome::Cancel(id)) => (FfiDownloadsAnswerKind::Cancel, id.to_string(), false),
@@ -1737,6 +1775,7 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_created(
     url: FfiBytes,
     filename: FfiBytes,
     total_bytes: i64,
+    private_session: u64,
     ctx: *mut c_void,
     on_json: OnString,
     on_evicted: unsafe extern "C" fn(ctx: *mut c_void, id: u64),
@@ -1745,9 +1784,11 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_created(
         // SAFETY: The caller lends the bytes.
         let (url, filename) = unsafe { (url.to_string_lossy(), filename.to_string_lossy()) };
         let total_bytes = u64::try_from(total_bytes).ok();
-        let (item, evicted) = extension
-            .downloads
-            .created(id, &url, &filename, total_bytes, alarms::now());
+        let private_session = (private_session != 0).then_some(private_session);
+        let (item, evicted) =
+            extension
+                .downloads
+                .created(id, &url, &filename, total_bytes, private_session, alarms::now());
         report(ctx, on_json, &item.to_string());
         for id in evicted {
             // SAFETY: The caller passes a callback for `ctx`.
@@ -1817,6 +1858,25 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_changed(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_downloads_erase(extension: &mut FfiExtension, id: u64) -> bool {
     abort_on_panic(|| extension.downloads.erase(id))
+}
+
+/// The private session with the ID ended: forgets its downloads, and calls `on_id` with the ID of each.
+///
+/// # Safety
+/// `extension` must be live, and `on_id` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_downloads_forget_private(
+    extension: &mut FfiExtension,
+    private_session: u64,
+    ctx: *mut c_void,
+    on_id: unsafe extern "C" fn(ctx: *mut c_void, id: u64),
+) {
+    abort_on_panic(|| {
+        for id in extension.downloads.forget_private(private_session) {
+            // SAFETY: The caller passes a callback for `ctx`.
+            unsafe { on_id(ctx, id) };
+        }
+    });
 }
 
 /// The save dialog of a download() with saveAs closed. Returns whether the download may start.
@@ -2328,6 +2388,7 @@ pub struct FfiWebRequest {
     pub request_body_bytes: FfiBytes,
     pub request_body_size: u64,
     pub request_body_error: FfiBytes,
+    pub incognito: bool,
 }
 
 /// A header of a request or a response.
@@ -2502,7 +2563,8 @@ pub unsafe extern "C" fn web_extensions_extension_may_filter_response(
     })
 }
 
-/// Whether a blocking listener of the last session matches the event of the request to the URL, of the type.
+/// Whether a blocking listener of the last session matches the event of the request to the URL, of the type, of a
+/// private session or not.
 ///
 /// # Safety
 /// `extension` must be live, and the strings must lend their bytes for the call.
@@ -2512,6 +2574,7 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_holds_at_start(
     event: FfiBytes,
     url: FfiBytes,
     resource_type: FfiBytes,
+    incognito: bool,
 ) -> bool {
     abort_on_panic(|| {
         let Some(web_requests) = extension.web_requests.as_ref() else {
@@ -2525,7 +2588,7 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_holds_at_start(
                 resource_type.to_string_lossy(),
             )
         };
-        web_requests.holds_at_start(&event, &url, &resource_type)
+        web_requests.holds_at_start(&event, &url, &resource_type, incognito)
     })
 }
 
@@ -2706,6 +2769,7 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
             redirect_url: (!redirect_url.is_empty()).then_some(redirect_url.as_str()),
             error: (!error.is_empty()).then_some(error.as_str()),
             request_body: request_body.as_ref(),
+            incognito: request.incognito,
         };
         for recipient in web_requests.recipients(&event, &request) {
             let (namespace_id, local_id) = recipient.document;
@@ -2865,6 +2929,7 @@ pub struct FfiTab {
     pub title: FfiBytes,
     /// Empty if the tab has no favicon.
     pub fav_icon_url: FfiBytes,
+    pub incognito: bool,
 }
 
 /// The strings of a tab that the C++ side lends.
@@ -2904,6 +2969,7 @@ impl FfiTab {
             url: &strings.url,
             title: &strings.title,
             fav_icon_url: (!strings.fav_icon_url.is_empty()).then_some(strings.fav_icon_url.as_str()),
+            incognito: self.incognito,
         }
     }
 }
@@ -2932,6 +2998,7 @@ pub struct FfiWindowReport {
     pub current: i64,
     /// The view of the tab that the user moved, or 0.
     pub moved_view_id: u64,
+    pub is_private: bool,
 }
 
 /// Where a tab is, see window_model::Placement.
@@ -2973,6 +3040,8 @@ pub struct FfiPlacementEvent {
     /// The position that a tab moved to.
     pub to_index: u32,
     pub is_window_closing: bool,
+    /// Whether the event is of a private tab or window, which only extensions that run in private windows hear of.
+    pub is_private: bool,
 }
 
 impl FfiPlacementEvent {
@@ -2985,6 +3054,7 @@ impl FfiPlacementEvent {
             position: 0,
             to_index: 0,
             is_window_closing: false,
+            is_private: false,
         }
     }
 
@@ -3102,10 +3172,14 @@ impl FfiPlacementEvent {
 
 type OnPlacementEvent = unsafe extern "C" fn(ctx: *mut c_void, event: &FfiPlacementEvent);
 
-fn report_placement_events(ctx: *mut c_void, on_event: OnPlacementEvent, events: &[Event]) {
+fn report_placement_events(model: &WindowModel, ctx: *mut c_void, on_event: OnPlacementEvent, events: &[Event]) {
     for event in events {
+        let ffi_event = FfiPlacementEvent {
+            is_private: model.is_private_event(event),
+            ..FfiPlacementEvent::from_event(event)
+        };
         // SAFETY: The caller of the function that reports passes a callback for `ctx`.
-        unsafe { on_event(ctx, &FfiPlacementEvent::from_event(event)) };
+        unsafe { on_event(ctx, &ffi_event) };
     }
 }
 
@@ -3154,11 +3228,12 @@ pub unsafe extern "C" fn web_extensions_window_model_report(
             slots: view_ids.iter().map(|id| (*id != 0).then_some(*id)).collect(),
             current: usize::try_from(report.current).ok(),
             moved: (report.moved_view_id != 0).then_some(report.moved_view_id),
+            is_private: report.is_private,
         };
         let Some(events) = model.report(report, has_ui, now) else {
             return false;
         };
-        report_placement_events(ctx, on_event, &events);
+        report_placement_events(model, ctx, on_event, &events);
         true
     })
 }
@@ -3174,12 +3249,16 @@ pub extern "C" fn web_extensions_window_model_takes_reports_of(model: &WindowMod
 pub unsafe extern "C" fn web_extensions_window_model_tab_opened(
     model: &mut WindowModel,
     tab_id: u64,
+    is_private: bool,
     has_ui: bool,
     now: u64,
     ctx: *mut c_void,
     on_event: OnPlacementEvent,
 ) {
-    abort_on_panic(|| report_placement_events(ctx, on_event, &model.tab_opened(tab_id, has_ui, now)));
+    abort_on_panic(|| {
+        let events = model.tab_opened(tab_id, is_private, has_ui, now);
+        report_placement_events(model, ctx, on_event, &events);
+    });
 }
 
 /// # Safety
@@ -3193,7 +3272,10 @@ pub unsafe extern "C" fn web_extensions_window_model_tab_closed(
     ctx: *mut c_void,
     on_event: OnPlacementEvent,
 ) {
-    abort_on_panic(|| report_placement_events(ctx, on_event, &model.tab_closed(tab_id, has_ui, now)));
+    abort_on_panic(|| {
+        let events = model.tab_closed(tab_id, has_ui, now);
+        report_placement_events(model, ctx, on_event, &events);
+    });
 }
 
 /// # Safety
@@ -3206,7 +3288,10 @@ pub unsafe extern "C" fn web_extensions_window_model_tick(
     ctx: *mut c_void,
     on_event: OnPlacementEvent,
 ) {
-    abort_on_panic(|| report_placement_events(ctx, on_event, &model.tick(has_ui, now)));
+    abort_on_panic(|| {
+        let events = model.tick(has_ui, now);
+        report_placement_events(model, ctx, on_event, &events);
+    });
 }
 
 /// # Safety
@@ -3220,7 +3305,10 @@ pub unsafe extern "C" fn web_extensions_window_model_forget_window(
     ctx: *mut c_void,
     on_event: OnPlacementEvent,
 ) {
-    abort_on_panic(|| report_placement_events(ctx, on_event, &model.forget_window(key, has_ui, now)));
+    abort_on_panic(|| {
+        let events = model.forget_window(key, has_ui, now);
+        report_placement_events(model, ctx, on_event, &events);
+    });
 }
 
 /// 0 if the model needs no tick.
@@ -3293,19 +3381,27 @@ pub extern "C" fn web_extensions_window_model_focused_window(model: &WindowModel
     })
 }
 
-/// 0 if there is none.
+/// The window that had the focus last of those that an extension sees, see WindowModel::windows_for(). 0 if there is none.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_extensions_window_model_last_focused_window(model: &WindowModel) -> u64 {
-    abort_on_panic(|| windows::last_focused_window_id(model.windows()).unwrap_or(0))
+pub extern "C" fn web_extensions_window_model_last_focused_window(
+    model: &WindowModel,
+    private_browsing_allowed: bool,
+) -> u64 {
+    abort_on_panic(|| windows::last_focused_window_id(&model.windows_for(private_browsing_allowed)).unwrap_or(0))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_window_model_last_focused_window_for_testing(
     model: &WindowModel,
     test_view_id: u64,
+    private_browsing_allowed: bool,
     owns: extern "C" fn(u64, u64) -> bool,
 ) -> u64 {
-    abort_on_panic(|| model.last_focused_window_in(|key| owns(test_view_id, key)).unwrap_or(0))
+    abort_on_panic(|| {
+        model
+            .last_focused_window_in(private_browsing_allowed, |key| owns(test_view_id, key))
+            .unwrap_or(0)
+    })
 }
 
 /// What C++ does for a request of the tabs API, see tabs::Action.
@@ -3401,6 +3497,8 @@ pub struct FfiTabsAction {
     /// The window_model::WindowState that OpenWindow and ChangeWindow give the window, or -1 for none.
     pub window_state: i8,
     pub is_popup: bool,
+    /// Whether OpenWindow opens a private window.
+    pub is_private: bool,
     /// The left, top, width and height of the window, of which those whose bits in `bounds_given` are set are given.
     pub bounds: [i32; 4],
     pub bounds_given: u8,
@@ -3455,10 +3553,11 @@ pub unsafe extern "C" fn web_extensions_extension_placement_event(
             (ffi_tabs, strings_of(ffi_tabs))
         };
         let tabs = tabs_of(ffi_tabs, &strings);
-        for (name, arguments) in extension
-            .tabs
-            .placement_event_arguments(&event.event(), &tabs, model.windows())
-        {
+        for (name, arguments) in extension.tabs.placement_event_arguments(
+            &event.event(),
+            &tabs,
+            &model.windows_for(extension.extension.private_browsing_allowed),
+        ) {
             // SAFETY: The caller passes a callback for `ctx`.
             unsafe {
                 on_event(
@@ -3505,14 +3604,16 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             tab: (sender_tab_id != 0).then_some(sender_tab_id),
             window: (sender_window_id != 0).then_some(sender_window_id),
         };
-        let (mut answer, unknown_tab_ids) =
-            match extension
-                .tabs
-                .handle_request(&function, &arguments_json, &tabs, model.windows(), caller)
-            {
-                Ok(action) => (Ok(action), Vec::new()),
-                Err(error) => (Err(error.message), error.unknown_tab_ids),
-            };
+        let (mut answer, unknown_tab_ids) = match extension.tabs.handle_request(
+            &function,
+            &arguments_json,
+            &tabs,
+            &model.windows_for(extension.extension.private_browsing_allowed),
+            caller,
+        ) {
+            Ok(action) => (Ok(action), Vec::new()),
+            Err(error) => (Err(error.message), error.unknown_tab_ids),
+        };
         if let Ok(tabs::Action::Ui(tabs::UiRequest::MoveTabs(moves))) = &mut answer {
             model.to_strip_positions(moves);
         }
@@ -3589,6 +3690,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             focused: -1,
             window_state: -1,
             is_popup: false,
+            is_private: false,
             bounds: [0; 4],
             bounds_given: 0,
             draw_attention: false,
@@ -3723,9 +3825,11 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                     state,
                     is_popup,
                     bounds,
+                    is_private,
                     ..
                 } => {
                     action.kind = FfiTabsActionKind::OpenWindow;
+                    action.is_private = *is_private;
                     action.window_key = *from_key;
                     action.tab_id = tab_id.unwrap_or(0);
                     action.urls = urls.as_ptr();

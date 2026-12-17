@@ -46,6 +46,8 @@ pub struct DownloadRequest {
     pub filename: Option<String>,
     /// Whether the user picks where the file goes.
     pub save_as: bool,
+    /// Whether the download is one of the private session.
+    pub incognito: bool,
 }
 
 /// The state of a download, as the API names it.
@@ -78,6 +80,8 @@ pub struct Item {
     pub total_bytes: Option<u64>,
     pub start_time: String,
     pub end_time: Option<String>,
+    /// The ID of the private session that the download is one of, if it is private.
+    pub private_session: Option<u64>,
 }
 
 /// What the Hub tells of a download now.
@@ -95,6 +99,8 @@ pub struct ExtensionDownloads {
     items: BTreeMap<u64, Item>,
     /// Whether a save dialog of the extension is open. It counts as a download in progress.
     save_as_pending: bool,
+    /// Whether the extension runs in private windows, and so may start downloads of the private session.
+    pub private_browsing_allowed: bool,
 }
 
 /// Why the name of a file that an extension gives is not one the Hub writes to, if it is not, else the name of the
@@ -184,6 +190,7 @@ fn download_request(
     options: &Map<String, Value>,
     active_downloads: usize,
     save_as_pending: bool,
+    private_browsing_allowed: bool,
 ) -> Result<DownloadRequest, String> {
     let url = optional_string(options, "url")?.ok_or("The url is missing")?;
     if url.len() > MAX_URL_LENGTH {
@@ -206,7 +213,8 @@ fn download_request(
         Some("overwrite") => return Err("conflictAction overwrite is not supported".to_owned()),
         Some(other) => return Err(format!("Invalid enumeration value \"{other}\" for conflictAction")),
     }
-    if optional_bool(options, "incognito")? == Some(true) {
+    let incognito = optional_bool(options, "incognito")?.unwrap_or(false);
+    if incognito && !private_browsing_allowed {
         return Err("private browsing access not allowed".to_owned());
     }
     match optional_string(options, "method")? {
@@ -232,6 +240,7 @@ fn download_request(
         url: url.to_owned(),
         filename,
         save_as,
+        incognito,
     })
 }
 
@@ -328,7 +337,12 @@ impl ExtensionDownloads {
     ) -> Result<Outcome, String> {
         match function {
             "download" => {
-                let request = download_request(details(arguments)?, self.active_count(), self.save_as_pending)?;
+                let request = download_request(
+                    details(arguments)?,
+                    self.active_count(),
+                    self.save_as_pending,
+                    self.private_browsing_allowed,
+                )?;
                 // NB: Only a call with saveAs opens a dialog, and only the end of that dialog clears this.
                 if request.save_as {
                     self.save_as_pending = true;
@@ -400,6 +414,7 @@ impl ExtensionDownloads {
         url: &str,
         filename: &str,
         total_bytes: Option<u64>,
+        private_session: Option<u64>,
         now_ms: f64,
     ) -> (Value, Vec<u64>) {
         // NB: Other browsers keep the whole URL. A data: URL can be megabytes, so the Hub keeps only its start.
@@ -446,6 +461,7 @@ impl ExtensionDownloads {
             total_bytes,
             start_time: iso_time(now_ms),
             end_time: None,
+            private_session,
         };
         let json = item.to_json(false);
         self.items.insert(id, item);
@@ -503,6 +519,20 @@ impl ExtensionDownloads {
     pub fn item(&self, id: u64) -> Option<&Item> {
         self.items.get(&id)
     }
+
+    /// Forgets the downloads of the private session with the ID, which ended, and gives their IDs.
+    pub fn forget_private(&mut self, private_session: u64) -> Vec<u64> {
+        let ids: Vec<u64> = self
+            .items
+            .values()
+            .filter(|item| item.private_session == Some(private_session))
+            .map(|item| item.id)
+            .collect();
+        for id in &ids {
+            self.items.remove(id);
+        }
+        ids
+    }
 }
 
 fn total_size_json(total_bytes: Option<u64>) -> Value {
@@ -530,7 +560,7 @@ impl Item {
             "id": self.id,
             "url": self.url,
             "filename": self.filename,
-            "incognito": false,
+            "incognito": self.private_session.is_some(),
             "danger": "safe",
             "mime": "",
             "startTime": self.start_time,
@@ -664,6 +694,28 @@ mod tests {
     }
 
     #[test]
+    fn only_an_extension_that_runs_in_private_windows_downloads_privately() {
+        let mut downloads = ExtensionDownloads {
+            private_browsing_allowed: true,
+            ..ExtensionDownloads::default()
+        };
+        assert!(matches!(
+            downloads.handle("download", &[json!({ "url": "data:,x", "incognito": true })], &|_| {
+                false
+            }),
+            Ok(Outcome::Start(DownloadRequest { incognito: true, .. }))
+        ));
+        let (item, _) = downloads.created(1, "data:,x", "/d/f", None, Some(7), 0.0);
+        assert_eq!(item["incognito"], true);
+        downloads.created(2, "data:,x", "/d/g", None, None, 0.0);
+        downloads.created(3, "data:,x", "/d/h", None, Some(8), 0.0);
+        // NB: Nothing of a private session stays once it ended, and the private session after it keeps its own.
+        assert_eq!(downloads.forget_private(7), [1]);
+        assert!(downloads.item(1).is_none() && downloads.item(2).is_some() && downloads.item(3).is_some());
+        assert_eq!(downloads.forget_private(8), [3]);
+    }
+
+    #[test]
     fn download_options() {
         assert_eq!(
             start(json!({ "url": "blob:moz-extension://x/y", "filename": "b.html", "saveAs": true })),
@@ -671,6 +723,7 @@ mod tests {
                 url: "blob:moz-extension://x/y".to_owned(),
                 filename: Some("b.html".to_owned()),
                 save_as: true,
+                incognito: false,
             }))
         );
         assert!(matches!(
@@ -724,7 +777,7 @@ mod tests {
     fn active_downloads_are_bounded() {
         let mut downloads = ExtensionDownloads::default();
         for id in 0..MAX_ACTIVE_DOWNLOADS as u64 {
-            downloads.created(id, "data:,", "/d/f", None, 0.0);
+            downloads.created(id, "data:,", "/d/f", None, None, 0.0);
         }
         let options = [json!({ "url": "data:,x" })];
         assert_eq!(
@@ -769,13 +822,13 @@ mod tests {
             Ok(Outcome::Start(_))
         ));
         for id in 0..MAX_ACTIVE_DOWNLOADS as u64 - 1 {
-            downloads.created(id, "data:,", "/d/f", None, 0.0);
+            downloads.created(id, "data:,", "/d/f", None, None, 0.0);
         }
         assert_eq!(
             downloads.handle("download", &[json!({ "url": "data:,x" })], &|_| false),
             Err("Too many downloads are in progress".to_owned())
         );
-        downloads.created(99, "data:,", "/d/f", None, 0.0);
+        downloads.created(99, "data:,", "/d/f", None, None, 0.0);
         assert!(!downloads.save_as_ended());
     }
 
@@ -783,14 +836,14 @@ mod tests {
     fn kept_downloads_are_bounded() {
         let mut downloads = ExtensionDownloads::default();
         for id in 0..(MAX_KEPT_DOWNLOADS as u64 + 5) {
-            downloads.created(id, "data:,", "/d/f", None, 0.0);
+            downloads.created(id, "data:,", "/d/f", None, None, 0.0);
         }
         assert_eq!(downloads.items.len(), MAX_KEPT_DOWNLOADS);
         assert!(downloads.item(0).is_none());
         for id in 0..(MAX_KEPT_DOWNLOADS as u64) {
             downloads.changed(id + 5, &progress(State::Complete, "/d/f", 1, Some(1)), 0.0);
         }
-        let (_, evicted) = downloads.created(2000, "data:,", "/d/f", None, 0.0);
+        let (_, evicted) = downloads.created(2000, "data:,", "/d/f", None, None, 0.0);
         assert_eq!(evicted, [5]);
     }
 
@@ -803,7 +856,7 @@ mod tests {
                 Ok(Outcome::Result(Value::Array(items))) => items[0]["exists"].clone(),
                 other => panic!("{other:?}"),
             };
-        let (created, _) = downloads.created(1, "data:,x", "/d/existing.txt", None, 0.0);
+        let (created, _) = downloads.created(1, "data:,x", "/d/existing.txt", None, None, 0.0);
         assert_eq!(created["exists"], false);
         assert_eq!(exists_of(&mut downloads), false);
         downloads.changed(1, &progress(State::Interrupted, "/d/existing.txt", 0, None), 0.0);
@@ -811,7 +864,7 @@ mod tests {
 
         // NB: The destination is free, and the file is in place once the download completed.
         let mut downloads = ExtensionDownloads::default();
-        downloads.created(1, "data:,x", "/d/free.txt", None, 0.0);
+        downloads.created(1, "data:,x", "/d/free.txt", None, None, 0.0);
         assert_eq!(exists_of(&mut downloads), false);
         let delta = downloads
             .changed(1, &progress(State::Complete, "/d/free.txt", 1, Some(1)), 0.0)
@@ -828,16 +881,16 @@ mod tests {
     fn kept_text_is_bounded() {
         let mut downloads = ExtensionDownloads::default();
         let long_data_url = format!("data:,{}", "x".repeat(MAX_KEPT_DATA_URL_LENGTH * 4));
-        let (json, _) = downloads.created(1, &long_data_url, "/d/f", None, 0.0);
+        let (json, _) = downloads.created(1, &long_data_url, "/d/f", None, None, 0.0);
         assert_eq!(json["url"].as_str().unwrap().len(), MAX_KEPT_DATA_URL_LENGTH);
         let long_url = format!("https://a.example/{}", "x".repeat(MAX_KEPT_BYTES / 4));
-        downloads.created(2, &long_url, "/d/f", None, 0.0);
+        downloads.created(2, &long_url, "/d/f", None, None, 0.0);
         downloads.changed(2, &progress(State::Complete, "/d/f", 1, Some(1)), 0.0);
-        downloads.created(3, &long_url, "/d/f", None, 0.0);
+        downloads.created(3, &long_url, "/d/f", None, None, 0.0);
         downloads.changed(3, &progress(State::Complete, "/d/f", 1, Some(1)), 0.0);
-        downloads.created(4, &long_url, "/d/f", None, 0.0);
+        downloads.created(4, &long_url, "/d/f", None, None, 0.0);
         // NB: Past the budget, the oldest download that ended goes, and the one in progress stays.
-        let (_, evicted) = downloads.created(5, &long_url, "/d/f", None, 0.0);
+        let (_, evicted) = downloads.created(5, &long_url, "/d/f", None, None, 0.0);
         assert_eq!(evicted, [2]);
         assert!(downloads.item(1).is_some());
         let Ok(Outcome::Result(Value::Array(found))) = downloads.handle("search", &[json!({})], &|_| false) else {
@@ -860,8 +913,8 @@ mod tests {
     #[test]
     fn erase_limit_counts_ended_downloads() {
         let mut downloads = ExtensionDownloads::default();
-        downloads.created(1, "data:,", "/d/f", None, 0.0);
-        downloads.created(2, "data:,", "/d/f", None, 0.0);
+        downloads.created(1, "data:,", "/d/f", None, None, 0.0);
+        downloads.created(2, "data:,", "/d/f", None, None, 0.0);
         downloads.changed(2, &progress(State::Complete, "/d/f", 1, Some(1)), 0.0);
         assert_eq!(
             downloads.handle("erase", &[json!({ "limit": 1 })], &|_| false),
@@ -872,7 +925,7 @@ mod tests {
     #[test]
     fn events_and_search() {
         let mut downloads = ExtensionDownloads::default();
-        let (created, _) = downloads.created(7, "data:,x", "/d/a.txt", None, 86_400_000.0 + 1.0);
+        let (created, _) = downloads.created(7, "data:,x", "/d/a.txt", None, None, 86_400_000.0 + 1.0);
         assert_eq!(created["state"], "in_progress");
         assert_eq!(created["startTime"], "1970-01-02T00:00:00.001Z");
         assert_eq!(created["totalBytes"], -1);
@@ -922,7 +975,7 @@ mod tests {
             downloads.handle("cancel", &[json!(7)], &|_| false),
             Ok(Outcome::Result(Value::Null))
         );
-        downloads.created(10, "data:,y", "/d/b.txt", None, 0.0);
+        downloads.created(10, "data:,y", "/d/b.txt", None, None, 0.0);
         assert_eq!(
             downloads.handle("erase", &[json!({})], &|_| false),
             Ok(Outcome::Erase(vec![7]))

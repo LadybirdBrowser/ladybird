@@ -1921,8 +1921,8 @@ static Optional<ExtensionRequestSender> extension_request_sender(WebContentPage 
 void WebContentPage::did_request_extension_resource(URL::URL url, ByteString method, Optional<Web::HTML::CrossProcessId> client_document_id, bool has_origin_of_url_unlike_client, Optional<URL::URL> document_url, Optional<URL::URL> url_that_redirected, ByteString web_request_type, i32 request_id)
 {
     auto extension = Application::extension_registry().extension_for_url(url);
-    // FIXME: Let extensions run in private sessions once the user can allow them to.
-    if (!extension || !HTTP::is_method(method) || client().is_private() == IsPrivate::Yes) {
+    // NB: A page of a private session loads only the files of extensions that run in private sessions.
+    if (!extension || !HTTP::is_method(method) || !extension->may_run_in(client().is_private())) {
         async_handle_extension_resource_return(request_id, {}, {});
         return;
     }
@@ -1963,6 +1963,7 @@ void WebContentPage::did_request_extension_resource(URL::URL url, ByteString met
         async_handle_extension_resource_return(request_id, {}, {});
         return;
     }
+    web_request.is_private = client().is_private() == IsPrivate::Yes;
     ExtensionWebRequests::will_load_extension_resource(move(web_request), m_resource_requester_id, [page = NonnullRefPtr { *this }, extension = extension.release_nonnull(), path = url.serialize_path(), access, requester, request_id](bool may_load) {
         if (!page->is_open())
             return;
@@ -2051,9 +2052,10 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
-    // NB: Extensions keep nothing from private sessions.
-    if (client().is_private() == IsPrivate::Yes && namespace_name.starts_with_bytes("storage."sv)) {
-        async_deliver_extension_api_response(document_id, {}, request_id, "Storage is not available in private browsing"_string, {});
+    // NB: The process of a page of an extension in a private session is private only for one that runs there. A page
+    //     that claims otherwise speaks for no such extension.
+    if (!extension->may_run_in(client().is_private())) {
+        async_deliver_extension_api_response(document_id, {}, request_id, "The extension does not run in private browsing"_string, {});
         return;
     }
 
@@ -2064,49 +2066,19 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
-    // NB: Extensions keep nothing from private sessions, and the scripts that a page registers would outlive it or go
-    //     into the documents of sessions that are not private, so a page in a private session registers none.
-    if (client().is_private() == IsPrivate::Yes
-        && ((namespace_name == "scripting"sv && function_name.is_one_of("registerContentScripts"sv, "updateContentScripts"sv, "unregisterContentScripts"sv))
-            || namespace_name == "contentScripts"sv)) {
-        async_deliver_extension_api_response(document_id, {}, request_id, "Content scripts cannot be registered in private browsing"_string, {});
-        return;
-    }
-
-    // NB: These events tell of tabs and windows, and extensions see no tab of a private session, so the Hub sends none
-    //     of them to a page in a private session.
-    if (client().is_private() == IsPrivate::Yes && function_name == "addListener"sv && namespace_name.is_one_of("webNavigation"sv, "webRequest"sv, "tabs"sv, "windows"sv)) {
-        async_deliver_extension_api_response(document_id, {}, request_id, "The pages of extensions in private windows get no such events"_string, {});
-        return;
-    }
-
-    // NB: As other browsers do for an extension that may not run in private windows, the default store of a private
-    //     page is the private one, which the extension may not use.
     if (namespace_name == "cookies"sv) {
-        if (client().is_private() == IsPrivate::Yes)
-            async_deliver_extension_api_response(document_id, {}, request_id, "Extension disallowed access to the private cookies storeId."_string, {});
-        else
-            ExtensionCookies::handle_request(*this, *extension, document_id, request_id, function_name, arguments_json);
+        ExtensionCookies::handle_request(*this, *extension, document_id, request_id, function_name, arguments_json);
         return;
     }
 
-    // NB: The downloads of extensions go to the downloads list of the session that is not private, which a page in a
-    //     private session does not add to.
     if (namespace_name == "downloads"sv) {
-        if (client().is_private() == IsPrivate::Yes)
-            async_deliver_extension_api_response(document_id, {}, request_id, "downloads is not available in private browsing"_string, {});
-        else
-            ExtensionDownloads::handle_request(*this, *extension, document_id, request_id, function_name, arguments_json);
+        ExtensionDownloads::handle_request(*this, *extension, document_id, request_id, function_name, arguments_json);
         return;
     }
 
-    // NB: Private sessions keep no history, and a page in one never reads the history of the others. The bookmarks are
-    //     read only outside them too, as they are what the user keeps, and so are the tabs closed outside them.
+    // NB: Private sessions keep no history, and the closed tabs that are kept are those outside them.
     if (namespace_name.is_one_of("history"sv, "bookmarks"sv, "sessions"sv)) {
-        if (client().is_private() == IsPrivate::Yes)
-            async_deliver_extension_api_response(document_id, {}, request_id, MUST(String::formatted("{} is not available in private browsing", namespace_name)), {});
-        else
-            ExtensionPlaces::handle_request(*this, *extension, document_id, request_id, namespace_name, function_name, arguments_json);
+        ExtensionPlaces::handle_request(*this, *extension, document_id, request_id, namespace_name, function_name, arguments_json);
         return;
     }
 
@@ -2230,7 +2202,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         break;
     }
     case ExtensionAPIAnswer::Kind::StorageChanged:
-        fire_storage_changed(*extension, client().is_private(), answer.value);
+        fire_storage_changed(*extension, answer.value);
         async_deliver_extension_api_response(document_id, {}, request_id, {}, {});
         break;
     case ExtensionAPIAnswer::Kind::Connect: {
@@ -2347,7 +2319,7 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
         break;
     }
     case ExtensionAPIAnswer::Kind::StorageChanged:
-        fire_storage_changed(*extension, IsPrivate::No, answer.value);
+        fire_storage_changed(*extension, answer.value);
         respond({}, {});
         break;
     case ExtensionAPIAnswer::Kind::PostPortMessage:
@@ -2368,15 +2340,13 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/onChanged
 // NB: The event fires in every page of the extension, the one that made the change too, and for the content scripts of
 //     the extension, before the call resolves. Nothing answers it.
-void WebContentPage::fire_storage_changed(Extension const& extension, IsPrivate is_private, String const& changes_json)
+void WebContentPage::fire_storage_changed(Extension const& extension, String const& changes_json)
 {
     if (changes_json.is_empty())
         return;
-    for_each_extension_document(extension, is_private, [&](WebContentPage& page, Web::HTML::CrossProcessId id) {
+    for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId id) {
         page.async_deliver_extension_event(id, {}, 0, "storage.onChanged"_string, changes_json);
     });
-    if (is_private == IsPrivate::Yes)
-        return;
     // NB: The arguments are the changes and the name of the storage area, which the Hub made. Content scripts hear only
     //     of the areas that the extension opens to them.
     auto arguments = JsonValue::from_string(changes_json);
@@ -2393,17 +2363,15 @@ void WebContentPage::fire_storage_changed(Extension const& extension, IsPrivate 
 // NB: The alarms belong to the extension, not to a page or a session, so the event fires in all its pages.
 void WebContentPage::fire_alarm(Extension const& extension, String const& arguments_json)
 {
-    for (auto is_private : { IsPrivate::No, IsPrivate::Yes }) {
-        for_each_extension_document(extension, is_private, [&](WebContentPage& page, Web::HTML::CrossProcessId id) {
-            page.async_deliver_extension_event(id, {}, 0, "alarms.onAlarm"_string, arguments_json);
-        });
-    }
+    for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId id) {
+        page.async_deliver_extension_event(id, {}, 0, "alarms.onAlarm"_string, arguments_json);
+    });
 }
 
-void WebContentPage::for_each_extension_document(Extension const& extension, IsPrivate is_private, Function<void(WebContentPage&, Web::HTML::CrossProcessId)> const& callback, IncludeDocumentsToCommit include_documents_to_commit)
+void WebContentPage::for_each_extension_document(Extension const& extension, Function<void(WebContentPage&, Web::HTML::CrossProcessId)> const& callback, IncludeDocumentsToCommit include_documents_to_commit)
 {
     WebContentClient::for_each_client([&](WebContentClient& client) {
-        if (!client.is_open() || client.is_private() != is_private || client.hosted_extension().ptr() != &extension)
+        if (!client.is_open() || !extension.may_run_in(client.is_private()) || client.hosted_extension().ptr() != &extension)
             return IterationDecision::Continue;
         client.for_each_page([&](WebContentPage& page) {
             // NB: A page that is not open never answers.
@@ -2556,7 +2524,7 @@ void WebContentPage::send_extension_message(Extension const& extension, Web::HTM
     auto arguments_json = MUST(String::formatted("[{},{}]", message_json, sender.serialized()));
 
     PendingExtensionMessage message { extension.uuid(), this, sender_document_id, sender_content_script_extension_uuid, request_id, {}, {}, false };
-    for_each_extension_document(extension, client().is_private(), [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
+    for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
         if (document_id == sender_document_id && !sender_content_script_extension_uuid.has_value())
             return;
         message.awaited_documents.set(document_id, page);
@@ -4440,21 +4408,20 @@ NonnullRefPtr<NetworkLoader> WebContentPage::create_network_loader(MayReadLocalF
 static ExtensionNavigationAccess extension_navigation_access(WebContentClient const& requesting_client, StartedInBrowserUI started_in_browser_ui, Optional<WebContentPage::SourceOfNavigation> const& source, Optional<String> const& held_extension_uuid)
 {
     using Scope = ExtensionNavigationAccess::Scope;
-    // FIXME: Let extensions run in private sessions once the user can allow them to.
-    if (requesting_client.is_private() == IsPrivate::Yes)
-        return { Scope::None, {}, {}, {}, {} };
+    // NB: A navigation in a private session loads the files only of the extensions that run in private sessions.
+    auto is_private = requesting_client.is_private();
     if (started_in_browser_ui == StartedInBrowserUI::Yes)
-        return { Scope::EveryExtension, {}, {}, {}, {} };
+        return { Scope::EveryExtension, {}, {}, {}, {}, is_private };
     ExtensionResourceRequester requester;
     if (source.has_value())
         requester.origin = source->client_context->origin;
     if (held_extension_uuid.has_value())
-        return { Scope::OneExtension, *held_extension_uuid, move(requester), {}, {} };
+        return { Scope::OneExtension, *held_extension_uuid, move(requester), {}, {}, is_private };
     if (source.has_value()) {
         if (auto extension = source->page->client().hosted_extension())
-            return { Scope::OneExtension, extension->uuid(), move(requester), {}, {} };
+            return { Scope::OneExtension, extension->uuid(), move(requester), {}, {}, is_private };
     }
-    return { Scope::WebAccessibleResources, {}, move(requester), {}, {} };
+    return { Scope::WebAccessibleResources, {}, move(requester), {}, {}, is_private };
 }
 
 RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_params(CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, OngoingNavigation expected_ongoing_navigation, Optional<SourceOfNavigation> const& given_source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, StartedInBrowserUI started_in_browser_ui, Optional<String> const& held_extension_uuid, NavigationParamsCreation::CompletionSteps completion_steps)

@@ -351,7 +351,7 @@ void WebContentClient::set_hosted_extension_uuid(String uuid)
     //     gets processes of its own.
     m_hosted_extension = Application::extension_registry().find_by_uuid(*m_hosted_extension_uuid);
     if (m_hosted_extension)
-        async_set_hosted_extension(*m_hosted_extension_uuid, m_hosted_extension->api_bootstrap_json());
+        async_set_hosted_extension(*m_hosted_extension_uuid, m_hosted_extension->api_bootstrap_json(is_private()));
 }
 
 RefPtr<Extension> WebContentClient::hosted_extension() const
@@ -1152,6 +1152,11 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
         }
         if (action == "unload"sv) {
             auto result = Application::the().unload_extension(argument);
+            answer(result.is_error() ? result.release_error() : String {});
+            return;
+        }
+        if (action.is_one_of("allow-private"sv, "deny-private"sv)) {
+            auto result = Application::the().set_extension_private_browsing_allowed(argument, action == "allow-private"sv);
             answer(result.is_error() ? result.release_error() : String {});
             return;
         }

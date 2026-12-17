@@ -171,6 +171,8 @@ struct ExtensionNavigation {
     // The tab and the frame that opened the tab, for onCreatedNavigationTarget.
     Optional<u64> source_tab_id;
     u64 source_frame_id { 0 };
+    // Whether the tab is in a private window, which only extensions that run there hear of.
+    bool is_private { false };
 };
 
 // A frame of a tab, as webNavigation describes it.
@@ -224,6 +226,8 @@ struct ExtensionWebRequest {
     Optional<u64> child_id_of_requester {};
     // The body of the request, for onBeforeRequest, if a listener asked for it.
     Optional<ExtensionWebRequestBody> request_body {};
+    // Whether the request is one of a private session, which only extensions that run there see.
+    bool is_private { false };
 };
 
 // What a blocking webRequest listener asked for.
@@ -265,6 +269,7 @@ struct ExtensionTab {
     ByteString title;
     // Empty if the tab has no favicon.
     ByteString favicon_url;
+    bool is_private { false };
 };
 
 // Which parts of a tab changed, for tabs.onUpdated.
@@ -356,6 +361,7 @@ struct ExtensionTabsAction {
     Optional<bool> focused;
     Optional<WindowState> window_state;
     bool is_popup { false };
+    bool is_private { false };
     Optional<i32> left;
     Optional<i32> top;
     Optional<i32> width;
@@ -431,8 +437,9 @@ public:
     // whether the load may get the file at all.
     bool narrow_access_after_redirect(StringView url_path, URL::URL const& url_that_redirected, ExtensionResourceAccess&, ExtensionResourceRequester&) const;
 
-    // The JSON from which the renderer builds the API of the extension's pages.
-    String const& api_bootstrap_json() const { return m_api_bootstrap_json; }
+    // The JSON from which the renderer builds the API of the extension's pages and content scripts in a session that is
+    // as private as given.
+    String const& api_bootstrap_json(IsPrivate) const;
 
     // The JSON list of the items of the extension that a context menu shows, for the context as JSON, see
     // LibWebView/Rust/src/web_extensions/menus.rs.
@@ -456,13 +463,18 @@ public:
 
     // The cookies API, on the cookies of the jar that the call may find, as JSON, see ExtensionCookies.cpp. The answer
     // to a set() comes with the cookie that the jar kept, as JSON, or the empty string if it refused it.
-    ExtensionCookiesAnswer handle_cookies_request(StringView function_name, StringView arguments_json, StringView cookies_json, ReadonlySpan<u64> tab_ids) const;
+    // The cookies are those of the jars, and the tabs those of the default store and, if the private store is open,
+    // those of that one. See cookies::Stores.
+    ExtensionCookiesAnswer handle_cookies_request(StringView function_name, StringView arguments_json, StringView cookies_json, ReadonlySpan<u64> tab_ids, Optional<ReadonlySpan<u64>> private_tab_ids, IsPrivate caller) const;
     ExtensionAPIAnswer cookies_set_result(StringView cookie_json, StringView stored_cookie_json) const;
     // `exists` says whether the file at the path is still there.
     ExtensionDownloadsAnswer handle_downloads_request(StringView function_name, StringView arguments_json, Function<bool(StringView path)> const& exists) const;
     // The JSON of the item of a download that the extension started, for downloads.onCreated. Appends the IDs of the
     // downloads that the extension no longer keeps to `evicted_ids`.
-    Optional<String> download_created(u64 id, StringView url, StringView path, Optional<u64> total_size, Vector<u64>& evicted_ids) const;
+    // A private download gives the ID of its private session, which is never 0.
+    Optional<String> download_created(u64 id, StringView url, StringView path, Optional<u64> total_size, Optional<u64> private_session_id, Vector<u64>& evicted_ids) const;
+    // Forgets the downloads of the private session with the ID, which ended, and gives their IDs.
+    Vector<u64> forget_private_downloads(u64 private_session_id) const;
     enum class DownloadState : u8 {
         InProgress,
         Interrupted,
@@ -528,7 +540,7 @@ public:
     // Whether a blocking webRequest listener that the background page had in its last session matches the event of the
     // request to the URL, which then waits until that page added its listeners again. See
     // ExtensionRegistry::prime_web_request_listeners().
-    bool web_request_holds_at_start(StringView event_name, URL::URL const&, StringView resource_type) const;
+    bool web_request_holds_at_start(StringView event_name, URL::URL const&, StringView resource_type, IsPrivate) const;
     // Whether a blocking webRequest listener of the extension may still answer the event of the request, as its
     // permissions are now.
     bool web_request_may_block(StringView event_name, URL::URL const&, StringView resource_type, Optional<URL::URL> const& document_url) const;
@@ -549,6 +561,9 @@ public:
     bool uses_web_navigation() const { return m_uses_web_navigation; }
     // Whether the profile had no UUID for the extension before it loaded, so that runtime.onInstalled fires.
     bool is_new_to_profile() const { return m_is_new_to_profile; }
+    // Whether the extension sees and acts in sessions as private as this one. The user decides whether it runs in private
+    // sessions, which stays the same while it is loaded.
+    bool may_run_in(IsPrivate) const;
     // The version that ran before, if the extension was updated since, so that runtime.onInstalled fires.
     Optional<String> const& previous_version() const { return m_previous_version; }
     // Calls the callback for each of the documents whose webNavigation listeners see the event of the navigation, with
@@ -575,7 +590,7 @@ public:
     // The files of the extension's content scripts that go into the document with the URL, if any do. The principal URL
     // is the URL of the document that an about:blank or about:srcdoc document inherits its origin from, if that origin
     // is not opaque.
-    Optional<Web::WebExtensions::ContentScriptsOfExtension> content_scripts_of_document(URL::URL const&, Optional<URL::URL> const& principal_url, bool is_top_level) const;
+    Optional<Web::WebExtensions::ContentScriptsOfExtension> content_scripts_of_document(URL::URL const&, Optional<URL::URL> const& principal_url, bool is_top_level, IsPrivate) const;
     // Tells this load of the extension apart from its other loads, as each load has a greater serial than those before.
     // An extension that loads again keeps its UUID, but not what was given to it before.
     u64 load_serial() const { return m_load_serial; }
@@ -621,6 +636,7 @@ private:
     bool m_uses_web_requests { false };
     bool m_uses_web_navigation { false };
     bool m_is_new_to_profile { false };
+    bool m_private_browsing_allowed { false };
     Optional<String> m_previous_version;
     u64 m_load_serial { 0 };
     Optional<URL::URL> m_background_page_url;
@@ -634,6 +650,7 @@ private:
     Optional<String> m_options_url_path;
     OwnPtr<ExtensionBackgroundPage> m_background_page;
     String m_api_bootstrap_json;
+    String m_private_api_bootstrap_json;
     RefPtr<Core::Timer> m_alarm_timer;
 };
 
