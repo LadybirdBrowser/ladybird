@@ -19,6 +19,16 @@ elseif (CMAKE_C_COMPILER MATCHES "clang-cl")
     string(APPEND EXTRA_VCPKG_VARIABLES "cmake_path(SET ladybird_windows_sdk_mt_path NORMALIZE \"\$ENV{WindowsSdkVerBinPath}/x64/mt.exe\")\n")
     string(APPEND EXTRA_VCPKG_VARIABLES "list(APPEND VCPKG_CMAKE_CONFIGURE_OPTIONS \"-DCMAKE_LINKER=\${ladybird_msvc_linker_path}\" \"-DCMAKE_MT=\${ladybird_windows_sdk_mt_path}\")\n")
 
+    # Qt links Clang's builtins library by name, but MSVC's linker doesn't search Clang's runtime library directory.
+    execute_process(
+        COMMAND "${clang_cl_path}" -print-resource-dir
+        OUTPUT_VARIABLE clang_resource_directory
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        COMMAND_ERROR_IS_FATAL ANY
+    )
+    cmake_path(SET clang_runtime_library_directory NORMALIZE "${clang_resource_directory}/lib/windows")
+    string(APPEND EXTRA_VCPKG_VARIABLES "set(ENV{LIB} \"\$ENV{LIB};${clang_runtime_library_directory}\")\n")
+
     # Meson looks up lld-link by name when it detects clang-cl.
     cmake_path(GET clang_cl_path PARENT_PATH llvm_bin_directory)
     string(APPEND EXTRA_VCPKG_VARIABLES "set(ENV{PATH} \"${llvm_bin_directory};\$ENV{PATH}\")\n")
