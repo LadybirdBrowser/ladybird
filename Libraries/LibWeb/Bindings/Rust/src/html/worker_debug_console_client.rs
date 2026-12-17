@@ -19,7 +19,7 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 // NB: The client keeps no state: the group stack of its console is as deep as the client indents.
 static WORKER_DEBUG_CONSOLE_CLIENT_METHODS: ConsoleClientMethods = ConsoleClientMethods {
     printer,
-    wants_table: |_| crate::webdriver::bidi::is_active(),
+    wants_table: |_| crate::webdriver::bidi::is_active(""),
     add_css_style_to_current_message: |_, _| {},
     report_exception: |_, _, _, _, _| {},
     // NB: The terminal isn't the page's to clear.

@@ -131,7 +131,7 @@ type DevToolsConsoleRef = Gc<EmbedderCell<DevToolsConsole>>;
 static DEVTOOLS_CONSOLE_CLIENT_METHODS: ConsoleClientMethods = ConsoleClientMethods {
     printer,
     wants_table: |client| {
-        crate::webdriver::bidi::is_active()
+        crate::webdriver::bidi::is_active("")
             || devtools_console_of_client(client).is_some_and(|console| console.takes_messages())
     },
     add_css_style_to_current_message: |_, _| {},
