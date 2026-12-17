@@ -265,7 +265,7 @@ fn backed_pseudo_element_key(facts: &ElementFacts, host_fact_sets: &HostFactSets
 
 /// Whether the two say the same of the keys their elements carry.
 fn carry_the_same_keys(was: &ElementFacts, is: &ElementFacts, host_fact_sets: &HostFactSets) -> bool {
-    was.tag == is.tag
+    was.tag() == is.tag()
         && was.folded_tag() == is.folded_tag()
         && was.id() == is.id()
         && was.classes() == is.classes()
@@ -296,7 +296,8 @@ impl<T: Clone> SharedList<T> {
 /// What one element publishes of itself, which its selectors test.
 #[derive(Clone, Default, PartialEq)]
 pub(in crate::css::style) struct ElementFacts {
-    tag: StyleAtomID,
+    /// Kept out of the interned lists, so identical elements in different shadow trees can share them.
+    tree_scope: TreeScopeID,
     /// The `ElementFacts::RESIDENT` and the other flags.
     flags: u8,
     /// The element's heading level, 1 to 9, or zero where it is not a heading.
@@ -306,7 +307,7 @@ pub(in crate::css::style) struct ElementFacts {
     /// of its shadow host it stands for.
     host_facts: HostFactSetID,
     states: StateSet,
-    /// The element's id, namespace, language, directionality, tree scope and assigned slot, and its
+    /// The element's tag, id, namespace, language, directionality and assigned slot, and its
     /// classes, attributes, parts and custom states, with its folded tag and part exposure, interned
     /// by content.
     lists: FactLists,
@@ -354,8 +355,7 @@ impl ElementFacts {
     /// identity is live and stands in a tree, its tree scope and its assigned slot.
     fn says_the_same_as(&self, other: &Self) -> bool {
         const LINK_FLAGS: u8 = ElementFacts::LIVE | ElementFacts::CONNECTED;
-        self.tag == other.tag
-            && self.flags & !LINK_FLAGS == other.flags & !LINK_FLAGS
+        self.flags & !LINK_FLAGS == other.flags & !LINK_FLAGS
             && self.heading_level == other.heading_level
             && self.host_facts == other.host_facts
             && self.states == other.states
@@ -367,7 +367,7 @@ impl ElementFacts {
     fn refresh_dispatch_bloom(&mut self) {
         let mut bloom = self.lists.bloom()
             | dispatch_bloom_bit(DispatchKey::Universal)
-            | dispatch_bloom_bit(DispatchKey::TagName(self.tag));
+            | dispatch_bloom_bit(DispatchKey::TagName(self.tag()));
         if self.heading_level() != 0 {
             bloom |= dispatch_bloom_bit(DispatchKey::Heading);
         }
@@ -389,7 +389,7 @@ impl ElementFacts {
 
     #[must_use]
     pub(in crate::css::style) fn tag(&self) -> StyleAtomID {
-        self.tag
+        self.lists.tag()
     }
 
     #[must_use]
@@ -474,7 +474,7 @@ impl ElementFacts {
     fn named_keys(&self) -> impl Iterator<Item = CarriedKey> + '_ {
         let (folded_tag, id) = (self.folded_tag(), self.id());
         [
-            Some(CarriedKey::Tag(self.tag)),
+            Some(CarriedKey::Tag(self.tag())),
             (!folded_tag.is_none()).then_some(CarriedKey::Tag(folded_tag)),
             (!id.is_none()).then_some(CarriedKey::Id(id)),
         ]
@@ -485,7 +485,7 @@ impl ElementFacts {
 
     #[must_use]
     pub(super) fn tree_scope(&self) -> TreeScopeID {
-        self.lists.tree_scope()
+        self.tree_scope
     }
 
     /// The Bloom summary of the dispatch keys the element carries.
@@ -499,8 +499,8 @@ impl ElementFacts {
     }
 }
 
-/// How one element stands in the tree. Its tree scope and assigned slot are held in its fact lists,
-/// and whether it is live and connected in its facts' flags, so that a row is 56 bytes.
+/// How one element stands in the tree. Its facts hold its tree scope and, in their lists, its
+/// assigned slot. Their flags say whether it is live and connected.
 #[derive(Clone, Default, PartialEq)]
 struct Links {
     parent: Option<StyleNodeID>,
@@ -1741,7 +1741,7 @@ impl Projection {
             visited += 1;
             let facts = &row.facts;
             for atom in [
-                facts.tag,
+                facts.tag(),
                 facts.folded_tag(),
                 facts.id(),
                 facts.language(),
@@ -2272,7 +2272,7 @@ fn note_changes(
             }
         }
         ChangePass::Facts => {
-            if was.tag != is.tag {
+            if was.tag() != is.tag() {
                 note(ElementChange::Feature(LocalFeatureKey::TagName));
             }
             // Changes to the tree, text content or states often leave the interned lists alone.
@@ -2422,7 +2422,7 @@ fn for_each_dispatch_probe(
     if facts.heading_level() != 0 {
         visit(DispatchKey::Heading, None);
     }
-    visit(DispatchKey::TagName(facts.tag), None);
+    visit(DispatchKey::TagName(facts.tag()), None);
     let folded_tag = facts.folded_tag();
     if !folded_tag.is_none() {
         visit(DispatchKey::TagName(folded_tag), None);
@@ -2457,7 +2457,7 @@ fn for_each_dispatch_probe(
 impl<'a> ProjectionRow<'a> {
     #[must_use]
     pub(in crate::css::style) fn tag(self) -> StyleAtomID {
-        self.facts.tag
+        self.facts.tag()
     }
 
     #[must_use]
@@ -2646,7 +2646,7 @@ impl ElementFeatures for ProjectionRow<'_> {
 
     #[inline]
     fn local_name_is(&self, name: StyleAtomID) -> bool {
-        self.facts.tag == name
+        self.facts.tag() == name
     }
 
     #[inline]
@@ -2759,7 +2759,7 @@ impl<'a> SelectorSubject for ProjectionSubject<'a> {
 
     #[inline]
     fn same_type(&self, row: ProjectionRow<'a>, other: ProjectionRow<'a>) -> bool {
-        row.facts.tag == other.facts.tag && row.facts.namespace() == other.facts.namespace()
+        row.facts.tag() == other.facts.tag() && row.facts.namespace() == other.facts.namespace()
     }
 
     #[inline]
@@ -2984,7 +2984,7 @@ impl<'a> SelectorSubject for ProjectionSubject<'a> {
                     let facts = projection
                         .facts_on(fact_side, sibling)
                         .ok_or(Incomplete::MissingFacts(sibling))?;
-                    Ok((facts.tag, facts.namespace()))
+                    Ok((facts.tag(), facts.namespace()))
                 },
             },
         )
@@ -3379,6 +3379,25 @@ mod tests {
         let ours = projection.facts(element(2)).unwrap().classes();
         let theirs = fork.facts(element(2)).unwrap().classes();
         assert!(!ours.is_empty() && std::ptr::eq(ours.as_ptr(), theirs.as_ptr()));
+    }
+
+    #[test]
+    fn changing_the_tree_scope_keeps_the_same_selector_lists() {
+        let projection = document();
+        let node = element(2);
+        let mut fork = projection.clone();
+        let new_relations = TreeRelations {
+            tree_scope: TreeScopeID(2),
+            ..fork.written_relations(node).unwrap()
+        };
+        fork.write_relations(node, Some(new_relations));
+        assert_eq!(fork.tree_scope(node), TreeScopeID::DOCUMENT);
+        fork.commit();
+        assert_eq!(fork.committed_relations(node), Some(new_relations));
+        assert_eq!(projection.tree_scope(node), TreeScopeID::DOCUMENT);
+        let original = projection.facts(node).unwrap().classes();
+        assert_eq!(original, [ITEM]);
+        assert!(std::ptr::eq(original, fork.facts(node).unwrap().classes()));
     }
 
     #[test]

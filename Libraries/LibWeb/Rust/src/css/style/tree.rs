@@ -132,7 +132,7 @@ impl StyleNodeID {
 
 define_id! {
     /// Identity of a tree scope: the document tree, or a shadow root's tree.
-    pub struct TreeScopeID(pub);
+    default pub struct TreeScopeID(pub);
 }
 
 impl TreeScopeID {

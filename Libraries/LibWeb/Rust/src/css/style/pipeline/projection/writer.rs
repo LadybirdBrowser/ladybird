@@ -21,7 +21,6 @@ use super::super::super::input_types::TreeRelations;
 use super::super::super::instrumentation::Counter;
 use super::super::super::instrumentation::Counters;
 use super::super::super::tree::StyleNodeID;
-use super::super::super::tree::TreeScopeID;
 
 use super::super::super::element_declarations::{
     InlineDeclarationColumn, InlineDeclarationSnapshot, InlineDeclarations,
@@ -386,22 +385,19 @@ impl ProjectionWriter {
         drop(row);
     }
 
-    /// Update the relations held in the fact lists. A departing element keeps its tree scope.
-    fn set_scope_and_slot(&mut self, node: StyleNodeID, scope: Option<TreeScopeID>, slot: Option<StyleNodeID>) {
+    /// Update the assigned slot without changing the element's local facts.
+    fn write_assigned_slot(&mut self, node: StyleNodeID, slot: Option<StyleNodeID>) {
         let empty = FactLists::default();
         let held = self
             .rows
             .get(node.element_slot())
             .map_or(&empty, |row| &row.facts.lists);
-        // Most insertions and removals leave both relations alone. Avoid unpacking the
+        // Most insertions and removals leave the slot alone. Avoid unpacking the
         // classes, attributes and other facts just to put them back unchanged.
-        if held.assigned_slot() == slot && scope.is_none_or(|scope| held.tree_scope() == scope) {
+        if held.assigned_slot() == slot {
             return;
         }
         let mut lists = held.edit();
-        if let Some(scope) = scope {
-            lists.tree_scope = scope;
-        }
         lists.assigned_slot = slot;
         let lists = Self::make_lists(&mut self.recent_lists, &self.catalogs, lists);
         self.edit(node, |row| row.facts.lists = lists);
@@ -515,7 +511,7 @@ impl ProjectionWriter {
             row.facts.lists.assigned_slot()
         });
         if slot.is_some() {
-            self.set_scope_and_slot(node, None, None);
+            self.write_assigned_slot(node, None);
         }
         let shadow = self.take_shadow(node);
         if let Some(slot) = slot {
@@ -530,7 +526,7 @@ impl ProjectionWriter {
                     self.text_assigned_slots.remove(&assigned);
                 }
             } else if self.row(assigned).and_then(|row| row.facts.lists.assigned_slot()) == Some(node) {
-                self.set_scope_and_slot(assigned, None, None);
+                self.write_assigned_slot(assigned, None);
             }
         }
         if let Some(root) = shadow.shadow_root {
@@ -583,14 +579,13 @@ impl ProjectionWriter {
     }
 
     pub(in crate::css::style) fn set_tag(&mut self, node: StyleNodeID, tag: StyleAtomID) {
-        self.edit_facts(node, |facts| facts.tag = tag);
+        self.edit_lists(node, |lists| std::mem::replace(&mut lists.tag, tag) != tag);
     }
 
     /// A folding equal to the name itself carries no information and is dropped.
     pub(in crate::css::style) fn set_folded_tag(&mut self, node: StyleNodeID, folded: StyleAtomID) {
-        let tag = self.row(node).map_or(StyleAtomID::NONE, |row| row.facts.tag);
         self.edit_lists(node, |lists| {
-            let folded = if folded == tag { StyleAtomID::NONE } else { folded };
+            let folded = if folded == lists.tag { StyleAtomID::NONE } else { folded };
             std::mem::replace(&mut lists.folded_tag, folded) != folded
         });
     }
@@ -751,6 +746,7 @@ impl ProjectionWriter {
             }
         }
         lists.custom_states = EditedList::Held(arrival.custom_states);
+        lists.tag = arrival.tag;
         lists.namespace = arrival.namespace;
         if !arrival.id.is_none() {
             lists.id = arrival.id;
@@ -766,7 +762,6 @@ impl ProjectionWriter {
             false => arrival.folded_tag,
         };
         if let Some(relations) = arrival.relations {
-            lists.tree_scope = relations.tree_scope;
             lists.assigned_slot = relations.assigned_slot;
         }
         let lists = Self::make_lists(&mut self.recent_lists, &self.catalogs, lists);
@@ -779,6 +774,7 @@ impl ProjectionWriter {
         let host_facts_changed = self.edit(node, |row| {
             if let Some(relations) = arrival.relations {
                 assert!(row.live(), "linking an identity that is not live");
+                row.facts.tree_scope = relations.tree_scope;
                 row.links.parent = relations.parent;
                 row.links.previous_element_sibling = relations.previous_element_sibling;
                 row.links.next_element_sibling = relations.next_element_sibling;
@@ -786,7 +782,6 @@ impl ProjectionWriter {
             }
             let facts = &mut row.facts;
             facts.set_flag(ElementFacts::RESIDENT, true);
-            facts.tag = arrival.tag;
             facts.set_flag(ElementFacts::IS_SLOT, arrival.is_slot);
             facts.set_flag(ElementFacts::HAS_TEXT_CONTENT, arrival.has_text_content);
             facts.states.0 |= arrival.states.0;
@@ -908,7 +903,7 @@ impl ProjectionWriter {
     pub(in crate::css::style) fn set_assigned_slot(&mut self, node: StyleNodeID, slot: Option<StyleNodeID>) {
         self.note_links_written(node);
         self.relations_written.insert(node, node.element_slot());
-        self.set_scope_and_slot(node, None, slot);
+        self.write_assigned_slot(node, slot);
     }
 
     /// Write how an element stands in the tree, or that it stands in none, leaving the links of
@@ -921,6 +916,7 @@ impl ProjectionWriter {
             let links = &mut row.links;
             match relations {
                 Some(relations) => {
+                    row.facts.tree_scope = relations.tree_scope;
                     links.parent = relations.parent;
                     links.previous_element_sibling = relations.previous_element_sibling;
                     links.next_element_sibling = relations.next_element_sibling;
@@ -934,9 +930,9 @@ impl ProjectionWriter {
             row.facts.set_flag(ElementFacts::CONNECTED, relations.is_some());
         });
         if let Some(relations) = relations {
-            self.set_scope_and_slot(node, Some(relations.tree_scope), relations.assigned_slot);
+            self.write_assigned_slot(node, relations.assigned_slot);
         } else {
-            self.set_scope_and_slot(node, None, None);
+            self.write_assigned_slot(node, None);
             self.departures.push(node);
         }
     }
