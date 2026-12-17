@@ -139,7 +139,7 @@ void AnimationUpdateContext::publish()
     // Keep the first sample, effect and publication inline for these updates.
     struct Sample {
         DOM::AbstractElement element;
-        ElementData const& data;
+        ElementData& data;
         Vector<EffectRef, 1> effects;
 
         void visit_edges(GC::Cell::Visitor& visitor)
@@ -249,7 +249,7 @@ void AnimationUpdateContext::publish()
             bool const may_record_baseline = CSS::ComputedValuesFFI::rust_animation_working_set_animates(working_set)
                 && document.is_in_style_stabilization_epoch();
             publications.append({ sample, may_record_baseline });
-            overlays.append({ sample.element, working_set });
+            overlays.append({ sample.element, move(sample.data.target_style) });
         }
         published.resize(overlays.size());
         style_computer.publish_sampled_animation_overlays(read, overlays, published);

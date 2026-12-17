@@ -1490,8 +1490,10 @@ CSS::RequiredInvalidationAfterStyleChange Element::compose_style_pseudo_element_
         // away from, or its starting style where it held none.
         auto const& before_change = before_change_styles[i];
         style_computer.compose_installed_engine_record(read, { *this, pseudo_element }, before_change);
-        if (transition_steps & bit)
-            invalidation |= style_computer.run_transition_step_for_installed_record(read, { *this, pseudo_element }, before_change);
+        if (transition_steps & bit) {
+            if (auto sample = style_computer.sample_transition_step_for_installed_record(read, { *this, pseudo_element }, before_change); sample.has_value())
+                invalidation |= style_computer.publish_transition_steps(read, { &sample.value(), 1 });
+        }
         // https://drafts.csswg.org/css-animations-2/#owning-element-section
         // If the display property of an element is set to none and its display value would compute to none when
         // ignoring the Transitions and Animations cascade origins, then terminate running animations with this owning

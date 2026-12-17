@@ -411,8 +411,17 @@ impl StyleJob {
             .iter()
             .filter_map(|row| crate::css::transition::DecidedTransitionStep::of_row(&mut *engine, row))
             .collect();
-        decided_transition_steps.sort_unstable_by_key(crate::css::transition::DecidedTransitionStep::node);
         let mut installation_for_host = engine.take_installation();
+        // Before sorting the decisions for lookup, both lists are in the order of the style rows.
+        // Mark the corresponding effects so the host can collect independent samples in one pass.
+        let mut effects = installation_for_host.effects.iter_mut();
+        for step in &decided_transition_steps {
+            let Some(row) = effects.find(|row| row.node().raw() == step.node()) else {
+                break;
+            };
+            row.effects |= super::bridge::MainEffects::DECIDED_TRANSITION_STEP;
+        }
+        decided_transition_steps.sort_unstable_by_key(crate::css::transition::DecidedTransitionStep::node);
         // The render side knows what it publishes: the host swaps the installation's records in without echoing them.
         installation_for_host.note_held_by_the_host(engine);
         let installed_styles = engine.computed_group_sets.publish_installed_styles();
