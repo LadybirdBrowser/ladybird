@@ -1,0 +1,18 @@
+Ladybird skips building rows for console.table() when no client
+needs them. The debug output shows a bounded preview of the input.
+DevTools clients taking messages and active WebDriver BiDi sessions
+still get the rows and columns.
+
+In Blink, V8Console::Table() passes the arguments to the inspector.
+V8ConsoleMessage::wrapArguments() calls wrapTable() for previews.
+
+WebKit’s ConsoleClient::table() forwards the arguments to the console.
+ConsoleMessage::addToFrontend() calls wrapTable() for previews.
+
+Gecko’s Console::PopulateConsoleNotificationInTheTargetScope()
+copies the arguments into the event. The DevTools ConsoleTable
+component builds the rows with getTableItems().
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 invoked no row
+getters for an array, a keyed object, or an array with a column
+filter. Ladybird matches that with no client watching.
