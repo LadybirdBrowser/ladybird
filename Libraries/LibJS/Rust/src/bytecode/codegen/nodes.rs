@@ -57,6 +57,35 @@ impl<'t> NodeList<'t> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Property {
+    Member(Name),
+    Index,
+    SuperMember(Name),
+    SuperIndex,
+    PrivateMember(Name),
+}
+
+impl Property {
+    #[inline(always)]
+    pub(super) fn of_row(row_tag: u8, b: u32) -> Option<Self> {
+        match row_tag {
+            tag::MEMBER | tag::OPT_MEMBER | tag::OPT_MEMBER_CALLEE | tag::MEMBER_CALLEE..=tag::MEMBER_DELETE => {
+                Some(Self::Member(Name(b)))
+            }
+            tag::INDEX | tag::OPT_INDEX | tag::OPT_INDEX_CALLEE | tag::INDEX_CALLEE..=tag::INDEX_DELETE => {
+                Some(Self::Index)
+            }
+            tag::SUPER_MEMBER | tag::SUPER_MEMBER_CALLEE..=tag::SUPER_MEMBER_DELETE => Some(Self::SuperMember(Name(b))),
+            tag::SUPER_INDEX | tag::SUPER_INDEX_CALLEE..=tag::SUPER_INDEX_DELETE => Some(Self::SuperIndex),
+            tag::PRIVATE_MEMBER
+            | tag::OPT_PRIVATE_MEMBER
+            | tag::PRIVATE_MEMBER_CALLEE..=tag::PRIVATE_MEMBER_READ_TARGET => Some(Self::PrivateMember(Name(b))),
+            _ => None,
+        }
+    }
+}
+
 /// The parts of a class node.
 #[derive(Clone, Copy)]
 pub(super) struct ClassData<'t> {

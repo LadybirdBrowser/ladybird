@@ -1431,27 +1431,12 @@ impl Generator<'_> {
     /// to it. Something that is no reference gets evaluated and goes no further.
     fn sweep_reference(&mut self, target: NodeId, first_row: usize) -> Result<(), OutOfStack> {
         let tree = self.tree;
+        if let Some(property) = Property::of_row(tree.node_tag(target), tree.node_b(target)) {
+            self.sweep_rows(first_row, target.index())?;
+            self.target_of_property(property);
+            return Ok(());
+        }
         match tree.node_tag(target) {
-            tag::MEMBER | tag::MEMBER_TARGET => {
-                self.sweep_rows(first_row, target.index())?;
-                self.target_of_member(Name(tree.node_b(target)));
-            }
-            tag::INDEX | tag::INDEX_TARGET => {
-                self.sweep_rows(first_row, target.index())?;
-                self.target_of_index();
-            }
-            tag::SUPER_MEMBER | tag::SUPER_MEMBER_TARGET => {
-                self.sweep_rows(first_row, target.index())?;
-                self.target_of_super_property(Some(Name(tree.node_b(target))));
-            }
-            tag::SUPER_INDEX | tag::SUPER_INDEX_TARGET => {
-                self.sweep_rows(first_row, target.index())?;
-                self.target_of_super_property(None);
-            }
-            tag::PRIVATE_MEMBER | tag::PRIVATE_MEMBER_TARGET => {
-                self.sweep_rows(first_row, target.index())?;
-                self.target_of_private_member(Name(tree.node_b(target)));
-            }
             target_tag if target_tag == tag::IDENT || (tag::IDENT_MARKED..tag::MEMBER_MARKED).contains(&target_tag) => {
                 let ident = self.identifier_of(Name(tree.node_a(target)));
                 self.target_of_identifier(ident, TargetBinding::MightAppear);
