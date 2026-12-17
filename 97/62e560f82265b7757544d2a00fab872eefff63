@@ -1,0 +1,22 @@
+Ladybird resolves a grid item’s percentage height against its grid
+area when measuring an intrinsic width through its aspect ratio.
+A square item with a 100% height contributes 448px in one stretched
+row, 224px in the first of two equal rows and zero in an empty row
+with align-content set to start.
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 all give the
+carousel with a picture a width of 448px. Ladybird follows Chrome
+and Firefox for an empty item and for one with a 1px-wide child.
+WebKit gives the item 448px but leaves the grid at 0px or 1px.
+
+Blink’s GridLayoutAlgorithm::ComputeMinMaxSizes() sizes the rows
+for items whose contributions depend on the block size. BlockNode::
+ComputeMinMaxSizes() uses the definite block size and aspect ratio
+for both intrinsic widths. Gecko’s nsGridContainerFrame resolves
+rows between column passes in ComputeIntrinsicISize(). WebKit’s
+RenderGrid::computeIntrinsicLogicalWidths() measures the columns
+without that second pass in the legacy grid layout path.
+
+With an automatic width and room for the image’s natural width,
+Ladybird and Chrome give the grid 1000px. Firefox and WebKit give
+it 448px. The intrinsic width change leaves that case alone.
