@@ -2123,9 +2123,12 @@ bool Internals::needs_repaint()
     return local_root && local_root->needs_repaint();
 }
 
+// Defined in Bindings/Rust/src/html/animation_frame_callbacks.rs.
+extern "C" bool web_html_global_scope_has_animation_frame_callbacks(DOM::EventTarget&);
+
 bool Internals::has_animation_frame_callbacks()
 {
-    return window().has_animation_frame_callbacks();
+    return web_html_global_scope_has_animation_frame_callbacks(window());
 }
 
 bool Internals::needs_display_list_record()

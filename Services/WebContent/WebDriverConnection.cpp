@@ -44,7 +44,6 @@
 #include <LibWeb/DOM/Position.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/Geometry/DOMRect.h>
-#include <LibWeb/HTML/AnimationFrameCallbackDriver.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
@@ -2547,7 +2546,7 @@ Web::WebDriver::Response WebDriverConnection::take_screenshot(Optional<Compositi
         auto window = document->window();
 
         // 2. When the user agent is next to run the animation frame callbacks:
-        (void)window->animation_frame_callback_driver().add(GC::create_function(GC::Heap::the(), GC::captures(connection, document, request_id), [](auto& connection, auto& document, auto& request_id, double) {
+        window->add_animation_frame_steps(GC::create_function(GC::Heap::the(), GC::captures(connection, document, request_id), [](auto& connection, auto& document, auto& request_id, double) {
             if (!connection)
                 return;
             // a. Let root rect be session's current top-level browsing context's document element's rectangle.
@@ -2599,7 +2598,7 @@ Web::WebDriver::Response WebDriverConnection::take_element_screenshot(String ele
         scroll_element_into_view(element);
 
         // 5. When the user agent is next to run the animation frame callbacks:
-        (void)window->animation_frame_callback_driver().add(GC::create_function(GC::Heap::the(), GC::captures(connection, element, request_id), [](auto& connection, auto& element, auto& request_id, double) {
+        window->add_animation_frame_steps(GC::create_function(GC::Heap::the(), GC::captures(connection, element, request_id), [](auto& connection, auto& element, auto& request_id, double) {
             if (!connection)
                 return;
             // a. Let element rect be element's rectangle.

@@ -27,6 +27,7 @@ use crate::bindings::wrapper::WorldWrappers;
 use crate::event_timing::event_timing::WindowEventTimingStateRef;
 use crate::file_system::file_system_handle::HeldPaths;
 use crate::gamepad::navigator_gamepad::NavigatorGamepadRef;
+use crate::html::animation_frame_callbacks::AnimationFrameCallbacksRef;
 use crate::html::environments::SpecifierResolution;
 use crate::html::import_map::ImportMap;
 use crate::html::mime_type::MimeType;
@@ -119,6 +120,9 @@ pub(crate) struct RealmData {
     /// What the Window of the realm keeps of requestIdleCallback(), if this is its principal realm and it was asked
     /// for an idle callback.
     pub(crate) idle_callbacks: Cell<Option<WindowIdleCallbacksRef>>,
+    /// The animation frame callbacks of the Window or the DedicatedWorkerGlobalScope of the realm, if this is its
+    /// relevant realm and it was asked for one.
+    pub(crate) animation_frame_callbacks: Cell<Option<AnimationFrameCallbacksRef>>,
     /// https://w3c.github.io/paint-timing/#sec-reporting-paint-timing
     pub(crate) paint_timing_state: Cell<Option<DocumentPaintTimingStateRef>>,
     /// https://w3c.github.io/gamepad/#internal-slots

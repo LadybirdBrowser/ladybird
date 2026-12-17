@@ -7,7 +7,6 @@
 //! The idle callbacks of a Window, https://w3c.github.io/requestidlecallback/#the-requestidlecallback-method
 
 use core::cell::Cell;
-use std::collections::{HashMap, VecDeque};
 
 use ak::time::MonotonicTime;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Trace, Vm};
@@ -20,6 +19,7 @@ use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Ref, report_an_exception};
 use crate::bindings::promise::{TaskPriority, TaskSource, queue_a_global_task, queue_a_global_task_with_priority};
 use crate::bindings::realm_data::realm_data;
+use crate::html::callback_map::CallbackMap;
 use crate::html::visibility_state::VisibilityState;
 use crate::html::window_or_worker_global_scope::CppWindowOrWorkerGlobalScope;
 use crate::request_idle_callback::idle_deadline::IdleDeadline;
@@ -38,66 +38,13 @@ struct IdleCallback {
     timeout_timer_id: Option<i32>,
 }
 
-/// A list of idle callbacks, keyed by handle so that a timeout or cancelIdleCallback() finds its callback without
-/// walking past every other one, and in the order they were added, so that an idle period runs them first-in first-out.
-#[derive(Default, Trace)]
-struct IdleCallbackList {
-    callbacks: HashMap<u32, IdleCallback>,
-    /// The handles in the order they were added, including those of callbacks that were taken since.
-    #[gc(untraced)]
-    order: VecDeque<u32>,
-}
-
-impl IdleCallbackList {
-    fn is_empty(&self) -> bool {
-        self.callbacks.is_empty()
-    }
-
-    fn push(&mut self, handle: u32, callback: IdleCallback) {
-        if self.callbacks.insert(handle, callback).is_none() {
-            self.order.push_back(handle);
-        }
-    }
-
-    fn get_mut(&mut self, handle: u32) -> Option<&mut IdleCallback> {
-        self.callbacks.get_mut(&handle)
-    }
-
-    fn take(&mut self, handle: u32) -> Option<IdleCallback> {
-        let callback = self.callbacks.remove(&handle)?;
-        // NB: The handles of taken callbacks are dropped once they outnumber those of the callbacks still in the list.
-        if self.order.len() > 2 * self.callbacks.len() + 16 {
-            let callbacks = &self.callbacks;
-            self.order.retain(|handle| callbacks.contains_key(handle));
-        }
-        Some(callback)
-    }
-
-    fn take_first(&mut self) -> Option<IdleCallback> {
-        while let Some(handle) = self.order.pop_front() {
-            if let Some(callback) = self.callbacks.remove(&handle) {
-                return Some(callback);
-            }
-        }
-        None
-    }
-
-    fn append_all_of(&mut self, other: &mut Self) {
-        while let Some(handle) = other.order.pop_front() {
-            if let Some(callback) = other.callbacks.remove(&handle) {
-                self.push(handle, callback);
-            }
-        }
-    }
-}
-
 /// What a Window keeps of requestIdleCallback().
 #[derive(Default, Trace)]
 pub(crate) struct WindowIdleCallbacks {
     /// https://w3c.github.io/requestidlecallback/#dfn-list-of-idle-request-callbacks
-    idle_request_callbacks: GcRefCell<IdleCallbackList>,
+    idle_request_callbacks: GcRefCell<CallbackMap<IdleCallback>>,
     /// https://w3c.github.io/requestidlecallback/#dfn-list-of-runnable-idle-callbacks
-    runnable_idle_callbacks: GcRefCell<IdleCallbackList>,
+    runnable_idle_callbacks: GcRefCell<CallbackMap<IdleCallback>>,
     /// https://w3c.github.io/requestidlecallback/#dfn-idle-callback-identifier
     idle_callback_identifier: Cell<u32>,
 }

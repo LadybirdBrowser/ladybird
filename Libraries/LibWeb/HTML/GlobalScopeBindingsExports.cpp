@@ -38,6 +38,8 @@
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/HighResolutionTime/Performance.h>
 #include <LibWeb/IndexedDB/IDBFactory.h>
+#include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/ServiceWorker/CacheStorage.h>
 #include <LibWeb/ServiceWorker/Clients.h>
@@ -182,14 +184,6 @@ static ObjectToWrap object_to_wrap(GC::Ptr<T> object)
     return object_to_wrap(GC::Ref { *object });
 }
 
-// NB: The Rust bindings invoke the callbacks of requestAnimationFrame() of a Window, in
-//     Libraries/LibWeb/Bindings/Rust/src/html/window_or_worker_global_scope.rs.
-extern "C" {
-// Invokes the frame request callback with the timestamp, and reports what it throws to the console of the realm of the
-// callback function.
-void web_html_invoke_frame_request_callback(WebIDL::CallbackType&, double now);
-}
-
 extern "C" {
 double web_html_window_metric(DOM::EventTarget*, WindowMetric);
 bool web_html_global_scope_object(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, Bindings::WrapperWorld*, GlobalScopeObject, ObjectToWrap* result);
@@ -215,8 +209,9 @@ void web_html_window_set_opener_browsing_context_to_null(DOM::EventTarget*);
 void* web_html_window_get_computed_style(DOM::EventTarget*, DOM::Element*, bool has_pseudo_element, FlatPtr pseudo_element);
 CSS::MediaQueryList* web_html_window_match_media(DOM::EventTarget*, FlatPtr query);
 Selection::Selection* web_html_window_get_selection(DOM::EventTarget*);
-bool web_html_global_scope_request_animation_frame(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, WebIDL::CallbackType*, u32* handle);
-bool web_html_global_scope_cancel_animation_frame(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, u32);
+void web_html_window_did_request_animation_frame(DOM::EventTarget*, size_t callback_count);
+void web_html_window_did_cancel_animation_frame(DOM::EventTarget*, size_t callback_count);
+void web_html_run_animation_frame_steps(GC::Function<void(double)>&, double now);
 EnvironmentSettingsObject* web_html_global_scope_relevant_settings_object(DOM::EventTarget*, bool is_window);
 bool web_html_global_scope_set_timer(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, TimerHandlerKind, FlatPtr string, void* handler, i32 timeout, GC::Cell* arguments, bool repeat, GC::Cell* world_realm, i32* id);
 void web_html_global_scope_clear_timer(DOM::EventTarget*, bool is_window, i32 id, bool repeat);
@@ -540,36 +535,21 @@ Selection::Selection* web_html_window_get_selection(DOM::EventTarget* target)
     return as_window(target).get_selection().ptr();
 }
 
-bool web_html_global_scope_request_animation_frame(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, bool is_window, WebIDL::CallbackType* callback, u32* handle)
+void web_html_window_did_request_animation_frame(DOM::EventTarget* target, size_t callback_count)
 {
-    *handle = 0;
-    if (!is_window) {
-        auto result = static_cast<DedicatedWorkerGlobalScope&>(*target).request_animation_frame(*callback);
-        if (!DOM::completed_normally(*exception, result))
-            return false;
-        *handle = result.release_value();
-        return true;
-    }
-
-    // NB: The handler captures the callback as a plain GC reference, not a GC::Root: the driver that stores the
-    //     handler belongs to the window, so the callback lives exactly as long as the window's document. A root here
-    //     would keep a callback that never runs (a hidden document gets no animation frames) alive for the life of
-    //     the process, and with it the window, its document, and everything the document holds.
-    auto handler = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *callback }), [](GC::Ref<WebIDL::CallbackType>& callback, double now) {
-        web_html_invoke_frame_request_callback(*callback, now);
-    });
-    *handle = as_window(target).request_animation_frame(handler);
-    return true;
+    auto& window = as_window(target);
+    set_rendering_pending(window.associated_document(), RenderingPendingReason::ScheduledAnimationFrameCallbacks, callback_count);
+    window.page().client().request_frame();
 }
 
-bool web_html_global_scope_cancel_animation_frame(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, bool is_window, u32 handle)
+void web_html_window_did_cancel_animation_frame(DOM::EventTarget* target, size_t callback_count)
 {
-    if (!is_window) {
-        auto result = static_cast<DedicatedWorkerGlobalScope&>(*target).cancel_animation_frame(handle);
-        return DOM::completed_normally(*exception, result);
-    }
-    as_window(target).cancel_animation_frame(handle);
-    return true;
+    set_rendering_pending(as_window(target).associated_document(), RenderingPendingReason::ScheduledAnimationFrameCallbacks, callback_count);
+}
+
+void web_html_run_animation_frame_steps(GC::Function<void(double)>& steps, double now)
+{
+    steps.function()(now);
 }
 
 EnvironmentSettingsObject* web_html_global_scope_relevant_settings_object(DOM::EventTarget* target, bool is_window)
