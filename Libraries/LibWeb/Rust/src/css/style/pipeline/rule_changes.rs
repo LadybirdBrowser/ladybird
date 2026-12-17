@@ -381,6 +381,11 @@ impl RuleIndexChanges {
         pool: Option<&rayon::ThreadPool>,
         mut visit: impl FnMut(StyleNodeID, Restyled),
     ) {
+        // The roots cover all affected scopes, including the regrouped trees.
+        // If none held a style, neither walk below can find a record to restyle.
+        if roots.is_empty() {
+            return;
+        }
         if self.arrived_entries == 0 && self.regrouped.is_empty() {
             if !self.left_any {
                 return;

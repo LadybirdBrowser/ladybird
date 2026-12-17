@@ -1,0 +1,38 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<span id="item">item</span>
+<script>
+    test(() => {
+        const first = new CSSStyleSheet();
+        first.replaceSync(":host { outline-offset: 1px } ::slotted(span) { outline-offset: 2px }");
+        const second = new CSSStyleSheet();
+        second.replaceSync(":host { outline-offset: 3px } ::slotted(span) { outline-offset: 4px }");
+        function createHost(sheet) {
+            const host = document.createElement("div");
+            const root = host.attachShadow({ mode: "open" });
+            root.innerHTML = "<slot></slot>";
+            root.adoptedStyleSheets = [sheet];
+            document.body.appendChild(host);
+            return host;
+        }
+
+        const item = document.getElementById("item");
+        const styled = createHost(first);
+        const dump = (...elements) => println(elements.map(element => getComputedStyle(element).outlineOffset).join(" "));
+        dump(styled, item);
+
+        // A newly connected host can have an already styled descendant.
+        const fresh = createHost(first);
+        fresh.append(item);
+        dump(styled, fresh, item);
+
+        // A new host and a host with retained styles can join a group together.
+        const other = createHost(second);
+        fresh.shadowRoot.adoptedStyleSheets = [second];
+        dump(styled, fresh, item, other);
+
+        styled.append(item);
+        styled.shadowRoot.adoptedStyleSheets = [second];
+        dump(styled, fresh, item, other);
+    });
+</script>

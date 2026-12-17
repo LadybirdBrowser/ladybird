@@ -2332,7 +2332,7 @@ impl Live {
             self.kept_hidden_records
                 .note_rule_index_update(state, &self.index, &self.records, &changes);
             if hinted && !changes.is_empty() {
-                let roots = rule_change_roots(state, root, &changes.scopes);
+                let roots = rule_change_roots(state, root, &changes.scopes, &self.records);
                 let hints = &mut self.hints;
                 // NB: Entries numbered anew leave no entry to rematch an element for alone.
                 let renumbers_entries = self.index.wants_compaction() || changes.user_agent_moved;
@@ -2664,7 +2664,12 @@ enum RestyleScope {
 /// The roots of the flat subtrees holding every element the rules of `scopes` can match: the
 /// document under `root`, or the hosts of the shadow trees. A shadow tree's rules reach out of it
 /// only through `:host`, `::slotted()` and `::part()`, to the host and the elements slotted into it.
-fn rule_change_roots(state: &RetainedState, root: StyleNodeID, scopes: &[TreeScopeID]) -> Vec<StyleNodeID> {
+fn rule_change_roots(
+    state: &RetainedState,
+    root: StyleNodeID,
+    scopes: &[TreeScopeID],
+    records: &RetainedRecords,
+) -> Vec<StyleNodeID> {
     if scopes.contains(&TreeScopeID::DOCUMENT) {
         return vec![root];
     }
@@ -2675,7 +2680,20 @@ fn rule_change_roots(state: &RetainedState, root: StyleNodeID, scopes: &[TreeSco
         .iter()
         .filter_map(|&scope| state.scope_root(scope).and_then(|scope_root| tree.host_of(scope_root)))
         .filter(|&host| tree.is_live(host))
+        // A newly connected shadow tree can adopt sheets with many others.
+        // Only retained styles can need a rematch. Check descendants too, as
+        // a new host can have an already styled node slotted into it.
+        .filter(|&host| {
+            records.get(host).is_some()
+                || tree
+                    .style_preorder(host)
+                    .skip(1)
+                    .any(|node| records.get(node).is_some())
+        })
         .collect();
+    if hosts.len() < 2 {
+        return hosts;
+    }
     hosts
         .iter()
         .copied()
