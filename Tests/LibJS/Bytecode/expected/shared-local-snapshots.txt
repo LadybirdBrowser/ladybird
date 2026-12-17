@@ -28,8 +28,8 @@ block0:
   [   1] GetGlobal value_feedback:0, dst:reg5, `sink`
   [   9] Mov dst:reg6, src:arg0
   [   c] PostfixIncrement arith_feedback:0, dst:reg7, src:arg0
-  [  11] Call call_feedback:0, dst:reg7, callee:reg5, this_value:Undefined, arguments:[reg6, reg6, reg6, reg7]
-  [  1c] Return value:reg7
+  [  11] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined, arguments:[reg6, reg6, reg6, reg7]
+  [  1c] Return value:reg5
 
 
 sink$9478f1ad shared-local-snapshots.js:1:15
@@ -67,5 +67,5 @@ block2:
   [  23] Mov dst:reg8, src:arg1
 
 block3:
-  [  26] Call call_feedback:0, dst:reg8, callee:reg5, this_value:Undefined, arguments:[reg6, reg7, reg6, reg7, reg8]
-  [  32] Return value:reg8
+  [  26] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined, arguments:[reg6, reg7, reg6, reg7, reg8]
+  [  32] Return value:reg5
