@@ -1,0 +1,8 @@
+light HighlightText on Highlight: 13.4:1, AA: true
+light SelectedItemText on SelectedItem: 7.4:1, AA: true
+light MarkText on Mark: 19.6:1, AA: true
+light FieldText on Field: 21.0:1, AA: true
+dark HighlightText on Highlight: 6.4:1, AA: true
+dark SelectedItemText on SelectedItem: 7.4:1, AA: true
+dark MarkText on Mark: 19.6:1, AA: true
+dark FieldText on Field: 11.2:1, AA: true

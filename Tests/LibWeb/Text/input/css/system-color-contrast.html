@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="light" style="color-scheme: light"></div>
+<div id="dark" style="color-scheme: dark"></div>
+<script>
+function channels(color) {
+    return color.match(/[\d.]+/g).map(Number);
+}
+
+function over([r, g, b, opacity = 1], canvas) {
+    // Computed style serializes 128/255 as 0.5. Recover the byte before compositing.
+    const alpha = Math.round(opacity * 255) / 255;
+    return [r, g, b].map((value, i) => Math.round(value * alpha + canvas[i] * (1 - alpha)));
+}
+
+function luminance(rgb) {
+    const [r, g, b] = rgb.map(value => {
+        const c = value / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+test(() => {
+    for (const scheme of ["light", "dark"]) {
+        const element = document.getElementById(scheme);
+        const style = getComputedStyle(element);
+        element.style.backgroundColor = "Canvas";
+        const canvas = channels(style.backgroundColor);
+
+        for (const name of ["Highlight", "SelectedItem", "Mark", "Field"]) {
+            element.style.backgroundColor = name;
+            element.style.color = name + "Text";
+            const background = over(channels(style.backgroundColor), canvas);
+            const foreground = over(channels(style.color), background);
+            const a = luminance(background);
+            const b = luminance(foreground);
+            const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+            println(`${scheme} ${name}Text on ${name}: ${ratio.toFixed(1)}:1, AA: ${ratio >= 4.5}`);
+        }
+    }
+});
+</script>
