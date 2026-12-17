@@ -40,9 +40,6 @@ public:
     bool is_secure_context() const;
     bool cross_origin_isolated() const;
 
-    WebIDL::ExceptionOr<Utf16String> btoa(Utf16View data) const;
-    WebIDL::ExceptionOr<Utf16String> atob(Utf16View data) const;
-
     // NB: world_realm is the realm of the script of a wrapper world other than the main one that set a timer whose
     //     handler is a string, which runs in that realm, or null.
     WebIDL::ExceptionOr<i32> set_timeout(TimerHandler, i32 timeout, GC::Ptr<GC::Cell> arguments, GC::Ptr<GC::Cell> world_realm = {});
