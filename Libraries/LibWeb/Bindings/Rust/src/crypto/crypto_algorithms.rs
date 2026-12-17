@@ -11977,6 +11977,15 @@ fn mldsa_size(name: &Utf16String) -> MlDsaSize {
     }
 }
 
+fn mlkem_size(name: &Utf16String) -> MlKemSize {
+    match name.as_units() {
+        Utf16StringUnits::Ascii(b"ML-KEM-512") => MlKemSize::MlKem512,
+        Utf16StringUnits::Ascii(b"ML-KEM-768") => MlKemSize::MlKem768,
+        Utf16StringUnits::Ascii(b"ML-KEM-1024") => MlKemSize::MlKem1024,
+        _ => unreachable!("the name identifies an ML-KEM parameter set"),
+    }
+}
+
 // NB: A public key whose length belongs to another parameter set is not a key for this one.
 fn mldsa_read_public_key(vm: &Vm, size: MlDsaSize, bytes: &[u8]) -> WebIdlResult<Ref<CryptoKey>> {
     let Some(key) = libcrypto_rust::mldsa_read_public_key(size, bytes) else {
@@ -12801,15 +12810,7 @@ impl AlgorithmMethods for MlKem {
         //    by the name member of normalizedAlgorithm.
         // Note: In order to be able to export the seed (d, z), d and z need to be stored as part of the generated key
         //       material.
-        let size = if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-512")) {
-            MlKemSize::MlKem512
-        } else if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-768")) {
-            MlKemSize::MlKem768
-        } else if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-1024")) {
-            MlKemSize::MlKem1024
-        } else {
-            unreachable!("the name identifies an ML-KEM parameter set")
-        };
+        let size = mlkem_size(&params.name);
         let maybe_key_pair = libcrypto_rust::mlkem_generate_key_pair(size);
 
         // 3. If the key generation step fails, then throw an OperationError.
@@ -12883,7 +12884,7 @@ impl AlgorithmMethods for MlKem {
         params: &AlgorithmParams,
         format: KeyFormat,
         key_data: ImportKeyData,
-        _: bool,
+        extractable: bool,
         usages: &[KeyUsage],
     ) -> WebIdlResult<Ref<CryptoKey>> {
         let key;
@@ -13102,15 +13103,7 @@ impl AlgorithmMethods for MlKem {
             // 4. Let privateKey be the result of performing the ML-KEM.KeyGen_internal function described in
             //    Section 6.1 of [FIPS-203] with the parameter set indicated by the name member of
             //    normalizedAlgorithm, using the first 256 bits of data as d and the last 256 bits of data as z.
-            let size = if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-512")) {
-                MlKemSize::MlKem512
-            } else if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-768")) {
-                MlKemSize::MlKem768
-            } else if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-1024")) {
-                MlKemSize::MlKem1024
-            } else {
-                unreachable!("the name identifies an ML-KEM parameter set")
-            };
+            let size = mlkem_size(&params.name);
             let private_key = libcrypto_rust::mlkem_private_key_from_seed(size, data.as_slice()).map_err(|error| {
                 Exception::Dom(
                     "OperationError",
@@ -13131,49 +13124,131 @@ impl AlgorithmMethods for MlKem {
                 name: params.name.clone(),
             });
         }
-        // FIXME: 2. If format is "jwk":
-        //       FIXME: 1. If keyData is a JsonWebKey dictionary:
-        //          Let jwk equal keyData.
-        //       FIXME: 1. Otherwise:
-        //          Throw a DataError.
-        //    FIXME: 2. If the priv field of jwk is present and if usages contains an entry which is not
-        //              "decapsulateKey" or "decapsulateBits" then throw a SyntaxError.
-        //    FIXME: 3. If the priv field of jwk is not present and if usages contains an entry which is not
-        //              "encapsulateKey" or "encapsulateBits" then throw a SyntaxError.
-        //    FIXME: 4. If the kty field of jwk is not "AKP", then throw a DataError.
-        //    FIXME: 5. If the alg field of jwk is not present, or its value does not identify the ML-KEM parameter set
-        //              indicated by the name member of normalizedAlgorithm, then throw a DataError.
-        // Note: The "alg" values registered in the IANA JSON Web Signature and Encryption Algorithms registry for the
-        //       ML-KEM parameter sets defined by this specification are ML-KEM-512, ML-KEM-768, and ML-KEM-1024.
-        //       Implementations should also accept other values from this registry that identify a JWE algorithm using
-        //       the same ML-KEM parameter set, provided that the JWE algorithm's JWK representation is compatible with
-        //       the representation defined here apart from the "alg" value. Examples include the values proposed in
-        //       [draft-ietf-jose-hpke-pq-pqt], once registered.
-        //    FIXME: 6. If usages is non-empty and the use field of jwk is present and is not equal to "enc", then throw
-        //              a DataError.
-        //    FIXME: 7. If the key_ops field of jwk is present, and is invalid according to the requirements of JSON Web
-        //              Key [JWK], or it does not contain all of the specified usages values, then throw a DataError.
-        //    FIXME: 8. If the ext field of jwk is present and has the value false and extractable is true, then throw a
-        //              DataError.
-        //       FIXME: 9. If the priv field of jwk is present:
-        //          FIXME: 1. If the priv attribute of jwk does not contain a valid base64url encoded seed representing
-        //                    an ML-KEM private key, then throw a DataError.
-        //          FIXME: 2. Let key be a new CryptoKey object that represents the ML-KEM private key identified by
-        //                    interpreting the priv attribute of jwk as a base64url encoded seed.
-        //          FIXME: 3. Set the [[type]] internal slot of key to "private".
-        //          FIXME: 4. If the pub attribute of jwk does not contain the base64url encoded public key representing
-        //                    the ML-KEM public key corresponding to key, then throw a DataError.
-        //       FIXME: 9. Otherwise:
-        //          FIXME: 1. If the pub attribute of jwk does not contain a valid base64url encoded public key
-        //                    representing an ML-KEM public key, then throw a DataError.
-        //          FIXME: 2. Let key be a new CryptoKey object that represents the ML-KEM public key identified by
-        //                    interpreting the pub attribute of jwk as a base64url encoded public key.
-        //          FIXME: 3. Set the [[type]] internal slot of key to "public".
-        //    FIXME: 10. Let algorithm be a new instance of a KeyAlgorithm object.
-        //    FIXME: 11. Set the name attribute of algorithm to the name member of normalizedAlgorithm.
-        //    FIXME: 12. Set the [[algorithm]] internal slot of key to algorithm.
-        // 2. Otherwise:
-        //    throw a NotSupportedError.
+        //    -> If format is "jwk":
+        else if format == KeyFormat::Jwk {
+            // 1. If keyData is a JsonWebKey dictionary:
+            //    Let jwk equal keyData.
+            // 1. Otherwise:
+            //    Throw a DataError.
+            let ImportKeyData::JsonWebKey(jwk) = key_data else {
+                return Err(dom_error("DataError", b"Data is not a JsonWebKey dictionary"));
+            };
+
+            // 2. If the priv field of jwk is present and if usages contains an entry which is not "decapsulateKey" or
+            //    "decapsulateBits" then throw a SyntaxError.
+            if jwk.r#priv.is_some()
+                && usages
+                    .iter()
+                    .any(|&usage| usage != KeyUsage::DecapsulateKey && usage != KeyUsage::DecapsulateBits)
+            {
+                return Err(dom_error("SyntaxError", b"Invalid key usage for a private key"));
+            }
+
+            // 3. If the priv field of jwk is not present and if usages contains an entry which is not "encapsulateKey"
+            //    or "encapsulateBits" then throw a SyntaxError.
+            if jwk.r#priv.is_none()
+                && usages
+                    .iter()
+                    .any(|&usage| usage != KeyUsage::EncapsulateKey && usage != KeyUsage::EncapsulateBits)
+            {
+                return Err(dom_error("SyntaxError", b"Invalid key usage for a public key"));
+            }
+
+            // 4. If the kty field of jwk is not "AKP", then throw a DataError.
+            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"AKP")) {
+                return Err(dom_error("DataError", b"Invalid key type"));
+            }
+
+            // 5. If the alg field of jwk is not present, or its value does not identify the ML-KEM parameter set
+            //    indicated by the name member of normalizedAlgorithm, then throw a DataError.
+            // Note: The "alg" values registered in the IANA JSON Web Signature and Encryption Algorithms registry for
+            //       the ML-KEM parameter sets defined by this specification are ML-KEM-512, ML-KEM-768, and
+            //       ML-KEM-1024. Implementations should also accept other values from this registry that identify a JWE
+            //       algorithm using the same ML-KEM parameter set, provided that the JWE algorithm's JWK representation
+            //       is compatible with the representation defined here apart from the "alg" value. Examples include the
+            //       values proposed in [draft-ietf-jose-hpke-pq-pqt], once registered.
+            if jwk.alg.as_ref() != Some(&params.name) {
+                return Err(dom_error("DataError", b"Invalid algorithm"));
+            }
+
+            // 6. If usages is non-empty and the use field of jwk is present and is not equal to "enc", then throw a
+            //    DataError.
+            if !usages.is_empty()
+                && jwk
+                    .r#use
+                    .as_ref()
+                    .is_some_and(|key_use| key_use != &Utf16String::from_ascii(b"enc"))
+            {
+                return Err(dom_error("DataError", b"Invalid use field"));
+            }
+
+            // 7. If the key_ops field of jwk is present, and is invalid according to the requirements of JSON Web Key
+            //    [JWK], or it does not contain all of the specified usages values, then throw a DataError.
+            validate_jwk_key_ops(&jwk, usages)?;
+
+            // 8. If the ext field of jwk is present and has the value false and extractable is true, then throw a
+            //    DataError.
+            if jwk.ext == Some(false) && extractable {
+                return Err(dom_error("DataError", b"Invalid ext field"));
+            }
+
+            // 9. If the priv field of jwk is present:
+            if let Some(private_seed) = &jwk.r#priv {
+                // 1. If the priv attribute of jwk does not contain a valid base64url encoded seed representing an
+                //    ML-KEM private key, then throw a DataError.
+                let seed = base64_url_bytes_decode(private_seed)?;
+                if seed.as_slice().len() * 8 != 512 {
+                    return Err(dom_error("DataError", b"Seed must be 512 bits long"));
+                }
+
+                // 2. Let key be a new CryptoKey object that represents the ML-KEM private key identified by
+                //    interpreting the priv attribute of jwk as a base64url encoded seed.
+                let private_key =
+                    libcrypto_rust::mlkem_private_key_from_seed(mlkem_size(&params.name), seed.as_slice())
+                        .map_err(data_error)?;
+                key = CryptoKey::create(cx.vm(), private_key);
+
+                // 3. Set the [[type]] internal slot of key to "private".
+                key.set_type(KeyType::Private);
+
+                // 4. If the pub attribute of jwk does not contain the base64url encoded public key representing the
+                //    ML-KEM public key corresponding to key, then throw a DataError.
+                let Some(public_bytes) = &jwk.r#pub else {
+                    return Err(dom_error("DataError", b"JsonWebKey does not contain public key"));
+                };
+                if base64_url_bytes_decode(public_bytes)?.as_slice() != libcrypto_rust::mlkem_public_bytes(key.handle())
+                {
+                    return Err(dom_error("DataError", b"JsonWebKey public key does not match"));
+                }
+            }
+            // 9. Otherwise:
+            else {
+                // 1. If the pub attribute of jwk does not contain a valid base64url encoded public key representing an
+                //    ML-KEM public key, then throw a DataError.
+                let Some(public_bytes) = &jwk.r#pub else {
+                    return Err(dom_error("DataError", b"JsonWebKey does not contain public key"));
+                };
+                let public_key = base64_url_bytes_decode(public_bytes)?;
+                if public_key.as_slice().len() != mlkem_size(&params.name).public_key_size() {
+                    return Err(dom_error("DataError", b"Invalid public key length"));
+                }
+
+                // 2. Let key be a new CryptoKey object that represents the ML-KEM public key identified by interpreting
+                //    the pub attribute of jwk as a base64url encoded public key.
+                key = CryptoKey::create(cx.vm(), libcrypto_rust::mlkem_read_public_key(public_key.as_slice()));
+
+                // 3. Set the [[type]] internal slot of key to "public".
+                key.set_type(KeyType::Public);
+            }
+
+            // 10. Let algorithm be a new instance of a KeyAlgorithm object.
+            // 11. Set the name attribute of algorithm to the name member of normalizedAlgorithm.
+            // 12. Set the [[algorithm]] internal slot of key to algorithm.
+            key.set_algorithm(InternalAlgorithmData::Key {
+                name: params.name.clone(),
+            });
+        }
+        //    -> Otherwise:
         else {
             // throw a NotSupportedError.
             return Err(dom_error("NotSupportedError", b"Invalid key format"));
@@ -13184,6 +13259,10 @@ impl AlgorithmMethods for MlKem {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#ml-kem-operations-export-key
+    #[allow(
+        clippy::field_reassign_with_default,
+        reason = "keep the dictionary assignments in specification order"
+    )]
     fn export_key(
         &self,
         _: &BrandedCallContext<'_>,
@@ -13318,21 +13397,46 @@ impl AlgorithmMethods for MlKem {
             // 3. Let result be data.
             ExportKeyResult::Bytes(data)
         }
-        // FIXME: 3. If format is "jwk":
-        //    FIXME: 1. Let jwk be a new JsonWebKey dictionary.
-        //    FIXME: 2. Let keyAlgorithm be the [[algorithm]] internal slot of key.
-        //    FIXME: 3. Set the kty attribute of jwk to "AKP".
-        //    FIXME: 4. Set the alg attribute of jwk to the name member of keyAlgorithm.
-        //    FIXME: 5. Set the pub attribute of jwk to the base64url encoded public key corresponding to the [[handle]]
-        //              internal slot of key.
-        //       FIXME: 6. If the [[type]] internal slot of key is "private":
-        //          Set the priv attribute of jwk to the base64url encoded seed represented by the [[handle]] internal
-        //          slot of key.
-        //    FIXME: 7. Set the key_ops attribute of jwk to the usages attribute of key.
-        //    FIXME: 8. Set the ext attribute of jwk to the [[extractable]] internal slot of key.
-        //    FIXME: 9. Let result be jwk.
-        // 3. Otherwise:
-        //    throw a NotSupportedError.
+        //   -> If format is "jwk":
+        else if format == KeyFormat::Jwk {
+            // 1. Let jwk be a new JsonWebKey dictionary.
+            let mut jwk = JsonWebKey::default();
+
+            // 2. Let keyAlgorithm be the [[algorithm]] internal slot of key.
+
+            // 3. Set the kty attribute of jwk to "AKP".
+            jwk.kty = Some(Utf16String::from_ascii(b"AKP"));
+
+            // 4. Set the alg attribute of jwk to the name member of keyAlgorithm.
+            jwk.alg = Some(key.algorithm_name());
+
+            // 5. Set the pub attribute of jwk to the base64url encoded public key corresponding to the [[handle]]
+            //    internal slot of key.
+            jwk.r#pub = Some(base64_url_bytes_encode(&libcrypto_rust::mlkem_public_bytes(handle)));
+
+            // 6. If the [[type]] internal slot of key is "private":
+            if key.key_type() == KeyType::Private {
+                // Set the priv attribute of jwk to the base64url encoded seed represented by the [[handle]] internal
+                // slot of key.
+                let seed = libcrypto_rust::ml_seed_bytes(handle).map_err(operation_error)?;
+                jwk.r#priv = Some(base64_url_bytes_encode(&seed));
+            }
+
+            // 7. Set the key_ops attribute of jwk to the usages attribute of key.
+            jwk.key_ops = Some(
+                key.internal_usages()
+                    .iter()
+                    .map(|&usage| Utf16String::from_ascii(key_usage_to_string(usage).as_bytes()))
+                    .collect(),
+            );
+
+            // 8. Set the ext attribute of jwk to the [[extractable]] internal slot of key.
+            jwk.ext = Some(key.is_extractable());
+
+            // 9. Let result be jwk.
+            ExportKeyResult::JsonWebKey(jwk)
+        }
+        //   -> Otherwise:
         else {
             // throw a NotSupportedError.
             return Err(dom_error("NotSupportedError", b"Invalid key format"));
@@ -13369,15 +13473,7 @@ impl AlgorithmMethods for MlKem {
         // 4. Let sharedKey and ciphertext be the outputs that result from performing the ML-KEM.Encaps function
         //    described in Section 7.2 of [FIPS-203] with the parameter set indicated by the name member of algorithm,
         //    using the key represented by the [[handle]] internal slot of key as the ek input parameter.
-        let size = if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-512")) {
-            MlKemSize::MlKem512
-        } else if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-768")) {
-            MlKemSize::MlKem768
-        } else if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-1024")) {
-            MlKemSize::MlKem1024
-        } else {
-            unreachable!("the name identifies an ML-KEM parameter set")
-        };
+        let size = mlkem_size(&params.name);
         let encapsulation = libcrypto_rust::mlkem_encapsulate(size, key.handle());
 
         // 5. If the ML-KEM.Encaps function returned an error, throw an OperationError.
@@ -13426,15 +13522,7 @@ impl AlgorithmMethods for MlKem {
         //    7.3 of [FIPS-203] with the parameter set indicated by the name member of algorithm, using the key
         //    represented by the [[handle]] internal slot of key as the dk input parameter, and ciphertext as the c input
         //    parameter.
-        let size = if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-512")) {
-            MlKemSize::MlKem512
-        } else if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-768")) {
-            MlKemSize::MlKem768
-        } else if matches!(params.name.as_units(), Utf16StringUnits::Ascii(b"ML-KEM-1024")) {
-            MlKemSize::MlKem1024
-        } else {
-            unreachable!("the name identifies an ML-KEM parameter set")
-        };
+        let size = mlkem_size(&params.name);
 
         let shared_key = libcrypto_rust::mlkem_decapsulate(size, key.handle(), ciphertext.as_slice()).map(Bytes::new);
 
