@@ -238,6 +238,14 @@ impl PaintChange {
             Self::NoteVisualContextBoxDirty { node, kind } => {
                 if arena.paintable_row_is_populated(node) {
                     arena.note_visual_context_box_dirty(node, kind);
+                    // A table box's wrapper carries some of its properties, such as its clip and what makes
+                    // its stacking context. Look it up here so the host need not read back a layout snapshot
+                    // to find the parent of every restyled box.
+                    if let Some(parent) = arena.table_wrapper_of(node)
+                        && arena.paintable_row_is_populated(parent)
+                    {
+                        arena.note_visual_context_box_dirty(parent, kind);
+                    }
                 }
             }
             Self::RequestFullVisualContextRebuild(scope) => arena.request_full_visual_context_rebuild(scope),
