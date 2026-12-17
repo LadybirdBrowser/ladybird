@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    main { position: relative; width: 300px; }
+    #float { float: left; width: 60px; height: 20px; }
+    #run { text-indent: 20px; line-height: 20px; }
+    span { position: absolute; width: 10px; height: 10px; }
+    #block { height: 40px; }
+</style>
+<main>
+    <div id="float"></div>
+    <div id="run"><span></span><div id="block"></div></div>
+</main>
+<script>
+    test(() => {
+        const run = document.getElementById("run");
+        const block = document.getElementById("block");
+        const box = document.querySelector("span");
+        const positions = () => println([box, block].map(item => `${item.offsetLeft},${item.offsetTop}`).join(" "));
+
+        // The inline box needs the start of the first line but takes up no height.
+        positions();
+        document.getElementById("float").remove();
+        run.style.textAlign = "center";
+        positions();
+        run.style.textAlign = "start";
+        run.dir = "rtl";
+        positions();
+
+        // Change which box precedes the block and then return to the original run.
+        run.dir = "ltr";
+        const text = document.createTextNode("Before");
+        run.prepend(text);
+        println(box.offsetLeft > 20);
+        text.remove();
+        positions();
+
+        block.style.marginTop = "30px";
+        run.style.borderTop = "5px solid";
+        positions();
+        run.style.textIndent = "10%";
+        run.style.textAlignLast = "end";
+        positions();
+    });
+</script>

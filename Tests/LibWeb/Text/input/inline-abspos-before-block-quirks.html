@@ -1,0 +1,23 @@
+<!DOCTYPE quirks>
+<script src="include.js"></script>
+<style>
+    main { position: relative; overflow: hidden; width: 340px; text-align: center; line-height: 24px; }
+    #float { float: left; width: 60px; height: 32px; }
+    #parent { margin-top: -10px; }
+    span { position: absolute; width: 18px; height: 7px; }
+    #child { height: 15px; }
+</style>
+<main>
+    <div id="float"></div>
+    <div id="parent"><span></span><div id="child"></div></div>
+</main>
+<script>
+    test(() => {
+        // In quirks mode the line has no strut. Its top edge starts above the float,
+        // even though the float narrows the space available for alignment.
+        const marker = document.querySelector("span");
+        println(`${marker.offsetLeft},${marker.offsetTop}`);
+        document.getElementById("parent").style.marginTop = "0";
+        println(`${marker.offsetLeft},${marker.offsetTop}`);
+    });
+</script>
