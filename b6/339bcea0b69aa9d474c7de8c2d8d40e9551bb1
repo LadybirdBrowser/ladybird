@@ -1,0 +1,11 @@
+Ladybird passes the method of each request to adblock-rust, which
+matches GET, HEAD and POST. A rule for any method except GET matches
+POST and HEAD. The filter parser supports only those three methods.
+
+From source, Chromium passes the method of Blink’s request through
+WebRequestInfoInitParams to WebRequestEventDetails. Gecko exposes
+the channel’s method through ChannelWrapper::GetMethod() and the
+WebRequest observer. WebKit’s webRequestDetailsForResourceLoad()
+reports ResourceLoadInfo’s originalHTTPMethod. All three expose the
+method to extensions. In uBlock Origin, FilterMethod also recognizes
+other methods, including PUT and DELETE.
