@@ -1,0 +1,7 @@
+key=F13 code=F13 keyCode=124
+key=F14 code=F14 keyCode=125
+key=F15 code=F15 keyCode=126
+key=F16 code=F16 keyCode=127
+key=F17 code=F17 keyCode=128
+key=F18 code=F18 keyCode=129
+key=F19 code=F19 keyCode=130

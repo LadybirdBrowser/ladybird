@@ -105,6 +105,13 @@ namespace Web::UIEvents {
     __ENUMERATE_KEY_CODE(F10, "F10", 0x79)                           \
     __ENUMERATE_KEY_CODE(F11, "F11", 0x7A)                           \
     __ENUMERATE_KEY_CODE(F12, "F12", 0x7B)                           \
+    __ENUMERATE_KEY_CODE(F13, "F13", 0xB6)                           \
+    __ENUMERATE_KEY_CODE(F14, "F14", 0xB7)                           \
+    __ENUMERATE_KEY_CODE(F15, "F15", 0xB8)                           \
+    __ENUMERATE_KEY_CODE(F16, "F16", 0xB9)                           \
+    __ENUMERATE_KEY_CODE(F17, "F17", 0xBA)                           \
+    __ENUMERATE_KEY_CODE(F18, "F18", 0xBB)                           \
+    __ENUMERATE_KEY_CODE(F19, "F19", 0xBC)                           \
     __ENUMERATE_KEY_CODE(DoubleQuote, "\"", 0x7C)                    \
     __ENUMERATE_KEY_CODE(Apostrophe, "'", 0x7D)                      \
     __ENUMERATE_KEY_CODE(Insert, "Insert", 0x7E)                     \
