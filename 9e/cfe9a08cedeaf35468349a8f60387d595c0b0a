@@ -1,0 +1,11 @@
+On Linux, Ladybird keeps each helper executable open so a package
+update can’t change the build a running Hub launches. Chromium’s
+ChildProcessHost::GetChildPath() returns /proc/self/exe on Linux when
+CHILD_ALLOW_SELF lets it run the browser binary as a child. We
+need a descriptor for each helper because they’re separate files.
+
+Gecko’s ContentChild::Init() checks SendBuildIDsMatchMessage()
+before exchanging other IPC messages and exits on a build mismatch.
+WebKit’s GLib ProcessLauncher::launchProcess() passes a path from
+executablePathOfWebProcess() to its launcher. Keeping the original
+files lets Ladybird keep opening tabs until the user restarts.
