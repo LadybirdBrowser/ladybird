@@ -2427,7 +2427,7 @@ impl<'a> Planner<'a> {
             ..PlanNode::new(kind, flags, box_facts)
         });
         if let Some(stamped_row) = stamped_row {
-            self.stamp_element_row(node, flags, element, record, payloads, stamped_row);
+            self.stamp_element_row(node, flags, element, record, stamped_row);
         }
         let math_layout_kind = MathLayoutKind::from_construction_facts(construction_facts);
         if math_layout_kind != MathLayoutKind::NotMathML && stamped_row.is_some() {
@@ -2505,23 +2505,22 @@ impl<'a> Planner<'a> {
         self.preceding_content.push(PrecedingContent::Box(node));
     }
 
-    /// Writes the row of `node`, the principal box of `element`, as stamping it with `record`, whose groups are
-    /// `payloads`, writes a row: its flags, its style, the paint facts and table spans its element published, and what
-    /// the arena keeps beside it.
+    /// Finishes stamping the principal box of `element` with `record`, whose groups the row already holds.
     fn stamp_element_row(
         &mut self,
         node: NodeSlotId,
         flags: u32,
         element: StyleNodeID,
         record: u64,
-        payloads: crate::layout::node_data::LayoutStyleRef,
         stamped_row: StampedRow,
     ) {
         let flags = flags | stamped_row.flags;
         let row = self.tree.row_mut(node);
         *row.flags.get_mut() = flags;
         *row.element_facts.get_mut() = stamped_row.element_facts;
-        row.set_style(Some(payloads));
+        if matches!(row.kind.get(), NodeKind::BlockContainer | NodeKind::ListItemBox) {
+            row.style_establishes_block_context = Some(stamped_row.establishes_block_context);
+        }
         *row.dom_paint_facts.get_mut() = stamped_row.dom_paint_facts;
         row.table_column_span = stamped_row.spans.column_span;
         row.table_row_span = stamped_row.spans.row_span;
@@ -4185,6 +4184,7 @@ struct StampedRow {
     flags: u32,
     element_facts: u8,
     dom_paint_facts: u8,
+    establishes_block_context: bool,
     spans: crate::css::style::tree::TableSpans,
     unique_node_id: i64,
 }
@@ -4365,6 +4365,7 @@ fn prepare_element(
             flags,
             element_facts: node_facts::construction_element_facts(construction_facts),
             dom_paint_facts: engine.node_dom_paint_facts(element),
+            establishes_block_context: summary.establishes_block_context,
             spans: engine.element_table_spans(element),
             unique_node_id: engine.element_unique_node_id(element),
         }
