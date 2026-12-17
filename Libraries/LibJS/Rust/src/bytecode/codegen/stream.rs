@@ -2037,11 +2037,14 @@ impl Generator<'_> {
         let (arguments, _) = self.pop_operand();
         let (super_constructor, first_temporary) = self.pop_operand();
         let call_feedback = self.next_call_feedback();
-        self.push_result_of(first_temporary, |dst| op::SuperCallWithArgumentArray {
-            call_feedback,
-            dst,
-            super_constructor,
-            arguments,
+        self.push_result(first_temporary, |generator, dst| {
+            generator.put(op::SuperCallWithArgumentArray {
+                call_feedback,
+                dst,
+                super_constructor,
+                arguments,
+            });
+            generator.put(op::BindThisFromSuperCall { result: dst });
         });
     }
 

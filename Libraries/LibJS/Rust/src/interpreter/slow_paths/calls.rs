@@ -700,9 +700,6 @@ pub fn super_call_with_argument_array(
             fill_from_array(slots, argument_array);
         })
     );
-    if let Some(control) = bind_this_from_super_call_result(vm, pc, result) {
-        return control;
-    }
     values.dst = Value::from_object(result);
     feedback::record_call_value(vm, instruction.call_feedback, values.dst);
     SlowPathControl::continue_at(pc + op::SuperCallWithArgumentArray::LENGTH)
