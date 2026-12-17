@@ -47,6 +47,9 @@ pub struct InstalledElementEffects {
     /// the cleared descendants of the installation.
     pub(crate) cleared_descendants_begin: u32,
     pub(crate) cleared_descendants_end: u32,
+    /// The layout parent if both it and this element take their first style in this installation.
+    /// The render side uses this before handing the effects to the host.
+    pub(crate) first_style_parent: u32,
 }
 
 // SAFETY: The pointer only borrows the immutable record the installation pins until the host ended the transaction.
@@ -404,6 +407,7 @@ impl RetainedState {
             swaps_end: 0,
             cleared_descendants_begin: 0,
             cleared_descendants_end: 0,
+            first_style_parent: 0,
         }
     }
 }
