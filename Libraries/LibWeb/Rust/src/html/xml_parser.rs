@@ -541,7 +541,7 @@ impl<'a> XmlDocumentBuilder<'a> {
         with_parser_changing_children(main_thread, parent, |main_thread| {
             if let Some(last) = parent
                 .last_child()
-                .filter(|child| child.class_id().is_a(NodeClassId::Text))
+                .filter(|child| child.node_type() == NodeType::TEXT_NODE)
             {
                 let length = last.read(main_thread).data().units().len();
                 replace_data(main_thread, last, length, 0, data.as_units(), None);

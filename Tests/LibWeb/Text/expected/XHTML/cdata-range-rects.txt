@@ -1,0 +1,9 @@
+#cdata-section
+0..4: rects=1, matches text: true
+bounds match text: true
+1..3: rects=1, matches text: true
+bounds match text: true
+2..2: rects=1, matches text: true
+bounds match text: true
+caret in CDATA: true, has height: true
+across CDATA: bwordc, 3 rects
