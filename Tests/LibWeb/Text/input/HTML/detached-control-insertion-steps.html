@@ -1,0 +1,32 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.createElement("div");
+        const form = document.createElement("form");
+        const input = document.createElement("input");
+        const button = document.createElement("button");
+        input.required = true;
+        container.append(input, button);
+        println([input.form === null, button.form === null]);
+
+        form.append(container);
+        println([input.form === form, button.form === form, form.elements.length, form.checkValidity()]);
+        container.remove();
+        println([input.form === null, button.form === null, form.elements.length, form.checkValidity()]);
+
+        const host = document.createElement("div");
+        host.attachShadow({ mode: "open" }).append(container);
+        const radio = document.createElement("input");
+        input.type = radio.type = "radio";
+        input.name = radio.name = "g";
+        input.checked = radio.checked = true;
+        container.append(radio);
+        println([input.checked, radio.checked]);
+
+        const fieldset = document.createElement("fieldset");
+        fieldset.disabled = true;
+        fieldset.append(container);
+        println([input.matches(":disabled"), button.matches(":disabled")]);
+    });
+</script>

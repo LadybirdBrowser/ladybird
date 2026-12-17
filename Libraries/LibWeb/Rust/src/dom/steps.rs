@@ -164,16 +164,21 @@ pub(super) fn insertion_steps_do_nothing(node: NodeRef) -> bool {
     if node.core().style_node_id().is_some() || node.document_core().may_have_blocking_wheel_event_listener() {
         return false;
     }
-    // NB: The post-connection steps of a node are only collected where its insertion steps run.
-    if !is_character_data_or_doctype(node)
-        && !element_steps_do_nothing(
-            node,
-            Some(parent),
-            NODE_CLASS_HAS_INSERTION_STEPS | NODE_CLASS_HAS_POST_CONNECTION_STEPS,
-            0,
-        )
-    {
-        return false;
+    if !is_character_data_or_doctype(node) {
+        // A detached button or input resets its form owner to its nearest form ancestor, even with a form
+        // attribute. With neither an owner nor a form ancestor there is no change. Neither the control nor
+        // its fieldsets can publish validity or placeholder state while detached. A radio button still has to
+        // join its group. See HTMLElement::inserted() and HTMLInputElement::inserted().
+        if node.class_id().steps() & NODE_CLASS_HAS_INSERTION_STEPS != 0
+            && (!is_unowned_control_outside_radio_group(node)
+                || has_ancestor_of_class(node, &[NodeClassId::HTMLFormElement]))
+        {
+            return false;
+        }
+        // NB: The post-connection steps of a node are only collected where its insertion steps run.
+        if !element_steps_do_nothing(node, Some(parent), NODE_CLASS_HAS_POST_CONNECTION_STEPS, 0) {
+            return false;
+        }
     }
     node.core().set_in_editable_subtree(false);
     true
@@ -725,7 +730,9 @@ mod tests {
         let main_thread = MainThread::for_test();
         let parent = html_element(&main_thread);
         for child in [
-            element_with_steps(&main_thread),
+            // Use a class whose insertion steps cannot be skipped. The test cells hold only the element
+            // prefix, not an input element's radio button group membership.
+            html_element_of_class(&main_thread, NodeClassId::HTMLSelectElement, 0),
             element_with_flags(&main_thread, ELEMENT_IS_FORM_ASSOCIATED_CUSTOM),
             element_with_flags(&main_thread, ELEMENT_HAS_CONTENT_EDITABLE_STATE),
         ] {
