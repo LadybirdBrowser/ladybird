@@ -1222,6 +1222,16 @@ impl Live {
                             self.hints.add(node, RESTYLE_SELF | RESTYLE_DESCENDANTS);
                             // NB: The element and its children are matched again, which notes anew what they read.
                             projection.forget_structural_flags(node);
+                            // An arrival is restyled in full. If no style read the parent's emptiness
+                            // or the positions or siblings of its children, it has no sibling work
+                            // to queue either. Relative selectors still see every change of relations.
+                            if old.is_none()
+                                && new_parent.is_some_and(|parent| {
+                                    projection.structural_flags(parent) == StructuralFlags::default()
+                                })
+                            {
+                                continue;
+                            }
                             moves.push((node, false, new.next_element_sibling));
                             new_previous_siblings.extend(
                                 new.next_element_sibling

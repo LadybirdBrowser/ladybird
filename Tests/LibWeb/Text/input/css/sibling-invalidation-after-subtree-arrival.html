@@ -1,0 +1,36 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #root:has(.marker) { --contains-marker: yes; }
+    .marker + span { --adjacent: yes; }
+    .marker ~ span { --later: yes; }
+    span:last-child { --last: yes; }
+</style>
+<div id="root"></div>
+<script>
+    test(() => {
+        const root = document.getElementById("root");
+        const matches = (element, property) => getComputedStyle(element).getPropertyValue(property) || "no";
+        println(matches(root, "--contains-marker"));
+
+        // The parent and its children arrive together. The ancestor must learn of
+        // the marker, and the next arrival must see what the span read this time.
+        root.innerHTML = "<div><b class=marker></b><span></span></div>";
+        const parent = root.firstElementChild;
+        const span = parent.lastElementChild;
+        const report = () => println([
+            matches(root, "--contains-marker"),
+            matches(span, "--adjacent"),
+            matches(span, "--later"),
+            matches(span, "--last"),
+        ].join(" "));
+
+        report();
+        span.before(document.createElement("i"));
+        report();
+        parent.append(document.createElement("i"));
+        report();
+        parent.firstElementChild.remove();
+        report();
+    });
+</script>
