@@ -4726,8 +4726,48 @@ impl<'context> InlineFormattingContext<'context> {
         debug_assert!(markers.next().is_none(), "static position markers follow box order");
     }
 
+    /// An inline-level absolute box before a block can end up in an anonymous block of its own.
+    /// When all the children are such boxes there are no inline edges, struts or breaks to prepare.
+    /// Still lay out the empty line for its markers, including indentation, alignment and floats.
+    fn position_children_on_empty_line(&self) -> bool {
+        if !self.facts(self.containing_block).is_anonymous()
+            || self.run.fragmentainer.is_some()
+            || self.parent.has_line_clamp()
+            || self.parent.pending_outside_marker_line().is_some()
+            || self.text_overflow_applies()
+        {
+            return false;
+        }
+        let mut boxes = smallvec::SmallVec::<[Node; 2]>::new();
+        for child in self.pass.children(self.containing_block) {
+            let facts = self.facts(child);
+            if !facts.is_box() || !facts.is_absolutely_positioned() {
+                return false;
+            }
+            boxes.push(child);
+        }
+        if boxes.is_empty() {
+            return false;
+        }
+
+        let mut builder = line_builder::LineBuilder::new(self);
+        for &box_ in &boxes {
+            builder.append_static_position_marker(box_, false);
+        }
+        builder.update_last_line(false);
+        self.register_contained_abspos_children(&boxes, false);
+        builder.remove_last_line_if_empty();
+        true
+    }
+
     pub(crate) fn run(&mut self) -> block_formatting_context::ChildrenSummary {
         assert!(self.facts(self.containing_block).children_are_inline());
+        if self.position_children_on_empty_line() {
+            return block_formatting_context::ChildrenSummary {
+                lines: Some(std::mem::take(self.line_data.get_mut())),
+                ..Default::default()
+            };
+        }
         let run = self.run;
         let iterator = match run.fragmentainer.as_ref() {
             Some(fragmentainer) => {
