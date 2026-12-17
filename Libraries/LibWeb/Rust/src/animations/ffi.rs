@@ -2862,51 +2862,6 @@ pub enum FfiTimelineKind {
     Internal,
 }
 
-/// https://drafts.csswg.org/scroll-animations-1/#dom-scrolltimeline-source
-/// The host's `DOM::Element` that is the source of a scroll timeline, or null, or, where `is_anonymous`, the host's
-/// `CSS::Scroller` that an anonymous timeline finds from `target`, the host's `DOM::Element`, or from its
-/// pseudo-element, the host's `PseudoElement`, where `has_pseudo_element`.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FfiScrollTimelineSource {
-    pub element: *mut c_void,
-    pub is_anonymous: bool,
-    pub scroller: u8,
-    pub target: *mut c_void,
-    pub pseudo_element: u8,
-    pub has_pseudo_element: bool,
-}
-
-impl From<ScrollTimelineSource> for FfiScrollTimelineSource {
-    fn from(source: ScrollTimelineSource) -> Self {
-        let mut ffi = Self {
-            element: std::ptr::null_mut(),
-            is_anonymous: false,
-            scroller: 0,
-            target: std::ptr::null_mut(),
-            pseudo_element: 0,
-            has_pseudo_element: false,
-        };
-        match source {
-            ScrollTimelineSource::Element(element) => {
-                ffi.element = element.map_or(std::ptr::null_mut(), NonNull::as_ptr);
-            }
-            ScrollTimelineSource::Anonymous {
-                scroller,
-                target,
-                pseudo_element,
-            } => {
-                ffi.is_anonymous = true;
-                ffi.scroller = scroller;
-                ffi.target = target.as_ptr();
-                ffi.pseudo_element = pseudo_element.unwrap_or(0);
-                ffi.has_pseudo_element = pseudo_element.is_some();
-            }
-        }
-        ffi
-    }
-}
-
 /// What the host reads of a timeline: its kind and its current time, which is unresolved where the timeline is
 /// inactive.
 #[repr(C)]
