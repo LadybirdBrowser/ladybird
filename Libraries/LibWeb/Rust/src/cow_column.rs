@@ -441,6 +441,12 @@ impl<T: Clone + Default + PartialEq, const CHUNK: usize> ColumnWriter<'_, T, CHU
     /// Sets the row at `index`, growing the column to hold it.
     #[inline]
     pub(crate) fn set(&mut self, index: usize, value: T) {
+        *self.row_mut(index) = value;
+    }
+
+    /// The row at `index`, for a write that changes it. Grows the column to hold it.
+    #[inline]
+    pub(crate) fn row_mut(&mut self, index: usize) -> &mut T {
         let chunk_index = index / CHUNK;
         if chunk_index != self.chunk_index {
             self.column.grow_to(index + 1);
@@ -450,7 +456,7 @@ impl<T: Clone + Default + PartialEq, const CHUNK: usize> ColumnWriter<'_, T, CHU
         }
         // SAFETY: The chunk is the column's own, and stays unshared and in place while the writer borrows the column
         //         as `&mut`: nothing but the writer can share it or put another chunk in its place.
-        unsafe { (*self.chunk).0[index % CHUNK] = value };
+        unsafe { &mut (*self.chunk).0[index % CHUNK] }
     }
 }
 

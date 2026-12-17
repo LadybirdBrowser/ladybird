@@ -525,9 +525,21 @@ impl ProjectionWriter {
         Some(shadow)
     }
 
-    /// Make the element identity `node` live, with no links yet.
+    #[cfg(test)]
     pub(in crate::css::style) fn mint(&mut self, node: StyleNodeID) {
-        self.edit(node, |row| {
+        self.mint_elements([node]);
+    }
+
+    /// Make the element identities live, with no links yet. The host usually mints a subtree
+    /// together in consecutive slots, and each row changes at least its live bit.
+    pub(in crate::css::style) fn mint_elements(&mut self, nodes: impl IntoIterator<Item = StyleNodeID>) {
+        let mut rows = self.rows.writer();
+        for node in nodes {
+            let Some(slot) = node.element_index() else { continue };
+            let slot = slot as usize;
+            self.written.note_row(node, slot);
+            self.slot_count = self.slot_count.max(slot + 1);
+            let row = rows.row_mut(slot);
             assert!(!row.live(), "minting an element identity that is live");
             row.links = Links::default();
             row.subtree_keys = 0;
@@ -536,7 +548,7 @@ impl ProjectionWriter {
             // NB: A departed element keeps its host facts until its identity is minted again, which may hand it to a
             //     shadow root or the document, which publish none of their own.
             row.facts.host_facts = Default::default();
-        });
+        }
     }
 
     /// Whether the inline declarations currently stored in the projection for `node` declare any custom properties.
