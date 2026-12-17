@@ -13,7 +13,7 @@ use core::mem::ManuallyDrop;
 use core::ptr::NonNull;
 use std::collections::{HashMap, HashSet};
 
-use ak::{Span, Utf16String};
+use ak::{Span, Utf16FlyString, Utf16String};
 use libjs_rust::api::{
     Array, ArrayBuffer, AsyncGenerator, BigInt, CellRoot, Console, ConsoleClient, ConsoleClientMethods,
     ConsoleLogLevel, ConsolePrinterArguments, Date, EmbedderCell, EmbedderClass, EmbedderValue, ErrorData, ErrorKind,
@@ -22,7 +22,7 @@ use libjs_rust::api::{
     call, make_date, make_day, make_time, regexp_create, string_to_bigint, time_clip, wrappable_of,
 };
 use libweb_rust::dom::bindings::HookException;
-use libweb_rust::dom::bindings::{self as dom_bindings, TreeLink};
+use libweb_rust::dom::bindings::{self as dom_bindings, AttrNamePart, ElementNamePart, TreeLink};
 use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::dom::xpath::{CompileError, EvaluateError, Expression, ORDERED_NODE_SNAPSHOT_TYPE, Outcome};
 
@@ -80,13 +80,6 @@ unsafe extern "C" {
     /// Whether the wrappable is a NodeList (1), an HTMLCollection (2), or neither (0).
     fn web_bidi_collection_kind(wrappable: *mut c_void) -> u8;
 
-    /// Lends the properties of the serialized node that are not remote values to the steps, and returns whether the
-    /// node is a shadow root (1), and whether its mode is closed (2).
-    fn web_bidi_node_properties(node: *mut c_void, context: *mut c_void, steps: JsonNodeSteps) -> u8;
-
-    /// The shadow root of the element, or null.
-    fn web_bidi_shadow_root_of(element: *mut c_void) -> *mut c_void;
-
     /// The node that the shared id names for the realm of the settings object, or null and the error in the slot.
     fn web_bidi_deserialize_shared_reference(
         error: &ErrorSlot,
@@ -141,6 +134,10 @@ fn string_given_by_cpp(give: impl FnOnce(*mut c_void, StringSteps)) -> Option<Ve
     let mut string: Option<Vec<u8>> = None;
     give(core::ptr::from_mut(&mut string).cast(), on_string);
     string
+}
+
+fn json_of_utf16(string: Utf16View<'_>) -> Json {
+    Json::String(string.to_wtf8())
 }
 
 fn wtf8_of_string_value(value: Value) -> Vec<u8> {
@@ -1040,66 +1037,125 @@ impl<'a> Serializer<'a> {
         // 4. Let serialized be null.
         // 5. If known object is false, run the following steps:
         if !known_object {
+            let cx = on_main_thread(self.vm);
+            let is_element = is_a(node, NodeClassId::Element);
+
             // 1. Let serialized be a map.
-            // NB: LibWeb gives the members of serialized that are not remote values, in their order.
-            let mut kind = 0;
-            let Json::Object(properties) = Json::lent_by_cpp(|context, steps| {
-                // SAFETY: The node is live, and the context outlives the call.
-                kind = unsafe { web_bidi_node_properties(node.as_ptr(), context, steps) };
-            }) else {
-                unreachable!("the properties of a node are an object");
-            };
-            let is_shadow_root = kind & 1 != 0;
-            let is_closed = kind & 2 != 0;
-
             let mut serialized = JsonObject::default();
-            for (key, value) in properties.0 {
-                let is_child_node_count = key == b"childNodeCount";
-                let is_attributes = key == b"attributes";
-                serialized.0.push((key, value));
 
-                // 8. If serialization options["maxDomDepth"] is equal to 0, or if value implements ShadowRoot and
-                //    serialization options["includeShadowTree"] is "none", or if serialization
-                //    options["includeShadowTree"] is "open" and value's mode is "closed", let children be null.
-                if is_child_node_count {
-                    let children_are_null = serialization_options.max_dom_depth == Some(0)
-                        || (is_shadow_root && serialization_options.include_shadow_tree == IncludeShadowTree::None)
-                        || (is_shadow_root
-                            && serialization_options.include_shadow_tree == IncludeShadowTree::Open
-                            && is_closed);
+            // 2. Set serialized["nodeType"] to Get(value, "nodeType").
+            serialized.set(
+                "nodeType",
+                Json::Integer(i64::from(dom_bindings::node_type(cx, node.cell()))),
+            );
 
-                    // Otherwise, let children be an empty list and, for each node child in the children of value:
-                    if !children_are_null {
-                        let children = self.serialize_children(node, serialization_options, ownership_type);
+            // 3. Set node value to Get(value, "nodeValue").
+            // 4. If node value is not null set serialized["nodeValue"] to node value.
+            if let Some(node_value) = dom_bindings::node_value(cx, node.cell()) {
+                serialized.set("nodeValue", json_of_utf16(Utf16View::of_string(&node_value)));
+            }
 
-                        // 9. If children is not null, set serialized["children"] to children.
-                        serialized.set("children", Json::Array(children));
-                    }
+            // 5. If value implements Element or Attr:
+            let names = if is_element {
+                Some(
+                    [ElementNamePart::LocalName, ElementNamePart::Namespace]
+                        .map(|part| dom_bindings::element_name_part(cx, node.cell(), part)),
+                )
+            } else if is_a(node, NodeClassId::Attr) {
+                Some(
+                    [AttrNamePart::LocalName, AttrNamePart::Namespace]
+                        .map(|part| dom_bindings::attr_name_part(cx, node.cell(), part)),
+                )
+            } else {
+                None
+            };
+            if let Some([local_name, namespace_uri]) = names {
+                // 1. Set serialized["localName"] to Get(value, "localName").
+                // 2. Set serialized["namespaceURI"] to Get(value, "namespaceURI")
+                let json_of_name = |name: Option<Utf16FlyString>| {
+                    name.map_or(Json::Null, |name| json_of_utf16(Utf16View::of_fly_string(&name)))
+                };
+                serialized.set("localName", json_of_name(local_name));
+                serialized.set("namespaceURI", json_of_name(namespace_uri));
+            }
+
+            // 6. Let child node count be the size of value's children.
+            // 7. Set serialized["childNodeCount"] to child node count.
+            let mut child_node_count = 0;
+            // SAFETY: Each child is only counted.
+            let mut child = unsafe { dom_bindings::tree_link(cx, node.cell(), TreeLink::FirstChild) };
+            while let Some(current) = child {
+                child_node_count += 1;
+                // SAFETY: As above.
+                child = unsafe { dom_bindings::tree_link(cx, current, TreeLink::NextSibling) };
+            }
+            serialized.set("childNodeCount", Json::Integer(child_node_count));
+
+            // 10. If value implements Element:
+            //     1. Let attributes be a new map.
+            //     2. For each attribute in value's attribute list:
+            //         1. Let name be attribute's qualified name
+            //         2. Let value be attribute's value.
+            //         3. Set attributes[name] to value
+            // NB: The attributes are read before the children are serialized, as the shadow root is.
+            let attributes = is_element.then(|| {
+                let mut attributes = JsonObject::default();
+                for (name, value) in dom_bindings::attribute_names_and_values(cx, node.cell()) {
+                    attributes.set_key(
+                        Utf16View::of_fly_string(&name).to_wtf8(),
+                        json_of_utf16(Utf16View::of_string(&value)),
+                    );
                 }
+                attributes
+            });
+            // SAFETY: The shadow root is wrapped before anything calls into C++.
+            let shadow_root = is_element
+                .then(|| unsafe { dom_bindings::shadow_root(cx, node.cell()) }.map(node_of))
+                .flatten();
+            let is_shadow_root = is_a(node, NodeClassId::ShadowRoot);
+            let is_closed = is_shadow_root && dom_bindings::shadow_root_mode_is_closed(cx, node.cell());
+            let shadow_root_value = shadow_root.map(|shadow_root| {
+                Root::new(
+                    self.vm,
+                    Value::from_object(wrap_node_in_realm(self.realm, shadow_root.cell())),
+                )
+            });
 
-                // 10. If value implements Element:
-                //     4. Let shadow root be value's shadow root.
-                //     5. If shadow root is null, let serialized shadow be null. Otherwise run the following substeps:
-                if is_attributes {
-                    // SAFETY: The node is a live element.
-                    let shadow_root = unsafe { DomNode::from_ptr(web_bidi_shadow_root_of(node.as_ptr())) };
-                    let serialized_shadow = shadow_root.map_or(Json::Null, |shadow_root| {
-                        // 1. Let serialized shadow be the result of serialize as a remote value with shadow root,
-                        //    serialization options, ownership type, serialization internal map, realm, and session.
-                        let shadow_root_value = Root::new(
-                            self.vm,
-                            Value::from_object(wrap_node_in_realm(self.realm, shadow_root.cell())),
-                        );
-                        self.serialize_as_a_remote_value(
-                            shadow_root_value.value(),
-                            serialization_options,
-                            ownership_type,
-                        )
-                    });
+            // 8. If serialization options["maxDomDepth"] is equal to 0, or if value implements ShadowRoot and
+            //    serialization options["includeShadowTree"] is "none", or if serialization
+            //    options["includeShadowTree"] is "open" and value's mode is "closed", let children be null.
+            let children_are_null = serialization_options.max_dom_depth == Some(0)
+                || (is_shadow_root && serialization_options.include_shadow_tree == IncludeShadowTree::None)
+                || (is_closed && serialization_options.include_shadow_tree == IncludeShadowTree::Open);
 
-                    // 6. Set serialized["shadowRoot"] to serialized shadow.
-                    serialized.set("shadowRoot", serialized_shadow);
-                }
+            // Otherwise, let children be an empty list and, for each node child in the children of value:
+            if !children_are_null {
+                let children = self.serialize_children(node, serialization_options, ownership_type);
+
+                // 9. If children is not null, set serialized["children"] to children.
+                serialized.set("children", Json::Array(children));
+            }
+
+            // 10. If value implements Element:
+            if let Some(attributes) = attributes {
+                // 3. Set serialized["attributes"] to attributes.
+                serialized.set("attributes", Json::Object(attributes));
+
+                // 4. Let shadow root be value's shadow root.
+                // 5. If shadow root is null, let serialized shadow be null. Otherwise run the following substeps:
+                let serialized_shadow = shadow_root_value.map_or(Json::Null, |shadow_root_value| {
+                    // 1. Let serialized shadow be the result of serialize as a remote value with shadow root,
+                    //    serialization options, ownership type, serialization internal map, realm, and session.
+                    self.serialize_as_a_remote_value(shadow_root_value.value(), serialization_options, ownership_type)
+                });
+
+                // 6. Set serialized["shadowRoot"] to serialized shadow.
+                serialized.set("shadowRoot", serialized_shadow);
+            }
+
+            // 11. If value implements ShadowRoot, set serialized["mode"] to value's mode.
+            if is_shadow_root {
+                serialized.set("mode", Json::string(if is_closed { "closed" } else { "open" }));
             }
 
             // 6. If serialized is not null, set field value of remote value to serialized.

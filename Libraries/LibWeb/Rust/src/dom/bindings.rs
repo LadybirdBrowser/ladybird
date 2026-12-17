@@ -3753,6 +3753,28 @@ pub fn get_attribute_names(cx: impl OnMainThread, this: &NodeCell) -> Vec<ak::Ut
         .collect()
 }
 
+/// The qualified names and the values of the attributes in the element's attribute list, in order.
+pub fn attribute_names_and_values(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+) -> Vec<(ak::Utf16FlyString, ak::Utf16String)> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    // NB: See has_attributes().
+    synchronize_attribute(&mut main_thread, element, || true);
+    let attributes = element
+        .element_core()
+        .expect("only an element has attributes")
+        .attributes();
+    (0..attributes.len())
+        .map(|index| {
+            (
+                attributes[index].name().as_string().to_fly_string(),
+                attribute_value_at(element, index),
+            )
+        })
+        .collect()
+}
+
 /// https://dom.spec.whatwg.org/#dom-element-removeattribute
 #[inline(always)]
 pub fn remove_attribute(cx: impl OnMainThread, this: &NodeCell, qualified_name: &ak::Utf16String) {
