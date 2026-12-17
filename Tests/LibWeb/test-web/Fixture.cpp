@@ -8,6 +8,8 @@
 #include "Application.h"
 
 #include <AK/ByteBuffer.h>
+#include <AK/JsonArray.h>
+#include <AK/JsonObject.h>
 #include <AK/LexicalPath.h>
 #include <LibCore/Directory.h>
 #include <LibCore/File.h>
@@ -16,6 +18,7 @@
 #include <LibCore/System.h>
 #include <LibFileSystem/FileSystem.h>
 #include <fcntl.h>
+#include <stdlib.h>
 
 namespace TestWeb {
 
@@ -140,12 +143,81 @@ void HttpEchoServerFixture::teardown_impl()
         (void)FileSystem::remove(*downloads_directory, FileSystem::RecursionMode::Allowed);
 }
 
+// The native messaging hosts that the test extension in Extensions/native-messaging asks for, in the two directories
+// that the browser looks for a host in.
+class NativeMessagingHostFixture final : public Fixture {
+public:
+    virtual ErrorOr<void> setup(WebView::WebContentOptions&) override;
+    virtual void teardown_impl() override;
+    virtual StringView name() const override { return "NativeMessagingHost"sv; }
+    virtual bool is_running() const override { return Application::the().native_messaging_host_directory.has_value(); }
+};
+
+#if !defined(AK_OS_WINDOWS)
+static ByteString quoted_for_shell(StringView text)
+{
+    return ByteString::formatted("'{}'", text.replace("'"sv, "'\\''"sv, ReplaceMode::All));
+}
+#endif
+
+ErrorOr<void> NativeMessagingHostFixture::setup(WebView::WebContentOptions&)
+{
+#if defined(AK_OS_WINDOWS)
+    // FIXME: Make a host that Windows can start.
+    return {};
+#else
+    // The directory has a program that the browser starts, so it is one that only this user can write to.
+    auto directory_template = LexicalPath::join(Core::StandardPaths::tempfile_directory(), "ladybird-test-web-native-messaging-XXXXXX"sv).string();
+    auto directory_buffer = TRY(ByteBuffer::copy(directory_template.bytes()));
+    TRY(directory_buffer.try_append('\0'));
+    if (!mkdtemp(reinterpret_cast<char*>(directory_buffer.data())))
+        return Error::from_syscall("mkdtemp"sv, errno);
+    ByteString directory { reinterpret_cast<char const*>(directory_buffer.data()) };
+    Application::the().native_messaging_host_directory = directory;
+
+    auto script_path = LexicalPath::absolute_path(TRY(Core::System::getcwd()), LexicalPath::join(s_fixtures_path, "native-messaging-host.py"sv).string());
+    auto host_path = LexicalPath::join(directory, "test-host"sv).string();
+    auto host = TRY(Core::File::open(host_path, Core::File::OpenMode::Write, 0755));
+    TRY(host->write_until_depleted(ByteString::formatted("#!/bin/sh\nexec {} {} \"$@\"\n", quoted_for_shell(Application::the().python_executable_path), quoted_for_shell(script_path))));
+
+    auto write_manifest = [&](StringView subdirectory, StringView name, StringView path, StringView allowed_extension) -> ErrorOr<void> {
+        auto manifest_directory = LexicalPath::join(directory, subdirectory).string();
+        TRY(Core::Directory::create(manifest_directory, Core::Directory::CreateDirectories::Yes));
+        JsonArray allowed_extensions;
+        allowed_extensions.must_append(allowed_extension);
+        JsonObject manifest;
+        manifest.set("name"sv, name);
+        manifest.set("description"sv, "A native messaging host for tests"sv);
+        manifest.set("path"sv, path);
+        manifest.set("type"sv, "stdio"sv);
+        manifest.set("allowed_extensions"sv, move(allowed_extensions));
+        auto file = TRY(Core::File::open(LexicalPath::join(manifest_directory, ByteString::formatted("{}.json", name)).string(), Core::File::OpenMode::Write));
+        return file->write_until_depleted(manifest.serialized());
+    };
+    static constexpr auto extension_id = "native-messaging@extensions.tests.ladybird.org"sv;
+    TRY(write_manifest("first"sv, "org.ladybird.test_host"sv, host_path, extension_id));
+    TRY(write_manifest("first"sv, "org.ladybird.missing_host"sv, LexicalPath::join(directory, "missing-host"sv).string(), extension_id));
+    TRY(write_manifest("first"sv, "org.ladybird.other_host"sv, host_path, "other@extensions.tests.ladybird.org"sv));
+    TRY(write_manifest("second"sv, "org.ladybird.test_host"sv, host_path, extension_id));
+    TRY(write_manifest("second"sv, "org.ladybird.second_host"sv, host_path, extension_id));
+    TRY(write_manifest("second"sv, "org.ladybird.Capital_Host"sv, host_path, extension_id));
+    return {};
+#endif
+}
+
+void NativeMessagingHostFixture::teardown_impl()
+{
+    if (auto directory = exchange(Application::the().native_messaging_host_directory, {}); directory.has_value())
+        (void)FileSystem::remove(*directory, FileSystem::RecursionMode::Allowed);
+}
+
 void Fixture::initialize_fixtures()
 {
     s_fixtures_path = LexicalPath::join(Application::the().test_root_path, "Fixtures"sv).string();
 
     auto& registry = all();
     registry.append(make<HttpEchoServerFixture>());
+    registry.append(make<NativeMessagingHostFixture>());
 }
 
 }

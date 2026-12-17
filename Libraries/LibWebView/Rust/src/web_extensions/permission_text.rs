@@ -184,6 +184,11 @@ const FEATURES: &[(&str, Rank, &str)] = &[
     ("idle", Rank::Other, "Know when you’re away"),
     ("management", Rank::Sensitive, "Manage your other extensions"),
     ("menus", Rank::Other, "Add menu items"),
+    (
+        "nativeMessaging",
+        Rank::Sensitive,
+        "Exchange messages with other programs on your computer",
+    ),
     ("notifications", Rank::Other, "Show notifications"),
     ("privacy", Rank::Sensitive, "Change your privacy settings"),
     ("proxy", Rank::Sensitive, "Change how Ladybird connects to the internet"),
@@ -242,9 +247,8 @@ pub(crate) fn is_data_collection_permission(kind: &str, is_optional: bool) -> bo
 }
 
 // The permissions that the browser knows of, which let an extension do nothing that needs telling the user of.
-// NB: The browser starts no other program for an extension, so nativeMessaging lets it talk to none.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/permissions
-const SILENT_PERMISSIONS: &[&str] = &["publicSuffix", "nativeMessaging"];
+const SILENT_PERMISSIONS: &[&str] = &["publicSuffix"];
 
 const ALL_WEBSITES_LINE: &str = "Read and change every website you visit, including what you type";
 
@@ -664,9 +668,7 @@ mod tests {
 
     #[test]
     fn a_permission_that_grants_nothing_to_tell_has_no_line() {
-        let groups = describe_permissions(&manifest(&with_permissions(
-            r#""publicSuffix", "nativeMessaging", "dns""#,
-        )));
+        let groups = describe_permissions(&manifest(&with_permissions(r#""publicSuffix", "dns""#)));
         assert_eq!(
             groups,
             [PermissionGroup {

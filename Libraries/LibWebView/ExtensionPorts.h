@@ -41,6 +41,9 @@ void connect(Extension const&, PortEnd opener, String const& sender_json, u64 re
 // traversable, or in its frame with the ID.
 void connect_to_tab(Extension const&, PortEnd opener, URL::URL const& sender_url, u64 request_id, CanonicalTraversable const&, Optional<u64> frame_id, String const& name_json);
 
+void connect_to_native_application(Extension const&, PortEnd opener, u64 request_id, String const& host_json);
+void close_native_ports(String const& extension_uuid, StringView error);
+
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/Port#postmessage
 void post_message(Extension const&, PortEnd const& from, u64 request_id, u64 port_id, String const& message_json);
 

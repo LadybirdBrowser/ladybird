@@ -7,6 +7,7 @@
 #include <AK/Format.h>
 #include <AK/JsonArray.h>
 #include <AK/NumericLimits.h>
+#include <AK/StringBuilder.h>
 #include <LibCore/BrowserVersion.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/MimeData.h>
@@ -554,8 +555,15 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
     ByteString system_languages;
     if (namespace_name == "i18n"sv && Application::web_content_options().is_test_mode == IsTestMode::No)
         system_languages = ByteString::join(',', Application::the().platform_preferred_languages());
+    StringBuilder native_messaging_directories;
+    if (namespace_name == "runtime"sv && function_name == "connectNative"sv) {
+        for (auto const& directory : Application::the().native_messaging_host_directories()) {
+            native_messaging_directories.append(directory);
+            native_messaging_directories.append('\0');
+        }
+    }
     ExtensionAPIAnswer answer { ExtensionAPIAnswer::Kind::Error, {} };
-    FFI::web_extensions_extension_handle_api_request(m_extension, document_id.namespace_id, document_id.local_id, requester == APIRequester::ContentScript, bytes_of(namespace_name), bytes_of(function_name), bytes_of(arguments_json), user_settings.has_value() ? &*user_settings : nullptr, bytes_of(system_languages), &answer, [](void* context, FFI::FfiAnswerKind kind, u64 port_id, FFI::FfiBytes string) {
+    FFI::web_extensions_extension_handle_api_request(m_extension, document_id.namespace_id, document_id.local_id, requester == APIRequester::ContentScript, bytes_of(namespace_name), bytes_of(function_name), bytes_of(arguments_json), user_settings.has_value() ? &*user_settings : nullptr, bytes_of(system_languages), bytes_of(native_messaging_directories.string_view()), &answer, [](void* context, FFI::FfiAnswerKind kind, u64 port_id, FFI::FfiBytes string) {
         auto& answer = *static_cast<ExtensionAPIAnswer*>(context);
         switch (kind) {
         case FFI::FfiAnswerKind::Result:
@@ -593,6 +601,9 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
             break;
         case FFI::FfiAnswerKind::RemovePermissions:
             answer.kind = ExtensionAPIAnswer::Kind::RemovePermissions;
+            break;
+        case FFI::FfiAnswerKind::ConnectNative:
+            answer.kind = ExtensionAPIAnswer::Kind::ConnectNative;
             break;
         }
         answer.port_id = port_id;

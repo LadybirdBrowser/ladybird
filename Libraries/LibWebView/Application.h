@@ -149,6 +149,7 @@ public:
     ErrorOr<void, String> reload_extension(StringView id);
     // The directory of the extension with the name that tests load, if this browser runs tests.
     virtual Optional<ByteString> test_extension_directory(StringView) const { return {}; }
+    virtual Vector<ByteString> native_messaging_host_directories() const;
     // Loads the extension in the directory as a new one, see ExtensionRegistry::load_with_new_id_for_testing().
     ErrorOr<NonnullRefPtr<Extension>, String> load_extension_with_new_id_for_testing(StringView directory);
     // Loads the extension with the ID again as it loads when the browser starts, but starts its background page only

@@ -1,10 +1,46 @@
 API: function, function, object
-browser port: name com.example.app, error null
-browser onDisconnect: same port true, error No such native application com.example.app
-browser postMessage after: Error: Attempt to postMessage on disconnected port
-browser sendNativeMessage: rejected: No such native application com.example.app
+browser port: name org.ladybird.test_host, error null
+arguments: [{"manifest":"first/org.ladybird.test_host.json","extension":"native-messaging@extensions.tests.ladybird.org"}]
+host of the second directory: resolved {"manifest":"second/org.ladybird.second_host.json","extension":"native-messaging@extensions.tests.ladybird.org"}
+echo: [{"echo":{"text":"héllo ☃ 🔐","list":[1,null,true]}}]
+echo of a string: [{"echo":"text"}]
+burst: [{"burst":0},{"burst":1},{"burst":2}]
+split: 100000 characters
+mark: [{"marked":true}]
+before disconnect: resolved {"ended":false}
+postMessage after disconnect: Error: Attempt to postMessage on disconnected port
+the host ended after disconnect: true
+browser exit: same port true, error null
+browser postMessage after exit: Error: Attempt to postMessage on disconnected port
+browser invalid: same port true, error Error when communicating with the native messaging host.
+browser too-long: same port true, error Error when communicating with the native messaging host.
+browser closed output: same port true, error null
+browser closed input: same port true, error null
+the host that ignored the end of its input runs: false
+the host that closed its output runs: false
+the host that closed its input runs: false
+the worker of a host that exited: [{"marked":true}]
+the worker ended after disconnect: true
+browser sendNativeMessage: resolved {"echo":{"a":1}}
+browser sendNativeMessage of a lone surrogate: rejected
+host with capital letters: resolved {"manifest":"second/org.ladybird.Capital_Host.json","extension":"native-messaging@extensions.tests.ladybird.org"}
+browser sendNativeMessage exit: rejected: Native host has exited.
+browser com.example.app: same port true, error No such native application com.example.app
+browser sendNativeMessage com.example.app: rejected: No such native application com.example.app
+browser org.ladybird.other_host: same port true, error No such native application org.ladybird.other_host
+browser sendNativeMessage org.ladybird.other_host: rejected: No such native application org.ladybird.other_host
+browser org.ladybird.missing_host: same port true, error Failed to start native messaging host.
+browser sendNativeMessage org.ladybird.missing_host: rejected: Failed to start native messaging host.
 browser bad name: Error: Type error for parameter application (String "com example" must match /^\w+(\.\w+)*$/) for runtime.connectNative.
-chrome onDisconnect: lastError Specified native messaging host not found.
-chrome sendNativeMessage: undefined, lastError Specified native messaging host not found.
+chrome echo: [{"echo":{"b":2}}]
+chrome exit: lastError Native host has exited.
+chrome sendNativeMessage: {"echo":{"c":3}}, lastError undefined
+chrome com.example.app: lastError Specified native messaging host not found.
+chrome sendNativeMessage com.example.app: undefined, lastError Specified native messaging host not found.
+chrome org.ladybird.other_host: lastError Specified native messaging host not found.
+chrome sendNativeMessage org.ladybird.other_host: undefined, lastError Specified native messaging host not found.
+chrome org.ladybird.missing_host: lastError Failed to start native messaging host.
+chrome sendNativeMessage org.ladybird.missing_host: undefined, lastError Failed to start native messaging host.
+chrome com example: lastError Invalid native messaging host name specified.
+chrome sendNativeMessage com example: undefined, lastError Invalid native messaging host name specified.
 chrome promise: rejected: Specified native messaging host not found.
-chrome bad name: lastError Invalid native messaging host name specified.

@@ -2257,6 +2257,9 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         }
         async_deliver_extension_api_response(document_id, {}, request_id, {}, "true"_string);
         break;
+    case ExtensionAPIAnswer::Kind::ConnectNative:
+        ExtensionPorts::connect_to_native_application(*extension, { this, document_id, {} }, request_id, answer.value);
+        break;
     }
 }
 
@@ -2333,6 +2336,7 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
     case ExtensionAPIAnswer::Kind::ResolveHost:
     case ExtensionAPIAnswer::Kind::RequestPermissions:
     case ExtensionAPIAnswer::Kind::RemovePermissions:
+    case ExtensionAPIAnswer::Kind::ConnectNative:
         respond(MUST(String::formatted("{}.{}() is not available to content scripts", namespace_name, function_name)), {});
         break;
     }

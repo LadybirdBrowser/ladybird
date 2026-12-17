@@ -50,6 +50,7 @@ public:
     ErrorOr<void> wait_for_test_extensions(Function<bool()> const& should_stop);
     // The directory in Tests/LibWeb/Extensions with the name, for tests that load an extension of their own.
     virtual Optional<ByteString> test_extension_directory(StringView name) const override;
+    virtual Vector<ByteString> native_messaging_host_directories() const override;
     ErrorOr<void> create_service_worker_store();
 
     static constexpr u8 VERBOSITY_LEVEL_LOG_TEST_OUTPUT = 1;
@@ -60,6 +61,7 @@ public:
     ByteString test_root_path;
     ByteString results_directory { "test-dumps/results"sv };
     Optional<ByteString> downloads_directory;
+    Optional<ByteString> native_messaging_host_directory;
     size_t test_concurrency { 1 };
     Vector<ByteString> test_globs;
 

@@ -7,6 +7,8 @@
 //! The Hub's side of the APIs that extension pages call through the `browser` and `chrome` objects. The renderer that
 //! sends a request may be compromised, so each request is checked here before the Hub acts on it.
 
+use std::path::PathBuf;
+
 use serde_json::{Value, json};
 
 use super::action;
@@ -18,6 +20,7 @@ use super::downloads;
 use super::history;
 use super::manifest::Permissions;
 use super::menus::{self, ExtensionMenus};
+use super::native_messaging;
 use super::permissions;
 use super::registered_content_scripts::{ExtensionFileSource, RegisteredContentScripts};
 use super::registry::Extension;
@@ -161,6 +164,10 @@ pub enum Answer {
     RequestPermissions(String),
     /// permissions.remove(): the browser takes the permissions, as JSON, away, and the call resolves with true.
     RemovePermissions(String),
+    /// runtime.connectNative(): the browser starts the application of the native messaging host, whose "path" and
+    /// "manifestPath" the JSON has, and opens a port to it, whose ID the call resolves with. A call for a host that the
+    /// extension cannot start has a Result of null instead.
+    ConnectNative(String),
 }
 
 /// The error of a message that nothing receives.
@@ -197,6 +204,8 @@ pub struct Context<'a> {
     pub system_languages: &'a str,
     /// The URL that runtime.setUninstallURL() set, which opens once the user removes the extension.
     pub uninstall_url: Option<&'a mut Option<String>>,
+    /// The directories with the manifests of native messaging hosts, for runtime.connectNative().
+    pub native_messaging_directories: &'a [PathBuf],
 }
 
 /// The longest URL that runtime.setUninstallURL() takes, as other browsers allow.
@@ -385,9 +394,7 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
         }
         ("i18n", "getPreferredSystemLanguages") => expect_no_arguments(&arguments)
             .map(|()| Answer::Result(json!(system_languages(context.system_languages)).to_string())),
-        ("runtime", "connectNative" | "sendNativeMessage") => {
-            native_application(context.permissions, &arguments).map(|never| match never {})
-        }
+        ("runtime", "connectNative") if !context.is_content_script => connect_native(&context, &arguments),
         ("identity", "launchWebAuthFlow") => {
             if context.is_content_script || !context.permissions.has("identity") {
                 return Answer::Error("This document can't use the identity API".to_owned());
@@ -414,9 +421,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("runtime", "setUninstallURL") => Some(6 * MAX_UNINSTALL_URL_LENGTH + 16),
         ("runtime", "sendMessage" | "postPortMessage") => Some(MAX_ARGUMENTS_LENGTH),
         ("runtime" | "tabs", "connect") => Some(MAX_CONNECT_ARGUMENTS_LENGTH),
-        ("runtime", "disconnectPort" | "reload" | "connectNative" | "sendNativeMessage") => {
-            Some(SMALL_ARGUMENTS_LENGTH)
-        }
+        ("runtime", "disconnectPort" | "reload" | "connectNative") => Some(SMALL_ARGUMENTS_LENGTH),
         (
             "storage.local" | "storage.sync" | "storage.session",
             "get" | "getBytesInUse" | "set" | "remove" | "clear",
@@ -655,27 +660,30 @@ fn storage_request(
     })
 }
 
-// https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging
-// The native application that runtime.connectNative() and runtime.sendNativeMessage() name, which is never found, as
-// the browser starts no other program for an extension.
-fn native_application(permissions: &Permissions, arguments: &[Value]) -> Result<std::convert::Infallible, String> {
-    if !permissions.has("nativeMessaging") {
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/connectNative
+fn connect_native(context: &Context, arguments: &[Value]) -> Result<Answer, String> {
+    if !context.permissions.has("nativeMessaging") {
         return Err("The extension does not have the nativeMessaging permission".to_owned());
     }
     let [Value::String(name)] = arguments else {
         return Err("The name of the native application is not a string".to_owned());
     };
-    // INTEROP: A name is made of lowercase ASCII letters, digits, "_" and ".", where each "." is between two others.
-    let is_valid_name = !name.is_empty()
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_' || byte == b'.')
-        && name.split('.').all(|part| !part.is_empty());
-    if !is_valid_name {
+    if !native_messaging::is_valid_name(name) {
         return Err("Invalid native messaging host name specified.".to_owned());
     }
-    // FIXME: Look up the manifest of the native messaging host, once the browser can run one for an extension.
-    Err("Specified native messaging host not found.".to_owned())
+    let host = native_messaging::find_host(context.native_messaging_directories, name, context.extension_id);
+    // FIXME: A host is not found if the path of the directory with its manifest is not UTF-8, as the answer is JSON.
+    let paths = host
+        .as_ref()
+        .and_then(|host| Some((host.executable_path.to_str()?, host.manifest_path.to_str()?)));
+    // The call resolves with null for a host that is not there, or that the extension may not start. Each namespace
+    // has its own error for that, which the page makes.
+    let Some((path, manifest_path)) = paths else {
+        return Ok(Answer::Result("null".to_owned()));
+    };
+    Ok(Answer::ConnectNative(
+        json!({ "path": path, "manifestPath": manifest_path }).to_string(),
+    ))
 }
 
 fn expect_no_arguments(arguments: &[Value]) -> Result<(), String> {
@@ -716,6 +724,7 @@ fn platform_info() -> Value {
 
 #[cfg(test)]
 mod tests {
+    use super::super::resource_path::tests::TemporaryDirectory;
     use super::*;
 
     const ID: &str = "test@extensions.tests.ladybird.org";
@@ -744,6 +753,7 @@ mod tests {
             user_settings: None,
             system_languages: "",
             uninstall_url: None,
+            native_messaging_directories: &[],
         }
     }
 
@@ -909,35 +919,51 @@ mod tests {
     }
 
     #[test]
-    fn no_native_application_is_found() {
-        let request = |permissions: &Permissions, function: &str, arguments: &str| {
+    fn a_native_application_is_one_of_a_host_that_allows_the_extension() {
+        let directory = TemporaryDirectory::new("api-native-messaging");
+        let path = directory.path.join("app");
+        let manifest = |name: &str, extension_id: &str| {
+            let manifest = json!({ "name": name, "path": path, "type": "stdio", "allowed_extensions": [extension_id] });
+            directory.write(&format!("{name}.json"), &manifest.to_string());
+        };
+        manifest("com.example.app", ID);
+        manifest("com.example.other_app", "other@example.org");
+        let directories = [directory.path.clone()];
+
+        let request = |permissions: &Permissions, is_content_script: bool, arguments: &str| {
             let mut context = context(None);
             context.permissions = permissions;
-            handle_request(context, "runtime", function, arguments)
+            context.is_content_script = is_content_script;
+            context.native_messaging_directories = &directories;
+            handle_request(context, "runtime", "connectNative", arguments)
         };
         let native_messaging = Permissions {
             api: vec!["nativeMessaging".to_owned()],
             ..Permissions::default()
         };
-        let not_found = Answer::Error("Specified native messaging host not found.".to_owned());
+        let host = json!({ "path": path, "manifestPath": directory.path.join("com.example.app.json") });
         assert_eq!(
-            request(&native_messaging, "connectNative", r#"["com.example.app_1"]"#),
-            not_found
+            request(&native_messaging, false, r#"["com.example.app"]"#),
+            Answer::ConnectNative(host.to_string())
         );
-        assert_eq!(
-            request(&native_messaging, "sendNativeMessage", r#"["com.example.app"]"#),
-            not_found
-        );
-        for name in ["", "Com.example", "com..example", ".com", "com.", "com example"] {
+        for name in ["com.example.other_app", "com.example.app_1", "Com.example"] {
             assert_eq!(
-                request(&native_messaging, "connectNative", &format!("[{name:?}]")),
+                request(&native_messaging, false, &format!("[{name:?}]")),
+                Answer::Result("null".to_owned()),
+                "{name}"
+            );
+        }
+        for name in ["", "com..example", ".com", "com.", "com example"] {
+            assert_eq!(
+                request(&native_messaging, false, &format!("[{name:?}]")),
                 Answer::Error("Invalid native messaging host name specified.".to_owned()),
                 "{name}"
             );
         }
-        assert!(is_error(&request(&native_messaging, "connectNative", "[1]")));
+        assert!(is_error(&request(&native_messaging, false, "[1]")));
+        assert!(is_error(&request(&native_messaging, true, r#"["com.example.app"]"#)));
         assert_eq!(
-            request(&NO_PERMISSIONS, "connectNative", r#"["com.example.app"]"#),
+            request(&NO_PERMISSIONS, false, r#"["com.example.app"]"#),
             Answer::Error("The extension does not have the nativeMessaging permission".to_owned())
         );
     }

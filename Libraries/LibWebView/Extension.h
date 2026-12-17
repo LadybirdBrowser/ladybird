@@ -80,6 +80,7 @@ struct ExtensionAPIAnswer {
         RequestPermissions,
         // The browser takes the permissions, as JSON in the value, away, and the call resolves with true.
         RemovePermissions,
+        ConnectNative,
     };
     Kind kind;
     String value;
