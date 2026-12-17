@@ -1,0 +1,20 @@
+allow: ""
+allowed info: {"allowed":true,"inIncognitoContext":false}
+denied info: {"allowed":false,"inIncognitoContext":false}
+denied private window: error: Extension does not have permission for incognito mode
+allowed tab: {"incognito":true,"cookieStoreId":"firefox-private"}
+denied tab: error: Invalid tab ID: <tab>
+allowed private windows: true
+denied private windows: false
+allowed stores: ["firefox-default false","firefox-private true"]
+denied stores: ["firefox-default false"]
+navigate: true
+request seen by: allowed, incognito true
+content script of: allowed, inIncognitoContext true
+denied heard: false
+move to normal window: 0
+move to private window: 0
+open options page: true
+options page opened in a new tab: true
+deny: ""
+after deny tab: error: Invalid tab ID: <tab>

@@ -1124,15 +1124,16 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
     dump_session_history("load"sv);
 }
 
-Optional<ViewImplementation&> ViewImplementation::open_blank_new_tab_for_extension(Web::HTML::ActivateTab activate_tab)
+Optional<ViewImplementation&> ViewImplementation::open_blank_new_tab_for_extension(Web::HTML::ActivateTab activate_tab, IsPrivate is_private)
 {
-    // NB: A background page is in no window, so the tabs it opens go to the active one, unless that is private, as an
-    //     extension never opens a private tab.
-    // FIXME: Let extensions run in private sessions once the user can allow them to.
-    auto const* related_view = is_extension_background_page() ? nullptr : this;
-    if (auto view = Application::the().open_blank_new_tab(activate_tab, related_view, Application::MayBePrivate::No); view.has_value())
-        return view;
-    if (auto* view = create_view_for_new_tab_or_window(IsPrivate::No))
+    // NB: A background page is in no window, so the tabs it opens go to the active one, unless that is private. A tab
+    //     opens next to this view only if it is as private, and a private tab opens only next to a private view.
+    auto const* related_view = is_extension_background_page() || is_private != m_is_private ? nullptr : this;
+    if (related_view || is_private == IsPrivate::No) {
+        if (auto view = Application::the().open_blank_new_tab(activate_tab, related_view, related_view ? Application::MayBePrivate::Yes : Application::MayBePrivate::No); view.has_value())
+            return view;
+    }
+    if (auto* view = create_view_for_new_tab_or_window(is_private))
         return *view;
     return {};
 }

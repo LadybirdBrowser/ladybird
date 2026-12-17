@@ -2506,7 +2506,7 @@
         };
         ObjectDefineProperty(runtime, "lastError", lastErrorDescriptor);
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extension
-        const extension = { inIncognitoContext: false };
+        const extension = { inIncognitoContext: bootstrap.incognito === true };
         if (bootstrap.manifest.manifest_version === 2) {
             extension.getURL = runtime.getURL;
             // NB: These never fire, as no extension.sendRequest() reaches the extension.
@@ -2517,8 +2517,9 @@
         if (!isContentScript) {
             extension.getViews = getViews;
             extension.getBackgroundPage = getBackgroundPage;
-            // NB: The browser runs no extension in private sessions, and none on files.
-            extension.isAllowedIncognitoAccess = stubFunction(takesCallbacks, () => false);
+            // NB: The browser runs no extension on files.
+            const privateBrowsingAllowed = bootstrap.privateBrowsingAllowed === true;
+            extension.isAllowedIncognitoAccess = stubFunction(takesCallbacks, () => privateBrowsingAllowed);
             extension.isAllowedFileSchemeAccess = stubFunction(takesCallbacks, () => false);
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getBackgroundPage
             runtime.getBackgroundPage = stubFunction(takesCallbacks, getBackgroundPage);
@@ -3049,11 +3050,11 @@
                 documentOrigin,
                 documentUrl: view[0].location.href,
                 frameId: 0,
-                incognito: false,
+                incognito: bootstrap.incognito === true,
                 tabId: view[2],
                 windowId: view[4],
             };
-            let matches = incognito !== true;
+            let matches = incognito === undefined || incognito === null || incognito === context.incognito;
             for (let j = 0; matches && j < filters.length; ++j)
                 matches = call(ArrayPrototypeIncludes, filters[j][1], context[filters[j][0]]);
             if (matches) call(ArrayPrototypePush, contexts, context);

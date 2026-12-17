@@ -290,8 +290,31 @@ void Application::send_extension_actions_to_ui()
             auto view = WebView::ViewImplementation::find_view_by_id(tab_id);
             if (!view.has_value() || !view->is_current_tab_of_window())
                 continue;
+<<<<<<< HEAD
             if (auto tab_state = state_of(tab_id); tab_state.has_value())
                 tabs.append({ .tab_id = tab_id, .state = tab_state.release_value() });
+=======
+            Vector<ExtensionActionTab> tabs;
+            // NB: The UI gets the values of only the tabs that windows show, and those of another tab once one shows it.
+            for (auto tab_id : sidebar || extension->opens_sidebar_on_click() ? WebView::ExtensionTabs::tab_ids_of(*extension) : extension->action_tabs()) {
+                auto view = WebView::ViewImplementation::find_view_by_id(tab_id);
+                if (!view.has_value() || !view->is_current_tab_of_window())
+                    continue;
+                if (auto tab_state = state_of(tab_id); tab_state.has_value())
+                    tabs.append({ .tab_id = tab_id, .state = tab_state.release_value() });
+            }
+            actions.append({
+                .extension_id = extension->id(),
+                .display_name = extension->name(),
+                .state = state.release_value(),
+                .tabs = move(tabs),
+                .pinned = (!sidebar || !extension->has_browser_action()) && extension_registry().is_pinned_to_toolbar(extension->id()),
+                .is_page_action = !sidebar && extension->action_namespace() == "pageAction"sv,
+                .has_options_page = extension->options_url().has_value(),
+                .is_sidebar = sidebar && extension->has_browser_action(),
+                .runs_in_private_windows = extension->may_run_in(WebView::IsPrivate::Yes),
+            });
+>>>>>>> 80aa7bb28 (LibWebView+LibWeb+UI/Qt: Run extensions in private windows if allowed)
         }
         actions.append({
             .extension_id = extension->id(),

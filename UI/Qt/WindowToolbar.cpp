@@ -2278,6 +2278,12 @@ void WindowToolbar::update_feedback_button()
 
 // Each extension with a toolbar button that the user did not take off the toolbar has a button of its own. The
 // extensions button, which shows while any extension is loaded, has a menu of the others.
+// Whether the extension runs in a window, which it does in a private one only if the user allows it.
+static bool runs_in(WebView::IsPrivate is_private, Hub::ExtensionAction const& action)
+{
+    return is_private == WebView::IsPrivate::No || action.runs_in_private_windows;
+}
+
 void WindowToolbar::update_extensions_button()
 {
     auto const& actions = extension_actions();
@@ -2292,9 +2298,6 @@ void WindowToolbar::update_extensions_button()
             m_extension_popover->close();
     }
 
-    // FIXME: Let the user allow an extension to run in private windows. Until then, none does, so the buttons of a
-    //        private window are disabled.
-    auto in_private_window = m_is_private == WebView::IsPrivate::Yes;
     auto activity = ChromeStyle::window_activity(*this);
     update_extensions_menu_rows(tab_id);
     Vector<Hub::ExtensionAction const*> pinned;
@@ -2316,8 +2319,13 @@ void WindowToolbar::update_extensions_button()
         button.setToolTip(qstring_from_ak_string(state.title));
         button.setAccessibleName(qstring_from_ak_string(action.display_name));
         // NB: The button stays checked while the popup of its extension is open.
+<<<<<<< HEAD
         button.setChecked(m_extension_popover && m_extension_popover->isVisible() && m_extension_popover_extension_id == action.extension_id);
         button.setEnabled(!in_private_window);
+=======
+        button.setChecked(m_extension_popover && m_extension_popover->is_open() && m_extension_popover_extension_id == action.extension_id);
+        button.setEnabled(runs_in(m_is_private, action));
+>>>>>>> 80aa7bb28 (LibWebView+LibWeb+UI/Qt: Run extensions in private windows if allowed)
     };
 
     // NB: The buttons that are there already show what changed, so that a button that the user presses is not replaced
@@ -2393,12 +2401,11 @@ void WindowToolbar::show_extension_button_menu(String const& extension_id)
     QObject::connect(menu->addAction("Manage Extensions"), &QAction::triggered, this, [this] {
         open_extensions_page();
     });
-    // NB: As in other browsers, the browser has its own entry for the options page, so extensions do not add one. No
-    //     extension runs in private windows yet, so there is none there.
+    // NB: As in other browsers, the browser has its own entry for the options page, so extensions do not add one.
     auto has_options_page = any_of(extension_actions(), [&](auto const& action) {
-        return action.extension_id == extension_id && action.has_options_page;
+        return action.extension_id == extension_id && action.has_options_page && runs_in(m_is_private, action);
     });
-    if (has_options_page && m_is_private == WebView::IsPrivate::No && m_tab && m_tab->is_loaded()) {
+    if (has_options_page && m_tab && m_tab->is_loaded()) {
         QObject::connect(menu->addAction("Options"), &QAction::triggered, this, [this, extension_id] {
             if (m_tab && m_tab->is_loaded())
                 HubConnection::the().async_open_extension_options_page(m_tab->view().view_id(), extension_id);
@@ -2468,7 +2475,6 @@ void WindowToolbar::update_extensions_menu_rows(Optional<u64> tab_id)
 {
     if (!m_extensions_menu->isVisible())
         return;
-    auto in_private_window = m_is_private == WebView::IsPrivate::Yes;
     for (auto* menu_action : m_extensions_menu->actions()) {
         auto* row_action = qobject_cast<QWidgetAction*>(menu_action);
         if (!row_action)
@@ -2481,7 +2487,7 @@ void WindowToolbar::update_extensions_menu_rows(Optional<u64> tab_id)
             if (qstring_from_ak_string(action.extension_id) != extension_id)
                 continue;
             auto const& state = extension_action_state(action, tab_id);
-            show_extension_menu_row_state(*open_button, state, state.enabled && !in_private_window);
+            show_extension_menu_row_state(*open_button, state, state.enabled && runs_in(m_is_private, action));
         }
     }
 }
@@ -2489,8 +2495,7 @@ void WindowToolbar::update_extensions_menu_rows(Optional<u64> tab_id)
 void WindowToolbar::show_extensions_menu()
 {
     m_extensions_menu->clear();
-    auto in_private_window = m_is_private == WebView::IsPrivate::Yes;
-    if (in_private_window) {
+    if (m_is_private == WebView::IsPrivate::Yes && !any_of(extension_actions(), [](auto const& action) { return action.runs_in_private_windows; })) {
         auto* note = m_extensions_menu->addAction("Extensions are off in private windows");
         note->setEnabled(false);
         m_extensions_menu->addSeparator();
@@ -2503,8 +2508,13 @@ void WindowToolbar::show_extensions_menu()
         auto const& state = extension_action_state(action, tab_id);
         if (action.is_page_action && !state.enabled)
             continue;
+<<<<<<< HEAD
         auto can_open = state.enabled && !in_private_window;
         auto open = [this, extension_id = action.extension_id] { click_extension_action(extension_id); };
+=======
+        auto can_open = state.enabled && runs_in(m_is_private, action);
+        auto open = [this, extension_id = action.extension_id, sidebar = action.is_sidebar] { click_extension_action(extension_id, sidebar); };
+>>>>>>> 80aa7bb28 (LibWebView+LibWeb+UI/Qt: Run extensions in private windows if allowed)
         auto pin = [extension_id = action.extension_id] { HubConnection::the().async_set_extension_pinned(extension_id, true); };
         m_extensions_menu->addAction(extension_menu_row(*m_extensions_menu, action, state, can_open, AK::move(open), AK::move(pin)));
         has_rows = true;

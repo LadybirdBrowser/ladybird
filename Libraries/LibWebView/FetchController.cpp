@@ -266,7 +266,7 @@ void NetworkLoader::load_extension_resource(Web::Fetch::Engine::NetworkLoadReque
 
     auto extension = Application::extension_registry().extension_for_url(url);
     Optional<ExtensionResourceAccess> access;
-    if (extension) {
+    if (extension && extension->may_run_in(m_extension_access.is_private)) {
         switch (m_extension_access.scope) {
         case ExtensionNavigationAccess::Scope::None:
             break;
@@ -328,6 +328,7 @@ void NetworkLoader::load_extension_resource(Web::Fetch::Engine::NetworkLoadReque
     }
     auto const& frame = m_extension_access.frame;
     ExtensionWebRequest web_request { .id = 0, .url = url, .method = request.method(), .resource_type = request.web_request_type(), .document_url = request.web_request_document_url(), .request_headers = {}, .status_code = {}, .response_headers = {}, .from_cache = false, .tab_id = m_extension_access.tab_id, .redirect_url = {}, .error = {}, .frame_id = frame.frame_id, .parent_frame_id = frame.parent_frame_id, .is_of_background_page = false };
+    web_request.is_private = m_extension_access.is_private == IsPrivate::Yes;
     ExtensionWebRequests::will_load_extension_resource(move(web_request), m_resource_requester_id, move(load));
 }
 

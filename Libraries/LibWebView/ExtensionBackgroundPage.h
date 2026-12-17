@@ -35,6 +35,8 @@ public:
 
     void start();
     bool is_running() const { return m_view; }
+    // Whether the view is the page's, also before it committed the URL of the extension.
+    bool is_shown_in(ViewImplementation const&) const;
     void browser_system_theme_did_change();
     // Whether the page loaded and ran its scripts since it last started.
     bool has_finished_loading() const { return m_load_finished_at.has_value(); }

@@ -141,6 +141,7 @@ mod tests {
                 previous_version: None,
                 approved_hosts: None,
                 granted_permissions: Default::default(),
+                private_browsing_allowed: false,
             },
             is_loaded: false,
             is_update_pending: false,

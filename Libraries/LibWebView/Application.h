@@ -134,6 +134,8 @@ public:
     static FontService& font_service() { return *the().m_font_service; }
     static FontServiceHost& font_service_host() { return *the().m_font_service_host; }
     static ExtensionRegistry& extension_registry() { return *the().m_extension_registry; }
+    // NB: The registry is gone while the browser exits.
+    static bool has_extension_registry() { return the().m_extension_registry; }
     // Loads the extension in the directory, which must be an absolute path, and starts its background page.
     ErrorOr<NonnullRefPtr<Extension>, String> load_extension(StringView directory);
     // Stops the extension with the ID: its popups and the tabs that show its pages close, without a prompt to unload,
@@ -170,6 +172,9 @@ public:
     // Enables, disables or removes an extension that the user installed, which loads or unloads it at once. What cannot
     // take effect at once, as in a browser that does not own the profile, does at the next start, which the UI tells.
     void set_installed_extension_enabled(StringView id, bool enabled);
+    // Lets the extension run in private windows or not, which takes effect as it loads again. The user is shown why it
+    // could not be changed, which this returns too.
+    ErrorOr<void, String> set_extension_private_browsing_allowed(StringView id, bool allowed);
     void remove_installed_extension(StringView id);
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/request
@@ -319,6 +324,8 @@ public:
     Optional<UnixDateTime> content_blocker_list_last_updated_at(StringView identifier) const;
 
     static BrowsingSession& default_session() { return *the().m_default_session; }
+    // The private session, while a view or a process keeps it.
+    static RefPtr<BrowsingSession> private_session_if_open() { return the().m_private_session.strong_ref(); }
 
     static NonnullRefPtr<BrowsingSession> session_for_new_view(IsPrivate);
 

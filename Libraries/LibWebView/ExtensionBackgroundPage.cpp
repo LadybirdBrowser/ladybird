@@ -83,6 +83,11 @@ ExtensionBackgroundPage::~ExtensionBackgroundPage()
     did_stop_for_good("The extension unloaded"_string);
 }
 
+bool ExtensionBackgroundPage::is_shown_in(ViewImplementation const& view) const
+{
+    return m_view && m_view.ptr() == &view;
+}
+
 void ExtensionBackgroundPage::browser_system_theme_did_change()
 {
     if (m_view)

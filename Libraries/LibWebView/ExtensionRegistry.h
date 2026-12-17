@@ -82,6 +82,9 @@ struct InstalledExtension {
     bool removed { false };
     // Removed, and deleted at the next start, rather than removed by a removal that failed.
     bool is_removal_pending { false };
+    bool private_browsing_allowed { false };
+    // Whether the manifest of the loaded extension keeps it out of private windows.
+    bool private_browsing_refused { false };
 };
 
 // What became of an extension that the user installed, enabled or removed.
@@ -189,6 +192,8 @@ public:
     ErrorOr<Vector<ExtensionPermissionGroup>, String> installed_permissions(StringView id) const;
     ErrorOr<InstalledExtensionChange, String> set_installed_enabled(StringView id, bool enabled);
     ErrorOr<InstalledExtensionChange, String> remove_installed(StringView id);
+    // Lets the extension run in private windows or not. A loaded one is to be loaded again, which ReloadNow says.
+    ErrorOr<InstalledExtensionChange, String> set_private_browsing_allowed(StringView id, bool allowed);
 
     // Runs management.getAll() or management.get() for the extension. See management.rs.
     struct ManagementAnswer {

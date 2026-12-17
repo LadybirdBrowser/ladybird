@@ -2898,6 +2898,13 @@ GC::Ref<WebIDL::Promise> Internals::unload_extension(Utf16String const& id)
     });
 }
 
+GC::Ref<WebIDL::Promise> Internals::set_extension_private_browsing_allowed(Utf16String const& id, bool allowed)
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_extension_change_for_testing(allowed ? "allow-private"_string : "deny-private"_string, id.to_utf8(), on_answer);
+    });
+}
+
 GC::Ref<WebIDL::Promise> Internals::extension_uninstall_url(Utf16String const& id)
 {
     return promise_for_extension_popup_answer(window(), [&](auto on_answer) {

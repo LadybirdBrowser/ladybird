@@ -19,8 +19,8 @@ use super::tabs::{details, optional_bool, optional_string};
 /// The ID of the store of the cookies of the session that is not private, as other browsers name it.
 pub const DEFAULT_STORE_ID: &str = "firefox-default";
 
-/// The ID of the store of the cookies of private sessions, which no extension may use.
-const PRIVATE_STORE_ID: &str = "firefox-private";
+/// The ID of the store of the cookies of private sessions, which only extensions that run in private windows may use.
+pub const PRIVATE_STORE_ID: &str = "firefox-private";
 
 /// The most cookies that getAll() gives. It rejects a call that matches more.
 // FIXME: Give every matching cookie, once the answer can come in parts.
@@ -53,6 +53,8 @@ pub struct JarCookie {
     pub creation_ms: f64,
     /// The serialized top-level site of a cookie set in a third-party context, or empty.
     pub partition_key: String,
+    /// Whether the cookie is in the jar of the private session.
+    pub is_private: bool,
 }
 
 const SAME_SITE_NAMES: [&str; 4] = ["no_restriction", "lax", "strict", "unspecified"];
@@ -75,6 +77,7 @@ impl JarCookie {
             expiry_ms: json.get("expiry").and_then(Value::as_f64),
             creation_ms: json.get("creation").and_then(Value::as_f64)?,
             partition_key: string("partitionKey")?,
+            is_private: boolean("private").unwrap_or(false),
         })
     }
 
@@ -97,6 +100,7 @@ impl JarCookie {
             "hostOnly": self.host_only,
             "path": self.path,
             "partitionKey": self.partition_key,
+            "private": self.is_private,
         })
     }
 
@@ -134,7 +138,7 @@ impl JarCookie {
         if let Some(expiry) = self.expiry_ms {
             object.insert("expirationDate".to_owned(), json!(expiry / 1000.0));
         }
-        object.insert("storeId".to_owned(), json!(DEFAULT_STORE_ID));
+        object.insert("storeId".to_owned(), json!(store_id(self.is_private)));
         Value::Object(object)
     }
 }
@@ -151,6 +155,8 @@ pub struct JarRules<'a> {
 #[derive(Debug)]
 pub struct CookieAccess {
     hosts: MatchPatternSet,
+    /// Whether the extension runs in private windows, and so may use the private store.
+    pub private_browsing_allowed: bool,
 }
 
 impl CookieAccess {
@@ -161,7 +167,10 @@ impl CookieAccess {
         }
         // NB: The manifest parser left out each host permission that is not a valid match pattern.
         let hosts = MatchPatternSet::parse(manifest.permissions.hosts.iter().map(String::as_str)).unwrap_or_default();
-        Some(Self { hosts })
+        Some(Self {
+            hosts,
+            private_browsing_allowed: false,
+        })
     }
 
     fn sees(&self, cookie: &JarCookie, rules: &JarRules) -> bool {
@@ -174,7 +183,7 @@ impl CookieAccess {
     /// one of the causes of the API.
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies/onChanged
     pub fn changed_event(&self, cookie: &JarCookie, removed: bool, cause: &str, rules: &JarRules) -> Option<String> {
-        if !self.sees(cookie, rules) {
+        if !self.sees(cookie, rules) || (cookie.is_private && !self.private_browsing_allowed) {
             return None;
         }
         Some(json!([{ "removed": removed, "cookie": cookie.to_json(), "cause": cause }]).to_string())
@@ -209,6 +218,8 @@ pub struct CookieToSet {
     pub expiry_ms: Option<f64>,
     /// The top-level site whose partition the cookie goes to, as the jar serializes it, if it is partitioned.
     pub partition_site: Option<String>,
+    /// Whether the cookie goes to the jar of the private session.
+    pub is_private: bool,
 }
 
 impl CookieToSet {
@@ -225,6 +236,7 @@ impl CookieToSet {
             "sameSite": self.same_site,
             "expiry": self.expiry_ms,
             "partitionSite": self.partition_site,
+            "private": self.is_private,
         })
     }
 
@@ -247,6 +259,7 @@ impl CookieToSet {
                 .and_then(|name| ["None", "Lax", "Strict"].into_iter().find(|known| *known == name)),
             expiry_ms: json.get("expiry").and_then(Value::as_f64),
             partition_site: string("partitionSite"),
+            is_private: boolean("private"),
         })
     }
 }
@@ -262,11 +275,31 @@ enum Partition {
     },
 }
 
-/// The store that a call names, if it is the one that the extension may use.
+/// The store that a call names, if it is one that the extension may use.
 enum Store {
     Default,
+    Private,
     /// A store that does not exist, which a query finds nothing in.
     Missing(String),
+}
+
+impl Store {
+    fn is_private(&self) -> bool {
+        matches!(self, Self::Private)
+    }
+}
+
+fn store_id(is_private: bool) -> &'static str {
+    if is_private { PRIVATE_STORE_ID } else { DEFAULT_STORE_ID }
+}
+
+/// The cookie stores that there are, with the tabs that use them, and the store of the calling page.
+pub struct Stores<'a> {
+    pub tab_ids: &'a [u64],
+    /// The tabs of the private session, if there is one, and with it the private store.
+    pub private_tab_ids: Option<&'a [u64]>,
+    /// Whether the page that calls is in a private session, whose store is the private one.
+    pub caller_is_private: bool,
 }
 
 const INVALID_PARTITION_KEY: &str = "Invalid value for 'partitionKey' attribute";
@@ -286,13 +319,25 @@ fn required_string<'a>(details: &'a Map<String, Value>, key: &str) -> Result<&'a
     optional_string(details, key)?.ok_or_else(|| format!("Property \"{key}\" is required"))
 }
 
-fn store(details: &Map<String, Value>) -> Result<Store, String> {
-    match optional_string(details, "storeId")? {
-        None | Some(DEFAULT_STORE_ID) => Ok(Store::Default),
-        // NB: As other browsers answer an extension that may not run in private windows, which no extension may yet.
-        Some(PRIVATE_STORE_ID) => Err("Extension disallowed access to the private cookies storeId.".to_owned()),
-        Some(other) => Ok(Store::Missing(other.chars().take(64).collect())),
+fn store(details: &Map<String, Value>, access: &CookieAccess, stores: &Stores) -> Result<Store, String> {
+    let is_private = match optional_string(details, "storeId")? {
+        None => stores.caller_is_private,
+        Some(DEFAULT_STORE_ID) => false,
+        Some(PRIVATE_STORE_ID) => true,
+        Some(other) => return Ok(Store::Missing(other.chars().take(64).collect())),
+    };
+    if !is_private {
+        return Ok(Store::Default);
     }
+    // NB: As other browsers answer an extension that may not run in private windows.
+    if !access.private_browsing_allowed {
+        return Err("Extension disallowed access to the private cookies storeId.".to_owned());
+    }
+    // NB: The private store is there only while a private session is.
+    if stores.private_tab_ids.is_none() {
+        return Ok(Store::Missing(PRIVATE_STORE_ID.to_owned()));
+    }
+    Ok(Store::Private)
 }
 
 /// Whether a call may look at every partition, as getAll() may with a partition key without a top-level site.
@@ -379,11 +424,14 @@ struct Query<'a> {
     partition: Option<Partition>,
     /// Whether the query can find nothing, as for a store or a first-party domain that no cookie has.
     finds_nothing: bool,
+    /// Whether the query looks in the private store.
+    is_private: bool,
 }
 
 impl Query<'_> {
     fn matches(&self, cookie: &JarCookie) -> bool {
-        if self.url.as_ref().is_some_and(|url| !url.matches(cookie))
+        if self.is_private != cookie.is_private
+            || self.url.as_ref().is_some_and(|url| !url.matches(cookie))
             || self.name.is_some_and(|name| name != cookie.name)
             || self.path.is_some_and(|path| path != cookie.path)
             || self.secure.is_some_and(|secure| secure != cookie.secure)
@@ -437,11 +485,16 @@ fn find<'a>(access: &CookieAccess, query: &Query, cookies: &'a [JarCookie], rule
 }
 
 /// The query of get() and remove(), for the cookie with the name that a request to the URL would send.
-fn query_of_one<'a>(details: &'a Map<String, Value>, rules: &JarRules) -> Result<Query<'a>, String> {
+fn query_of_one<'a>(
+    access: &CookieAccess,
+    details: &'a Map<String, Value>,
+    stores: &Stores,
+    rules: &JarRules,
+) -> Result<Query<'a>, String> {
     expect_properties(details, &["url", "name", "storeId", "firstPartyDomain", "partitionKey"])?;
     let url = required_string(details, "url")?;
     let name = required_string(details, "name")?;
-    let store = store(details)?;
+    let store = store(details, access, stores)?;
     let first_party_domain = optional_string(details, "firstPartyDomain")?;
     let partition = partition(details, EveryPartition::NotAllowed, rules)?;
     let url = QueryUrl::parse(url, rules);
@@ -449,6 +502,7 @@ fn query_of_one<'a>(details: &'a Map<String, Value>, rules: &JarRules) -> Result
         finds_nothing: url.is_none()
             || matches!(store, Store::Missing(_))
             || first_party_domain.is_some_and(|domain| !domain.is_empty()),
+        is_private: store.is_private(),
         url,
         name: Some(name),
         partition: Some(partition),
@@ -460,6 +514,7 @@ fn get_all(
     access: &CookieAccess,
     details: &Map<String, Value>,
     cookies: &[JarCookie],
+    stores: &Stores,
     rules: &JarRules,
 ) -> Result<Value, String> {
     expect_properties(
@@ -476,7 +531,7 @@ fn get_all(
             "partitionKey",
         ],
     )?;
-    let store = store(details)?;
+    let store = store(details, access, stores)?;
     let url = optional_string(details, "url")?;
     let first_party_domain = optional_string(details, "firstPartyDomain")?;
     let query_url = url.and_then(|url| QueryUrl::parse(url, rules));
@@ -495,6 +550,7 @@ fn get_all(
         secure: optional_bool(details, "secure")?,
         session: optional_bool(details, "session")?,
         partition: Some(partition(details, EveryPartition::Allowed, rules)?),
+        is_private: store.is_private(),
     };
     let found = find(access, &query, cookies, rules);
     if found.len() > MAX_GET_ALL_COOKIES {
@@ -519,6 +575,7 @@ fn has_invalid_character(text: &str, is_name: bool) -> bool {
 fn cookie_to_set(
     access: &CookieAccess,
     details: &Map<String, Value>,
+    stores: &Stores,
     now_ms: f64,
     rules: &JarRules,
 ) -> Result<CookieToSet, String> {
@@ -540,7 +597,8 @@ fn cookie_to_set(
         ],
     )?;
     let url_text = required_string(details, "url")?;
-    if let Store::Missing(id) = store(details)? {
+    let store = store(details, access, stores)?;
+    if let Store::Missing(id) = &store {
         return Err(format!("Invalid cookie store id: \"{id}\""));
     }
     let first_party_domain = optional_string(details, "firstPartyDomain")?.unwrap_or("");
@@ -639,37 +697,38 @@ fn cookie_to_set(
         same_site,
         expiry_ms,
         partition_site,
+        is_private: store.is_private(),
     })
 }
 
 /// Runs the function of the cookies API with the arguments, for an extension with the access, on the cookies of the
-/// jar that are not expired. `tab_ids` are the IDs of the tabs that extensions see, which all use the default store.
+/// jars that are not expired, in the stores that there are.
 pub fn handle(
     access: &CookieAccess,
     function: &str,
     arguments: &[Value],
     cookies: &[JarCookie],
-    tab_ids: &[u64],
+    stores: &Stores,
     now_ms: f64,
     rules: &JarRules,
 ) -> Result<Outcome, String> {
     match function {
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies/get
         "get" => {
-            let query = query_of_one(details(arguments)?, rules)?;
+            let query = query_of_one(access, details(arguments)?, stores, rules)?;
             let found = find(access, &query, cookies, rules);
             Ok(Outcome::Result(
                 found.first().map_or(Value::Null, |cookie| cookie.to_json()),
             ))
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies/getAll
-        "getAll" => get_all(access, details(arguments)?, cookies, rules).map(Outcome::Result),
+        "getAll" => get_all(access, details(arguments)?, cookies, stores, rules).map(Outcome::Result),
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies/set
-        "set" => cookie_to_set(access, details(arguments)?, now_ms, rules).map(Outcome::Set),
+        "set" => cookie_to_set(access, details(arguments)?, stores, now_ms, rules).map(Outcome::Set),
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies/remove
         "remove" => {
             let details = details(arguments)?;
-            let query = query_of_one(details, rules)?;
+            let query = query_of_one(access, details, stores, rules)?;
             let Some(cookie) = find(access, &query, cookies, rules)
                 .first()
                 .map(|cookie| (*cookie).clone())
@@ -679,7 +738,7 @@ pub fn handle(
             let result = json!({
                 "url": details.get("url"),
                 "name": cookie.name,
-                "storeId": DEFAULT_STORE_ID,
+                "storeId": store_id(cookie.is_private),
                 "firstPartyDomain": "",
                 "partitionKey": cookie.partition_key_json(),
             });
@@ -691,12 +750,16 @@ pub fn handle(
             if !arguments.is_empty() {
                 return Err("Wrong number of arguments".to_owned());
             }
-            if tab_ids.is_empty() {
-                return Ok(Outcome::Result(json!([])));
+            let mut list = Vec::new();
+            if !stores.tab_ids.is_empty() {
+                list.push(json!({ "id": DEFAULT_STORE_ID, "tabIds": stores.tab_ids, "incognito": false }));
             }
-            Ok(Outcome::Result(
-                json!([{ "id": DEFAULT_STORE_ID, "tabIds": tab_ids, "incognito": false }]),
-            ))
+            if access.private_browsing_allowed
+                && let Some(tab_ids) = stores.private_tab_ids.filter(|tab_ids| !tab_ids.is_empty())
+            {
+                list.push(json!({ "id": PRIVATE_STORE_ID, "tabIds": tab_ids, "incognito": true }));
+            }
+            Ok(Outcome::Result(Value::Array(list)))
         }
         _ => Err(format!("cookies.{function}() is not supported")),
     }
@@ -735,6 +798,7 @@ mod tests {
     fn access(hosts: &[&str]) -> CookieAccess {
         CookieAccess {
             hosts: MatchPatternSet::parse(hosts.iter().copied()).unwrap(),
+            private_browsing_allowed: false,
         }
     }
 
@@ -774,8 +838,94 @@ mod tests {
         }
     }
 
+    const STORES: Stores = Stores {
+        tab_ids: &[1, 2],
+        private_tab_ids: None,
+        caller_is_private: false,
+    };
+
     fn call(access: &CookieAccess, function: &str, details: Value, cookies: &[JarCookie]) -> Result<Outcome, String> {
-        handle(access, function, &[details], cookies, &[1, 2], NOW, &RULES)
+        handle(access, function, &[details], cookies, &STORES, NOW, &RULES)
+    }
+
+    #[test]
+    fn only_an_extension_that_runs_in_private_windows_uses_the_private_store() {
+        let mut allowed = access(&["<all_urls>"]);
+        allowed.private_browsing_allowed = true;
+        let cookies = [
+            cookie("default", "a.example.com", true, "/"),
+            JarCookie {
+                is_private: true,
+                ..cookie("private", "a.example.com", true, "/")
+            },
+        ];
+        let open = Stores {
+            private_tab_ids: Some(&[3]),
+            ..STORES
+        };
+        let get_all = |access: &CookieAccess, stores: &Stores, details: Value| {
+            names(handle(access, "getAll", &[details], &cookies, stores, NOW, &RULES))
+        };
+        assert_eq!(get_all(&allowed, &open, json!({})), ["default"]);
+        assert_eq!(
+            get_all(&allowed, &open, json!({ "storeId": "firefox-private" })),
+            ["private"]
+        );
+        // NB: The default store of a page in a private session is the private one.
+        let from_private_page = Stores {
+            caller_is_private: true,
+            ..open
+        };
+        assert_eq!(get_all(&allowed, &from_private_page, json!({})), ["private"]);
+        assert!(get_all(&allowed, &STORES, json!({ "storeId": "firefox-private" })).is_empty());
+        assert_eq!(
+            handle(
+                &access(&["<all_urls>"]),
+                "getAll",
+                &[json!({ "storeId": "firefox-private" })],
+                &cookies,
+                &open,
+                NOW,
+                &RULES
+            ),
+            Err("Extension disallowed access to the private cookies storeId.".to_owned())
+        );
+        let Ok(Outcome::Result(stores)) = handle(&allowed, "getAllCookieStores", &[], &cookies, &open, NOW, &RULES)
+        else {
+            panic!("getAllCookieStores() failed");
+        };
+        assert_eq!(
+            stores,
+            json!([
+                { "id": DEFAULT_STORE_ID, "tabIds": [1, 2], "incognito": false },
+                { "id": PRIVATE_STORE_ID, "tabIds": [3], "incognito": true }
+            ])
+        );
+        let set = |stores: &Stores| match handle(
+            &allowed,
+            "set",
+            &[json!({ "url": "https://a.example.com/", "storeId": "firefox-private" })],
+            &[],
+            stores,
+            NOW,
+            &RULES,
+        ) {
+            Ok(Outcome::Set(cookie)) => Ok(cookie.is_private),
+            Ok(outcome) => panic!("not a cookie to set: {outcome:?}"),
+            Err(error) => Err(error),
+        };
+        assert_eq!(set(&open), Ok(true));
+        assert!(set(&STORES).is_err());
+        assert!(
+            allowed
+                .changed_event(&cookies[1], false, "explicit", &RULES)
+                .is_some_and(|event| event.contains(PRIVATE_STORE_ID))
+        );
+        assert!(
+            access(&["<all_urls>"])
+                .changed_event(&cookies[1], false, "explicit", &RULES)
+                .is_none()
+        );
     }
 
     fn names(outcome: Result<Outcome, String>) -> Vec<String> {

@@ -25,6 +25,7 @@
 #include <LibWebCommon/Fetch/Engine/Ids.h>
 #include <LibWebCommon/Fetch/Engine/NetworkActivity.h>
 #include <LibWebCommon/Loader/LoaderConfigSnapshot.h>
+#include <LibWebView/BrowsingSession.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/Forward.h>
@@ -53,7 +54,7 @@ enum class StartedInBrowserUI : u8 {
 // web-accessible.
 struct ExtensionNavigationAccess {
     enum class Scope : u8 {
-        // A navigation in a private session, and any fetch other than a navigation's, loads no extension's files.
+        // Any fetch other than a navigation's loads no extension's files.
         None,
         WebAccessibleResources,
         // A navigation that an extension's page starts, or a traversal to an entry that held one.
@@ -69,6 +70,8 @@ struct ExtensionNavigationAccess {
     // The tab and the frame of the navigable, as extensions see them in the webRequest events of the navigation.
     Optional<u64> tab_id;
     NavigationFrame frame;
+    // Whether the navigation is in a private session, where it loads files only of the extensions that run there.
+    IsPrivate is_private { IsPrivate::No };
 };
 
 // Loads each request through a RequestServer client bound to its network partition key's sites.

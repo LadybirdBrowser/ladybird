@@ -45,6 +45,8 @@ struct WindowReport {
     // The view of the tab that the user moved, if a move made this report, as the order alone cannot always tell which
     // tab moved.
     Optional<u64> moved_view_id;
+    // Whether the window is a private one. The Hub takes no report whose tabs are not all as private as the window.
+    bool is_private { false };
 };
 
 // A move of a tab that the Hub asks the UI for: to the index of the window with the key, which may be its own.
@@ -88,6 +90,8 @@ struct WindowRequest {
     Optional<i32> width;
     Optional<i32> height;
     bool draw_attention { false };
+    // Whether OpenWindow opens a private window.
+    bool is_private { false };
 };
 
 }
@@ -95,16 +99,26 @@ struct WindowRequest {
 // The Hub's side of the tabs API of extensions.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs
 //
-// The tabs that extensions see are the views of the browser, other than a view that is part of another view's tab, the
-// background page of an extension, and the views of private sessions, of which extensions see nothing. A tab's ID is
-// its view's ID. The Hub describes its tabs to each request, does what the request asks for itself, and sends the
+// The tabs that extensions see are the views of the browser, other than a view that is part of another view's tab or the
+// background page of an extension. Only the extensions that run in private sessions see the views of those. A tab's ID
+// is its view's ID. The Hub describes its tabs to each request, does what the request asks for itself, and sends the
 // events of tabs to the documents of extensions that listen to them.
 namespace WebView::ExtensionTabs {
 
-// Whether extensions see the view as a tab.
+// Whether the view is a tab, which extensions that run in private windows see in those too.
 bool is_tab(ViewImplementation const&);
+// Whether the extension sees the view as a tab.
+bool is_tab_of(Extension const&, ViewImplementation const&);
 
+<<<<<<< HEAD
 Vector<u64> tab_ids();
+=======
+// The tabs of the sessions that are as private as given.
+Vector<u64> tab_ids(IsPrivate);
+// The tabs that the extension sees.
+WEBVIEW_API Vector<u64> tab_ids_of(Extension const&);
+bool when_placed(WebContentPage&, ReadonlySpan<u64> tab_ids, Function<void()> callback);
+>>>>>>> 80aa7bb28 (LibWebView+LibWeb+UI/Qt: Run extensions in private windows if allowed)
 
 // The window of the view that extensions see: the window of a tab or of the tab of an extension's popup, or for a
 // background page, the window that had the focus last, which it acts from.
