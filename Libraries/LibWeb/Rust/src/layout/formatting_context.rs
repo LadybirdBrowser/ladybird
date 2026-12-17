@@ -529,14 +529,10 @@ pub(crate) fn place_child(
             .is_some_and(|style| crate::painting::style_queries::clip_path_is_url(style.mask()));
     let is_anchor_candidate = node_facts.is_box() && node_facts.is_anchor_candidate();
     if physical_contents_shift == FfiCssPixelPoint::default()
-        && abspos_layout_inputs.is_none()
         && !has_url_clip_path
         && !is_anchor_candidate
-        && fragment_arrival
-            .as_ref()
-            .is_some_and(|root| fragments.can_fast_place_child_root(node, root, placement.containing_block))
+        && fragments.can_place_directly(node, fragment_arrival.as_ref())
     {
-        let root = fragment_arrival.expect("checked above");
         let committed_offset = point_add(
             offset,
             committed_offset_delta_at_placement(
@@ -548,10 +544,11 @@ pub(crate) fn place_child(
         );
         let cells_for_abspos = cells_kept_for_contained_abspos(run, node, || geometry.cells);
         let line_box_index = resolve_containing_line_box_index(pass, node, containing_line_box_fragment);
-        return Some(fragments.fast_place_child_root(
+        return Some(fragments.place_directly(
             pass,
             node,
-            root,
+            fragment_arrival,
+            abspos_layout_inputs,
             placement,
             geometry,
             facts_decided_by_parent,
