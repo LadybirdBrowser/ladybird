@@ -1,0 +1,34 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<body>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(`
+            :host([data-theme="dark"]) > span { outline-offset: 1px }
+            :host(:where(.ready)) :is(span[data-kind="ok"]) { outline-offset: 2px }
+            :host(:is(.first, .second)) > span { outline-offset: 3px }
+        `);
+        function makeHost() {
+            const host = document.createElement("div");
+            const root = host.attachShadow({ mode: "open" });
+            root.adoptedStyleSheets = [sheet];
+            root.innerHTML = '<span data-kind="ok"></span>';
+            document.body.appendChild(host);
+            return host;
+        }
+        const hosts = [makeHost(), makeHost(), makeHost()];
+        function dump() {
+            println(hosts.map(host => getComputedStyle(host.shadowRoot.firstChild).outlineOffset).join(" "));
+        }
+        dump();
+        hosts[0].dataset.theme = "dark";
+        hosts[1].className = "ready";
+        hosts[2].className = "second";
+        dump();
+        hosts[0].removeAttribute("data-theme");
+        hosts[1].shadowRoot.firstChild.removeAttribute("data-kind");
+        hosts[2].className = "ready";
+        dump();
+    });
+</script>

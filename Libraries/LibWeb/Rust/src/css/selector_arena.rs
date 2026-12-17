@@ -2694,12 +2694,22 @@ impl SelectorArena {
                             .unwrap_or(0)
                 }
                 ComponentKind::PseudoClass => {
-                    match crate::css::style::component_matching::state_tested_by(pseudo_class_from_ffi(
-                        component.bits.pseudo(),
-                    )) {
-                        Some(fact) => bloom | dispatch_bloom_bit(DispatchKey::State(fact)),
-                        None => bloom,
+                    let kind = pseudo_class_from_ffi(component.bits.pseudo());
+                    if let Some(fact) = crate::css::style::component_matching::state_tested_by(kind) {
+                        return bloom | dispatch_bloom_bit(DispatchKey::State(fact));
                     }
+                    // A single alternative must match this same element. Its compound was
+                    // frozen before the pseudo-class, just like the parent of a nested rule.
+                    if matches!(
+                        kind,
+                        PseudoClassType::Host | PseudoClassType::Is | PseudoClassType::Where
+                    ) && let Some(argument) = self.list_at(component.data).single()
+                        && argument.describes_its_subject()
+                        && let Some(bits) = argument.compound_index().and_then(|i| earlier.get(i))
+                    {
+                        return bloom | *bits;
+                    }
+                    bloom
                 }
                 _ => bloom,
             })
