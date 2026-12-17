@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<img id="image-id" name="image_name">
+<form id="form-id" name="form_name"></form>
+<form name="form_name"></form>
+<object id="object_both" name="object_both"></object>
+<embed id="embed_and_div" name="embed-name">
+<div id="embed_and_div"></div>
+<img id="other-id" name="image_and_div">
+<div id="image_and_div"></div>
+<script>
+    test(() => {
+        const describe = value => {
+            if (value instanceof HTMLCollection)
+                return `HTMLCollection(${Array.from(value, describe).join(", ")})`;
+            return value === undefined ? "undefined" : `${value.localName}#${value.id}`;
+        };
+
+        for (const name of ["image_name", "image-id", "form_name", "object_both", "embed_and_div", "image_and_div"])
+            println(`${name}: ${describe(window[name])}`);
+
+        document.getElementById("image-id").id = "image_name";
+        println(`image_name after its ID becomes its name: ${describe(window.image_name)}`);
+    });
+</script>
