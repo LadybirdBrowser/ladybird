@@ -92,6 +92,11 @@ impl PendingAnimationEvents {
         !self.provisional.is_empty()
     }
 
+    /// Whether the pending animation event queue holds an event of `animation`.
+    pub(crate) fn has_events_of(&self, animation: &AnimationHandle) -> bool {
+        self.pending.iter().any(|event| event.animation.ptr_eq(animation))
+    }
+
     /// Appends the provisional events to the pending animation event queue but those `drops` says to drop, answering how
     /// many it appended.
     pub(crate) fn commit_provisional_events(&mut self, mut drops: impl FnMut(&AnimationCell) -> bool) -> usize {

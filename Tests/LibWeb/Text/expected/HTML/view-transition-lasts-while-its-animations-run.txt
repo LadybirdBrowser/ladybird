@@ -1,0 +1,5 @@
+paused animations, after 5 frames: active true
+animations resumed: finished, active false
+running animations, after 5 frames: active true
+animations shortened: finished, active false
+skipped while running: finished, active false

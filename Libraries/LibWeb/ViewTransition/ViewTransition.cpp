@@ -12,6 +12,8 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/Layout/Node.h>
+#include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
 
 namespace Web::ViewTransition {
@@ -24,6 +26,7 @@ struct ViewTransitionSize {
 };
 
 void web_dom_document_set_rendering_suppression_for_view_transitions(DOM::Document*, bool);
+void web_view_transition_document_request_rendering_update(DOM::Document*);
 void web_view_transition_document_set_captured_classes(DOM::Document*, FlatPtr const* names, FlatPtr const* classes, size_t count);
 void web_view_transition_update_layout_for_capture(DOM::Document*);
 void web_view_transition_update_layout_for_pseudo_element_styles(DOM::Document*);
@@ -39,6 +42,12 @@ DOM::Element* web_view_transition_element_flat_tree_parent_element(DOM::Element*
 void web_dom_document_set_rendering_suppression_for_view_transitions(DOM::Document* document, bool value)
 {
     document->set_rendering_suppression_for_view_transitions(value);
+}
+
+void web_view_transition_document_request_rendering_update(DOM::Document* document)
+{
+    set_rendering_pending(*document, RenderingPendingReason::NeedsRenderingUpdate, 1);
+    document->page().client().request_frame_for(*document);
 }
 
 // Takes the raw identities of fly strings, which it does not consume: each of `classes` is a class of the captured
