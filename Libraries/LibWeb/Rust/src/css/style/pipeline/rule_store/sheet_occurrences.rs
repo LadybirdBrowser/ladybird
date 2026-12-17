@@ -77,14 +77,18 @@ impl StyleEngine {
 
     fn publish_sheet_occurrences(&mut self, scope: TreeScopeID) {
         let state = self.host.sheet_occurrences.get_mut(&scope).unwrap();
-        let mut seen = HashSet::default();
-        let mut active: Vec<_> = state
-            .occurrences
-            .iter()
-            .rev()
-            .filter(|entry| entry.conditions_hold && seen.insert(entry.sheet))
-            .map(|entry| entry.sheet)
-            .collect();
+        // A shadow tree often has just one or two active sheets. The last occurrence wins.
+        let mut active = Vec::new();
+        let mut seen = (state.occurrences.len() > 8).then(HashSet::default);
+        for entry in state.occurrences.iter().rev().filter(|entry| entry.conditions_hold) {
+            let first = match &mut seen {
+                Some(seen) => seen.insert(entry.sheet),
+                None => !active.contains(&entry.sheet),
+            };
+            if first {
+                active.push(entry.sheet);
+            }
+        }
         active.reverse();
         let old = std::mem::replace(&mut state.published, active);
         let active = state.published.clone();
