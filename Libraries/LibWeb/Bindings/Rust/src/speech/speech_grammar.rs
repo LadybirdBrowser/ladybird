@@ -30,11 +30,15 @@ impl Wrappable for SpeechGrammar {}
     reason = "the bindings call every method of an implementation for its WebIDL result, whether or not it can fail"
 )]
 impl SpeechGrammar {
+    pub(super) fn new(src: Utf16String, weight: f32) -> Self {
+        Self {
+            src: RefCell::new(src),
+            weight: Cell::new(weight),
+        }
+    }
+
     pub(crate) fn construct(_: &BrandedCallContext<'_>) -> WebIdlResult<Self> {
-        Ok(Self {
-            src: RefCell::new(Utf16String::default()),
-            weight: Cell::new(1.0),
-        })
+        Ok(Self::new(Utf16String::default(), 1.0))
     }
 
     // https://wicg.github.io/speech-api/#dom-speechgrammar-src

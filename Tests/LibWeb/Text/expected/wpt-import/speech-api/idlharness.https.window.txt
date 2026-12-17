@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 250 tests
 
-185 Pass
-65 Fail
+188 Pass
+62 Fail
 Fail	idl_test setup
 Pass	idl_test validation
 Pass	Partial interface Window: original interface defined
@@ -137,7 +137,7 @@ Pass	SpeechGrammarList interface: existence and properties of interface prototyp
 Pass	SpeechGrammarList interface: attribute length
 Pass	SpeechGrammarList interface: operation item(unsigned long)
 Fail	SpeechGrammarList interface: operation addFromURI(DOMString, optional float)
-Fail	SpeechGrammarList interface: operation addFromString(DOMString, optional float)
+Pass	SpeechGrammarList interface: operation addFromString(DOMString, optional float)
 Pass	SpeechGrammarList must be primary interface of new SpeechGrammarList()
 Pass	Stringification of new SpeechGrammarList()
 Pass	SpeechGrammarList interface: new SpeechGrammarList() must inherit property "length" with the proper type
@@ -145,8 +145,8 @@ Pass	SpeechGrammarList interface: new SpeechGrammarList() must inherit property 
 Pass	SpeechGrammarList interface: calling item(unsigned long) on new SpeechGrammarList() with too few arguments must throw TypeError
 Fail	SpeechGrammarList interface: new SpeechGrammarList() must inherit property "addFromURI(DOMString, optional float)" with the proper type
 Fail	SpeechGrammarList interface: calling addFromURI(DOMString, optional float) on new SpeechGrammarList() with too few arguments must throw TypeError
-Fail	SpeechGrammarList interface: new SpeechGrammarList() must inherit property "addFromString(DOMString, optional float)" with the proper type
-Fail	SpeechGrammarList interface: calling addFromString(DOMString, optional float) on new SpeechGrammarList() with too few arguments must throw TypeError
+Pass	SpeechGrammarList interface: new SpeechGrammarList() must inherit property "addFromString(DOMString, optional float)" with the proper type
+Pass	SpeechGrammarList interface: calling addFromString(DOMString, optional float) on new SpeechGrammarList() with too few arguments must throw TypeError
 Pass	SpeechRecognitionPhrase interface: existence and properties of interface object
 Pass	SpeechRecognitionPhrase interface object length
 Pass	SpeechRecognitionPhrase interface object name

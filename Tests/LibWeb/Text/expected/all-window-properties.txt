@@ -699,6 +699,9 @@ uniqueID
 uniqueLocalhostHostname
 uniqueTestHostname
 webkitRTCPeerConnection
+webkitSpeechGrammarList
+webkitSpeechRecognition
+webkitSpeechRecognitionEvent
 webkitURL
 wheelTargetToString
 withCollectedWrapper
