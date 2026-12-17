@@ -23,7 +23,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array::Array;
 use crate::runtime::array_iterator::{
-    ArrayIterator, iterated_array_like_element, iterated_array_like_length, packed_array_iteration_is_unobservable,
+    ArrayIterator, iterated_array_like_element, iterated_array_like_length, uses_builtin_array_iterator,
 };
 use crate::runtime::async_from_sync_iterator_prototype::create_async_from_sync_iterator;
 use crate::runtime::completion::{Completion, CompletionType, Must, ThrowCompletionOr, completion_type_from_bytecode};
@@ -138,6 +138,14 @@ pub fn new_array_with_length(vm: &Vm, pc: u32, values: &mut op::NewArrayWithLeng
     SlowPathControl::continue_at(pc + op::NewArrayWithLength::LENGTH)
 }
 
+fn is_packed_unmapped_arguments(realm: Gc<Realm>, object: &Object) -> bool {
+    // The original shape tells us where to find length, but its value can change.
+    object.shape() == realm.unmapped_arguments_object_shape()
+        && object.indexed_storage_kind() == IndexedStorageKind::Packed
+        && object.get_direct(realm.unmapped_arguments_object_length_offset())
+            == Value::from_f64(f64::from(object.indexed_packed_element_count()))
+}
+
 pub fn array_append(
     vm: &Vm,
     pc: u32,
@@ -150,24 +158,16 @@ pub fn array_append(
     let lhs_size = lhs_array.indexed_array_like_size();
 
     if instruction.is_spread {
-        let rhs_array = if rhs.is_object() {
-            rhs.as_object().downcast::<Array>()
-        } else {
-            None
-        };
-        let rhs_set = if rhs.is_object() {
-            rhs.as_object().downcast::<Set>()
-        } else {
-            None
-        };
-        let rhs_map = if rhs.is_object() {
-            rhs.as_object().downcast::<Map>()
-        } else {
-            None
-        };
+        let source = rhs.is_object().then(|| rhs.as_object());
+        let rhs_array = source.and_then(|object| object.downcast::<Array>());
+        let rhs_set = source.and_then(|object| object.downcast::<Set>());
+        let rhs_map = source.and_then(|object| object.downcast::<Map>());
         let mut iterator_record = None;
 
-        if (rhs_array.is_some() || rhs_set.is_some() || rhs_map.is_some())
+        if (rhs_array.is_some()
+            || source.is_some_and(|object| object.has_parameter_map())
+            || rhs_set.is_some()
+            || rhs_map.is_some())
             && matches!(
                 lhs_array.indexed_storage_kind(),
                 IndexedStorageKind::None | IndexedStorageKind::Packed
@@ -186,14 +186,16 @@ pub fn array_append(
                 return throw_error(vm, pc, ErrorKind::TypeError, ErrorType::NotIterable, &[&rhs]);
             };
 
-            // OPTIMIZATION: The original array iterator has no observable side effects, so a packed
-            //               array can be appended in bulk if its next method is also unchanged.
+            // OPTIMIZATION: The built-in array iterator yields the packed elements of a simple array
+            //               or unmapped arguments whose length still matches the number of elements.
             let realm = current_realm(vm);
-            if let Some(rhs_array) = rhs_array
-                && packed_array_iteration_is_unobservable(vm, realm, &rhs_array, iterator_method)
-                && rhs_array.indexed_packed_element_count() <= u32::MAX - lhs_size
+            if let Some(source) = source
+                && uses_builtin_array_iterator(vm, realm, iterator_method)
+                && (rhs_array.is_some_and(|array| array.is_simple_packed_array())
+                    || is_packed_unmapped_arguments(realm, &source))
+                && source.indexed_packed_element_count() <= u32::MAX - lhs_size
             {
-                lhs_array.indexed_append_packed_elements_of(&rhs_array);
+                lhs_array.indexed_append_packed_elements_of(&source);
                 return SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH);
             }
 
@@ -369,9 +371,7 @@ fn fast_array_mode_array(vm: &Vm, iterable: Value, method: Gc<FunctionObject>) -
         return None;
     }
     let realm = current_realm(vm);
-    if method != realm.array_prototype_values_function()
-        || !realm_watchpoints::array_iterators_have_builtin_next(vm, realm)
-    {
+    if !uses_builtin_array_iterator(vm, realm, method) {
         return None;
     }
     let array = iterable.as_object();
