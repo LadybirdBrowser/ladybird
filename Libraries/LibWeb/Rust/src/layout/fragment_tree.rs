@@ -1845,15 +1845,9 @@ fn fragment_of_placed_box(
 pub(crate) struct PlacedFragment {
     pub(crate) fragment: std::sync::Arc<Fragment>,
     pub(crate) exports_payloads: bool,
-    /// The absolutely positioned boxes laid out and placed as the box was placed.
-    pub(crate) abspos_boxes_placed_with_it: Vec<PlacedAbsposBox>,
-}
-
-/// An absolutely positioned box laid out and placed in its containing block.
-pub(crate) struct PlacedAbsposBox {
-    pub(crate) box_: crate::layout::node_data::NodeSlotId,
-    /// The block end of the border box in the containing block.
-    pub(crate) border_box_block_end: CssPixels,
+    /// The furthest edge of a directly positioned child that counts towards column
+    /// balancing when this box continues in another fragmentainer.
+    pub(crate) abspos_block_end: Option<CssPixels>,
 }
 
 /// A child the run laid out but does not place: the root fragment its layout handed its placement, and what placing
@@ -2880,7 +2874,7 @@ impl RunFragmentBuilder {
         PlacedFragment {
             fragment,
             exports_payloads: false,
-            abspos_boxes_placed_with_it: Vec::new(),
+            abspos_block_end: None,
         }
     }
 
@@ -3009,7 +3003,7 @@ impl RunFragmentBuilder {
         PlacedFragment {
             fragment,
             exports_payloads,
-            abspos_boxes_placed_with_it: Vec::new(),
+            abspos_block_end: None,
         }
     }
 

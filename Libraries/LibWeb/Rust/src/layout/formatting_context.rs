@@ -342,7 +342,7 @@ pub(crate) enum BaselineSet {
 pub(crate) fn lay_out_pending_abspos_child(
     run: &FormattingContextRun,
     entry: abspos_inputs::PendingAbsposChild,
-) -> fragment_tree::PlacedAbsposBox {
+) -> CssPixels {
     let frame = frame_established_by(&run.pass, entry.containing_block());
     let framed_run;
     let run = if frame == run.pass.frame {
@@ -351,10 +351,7 @@ pub(crate) fn lay_out_pending_abspos_child(
         framed_run = run.in_frame_of(frame);
         &framed_run
     };
-    fragment_tree::PlacedAbsposBox {
-        box_: entry.child_box,
-        border_box_block_end: abspos_engine::AbsposEngine::for_run(run).layout_pending_child(run, entry),
-    }
+    abspos_engine::AbsposEngine::for_run(run).layout_pending_child(run, entry)
 }
 
 /// What placing a child takes from its layout and from its parent: what the child's fragment shows of the box's own
@@ -622,13 +619,20 @@ fn place_child_slow(
         placement,
         cells_kept_for_contained_abspos(run, node, || geometry.cells),
     );
-    let mut abspos_boxes_placed_with_it = Vec::new();
+    let mut abspos_block_end = None;
     loop {
         let batch = fragments.take_drainable_abspos(node, pass);
         if batch.is_empty() {
             break;
         }
-        abspos_boxes_placed_with_it.extend(batch.into_iter().map(|entry| lay_out_pending_abspos_child(run, entry)));
+        for entry in batch {
+            let child = entry.child_box;
+            let block_end = lay_out_pending_abspos_child(run, entry);
+            // Only a break inside the parent needs the extent of these children.
+            if facts_decided_by_parent.fragment_facts.breaks.continues_in_next && pass.parent(child) == node {
+                abspos_block_end = Some(abspos_block_end.map_or(block_end, |end: CssPixels| end.max(block_end)));
+            }
+        }
     }
     if has_url_clip_path {
         let metrics = &geometry.cells;
@@ -674,7 +678,7 @@ fn place_child_slow(
         physical_contents_shift,
     );
     fragment_tree::PlacedFragment {
-        abspos_boxes_placed_with_it,
+        abspos_block_end,
         ..placed
     }
 }

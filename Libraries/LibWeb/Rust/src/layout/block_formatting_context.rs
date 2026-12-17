@@ -5819,7 +5819,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 border_box_block_start_in_root,
             ));
         let mut deferred_legend = None;
-        let mut placed = match pending_position {
+        let placed = match pending_position {
             Some(position) => formatting_context::place_child(
                 &self.run,
                 node,
@@ -5838,15 +5838,10 @@ impl<'pass> BlockFormattingContext<'pass> {
             }
         };
         if let Some(summary) = summary_of_children_laid_out_in_this_flow.as_mut()
-            && let Some(placed) = placed.as_mut()
+            && let Some(block_end) = placed.as_ref().and_then(|placed| placed.abspos_block_end)
         {
-            for abspos_child in std::mem::take(&mut placed.abspos_boxes_placed_with_it) {
-                if self.run.pass.parent(abspos_child.box_) == node {
-                    summary.include_placed_child(abspos_child.border_box_block_end);
-                }
-            }
+            summary.include_placed_child(block_end);
         }
-
         let margins_left_by_contents =
             (!has_independent_formatting_context).then(|| self.leave_margin_state_of_contents(node));
         let border_box_block_end = pending_position.unwrap_or_default().y
