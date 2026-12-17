@@ -41,7 +41,6 @@ use super::SharedList;
 use super::fact_lists::FactLists;
 use super::fact_lists::RecentFactLists;
 use super::fact_lists::{EditedList, FactListsEdit};
-use super::list_bloom_of;
 use super::relations_of;
 use super::subtree_keys_of;
 use crate::cow_column::ColumnSnapshot;
@@ -498,8 +497,7 @@ impl ProjectionWriter {
     /// Fact lists holding what `lists` holds, with the Bloom summary of their dispatch keys, shared with any made the
     /// same.
     fn make_lists(recent_lists: &mut RecentFactLists, catalogs: &Catalogs, mut lists: FactListsEdit) -> FactLists {
-        lists.bloom = list_bloom_of(&lists, catalogs);
-        recent_lists.make(&lists, &crate::render_state::process_style().fact_lists)
+        recent_lists.make(&mut lists, catalogs, &crate::render_state::process_style().fact_lists)
     }
 
     fn shadow(&self, node: StyleNodeID) -> Option<&ShadowLinks> {
@@ -915,6 +913,7 @@ impl ProjectionWriter {
     pub(in crate::css::style) fn note_attribute_name_forms(&mut self, name: StyleAtomID, forms: AttributeNameForms) {
         if self.catalogs.name_forms.get(&name) != Some(&forms) {
             self.catalogs.name_forms.insert(name, forms);
+            self.recent_lists.attribute_catalog_changed();
             self.catalogs_written = true;
         }
     }
@@ -932,6 +931,7 @@ impl ProjectionWriter {
     pub(in crate::css::style) fn set_attribute_value_text(&mut self, value: StyleAtomID, text: RetainedUtf16FlyString) {
         if !value.is_none() && !self.catalogs.value_texts.contains_key(&value) {
             self.catalogs.value_texts.insert(value, text);
+            self.recent_lists.attribute_catalog_changed();
             self.catalogs_written = true;
         }
     }
@@ -949,6 +949,7 @@ impl ProjectionWriter {
     /// reused to spell something else.
     pub(in crate::css::style) fn forget_atoms(&mut self, atoms: &[StyleAtomID]) {
         self.catalogs.name_forms.forget(atoms);
+        self.recent_lists.attribute_catalog_changed();
         self.catalogs.substitution_names.forget(atoms);
         self.catalogs.value_texts.forget(atoms);
         self.catalogs.language_texts.forget(atoms);
