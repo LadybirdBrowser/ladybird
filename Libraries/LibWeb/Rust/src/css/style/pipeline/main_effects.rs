@@ -288,11 +288,7 @@ impl RetainedState {
         let was_none = old_values.is_none_or(is_none);
         let native_appearance =
             |values: ComputedValuesView<'_>| (values.appearance(), values.native_appearance_disabled());
-        let (damage_effects, rebuild_root) = super::super::style_invalidation::main_effects_of_damage(
-            facts.element_damage,
-            facts.pseudo_elements.damages.iter().copied(),
-        );
-        let damage = super::super::style_invalidation::merged_damage(
+        let (damage_effects, rebuild_root, damage) = super::super::style_invalidation::main_effects_of_damage(
             facts.element_damage,
             facts.pseudo_elements.damages.iter().copied(),
         );

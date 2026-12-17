@@ -703,7 +703,6 @@ impl RetainedState {
                 {
                     scratch.note_effects_clear_hidden_descendants(node);
                 }
-                scratch.document_damage.push(effects.damage());
                 installation.note_element_effects(effects, first_swap);
                 if first_style {
                     scratch.note_first_style(node);
@@ -727,8 +726,9 @@ impl RetainedState {
             }
         }
         scratch.ordered = ordered;
-        installation.document_damage =
-            super::super::style_invalidation::merged_damage(Some(0), scratch.document_damage.iter().copied());
+        installation.document_damage = super::super::style_invalidation::document_damage(
+            installation.effects.iter().map(InstalledElementEffects::damage),
+        );
         rows
     }
 
