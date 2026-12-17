@@ -516,6 +516,24 @@ impl FactListsEdit<'_> {
             && self.assigned_slot.is_none()
     }
 
+    /// Pick one candidate for sharing. A tag and the leading entries of
+    /// the lists usually distinguish nearby elements. The candidate must
+    /// still match every field before we can use it.
+    fn recent_slot(&self) -> usize {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = crate::fast_hash::fast_hasher();
+        (
+            self.tag,
+            self.id,
+            self.classes.first(),
+            self.attributes
+                .first()
+                .map(|attribute| (attribute.name, attribute.value)),
+        )
+            .hash(&mut hasher);
+        (hasher.finish() % RECENT_FACT_LISTS as u64) as usize
+    }
+
     fn content_hash(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = crate::fast_hash::fast_hasher();
@@ -587,8 +605,7 @@ impl FactListsTable {
     }
 }
 
-/// How many fact lists a writer keeps to share without asking the process's table, each in the slot its content
-/// hashes to.
+/// How many fact lists a writer keeps to share without asking the process's table.
 const RECENT_FACT_LISTS: usize = 64;
 
 /// The fact lists a writer made last, by the hash of what they hold, which an element made the same facts again shares
@@ -609,11 +626,11 @@ impl RecentFactLists {
         if edit.is_empty() {
             return FactLists(None);
         }
-        let hash = edit.content_hash();
-        let slot = &mut self.0[(hash % RECENT_FACT_LISTS as u64) as usize];
+        let slot = &mut self.0[edit.recent_slot()];
         if slot.0.is_some() && slot.holds(edit) {
             return slot.clone();
         }
+        let hash = edit.content_hash();
         let lists = table
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
