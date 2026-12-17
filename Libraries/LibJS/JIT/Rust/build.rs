@@ -135,7 +135,7 @@ fn generate_decode_function(mut w: impl Write, ops: &[InstructionDefinition]) ->
         for field in fields.iter().filter(|field| field.is_array) {
             let name = rust_field_name(&field.name);
             let count_name = rust_field_name(count_field_name(op, field));
-            let offset = op.layout.field_offsets[&field.name];
+            let offset = field.offset;
             let element_size = field_type_info(&field.ty).size;
             writeln!(w, "            let {name}_len = {count_name} as usize;")?;
             writeln!(
@@ -491,7 +491,7 @@ fn generate_feedback_slots_from_bytes_function(mut w: impl Write, ops: &[Instruc
                         2,
                         "feedback slot indices take two bytes"
                     );
-                    let offset = op.layout.field_offsets[&field.name];
+                    let offset = field.offset;
                     format!("{kind}: Some({READER}read_u16(bytes, at + {offset}))")
                 })
             })

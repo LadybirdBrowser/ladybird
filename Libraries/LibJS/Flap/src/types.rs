@@ -9,7 +9,7 @@
 use crate::intrinsic::{MemoryOperation, MemoryWidth};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum ParameterMode {
+pub enum ParameterMode {
     In,
     Out,
     InOut,

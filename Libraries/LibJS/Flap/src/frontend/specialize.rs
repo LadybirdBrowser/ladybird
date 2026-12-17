@@ -6,405 +6,159 @@
 
 //! Expansion of declarative bytecode specializations.
 
-use super::ast::{
-    Block, Declaration, ElseContinuation, Expression, ExpressionKind, HandlerDeclaration, Parameter, Pattern, Program,
-    ScalarMatchArm, StatementKind, ValueMatchArm,
-};
-use super::diagnostic::{Diagnostic, SourceLocation, SourceSpan};
-use crate::hash::HashMap;
-use crate::metadata::{SpecializedInstruction, SpecializedParameterBinding};
+use super::ast::Declaration;
+use super::parser::ParsedProgram;
+use crate::metadata::{Specialization, validate_op};
 use crate::types::{ParameterMode, Type};
 
-pub(crate) fn expand_declarative_specializations(
-    filename: &str,
-    program: &mut Program,
-    specializations: &[SpecializedInstruction],
-) -> Result<(), Diagnostic> {
-    if specializations.is_empty() {
-        return Ok(());
+fn specialization_name(specialization: &Specialization) -> String {
+    if let Some(name) = &specialization.name {
+        return name.clone();
     }
+    let mut name = specialization.bytecode.clone();
+    for parameter in &specialization.parameters {
+        name.push_str(&parameter[..1].to_ascii_uppercase());
+        name.push_str(&parameter[1..]);
+        name.push_str("Int32");
+    }
+    name
+}
 
-    let fallback_span = program
-        .declarations
-        .iter()
-        .find_map(|declaration| match declaration {
-            Declaration::Handler(handler) => Some(handler.span),
-            Declaration::InlineFunction(_) => None,
-        })
-        .ok_or_else(|| {
-            let start = SourceLocation {
-                offset: 0,
-                line: 1,
-                column: 1,
-            };
-            Diagnostic::new(
-                filename,
-                SourceSpan { start, end: start },
-                "specializations require at least one handler",
-            )
-        })?;
-    let handlers = program
-        .declarations
-        .iter()
-        .filter_map(|declaration| {
-            let Declaration::Handler(handler) = declaration else {
-                return None;
-            };
-            Some((handler.name.clone(), handler.clone()))
-        })
-        .collect::<HashMap<_, _>>();
-
-    for specialization in specializations {
-        let mut parameters = Vec::<Parameter>::new();
-        for field in &specialization.definition.fields {
-            let field_name = field.name.strip_prefix("m_").unwrap_or(&field.name);
-            let source_parameter = handlers.get(&specialization.bytecode).and_then(|handler| {
-                specialization.parameters.iter().find_map(|(source_name, binding)| {
-                    if binding != &SpecializedParameterBinding::Field(field_name.to_string()) {
-                        return None;
-                    }
-                    handler
-                        .parameters
-                        .iter()
-                        .find(|parameter| parameter.name == *source_name)
-                })
-            });
-            let Some(source_parameter) = source_parameter else {
-                return Err(Diagnostic::new(
-                    filename,
-                    fallback_span,
-                    format!(
-                        "specialized field '{}.{}' has no source parameter",
-                        specialization.definition.name, field_name
-                    ),
-                ));
-            };
-            parameters.push(Parameter {
-                name: field_name.to_string(),
-                mode: source_parameter.mode,
-                ty: if field.ty == "i32" {
-                    Type::InlineInt32
-                } else {
-                    source_parameter.ty.clone()
-                },
-                is_else: false,
-                span: source_parameter.span,
-            });
-        }
-
-        let handler = handlers.get(&specialization.bytecode).ok_or_else(|| {
-            Diagnostic::new(
-                filename,
-                fallback_span,
-                format!(
-                    "specialization references unknown handler '{}'",
-                    specialization.bytecode
-                ),
-            )
-        })?;
-        for (source_name, binding) in &specialization.parameters {
-            if binding != &SpecializedParameterBinding::Undefined {
-                continue;
-            }
-            let source_parameter = handler
-                .parameters
+impl ParsedProgram {
+    /// Adds a copy of the handler and of its instruction for each specialization, with inline Int32 operands.
+    pub(crate) fn expand_specializations(&mut self) -> Result<(), String> {
+        let base_count = self.ops.len();
+        for specialization in &self.specializations {
+            let handlers = self
+                .ast
+                .declarations
                 .iter()
-                .find(|parameter| parameter.name == *source_name)
-                .ok_or_else(|| {
-                    Diagnostic::new(
-                        filename,
-                        handler.span,
-                        format!(
-                            "specialization parameter '{}.{source_name}' has no source parameter",
-                            specialization.bytecode
-                        ),
-                    )
-                })?;
-            if source_parameter.mode != ParameterMode::In {
-                return Err(Diagnostic::new(
-                    filename,
-                    source_parameter.span,
-                    format!(
-                        "cannot constrain output parameter '{}.{source_name}' to Undefined",
-                        specialization.bytecode
-                    ),
+                .filter_map(|declaration| match declaration {
+                    Declaration::Handler(handler) => Some(handler),
+                    Declaration::InlineFunction(_) => None,
+                });
+            let Some((handler, op)) = handlers
+                .zip(&self.ops[..base_count])
+                .find(|(_, op)| op.name == specialization.bytecode)
+            else {
+                return Err(format!(
+                    "specialization references unknown bytecode '{}'",
+                    specialization.bytecode
                 ));
-            }
-        }
-        let substitutions = specialization
-            .parameters
-            .iter()
-            .map(|(source_name, binding)| {
-                let expression = match binding {
-                    SpecializedParameterBinding::Field(name) => ExpressionKind::Name(name.clone()),
-                    SpecializedParameterBinding::Undefined => ExpressionKind::Name("Value<Undefined>".to_string()),
+            };
+            let mut handler = handler.clone();
+            let mut op = op.clone();
+            for (index, name) in specialization.parameters.iter().enumerate() {
+                if specialization.parameters[..index].contains(name) {
+                    return Err(format!("specialization repeats parameter '{}.{name}'", op.name));
+                }
+                let Some((parameter, field)) = handler
+                    .parameters
+                    .iter_mut()
+                    .zip(&mut op.fields)
+                    .find(|(parameter, _)| parameter.name == *name)
+                else {
+                    return Err(format!(
+                        "specialization parameter '{}.{name}' does not name a bytecode field",
+                        op.name
+                    ));
                 };
-                (source_name.clone(), expression)
-            })
-            .collect::<HashMap<_, _>>();
-        let mut body = handler.body.clone();
-        substitute_block_parameters(&mut body, &substitutions);
-        program.declarations.push(Declaration::Handler(HandlerDeclaration {
-            name: specialization.definition.name.clone(),
-            parameters,
-            temperature: handler.temperature,
-            span: body.span,
-            body,
-        }));
-    }
-    Ok(())
-}
-
-fn substitute_expression(expression: &mut Expression, substitutions: &HashMap<String, ExpressionKind>) {
-    match &mut expression.kind {
-        ExpressionKind::Name(name) => {
-            if let Some(replacement) = substitutions.get(name) {
-                expression.kind = replacement.clone();
-            }
-        }
-        ExpressionKind::Call { callee, arguments } => {
-            if callee == "load"
-                && let [
-                    Expression {
-                        kind: ExpressionKind::Name(name),
-                        ..
-                    },
-                ] = arguments.as_slice()
-                && let Some(ExpressionKind::Name(replacement)) = substitutions.get(name)
-                && replacement.starts_with("Value<")
-            {
-                expression.kind = ExpressionKind::Name(replacement.clone());
-                return;
-            }
-            for argument in arguments {
-                substitute_expression(argument, substitutions);
-            }
-        }
-        ExpressionKind::Memory(arguments) | ExpressionKind::Tuple(arguments) => {
-            for argument in arguments {
-                substitute_expression(argument, substitutions);
-            }
-        }
-        ExpressionKind::Unary { operand, .. } => substitute_expression(operand, substitutions),
-        ExpressionKind::Binary { lhs, rhs, .. } => {
-            substitute_expression(lhs, substitutions);
-            substitute_expression(rhs, substitutions);
-        }
-        ExpressionKind::Index { base, index } => {
-            substitute_expression(base, substitutions);
-            substitute_expression(index, substitutions);
-        }
-        ExpressionKind::Integer(_) => {}
-    }
-}
-
-fn substitute_pattern(pattern: &mut Pattern, substitutions: &HashMap<String, ExpressionKind>) {
-    match pattern {
-        Pattern::Tuple(patterns) | Pattern::Alternatives(patterns) => {
-            for pattern in patterns {
-                substitute_pattern(pattern, substitutions);
-            }
-        }
-        Pattern::Expression(expression) => substitute_expression(expression, substitutions),
-        Pattern::ValueRepresentation { binding, .. } => {
-            if let Some(binding) = binding {
-                substitute_pattern(binding, substitutions);
-            }
-        }
-        Pattern::Binding { .. } | Pattern::Wildcard => {}
-    }
-}
-
-fn substitute_else_continuation(continuation: &mut ElseContinuation, substitutions: &HashMap<String, ExpressionKind>) {
-    match continuation {
-        ElseContinuation::Label(_) => {}
-        ElseContinuation::Invocation { arguments, .. } => {
-            for argument in arguments {
-                substitute_expression(argument, substitutions);
-            }
-        }
-        ElseContinuation::Block { body, .. } => substitute_block_parameters(body, substitutions),
-    }
-}
-
-fn substitute_block_parameters(block: &mut Block, substitutions: &HashMap<String, ExpressionKind>) {
-    for statement in &mut block.statements {
-        match &mut statement.kind {
-            StatementKind::Let { pattern, initializer } => {
-                substitute_pattern(pattern, substitutions);
-                if let Some(initializer) = initializer {
-                    substitute_expression(initializer, substitutions);
+                if field.ty != "Operand" || field.is_array {
+                    return Err(format!(
+                        "constant constraint requires an Operand field, but '{}.{name}' is {}",
+                        op.name, field.ty
+                    ));
                 }
-            }
-            StatementKind::GuardLet {
-                pattern,
-                initializer,
-                failure,
-            } => {
-                substitute_pattern(pattern, substitutions);
-                substitute_expression(initializer, substitutions);
-                substitute_else_continuation(failure, substitutions);
-            }
-            StatementKind::FallibleCall { arguments, failure, .. } => {
-                for argument in arguments {
-                    substitute_expression(argument, substitutions);
+                if field.mode != ParameterMode::In {
+                    return Err(format!(
+                        "cannot constrain output parameter '{}.{name}' to Int32",
+                        op.name
+                    ));
                 }
-                substitute_else_continuation(failure, substitutions);
+                parameter.ty = Type::InlineInt32;
+                field.ty = "i32".to_string();
             }
-            StatementKind::Assign { name, initializer } => {
-                if let Some(ExpressionKind::Name(replacement)) = substitutions.get(name) {
-                    *name = replacement.clone();
-                }
-                substitute_expression(initializer, substitutions);
+            let name = specialization_name(specialization);
+            if self.ops.iter().any(|op| op.name == name) {
+                return Err(format!("duplicate specialization name '{name}'"));
             }
-            StatementKind::IndexAssign { base, index, value } => {
-                substitute_expression(base, substitutions);
-                substitute_expression(index, substitutions);
-                substitute_expression(value, substitutions);
-            }
-            StatementKind::Expression(expression) => substitute_expression(expression, substitutions),
-            StatementKind::ValueMatch {
-                value, arms, fallback, ..
-            } => {
-                substitute_expression(value, substitutions);
-                for ValueMatchArm { body, .. } in arms {
-                    substitute_block_parameters(body, substitutions);
-                }
-                substitute_block_parameters(&mut fallback.body, substitutions);
-            }
-            StatementKind::ScalarMatch { value, arms, fallback } => {
-                substitute_expression(value, substitutions);
-                for ScalarMatchArm { pattern, body, .. } in arms {
-                    substitute_pattern(pattern, substitutions);
-                    substitute_block_parameters(body, substitutions);
-                }
-                substitute_block_parameters(fallback, substitutions);
-            }
-            StatementKind::Guard { condition, failure } => {
-                substitute_expression(condition, substitutions);
-                substitute_else_continuation(failure, substitutions);
-            }
-            StatementKind::Continuation { body, .. } | StatementKind::While { body, .. } => {
-                substitute_block_parameters(body, substitutions);
-                if let StatementKind::While { condition, .. } = &mut statement.kind {
-                    substitute_expression(condition, substitutions);
-                }
-            }
-            StatementKind::ContinuationJump { arguments, .. } => {
-                for argument in arguments {
-                    substitute_expression(argument, substitutions);
-                }
-            }
-            StatementKind::If {
-                condition,
-                then_body,
-                else_body,
-                ..
-            } => {
-                substitute_expression(condition, substitutions);
-                substitute_block_parameters(then_body, substitutions);
-                if let Some(else_body) = else_body {
-                    substitute_block_parameters(else_body, substitutions);
-                }
-            }
+            op.name = name.clone();
+            handler.name = name;
+            validate_op(&mut op)?;
+            self.ops.push(op);
+            self.ast.declarations.push(Declaration::Handler(handler));
         }
-    }
-    if let Some(value) = &mut block.value {
-        substitute_expression(value, substitutions);
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frontend::parser::parse_program;
     use crate::types::BlockTemperature;
 
     #[test]
-    fn preserves_handler_temperature() {
-        let source = "handler Source(src: Operand) @cold { dispatch_next; }";
-        let mut program = super::super::parser::parse("test.flap", source).unwrap();
-        let operations = crate::metadata::parse_flap_metadata("test.flap", source).unwrap();
-        let declarations =
-            crate::metadata::parse_specializations("test.flap", "specialize Source(src: Int32);").unwrap();
-        let specializations = crate::metadata::derive_specialized_instructions(&operations, &declarations).unwrap();
-
-        expand_declarative_specializations("test.flap", &mut program, &specializations).unwrap();
-
-        let Some(Declaration::Handler(specialized)) = program.declarations.last() else {
+    fn specializes_handler_and_layout_together() {
+        let source = r#"
+handler Add(dst: out Operand, lhs: in Operand, rhs: in Operand) @cold { dispatch_next; }
+handler JumpLessThan(lhs: in Operand, rhs: in Operand, target: Label) @terminator { dispatch_next; }
+specialize Add(rhs: Int32);
+specialize JumpLessThan(rhs: Int32);
+"#;
+        let mut program = parse_program("test.flap", source).unwrap();
+        program.expand_specializations().unwrap();
+        let Declaration::Handler(handler) = &program.ast.declarations[2] else {
             panic!("expected specialized handler");
         };
-        assert_eq!(specialized.name, "SourceSrcInt32");
-        assert_eq!(specialized.temperature, BlockTemperature::Cold);
-    }
+        assert_eq!(handler.name, "AddRhsInt32");
+        assert_eq!(handler.temperature, BlockTemperature::Cold);
+        assert_eq!(handler.parameters[0].ty, Type::Operand);
+        assert_eq!(handler.parameters[1].ty, Type::Operand);
+        assert_eq!(handler.parameters[2].ty, Type::InlineInt32);
 
-    #[test]
-    fn accepts_handlerless_programs_without_specializations() {
-        let mut program = Program {
-            declarations: Vec::new(),
-        };
-
-        expand_declarative_specializations("test.flap", &mut program, &[]).unwrap();
-    }
-
-    #[test]
-    fn rejects_specializations_without_handlers() {
-        let mut program = Program {
-            declarations: Vec::new(),
-        };
-        let specializations = [SpecializedInstruction {
-            definition: crate::metadata::InstructionDefinition {
-                name: "Specialized".to_string(),
-                fields: Vec::new(),
-                is_terminator: false,
-                falls_through: false,
-                layout: Default::default(),
-                array: None,
-                opcode: None,
-                is_fallback: false,
-            },
-            bytecode: String::new(),
-            parameters: std::collections::HashMap::new(),
-        }];
-
-        let error = expand_declarative_specializations("test.flap", &mut program, &specializations).unwrap_err();
-
-        assert_eq!(error.message, "specializations require at least one handler");
-        assert_eq!(error.span.start.line, 1);
-        assert_eq!(error.span.start.column, 1);
-    }
-
-    #[test]
-    fn diagnoses_specialization_fields_without_source_parameters() {
-        let mut program =
-            super::super::parser::parse("test.flap", "handler Source(actual: Operand) { dispatch_next; }").unwrap();
-        let specializations = [SpecializedInstruction {
-            definition: crate::metadata::InstructionDefinition {
-                name: "Specialized".to_string(),
-                fields: vec![crate::metadata::Field {
-                    name: "m_field".to_string(),
-                    ty: "Operand".to_string(),
-                    is_array: false,
-                    mode: crate::metadata::ParameterMode::In,
-                }],
-                is_terminator: false,
-                falls_through: false,
-                layout: Default::default(),
-                array: None,
-                opcode: None,
-                is_fallback: false,
-            },
-            bytecode: "Source".to_string(),
-            parameters: std::collections::HashMap::from([(
-                "missing".to_string(),
-                SpecializedParameterBinding::Field("field".to_string()),
-            )]),
-        }];
-
-        let error = expand_declarative_specializations("test.flap", &mut program, &specializations).unwrap_err();
-
+        let add = &program.ops[2];
+        assert_eq!(add.name, handler.name);
         assert_eq!(
-            error.message,
-            "specialized field 'Specialized.field' has no source parameter"
+            add.fields
+                .iter()
+                .map(|field| (field.name.as_str(), field.ty.as_str()))
+                .collect::<Vec<_>>(),
+            [("m_dst", "Operand"), ("m_lhs", "Operand"), ("m_rhs", "i32")]
         );
+        let jump = &program.ops[3];
+        assert_eq!(jump.name, "JumpLessThanRhsInt32");
+        assert!(jump.is_terminator);
+        assert_eq!(jump.fields[2].offset, 6);
+    }
+
+    #[test]
+    fn rejects_invalid_specializations() {
+        for (declaration, message) in [
+            (
+                "specialize Missing(rhs: Int32);",
+                "specialization references unknown bytecode 'Missing'",
+            ),
+            (
+                "specialize Add(lhs: Int32);",
+                "specialization parameter 'Add.lhs' does not name a bytecode field",
+            ),
+            (
+                "specialize Add(rhs: Int32, rhs: Int32);",
+                "specialization repeats parameter 'Add.rhs'",
+            ),
+            (
+                "specialize Add(rhs: Int32) as Add;",
+                "duplicate specialization name 'Add'",
+            ),
+            (
+                "specialize Add(rhs: Int32);\nspecialize Add(rhs: Int32);",
+                "duplicate specialization name 'AddRhsInt32'",
+            ),
+        ] {
+            let source = format!("handler Add(rhs: Operand) {{ dispatch_next; }}\n{declaration}");
+            let mut program = parse_program("test.flap", &source).unwrap();
+            assert_eq!(program.expand_specializations().unwrap_err(), message);
+        }
     }
 }

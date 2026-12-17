@@ -75,7 +75,7 @@ pub fn generate(ops: &[InstructionDefinition], ops_with_values: &BTreeSet<String
             } else {
                 let _ = writeln!(out, "    pub {name}: {ty},");
             }
-            let offset = op.layout.field_offsets[&field.name];
+            let offset = field.offset;
             let _ = writeln!(
                 assertions,
                 "const _: () = assert!(core::mem::offset_of!({}, {name}) == {offset});",
@@ -109,15 +109,16 @@ pub fn generate(ops: &[InstructionDefinition], ops_with_values: &BTreeSet<String
             out.push_str(&accessor);
             out.push('\n');
         }
-        match (op.layout.size, &op.array) {
-            (Some(size), _) => {
+        match &op.array {
+            None => {
+                let size = op.fixed_size;
                 let _ = writeln!(
                     out,
                     "impl {} {{\n    /// The size of every {} instruction in the bytecode.\n    pub const LENGTH: u32 = {size};\n\n    pub fn length(&self) -> u32 {{\n        Self::LENGTH\n    }}\n}}",
                     op.name, op.name
                 );
             }
-            (None, Some(array)) => {
+            Some(array) => {
                 let count_field = &op.fields[array.count_field_index];
                 let count_name = field_name(&count_field.name);
                 let count = if rust_type(&count_field.ty) == "u32" {
@@ -129,11 +130,10 @@ pub fn generate(ops: &[InstructionDefinition], ops_with_values: &BTreeSet<String
                     out,
                     "impl {} {{\n    /// The instruction's size in the bytecode.\n    pub fn length(&self) -> u32 {{\n        let count = {count};\n        {} + {}\n    }}\n}}",
                     op.name,
-                    op.layout.minimum_size,
+                    op.fixed_size,
                     scaled("count", array.element_size)
                 );
             }
-            (None, None) => panic!("{} has neither a fixed size nor a count field", op.name),
         }
 
         if ops_with_values.contains(&op.name) {
