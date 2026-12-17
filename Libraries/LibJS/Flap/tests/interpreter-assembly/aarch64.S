@@ -1691,7 +1691,7 @@ asm_handler_Enter:
     b.lo .Lasm_Enter.ssa_block_10
 .Lasm_Enter.ssa_block_9:
     mov w9, #1
-    strb w9, [x28, #79]
+    strb w9, [x28, #77]
     ldrb w9, [x21, #1]
     add x21, x21, #1
     ldr x10, [x19, x9, lsl #3]
@@ -1761,7 +1761,7 @@ asm_handler_EnterCoercingThis:
     b.lo .Lasm_EnterCoercingThis.ssa_block_15
 .Lasm_EnterCoercingThis.ssa_block_14:
     mov w9, #1
-    strb w9, [x28, #79]
+    strb w9, [x28, #77]
     ldrb w9, [x21, #1]
     add x21, x21, #1
     ldr x10, [x19, x9, lsl #3]
@@ -1839,7 +1839,7 @@ asm_handler_EnterWithOwnEnvironments:
     b.lo .Lasm_EnterWithOwnEnvironments.ssa_block_22
 .Lasm_EnterWithOwnEnvironments.ssa_block_21:
     mov w9, #1
-    strb w9, [x28, #79]
+    strb w9, [x28, #77]
     ldrb w9, [x21, #1]
     add x21, x21, #1
     ldr x10, [x19, x9, lsl #3]
@@ -3466,7 +3466,7 @@ asm_handler_Return:
 .Lasm_Return.ssa_block_3:
     ldr x1, [x28, #96]
     cbz x1, .Lasm_Return.ssa_block_1
-    ldrb w9, [x28, #78]
+    ldrb w9, [x28, #76]
     cbz w9, .Lasm_Return.ssa_block_6
     lsr x9, x0, #48
     mov w10, #65529
@@ -3523,7 +3523,7 @@ asm_handler_End:
     b.eq .Lasm_End.assert_predicate_failure_3
     ldr x1, [x28, #96]
     cbz x1, .Lasm_End.ssa_block_1
-    ldrb w9, [x28, #78]
+    ldrb w9, [x28, #76]
     cbz w9, .Lasm_End.ssa_block_4
     lsr x9, x0, #48
     mov w10, #65529
@@ -6262,8 +6262,8 @@ asm_handler_Call:
     stp x2, x2, [x0, #160]
     str wzr, [x0, #64]
     str xzr, [x0, #56]
-    strb wzr, [x0, #78]
-    strb wzr, [x0, #79]
+    strb wzr, [x0, #76]
+    strb wzr, [x0, #77]
     strb wzr, [x0, #124]
     strb wzr, [x0, #125]
     strb wzr, [x0, #126]
@@ -6346,8 +6346,8 @@ asm_handler_Call:
     stp x4, x6, [x0, #80]
     str wzr, [x0, #64]
     str xzr, [x0, #56]
-    strb wzr, [x0, #78]
-    strb wzr, [x0, #79]
+    strb wzr, [x0, #76]
+    strb wzr, [x0, #77]
     strb wzr, [x0, #124]
     strb wzr, [x0, #125]
     strb wzr, [x0, #126]
@@ -14333,8 +14333,8 @@ asm_handler_GetById_cold:
     stp x3, x5, [x0, #80]
     str wzr, [x0, #64]
     str xzr, [x0, #56]
-    strb wzr, [x0, #78]
-    strb wzr, [x0, #79]
+    strb wzr, [x0, #76]
+    strb wzr, [x0, #77]
     strb wzr, [x0, #124]
     strb wzr, [x0, #125]
     strb wzr, [x0, #126]

@@ -63,7 +63,7 @@ impl AsyncFunctionDriverWrapper {
             header: CellHeader::for_class(Self::CLASS),
             top_level_promise,
             current_promise: Cell::new(None),
-            context: GcRefCell::new(Some(vm.running_execution_context_ref().copy())),
+            context: GcRefCell::new(Some(vm.running_execution_context_ref().copy_for_suspension())),
             on_settled: Cell::new(None),
         })
     }

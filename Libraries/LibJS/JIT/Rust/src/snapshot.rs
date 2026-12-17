@@ -1816,10 +1816,8 @@ pub struct RuntimeOffsets {
     pub execution_context_frame_id: u32,
     /// `ExecutionContext::yield_continuation` (u32).
     pub execution_context_yield_continuation: u32,
-    /// `ExecutionContext::yield_is_await` (bool).
-    pub execution_context_yield_is_await: u32,
-    /// `ExecutionContext::yield_value_is_iterator_result` (bool).
-    pub execution_context_yield_value_is_iterator_result: u32,
+    /// `ExecutionContext::suspend_kind` (SuspendKind, u8).
+    pub execution_context_suspend_kind: u32,
     /// `ExecutionContext::caller_is_construct` (bool).
     pub execution_context_caller_is_construct: u32,
     /// `ExecutionContext::this_value` (a value, empty if absent).

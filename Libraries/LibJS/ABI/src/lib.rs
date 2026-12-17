@@ -151,6 +151,16 @@ pub enum GetIteratorMode {
     Async,
 }
 
+/// Which bytecode suspended a frame, and thus how to interpret the value it returned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum SuspendKind {
+    Yield,
+    /// A yield* forwarding the delegated iterator's result object.
+    YieldIteratorResult,
+    Await,
+}
+
 /// Completion::Type from LibJS/Runtime/Completion.h.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]

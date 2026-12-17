@@ -7,7 +7,7 @@
 //! The slow paths for literals, iterators, generators and control flow, and their helpers.
 
 use ak::{Utf16FlyString, Utf16String};
-use libjs_abi::GetIteratorMode;
+use libjs_abi::{GetIteratorMode, SuspendKind, register};
 
 use super::throw_error;
 use crate::bytecode::executable::StaticPropertyLookupCacheSite;
@@ -770,29 +770,29 @@ pub fn throw_const_assignment(vm: &Vm, pc: u32) -> SlowPathControl {
     throw_error(vm, pc, ErrorKind::TypeError, ErrorType::InvalidAssignToConst, &[])
 }
 
-pub fn r#await(vm: &Vm, pc: u32, values: &op::AwaitValues) -> SlowPathControl {
+fn suspend(vm: &Vm, continuation: u32, kind: SuspendKind, value: Value) -> SlowPathControl {
     let context = vm.running_execution_context_ref();
-    context.yield_continuation.set(pc + op::Await::LENGTH);
-    context.yield_is_await.set(true);
-    context.yield_value_is_iterator_result.set(false);
-    vm.do_return(values.argument);
+    context.yield_continuation.set(continuation);
+    context.suspend_kind.set(kind);
+    let value = if value.is_empty() { Value::UNDEFINED } else { value };
+    context.register(register::RETURN_VALUE).set(value);
+    context.register(register::EXCEPTION).set(Value::EMPTY);
     SlowPathControl::EXIT
+}
+
+pub fn r#await(vm: &Vm, pc: u32, values: &op::AwaitValues) -> SlowPathControl {
+    suspend(vm, pc + op::Await::LENGTH, SuspendKind::Await, values.argument)
 }
 
 pub fn r#yield(vm: &Vm, pc: u32, values: &op::YieldValues) -> SlowPathControl {
-    let context = vm.running_execution_context_ref();
-    context.yield_continuation.set(pc + op::Yield::LENGTH);
-    context.yield_is_await.set(false);
-    context.yield_value_is_iterator_result.set(false);
-    vm.do_return(values.value);
-    SlowPathControl::EXIT
+    suspend(vm, pc + op::Yield::LENGTH, SuspendKind::Yield, values.value)
 }
 
 pub fn yield_iterator_result(vm: &Vm, pc: u32, values: &op::YieldIteratorResultValues) -> SlowPathControl {
-    let context = vm.running_execution_context_ref();
-    context.yield_continuation.set(pc + op::YieldIteratorResult::LENGTH);
-    context.yield_is_await.set(false);
-    context.yield_value_is_iterator_result.set(true);
-    vm.do_return(values.value);
-    SlowPathControl::EXIT
+    suspend(
+        vm,
+        pc + op::YieldIteratorResult::LENGTH,
+        SuspendKind::YieldIteratorResult,
+        values.value,
+    )
 }

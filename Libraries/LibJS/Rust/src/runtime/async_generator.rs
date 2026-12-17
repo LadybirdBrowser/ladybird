@@ -10,6 +10,7 @@ use core::ptr::NonNull;
 use std::collections::VecDeque;
 
 use libgc_api::Trace;
+use libjs_abi::SuspendKind;
 
 use crate::gc::class::{Finalize, GcCell, define_cell};
 use crate::gc::gc_ref_cell::GcRefCell;
@@ -247,7 +248,7 @@ impl AsyncGenerator {
                 Err(exception) => break Completion::new(CompletionType::Throw, exception),
             };
 
-            if context.yield_is_await.get() {
+            if context.suspend_kind.get() == SuspendKind::Await {
                 if let Err(throw) = self.r#await(vm, value) {
                     completion = throw.into();
                     continue;

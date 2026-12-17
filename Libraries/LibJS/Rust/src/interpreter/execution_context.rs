@@ -20,6 +20,7 @@ use crate::runtime::ecmascript_function_object::{EcmascriptFunctionObject, as_ec
 use crate::runtime::native_function::NativeFunction;
 use crate::runtime::realm::Realm;
 use crate::runtime::shared_function_instance_data::ThisMode;
+use libjs_abi::SuspendKind;
 use libjs_abi::register::RESERVED_REGISTER_COUNT;
 
 impl ExecutionContext {
@@ -198,10 +199,9 @@ impl ExecutionContext {
                 frame_id: Cell::new(0),
                 program_counter: Cell::new(0),
                 yield_continuation: Cell::new(ExecutionContext::NO_YIELD_CONTINUATION),
-                yield_is_await: Cell::new(false),
-                yield_value_is_iterator_result: Cell::new(false),
                 caller_is_construct: Cell::new(false),
                 frame_initialized: Cell::new(false),
+                suspend_kind: Cell::new(SuspendKind::Yield),
                 this_value: Cell::new(Value::EMPTY),
                 executable: Cell::new(None),
                 caller_frame: Cell::new(core::ptr::null_mut()),
@@ -264,7 +264,16 @@ impl ExecutionContext {
         executable.source_code.clone()
     }
 
-    /// ExecutionContext::copy(), for the generator that keeps the context of the call that created it.
+    /// Copies the frame of a generator or async function, which outlives its call.
+    pub fn copy_for_suspension(&self) -> OwnedExecutionContext {
+        debug_assert!(self.is_suspended());
+        let copy = self.copy();
+        copy.yield_continuation.set(self.yield_continuation.get());
+        copy.suspend_kind.set(self.suspend_kind.get());
+        copy
+    }
+
+    /// Leaves out the suspension fields, which are not initialized in inline frames.
     pub fn copy(&self) -> OwnedExecutionContext {
         let slot_count = self.registers_and_constants_and_locals_and_arguments_count.get();
         let argument_count = self.argument_count.get();
@@ -281,10 +290,6 @@ impl ExecutionContext {
             .set(self.private_environment_in_frame.get());
         copy.program_counter.set(self.program_counter.get());
         copy.frame_id.set(self.frame_id.get());
-        copy.yield_continuation.set(self.yield_continuation.get());
-        copy.yield_is_await.set(self.yield_is_await.get());
-        copy.yield_value_is_iterator_result
-            .set(self.yield_value_is_iterator_result.get());
         copy.caller_is_construct.set(self.caller_is_construct.get());
         copy.caller_is_derived_construct
             .set(self.caller_is_derived_construct.get());
