@@ -1810,8 +1810,6 @@ pub(crate) fn resolve_element_custom_properties(
 /// A registered value of the element, computed where an if() condition substitutes it: a style query compares the
 /// computed value, which a value held as parsed need not spell the same, so it computes against what style queries
 /// resolve against. A value already computed comes back unchanged.
-// FIXME: Style queries resolve font-relative lengths against the parent's font, so a registered value with one
-//        computes here against the parent's font rather than the element's own.
 fn computed_for_condition(
     registry: Option<&CustomPropertyRegistry>,
     name: &Utf16FlyString,

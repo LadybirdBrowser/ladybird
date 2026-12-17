@@ -1,0 +1,47 @@
+<!doctype html>
+<style>
+    #target {
+        font-family: Late, monospace;
+        font-size: 40px;
+        --plain: ident("x" round(calc(1ch / 1px * 100), 1));
+        view-transition-name: ident("w" round(calc(1ch / 1px * 100), 1));
+        height: if(style(1ch > 23.5px): 1px; else: 2px);
+    }
+
+    #requested {
+        font-family: Requested, monospace;
+        font-size: 40px;
+        line-height: 0;
+        height: if(style(1ch > 23.5px): 1px; else: 2px);
+    }
+</style>
+<div id="target"></div>
+<div id="requested"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const requestedFace = new FontFace("Requested", 'url("../../../Assets/Lato-Bold.ttf")');
+        document.fonts.add(requestedFace);
+        const requestedStyle = getComputedStyle(requested);
+        println(`height before the font the query reads loads: ${requestedStyle.height}`);
+        const startsLoad = requestedFace.status !== "unloaded";
+        println(`the query starts the load: ${startsLoad}`);
+        if (startsLoad) await requestedFace.loaded;
+        await document.fonts.ready;
+        println(`height after the font the query reads loads: ${requestedStyle.height}`);
+
+        const style = getComputedStyle(target);
+        const dump = () => [style.getPropertyValue("--plain"), style.viewTransitionName, style.height].join(" ");
+        const before = dump();
+
+        const face = new FontFace("Late", 'url("../../../Assets/Lato-Bold.ttf")');
+        document.fonts.add(face);
+        await face.load();
+        await document.fonts.ready;
+
+        const after = dump();
+        println(`moved with the font: ${before !== after}`);
+        println(after);
+        done();
+    });
+</script>

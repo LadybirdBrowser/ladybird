@@ -146,6 +146,7 @@ impl RetainedState {
                 random_requests,
                 CustomPropertyStores {
                     own: substituted.as_ref(),
+                    own_of_font_longhands: substituted.as_ref(),
                     inherited: None,
                     substitutions: &substitutions,
                     subject: &subject,
