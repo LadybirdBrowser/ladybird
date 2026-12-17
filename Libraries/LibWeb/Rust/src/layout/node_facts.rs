@@ -1773,6 +1773,10 @@ impl<'pass> NodeFacts<'pass> {
 
     #[inline]
     pub(crate) fn has_preferred_aspect_ratio(&self) -> bool {
+        // Most boxes have neither a CSS ratio to validate nor a natural size to consult.
+        if !self.style().box_values().aspect_ratio.has_preferred_ratio && !self.may_have_replaced_content_facts() {
+            return false;
+        }
         self.preferred_aspect_ratio().is_some()
     }
 
