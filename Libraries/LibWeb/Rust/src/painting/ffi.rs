@@ -507,44 +507,6 @@ pub extern "C" fn render_state_inline_paintable_first_piece_position(
     };
 }
 
-/// The DOM offsets a line renders of a DOM text.
-#[repr(C)]
-pub struct FfiVisualLine {
-    pub start_offset: usize,
-    pub end_offset: usize,
-}
-
-/// Pushes the lines that hold rendered text of the DOM text whose layout node is `primary`, in DOM order.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_text_visual_lines(
-    host: &DocumentHost,
-    primary: NodeSlotId,
-    context: *mut c_void,
-    push: unsafe extern "C" fn(*mut c_void, FfiVisualLine),
-) {
-    let lines = {
-        read_arena(host, node_read(), primary, |arena, primary| {
-            InlineCursor::new(&arena.paintable_rows()).lines_of_text(primary)
-        })
-    };
-    for line in lines.into_iter().filter(|line| line.has_fragments) {
-        // SAFETY: The consumer copies the POD line synchronously.
-        unsafe {
-            push(
-                context,
-                FfiVisualLine {
-                    start_offset: line.start_offset,
-                    end_offset: line.end_offset,
-                },
-            );
-        }
-    }
-}
-
 /// Whether a line holds rendered text of the DOM text whose layout node is `primary`.
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_text_has_rendered_text(host: &DocumentHost, primary: NodeSlotId) -> bool {

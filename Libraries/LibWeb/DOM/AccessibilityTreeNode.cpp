@@ -313,28 +313,15 @@ static bool fill_text_geometry(WebView::AccessibilityNodeData& node_data, DOM::T
 
     auto row = text_row(text_node, document, read);
 
-    // The caret rect at a DOM offset is document-absolute and spans the height of the text on the line the offset
-    // renders on, which is what a line's geometry is read from here.
-    auto line_rect_at_offset = [&](size_t offset) -> Optional<CSSPixelRect> {
-        if (!row.has_value())
-            return {};
-        Compositing::RustFFI::NodeSlotId const no_slot { Compositing::RustFFI::INVALID_NODE_SLOT_INDEX };
-        Layout::RustFFI::FfiCaret caret;
-        Layout::RustFFI::layout_script_caret(row->host,
-            { .node = row->slot, .offset = offset, .downstream = true, .child_before = no_slot, .child_before_length = 0, .child_after = no_slot },
-            {}, &caret);
-        if (!caret.found)
-            return {};
-        return caret.rect;
-    };
-
     Vector<Layout::RustFFI::FfiVisualLine> lines;
     if (row.has_value()) {
-        Layout::RustFFI::render_state_text_visual_lines(row->host, row->slot, &lines,
+        Layout::RustFFI::layout_script_text_visual_lines(row->host, row->slot, &lines,
             [](void* context, Layout::RustFFI::FfiVisualLine line) {
                 static_cast<Vector<Layout::RustFFI::FfiVisualLine>*>(context)->append(line);
             });
     }
+    // The caret rect at a line's first offset is document-absolute and spans the height of the text on that line, which
+    // is what the line's geometry is read from here.
     struct RenderedLine {
         Layout::RustFFI::FfiVisualLine line;
         CSSPixelRect rect;
@@ -344,8 +331,7 @@ static bool fill_text_geometry(WebView::AccessibilityNodeData& node_data, DOM::T
         // FIXME: Find why layout gives a line that ends before it starts. Its characters can't be placed, so skip it.
         if (line.end_offset < line.start_offset)
             continue;
-        if (auto rect = line_rect_at_offset(line.start_offset); rect.has_value())
-            rendered_lines.append({ line, *rect });
+        rendered_lines.append({ line, line.start_caret_rect });
     }
 
     if (!rendered_lines.is_empty()) {
