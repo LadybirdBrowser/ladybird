@@ -80,6 +80,7 @@ pub use css::parser::syntax_parser::is_accepted_position_try_property;
 pub use css::parser::value_parser::{
     IntersectionObserverMargin, parse_an_intersection_observer_margin, serialize_intersection_observer_margins,
 };
+pub use css::property_metadata::property_id;
 pub use css::rule::cssom;
 pub use css::rule::{NativeRule, NativeRuleList, NativeRuleType, RuleInsertionResult, RuleRemovalResult};
 pub use css::style::sheet_input::media_queries_match_document;

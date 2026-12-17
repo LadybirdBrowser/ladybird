@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/view-transition-group-of-transformed-element-ref.html">
+<style>
+    :root { view-transition-name: none; }
+    body { margin: 0; }
+    #a {
+        position: absolute; left: 100px; top: 100px; width: 100px; height: 60px; background: red;
+        transform: rotate(90deg) scale(2); view-transition-name: a;
+    }
+    ::view-transition-group(a) { background: green; animation-play-state: paused; }
+</style>
+<div id="a"></div>
+<script>
+    document.startViewTransition().ready.then(() => {
+        requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait"));
+    });
+</script>
+</html>

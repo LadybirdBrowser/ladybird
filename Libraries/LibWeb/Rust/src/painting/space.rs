@@ -164,6 +164,12 @@ impl Space {
         }
     }
 
+    /// The matrix that takes a position on the page to its position in the space, both in CSS pixels.
+    pub(crate) fn matrix_from_page(self) -> libgfx_rust::FloatMatrix4x4 {
+        let origin = self.origin_on_page;
+        libgfx_rust::translation_matrix(-origin.x.to_float(), -origin.y.to_float(), 0.0)
+    }
+
     pub(crate) fn rect_on_page(self, rect: CssPixelRect) -> PageRect {
         PagePoint(self.origin_on_page).place(rect)
     }
