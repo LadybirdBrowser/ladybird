@@ -556,7 +556,7 @@ public:
     using CompositorGpuDeviceCallback = Function<void(CompositorGpuDevice const&)>;
     void when_compositor_gpu_device_is_known(CompositorGpuDeviceCallback);
 
-    // Calls back once the features are decided from this launch's probe rather than from cached facts.
+    // Wait for this launch's probe only until the startup deadline, then use the facts available.
     void when_platform_features_are_current(Function<void()>);
     PlatformFeatures::ProcessFeatures platform_features_for(FeatureProcess) const;
     // Whether GPU painting is in the features the Compositor was last launched with. Until the Compositor first launches,
@@ -625,6 +625,7 @@ private:
     CompositorLaunch prepare_platform_features();
     JsonArray platform_features_json(Optional<FeatureProcess>) const;
     void system_facts_arrived(SystemFacts const&);
+    void run_platform_feature_callbacks();
     void reevaluate_platform_features();
     ErrorOr<void> launch_compositor_process();
     void bring_up_compositor_process();
@@ -907,6 +908,7 @@ private:
     SystemFacts m_system_facts;
     Optional<PlatformFeatureDecisions> m_platform_feature_decisions;
     OwnPtr<SystemProbeClient> m_system_probe;
+    RefPtr<Core::Timer> m_platform_features_startup_timer;
     Vector<Function<void()>> m_callbacks_awaiting_current_platform_features;
 
     enum class CompositorRecoveryState {

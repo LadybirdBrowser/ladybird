@@ -2974,8 +2974,14 @@ Application::CompositorLaunch Application::prepare_platform_features()
     if (m_system_probe->has_finished())
         return CompositorLaunch::Now;
 
-    // The Compositor starts from the facts the last probe reported, unless it would not use them. Without them, it
-    // waits for this probe, which reports soon enough not to be worth starting the Compositor twice.
+    m_platform_features_startup_timer = Core::Timer::create_single_shot(SystemProbeClient::startup_deadline, [this] {
+        if (m_system_probe->read_available_output() == SystemProbeClient::ReadResult::Pending)
+            run_platform_feature_callbacks();
+    });
+    m_platform_features_startup_timer->start();
+
+    // The Compositor starts from cached facts. If it needs facts and has none, it waits for the probe to report
+    // or for the startup deadline, whichever comes first.
     auto launch = CompositorLaunch::Now;
     if (cached_facts.has_value())
         m_system_facts = cached_facts.release_value();
@@ -2988,6 +2994,9 @@ Application::CompositorLaunch Application::prepare_platform_features()
 
 void Application::system_facts_arrived(SystemFacts const& facts)
 {
+    if (m_platform_features_startup_timer)
+        m_platform_features_startup_timer->stop();
+
     if (facts.probe_failure.has_value()) {
         warnln("The system probe failed: {}", *facts.probe_failure);
         // The next launch waits for its probe rather than trusting facts that this one could not confirm.
@@ -3014,6 +3023,12 @@ void Application::system_facts_arrived(SystemFacts const& facts)
         m_compositor_client->shutdown();
     }
 
+    run_platform_feature_callbacks();
+}
+
+void Application::run_platform_feature_callbacks()
+{
+    m_platform_features_startup_timer = nullptr;
     auto callbacks = move(m_callbacks_awaiting_current_platform_features);
     for (auto& callback : callbacks)
         callback();
@@ -3090,7 +3105,7 @@ ByteString Application::describe_platform_features_for_report(Optional<FeaturePr
 
 void Application::when_platform_features_are_current(Function<void()> callback)
 {
-    if (m_system_probe && !m_system_probe->has_finished()) {
+    if (m_platform_features_startup_timer) {
         m_callbacks_awaiting_current_platform_features.append(move(callback));
         return;
     }
@@ -3251,9 +3266,9 @@ void Application::recover_compositor_process()
 
     bool counts_as_crash = !exchange(m_compositor_relaunch_is_planned, false);
 
-    // A Compositor started from cached facts may have died of what changed since they were cached, so it is held until
-    // the probe reports. It only counts as a crash if the probe leaves it with the same features.
-    if (counts_as_crash && m_system_probe && !m_system_probe->has_finished()) {
+    // A Compositor started from cached facts may have died because the system changed. Wait for the probe or the
+    // startup deadline, and only count a crash if the features are the same.
+    if (counts_as_crash && m_platform_features_startup_timer) {
         when_platform_features_are_current([this] {
             auto features = m_platform_feature_decisions->features_for(FeatureProcess::Compositor).to_byte_string();
             relaunch_compositor_process(features == m_compositor_launched_features);
