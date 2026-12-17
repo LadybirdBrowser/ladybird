@@ -38,7 +38,7 @@ static RustFFI::CollectionCore make_core(Node const& root, LiveNodeList::Scope s
         .filter = filter,
         .scope = static_cast<RustFFI::CollectionScope>(to_underlying(scope)),
         .validity = validity,
-        .attribute_type = 0,
+        .attribute_type = kind == LiveNodeList::Kind::Generic ? RustFFI::CollectionAttributeType::None : RustFFI::CollectionAttributeType::FormControls,
         .flags = RustFFI::COLLECTION_OF_NODES,
         .cpp_state = to_underlying(kind),
         .child_walk = RustFFI::ChildWalk::None,
@@ -96,29 +96,6 @@ void LiveNodeList::remove_dead_cells(Badge<GC::Heap>)
         found_dead_node = is_dead(m_core.list[index].ptr());
     if (found_dead_node)
         RustFFI::rust_dom_collection_forget_nodes(this);
-}
-
-u64 LiveNodeList::invalidation_version(Document const& document) const
-{
-    switch (kind()) {
-    case Kind::Generic:
-        return 0;
-    case Kind::Labels:
-    case Kind::FormControls:
-        return document.form_controls_version();
-    }
-    VERIFY_NOT_REACHED();
-}
-
-// A list of another kind than Generic also reads state of the document that no tree version counts, so it finds its
-// nodes again whenever that changes.
-void LiveNodeList::forget_nodes_if_document_state_changed() const
-{
-    auto invalidation_version = this->invalidation_version(m_core.root->document());
-    if (invalidation_version == m_cached_kind_version)
-        return;
-    m_cached_kind_version = invalidation_version;
-    RustFFI::rust_dom_collection_forget_nodes(this);
 }
 
 bool LiveNodeList::is_list_of_labels_of_document() const

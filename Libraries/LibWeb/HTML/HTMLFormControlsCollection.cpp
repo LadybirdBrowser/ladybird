@@ -33,7 +33,7 @@ GC::Ref<HTMLFormControlsCollection> HTMLFormControlsCollection::create(DOM::Pare
 }
 
 HTMLFormControlsCollection::HTMLFormControlsCollection(DOM::ParentNode& root, Scope scope, HTMLFormElement& form, Filter filter)
-    : DOM::HTMLCollection(root, scope, filter, AttributeInvalidationType::FormControls, Kind::FormControls)
+    : DOM::HTMLCollection(root, scope, filter, AttributeInvalidationType::FormControls)
     , m_form(form)
 {
     keep_elements_in_own_order();

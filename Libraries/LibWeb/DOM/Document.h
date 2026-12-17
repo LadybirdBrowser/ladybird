@@ -364,18 +364,12 @@ public:
     //     another dead cell can still reach them.
     GC_ALLOW_CELL_DESTRUCTOR virtual ~Document() override;
 
-    u64 form_controls_version() const { return m_form_controls_version; }
-    void bump_form_controls_version() { ++m_form_controls_version; }
-
     // The label elements in this document's tree (not in shadow trees), in tree order.
     ReadonlySpan<GC::Weak<HTML::HTMLLabelElement>> label_elements() const;
 
-    u64 option_selectedness_version() const { return m_option_selectedness_version; }
-    void bump_option_selectedness_version() { ++m_option_selectedness_version; }
-
-    // The stamp of the last change to an attribute of the given type of an element whose node document this is, which
+    // The stamp of the last change to the state of the given type of an element whose node document this is, which
     // libweb_rust takes (see Rust/src/dom/collection.rs), for the collections whose filters read it.
-    u64 collection_attribute_version(u8 attribute_type) const { return m_document_core.collection_attribute_versions[attribute_type - 1]; }
+    u64 collection_attribute_version(RustFFI::CollectionAttributeType attribute_type) const { return m_document_core.collection_attribute_versions[to_underlying(attribute_type) - 1]; }
 
     // The version counters of the document's tree, see Node::dom_tree_version().
     RustFFI::TreeVersions const& tree_versions() const { return m_tree_versions; }
@@ -2375,7 +2369,6 @@ private:
 
     Optional<AK::UnixDateTime> m_last_modified;
 
-    u64 m_form_controls_version { 0 };
     mutable Vector<GC::Weak<HTML::HTMLLabelElement>> m_label_elements;
 
     // The element the fragment last scrolled into view while the document loaded, and the viewport's scroll offset that
@@ -2383,7 +2376,6 @@ private:
     GC::Weak<Element> m_element_fragment_scrolled_to_while_loading;
     Optional<CSSPixelPoint> m_viewport_scroll_offset_after_element_fragment_scroll;
     mutable u64 m_label_elements_dom_tree_version { NumericLimits<u64>::max() };
-    u64 m_option_selectedness_version { 0 };
 
     Vector<GC::Ref<Element>> m_elements_with_pending_top_layer_membership_change;
 

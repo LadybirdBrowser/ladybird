@@ -27,6 +27,8 @@ use libgc_api::Trace;
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::collection::CollectionAttributeType;
+use crate::dom::collection::collection_state_changed;
 use crate::dom::element::as_element;
 use crate::dom::element_core::OPTION_DIRTINESS;
 use crate::dom::element_core::OPTION_SELECTEDNESS;
@@ -135,6 +137,7 @@ pub(crate) fn set_selectedness(main_thread: &mut MainThread<'_>, option: NodeRef
         // An option's selectedness is what `:checked` tests on it, and `:unchecked` is its negation.
         record_element_state_changed(option, FfiStateFact::Checked, selected);
         record_element_state_changed(option, FfiStateFact::Unchecked, !selected);
+        collection_state_changed(main_thread, option, CollectionAttributeType::OptionSelectedness);
         hooks::option_selectedness_changed(main_thread, option);
         if let Some(select) = cached_nearest_ancestor_select(option) {
             select::selected_option_count_changed(select, selected);

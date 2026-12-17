@@ -2871,6 +2871,8 @@ public:
             switch (filter) {
             case RustFFI::CollectionFilter::ListedElements:
                 return HTMLCollection::AttributeInvalidationType::FormControls;
+            case RustFFI::CollectionFilter::SelectedOptions:
+                return HTMLCollection::AttributeInvalidationType::OptionSelectedness;
             case RustFFI::CollectionFilter::NamedAnchorElements:
                 return HTMLCollection::AttributeInvalidationType::Name;
             case RustFFI::CollectionFilter::LinkElements:
@@ -4080,7 +4082,6 @@ public:
         auto& document = element.document();
         if (document.page().accessibility_interested())
             document.invalidate_cached_accessibility_data(element);
-        document.bump_option_selectedness_version();
     }
 
     static bool select_step(Node* select, RustFFI::SelectStep step, Node* other)
@@ -4266,9 +4267,7 @@ public:
 
     static void form_owner_changed(Node* element, Node*)
     {
-        auto& html_element = as<HTML::HTMLElement>(*element);
-        html_element.document().bump_form_controls_version();
-        if (auto* input = as_if<HTML::HTMLInputElement>(html_element))
+        if (auto* input = as_if<HTML::HTMLInputElement>(*element))
             input->form_owner_changed();
     }
 

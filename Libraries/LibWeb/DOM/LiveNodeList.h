@@ -51,11 +51,9 @@ public:
     // Whether the filter matches node, for libweb_rust.
     bool node_matches_filter(Node const& node) const { return (*m_filter)(node); }
 
-    // Brings the nodes the core found up to date with the state of the document that a list of another kind than
-    // Generic reads, before libweb_rust walks the list.
+    // Finds the nodes of a list of the labels of a document, before libweb_rust walks the list.
     void update_nodes_for_kind() const
     {
-        forget_nodes_if_kind_changed();
         if (is_list_of_labels_of_document()) [[unlikely]]
             find_nodes_among_labels_of_document_if_needed();
     }
@@ -74,13 +72,6 @@ private:
 
     // NB: The core's byte for C++ holds the kind of the list.
     Kind kind() const { return static_cast<Kind>(m_core.cpp_state); }
-    u64 invalidation_version(Document const&) const;
-    void forget_nodes_if_kind_changed() const
-    {
-        if (kind() != Kind::Generic) [[unlikely]]
-            forget_nodes_if_document_state_changed();
-    }
-    void forget_nodes_if_document_state_changed() const;
     bool is_list_of_labels_of_document() const;
     void find_nodes_among_labels_of_document_if_needed() const;
 
@@ -89,8 +80,6 @@ private:
     mutable RustFFI::CollectionCore m_core;
 
     GC::Ptr<GC::Function<bool(Node const&)>> m_filter;
-    // The version of the state of the document a list of another kind than Generic reads.
-    mutable u64 m_cached_kind_version { 0 };
 };
 
 }

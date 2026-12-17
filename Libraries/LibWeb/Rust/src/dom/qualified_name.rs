@@ -67,7 +67,7 @@ const _: () = assert!(offset_of!(QualifiedNameImpl, as_string) == 40);
 const _: () = assert!(offset_of!(QualifiedNameImpl, ascii_uppercased_as_string) == 48);
 
 /// The attribute types of the collections whose filters read an attribute without a namespace, as a mask of the bits
-/// of the HTMLCollection::AttributeInvalidationType values but None, less one. The Class and Name bits also identify
+/// of the CollectionAttributeType values but None, less one. The Class and Name bits also identify
 /// the class and name attributes themselves.
 pub(super) const LOCAL_NAME_COLLECTION_ATTRIBUTE_TYPES: u16 = 0b1_1111;
 pub(super) const LOCAL_NAME_IS_CLASS: u16 = 1 << 0;
