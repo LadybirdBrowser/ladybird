@@ -193,11 +193,13 @@ fn unlink_child(parent: NodeRef, node: NodeRef, roots: SubtreeRoots) {
 
 /// Makes `root` the root of every node of `node`'s inclusive subtree, in tree order.
 /// https://dom.spec.whatwg.org/#concept-tree-root
+#[inline]
 fn set_root_for_subtree(node: NodeRef, root: NodePointer) {
-    let mut current = Some(node);
-    while let Some(inclusive_descendant) = current {
-        inclusive_descendant.core().set_root(root);
-        current = inclusive_descendant.next_in_subtree(node);
+    node.core().set_root(root);
+    let mut current = node.first_child();
+    while let Some(descendant) = current {
+        descendant.core().set_root(root);
+        current = descendant.next_in_subtree(node);
     }
 }
 
