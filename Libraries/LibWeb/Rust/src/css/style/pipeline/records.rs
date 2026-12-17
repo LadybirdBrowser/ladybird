@@ -2083,13 +2083,15 @@ impl<'a> Records<'a> {
 
     fn composition_with_transitions(&self, node: StyleNodeID) -> Option<computed::StyleRecordView<'a>> {
         let sets = &self.state.computed_group_sets;
-        let record = self.get_shared(node)?;
-        if let Some(view) = sets.composition_over_record(node, record) {
-            return Some(view);
-        }
-        let equal = self.composes_over_equal_records?;
-        let held = sets.held_record(node).filter(|held| equal(held, record))?;
-        sets.composition_over_record(node, held)
+        sets.composition_if(node, || {
+            let Some(record) = self.get_shared(node) else {
+                return false;
+            };
+            sets.holds_record(node, record)
+                || self
+                    .composes_over_equal_records
+                    .is_some_and(|equal| sets.held_record(node).is_some_and(|held| equal(held, record)))
+        })
     }
 
     /// The custom properties `node` hands down and the ones it holds, here or as it is installed,

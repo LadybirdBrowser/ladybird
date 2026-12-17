@@ -1445,8 +1445,17 @@ impl ComputedGroupSets {
         node: StyleNodeID,
         record: &std::sync::Arc<super::pipeline::Record>,
     ) -> Option<StyleRecordView<'_>> {
+        self.composition_if(node, || self.holds_record(node, record))
+    }
+
+    /// Check the base record only where the element has an animation overlay.
+    pub(super) fn composition_if(
+        &self,
+        node: StyleNodeID,
+        holds_base_record: impl FnOnce() -> bool,
+    ) -> Option<StyleRecordView<'_>> {
         let slot = self.animation_overlay_column.get(node.element_index()? as usize)?;
-        if !self.holds_record(node, record) {
+        if !holds_base_record() {
             return None;
         }
         let overlay = self.animation_overlay_slots.get(slot)?;
