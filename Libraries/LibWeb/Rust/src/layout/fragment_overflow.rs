@@ -32,6 +32,9 @@ pub(crate) struct FragmentScrollableOverflow {
 }
 
 fn inflated_by(rect: CssPixelRect, sides: Sides) -> CssPixelRect {
+    if sides == Sides::default() {
+        return rect;
+    }
     rect.inflated(sides.top, sides.right, sides.bottom, sides.left)
 }
 
@@ -321,8 +324,10 @@ pub(crate) fn scrollable_overflow_of<'link>(
         for line_rect in line_rects.chain(elided_content_rects).chain(lines_after_clamp_point) {
             let line_rect = line_rect.translated_by(origin);
             scrollable_overflow_rect.unite(line_rect);
-            in_flow_and_floated_content_bounds.unite_horizontally(line_rect);
-            in_flow_and_floated_content_bounds.unite_vertically(line_rect);
+            if box_is_scroll_container {
+                in_flow_and_floated_content_bounds.unite_horizontally(line_rect);
+                in_flow_and_floated_content_bounds.unite_vertically(line_rect);
+            }
         }
         for text_fragment in &content.fragments {
             if content.lines[text_fragment.line_index as usize].has_block_level_box {
@@ -350,7 +355,9 @@ pub(crate) fn scrollable_overflow_of<'link>(
             }
             fragment_rect = clip_in_flow(fragment_rect);
             scrollable_overflow_rect.unite(fragment_rect);
-            in_flow_and_floated_content_bounds.unite(fragment_rect);
+            if box_is_scroll_container {
+                in_flow_and_floated_content_bounds.unite(fragment_rect);
+            }
         }
     }
 
