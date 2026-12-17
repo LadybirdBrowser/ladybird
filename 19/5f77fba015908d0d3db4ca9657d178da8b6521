@@ -1,0 +1,16 @@
+Ladybird uses the decoded image’s dimensions for the source and
+default destination of drawImage(). A detached 216x216 PNG at 2x
+therefore draws all 216x216 pixels unless the caller scales it.
+
+Blink’s ImageElementBase::ElementSize() reads the image size, and
+HTMLImageElement::DefaultDestinationSize() applies density only
+with a layout image. Gecko’s CanvasRenderingContext2D::DrawImage()
+uses the surface for the source and mIntrinsicSize for the default
+destination. WebKit’s imageElementSize() applies currentPixelDensity()
+only when drawImage() asks for the default destination size.
+
+The supplied detached-image results for Chrome 159, Firefox 151 and
+WebKit 26.5 agree on all three overloads. The source check above
+doesn’t establish agreement on the default destination for an image
+with a layout box. Ladybird uses image pixels there too, as it does
+for an explicit source rectangle.
