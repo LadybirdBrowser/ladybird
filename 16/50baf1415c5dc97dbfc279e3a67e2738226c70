@@ -1,0 +1,23 @@
+Ladybird measures a single-line flex column from each item’s own
+intrinsic width before flexing it. Flexbox section 9.9.2 uses the
+largest item contribution. CSS Sizing section 5.2 considers the
+item in isolation. The definite post-flexing height in section 9.8
+of Flexbox applies when laying out the child.
+
+Blink’s FlexLayoutAlgorithm::ComputeMinMaxSizes() measures each
+item with BuildSpaceForIntrinsicInlineSize(). Gecko’s flex frame
+calls nsLayoutUtils::IntrinsicForContainer() for each item from
+nsFlexContainerFrame::ComputeIntrinsicISize(). WebKit’s FlexLayout
+collects intrinsicLogicalWidthsForFlexItem() results in its own
+computeIntrinsicLogicalWidths().
+
+In a 300px column, Chrome 159.0.8154.59, Firefox 151.0 and WebKit
+26.5 agree with Ladybird. A flexible item with a 100%-tall child
+and a 2:1 ratio on the child contributes zero width, with or without
+a 100px sibling. The child ends up 300px or 200px tall. An item
+that grows from a specified height of 100px contributes 200px of
+width even when its child ends up 300px tall.
+
+All four agree on explicit min-content and max-content widths,
+column-reverse, padding with border-box sizing, percentage heights,
+a nested column, vertical writing and a zero-height column.
