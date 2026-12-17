@@ -819,12 +819,15 @@ impl LayoutNodeArena {
             .map(crate::painting::scrollable_overflow::OverflowStyle::new);
         let store = &mut self.paintable_rows;
         let index = layout_node.slot_index() as usize;
-        store.rows.grow_to(index + 1);
-        store.visual_context_records.grow_to(index + 1);
-        store.committed_side_data.grow_to(index + 1);
-        store.visual_context_node_handles.grow_to(index + 1);
-        store.stacking_context_entries.grow_to(index + 1);
-        store.paint_change_stamps.grow_to(index + 1);
+        // All six columns grow here in chunks of PAINTABLE_SLOTS_PER_CHUNK.
+        if index >= store.rows.len() {
+            store.rows.grow_to(index + 1);
+            store.visual_context_records.grow_to(index + 1);
+            store.committed_side_data.grow_to(index + 1);
+            store.visual_context_node_handles.grow_to(index + 1);
+            store.stacking_context_entries.grow_to(index + 1);
+            store.paint_change_stamps.grow_to(index + 1);
+        }
         if store.side_data.len() <= index {
             store.side_data.resize_with_default(index + 1);
         }
