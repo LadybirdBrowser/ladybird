@@ -265,7 +265,8 @@ impl Generator<'_> {
                     }
                     self.chain_end(is_delete);
                 }
-                tag::PRIVATE_NAME => self.value_of_constant(Operand::invalid()),
+                // NB: The `in` row reads the private name from its left operand.
+                tag::PRIVATE_NAME => {}
                 tag::SUPER => self.value_of_super_this(),
                 tag::SUPER_CALLEE => self.value_of_super_constructor(),
                 tag::SUPER_CALL => self.super_call_with_operands(tree.node_list(b).len()),
