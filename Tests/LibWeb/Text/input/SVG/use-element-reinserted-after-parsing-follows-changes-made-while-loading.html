@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<svg id="svg" width="200" height="200">
+    <defs><g id="group"><rect id="rect" width="10" height="10"></rect></g></defs>
+    <use id="use" href="#group"></use>
+</svg>
+<script src="../include.js"></script>
+<script>
+    const svg = document.getElementById("svg");
+    const use = document.getElementById("use");
+    document.getElementById("rect").setAttribute("width", "30");
+    use.remove();
+    document.addEventListener("DOMContentLoaded", () => {
+        svg.appendChild(use);
+    });
+
+    asyncTest(done => {
+        requestAnimationFrame(() => {
+            println(`use width: ${use.getBBox().width}`);
+            done();
+        });
+    });
+</script>

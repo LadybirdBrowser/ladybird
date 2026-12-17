@@ -21,6 +21,7 @@ pub(crate) mod resources;
 pub(crate) mod stroke_style;
 pub(crate) mod style_references;
 pub(crate) mod text;
+pub(crate) mod use_element;
 pub(crate) mod view_box;
 
 pub use attribute_parser::{

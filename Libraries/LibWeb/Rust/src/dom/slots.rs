@@ -457,6 +457,15 @@ pub(crate) fn uses_document_style_sheets(shadow_root: NodeRef) -> bool {
     core_of(&shadow_root).flags() & SHADOW_ROOT_USES_DOCUMENT_STYLE_SHEETS != 0
 }
 
+pub(crate) fn set_uses_document_style_sheets(shadow_root: NodeRef, value: bool) {
+    let core = core_of(&shadow_root);
+    if value {
+        core.add_flags(SHADOW_ROOT_USES_DOCUMENT_STYLE_SHEETS);
+    } else {
+        core.remove_flags(SHADOW_ROOT_USES_DOCUMENT_STYLE_SHEETS);
+    }
+}
+
 /// The number of assigned nodes of `slot`, as they are, without bringing them up to date.
 /// https://dom.spec.whatwg.org/#slot-assigned-nodes
 #[inline(always)]

@@ -286,6 +286,9 @@ pub(crate) fn update_the_current_document_readiness(document: &NodeCell, readine
     }
 
     // NB: A readystatechange listener can have updated the readiness again, and this tells of the current one.
+    if node_of(document).document_core().readiness() == DocumentReadyState::Interactive {
+        crate::svg::use_element::document_became_interactive(&mut main_thread, node_of(document));
+    }
     run(document, Operation::NotifyOfReadiness);
 }
 

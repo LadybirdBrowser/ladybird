@@ -761,7 +761,10 @@ pub(super) fn record_hover(host: &DocumentHost, document: NodeRef, target: Optio
 
 fn needs_preparation_for_style_computation(element: NodeRef) -> bool {
     let class = element.class_id();
-    if class.is_a(NodeClassId::HTMLImageElement) || class.is_a(NodeClassId::SVGUseElement) {
+    if class.is_a(NodeClassId::SVGUseElement) {
+        return crate::svg::use_element::needs_preparation_for_style_computation(element);
+    }
+    if class.is_a(NodeClassId::HTMLImageElement) {
         let mut facts = FfiElementArrivalFacts::default();
         // SAFETY: The element is live.
         unsafe { web_css_element_arrival_facts(element.cell(), ARRIVAL_ASKS_NEEDS_PREPARATION_ONLY, &mut facts) };

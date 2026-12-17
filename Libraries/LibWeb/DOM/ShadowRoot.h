@@ -48,7 +48,6 @@ public:
     void set_user_agent_internal(bool user_agent_internal) { m_user_agent_internal = user_agent_internal; }
 
     [[nodiscard]] bool uses_document_style_sheets() const { return has_shadow_root_flag(RustFFI::SHADOW_ROOT_USES_DOCUMENT_STYLE_SHEETS); }
-    void set_uses_document_style_sheets(bool value) { set_shadow_root_flag(RustFFI::SHADOW_ROOT_USES_DOCUMENT_STYLE_SHEETS, value); }
 
     GC::Ptr<Element> active_element();
 

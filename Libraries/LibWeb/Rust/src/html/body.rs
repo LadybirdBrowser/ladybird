@@ -95,7 +95,7 @@ pub(crate) fn attribute_change_steps(
 
 /// What `read` reads of the value of the attribute of `element` whose namespace and local name are those of `name`,
 /// the attribute that changed, or none where the element has no such attribute any more.
-pub(super) fn changed_attribute_value<R>(
+pub(crate) fn changed_attribute_value<R>(
     main_thread: &MainThread<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,

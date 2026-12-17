@@ -70,7 +70,6 @@
 #include <LibWeb/Painting/HitTestResult.h>
 #include <LibWeb/Painting/ScrollSnap.h>
 #include <LibWeb/SVG/SVGPatternElement.h>
-#include <LibWeb/SVG/SVGUseElement.h>
 #include <LibWeb/TrustedTypes/TrustedHTML.h>
 #include <LibWeb/ValueParserRustFFI.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
@@ -1054,10 +1053,6 @@ public:
 
     void register_document_observer(Badge<DocumentObserver>, DocumentObserver&);
     void unregister_document_observer(Badge<DocumentObserver>, DocumentObserver&);
-
-    void register_svg_use_element(Badge<SVG::SVGUseElement>, SVG::SVGUseElement&);
-    void unregister_svg_use_element(Badge<SVG::SVGUseElement>, SVG::SVGUseElement&);
-    SVG::SVGUseElement::DocumentUseElementList& svg_use_elements() { return m_svg_use_elements; }
 
     bool has_completed_style_update() const { return m_has_completed_style_update; }
     bool has_dirty_style_attributes() const { return !m_elements_with_dirty_style_attributes.is_empty() || !m_elements_with_dirty_svg_presentation_attribute_style.is_empty(); }
@@ -2147,7 +2142,6 @@ private:
     GC::WeakHashSet<DocumentObserver> m_document_observers;
 
     // Not visited: registered elements are connected and thus kept alive by the tree.
-    SVG::SVGUseElement::DocumentUseElementList m_svg_use_elements;
     HashMap<Utf16FlyString, GC::WeakHashSet<Element>> m_svg_marker_referrers;
 
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-load-in-progress

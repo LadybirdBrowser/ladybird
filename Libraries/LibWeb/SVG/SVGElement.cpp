@@ -8,7 +8,6 @@
 
 #include <AK/HashMap.h>
 #include <AK/NeverDestroyed.h>
-#include <LibGC/WeakHashSet.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -42,37 +41,12 @@ namespace Web::SVG {
 struct SVGElement::RareData final : DOM::Element::RareData {
     AK_ALLOC_WITH_KMALLOC;
 
-    virtual void visit_edges(Cell::Visitor& visitor) override
-    {
-        DOM::Element::RareData::visit_edges(visitor);
-        visitor.visit(corresponding_element);
-    }
-
     Array<Utf16FlyString, 3> referenced_marker_ids;
-    GC::Ptr<SVGElement> corresponding_element;
-
-    // https://svgwg.org/svg2-draft/struct.html#TermElementInstance
-    GC::WeakHashSet<SVGElement> element_instances;
 };
 
 OwnPtr<DOM::Node::RareData> SVGElement::create_rare_data() const
 {
     return make<RareData>();
-}
-
-// https://svgwg.org/svg2-draft/struct.html#TermCorrespondingElement
-GC::Ptr<SVGElement const> SVGElement::corresponding_element() const
-{
-    auto const* data = static_cast<RareData const*>(rare_data());
-    if (!data)
-        return nullptr;
-    return data->corresponding_element;
-}
-
-void SVGElement::set_corresponding_element(Badge<SVGUseElement>, SVGElement& corresponding_element)
-{
-    static_cast<RareData&>(ensure_rare_data()).corresponding_element = corresponding_element;
-    static_cast<RareData&>(corresponding_element.ensure_rare_data()).element_instances.set(*this);
 }
 
 SVGElement::SVGElement(DOM::RustMadePrefix prefix)
@@ -444,8 +418,7 @@ void SVGElement::attribute_changed(Utf16FlyString const& local_name, Optional<Ut
 
     if (old_value != value) {
         update_presentation_attribute_style(local_name, value, namespace_);
-        invalidate_element_instances(ElementInstancesToInvalidate::All);
-        update_use_elements_that_reference_this();
+        DOM::RustFFI::rust_svg_element_changed(this);
         if (is_connected())
             note_svg_paint_resource_description_may_have_changed();
     }
@@ -519,7 +492,7 @@ void SVGElement::inserted()
     Base::inserted();
     HTMLOrSVGOrMathMLElement::inserted();
 
-    update_use_elements_that_reference_this();
+    DOM::RustFFI::rust_svg_element_inserted(this);
     note_svg_paint_resource_description_may_have_changed();
 }
 
@@ -527,51 +500,23 @@ void SVGElement::children_changed(ChildrenChangedMetadata const& metadata)
 {
     Base::children_changed(metadata);
 
-    invalidate_element_instances(ElementInstancesToInvalidate::All);
-    update_use_elements_that_reference_this();
+    DOM::RustFFI::rust_svg_element_changed(this);
     note_svg_paint_resource_description_may_have_changed();
 }
 
-bool SVGElement::is_use_element_shadow_root(DOM::Node const& node)
+// NB: The state of a use element and its shadow root are made in Rust, see Rust/src/svg/use_element.rs.
+void SVGElement::initialize_element()
 {
-    auto const* shadow_root = as_if<DOM::ShadowRoot>(node);
-    return shadow_root && is<SVGUseElement>(shadow_root->host());
+    if (is<SVGUseElement>(*this))
+        DOM::RustFFI::rust_svg_use_element_initialize(this);
 }
 
-void SVGElement::update_use_elements_that_reference_this()
+// NB: A use element clones its shadow tree anew as it is prepared for its style computation, if it needs it then, see
+//     Rust/src/svg/use_element.rs.
+void SVGElement::prepare_for_style_computation()
 {
-    if (!is_connected() || !id().has_value() || is<SVGUseElement>(this) || is_use_element_shadow_root(root()))
-        return;
-
-    for (auto& use_element : document().svg_use_elements()) {
-        if (&use_element.root() != &root())
-            continue;
-        if (document().readiness() != HTML::DocumentReadyState::Loading)
-            use_element.svg_element_changed(*this);
-        else
-            use_element.svg_element_changed_before_parsing_complete(*this);
-    }
-}
-
-void SVGElement::invalidate_element_instances(ElementInstancesToInvalidate element_instances_to_invalidate)
-{
-    auto* data = static_cast<RareData*>(rare_data());
-    if (!data)
-        return;
-
-    GC::RootVector<GC::Ref<SVGElement>> invalidated_element_instances;
-    for (auto& element_instance : data->element_instances) {
-        if (element_instances_to_invalidate == ElementInstancesToInvalidate::All || element_instance.shadow_including_root().is_document())
-            invalidated_element_instances.append(element_instance);
-    }
-
-    for (auto& element_instance : invalidated_element_instances) {
-        data->element_instances.remove(element_instance);
-        static_cast<RareData&>(*element_instance->rare_data()).corresponding_element = nullptr;
-        auto* shadow_root = as_if<DOM::ShadowRoot>(element_instance->root());
-        if (auto* use_element = shadow_root ? as_if<SVGUseElement>(shadow_root->host()) : nullptr)
-            use_element->element_instance_changed({});
-    }
+    if (is<SVGUseElement>(*this))
+        DOM::RustFFI::rust_svg_use_element_prepare_for_style_computation(this);
 }
 
 void SVGElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, Node& old_root)
@@ -580,21 +525,8 @@ void SVGElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor,
     set_referenced_marker_ids({});
     note_svg_paint_resource_description_may_have_changed();
 
-    if (auto* data = static_cast<RareData*>(rare_data()); data && data->corresponding_element && !is_use_element_shadow_root(root())) {
-        static_cast<RareData&>(*data->corresponding_element->rare_data()).element_instances.remove(*this);
-        data->corresponding_element = nullptr;
-    }
-
-    // If this element is in a shadow root hosted by a use element,
-    // it already represents a clone and is not itself referenced.
-    // NB: We check both old_root (for when the element is removed from the shadow tree directly)
-    //     and root() (for when the use element host is removed from the document).
-    if (is_use_element_shadow_root(old_root) || is_use_element_shadow_root(root()))
+    if (!DOM::RustFFI::rust_svg_element_removed(this, &old_root))
         return;
-
-    if (!root().is_shadow_root())
-        remove_from_use_element_that_reference_this(old_root);
-    invalidate_element_instances(ElementInstancesToInvalidate::InDocument);
 
     // A <mask>, <clipPath>, or <pattern> referenced via url(#id) is laid out as a resource box attached to the
     // referencing element's layout subtree. So it outlives this element's own DOM node. Rebuild those referencing
@@ -659,19 +591,6 @@ void SVGElement::mark_resource_box_referencing_elements_for_layout_update()
     m_resource_box_referencing_elements.remove_all_matching([](auto& weak_element) { return !weak_element; });
     for (auto& weak_referencing_element : m_resource_box_referencing_elements)
         weak_referencing_element->set_needs_layout_update(DOM::SetNeedsLayoutReason::SVGResourceElementAttributeChange);
-}
-
-void SVGElement::remove_from_use_element_that_reference_this(DOM::Node const& old_root)
-{
-    if (is<SVGUseElement>(this) || !id().has_value()) {
-        return;
-    }
-
-    for (auto& use_element : document().svg_use_elements()) {
-        if (&use_element.root() != &old_root)
-            continue;
-        use_element.svg_element_removed(*this);
-    }
 }
 
 void SVGElement::publish_svg_attribute_facts()
@@ -766,4 +685,9 @@ Gfx::Size<double> SVGElement::viewport_size_for_percentage_resolution(Layout::Be
     return {};
 }
 
+}
+
+void Web::DOM::RustFFI::web_svg_use_element_request_layout_tree_rebuild(Node* use_element)
+{
+    use_element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGUseElementShadowTreeRebuild);
 }

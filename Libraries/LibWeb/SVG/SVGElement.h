@@ -24,8 +24,6 @@ class WEB_API AK_COMPACT_EMPTY_BASES SVGElement
     WEB_WRAPPABLE(SVGElement, DOM::Element);
 
 public:
-    GC::Ptr<SVGElement const> corresponding_element() const;
-    void set_corresponding_element(Badge<SVGUseElement>, SVGElement&);
     GC::Ptr<SVGSVGElement> owner_svg_element();
     GC::Ptr<SVGSVGElement> outermost_svg_element();
     GC::Ptr<SVGElement> viewport_element();
@@ -68,10 +66,9 @@ protected:
     virtual void inserted() override;
     virtual void removed_from(IsSubtreeRoot, Node* old_ancestor, Node& old_root) override;
     virtual void moved_from(IsSubtreeRoot, GC::Ptr<Node> old_ancestor) override;
-    static bool is_use_element_shadow_root(DOM::Node const&);
-    void update_use_elements_that_reference_this();
+    virtual void prepare_for_style_computation() override;
+    virtual void initialize_element() override;
     bool describes_svg_paint_resource() const;
-    void remove_from_use_element_that_reference_this(DOM::Node const& old_root);
     void mark_resource_box_referencing_elements_for_layout_tree_update();
     void mark_resource_box_referencing_elements_for_layout_update();
 
@@ -80,12 +77,6 @@ private:
     virtual OwnPtr<DOM::Node::RareData> create_rare_data() const override;
 
     void update_presentation_attribute_style(Utf16FlyString const& name, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);
-
-    enum class ElementInstancesToInvalidate {
-        All,
-        InDocument,
-    };
-    void invalidate_element_instances(ElementInstancesToInvalidate);
 
     mutable Optional<Vector<CSS::StyleProperty>> m_presentation_attribute_style;
     mutable Vector<CSS::PresentationalHint> m_published_presentational_hint_properties;

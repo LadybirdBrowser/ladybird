@@ -42,6 +42,8 @@ unsafe extern "C" {
         url: *mut c_void,
         on_url: unsafe extern "C" fn(url: *mut c_void, base_url: *const RustUrl),
     );
+    /// The URL of `document`, which the document keeps.
+    fn web_bindings_document_url(document: &NodeCell) -> RustUrl;
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#list-of-speculative-fetch-urls
@@ -64,6 +66,12 @@ pub(crate) fn document_base_url(document: &NodeCell) -> Url {
     // SAFETY: The document is live, and C++ calls on_url once, with a live URL, before it returns.
     unsafe { web_bindings_document_base_url(document, (&raw mut result).cast(), on_url) };
     result.expect("a document has a base URL")
+}
+
+/// https://dom.spec.whatwg.org/#concept-document-url
+pub(crate) fn document_url(document: &NodeCell) -> Url {
+    // SAFETY: The document is live, and keeps the URL that is lent for the call.
+    unsafe { web_bindings_document_url(document).to_url() }
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#speculative-html-parser
