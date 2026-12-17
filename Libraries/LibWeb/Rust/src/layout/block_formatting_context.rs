@@ -230,6 +230,7 @@ struct InFlowBlockSizing {
 /// What a flow settled about a block-level box before laying it out.
 #[derive(Default)]
 struct BlockLevelBoxLayoutPrelude {
+    sizing: InFlowBlockSizing,
     fragment_facts: run_state::FragmentFactsDecidedByParent,
     continuation: Option<std::rc::Rc<fragmentation::BlockBreakToken>>,
     continuation_inner_size_excess: CssPixels,
@@ -4960,6 +4961,11 @@ impl<'pass> BlockFormattingContext<'pass> {
         ));
         let has_independent_formatting_context =
             formatting_context::formatting_context_type_created_by_box(facts).is_some();
+        let sizing = if has_independent_formatting_context || !facts.is_block_container() {
+            InFlowBlockSizing::default()
+        } else {
+            self.in_flow_block_sizing(node, &facts, block_container.node, &input)
+        };
         let sized_child = if has_independent_formatting_context {
             ChildSizedHere::ahead_of_its_run(node, &cells_of_child)
         } else {
@@ -5120,8 +5126,10 @@ impl<'pass> BlockFormattingContext<'pass> {
         self.margin_state_mut().update_open_top_margin_group();
 
         let style = facts.style();
+        // With automatic height, no aspect ratio and no quirks there is no block
+        // size to resolve before the contents. A continuation has no definite size either.
         let block_size_is_definite_from_aspect_ratio =
-            self.resolve_block_size_known_ahead_of_contents(sized_child, &facts, &input);
+            !sizing.sizes_to_contents && self.resolve_block_size_known_ahead_of_contents(sized_child, &facts, &input);
 
         if !has_independent_formatting_context && !facts.is_block_container() {
             // Keep the C++ behavior: diagnose and skip this unsupported box after its
@@ -5162,6 +5170,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             input,
             containing_block_position_in_root,
             BlockLevelBoxLayoutPrelude {
+                sizing,
                 fragment_facts,
                 continuation,
                 continuation_inner_size_excess,
@@ -5312,6 +5321,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         prelude: BlockLevelBoxLayoutPrelude,
     ) -> UnplacedBlockLevelBox {
         let BlockLevelBoxLayoutPrelude {
+            sizing,
             mut fragment_facts,
             continuation,
             continuation_inner_size_excess,
@@ -5365,11 +5375,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         let InFlowBlockSizing {
             auto_width_basis,
             sizes_to_contents,
-        } = if has_independent_formatting_context {
-            InFlowBlockSizing::default()
-        } else {
-            self.in_flow_block_sizing(node, &facts, block_container.node, &input)
-        };
+        } = sizing;
         // An auto-width block in this flow goes at the original block offset. Only a
         // box that can move down has to check whether it left the top margin group.
         let mut placement = if let Some(available) = auto_width_basis {
@@ -6015,14 +6021,20 @@ impl<'pass> BlockFormattingContext<'pass> {
             facts.has_quirky_block_start_margin(),
         );
         self.margin_state_mut().update_open_top_margin_group();
-        self.resolve_block_size_known_ahead_of_contents(sized_child, &facts, &input);
+        let sizing = self.in_flow_block_sizing(node, &facts, block_container.node, &input);
+        if !sizing.sizes_to_contents {
+            self.resolve_block_size_known_ahead_of_contents(sized_child, &facts, &input);
+        }
         let unplaced = self.lay_out_unplaced_block_level_box(
             run,
             sized_child,
             block_container,
             input,
             containing_block_position_in_root,
-            BlockLevelBoxLayoutPrelude::default(),
+            BlockLevelBoxLayoutPrelude {
+                sizing,
+                ..Default::default()
+            },
         );
         OutcomeOfChildLaidOutAhead {
             geometry: unplaced.child_to_place.geometry,
