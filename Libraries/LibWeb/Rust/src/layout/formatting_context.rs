@@ -2361,6 +2361,7 @@ fn size_skipped_independent_root(
     child: Node,
     cells: &Cell<used_values::RootInputCells>,
     input: &LayoutInput,
+    empty_block: Option<abspos_engine::InsideLayoutBlockSizes>,
 ) -> Option<run_state::UsedInsets> {
     match &input.participation {
         ParticipationInParentFormattingContext::Float { .. } => {
@@ -2386,8 +2387,8 @@ fn size_skipped_independent_root(
                 &sizing,
                 anchor_resolved_values.as_ref(),
             );
-            engine.dimension_out_of_flow_root(sized_child, abspos_inputs, false);
-            engine.finalize_out_of_flow_root_after_inside_layout(sized_child, abspos_inputs, None);
+            engine.dimension_out_of_flow_root(sized_child, abspos_inputs, empty_block.is_some());
+            engine.finalize_out_of_flow_root_after_inside_layout(sized_child, abspos_inputs, empty_block);
             Some(sizing.used_insets.get())
         }
         ParticipationInParentFormattingContext::BlockLevel => {
@@ -3674,10 +3675,40 @@ pub(crate) fn layout_inside_child_with_input_cells(
         );
         return sized_in_parent_run(cells_of_this_layout.get(), None);
     }
-    if is_childless_box_sized_in_parent_run(facts, created_fc_type) {
+    let childless = is_childless_box_sized_in_parent_run(facts, created_fc_type);
+    let empty_block = if !childless
+        && !force_independent_context_run
+        && let ParticipationInParentFormattingContext::AbsolutelyPositioned(inputs) = &input.participation
+        && created_fc_type == Some(FormattingContextType::Block)
+        && inputs.resolved_anchor_sizes.is_empty()
+        && inputs.position_option.is_none()
+        && empty_root_needs_no_formatting_context_algorithm(
+            &run.pass,
+            child,
+            FormattingContextType::Block,
+            &input,
+            run.mode,
+        ) {
+        // This block would start its own run and return empty contents. Do both
+        // sizing passes here, supplying the same automatic size and ratio minimum.
+        let mut result = result_of_empty_root(&run.pass, child, FormattingContextType::Block, child_input_cells);
+        if let Some(size) = size_containment_content_block_size(&facts) {
+            result.automatic_content_block_size = size;
+        }
+        Some(abspos_engine::InsideLayoutBlockSizes {
+            automatic_content_block_size: result.automatic_content_block_size,
+            content_block_size_for_aspect_ratio_minimum: facts
+                .has_preferred_aspect_ratio()
+                .then(|| content_block_size_for_aspect_ratio_minimum(&run.pass, child, &result))
+                .flatten(),
+        })
+    } else {
+        None
+    };
+    if childless || empty_block.is_some() {
         let cells_of_this_layout = Cell::new(child_input_cells);
         let out_of_flow_root_used_insets =
-            size_skipped_independent_root(run, parent_block, child, &cells_of_this_layout, &input);
+            size_skipped_independent_root(run, parent_block, child, &cells_of_this_layout, &input, empty_block);
         return sized_in_parent_run(cells_of_this_layout.get(), out_of_flow_root_used_insets);
     }
 
