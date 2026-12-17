@@ -7,11 +7,15 @@
 #include "HeadlessTest.h"
 #include <AK/LexicalPath.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/Promise.h>
 #include <LibCore/System.h>
+#include <LibGfx/Bitmap.h>
+#include <LibGfx/ShareableBitmap.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/ProcessManager.h>
 #include <LibWebView/Utilities.h>
@@ -64,6 +68,59 @@ TEST_CASE(crashes_of_a_compositor_that_ran_for_a_while_do_not_add_up)
         Core::EventLoop::current().spin_until([&] { return app->compositor_generation() > generation && app->has_compositor_process(); });
         EXPECT_EQ(app->compositor_restart_count(), 1u);
     }
+}
+
+TEST_CASE(an_iframe_with_a_pending_history_entry_paints_after_compositor_reconnect)
+{
+    Test::HeadlessTestEnvironment environment { "TestCompositorRelaunchFailure"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    auto view = WebView::HeadlessWebView::create(theme, { 320, 200 });
+    auto& loop = Core::EventLoop::current();
+    bool loaded = false;
+    view->on_load_finish = [&](auto const&) { loaded = true; };
+    loop.spin_until([&] { return loaded && app->has_compositor_process(); });
+
+    RefPtr<Core::Promise<Empty>> resume_history;
+    view->traversable().append_history_queue_steps([&](auto done) { resume_history = move(done); });
+    loop.spin_until([&] { return !!resume_history; });
+    bool ready = false;
+    view->on_title_change = [&](auto const& title) { ready = title == "ready"sv; };
+    view->run_javascript(R"js(
+        const child = document.createElement("iframe");
+        child.style.background = "magenta";
+        document.body.append(child);
+        child.contentDocument.body.style.background = "lime";
+        document.title = "ready";
+    )js"_string);
+    loop.spin_until([&] { return ready; });
+
+    auto sample_iframe = [&] {
+        Optional<Gfx::Color> pixel;
+        auto request = app->request_screenshot(view->page(), [&](auto screenshot) {
+            VERIFY(screenshot.has_value());
+            pixel = screenshot->bitmap()->get_pixel(50, 50);
+        });
+        view->page().async_take_document_screenshot(request, true);
+        loop.spin_until([&] { return pixel.has_value(); });
+        return pixel.release_value();
+    };
+
+    EXPECT_EQ(sample_iframe(), Gfx::Color(0, 255, 0));
+    auto generation = app->compositor_generation();
+    kill_compositor();
+    loop.spin_until([&] { return app->has_compositor_process() && app->compositor_generation() > generation; });
+    EXPECT_EQ(sample_iframe(), Gfx::Color(0, 255, 0));
+
+    resume_history->resolve({});
+    bool drained = false;
+    view->traversable().append_history_queue_steps([&](auto done) {
+        drained = true;
+        done->resolve({});
+    });
+    loop.spin_until([&] { return drained; });
+    EXPECT_EQ(sample_iframe(), Gfx::Color(0, 255, 0));
 }
 
 // The Compositor connections of macOS are Mach ports, which take no file descriptors.
