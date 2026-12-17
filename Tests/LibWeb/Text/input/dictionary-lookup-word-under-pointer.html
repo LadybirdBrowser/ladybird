@@ -17,10 +17,9 @@
     }
 
     function lookUpAt(node, offset, fraction) {
-        getSelection().removeAllRanges();
         const rect = characterRect(node, offset);
-        const selected = internals.selectWordForDictionaryLookup(rect.left + rect.width * fraction, rect.top + rect.height / 2);
-        return `${selected} ${JSON.stringify(getSelection().toString())}`;
+        const word = internals.dictionaryLookupAt(rect.left + rect.width * fraction, rect.top + rect.height / 2);
+        return JSON.stringify(word);
     }
 
     test(() => {

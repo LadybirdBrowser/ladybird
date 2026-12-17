@@ -148,8 +148,9 @@ pub enum MouseSelectionStep {
     PreservedPressReleased,
     /// Extends the selection that follows the mouse to the pointer.
     Extend,
-    /// Selects the word under the pointer, for a dictionary lookup. Answers whether there is one.
-    SelectWord,
+    /// Finds the range under the pointer for a dictionary lookup, without changing the selection. Answers whether there
+    /// is one.
+    DictionaryLookup,
     /// Selects the misspelled word under the pointer, for a context menu that offers guesses. Answers whether there is
     /// one.
     SelectContextMenuMisspelling,
@@ -191,6 +192,8 @@ pub struct MouseSelectionOutcome {
     /// The paintable of the caret where a selection started, whose scrollable ancestor the selection scrolls as it
     /// follows the mouse, or the invalid slot.
     caret_paintable: NodeSlotId,
+    /// The range that a dictionary lookup step found, if any.
+    lookup_range: RangeMember,
     /// The text of the misspelling that the step selected, with its offsets, if any.
     misspelling: NullableNodeRef,
     misspelling_start: u32,
@@ -243,6 +246,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
                 stopped: false,
                 preserved: false,
                 caret_paintable: NodeSlotId::INVALID,
+                lookup_range: RangeMember::null(),
                 misspelling: None.into(),
                 misspelling_start: 0,
                 misspelling_end: 0,
@@ -1351,51 +1355,44 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         }
     }
 
-    fn select_word_at_position(&mut self, input: &MouseSelectionInput) -> bool {
-        let point = CssPixelPoint::from(input.point);
-        let Some(caret) = self.prepare_mouse_selection(point) else {
-            return false;
-        };
-
-        if self.selection_contains_position(&caret) {
-            return true;
-        }
-
-        if self.user_select_at(&caret) == user_select::NONE {
-            return false;
-        }
-
-        let Some((caret, user_select)) = self.fire_selectstart_event(point, caret) else {
-            return false;
-        };
-
-        // NB: The caret position is merely the boundary closest to the pointer. Over the right half of a word's last
-        //     character, that is the end of the word, where the space after it starts. So select the word that ends there
-        //     if the pointer is on it.
-        let mut word_caret = caret;
-        if let Some(text) = self
-            .resolve(word_caret.boundary.node)
-            .filter(|node| node.class_id().is_a(NodeClassId::Text))
-            && let Some(text_row) = self.boundary_text_row(&word_caret)
-            && word_caret.boundary.offset > 0
+    fn dictionary_lookup_range(&mut self, input: &MouseSelectionInput) -> Option<NonNull<RangeCell>> {
+        let caret = self.caret_position_from_point(input.point.into(), None)?;
+        let (text, offset) = self.resolve_boundary(caret.boundary)?;
+        if !text.class_id().is_a(NodeClassId::Text)
+            || text.read(self.main_thread).core().is_password_input_text()
+            || self.user_select_at(&caret) == user_select::NONE
         {
-            let viewport_point = CssPixelPoint::from(input.viewport_point);
-            let word_contains_pointer = |selector: &mut Self, offset: u32| {
-                let (start, end) = selector.word_boundaries_at(text, text_row, offset);
-                let range = selector.create_range(start, end);
-                selector.range_contains_point(range, viewport_point)
-            };
-            let offset = word_caret.boundary.offset;
-            if !word_contains_pointer(self, offset) && word_contains_pointer(self, offset - 1) {
-                word_caret.boundary.offset -= 1;
+            return None;
+        }
+
+        let point = input.viewport_point.into();
+        if let Some(target) = self.active_input_events_target(text)
+            && target.kind == InputEventsTargetKind::TextControl
+            && text_node(&target.node) == Some(text)
+        {
+            let core = text_control_core(&target.node);
+            let (start, end) = (core.selection_start(), core.selection_end());
+            if start != end {
+                let range = self.create_range((text, start), (text, end));
+                if self.range_contains_point(range, point) {
+                    return Some(range);
+                }
+            }
+        } else if let Some(range) = get_selection(self.document).and_then(|selection| selection.range())
+            && self.range_contains_point(range, point)
+        {
+            return Some(range);
+        }
+
+        let row = self.boundary_text_row(&caret)?;
+        for index in (offset.saturating_sub(1)..=offset).rev() {
+            let (start, end) = self.word_boundaries_at(text, row, index);
+            let range = self.create_range(start, end);
+            if self.range_contains_point(range, point) {
+                return Some(range);
             }
         }
-
-        if self.initiate_word_selection(&word_caret, user_select) {
-            self.stop_updating_selection();
-            return true;
-        }
-        false
+        None
     }
 
     /// A right-click on a misspelled word selects exactly the misspelling, so the menu's guesses replace just that.
@@ -1834,7 +1831,11 @@ pub unsafe extern "C" fn rust_html_mouse_selection_step(
             selector.extend(input);
             false
         }
-        MouseSelectionStep::SelectWord => selector.select_word_at_position(input),
+        MouseSelectionStep::DictionaryLookup => {
+            let range = selector.dictionary_lookup_range(input);
+            selector.outcome.lookup_range.set(range);
+            range.is_some()
+        }
         MouseSelectionStep::SelectContextMenuMisspelling => selector.select_context_menu_misspelling(input),
         MouseSelectionStep::SelectContextMenuText => {
             selector.select_context_menu_text(input);
