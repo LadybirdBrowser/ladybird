@@ -19,8 +19,6 @@ class AK_COMPACT_EMPTY_BASES MathMLElement : public DOM::Element
     friend struct DOM::RustElementObjectHooks;
 
 public:
-    virtual Optional<ARIA::Role> default_role() const override;
-
     // ^EventTarget
     virtual bool is_focusable() const override;
 

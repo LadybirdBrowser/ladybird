@@ -51,6 +51,7 @@ public:
     };
     Optional<Role> role_from_role_value(Optional<Utf16String> const&, RoleSource) const;
     Optional<Role> role_or_default() const;
+    Optional<Role> default_role() const;
 
     bool has_global_aria_attribute() const;
 

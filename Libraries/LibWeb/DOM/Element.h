@@ -648,7 +648,6 @@ public:
 #undef __ENUMERATE_ARIA_ATTRIBUTE
 
     // https://www.w3.org/TR/html-aria/#docconformance
-    virtual Optional<ARIA::Role> default_role() const { return {}; }
 
     // The value of the default ARIA state or property semantics for the given state or property, if the host language
     // defines one.

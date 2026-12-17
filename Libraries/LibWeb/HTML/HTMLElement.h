@@ -115,7 +115,6 @@ public:
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#mutability
     virtual bool is_mutable() const { return true; }
 
-    virtual Optional<ARIA::Role> default_role() const override;
     virtual Optional<Utf16String> default_aria_state_or_property_value(Utf16FlyString const&) const override;
     Optional<GC::RootVector<GC::Ref<DOM::Element>>> default_aria_state_or_property_elements(Utf16FlyString const&) const;
 

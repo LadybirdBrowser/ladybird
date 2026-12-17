@@ -34,9 +34,10 @@ use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::queries::flat_tree_parent;
+use crate::dom::queries::{descendant_text_content, flat_tree_parent};
 use crate::editing::algorithms::has_local_name;
 use crate::html::input_state::type_state;
+use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::equals_ignoring_case;
@@ -661,18 +662,93 @@ fn default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Ar
         .map(|(_, role)| *role)
 }
 
-/// Sets `role` to the default ARIA role of `element`, an HTML element, where it has one, and returns whether it does.
-/// Runs no script.
-/// https://www.w3.org/TR/html-aria/#docconformance
+/// Whether `units` holds more than ASCII whitespace.
+fn is_not_blank(units: Utf16StringUnits<'_>) -> bool {
+    !is_all_ascii_space(units)
+}
+
+// https://w3c.github.io/svg-aam/#include_elements
+fn svg_should_include_in_accessibility_tree(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    // NB: Whether the element has a role token decides inclusion, so the name-dependent landmark check doesn't apply
+    //     here. It computes the accessible name, and computing that asks for this element's default role, which
+    //     depends on this check, so applying it here would recurse until the stack overflows.
+    let role_value = attribute(as_element(main_thread, element), "role").map(|role| code_units(role.units()));
+    let role = role_value.and_then(|role_value| {
+        role_from_role_value(
+            main_thread,
+            element,
+            Utf16StringUnits::Utf16(&role_value),
+            RoleSource::DefaultSemantics,
+        )
+    });
+    let has_title_or_desc = element.children().any(|child| {
+        (child.class_id() == NodeClassId::SVGTitleElement || child.class_id() == NodeClassId::SVGDescElement)
+            && is_not_blank(descendant_text_content(main_thread, child).as_units())
+    });
+    let has_non_blank_attribute =
+        |name| attribute(as_element(main_thread, element), name).is_some_and(|value| is_not_blank(value.units()));
+    // TODO: Add support for the SVG tabindex attribute, and include a check for it here.
+    has_title_or_desc
+        || has_non_blank_attribute("aria-label")
+        || has_non_blank_attribute("aria-labelledby")
+        || has_non_blank_attribute("aria-describedby")
+        || role.is_some_and(|role| is_abstract_role(role) && role != AriaRole::none && role != AriaRole::presentation)
+}
+
+/// The default ARIA role of `element`, an SVG element.
+fn svg_default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> AriaRole {
+    use AriaRole as Role;
+
+    // https://w3c.github.io/svg-aam/#mapping_role_table
+    let svg = as_element(main_thread, element);
+    if has_local_name(element, &["a"]) && (attribute(svg, "href").is_some() || attribute(svg, "xlink:href").is_some()) {
+        return Role::link;
+    }
+    if has_local_name(element, &["foreignObject", "g"])
+        && svg_should_include_in_accessibility_tree(main_thread, element)
+    {
+        return Role::group;
+    }
+    if has_local_name(element, &["image"]) && svg_should_include_in_accessibility_tree(main_thread, element) {
+        return Role::image;
+    }
+    if has_local_name(element, &["circle"]) && svg_should_include_in_accessibility_tree(main_thread, element) {
+        return Role::graphicssymbol;
+    }
+    if has_local_name(element, &["ellipse", "path", "polygon", "polyline"])
+        && svg_should_include_in_accessibility_tree(main_thread, element)
+    {
+        return Role::graphicssymbol;
+    }
+    Role::generic
+}
+
+/// The default ARIA role of `element`, where it has one. Runs no script.
+pub(crate) fn element_default_role(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<AriaRole> {
+    let class_id = element.class_id();
+    if class_id.is_a(NodeClassId::HTMLElement) {
+        return default_role(main_thread, element);
+    }
+    if class_id.is_a(NodeClassId::SVGElement) {
+        return Some(svg_default_role(main_thread, element));
+    }
+    // https://www.w3.org/TR/html-aria/#el-math
+    if class_id.is_a(NodeClassId::MathMLElement) && has_local_name(element, &["math"]) {
+        return Some(AriaRole::math);
+    }
+    None
+}
+
+/// Sets `role` to the default ARIA role of `element` where it has one, and returns whether it does.
 ///
 /// # Safety
 ///
 /// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_element_default_role(element: &NodeCell, role: &mut AriaRole) -> bool {
+pub unsafe extern "C" fn rust_element_default_role(element: &NodeCell, role: &mut AriaRole) -> bool {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    default_role(&mut main_thread, element)
+    element_default_role(&mut main_thread, element)
         .inspect(|default_role| *role = *default_role)
         .is_some()
 }
@@ -835,7 +911,6 @@ fn required_context_roles(role: AriaRole) -> Option<&'static [AriaRole]> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoleSource {
     RoleAttribute,
-    #[allow(dead_code, reason = "C++ passes it")]
     DefaultSemantics,
 }
 

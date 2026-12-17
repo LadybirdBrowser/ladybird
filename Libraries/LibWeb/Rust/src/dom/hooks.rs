@@ -4598,8 +4598,6 @@ pub enum AriaStep {
     /// The role that the role attribute of the element gives, an ARIA::Role, or ARIA_ROLE_NONE.
     /// https://w3c.github.io/aria/#document-handling_author-errors_roles
     RoleFromRoleAttribute,
-    /// The default role of the element, an ARIA::Role, or ARIA_ROLE_NONE.
-    DefaultRole,
     /// Whether the accessible name of the element, computed without looking up its role, is the empty string, as 1 or
     /// 0.
     AccessibleNameWithoutRoleIsEmpty,

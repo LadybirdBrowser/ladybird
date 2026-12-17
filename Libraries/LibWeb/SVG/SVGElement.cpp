@@ -21,14 +21,12 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/SVG/ParserRustFFI.h>
 #include <LibWeb/SVG/SVGClipPathElement.h>
-#include <LibWeb/SVG/SVGDescElement.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGFilterElement.h>
 #include <LibWeb/SVG/SVGGradientElement.h>
 #include <LibWeb/SVG/SVGGraphicsElement.h>
 #include <LibWeb/SVG/SVGMaskElement.h>
 #include <LibWeb/SVG/SVGPatternElement.h>
-#include <LibWeb/SVG/SVGTitleElement.h>
 #include <LibWeb/SVG/SVGUseElement.h>
 #include <LibWeb/SVG/TagNames.h>
 
@@ -333,47 +331,6 @@ void SVGElement::publish_presentation_attribute_style()
 {
     document().flush_deferred_style_change_event();
     (void)CSS::StyleComputer::collect_presentational_hint_properties({ *this });
-}
-
-bool SVGElement::should_include_in_accessibility_tree() const
-{
-    bool has_title_or_desc = false;
-    // Whether the element has a role token decides inclusion, so the name-dependent landmark check doesn't apply
-    // here. It computes the accessible name, and computing that asks for this element's default role, which depends
-    // on this check — so applying it here would recurse until the stack overflows.
-    auto role = role_from_role_value(this->role(), RoleSource::DefaultSemantics);
-    for_each_child_of_type<SVGElement>([&has_title_or_desc](auto& child) {
-        if ((is<SVGTitleElement>(child) || is<SVGDescElement>(child)) && !child.text_content()->utf16_view().trim_ascii_whitespace().is_empty()) {
-            has_title_or_desc = true;
-            return IterationDecision::Break;
-        }
-        return IterationDecision::Continue;
-    });
-    // https://w3c.github.io/svg-aam/#include_elements
-    // TODO: Add support for the SVG tabindex attribute, and include a check for it here.
-    return has_title_or_desc
-        || (aria_label().has_value() && !aria_label()->utf16_view().trim_ascii_whitespace().is_empty())
-        || (aria_labelled_by().has_value() && !aria_labelled_by()->utf16_view().trim_ascii_whitespace().is_empty())
-        || (aria_described_by().has_value() && !aria_described_by()->utf16_view().trim_ascii_whitespace().is_empty())
-        || (role.has_value() && ARIA::is_abstract_role(role.value()) && role != ARIA::Role::none && role != ARIA::Role::presentation);
-}
-
-Optional<ARIA::Role> SVGElement::default_role() const
-{
-    // https://w3c.github.io/svg-aam/#mapping_role_table
-    if (local_name() == TagNames::a && (has_attribute(SVG::AttributeNames::href) || has_attribute(AttributeNames::xlink_href)))
-        return ARIA::Role::link;
-    if (local_name().is_one_of(TagNames::foreignObject, TagNames::g)
-        && should_include_in_accessibility_tree())
-        return ARIA::Role::group;
-    if (local_name() == TagNames::image && should_include_in_accessibility_tree())
-        return ARIA::Role::image;
-    if (local_name() == TagNames::circle && should_include_in_accessibility_tree())
-        return ARIA::Role::graphicssymbol;
-    if (local_name().is_one_of(TagNames::ellipse, TagNames::path, TagNames::polygon, TagNames::polyline)
-        && should_include_in_accessibility_tree())
-        return ARIA::Role::graphicssymbol;
-    return ARIA::Role::generic;
 }
 
 void SVGElement::visit_edges(Cell::Visitor& visitor)
