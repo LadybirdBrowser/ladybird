@@ -479,18 +479,12 @@ fn skip_row_and_column<T: MatrixElement, const N: usize, const M: usize>(
     skip_row: usize,
     skip_column: usize,
 ) -> [[T; M]; M] {
-    let mut minor = [[T::ZERO; M]; M];
-    let mut written = 0;
-    for (row, row_values) in elements.iter().enumerate() {
-        for (column, value) in row_values.iter().enumerate() {
-            if row == skip_row || column == skip_column {
-                continue;
-            }
-            minor[written / M][written % M] = *value;
-            written += 1;
-        }
-    }
-    minor
+    const { assert!(M + 1 == N) };
+    assert!(skip_row < N && skip_column < N);
+    std::array::from_fn(|row| {
+        let values = &elements[row + usize::from(row >= skip_row)];
+        std::array::from_fn(|column| values[column + usize::from(column >= skip_column)])
+    })
 }
 
 fn determinant_of_three_by_three<T: MatrixElement>(elements: [[T; 3]; 3]) -> T {
@@ -609,6 +603,27 @@ mod tests {
                 [0.0, 0.0, 0.0, 1.0],
             ],
         }
+    }
+
+    #[test]
+    fn adjugate_of_a_dense_matrix() {
+        let matrix = FloatMatrix4x4 {
+            elements: [
+                [1.0, 2.0, 3.0, 4.0],
+                [5.0, 6.0, 7.0, 8.0],
+                [2.0, 6.0, 4.0, 8.0],
+                [3.0, 1.0, 1.0, 2.0],
+            ],
+        };
+        assert_eq!(
+            matrix.adjugate().elements,
+            [
+                [-12.0, 4.0, -4.0, 24.0],
+                [-60.0, 20.0, 16.0, -24.0],
+                [12.0, 20.0, -20.0, -24.0],
+                [42.0, -26.0, 8.0, 24.0],
+            ]
+        );
     }
 
     #[test]
