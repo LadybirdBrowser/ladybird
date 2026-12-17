@@ -170,10 +170,7 @@ public:
     [[nodiscard]] GC::Ref<CookieStore::CookieStore> cookie_store();
     [[nodiscard]] GC::Ref<Speech::SpeechSynthesis> speech_synthesis();
 
-    void alert(Utf16String const& message = {});
     void print();
-    bool confirm(Optional<Utf16String> const& message);
-    Optional<Utf16String> prompt(Optional<Utf16String> const& message, Optional<Utf16String> const& default_);
 
     void queue_posted_message(SerializedTransferRecord, Variant<Utf16String, URL::Origin> const& target_origin, URL::Origin const& source_origin, GC::Ptr<WindowProxy> source);
 
@@ -251,8 +248,6 @@ private:
 
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void finalize() override;
-
-    bool cannot_show_simple_dialogs() const;
 
     struct [[nodiscard]] NamedObjects {
         GC::RootVector<GC::Ref<Navigable>> navigables;
