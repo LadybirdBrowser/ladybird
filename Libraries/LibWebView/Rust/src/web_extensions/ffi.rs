@@ -4054,11 +4054,12 @@ pub unsafe extern "C" fn web_extensions_extension_content_scripts_of_document(
             registered.for_each_file_of_document(
                 &url,
                 principal_url,
+                None,
                 is_top_level,
-                |match_about_blank| {
+                |effective_url, match_about_blank| {
                     extension
                         .tabs
-                        .may_inject_into(&url, principal_url, match_about_blank, None)
+                        .may_inject_into(effective_url, principal_url, match_about_blank, None)
                 },
                 &mut report_file,
             );
