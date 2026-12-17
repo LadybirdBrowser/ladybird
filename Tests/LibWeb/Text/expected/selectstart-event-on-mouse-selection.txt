@@ -12,6 +12,6 @@ handler: selected ""
 selectstart at #text, bubbles true, cancelable true, trusted true, selection ""
 click count 2: selected "one"
 selectstart at #text, bubbles true, cancelable true, trusted true, selection ""
-click count 3: selected "one two three four five"
+click count 3: selected "one two three four five\n"
 right press on free: selectstart fired as often as expected, caret moved
 right press on blocked: selectstart fired as often as expected, caret did not move

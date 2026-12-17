@@ -1389,8 +1389,7 @@ pub(crate) fn block_extend_a_range(
     ((start_node, start_offset), (end_node, end_offset))
 }
 
-/// The paragraph around (`text`, `offset`), for triple-click selection and spellchecking. A paragraph is delimited by
-/// block nodes or <br> elements.
+/// The paragraph around (`text`, `offset`), for spellchecking. A paragraph is delimited by block nodes or <br> elements.
 pub(crate) fn paragraph_bounds_containing(
     main_thread: &mut MainThread<'_>,
     text: NodeRef,

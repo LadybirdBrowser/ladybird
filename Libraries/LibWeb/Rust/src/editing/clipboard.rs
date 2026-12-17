@@ -605,6 +605,10 @@ impl RangeTextSerializer<'_, '_> {
             self.out.request_line_breaks(block_line_breaks);
         }
 
+        if self.end == (node, 0) && self.out.pending_line_breaks != 0 {
+            self.out.flush_pending_breaks();
+        }
+
         if is_text(node) {
             let Some(row) = layout_row else {
                 return;

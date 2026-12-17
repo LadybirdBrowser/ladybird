@@ -30,7 +30,6 @@ use crate::dom::node_ref::{NodeRef, NullableNodeRef};
 use crate::dom::queries::{is_before, is_shadow_including_inclusive_descendant_of};
 use crate::dom::range::{RangeCell, RangeException, RangeMember, is_point_in_range, range_boundary_points};
 use crate::dom::user_select::box_user_select_used_value;
-use crate::editing::algorithms::paragraph_bounds_containing;
 use crate::editing::spelling::spelling_marker_containing;
 use crate::html::focus::{
     FocusTrigger, RequestedFocusVisibility, ScrollIntoViewOnFocus, focus_candidate_inclusive_ancestor, focused_area,
@@ -53,6 +52,7 @@ use crate::painting::host::{
 use crate::painting::paint_passes::prepare_paint_properties;
 use crate::painting::paint_read::GeometryRead as _;
 use crate::render_state::DocumentHost;
+use crate::selection::caret_navigation::mouse_paragraph_bounds;
 use crate::selection::core::get_selection;
 use crate::selection::user_selection::{
     MouseSelectionGranularity, extend_by_granularity, focus_takes_secondary_boundary, line_bounds_in_text,
@@ -946,26 +946,22 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         };
         let hit_index = caret.boundary.offset;
 
-        // For input/textarea elements, select the current line (delimited by newlines).
-        if let Some(target) = self.active_input_events_target(hit_node) {
-            let (line_start, line_end) = line_bounds_in_text(self.main_thread, hit_node, hit_index as usize);
-            let (line_start, line_end) = (line_start as u32, line_end as u32);
-
-            let origin = self.create_range((hit_node, line_start), (hit_node, line_end));
-            self.state.origin.set(Some(origin));
-            self.state.set_target(Some(target));
-            target.set_selection_anchor(self.main_thread, hit_node, line_start, false);
-            target.set_selection_focus(self.main_thread, hit_node, line_end, false);
-        } else if get_selection(self.document).is_some() {
-            // For regular content, find paragraph boundaries within the containing block.
-            let (start, end) = paragraph_bounds_containing(self.main_thread, hit_node, hit_index);
-            let origin = self.create_range(start, end);
-            self.state.origin.set(Some(origin));
-            self.state.set_target(None);
-
-            // SAFETY: The state keeps the range alive.
-            let (start, end) = range_boundary_points(self.main_thread, unsafe { origin.as_ref() });
-            self.set_user_selection((start.0.into(), start.1), (end.0.into(), end.1), user_select);
+        let target = self.active_input_events_target(hit_node);
+        let text_control = target.filter(|target| target.kind == InputEventsTargetKind::TextControl);
+        let (start, end) = if text_control.is_some() {
+            let (start, end) = line_bounds_in_text(self.main_thread, hit_node, hit_index as usize);
+            ((hit_node, start as u32), (hit_node, end as u32))
+        } else {
+            mouse_paragraph_bounds(self.main_thread, hit_node, hit_index)
+        };
+        let origin = self.create_range(start, end);
+        self.state.origin.set(Some(origin));
+        self.state.set_target(target);
+        if let Some(target) = text_control {
+            target.set_selection_anchor(self.main_thread, hit_node, start.1, false);
+            target.set_selection_focus(self.main_thread, hit_node, end.1, false);
+        } else {
+            self.set_user_selection(start, end, user_select);
         }
 
         self.state.mode.set(MOUSE_SELECTION_MODE_PARAGRAPH);
@@ -1326,6 +1322,9 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
 
         // In word and paragraph selection modes, extend selection by whole words and lines/paragraphs.
         let mode = self.state.mode.get();
+        let target = target.filter(|target| {
+            mode != MOUSE_SELECTION_MODE_PARAGRAPH || target.kind == InputEventsTargetKind::TextControl
+        });
         if mode != MOUSE_SELECTION_MODE_CHARACTER
             && let Some(origin) = self.state.origin.get()
             && focus_node.class_id().is_a(NodeClassId::Text)

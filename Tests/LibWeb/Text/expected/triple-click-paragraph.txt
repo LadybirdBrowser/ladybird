@@ -1,0 +1,29 @@
+paragraphs: "middle\n\n"
+breaks: "middle\n"
+nested: "left middle right\n"
+wrapped: "first middle last\n"
+blocks: "middle\n"
+preformatted: "middle\n"
+editable: "left middle right\n"
+collapsed: "first middle last\n"
+hidden: "left middle right\n"
+blank: "middle\n"
+preserved: "middle\n"
+drag backward: "first\nleft middle right\n"
+textarea: "middle\n"
+img, editable=true: whole paragraph selected: true
+input, editable=true: whole paragraph selected: true
+canvas, editable=true: whole paragraph selected: true
+video, editable=true: whole paragraph selected: true
+iframe, editable=true: whole paragraph selected: true
+object, editable=true: whole paragraph selected: true
+fallback, editable=true: selected through edge text: true
+inline-block, editable=true: selected through edge text: true
+img, editable=false: whole paragraph selected: true
+input, editable=false: whole paragraph selected: true
+canvas, editable=false: whole paragraph selected: true
+video, editable=false: whole paragraph selected: true
+iframe, editable=false: whole paragraph selected: true
+object, editable=false: whole paragraph selected: true
+fallback, editable=false: selected through edge text: true
+inline-block, editable=false: selected through edge text: true

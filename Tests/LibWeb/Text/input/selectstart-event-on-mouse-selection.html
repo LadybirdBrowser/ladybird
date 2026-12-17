@@ -8,7 +8,7 @@
 <div id="handler" onselectstart="println(`onselectstart attribute at ${event.target.nodeName}`); return false">fourteen fifteen</div>
 <script src="include.js"></script>
 <script>
-    const describe = () => `"${getSelection().toString()}"`;
+    const describe = () => JSON.stringify(getSelection().toString());
 
     function drag(element) {
         const rect = element.getBoundingClientRect();

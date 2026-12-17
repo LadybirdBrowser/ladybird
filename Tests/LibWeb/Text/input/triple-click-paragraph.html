@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body, pre, textarea { font: 16px/20px monospace; }
+    p, pre { margin: 0; }
+    #edges > * { width: 20px; height: 20px; }
+</style>
+<div id="paragraphs"><p>first</p><p><span>middle</span></p><p>last</p></div>
+<div id="breaks">first<br><span>middle</span><br>last</div>
+<div id="nested"><b>first<br>left </b><span>middle</span><i> right<br>last</i></div>
+<div id="wrapped" style="width: 7ch">first <span>middle</span> last</div>
+<div id="blocks">first<div>nested</div><span>middle</span><div>last</div></div>
+<pre id="preformatted">first
+middle
+last</pre>
+<div id="editable" contenteditable>first<br>left <span>middle</span> right<br>last</div>
+<div id="collapsed">first
+<span>middle</span>
+last</div>
+<div id="hidden">left <b hidden><br></b><span>middle</span> right<br>last</div>
+<div id="blank">first<br><br><span>middle</span><br><br>last</div>
+<div id="preserved" style="white-space: pre-line">first
+<span>middle</span>
+last</div>
+<textarea rows="3">first
+middle
+last</textarea>
+<script>
+    promiseTest(async () => {
+        for (const element of document.querySelectorAll("div[id], pre#preformatted")) {
+            const target = element.querySelector("span") || element;
+            const rect = target.getBoundingClientRect();
+            internals.click(rect.left + 10, rect.top + (target === element ? 30 : 10), 3);
+            println(`${element.id}: ${JSON.stringify(String(getSelection()))}`);
+        }
+        const start = document.querySelector("#nested span").getBoundingClientRect();
+        const end = document.getElementById("nested").getBoundingClientRect();
+        internals.clickAndHold(start.left + 10, start.top + 10, 3);
+        internals.mouseMove(end.left + 10, end.top + 10);
+        internals.mouseUp(end.left + 10, end.top + 10);
+        println(`drag backward: ${JSON.stringify(String(getSelection()))}`);
+
+        const field = document.querySelector("textarea");
+        const rect = field.getBoundingClientRect();
+        internals.click(rect.left + 10, rect.top + 30, 3);
+        println(`textarea: ${JSON.stringify(field.value.slice(field.selectionStart, field.selectionEnd))}`);
+
+        const host = document.createElement("div");
+        host.id = "edges";
+        host.style.cssText = "position: fixed; top: 0; left: 0";
+        document.body.append(host);
+        const image = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E";
+        const edges = {
+            img: `<img src="${image}">`,
+            input: "<input>",
+            canvas: "<canvas></canvas>",
+            video: "<video></video>",
+            iframe: "<iframe></iframe>",
+            object: `<object data="${image}"></object>`,
+            fallback: "<object>ab</object>",
+            "inline-block": '<span style="display: inline-block">ab</span>',
+        };
+        for (const editable of [true, false]) {
+            host.contentEditable = editable;
+            for (const [tag, markup] of Object.entries(edges)) {
+                host.innerHTML = `${markup}text${markup}`;
+                const [edge, text, last] = host.childNodes;
+                if (tag === "object") {
+                    await Promise.all([edge, last].map(element => new Promise((resolve, reject) => {
+                        element.onload = resolve;
+                        element.onerror = reject;
+                    })));
+                }
+                if (tag === "fallback")
+                    await waitForCondition(() => host.innerText === "abtextab");
+                const range = new Range();
+                range.selectNodeContents(text);
+                const bounds = range.getBoundingClientRect();
+                internals.click(bounds.left + 10, bounds.top + 5, 3);
+                const selected = getSelection().getRangeAt(0);
+                if (edge.firstChild) {
+                    const inside = selected.startContainer === edge.firstChild && selected.startOffset === 0
+                        && selected.endContainer === last.firstChild && selected.endOffset === 2;
+                    println(`${tag}, editable=${editable}: selected through edge text: ${inside}`);
+                    continue;
+                }
+                const whole = selected.startContainer === host && selected.startOffset === 0
+                    && selected.endContainer === host && selected.endOffset === 3;
+                println(`${tag}, editable=${editable}: whole paragraph selected: ${whole}`);
+            }
+        }
+    });
+</script>

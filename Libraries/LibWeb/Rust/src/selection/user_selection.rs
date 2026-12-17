@@ -16,8 +16,8 @@ use crate::dom::range::{
     RangeCell, RangeException, RelativeBoundaryPointPosition, compare_point, position_of_boundary_point,
     range_boundary_points,
 };
-use crate::editing::algorithms::paragraph_bounds_containing;
 use crate::editing::clipboard::used_user_select_of_node;
+use crate::selection::caret_navigation::mouse_paragraph_bounds;
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
 
@@ -220,7 +220,9 @@ fn line_bounds(units: &Utf16StringUnits<'_>, offset: usize) -> (usize, usize) {
 
 /// The bounds of the line around (`text`, `offset`), which newlines in its data delimit.
 pub(crate) fn line_bounds_in_text(main_thread: &MainThread<'_>, text: NodeRef, offset: usize) -> (usize, usize) {
-    line_bounds(&text.read(main_thread).data().units(), offset)
+    let units = text.read(main_thread).data().units();
+    let (start, end) = line_bounds(&units, offset);
+    (start, end + usize::from(end < units.len()))
 }
 
 /// The unit by which the selection that the user makes with the pointer grows.
@@ -253,7 +255,7 @@ pub(crate) fn extend_by_granularity(
             ((focus_node, start as u32), (focus_node, end as u32))
         }
         // For regular content, find paragraph boundaries using block elements.
-        MouseSelectionGranularity::Paragraph => paragraph_bounds_containing(main_thread, focus_node, focus_offset),
+        MouseSelectionGranularity::Paragraph => mouse_paragraph_bounds(main_thread, focus_node, focus_offset),
     };
 
     let ((origin_start, origin_start_offset), (origin_end, origin_end_offset)) =

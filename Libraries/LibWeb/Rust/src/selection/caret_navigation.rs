@@ -34,8 +34,8 @@ use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::units_slice;
 use crate::editing::algorithms::{
-    BoundaryPoint, child_at_index, is_block_display, is_br, is_prohibited_paragraph_child, is_text, next_in_pre_order,
-    previous_in_pre_order, resolved_keyword,
+    BoundaryPoint, child_at_index, editing_ignores_content, is_block_display, is_br, is_prohibited_paragraph_child,
+    is_text, next_in_pre_order, previous_in_pre_order, resolved_keyword,
 };
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts::kind_is_replaced_box;
@@ -1421,6 +1421,86 @@ impl<'m> Navigator<'_, 'm> {
         }
     }
 
+    fn mouse_paragraph_edge(&mut self, text: NodeRef, offset: u32, forward: bool) -> BoundaryPoint {
+        let host = self.editing_host(text);
+        let mut node = text;
+        let mut edge = (text, offset);
+        let mut past_block = false;
+        loop {
+            if let Some(row) = self.layout_row(node) {
+                if past_block && (!is_text(node) || self.text_node_has_rendered_text(node)) {
+                    return (node, 0);
+                }
+                if is_br(node)
+                    && let Some(parent) = node.parent()
+                {
+                    return (parent, self.index(node) as u32 + 1);
+                }
+                if node.is_element() && !self.row_is_inline_outside(row) {
+                    return if forward { (node, 0) } else { edge };
+                }
+                if is_text(node) && !past_block {
+                    let length = self.length(node);
+                    let from = if node == text {
+                        offset as usize
+                    } else if forward {
+                        0
+                    } else {
+                        length
+                    };
+                    if self.preserves_newlines(node) {
+                        let units = node.read(self.main_thread()).data().units();
+                        let newline = |&i: &usize| units.code_unit_at(i) == u16::from(b'\n');
+                        let found = if forward {
+                            (from..length).find(newline)
+                        } else {
+                            (0..from.min(length)).rfind(newline)
+                        };
+                        if let Some(index) = found {
+                            return (node, index as u32 + 1);
+                        }
+                    }
+                    edge = (node, if forward { length as u32 } else { 0 });
+                } else if self.row_is_atomic_inline(row)
+                    && (self.row_is_replaced_box(row) || editing_ignores_content(node))
+                    && let Some(parent) = node.parent()
+                {
+                    edge = (parent, self.index(node) as u32 + u32::from(forward));
+                }
+            }
+            if let Some(child) = if forward { node.first_child() } else { node.last_child() } {
+                node = child;
+                continue;
+            }
+            loop {
+                if Some(node) == host {
+                    return edge;
+                }
+                if let Some(sibling) = if forward {
+                    node.next_sibling()
+                } else {
+                    node.previous_sibling()
+                } {
+                    node = sibling;
+                    break;
+                }
+                let Some(parent) = node.parent() else {
+                    return edge;
+                };
+                node = parent;
+                if self
+                    .layout_row(node)
+                    .is_some_and(|row| !self.row_is_inline_outside(row))
+                {
+                    if !forward {
+                        return edge;
+                    }
+                    past_block = true;
+                }
+            }
+        }
+    }
+
     fn move_to_paragraph_boundary(&mut self, location: Location, direction: SelectionDirection) -> Option<Location> {
         let editing_host = self.editing_host(location.node)?;
         self.update_layout_for(editing_host);
@@ -1830,6 +1910,20 @@ fn navigate_for_editing<R>(
         };
         steps(&mut navigator)
     })
+}
+
+pub(crate) fn mouse_paragraph_bounds(
+    main_thread: &mut MainThread<'_>,
+    text: NodeRef,
+    offset: u32,
+) -> (BoundaryPoint, BoundaryPoint) {
+    navigate_for_editing(main_thread, text.document(), |navigator| {
+        (
+            navigator.mouse_paragraph_edge(text, offset, false),
+            navigator.mouse_paragraph_edge(text, offset, true),
+        )
+    })
+    .unwrap_or(((text, offset), (text, offset)))
 }
 
 pub(crate) enum CharacterArrowStep {
