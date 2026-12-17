@@ -1389,7 +1389,9 @@ impl RetainedState {
                 .as_deref()
                 .is_some_and(|record| self.record_supports_size_queries(node, record));
         let previous = self.held_style_records.set(node, record);
-        if let (Some(previous), Some(current)) = (previous, self.held_style_records.get(node)) {
+        if let Some(previous) = previous
+            && let Some(current) = self.held_style_records.get(node)
+        {
             self.size_container_queries
                 .note_held_record_change(node, previous, current);
         }
