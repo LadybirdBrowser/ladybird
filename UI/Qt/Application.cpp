@@ -2760,16 +2760,17 @@ void Application::display_update_check_result(WebView::UpdateCheckResult::Kind k
     // offered that as soon as it noticed, so an automatic check does not offer it again.
     if (m_installation_replaced) {
         if (trigger != WebView::UpdateCheckTrigger::Automatic)
-            offer_restart_after_update();
+            offer_restart_after_update(trigger);
         return;
     }
 
     set_update_offer(UpdateOffer { .kind = UpdateOffer::Kind::UpdateAvailable, .version = *version, .release_notes = release_notes, .install_method = install_method, .is_debug = trigger == WebView::UpdateCheckTrigger::Debug });
 
     // An automatic check does not open a window for its offer. Windows that open later show it on their update button.
-    if (trigger == WebView::UpdateCheckTrigger::Automatic && !active_window_if_any())
-        return;
-    show_update_popover(window_for_result());
+    if (trigger == WebView::UpdateCheckTrigger::Automatic)
+        show_automatic_update_offer();
+    else
+        show_update_popover(window_for_result());
 }
 #endif
 
@@ -2789,7 +2790,7 @@ void Application::watch_for_replaced_installation()
         if (m_installation_replaced || executable.is_error() || (executable.value().st_dev == device && executable.value().st_ino == inode))
             return;
         m_installation_replaced = true;
-        offer_restart_after_update();
+        offer_restart_after_update(WebView::UpdateCheckTrigger::Automatic);
     };
 
     // A package manager either renames the new executable over the old one, or removes the old one before it writes the
@@ -2807,14 +2808,29 @@ void Application::watch_for_replaced_installation()
 
 #endif
 
-void Application::offer_restart_after_update()
+void Application::offer_restart_after_update(WebView::UpdateCheckTrigger trigger)
 {
     // Without the path of its executable, Ladybird could quit but not start again.
     if (m_restart_command.executable.is_empty())
         return;
 
     set_update_offer(UpdateOffer { .kind = UpdateOffer::Kind::RestartAfterUpdate, .version = {}, .release_notes = {}, .install_method = {}, .is_debug = false });
-    if (auto* window = active_window_if_any())
+    if (trigger == WebView::UpdateCheckTrigger::Automatic)
+        show_automatic_update_offer();
+    else if (auto* window = active_window_if_any())
+        show_update_popover(*window);
+}
+
+void Application::show_automatic_update_offer()
+{
+    auto* window = active_window_if_any();
+    if (!window)
+        return;
+    if (!is_active()) {
+        alert(*window);
+        return;
+    }
+    if (window->isActiveWindow())
         show_update_popover(*window);
 }
 

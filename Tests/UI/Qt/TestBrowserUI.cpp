@@ -5,6 +5,7 @@
  */
 
 #include <AK/AnyOf.h>
+#include <AK/TemporaryChange.h>
 #include <LibGfx/Bitmap.h>
 #include <LibMain/Main.h>
 #include <LibTest/TestSuite.h>
@@ -379,6 +380,64 @@ static HubWindow* open_popup_window(WebView::WindowRequest const& request)
     return nullptr;
 }
 
+class UpdateOfferObserver final : public QObject {
+public:
+    UpdateOfferObserver()
+    {
+        qApp->installEventFilter(this);
+    }
+
+    bool application_active { false };
+    QPointer<QWidget> alerted;
+    QPointer<QWidget> raised;
+
+private:
+    TemporaryChange<Function<bool()>> m_active { Application::the().is_active, [this] { return application_active; } };
+    TemporaryChange<Function<void(QWidget&)>> m_alert { Application::the().alert, [this](QWidget& window) { alerted = &window; } };
+
+    virtual bool eventFilter(QObject* object, QEvent* event) override
+    {
+        auto* widget = qobject_cast<QWidget*>(object);
+        if (event->type() == QEvent::ZOrderChange && widget && widget->isWindow())
+            raised = widget;
+        return false;
+    }
+};
+
+TEST_CASE(background_focus_update_offers)
+{
+    auto& application = Application::the();
+    QPointer window = &application.new_window({});
+    VERIFY(QTest::qWaitFor([&] { return window->isActiveWindow(); }));
+    auto check_offer = [&](auto offer) {
+        UpdateOfferObserver observer;
+        offer();
+        EXPECT(application.update_button_label().has_value());
+        EXPECT(!QApplication::activePopupWidget());
+        EXPECT(!observer.raised);
+        EXPECT(observer.alerted == window);
+        observer.alerted = nullptr;
+        observer.application_active = true;
+        offer();
+        auto* popup = as_if<MessagePopover>(QApplication::activePopupWidget());
+        VERIFY(popup);
+        EXPECT(popup->isVisible());
+        EXPECT(observer.raised == popup);
+        EXPECT(!observer.alerted);
+        popup->close_immediately();
+        VERIFY(QTest::qWaitFor([&] { return window->isActiveWindow(); }));
+    };
+#if defined(LADYBIRD_HAS_UPDATE_CHECK)
+    check_offer([] {
+        HubClientStub& ui = HubConnection::the();
+        ui.app_display_update_check_result(WebView::UpdateCheckResult::Kind::UpdateAvailable, "1.2.3"_string, {}, WebView::InstallMethod::Source, WebView::UpdateCheckTrigger::Automatic);
+    });
+#endif
+    check_offer([&] { application.offer_restart_after_update(WebView::UpdateCheckTrigger::Automatic); });
+    window->close();
+    VERIFY(QTest::qWaitFor([&] { return !window; }));
+}
+
 TEST_CASE(unsigned_extension_install_requires_opt_in_and_confirmation)
 {
     auto& settings = Application::settings();
@@ -668,6 +727,49 @@ TEST_CASE(an_extension_window_moved_before_it_has_its_view_opens)
 
     window->close();
     EXPECT(QTest::qWaitFor([&] { return !window; }));
+}
+
+TEST_CASE(background_focus_user_initiated_update_offers)
+{
+    auto& application = Application::the();
+    auto& browser = application.new_window({ URL::about_blank() });
+    VERIFY(QTest::qWaitFor([&] { return browser.isActiveWindow(); }));
+    UpdateOfferObserver observer;
+    auto simulate_restart = [&] {
+        for (auto* action : application.debug_menu()->actions()) {
+            if (action->text() == "Simulate Restart After Update")
+                action->trigger();
+        }
+    };
+    auto check_offer = [&](auto offer) {
+        observer.alerted = nullptr;
+        offer();
+        auto* popup = as_if<MessagePopover>(QApplication::activePopupWidget());
+        EXPECT(popup && popup->isVisible());
+        EXPECT(!observer.alerted);
+        if (popup) {
+            EXPECT_EQ(popup->parentWidget()->window(), &browser);
+            popup->close_immediately();
+        }
+    };
+    auto user_request = [&] { application.offer_restart_after_update(WebView::UpdateCheckTrigger::UserInitiated); };
+#if defined(LADYBIRD_HAS_UPDATE_CHECK)
+    check_offer([] {
+        HubClientStub& ui = HubConnection::the();
+        ui.app_display_update_check_result(WebView::UpdateCheckResult::Kind::UpdateAvailable, "1.2.3"_string, {}, WebView::InstallMethod::Source, WebView::UpdateCheckTrigger::UserInitiated);
+    });
+#endif
+    check_offer(user_request);
+    check_offer(simulate_restart);
+
+    observer.application_active = true;
+    auto extension = open_extension_window();
+    VERIFY(extension);
+    VERIFY(QTest::qWaitFor([&] { return extension->isActiveWindow(); }));
+    check_offer(user_request);
+    check_offer(simulate_restart);
+    extension->close();
+    browser.close();
 }
 
 TEST_CASE(only_the_popup_of_an_extension_page_opens_without_a_browser_window)
