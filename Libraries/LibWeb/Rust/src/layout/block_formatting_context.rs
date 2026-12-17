@@ -219,6 +219,14 @@ impl LaidOutBlockLevelBox {
     }
 }
 
+/// Which axes the flow can size directly from the available space or the contents.
+/// A child with an independent formatting context sizes both axes in the usual way.
+#[derive(Default)]
+struct InFlowBlockSizing {
+    auto_width_basis: Option<CssPixels>,
+    sizes_to_contents: bool,
+}
+
 /// What a flow settled about a block-level box before laying it out.
 #[derive(Default)]
 struct BlockLevelBoxLayoutPrelude {
@@ -3532,9 +3540,6 @@ impl<'pass> BlockFormattingContext<'pass> {
             || facts.is_table_wrapper()
             || facts.is_table_box()
             || facts.is_replaced_box()
-            || facts.has_auto_content_box_size()
-            || facts.has_preferred_aspect_ratio()
-            || facts.default_preferred_width().is_some()
             || facts.data().is_rendered_legend()
             || facts.uses_button_layout()
             || facts.is_select_box()
@@ -3548,6 +3553,35 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
 
         Some(available)
+    }
+
+    fn in_flow_block_sizing(
+        &self,
+        node: Node,
+        facts: &NodeFacts<'_>,
+        containing_block: Node,
+        input: &LayoutInput,
+    ) -> InFlowBlockSizing {
+        let auto_width_basis = self.auto_width_block_inline_space(node, facts, containing_block, input);
+        let style = facts.style();
+        // With initial block sizes on a normal box the contents alone decide its block size.
+        let sizes_to_contents = sizing_context::is_plain_auto(style.height())
+            && sizing_context::is_plain_auto(style.min_height())
+            && style.max_height().is_none()
+            && !facts.document_in_quirks_mode()
+            && !style.display().is_table_inside()
+            && !style.display().is_flex_inside();
+        if (auto_width_basis.is_some() || sizes_to_contents)
+            && (facts.has_auto_content_box_size()
+                || facts.has_preferred_aspect_ratio()
+                || facts.default_preferred_width().is_some())
+        {
+            return InFlowBlockSizing::default();
+        }
+        InFlowBlockSizing {
+            auto_width_basis,
+            sizes_to_contents,
+        }
     }
 
     fn place_auto_width_block(
@@ -5328,12 +5362,23 @@ impl<'pass> BlockFormattingContext<'pass> {
             self.block_offset_adjustment_from_pending_ancestor_block_start_margins(node),
         );
 
+        let InFlowBlockSizing {
+            auto_width_basis,
+            sizes_to_contents,
+        } = if has_independent_formatting_context {
+            InFlowBlockSizing::default()
+        } else {
+            self.in_flow_block_sizing(node, &facts, block_container.node, &input)
+        };
         // An auto-width block in this flow goes at the original block offset. Only a
         // box that can move down has to check whether it left the top margin group.
-        let mut placement = if let Some(cells) = sized_child.cells_laid_out_here()
-            && let Some(available) = self.auto_width_block_inline_space(node, &facts, block_container.node, &input)
-        {
-            Self::place_auto_width_block(cells, style, available, content_block_offset_before_floats)
+        let mut placement = if let Some(available) = auto_width_basis {
+            Self::place_auto_width_block(
+                self.cells_laid_out_here(sized_child),
+                style,
+                available,
+                content_block_offset_before_floats,
+            )
         } else {
             self.place_in_flow_box_past_floats(
                 sized_child,
@@ -5381,18 +5426,6 @@ impl<'pass> BlockFormattingContext<'pass> {
         // inline size being definite (aspect-ratio transfer), which an
         // independent run only commits in its prelude — so independent
         // children resolve these pre-body block sizes there instead.
-        // OPTIMIZATION: With initial block sizes on a normal box the contents alone decide
-        // its block size. There is nothing to resolve up front or transfer from the inline axis.
-        let sizes_to_contents = !has_independent_formatting_context
-            && sizing_context::is_plain_auto(style.height())
-            && sizing_context::is_plain_auto(style.min_height())
-            && style.max_height().is_none()
-            && !facts.document_in_quirks_mode()
-            && !facts.has_auto_content_box_size()
-            && !facts.has_preferred_aspect_ratio()
-            && facts.default_preferred_width().is_none()
-            && !style.display().is_table_inside()
-            && !style.display().is_flex_inside();
         if !has_independent_formatting_context && !sizes_to_contents {
             self.resolve_block_size_before_contents(
                 sized_child,
