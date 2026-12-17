@@ -175,7 +175,8 @@ public:
     // alpha. Returns false if nothing was drawn.
     bool rasterize_image(Layout::RustFFI::FfiImageRasterization const&, NonnullRefPtr<Gfx::Bitmap> target) const;
     // Has the compositor draw the recording the document of the host took in last into the target, a bitmap as
-    // rasterize_image() takes, the size of the document's viewport. Returns false if nothing was drawn.
+    // rasterize_image() takes, the size of the document's viewport. Does not wait for it: the target holds the raster
+    // for what is sent to the compositor after this. Returns false if nothing will be drawn.
     bool rasterize_last_recording(Layout::RustFFI::DocumentHost const&, Layout::BegunRead const&, NonnullRefPtr<Gfx::Bitmap> target) const;
     // Has the compositor keep a snapshot of an image of the size, or of what an element draws. Returns null if the
     // compositor makes none.

@@ -26,7 +26,9 @@ use crate::painting::visual_context::{SpatialData, SpatialNodeTransforms, Visual
 use crate::render_state::DocumentHost;
 use libcompositing_rust::display_list::raster_inside_context::{MAXIMUM_SNAPSHOT_LENGTH, RasterInsideContext};
 use libcompositing_rust::ipc_types::Compositing_DisplayListProperties;
-use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{CreateSnapshot, RasterizeDisplayList};
+use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
+    CreateSnapshot, RasterizeDisplayList, RasterizeDisplayListWithoutReply,
+};
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{FloatPoint, FloatRect, IntSize, ScalingMode, enclosing_int_rect};
@@ -156,6 +158,9 @@ pub enum RasterizationOutcome {
 pub(crate) enum RasterTarget<'a> {
     /// A shareable `Gfx::Bitmap` of the host's, which the call waits for the compositor to rasterize into.
     Bitmap(&'a CppConnection, *const c_void),
+    /// A shareable `Gfx::Bitmap` of the host's, which holds the raster for what is sent to the compositor after it. The
+    /// host does not read it.
+    BitmapForCompositor(*const c_void),
     /// A snapshot of the size that the compositor keeps under the token, of only what the list draws inside the
     /// context, if one is given.
     Snapshot(IntSize, Option<RasterInsideContext>),
@@ -210,13 +215,20 @@ pub(crate) fn rasterize(
     };
     // The compositor holds what is staged until the message below uses it up, so nothing returns in between.
     let target_bitmap = match target {
-        RasterTarget::Bitmap(_, target_bitmap) => target_bitmap,
+        RasterTarget::Bitmap(_, target_bitmap) | RasterTarget::BitmapForCompositor(target_bitmap) => target_bitmap,
         RasterTarget::Snapshot(..) => core::ptr::null(),
     };
     // SAFETY: The caller keeps a target bitmap live for the call.
     if !unsafe { poster.stage_rasterization(token, &fonts, &image_frames, target_bitmap) } {
         return RasterizationOutcome::NotRasterized;
     }
+    let posted = |was_posted| {
+        if was_posted {
+            RasterizationOutcome::Rasterized
+        } else {
+            RasterizationOutcome::CompositorLost
+        }
+    };
     match target {
         RasterTarget::Bitmap(connection, _) => match connection.send_sync(RasterizeDisplayList {
             token,
@@ -228,21 +240,20 @@ pub(crate) fn rasterize(
             Some(_) => RasterizationOutcome::NotRasterized,
             None => RasterizationOutcome::CompositorLost,
         },
-        RasterTarget::Snapshot(size, inside_context) => {
-            let message = CreateSnapshot {
-                token,
-                size,
-                display_list,
-                visual_context_tree: tree,
-                scroll_offsets,
-                inside_context,
-            };
-            if poster.post(message) {
-                RasterizationOutcome::Rasterized
-            } else {
-                RasterizationOutcome::CompositorLost
-            }
-        }
+        RasterTarget::BitmapForCompositor(_) => posted(poster.post(RasterizeDisplayListWithoutReply {
+            token,
+            display_list,
+            visual_context_tree: tree,
+            scroll_offsets,
+        })),
+        RasterTarget::Snapshot(size, inside_context) => posted(poster.post(CreateSnapshot {
+            token,
+            size,
+            display_list,
+            visual_context_tree: tree,
+            scroll_offsets,
+            inside_context,
+        })),
     }
 }
 
@@ -318,16 +329,16 @@ pub unsafe extern "C" fn render_state_snapshot_image(
 }
 
 /// Has the compositor rasterize the recording the document of `host` took in last into `target_bitmap`, a shareable
-/// `Gfx::Bitmap` the size of the document's viewport, under `token`, and waits for it to.
+/// `Gfx::Bitmap` the size of the document's viewport, under `token`. The bitmap holds the raster for what is sent to the
+/// compositor after this.
 ///
 /// # Safety
 ///
-/// `connection` must hold one reference to the live connection to the compositor of this thread, and `poster` one
-/// reference to a live poster on its transport, which the caller gives up, `host` must be a live document host, on its
-/// document's thread, and `target_bitmap` must be live for the call.
+/// `poster` must hold one reference to a live poster on the transport of the connection to the compositor, which the
+/// caller gives up, `host` must be a live document host, on its document's thread, and `target_bitmap` must be live for
+/// the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_rasterize_last_recording(
-    connection: FfiConnection,
     poster: FfiThreadSafeMessagePoster,
     token: u64,
     host: &DocumentHost,
@@ -335,7 +346,7 @@ pub unsafe extern "C" fn render_state_rasterize_last_recording(
     target_bitmap: *const c_void,
 ) -> RasterizationOutcome {
     // SAFETY: Guaranteed by the caller.
-    let (connection, poster) = unsafe { (CppConnection::adopt(connection), CompositorPoster::adopt(poster)) };
+    let poster = unsafe { CompositorPoster::adopt(poster) };
     let recording =
         crate::painting::ffi::read_arena(host, read, (), |arena, ()| arena.paint_state().last_recording.clone());
     let Some((recording, tree)) = recording.and_then(|recording| {
@@ -352,7 +363,7 @@ pub unsafe extern "C" fn render_state_rasterize_last_recording(
         Vec::new(),
         recording.root_group_color,
         &recording.resources,
-        RasterTarget::Bitmap(&connection, target_bitmap),
+        RasterTarget::BitmapForCompositor(target_bitmap),
     )
 }
 
