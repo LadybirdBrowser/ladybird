@@ -4932,7 +4932,10 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
 
     //       2. Let targetAllowsDownloading be false if navigationParams's final sandboxing flag set has the sandboxed
     //          downloads browsing context flag set; otherwise true.
-    auto target_allows_downloading = !has_flag(navigation_params.final_sandboxing_flag_set, Web::HTML::SandboxingFlagSet::SandboxedDownloads);
+    // INTEROP: The final sandboxing flag set includes the flags from the response's own Content Security Policy. Chrome
+    //          and Firefox download a response whose policy has a sandbox directive without allow-downloads, so only
+    //          consider targetSnapshotParams's sandboxing flags. See https://github.com/whatwg/html/issues/13468.
+    auto target_allows_downloading = !has_flag(loader.request().target_snapshot_params.sandboxing_flags, Web::HTML::SandboxingFlagSet::SandboxedDownloads);
 
     //       3. Let uaAllowsDownloading be true.
     //       4. Optionally, the user agent may set uaAllowsDownloading to false, if it believes doing so would safeguard
