@@ -100,6 +100,11 @@ impl StyleEngine {
             return;
         }
 
+        if self.current_sheets_in_scope(scope) == old {
+            self.stage_sheets_in_scope(scope, active);
+            return;
+        }
+
         let old_set: HashSet<_> = old.iter().copied().collect();
         // Preserve legacy attachments, including the document's user and user-agent sheets.
         let mut sheets: Vec<_> = self
