@@ -1317,6 +1317,8 @@ pub(crate) struct LayoutNodeArena {
     next_rows_built_for_same_node: ForkVec<NodeSlotId>,
     /// What writes since the layout stage last looked did to the boxes its run memos hold entries of.
     memo_invalidations: super::memo_invalidations::MemoInvalidations,
+    /// Recent ancestors whose path to the root was already invalidated by this content sync.
+    ancestors_invalidated_during_sync: Option<[NodeSlotId; 16]>,
     /// How many slots the arena held when the layout stage last took the memo invalidations. A box in a slot past
     /// them was made since.
     slots_when_memo_invalidations_were_taken: u32,
@@ -1526,6 +1528,7 @@ impl LayoutNodeArena {
             paint_fact_writes: 0,
             next_rows_built_for_same_node: ForkVec::default(),
             memo_invalidations: Default::default(),
+            ancestors_invalidated_during_sync: None,
             slots_when_memo_invalidations_were_taken: 0,
             layout_trace: super::trace::TraceRecord::default(),
             tree_build_allocations: None,
@@ -6494,6 +6497,19 @@ impl LayoutNodeArena {
     ) {
         let mut ancestor = self.data(node).parent.get();
         while !ancestor.is_invalid() {
+            if invalidation == AncestorInvalidation::ContentChange
+                && intrinsic_sizes == AncestorIntrinsicSizes::Kept
+                && let Some(recent) = &mut self.ancestors_invalidated_during_sync
+            {
+                // A previous walk did everything this one would do from here up. A collision
+                // just makes us walk farther. Always count structural changes separately and
+                // keep walking as long as we have intrinsic sizes to reset.
+                let slot = ancestor.slot_index() as usize % recent.len();
+                if recent[slot] == ancestor {
+                    break;
+                }
+                recent[slot] = ancestor;
+            }
             intrinsic_sizes = self.invalidate_ancestor_for_change_below(ancestor, invalidation, intrinsic_sizes);
             ancestor = self.data(ancestor).parent.get();
         }
@@ -7254,6 +7270,10 @@ pub extern "C" fn render_state_known_layout_staleness(host: &DocumentHost) -> Ff
 
 /// Refreshes text content, replaced-content facts and line trimming ahead of a pass that caches them.
 pub(crate) fn sync_enrolled_content_for_layout(arena: &mut LayoutNodeArena) {
+    // Text and replaced content arrive together, often under the same ancestors. The tree
+    // stays put and no layout can reuse a fragment between these publications, so one
+    // content change to a common ancestor invalidates it for all of them.
+    arena.ancestors_invalidated_during_sync = Some([NodeSlotId::INVALID; _]);
     for node in arena.pending_text_nodes_for_content_sync() {
         // Detached nodes retain enrollment until a parent supplies their style.
         if !arena.slot_is_live(node) || arena.data(node).parent.get().is_invalid() {
@@ -7263,6 +7283,7 @@ pub(crate) fn sync_enrolled_content_for_layout(arena: &mut LayoutNodeArena) {
     }
     arena.retire_built_text_rows_awaiting_sync();
     arena.sync_enrolled_replaced_content_facts();
+    arena.ancestors_invalidated_during_sync = None;
     if !arena.pending_text_box_trim.is_empty() {
         arena.sync_text_box_trim();
     }
@@ -8174,6 +8195,56 @@ mod tests {
             .free_subtree(reoccupant.slot)
             .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
         assert_eq!(arena.live_slot_count(), 0);
+    }
+
+    #[test]
+    fn content_sync_only_combines_walks_that_have_no_more_intrinsic_sizes_to_reset() {
+        let mut arena = LayoutNodeArena::new();
+        let parent = arena.allocate_for_test().slot;
+        let a = arena.allocate_for_test().slot;
+        let b = arena.allocate_for_test().slot;
+        arena.write_shape(a).set_parent(parent);
+        arena.write_shape(b).set_parent(parent);
+        arena.write_shape(parent).set_kind(NodeKind::Box);
+        let mut scratch = crate::layout::run_state::LayoutScratch::default();
+        scratch.apply_memo_invalidations(&mut arena);
+        let key = IntrinsicSizeCacheKey::default();
+        let measurement = IntrinsicBlockSizeMeasurement {
+            size: CssPixels::from_raw(128),
+            depends_on_percentage_block_size: false,
+            depends_on_percentage_inline_basis: false,
+        };
+        scratch
+            .intrinsic_size_caches
+            .max_content_block_size_cache_put(parent, key, measurement);
+
+        arena.ancestors_invalidated_during_sync = Some([NodeSlotId::INVALID; _]);
+        let epoch = |arena: &LayoutNodeArena| arena.data(parent).fragment_cache_epoch;
+        let initial = epoch(&arena);
+        arena.invalidate_fragments_of_self_and_ancestors_for_change_that_sizes_no_box(a);
+        arena.invalidate_fragments_of_self_and_ancestors_for_change_that_sizes_no_box(b);
+        assert_eq!(epoch(&arena), initial + 1);
+        scratch.apply_memo_invalidations(&mut arena);
+        assert_eq!(
+            scratch
+                .intrinsic_size_caches
+                .max_content_block_size_cache_get(parent, key),
+            Some(measurement)
+        );
+
+        arena.invalidate_fragments_and_intrinsic_sizes_of_self_and_ancestors(b);
+        assert_eq!(epoch(&arena), initial + 2);
+        scratch.apply_memo_invalidations(&mut arena);
+        assert_eq!(
+            scratch
+                .intrinsic_size_caches
+                .max_content_block_size_cache_get(parent, key),
+            None
+        );
+
+        arena.ancestors_invalidated_during_sync = None;
+        arena.invalidate_fragments_of_self_and_ancestors_for_change_that_sizes_no_box(a);
+        assert_eq!(epoch(&arena), initial + 3);
     }
 
     #[test]
