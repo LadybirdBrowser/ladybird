@@ -4164,6 +4164,7 @@ void ViewImplementation::update_zoom()
 void ViewImplementation::apply_zoom_for_current_host()
 {
     auto zoom_level = Application::settings().zoom_for_host(current_host_for_settings(), m_is_private);
+    m_zoom_level_of_host = zoom_level;
     if (zoom_level == m_zoom_level)
         return;
 
@@ -5721,7 +5722,8 @@ void ViewImplementation::languages_changed()
 
 void ViewImplementation::content_settings_changed()
 {
-    apply_zoom_for_current_host();
+    if (Application::settings().zoom_for_host(current_host_for_settings(), m_is_private) != m_zoom_level_of_host)
+        apply_zoom_for_current_host();
     did_change_state();
 
     // The page displaying the tab, and any page chosen to host its next document, host the tab's traversable.

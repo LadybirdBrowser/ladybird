@@ -1129,6 +1129,9 @@ protected:
     Optional<CrashState> m_crash_state;
 
     double m_zoom_level { 1.0 };
+    // The zoom of the host of the view when the view last took it. The view takes it again only once it changes, so that
+    // a change to the settings of another host does not undo a zoom that the host does not keep, as for a file page.
+    Optional<double> m_zoom_level_of_host;
     double m_device_pixel_ratio { 1.0 };
     Optional<u64> m_display_id;
     double m_maximum_frames_per_second { 60.0 };
