@@ -2497,8 +2497,15 @@ impl<'pass> BlockFormattingContext<'pass> {
         if found_here.holds(SizeHeld::BLOCK) && sized_here.content_block_size == metrics.content_block_size {
             held = held.with(SizeHeld::BLOCK);
         }
-        let style = self.style(node);
-        if depends_on_percentage_block_size || self.own_style_takes_in_block_size_of_containing_block(node) {
+        let style = facts.style();
+        // Laying out a child in this flow already tested its own percentage sizes in
+        // resolve_percentage_block_size_dependency(), including for a child laid out ahead.
+        // An independent run reports its dependency directly to the containing block.
+        if depends_on_percentage_block_size
+            || (sized_child.cells_laid_out_here().is_none()
+                && self.sizing().own_style_depends_on_percentage_block_size(node))
+            || Self::depends_on_block_size_through_stretch_calc_or_insets(style)
+        {
             held = held.with(SizeHeld::TAKES_IN_BLOCK_SIZE_OF_CONTAINING_BLOCK);
         }
         let avoids_floats = self.box_should_avoid_floats_because_it_establishes_fc(sized_child);
@@ -2541,26 +2548,17 @@ impl<'pass> BlockFormattingContext<'pass> {
         answer
     }
 
-    /// Whether the style of `node` has a size or a place take in the block size of its containing block: a percentage
-    /// or a stretch block size, or a percentage inset in the block axis, which moves a relatively positioned box.
-    fn own_style_takes_in_block_size_of_containing_block(&self, node: Node) -> bool {
-        let style = self.style(node);
-        // OPTIMIZATION: This runs for every box that a flow places. So it reads the sizes as the style gives them,
-        //               which no anchor resolves for a box in the flow or a float, and it looks at the insets only
-        //               where the box is positioned.
-        let is_positioned = self
-            .facts(node)
-            .computed_values_view_if_styled()
-            .is_some_and(|style| style.position() != crate::css::css_enums::positioning::STATIC);
-        self.sizing().own_style_depends_on_percentage_block_size(node)
-            || [
-                style.unresolved_height(),
-                style.unresolved_min_height(),
-                style.unresolved_max_height(),
-            ]
-            .iter()
-            .any(|size| size.is_stretch() || size.calc_size().is_some())
-            || (is_positioned
+    /// A box in the flow can also read its containing block's block size through stretch,
+    /// calc-size() or a percentage inset. No anchor resolves these sizes for such a box or a float.
+    fn depends_on_block_size_through_stretch_calc_or_insets(style: StyleValues<'_>) -> bool {
+        [
+            style.unresolved_height(),
+            style.unresolved_min_height(),
+            style.unresolved_max_height(),
+        ]
+        .iter()
+        .any(|size| size.is_stretch() || size.calc_size().is_some())
+            || (style.position() != crate::css::css_enums::positioning::STATIC
                 && (style.inset_top().contains_percentage() || style.inset_bottom().contains_percentage()))
     }
 
@@ -8988,7 +8986,9 @@ impl<'pass> BlockFormattingContext<'pass> {
             return SizeHeld::NONE;
         }
         let held = cells.sizes_following_layout_input().with(SizeHeld::SEALED);
-        if self.own_style_takes_in_block_size_of_containing_block(node) {
+        if self.sizing().own_style_depends_on_percentage_block_size(node)
+            || Self::depends_on_block_size_through_stretch_calc_or_insets(self.style(node))
+        {
             held.with(SizeHeld::TAKES_IN_BLOCK_SIZE_OF_CONTAINING_BLOCK)
         } else {
             held
