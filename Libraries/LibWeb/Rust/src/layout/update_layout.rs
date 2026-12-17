@@ -10,6 +10,7 @@
 
 use super::commit::{CommitNotifications, FfiCommitMessageKind};
 use super::formatting_context::{FfiLayoutHostCallbacks, LayoutStageFacts, lay_out_boundary, lay_out_root};
+use super::host_tables::ShellFacts;
 use super::layout_changes::{LayoutChange, LayoutWrite};
 use super::layout_node_arena::{OwedImageResources, sync_enrolled_content_for_layout};
 use super::node_data::{NodeFlag, NodeSlotId};
@@ -24,8 +25,7 @@ use crate::css::css_pixels::CssPixelPoint;
 use crate::css::style::engine_calls::{has_size_containers_needing_evaluation_after_layout, with_engine};
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::StyleValueData;
-use crate::dom::node::NodeCell;
-use crate::dom::node_ref::NodeRef;
+use crate::dom::node_class::NodeClassId;
 use crate::painting::host::FfiNodeIdentity;
 use crate::painting::recording_slot::FlightLicense;
 use crate::painting::style_queries::{handle_value, is_abstract_image};
@@ -221,9 +221,6 @@ pub struct FfiLayoutUpdateHostCallbacks {
     attach_generated_image: extern "C" fn(*mut c_void, NodeSlotId, *const c_void),
     /// Attaches the image resources a box's style asks for.
     attach_style_resources: extern "C" fn(*mut c_void, &BegunRead, NodeSlotId, FfiStyleImageFacts),
-    /// The node the StyleNodeID names where it is an image element with a usemap attribute, whose box takes the areas
-    /// of the map it is associated with as it attaches its style resources, or null.
-    image_with_usemap: extern "C" fn(*mut c_void, &BegunRead, u32) -> Option<&NodeCell>,
 }
 
 /// What the loop needs to know about the document at one point in time. Every host call can
@@ -363,21 +360,18 @@ impl FfiLayoutUpdateHostCallbacks {
     /// OPTIMIZATION: Attaching makes the row's layout node, and that is all it does for almost every box of a
     ///               document. A row keeps doing without one until something asks for it.
     fn style_owes_box_nothing(
-        &self,
         main_thread: &MainThread,
         host: &DocumentHost,
         read: &BegunRead,
         identities: &super::row_reads::RowIdentities,
-        row: NodeSlotId,
+        facts: ShellFacts,
         images: FfiStyleImageFacts,
     ) -> bool {
-        if images.holds_image_values || host.host_tables().shells.borrow().contains_key(&row) {
-            return false;
-        }
-        let takes_paint_facts_from_element = identities
-            .shell_facts(row)
-            .is_none_or(|facts| node_facts::kind_takes_paint_facts_from_element(facts.kind));
-        if takes_paint_facts_from_element {
+        let row = facts.id;
+        if images.holds_image_values
+            || node_facts::kind_takes_paint_facts_from_element(facts.kind)
+            || host.host_tables().shells.borrow().contains_key(&row)
+        {
             return false;
         }
         // What another record holds says nothing of the one the row has now.
@@ -386,11 +380,10 @@ impl FfiLayoutUpdateHostCallbacks {
         }
         let is_anonymous = identities.identity_flags(row) & NodeFlag::Anonymous as u32 != 0;
         let node = identities.style_node(row).filter(|_| !is_anonymous);
-        let image = node.and_then(|node| (self.image_with_usemap)(self.context, read, node.raw()));
-        // SAFETY: The img element the host hands over is live.
+        let image = node.and_then(|node| host.engine_memo().style_nodes.node(node));
         !image.is_some_and(|image| {
-            crate::html::image::associated_map_element(main_thread, unsafe { NodeRef::from_cell(image, main_thread) })
-                .is_some()
+            image.class_id() == NodeClassId::HTMLImageElement
+                && crate::html::image::associated_map_element(main_thread, image).is_some()
         })
     }
 
@@ -405,9 +398,9 @@ impl FfiLayoutUpdateHostCallbacks {
         // A later build of the update, or a write of the host, may have freed the row.
         let identities = host.row_identities(read);
         for OwedImage { row, owed, images } in owed {
-            if identities.shell_facts(row).is_none() {
+            let Some(facts) = identities.shell_facts(row) else {
                 continue;
-            }
+            };
             if owed.owns_provider() {
                 host.queue_change(ArenaChange::Layout(LayoutChange::HandOverOwnedProvider { node: row }));
             }
@@ -417,7 +410,7 @@ impl FfiLayoutUpdateHostCallbacks {
                     owns_content_replacement_image,
                 } => {
                     if !owns_content_replacement_image
-                        && self.style_owes_box_nothing(main_thread, host, read, &identities, row, images)
+                        && Self::style_owes_box_nothing(main_thread, host, read, &identities, facts, images)
                     {
                         continue;
                     }

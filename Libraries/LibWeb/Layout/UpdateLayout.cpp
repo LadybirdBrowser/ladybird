@@ -10,10 +10,8 @@
 #include <LibWeb/CSS/StyleEngineBridge.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/NodeIdentity.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLEmbedElement.h>
-#include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/TagNames.h>
@@ -101,12 +99,6 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
             auto& document = *static_cast<Document*>(context);
             auto& layout_node = as<Layout::NodeWithStyle>(*static_cast<Layout::Node*>(Layout::RustFFI::render_state_node_shell_if_live(document.layout_node_arena().host(), read, slot)));
             layout_node.attach_style_resources(CSS::StyleRecordID { images.style_record }, images.holds_image_values ? Painting::StyleHoldsImageValues::Yes : Painting::StyleHoldsImageValues::No); },
-        .image_with_usemap = [](void* context, Layout::BegunRead const*, u32 style_node) -> DOM::Node const* {
-            auto& document = *static_cast<Document*>(context);
-            auto* image_element = as_if<HTML::HTMLImageElement>(DOM::NodeIdentity::of_style_node(CSS::StyleNodeID { style_node }).resolve(document).ptr());
-            if (!image_element || !image_element->has_attribute(HTML::AttributeNames::usemap))
-                return nullptr;
-            return image_element; },
     };
 }
 
