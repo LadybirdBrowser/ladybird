@@ -298,7 +298,7 @@ missing import: LinkError: 42 is not a function (evaluated from '[wasm import ob
   Error.isError: true
   name: LinkError, message: "42 is not a function (evaluated from '[wasm import object][\"f\"]')"
   stack head: LinkError: 42 is not a function (evaluated from '[wasm import object]["f"]')
-  stack frames: Instance > <script> > thrownBy > <script> > <script> > <unknown> > <unknown>
+  stack frames: Instance > <script> > thrownBy > <script> > <unknown> > <unknown>
 rejected instantiate: LinkError: undefined is not a function (evaluated from '[wasm import object]["f"]')
   own keys: message
   prototype is LinkError.prototype: true
@@ -308,7 +308,7 @@ rejected instantiate: LinkError: undefined is not a function (evaluated from '[w
   Error.isError: true
   name: LinkError, message: "undefined is not a function (evaluated from '[wasm import object][\"f\"]')"
   stack head: LinkError: undefined is not a function (evaluated from '[wasm import object]["f"]')
-  stack frames: <unknown> > <script> > <script> > <unknown> > <unknown>
+  stack frames: <unknown> > <script> > <unknown> > <unknown>
 trapping start function: RuntimeError: Wasm execution trapped (WIP): unreachable
   own keys: message
   prototype is RuntimeError.prototype: true
@@ -318,7 +318,7 @@ trapping start function: RuntimeError: Wasm execution trapped (WIP): unreachable
   Error.isError: true
   name: RuntimeError, message: "Wasm execution trapped (WIP): unreachable"
   stack head: RuntimeError: Wasm execution trapped (WIP): unreachable
-  stack frames: Instance > <script> > thrownBy > <script> > <script> > <unknown> > <unknown>
+  stack frames: Instance > <script> > thrownBy > <script> > <unknown> > <unknown>
 trap: RuntimeError
   own keys: message
   prototype is RuntimeError.prototype: true
@@ -327,5 +327,5 @@ trap: RuntimeError
   Object.prototype.toString: [object Error]
   Error.isError: true
   name: RuntimeError, message is a string: true
-  stack frames: 0 > <script> > thrownBy > <script> > <script> > <unknown> > <unknown>
+  stack frames: 0 > <script> > thrownBy > <script> > <unknown> > <unknown>
 invalid module in another realm: prototype is that realm's CompileError.prototype: true
