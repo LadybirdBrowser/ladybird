@@ -933,19 +933,16 @@ impl<'a> Scratch<'a> {
                 &scratch.ancestors.filter,
                 &mut scratch.revalidation_matches,
             );
-            let (record, identity) =
-                scratch
-                    .sharing
-                    .find(&state.projection, context.records, node, key, facts, || {
-                        if have_matches {
-                            return Some(super::sharing::revalidation_of(context.index, &scratch.matches));
-                        }
-                        revalidation_matches.clear();
-                        matcher
-                            .match_revalidation_entries(node, facts, filter, revalidation_matches)
-                            .ok()
-                            .map(|()| super::sharing::revalidation_of(context.index, revalidation_matches))
-                    })?;
+            let (record, identity) = scratch.sharing.find(state, context.records, node, key, facts, || {
+                if have_matches {
+                    return Some(super::sharing::revalidation_of(context.index, &scratch.matches));
+                }
+                revalidation_matches.clear();
+                matcher
+                    .match_revalidation_entries(node, facts, filter, revalidation_matches)
+                    .ok()
+                    .map(|()| super::sharing::revalidation_of(context.index, revalidation_matches))
+            })?;
             let matches = context.records.insert_shared(node, record, identity);
             if let Some(before) = &matched_before {
                 scratch.backing_elements_moved = Self::moves_backing_elements(

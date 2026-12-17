@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    main { color: black; }
+    :is([data-level="one" i], [data-level="2"]) span { color: green; }
+    div:not([|data-level]) span { padding-left: 1px; }
+    [DATA-LEVEL="one" s] span { padding-left: 2px; }
+    [*|data-level="special"] span { color: blue; }
+</style>
+<main>
+    <div data-level="one"><span></span></div>
+    <div data-level="one" data-active><span></span></div>
+    <div data-level="ONE"><span></span></div>
+    <div data-level="2"><span></span></div>
+    <div data-level=""><span></span></div>
+    <div><span></span></div>
+    <div><span></span></div>
+</main>
+<script>
+    test(() => {
+        const container = document.querySelector("main");
+        function checkLabels() {
+            for (const row of container.children) {
+                const style = getComputedStyle(row.firstChild);
+                println(`${JSON.stringify(row.getAttribute("data-level"))}: ${style.color} ${style.paddingLeft}`);
+            }
+        }
+
+        container.lastElementChild.setAttributeNS("urn:test", "x:data-level", "special");
+        checkLabels();
+
+        // Start testing an attribute that previously had no effect on sharing.
+        const sheet = document.querySelector("style").sheet;
+        sheet.insertRule("[data-active] > span { padding-left: 3px; }", sheet.cssRules.length);
+        container.firstElementChild.removeAttribute("data-level");
+        container.lastElementChild.removeAttributeNS("urn:test", "data-level");
+        checkLabels();
+    });
+</script>
