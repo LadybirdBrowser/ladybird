@@ -3513,20 +3513,16 @@ impl<'pass> BlockFormattingContext<'pass> {
     /// A block laid out in this flow takes the available width even in the presence of floats.
     /// With plain auto width and no limits, its margins and the remainder determine both its
     /// size and its position, without measuring any contents.
-    fn place_auto_width_block(
+    fn auto_width_block_inline_space(
         &self,
-        child: ChildSizedHere<'_>,
+        node: Node,
+        facts: &NodeFacts<'_>,
         containing_block: Node,
         input: &LayoutInput,
-        content_block_offset: CssPixels,
-    ) -> Option<InFlowBoxPlacement> {
-        use fragment_tree::SizeHeld;
-        let cells = child.cells_laid_out_here()?;
+    ) -> Option<CssPixels> {
         let AvailableSize::Definite(available) = input.available_space.inline_size else {
             return None;
         };
-        let node = child.node;
-        let facts = self.facts(node);
         let style = facts.style();
         if !sizing_context::is_plain_auto(style.width())
             || !sizing_context::is_plain_auto(style.min_width())
@@ -3551,6 +3547,16 @@ impl<'pass> BlockFormattingContext<'pass> {
             return None;
         }
 
+        Some(available)
+    }
+
+    fn place_auto_width_block(
+        cells: &Cell<used_values::RootInputCells>,
+        style: StyleValues<'_>,
+        available: CssPixels,
+        content_block_offset: CssPixels,
+    ) -> InFlowBoxPlacement {
+        use fragment_tree::SizeHeld;
         let mut metrics = cells.get();
         metrics.resolve_horizontal_box_model(&style, available);
         // As in the general constraint equation, auto margins resolve to zero.
@@ -3565,11 +3571,11 @@ impl<'pass> BlockFormattingContext<'pass> {
         metrics.set_content_inline_size(content_inline_size);
         metrics.note_size_follows_layout_input(SizeHeld::INLINE.with(SizeHeld::INLINE_BESIDE_FLOATS), true);
         cells.set(metrics);
-        Some(InFlowBoxPlacement {
+        InFlowBoxPlacement {
             content_inline_offset,
             content_inline_size,
             content_block_offset,
-        })
+        }
     }
 
     /// Finds where `sized_child`, a block-level box of this flow, goes from `content_block_offset` on, past the floats
@@ -3583,11 +3589,6 @@ impl<'pass> BlockFormattingContext<'pass> {
         content_block_offset: CssPixels,
         containing_block_rect_in_root_now: CssPixelRect,
     ) -> InFlowBoxPlacement {
-        if let Some(placement) =
-            self.place_auto_width_block(sized_child, block_container.node, input, content_block_offset)
-        {
-            return placement;
-        }
         let node = sized_child.node;
         let available_space = input.available_space;
         let content_position_in_root_now = |content_block_offset: CssPixels| FfiCssPixelPoint {
@@ -5327,14 +5328,22 @@ impl<'pass> BlockFormattingContext<'pass> {
             self.block_offset_adjustment_from_pending_ancestor_block_start_margins(node),
         );
 
-        let mut placement = self.place_in_flow_box_past_floats(
-            sized_child,
-            block_container,
-            &input,
-            content_block_offset_before_floats,
-            &mut containing_block_rect_in_root_now,
-            &mut top_margins_before_child,
-        );
+        // An auto-width block in this flow goes at the original block offset. Only a
+        // box that can move down has to check whether it left the top margin group.
+        let mut placement = if let Some(cells) = sized_child.cells_laid_out_here()
+            && let Some(available) = self.auto_width_block_inline_space(node, &facts, block_container.node, &input)
+        {
+            Self::place_auto_width_block(cells, style, available, content_block_offset_before_floats)
+        } else {
+            self.place_in_flow_box_past_floats(
+                sized_child,
+                block_container,
+                &input,
+                content_block_offset_before_floats,
+                &mut containing_block_rect_in_root_now,
+                &mut top_margins_before_child,
+            )
+        };
         let content_position_in_root_now = |content_block_offset: CssPixels| FfiCssPixelPoint {
             x: containing_block_rect_in_root_now.x,
             y: containing_block_rect_in_root_now.y + content_block_offset,
