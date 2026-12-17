@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    textarea, div { display: block; font: 16px/24px monospace; white-space: pre-wrap; padding: 0; border: 0; }
+</style>
+<textarea rows="4">one
+two
+
+four</textarea>
+<div contenteditable>one
+two
+
+four</div>
+<script>
+    test(() => {
+        for (const field of document.querySelectorAll("textarea, div")) {
+            field.focus();
+            for (const row of [3, 1, 0, 2]) {
+                const offset = [1, 5, 8, 10][row];
+                if (field instanceof HTMLTextAreaElement)
+                    field.setSelectionRange(offset, offset);
+                else
+                    getSelection().collapse(field.firstChild, offset);
+
+                const carets = internals.dumpDisplayList().split("\n").filter(line => line.includes("PaintCaret"));
+                const top = field.getBoundingClientRect().top + row * 24;
+                const rect = internals.currentCaretRect();
+                println(`${field.localName} row ${row}: ${carets.length} caret, on target row: ${rect.top >= top && rect.bottom <= top + 24}`);
+            }
+        }
+    });
+</script>
