@@ -1,0 +1,10 @@
+Ladybird advances through the source in order, preserving the text
+between tokens. Blink’s HTMLViewSourceParser::PumpTokenizer() passes
+each token’s source to HTMLViewSourceDocument::AddSource(). Gecko’s
+nsHtml5Highlighter::FlushChars() emits the range since the last
+flush, splitting it at line breaks.
+
+WebKit’s Web Inspector presents source in a text editor instead.
+SourceCodeTextEditor._populateWithContent() gives the editor the
+whole string and sets its MIME type. These comparisons are from
+source inspection. The change keeps Ladybird’s own markup intact.
