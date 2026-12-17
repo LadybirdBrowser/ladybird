@@ -1172,22 +1172,21 @@ impl<'tree> Commit<'_, 'tree> {
         }
     }
 
-    fn committed_containing_block(
-        &self,
-        node: formatting_context::Node,
-        link: Option<&fragment_tree::FragmentLink>,
-    ) -> NodeSlotId {
-        match link.map(|link| link.placement.containing_block) {
+    fn committed_containing_block(&self, node: formatting_context::Node) -> NodeSlotId {
+        match self
+            .arena()
+            .with_committed_fragment_link(node, |link| link.map(|link| link.placement.containing_block))
+        {
             Some(containing_block) if !containing_block.is_invalid() => containing_block,
             _ => self.arena().containing_block_by_walking_ancestors(node),
         }
     }
 
-    fn stamp_containing_block(&mut self, node: formatting_context::Node, link: Option<&fragment_tree::FragmentLink>) {
+    fn stamp_containing_block(&mut self, node: formatting_context::Node) {
         if !self.arena().paintable_row_is_populated(node) {
             return;
         }
-        let containing_block = self.committed_containing_block(node, link);
+        let containing_block = self.committed_containing_block(node);
         let arena = self.arena_mut();
         let mut paintable_rows = arena.paintable_rows_mut();
         let containing_block = if paintable_rows.paintable_row_is_populated(containing_block) {
@@ -1367,8 +1366,7 @@ impl<'tree> Commit<'_, 'tree> {
             if !self.arena().slot_is_live(node) {
                 continue;
             }
-            let link = self.arena().with_committed_fragment_link(node, |link| link.cloned());
-            self.stamp_containing_block(node, link.as_ref());
+            self.stamp_containing_block(node);
         }
         for (node, inputs) in std::mem::take(&mut self.out_of_flow_boxes) {
             if !self.arena().slot_is_live(node)
