@@ -1896,7 +1896,7 @@ impl<'pass> BlockFormattingContext<'pass> {
     }
 
     fn containing_block(&self, node: Node) -> Node {
-        self.run.pass.in_flow_containing_block(node)
+        self.run.in_flow_containing_block(node)
     }
 
     /// The boxes among the children of `node`.
