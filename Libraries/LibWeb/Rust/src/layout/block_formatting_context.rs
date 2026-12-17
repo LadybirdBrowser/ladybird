@@ -3585,6 +3585,25 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
     }
 
+    fn initial_block_cells(
+        &self,
+        node: Node,
+        sizing: &InFlowBlockSizing,
+        input: &LayoutInput,
+    ) -> Cell<used_values::RootInputCells> {
+        // For a block sized directly on both axes, the only initial size could
+        // be a tentative inline size. Placement writes the actual inline size
+        // before any contents can read it. The vertical sides are resolved separately.
+        if sizing.auto_width_basis.is_some() && sizing.sizes_to_contents {
+            return Cell::default();
+        }
+        Cell::new(used_values::cells_before_sizing(
+            &self.run.pass,
+            node,
+            input.containing_block_constraints,
+        ))
+    }
+
     fn place_auto_width_block(
         cells: &Cell<used_values::RootInputCells>,
         style: StyleValues<'_>,
@@ -4954,11 +4973,6 @@ impl<'pass> BlockFormattingContext<'pass> {
         let block_container_inline_size = block_container.cells.content_inline_size;
         // NB: A child with a formatting context of its own is sized in these cells ahead of its run, which takes them.
         //     A box without one is laid out in them.
-        let cells_of_child = Cell::new(used_values::cells_before_sizing(
-            &self.run.pass,
-            node,
-            input.containing_block_constraints,
-        ));
         let has_independent_formatting_context =
             formatting_context::formatting_context_type_created_by_box(facts).is_some();
         let sizing = if has_independent_formatting_context || !facts.is_block_container() {
@@ -4966,6 +4980,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         } else {
             self.in_flow_block_sizing(node, &facts, block_container.node, &input)
         };
+        let cells_of_child = self.initial_block_cells(node, &sizing, &input);
         let sized_child = if has_independent_formatting_context {
             ChildSizedHere::ahead_of_its_run(node, &cells_of_child)
         } else {
@@ -5999,17 +6014,14 @@ impl<'pass> BlockFormattingContext<'pass> {
         input: LayoutInput,
         containing_block_position_in_root: FfiCssPixelPoint,
     ) -> OutcomeOfChildLaidOutAhead {
-        let cells_of_child = Cell::new(used_values::cells_before_sizing(
-            &self.run.pass,
-            node,
-            input.containing_block_constraints,
-        ));
+        let facts = self.facts(node);
+        let sizing = self.in_flow_block_sizing(node, &facts, block_container.node, &input);
+        let cells_of_child = self.initial_block_cells(node, &sizing, &input);
         let sized_child = ChildSizedHere::laid_out_in(node, &cells_of_child);
         let _percentage_block_size_dependency_tracking = self
             .run
             .state
             .track_percentage_block_size_dependency_while_laying_out(node);
-        let facts = self.facts(node);
         self.resolve_vertical_box_model_metrics(
             sized_child,
             facts.style(),
@@ -6021,7 +6033,6 @@ impl<'pass> BlockFormattingContext<'pass> {
             facts.has_quirky_block_start_margin(),
         );
         self.margin_state_mut().update_open_top_margin_group();
-        let sizing = self.in_flow_block_sizing(node, &facts, block_container.node, &input);
         if !sizing.sizes_to_contents {
             self.resolve_block_size_known_ahead_of_contents(sized_child, &facts, &input);
         }
