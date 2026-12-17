@@ -92,6 +92,8 @@ struct MouseEventData {
     i16 button { 0 };
     u16 buttons { 0 };
     u16 modifiers { 0 };
+    // Whether script of a world other than the main one created the event.
+    bool created_in_isolated_world { false };
 
     bool ctrl_key() const { return modifiers & Ctrl; }
     bool shift_key() const { return modifiers & Shift; }
