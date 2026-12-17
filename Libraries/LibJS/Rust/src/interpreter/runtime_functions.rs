@@ -25,6 +25,10 @@ impl SlowPathControl {
     /// Leave the interpreter.
     pub const EXIT: Self = Self(-1);
 
+    /// A slow path pushed a new inline frame. The interpreter and native callers each start
+    /// the frame themselves, with their own return and exception handling.
+    pub const ENTER_FRAME: Self = Self(1 << 33);
+
     /// Continue in the same frame at `next_pc`, after storing the slow path's outputs into the frame.
     pub fn continue_at(next_pc: u32) -> Self {
         Self((1 << Self::SAME_FRAME_BIT) | i64::from(next_pc))

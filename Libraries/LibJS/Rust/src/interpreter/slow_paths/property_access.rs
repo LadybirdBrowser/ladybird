@@ -13,7 +13,7 @@ use ak::Utf16FlyString;
 use libjs_abi::PutKind;
 use libjs_abi::value as nan_box;
 
-use super::{feedback, strict_at, throw_error};
+use super::{calls, feedback, strict_at, throw_error};
 use crate::bytecode::executable::{
     KeyedPropertyLookup, KeyedPropertyLookupCache, ObjectPropertyIteratorCache, ObjectPropertyIteratorCacheData,
     ObjectPropertyIteratorFastPath, PropertyLookupCache, PropertyLookupCacheEntry, PropertyLookupCacheEntryType,
@@ -22,7 +22,7 @@ use crate::bytecode::feedback::keyed_feedback_bits;
 use crate::bytecode::op;
 use crate::bytecode::operand::{NO_CACHE_INDEX, UNCACHED_SITE};
 use crate::bytecode::property_access::{
-    self, GetByIdMode, Strict, base_object_for_get, get_by_value_with_keyed_cache, get_cached_property_value,
+    self, GetByIdMode, Strict, base_object_for_get, call_cached_getter, get_by_value_with_keyed_cache,
     get_with_property_lookup_cache, object_can_cache_property_additions, property_addition_is_cacheable,
     put_by_property_key, throw_if_nullish_put_base,
 };
@@ -137,6 +137,7 @@ fn accessor_entry(cache: &PropertyLookupCache, object: Gc<Object>) -> Option<&Pr
     entries.iter().find(|entry| entry.shape.get() == Some(shape))
 }
 
+#[inline(always)]
 pub fn get_by_id_cached_accessor(
     vm: &Vm,
     pc: u32,
@@ -154,12 +155,41 @@ pub fn get_by_id_cached_accessor(
     let value = holder.get_direct(entry.property_offset);
     assert!(value.is_accessor());
     // NB: The lookup without the cache gives a property that holds a shared accessor one of its own.
-    let result = if property_access::is_shared_accessor(value) {
-        get_by_id_impl(vm, instruction, values.base)
-    } else {
-        get_cached_property_value(vm, value, Value::from_object(object))
-    };
-    values.dst = asm_try!(vm, pc, result);
+    if property_access::is_shared_accessor(value) {
+        return get_by_id(vm, pc, instruction, values);
+    }
+    let getter = value.as_accessor().getter(vm);
+    if let Some(getter) = getter {
+        if entry.prototype.is_none()
+            && let Some(slot) = accessor_entry(cache, object)
+        {
+            slot.getter.set(Some(getter));
+        }
+        if let Some(function) = as_ecmascript_function_object(getter)
+            && function.can_inline_call()
+            && vm.is_in_current_realm(function.as_function_object_gc())
+        {
+            // NB: Stack traces show the caller at its program counter.
+            vm.running_execution_context_ref().program_counter.set(pc);
+            if vm
+                .push_inline_frame(
+                    function,
+                    function.inline_call_executable(),
+                    &[],
+                    pc + instruction.length(),
+                    instruction.dst.0.into(),
+                    Value::from_object(object),
+                    None,
+                    false,
+                )
+                .is_some()
+            {
+                return calls::start_inline_frame(vm);
+            }
+        }
+    }
+
+    values.dst = asm_try!(vm, pc, call_cached_getter(vm, getter, Value::from_object(object)));
     feedback::record_cache_value(vm, instruction.cache, values.dst);
     SlowPathControl::continue_at(pc + op::GetById::LENGTH)
 }
@@ -1565,52 +1595,6 @@ fn try_put_by_value_holey_array_impl(values: &op::PutByValueValues) -> bool {
 
     array.indexed_put(index, values.src, DEFAULT_ATTRIBUTES);
     true
-}
-
-pub fn try_inline_get_by_id_accessor(vm: &Vm, pc: u32, instruction: &op::GetById, values: &op::GetByIdValues) -> bool {
-    let object = values.base.as_object();
-    let executable = vm.current_executable();
-    let cache = executable.property_lookup_cache(instruction.cache as usize);
-    let entry = accessor_entry(cache, object)
-        .expect("the interpreter found the accessor through the cache")
-        .get();
-
-    let holder = entry.prototype.unwrap_or(object);
-    let value = holder.get_direct(entry.property_offset);
-    assert!(value.is_accessor());
-    if property_access::is_shared_accessor(value) {
-        return false;
-    }
-    let Some(getter) = value.as_accessor().getter(vm) else {
-        return false;
-    };
-    if entry.prototype.is_none()
-        && let Some(slot) = accessor_entry(cache, object)
-    {
-        slot.getter.set(Some(getter));
-    }
-
-    let Some(getter_function) = as_ecmascript_function_object(getter) else {
-        return false;
-    };
-
-    if !getter_function.can_inline_call() || !vm.is_in_current_realm(getter_function.as_function_object_gc()) {
-        return false;
-    }
-
-    // NB: Stack traces show the caller at its program counter.
-    vm.running_execution_context_ref().program_counter.set(pc);
-    vm.push_inline_frame(
-        getter_function,
-        getter_function.inline_call_executable(),
-        &[],
-        pc + instruction.length(),
-        instruction.dst.0.into(),
-        Value::from_object(object),
-        None,
-        false,
-    )
-    .is_some()
 }
 
 // Fast cache-only PutById. Returns whether the cache handled the put; if not, the caller uses the full slow path.

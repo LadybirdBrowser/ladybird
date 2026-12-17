@@ -3250,19 +3250,7 @@ handler GetById(
     };
 
     let invoke_accessor_slow = || @cold {
-        guard call_interp(asm_try_inline_get_by_id_accessor) == 0 else {
-            call_slow_path(get_by_id_cached_accessor);
-        };
-        let inline_vm = current_vm();
-        exec_ctx = inline_vm.running_execution_context;
-        assert(exec_ctx != 0);
-        values = exec_ctx.slots;
-        let inline_executable = exec_ctx.executable;
-        assert(inline_executable != 0);
-        pb = inline_executable.bytecode_data;
-        switch_dispatch_table(inline_executable);
-        pc = 0;
-        goto_handler(pc);
+        call_slow_path(get_by_id_cached_accessor);
     };
 
     let invoke_accessor = |accessor_value: Value, receiver_object: Object, property_cache: PropertyLookupCache| @cold {

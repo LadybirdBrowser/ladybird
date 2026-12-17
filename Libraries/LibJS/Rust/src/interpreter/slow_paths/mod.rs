@@ -67,8 +67,8 @@ pub(crate) use property_access::{
     get_private_by_id, has_private_id, init_object_literal_property, new_object, new_object_with_no_prototype,
     object_property_iterator_next, put_by_id, put_by_id_with_this, put_by_spread, put_by_value, put_by_value_from_jit,
     put_by_value_uncached, put_by_value_with_this, put_private_by_id, try_get_by_id_cache_on_primitive,
-    try_get_by_value_cache, try_get_by_value_typed_array, try_inline_get_by_id_accessor, try_put_by_id_cache,
-    try_put_by_value_cache, try_put_by_value_holey_array, try_put_by_value_typed_array,
+    try_get_by_value_cache, try_get_by_value_typed_array, try_put_by_id_cache, try_put_by_value_cache,
+    try_put_by_value_holey_array, try_put_by_value_typed_array,
 };
 
 /// Values lent by their storage.
