@@ -683,25 +683,17 @@ fn to_flat_string(text: &[u16]) -> ak::Utf16String {
     ak::Utf16String::from_utf16(&strip_and_collapse_ascii_whitespace(text))
 }
 
-/// The accessible name of the node, as the raw word of a reference to a string that passes to the caller. C++ passes
-/// the context of the computation, which the hooks read, and where given, `used_title` learns whether the title of the
-/// node supplied its name.
+/// The accessible name of `node`, and whether its title supplied it, where `context` is the context of the computation
+/// that C++ began, which the hooks read.
 /// https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_accessible_name(
-    node: &NodeCell,
+pub(crate) fn accessible_name(
+    main_thread: &mut MainThread<'_>,
     context: *const c_void,
+    node: NodeRef,
     should_compute_role: bool,
-    used_title: Option<&mut bool>,
-) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+) -> (ak::Utf16String, bool) {
     let mut computation = Computation {
-        main_thread: &mut main_thread,
+        main_thread,
         context,
         visited_nodes: HashSet::new(),
     };
@@ -713,35 +705,26 @@ pub unsafe extern "C" fn rust_html_accessible_name(
     // User agents MUST compute an accessible name using the rules outlined below in the section titled Accessible Name and Description Computation.
     let mut name_used_title = false;
     let name = computation.name_or_description(node, IsDescendant::No, should_compute_role, Some(&mut name_used_title));
-    if let Some(used_title) = used_title {
-        *used_title = name_used_title;
-    }
-    to_flat_string(&name).into_raw()
+    (to_flat_string(&name), name_used_title)
 }
 
-/// The accessible description of the node, as the raw word of a reference to a string that passes to the caller. C++
-/// passes the context of the computation, which the hooks read, and whether the title of the node supplied its name.
+/// The accessible description of `node`, given whether its title supplied its name, where `context` is the context of
+/// the computation that C++ began, which the hooks read.
 /// https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_description
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_accessible_description(
-    node: &NodeCell,
+pub(crate) fn accessible_description(
+    main_thread: &mut MainThread<'_>,
     context: *const c_void,
+    node: NodeRef,
     name_used_title: bool,
-) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+) -> ak::Utf16String {
     // If aria-describedby is present, user agents MUST compute the accessible description by concatenating the text alternatives for elements referenced by an aria-describedby attribute on the current element.
     // The text alternatives for the referenced elements are computed using a number of methods, outlined below in the section titled Accessible Name and Description Computation.
     if !node.is_element() {
-        return ak::Utf16String::default().into_raw();
+        return ak::Utf16String::default();
     }
 
     let mut computation = Computation {
-        main_thread: &mut main_thread,
+        main_thread,
         context,
         visited_nodes: HashSet::new(),
     };
@@ -780,11 +763,11 @@ pub unsafe extern "C" fn rust_html_accessible_description(
         })
     };
     if let Some(builder) = builder {
-        return to_flat_string(&builder).into_raw();
+        return to_flat_string(&builder);
     }
 
     if let Some(description) = computation.step(node, AccessibleNameStep::AriaDescription) {
-        return to_flat_string(&to_vec(&description)).into_raw();
+        return to_flat_string(&to_vec(&description));
     }
     // https://www.w3.org/TR/html-aam-1.0/#accdesc-computation
     // 3. Otherwise, use the flat string of the title attribute if it was not used as the accessible name for the element.
@@ -792,7 +775,27 @@ pub unsafe extern "C" fn rust_html_accessible_description(
         && node.class_id() == NodeClassId::HTMLButtonElement
         && let Some(title) = computation.attribute_value(node, "title")
     {
-        return to_flat_string(&title).into_raw();
+        return to_flat_string(&title);
     }
-    ak::Utf16String::default().into_raw()
+    ak::Utf16String::default()
+}
+
+/// The accessible name of the node, as the raw word of a reference to a string that passes to the caller. C++ passes
+/// the context of the computation, which the hooks read.
+/// https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_accessible_name(
+    node: &NodeCell,
+    context: *const c_void,
+    should_compute_role: bool,
+) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+    accessible_name(&mut main_thread, context, node, should_compute_role)
+        .0
+        .into_raw()
 }

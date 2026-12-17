@@ -146,7 +146,7 @@ class PasswordFieldTests(AccessibilityBridgeTestCase):
         self.assertEqual(Atspi.Text.get_text(username, 0, -1), "ada")
 
     def test_unnamed_password_field_is_exposed(self):
-        """A password input nothing names is in the tree too — Element::include_in_accessibility_tree() keeps it, since
+        """A password input nothing names is in the tree too — include_in_accessibility_tree() keeps it, since
         the empty role HTML-AAM gives it would otherwise leave it out — with the same role and the same masking."""
         unnamed = wait_for_descendant_by_role(self.doc, Atspi.Role.PASSWORD_TEXT, name="")
         self.assertIsNotNone(unnamed, "an unnamed password input isn't exposed with the password text role")

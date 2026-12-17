@@ -27,6 +27,7 @@ mod shorthand;
 
 use crate::css::css_enums::keyword;
 use crate::css::css_tokenizer::TokenizerInput;
+use crate::css::display::FfiDisplay;
 use crate::css::parser::component_value::{ComponentSerializationMode, serialize_component_values_into};
 pub(crate) use declarations::{serialize_a_css_declaration_block, shorthand_value_of_longhands};
 
@@ -991,7 +992,7 @@ pub(crate) fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData,
         }
         StyleValueData::Calculated { .. } => serialize_calculated(sink, value, mode),
         StyleValueData::Display { raw } => {
-            serialize_display(sink, *raw);
+            serialize_display(sink, FfiDisplay::from_raw(*raw));
         }
         StyleValueData::ColorScheme(color_scheme_payload) => {
             let ColorSchemePayload {
@@ -3292,12 +3293,18 @@ fn push_escaped_for_json(sink: &mut TextSink, units: &StringUnits) {
     }
 }
 
-/// Port of Web::CSS::Display::to_string, including to_keyword's short-form precedence.
-fn serialize_display(sink: &mut TextSink, raw: u32) {
-    use crate::css::css_enums::{display_box, display_inside, display_internal, display_outside};
-    use crate::css::display::{DISPLAY_TAG_BOX, DISPLAY_TAG_INTERNAL, FfiDisplay};
+/// `display` serialized, as getComputedStyle() serializes it.
+pub(crate) fn display_to_string(display: FfiDisplay) -> ak::Utf16String {
+    let mut sink = TextSink::new();
+    serialize_display(&mut sink, display);
+    sink.into_utf16_string()
+}
 
-    let display = FfiDisplay::from_raw(raw);
+/// Port of Web::CSS::Display::to_string, including to_keyword's short-form precedence.
+fn serialize_display(sink: &mut TextSink, display: FfiDisplay) {
+    use crate::css::css_enums::{display_box, display_inside, display_internal, display_outside};
+    use crate::css::display::{DISPLAY_TAG_BOX, DISPLAY_TAG_INTERNAL};
+
     match display.tag {
         DISPLAY_TAG_BOX => sink.push_ascii(display_box::NAMES[display.box_value as usize]),
         DISPLAY_TAG_INTERNAL => sink.push_ascii(display_internal::NAMES[display.internal as usize]),

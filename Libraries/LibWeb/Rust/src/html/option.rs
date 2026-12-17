@@ -768,30 +768,3 @@ pub unsafe extern "C" fn rust_html_option_set_selected(option: &NodeCell, select
     let (mut main_thread, option) = unsafe { main_thread_and_node(option) };
     set_selected(&mut main_thread, option, selected);
 }
-
-/// What C++ asks of an option element, see rust_html_option_string().
-#[expect(dead_code, reason = "C++ constructs the variants")]
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OptionString {
-    /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-text
-    Text,
-    /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-label
-    IdlLabel,
-}
-
-/// The string `string` of `option`, as the raw word of a reference to it, which passes to the caller.
-///
-/// # Safety
-///
-/// The element must be a live option element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_option_string(option: &NodeCell, string: OptionString) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, option) = unsafe { main_thread_and_node(option) };
-    let string = match string {
-        OptionString::Text => text(&main_thread, option),
-        OptionString::IdlLabel => label(&main_thread, option),
-    };
-    string.into_raw()
-}

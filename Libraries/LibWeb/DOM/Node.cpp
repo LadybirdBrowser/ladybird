@@ -36,7 +36,7 @@
 #include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
-#include <LibWeb/DOM/AccessibilityTreeNode.h>
+#include <LibWeb/DOM/AccessibilityTree.h>
 #include <LibWeb/DOM/Attr.h>
 #include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/DOM/CDATASection.h>
@@ -2148,169 +2148,6 @@ void Node::set_needs_layout_update(SetNeedsLayoutReason reason)
     mark_box(marks);
 }
 
-// Visits the assigned nodes of a slot, if it has any. Kept out of line, so that only a slot's level of the accessibility
-// tree build incurs the stack space of the copy.
-template<typename Callback>
-NEVER_INLINE static bool for_each_assigned_node_for_accessibility(HTML::HTMLSlotElement& slot, Callback& callback)
-{
-    HTML::assign_slottables_if_needed(slot);
-    // NB: The walk can update layout, which can assign the slottables again, so it goes over a copy.
-    GC::RootVector<GC::Ref<Node>> assigned_nodes;
-    for (auto const& assigned_node : HTML::assigned_nodes_internal(slot))
-        assigned_nodes.append(*assigned_node);
-    for (auto assigned_node : assigned_nodes)
-        callback(*assigned_node);
-    return !assigned_nodes.is_empty();
-}
-
-// Visits the children an accessibility subtree is built from, those of the flat tree: A shadow host's come from its
-// shadow root, and a slot's are its assigned nodes when it has any. A user agent shadow root stays out, since its host
-// is exposed as the one control it draws.
-template<typename Callback>
-static void for_each_flat_tree_child_for_accessibility(Node& node, Callback callback)
-{
-    if (auto* element = as_if<Element>(node)) {
-        if (auto shadow_root = element->shadow_root(); shadow_root && !shadow_root->is_user_agent_internal()) {
-            shadow_root->for_each_child([&](Node& child) {
-                callback(child);
-                return IterationDecision::Continue;
-            });
-            return;
-        }
-        if (auto* slot = as_if<HTML::HTMLSlotElement>(*element); slot && for_each_assigned_node_for_accessibility(*slot, callback))
-            return;
-    }
-    node.for_each_child([&](Node& child) {
-        callback(child);
-        return IterationDecision::Continue;
-    });
-}
-
-void Node::build_accessibility_tree(AccessibilityTreeNode& parent)
-{
-    // NB: What the walk computes for the nodes before this one, such as roles and accessible names, can leave layout
-    //     out of date, and this node's checks read it. Only layout known to be stale is updated, as asking per node
-    //     must stay cheap on a large tree.
-    if (document().layout_is_known_stale())
-        document().update_layout(UpdateLayoutReason::InspectAccessibilityTree);
-
-    if (is_uninteresting_whitespace_node())
-        return;
-
-    // The walk reads what renders, as its own read of the render state.
-    Layout::ForcedReadScope read { document() };
-
-    if (is_document()) {
-        auto* document = static_cast<DOM::Document*>(this);
-        auto* document_element = document->document_element();
-        if (document_element && document_element->include_in_accessibility_tree()) {
-            parent.set_value(document_element);
-            for_each_flat_tree_child_for_accessibility(*document_element, [&parent](DOM::Node& child) {
-                child.build_accessibility_tree(parent);
-            });
-        }
-    } else if (is_element()) {
-        auto const* element = static_cast<DOM::Element const*>(this);
-
-        if (is<HTML::HTMLScriptElement>(element) || is<HTML::HTMLStyleElement>(element))
-            return;
-
-        if (element->include_in_accessibility_tree()) {
-            auto current_node = AccessibilityTreeNode::create(this);
-            parent.append_child(current_node.ptr());
-
-            // HTMLSelectElement renders its options inside a shadow-DOM popup; the option elements themselves have no
-            // layout_node when the popup is closed — so the usual exclude-from-accessibility check (which bails for
-            // elements without a layout_node) would skip them. Therefore, we visit the select's children directly here,
-            // applying only the exclusions that don't depend on layout. And we walk the children rather than calling
-            // list_of_options(), which would flatten the options and lose the grouping an optgroup carries.
-            if (is<HTML::HTMLSelectElement>(*element)) {
-                auto is_excluded = [](DOM::Element const& child) {
-                    return child.is_aria_hidden() || child.has_attribute(HTML::AttributeNames::hidden);
-                };
-                auto append_option = [&](HTML::HTMLOptionElement& option, AccessibilityTreeNode& into) {
-                    if (!is_excluded(option))
-                        into.append_child(AccessibilityTreeNode::create(&option).ptr());
-                };
-
-                for_each_child([&](DOM::Node& child) {
-                    if (auto* option = as_if<HTML::HTMLOptionElement>(child)) {
-                        append_option(*option, *current_node);
-                    } else if (auto* group = as_if<HTML::HTMLOptGroupElement>(child)) {
-                        if (is_excluded(*group))
-                            return IterationDecision::Continue;
-                        auto group_node = AccessibilityTreeNode::create(group);
-                        current_node->append_child(group_node.ptr());
-                        group->for_each_child([&](DOM::Node& group_child) {
-                            if (auto* option = as_if<HTML::HTMLOptionElement>(group_child))
-                                append_option(*option, *group_node);
-                            return IterationDecision::Continue;
-                        });
-                    }
-                    return IterationDecision::Continue;
-                });
-            } else {
-                for_each_flat_tree_child_for_accessibility(*this, [&current_node](DOM::Node& child) {
-                    child.build_accessibility_tree(*current_node);
-                });
-            }
-        } else {
-            if (document().layout_is_known_stale())
-                document().update_layout(UpdateLayoutReason::InspectAccessibilityTree);
-
-            // A display:contents element has no box of its own, but its children can still render.
-            // https://www.w3.org/TR/wai-aria-1.2/#tree_exclusion
-            // The following elements are not exposed via the accessibility API and user agents MUST NOT include them
-            // in the accessibility tree: Elements, including their descendent elements, that have host language
-            // semantics specifying that the element is not displayed, such as CSS display:none, visibility:hidden, or
-            // the HTML hidden attribute.
-            if ((!element->layout_node(read) && !element->has_display_contents()) || element->is_aria_hidden())
-                return;
-
-            auto const* inherited_values = element->style_inherited_set_values();
-            auto is_visibility_hidden = inherited_values
-                && CSS::visibility_from_inherited_bits(inherited_values->bits) != CSS::Visibility::Visible;
-
-            // An excluded element's children are flattened into its parent, each under its own checks.
-            //
-            // AD-HOC: The tree-exclusion text above lists visibility:hidden with display:none, descendants
-            // included. But visibility is inherited, and a descendant that sets it back to visible renders — so a
-            // visibility:hidden element is excluded on its own account (Element::exclude_from_accessibility_tree())
-            // while each element child gets its own check here; only its text children, which can't override it,
-            // stay out. Gecko (nsAccessibilityService::CreateAccessible creates no accessible for an invisible
-            // frame but doesn't mark the subtree hidden), WebKit (AccessibilityObject::defaultObjectInclusion
-            // ignores the hidden object, and its ancestor walk checks display:none only, since visibility:visible
-            // cancels out visibility:hidden) and Blink (AXObject::ComputeIsHiddenViaStyle judges each object by its
-            // own style, with static text taking its parent's answer) all expose such a descendant.
-            for_each_flat_tree_child_for_accessibility(*this, [&parent, is_visibility_hidden](DOM::Node& child) {
-                if (is_visibility_hidden && !child.is_element())
-                    return;
-                child.build_accessibility_tree(parent);
-            });
-        }
-    } else if (is_text()) {
-        // Whitespace that renders nothing (a line's leading or trailing whitespace, the indentation between block
-        // children, e.g.) has nothing to expose, so it stays out, as in Gecko (nsAccessibilityService::CreateAccessible
-        // creates no accessible for a text frame with no rendered text), Blink (IsLayoutTextRelevantForAccessibility
-        // drops collapsible whitespace that separates nothing) and WebKit (AccessibilityRenderObject::computeIsIgnored
-        // ignores a RenderText without rendered text — and every whitespace-only one besides). Whitespace that does
-        // render, the space between two inline siblings, stays: Gecko and Blink expose it, and it's what keeps the
-        // siblings' text apart in an AT's text view.
-        if (static_cast<Text const&>(*this).data().is_ascii_whitespace()) {
-            auto const* layout_node = unsafe_layout_node(read);
-            if (!layout_node || !Layout::RustFFI::render_state_text_has_rendered_text(layout_node->document_host(), Layout::Node::slot_id(layout_node)))
-                return;
-        }
-        parent.append_child(AccessibilityTreeNode::create(this).ptr());
-        if (has_child_nodes()) {
-            for_each_child([&parent](DOM::Node& child) {
-                child.build_accessibility_tree(parent);
-                return IterationDecision::Continue;
-            });
-        }
-    }
-}
-
 // The elements that the given element's aria-labelledby or aria-describedby refers to: its attr-associated elements if
 // it has the attribute, and otherwise those given by its default ARIA state and property semantics.
 static Optional<GC::RootVector<GC::Ref<Element>>> elements_referenced_for_name_or_description(Element const& element, Utf16FlyString const& attribute, Optional<Vector<GC::Weak<Element>> const&> explicitly_set_elements)
@@ -2322,28 +2159,13 @@ static Optional<GC::RootVector<GC::Ref<Element>>> elements_referenced_for_name_o
     return {};
 }
 
-// NB: What the hooks of the accessible name and description computation read, see accessible_name_step().
-struct AccessibleNameContext {
-    Layout::BegunRead const& read;
-    GC::Ref<Document const> document;
-};
-
 // https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
 // NB: libweb_rust runs the computation, see Rust/src/html/accessible_name.rs.
-ErrorOr<Utf16String> Node::accessible_name(Document const& document, ShouldComputeRole should_compute_role, bool* used_title) const
+ErrorOr<Utf16String> Node::accessible_name(Document const& document, ShouldComputeRole should_compute_role) const
 {
     Layout::ForcedReadScope read { document };
     AccessibleNameContext context { read, document };
-    return Utf16String::adopt_raw(RustFFI::rust_html_accessible_name(this, &context, should_compute_role == ShouldComputeRole::Yes, used_title));
-}
-
-// https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_description
-// NB: libweb_rust runs the computation, see Rust/src/html/accessible_name.rs.
-ErrorOr<Utf16String> Node::accessible_description(Document const& document, bool name_used_title) const
-{
-    Layout::ForcedReadScope read { document };
-    AccessibleNameContext context { read, document };
-    return Utf16String::adopt_raw(RustFFI::rust_html_accessible_description(this, &context, name_used_title));
+    return Utf16String::adopt_raw(RustFFI::rust_html_accessible_name(this, &context, should_compute_role == ShouldComputeRole::Yes));
 }
 
 bool Node::has_inclusive_ancestor_with_display_none_ignoring_animations() const

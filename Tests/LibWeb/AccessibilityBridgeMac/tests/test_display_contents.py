@@ -1,8 +1,8 @@
 """display:contents elements: which ones the tree keeps, and the frame a kept one reports.
 
 A display:contents element has no layout box of its own; its children are laid out in its parent's box. WebContent
-still includes it under the usual rules (Element::exclude_from_accessibility_tree() exempts it from the no-layout-node
-exclusion), and serializes its bounds as the union of its children's boxes (AccessibilityTreeNode.cpp:
+still includes it under the usual rules (exclude_from_accessibility_tree() in accessibility_tree.rs exempts it from the
+no-layout-node exclusion), and serializes its bounds as the union of its children's boxes (accessibility_tree.rs:
 accessibility_bounds()). So an unnamed display:contents div collapses out of the macOS tree like any unnamed div, while
 a display:contents element with a role and a name is exposed with a frame VoiceOver can point at."""
 

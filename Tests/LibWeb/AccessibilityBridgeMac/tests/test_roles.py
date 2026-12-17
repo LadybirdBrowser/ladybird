@@ -237,7 +237,7 @@ class PasswordFieldTests(AccessibilityBridgeMacTestCase):
         self.assertEqual(_ax_attr(username, kAXValueAttribute), "ada")
 
     def test_unnamed_password_field_is_exposed(self):
-        """A password input nothing names is in the tree too — Element::include_in_accessibility_tree() keeps it, since
+        """A password input nothing names is in the tree too — include_in_accessibility_tree() keeps it, since
         the empty role HTML-AAM gives it would otherwise leave it out — as a secure text field with its value masked."""
         unnamed = wait_for_descendant_by_role(
             self.web, "AXTextField", pred=lambda obj: not _ax_attr(obj, kAXTitleAttribute)
