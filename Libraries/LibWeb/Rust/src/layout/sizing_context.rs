@@ -1368,10 +1368,9 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         (!content_box.is_invalid() && self.facts(content_box).is_anonymous_button_content_box()).then_some(content_box)
     }
 
-    fn forwards_percentage_bases_as_anonymous_box(&self, node: Node) -> bool {
-        let facts = self.facts(node);
-        facts.is_box()
-            && facts.is_anonymous()
+    fn forwards_percentage_bases_as_anonymous_box(&self, node: Node, facts: &NodeFacts<'_>) -> bool {
+        facts.is_anonymous()
+            && facts.is_box()
             && !facts.is_table_cell()
             && !facts.has_auto_content_box_size()
             && (!self.state.measures_content_inline_sizes_of(node) || self.is_anonymous_block_box_in_block_flow(node))
@@ -1409,7 +1408,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         // against the closest non-anonymous ancestor, so an anonymous containing block without a
         // definite size of its own passes the constraints it was given through. Anonymous table
         // cells are the exception: they are proper containing blocks with their own size semantics.
-        let should_forward_indefinite_basis = self.forwards_percentage_bases_as_anonymous_box(containing_block);
+        let should_forward_indefinite_basis = self.forwards_percentage_bases_as_anonymous_box(containing_block, &facts);
 
         let inline = if metrics.has_definite_inline_size() {
             Some(metrics.content_inline_size())
@@ -1573,14 +1572,13 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         if table_formatting_context_resolves_participants_against_its_input_basis {
             return true;
         }
-        let style = self.style(node);
         let in_quirks_mode = facts.document_in_quirks_mode();
         let svg_root_forwards_quirks_basis = facts.is_svg_svg_box() && in_quirks_mode;
-        let forwards_block_basis_as_anonymous_box = self.forwards_percentage_bases_as_anonymous_box(node);
+        let forwards_block_basis_as_anonymous_box = self.forwards_percentage_bases_as_anonymous_box(node, &facts);
         let forwards_quirks_basis_as_auto_height_block_container = in_quirks_mode
             && !facts.is_viewport()
             && !facts.is_table_cell()
-            && style.height().is_auto()
+            && self.style(node).height().is_auto()
             && !facts.is_absolutely_positioned()
             && facts.is_block_container()
             && !facts.is_table_wrapper();
@@ -2022,13 +2020,11 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         available_space: AvailableSpace,
         constraints: ContainingBlockConstraints,
     ) -> AvailableSpace {
+        if !self.pass.document_in_quirks_mode || !self.style(node).height().is_percentage() {
+            return available_space;
+        }
         let facts = self.facts(node);
-        // The quirks-mode check comes first so standards-mode documents pay a
-        // single flag read here.
-        if !facts.document_in_quirks_mode()
-            || !self.style(node).height().is_percentage()
-            || facts.is_in_user_agent_shadow_tree()
-        {
+        if facts.is_in_user_agent_shadow_tree() {
             return available_space;
         }
         let is_table_box = facts.is_table_row()
@@ -4057,7 +4053,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             match formatting_context::independent_formatting_context_type(node, &self.pass) {
                 formatting_context::FormattingContextType::Flex | formatting_context::FormattingContextType::Grid => {
                     Some(
-                        if self.facts(node).document_in_quirks_mode()
+                        if self.pass.document_in_quirks_mode
                             || self.passes_percentage_block_size_through_to_children(node)
                         {
                             ContentBlockSizeMeasurement::WithLayout
