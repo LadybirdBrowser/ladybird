@@ -31,6 +31,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::event_target::{CppEvent, UIEventKind};
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate};
+use crate::bindings::realm_data::wrapper_world_if_set_up;
 use crate::bindings::world::BrandedCallContext;
 use crate::html::drag_event::DragEvent;
 
@@ -81,6 +82,8 @@ pub(crate) struct MouseEventData {
     button: i16,
     buttons: u16,
     modifiers: u16,
+    /// Whether script of a world other than the main one created the event.
+    created_in_isolated_world: bool,
 }
 
 impl MouseEventData {
@@ -167,6 +170,7 @@ impl MouseEventInit {
                 .iter()
                 .filter(|(set, _)| *set)
                 .fold(0, |flags, (_, flag)| flags | flag),
+            created_in_isolated_world: false,
         }
     }
 
@@ -254,7 +258,12 @@ impl MouseEvent {
         event_init_dict: MouseEventInit,
     ) -> WebIdlResult<Ref<Self>> {
         let event = event_init_dict.create_event(cx.realm(), &r#type, UIEventKind::MouseEvent);
-        Ok(Self::create(cx.vm(), event, event_init_dict.data()))
+        let mut data = event_init_dict.data();
+        // NB: Unlike a click that the page's own script dispatches, one that script of another world dispatches may open
+        //     a link in a background tab.
+        data.created_in_isolated_world =
+            wrapper_world_if_set_up(cx.vm(), cx.realm()).is_some_and(|world| !world.is_main_world());
+        Ok(Self::create(cx.vm(), event, data))
     }
 
     /// The state of a new MouseEvent that the dictionary describes.

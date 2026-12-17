@@ -873,9 +873,17 @@ fn activate_the_hyperlink(
     // AD-HOC: Do not activate the element for clicks of the user with the ctrl/cmd modifier present. This lets the
     //         browser process open the link in a new tab.
     // INTEROP: Other browsers open the link in a new tab for such a click that script dispatched, as a popup that
-    //          script opens, so it is followed as if it had target="_blank" and rel="noopener".
-    let in_new_top_level_traversable = facts.is_mouse_event && facts.platform_ctrl_key;
-    if in_new_top_level_traversable && event.is_trusted() {
+    //          script opens, so it is followed as if it had target="_blank" and rel="noopener". That tab opens in the
+    //          background for the same modifier keys as the user's own click, but only if script of another world
+    //          dispatched the click, or the page handles such a click of the user.
+    let in_new_top_level_traversable = if !(facts.is_mouse_event && facts.platform_ctrl_key) {
+        hooks::InNewTopLevelTraversable::No
+    } else if facts.opens_in_background_tab {
+        hooks::InNewTopLevelTraversable::InBackground
+    } else {
+        hooks::InNewTopLevelTraversable::InForeground
+    };
+    if in_new_top_level_traversable != hooks::InNewTopLevelTraversable::No && event.is_trusted() {
         return;
     }
 
