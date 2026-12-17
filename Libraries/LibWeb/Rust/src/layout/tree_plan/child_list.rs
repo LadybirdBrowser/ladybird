@@ -53,6 +53,19 @@ impl PlannedBox<'_> {
         }
     }
 
+    /// A block container's in-flow children must all be inline-level or all block-level.
+    fn needs_wrapper_for_inline_child(&self) -> bool {
+        if matches!(self.kind(), NodeKind::FieldSetBox | NodeKind::SVGForeignObjectBox) {
+            return true;
+        }
+        // SVG layout ignores the inline/block distinction. A wrapper would hide the child
+        // from SVGFormattingContext (e.g. a shape with a foreignObject sibling).
+        if self.is_svg_content() || self.is_inline_flow() {
+            return false;
+        }
+        self.has_fact(box_fact::FLEX_OR_GRID_INSIDE) || self.has_in_flow_block_children()
+    }
+
     fn lays_out_each_child_as_its_own_box(&self) -> bool {
         // NB: Flex, grid and MathML layout lay out each of their children as its own box.
         self.has_fact(box_fact::FLEX_OR_GRID_INSIDE | box_fact::MATH_INSIDE)
@@ -138,37 +151,6 @@ impl PlanTree {
             return self.create_anonymous_wrapper(parent, insert_wrapper_before);
         }
         edge_child
-    }
-
-    // The insertion_parent_for_*() functions maintain the invariant that the in-flow children of
-    // block-level boxes must be either all block-level or all inline-level.
-    fn insertion_parent_for_inline_node(&mut self, parent: NodeSlotId, position: ChildPosition) -> NodeSlotId {
-        let parent_box = self.node(parent);
-        let kind = parent_box.kind();
-        if matches!(kind, NodeKind::FieldSetBox | NodeKind::SVGForeignObjectBox) {
-            return self.edge_child_creating_anonymous_wrapper_if_needed(parent, position);
-        }
-
-        // SVG layout ignores the inline/block distinction, and an anonymous wrapper would only hide
-        // the child from SVGFormattingContext (e.g. a shape with a foreignObject sibling).
-        if parent_box.is_svg_content() {
-            return parent;
-        }
-
-        if parent_box.is_inline_flow() {
-            return parent;
-        }
-
-        if parent_box.has_fact(box_fact::FLEX_OR_GRID_INSIDE) {
-            return self.edge_child_creating_anonymous_wrapper_if_needed(parent, position);
-        }
-
-        if !parent_box.has_in_flow_block_children() || parent_box.has_flag(NodeFlag::ChildrenAreInline) {
-            return parent;
-        }
-
-        // Parent has block-level children, insert into an anonymous wrapper block (and create it first if needed)
-        self.edge_child_creating_anonymous_wrapper_if_needed(parent, position)
     }
 
     /// Inline layout can place a line of static position markers without a wrapper.
@@ -405,7 +387,11 @@ impl PlanTree {
                 .is_inline_level_absolutely_positioned_box_in_flow_layout(&ancestor_box);
 
         let insertion_point = if is_inline_outside {
-            self.insertion_parent_for_inline_node(nearest_insertion_ancestor, position)
+            if ancestor_box.needs_wrapper_for_inline_child() {
+                self.edge_child_creating_anonymous_wrapper_if_needed(nearest_insertion_ancestor, position)
+            } else {
+                nearest_insertion_ancestor
+            }
         } else {
             self.insertion_parent_for_block_node(nearest_insertion_ancestor, node, position)
         };
