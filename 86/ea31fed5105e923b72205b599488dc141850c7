@@ -1,0 +1,16 @@
+Ladybird reports the draw framebuffer’s selected attachment or NONE
+for each valid draw-buffer index. Blink’s WebGLRenderingContextBase::
+getParameter() calls WebGLFramebuffer::GetDrawBuffer(), and WebKit’s
+WebGLRenderingContextBase::getParameter() calls getDrawBuffer().
+Gecko’s WebGLContext::GetParameter() checks DrawBufferEnabled() on
+the bound draw framebuffer.
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 all reported
+COLOR_ATTACHMENT0 and NONE for the first two slots of a fresh user
+framebuffer, then NONE and COLOR_ATTACHMENT1 after drawBuffers().
+That held in WebGL 2 and in WebGL 1 with WEBGL_draw_buffers.
+
+For the default framebuffer, Ladybird follows Firefox and reports
+BACK only for slot zero and NONE for the others. Chrome and WebKit
+reported BACK for all three slots tested. Only slot zero selects
+a color buffer on the default framebuffer.
