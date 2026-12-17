@@ -124,9 +124,6 @@ macro_rules! command_types_played_as_recorded {
             | DisplayListCommandType::DrawTiledDecodedImageFrame
             | DisplayListCommandType::DrawCanvas
             | DisplayListCommandType::DrawVideoFrame
-            | DisplayListCommandType::PaintLinearGradient
-            | DisplayListCommandType::PaintRadialGradient
-            | DisplayListCommandType::PaintConicGradient
             | DisplayListCommandType::PaintOuterBoxShadow
             | DisplayListCommandType::PaintInnerBoxShadow
             | DisplayListCommandType::PaintPathBoxShadow

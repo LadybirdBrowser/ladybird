@@ -126,6 +126,7 @@ private:
     sk_sp<SkImage> make_raster(Gfx::IntSize, Compositing::RustFFI::CanvasAtStart const&, RasterContent);
     void draw_raster(SkImage&, Compositing::RustFFI::RasterDraw const&);
     void play_command_with_raster(Compositing::DisplayListCommandType, ReadonlyBytes payload, sk_sp<SkImage>);
+    void fill(Compositing::RustFFI::FfiShape const&, Compositing::RustFFI::FfiPaint const&);
     void draw_repeated_tile(Compositing::DrawRepeatedTile const&, sk_sp<SkImage> tile_raster);
     void fill_path(Compositing::FillPath const&, sk_sp<SkImage> pattern_tile_raster);
     void stroke_path(Compositing::StrokePath const&, sk_sp<SkImage> pattern_tile_raster);

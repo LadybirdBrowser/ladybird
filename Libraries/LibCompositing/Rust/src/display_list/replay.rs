@@ -9,10 +9,12 @@ use crate::display_list::builder::{
 };
 use crate::display_list::commands::{
     ClipMode, ClipNodeIndex, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
-    DisplayListPaintStyleType, DrawCompositedContext, DrawGlyphRun, DrawIsolatedGroup, DrawRepeatedTile,
-    EffectNodeIndex, FillPath, FillRect, FillRectWithRoundedCorners, InlineClipKind, LayerColorFilter,
-    OptionalFloatRect, PaintCaret, PaintScrollBar, PaintVectorImage, PathPaintKind, ReplayClip, ReplayLayer,
-    SpatialNodeIndex, StrokePath, command_types_played_as_recorded,
+    DisplayListDataSpan, DisplayListGradientColorStops, DisplayListGradientSpreadMethod, DisplayListPaintStyleType,
+    DrawCompositedContext, DrawGlyphRun, DrawIsolatedGroup, DrawRepeatedTile, EffectNodeIndex, FillPath, FillRect,
+    FillRectWithRoundedCorners, ImageFrameResourceId, InlineClipKind, LayerColorFilter, OptionalAffineTransform,
+    OptionalColor, OptionalFloatRect, PaintCaret, PaintConicGradient, PaintLinearGradient, PaintRadialGradient,
+    PaintScrollBar, PaintVectorImage, PathPaintKind, ReplayClip, ReplayLayer, SpatialNodeIndex, StrokePath,
+    command_types_played_as_recorded,
 };
 use crate::display_list::depth_sorted_plan::{
     DepthSortedReplayPlan, DepthSortedReplayStep, build_depth_sorted_replay_plan,
@@ -28,8 +30,8 @@ use crate::display_list::placement::{
 use crate::display_list::raster_caches::{RasterCaches, byte_size_of_raster};
 use crate::display_list::storage::{ChunkIndexInList, DisplayListStorage, ListSpan};
 use crate::host::{
-    CanvasAtStart, CompositedContextDraw, RasterDraw, ResolvedFillRect, ResolvedFillRectWithRoundedCorners,
-    ResolvedStrokeRect, SurfaceDraw,
+    CanvasAtStart, CompositedContextDraw, Gradient, GradientKind, ImagePattern, RasterDraw, ResolvedFillRect,
+    ResolvedFillRectWithRoundedCorners, ResolvedStrokeRect, Stroke, SurfaceDraw,
 };
 use crate::visual_context::queries::TreeCullingScratch;
 use crate::visual_context::world_transforms::bounds_of_projected_rect_if_corners_in_front_of_eye;
@@ -38,12 +40,14 @@ use crate::visual_context::{
     VisualContextTree, WorldTransformsWorkedOutAsRead, device_offset_for_index,
     matrix_translates_by_whole_device_pixels, resolve_leaf_to_context_matrices,
 };
+use ak::Span;
+use ak::math;
 use libgfx_rust::filter::Filter;
 use libgfx_rust::path::Path;
 use libgfx_rust::{
     AffineTransform, Color, CompositingAndBlendingOperator, CornerRadii, FloatMatrix4x4, FloatPoint, FloatRect,
-    FloatVector3, GlyphRunOrientation, IntPoint, IntRect, IntSize, MaskKind, WindingRule, affine_to_matrix,
-    enclosed_int_rect, enclosing_int_rect,
+    FloatVector3, GlyphRunOrientation, GradientInterpolationMethod, IntPoint, IntRect, IntSize, MaskKind, WindingRule,
+    affine_to_matrix, enclosed_int_rect, enclosing_int_rect,
 };
 use std::cell::{OnceCell, RefCell};
 use std::hash::Hasher;
@@ -51,6 +55,28 @@ use std::rc::Rc;
 
 /// Paints what a raster holds through the painter of the raster, from the canvas that the raster starts with.
 pub type PaintRaster<'a, Painter> = &'a mut dyn FnMut(&mut Painter, CanvasAtStart);
+
+pub enum Shape<'a> {
+    EverythingInsideClip,
+    Rect(FloatRect),
+    Path { bytes: &'a [u8], winding_rule: WindingRule },
+    StrokedPath { bytes: &'a [u8], stroke: Stroke<'a> },
+}
+
+pub enum PaintSource<'a, Raster> {
+    Color(Color),
+    Gradient(Gradient<'a>),
+    ImageFramePattern(ImageFrameResourceId, ImagePattern),
+    RasterPattern(&'a Raster, ImagePattern),
+}
+
+pub struct Paint<'a, Raster> {
+    pub source: PaintSource<'a, Raster>,
+    pub opacity: f32,
+    pub compositing_and_blending_operator: CompositingAndBlendingOperator,
+    pub isolated_backdrop_color: OptionalColor,
+    pub anti_aliased: bool,
+}
 
 /// The raster primitives a replay draws through. Everything a painter is handed is resolved for the frame: it never
 /// sees the visual context tree, the scroll offsets or the scrollbars of the frame. The replay asks it nothing of its
@@ -87,6 +113,7 @@ pub trait ReplayPainter {
         payload: &[u8],
         raster: Option<&Self::Raster>,
     );
+    fn fill(&mut self, shape: &Shape<'_>, paint: &Paint<'_, Self::Raster>);
     /// Draws pixels of a surface of the compositor under the canvas's matrix and clip.
     fn draw_surface(&mut self, draw: &SurfaceDraw);
 
@@ -1068,6 +1095,48 @@ fn play_path_command<'t, Painter: ReplayPainter + ?Sized>(
     play_command_with_tile(header, payload, &tile, tile_records, context, canvas);
 }
 
+trait ValueOfAnyBits {}
+impl ValueOfAnyBits for f32 {}
+impl ValueOfAnyBits for Color {}
+
+fn span_of_validated_values<T: ValueOfAnyBits>(payload: &[u8], span: DisplayListDataSpan) -> Span<'_, T> {
+    // SAFETY: Any bits are a valid `T`, and `align_to` leaves out the bytes that are not aligned for one.
+    let (unaligned_start, values, unaligned_end) = unsafe { span_bytes(payload, span).align_to::<T>() };
+    assert!(unaligned_start.is_empty() && unaligned_end.is_empty());
+    Span::new(values)
+}
+
+fn css_gradient(
+    payload: &[u8],
+    color_stops: DisplayListGradientColorStops,
+    interpolation_method: GradientInterpolationMethod,
+) -> Gradient<'_> {
+    Gradient {
+        colors: span_of_validated_values(payload, color_stops.colors),
+        positions: span_of_validated_values(payload, color_stops.positions),
+        // NB: A gradient that does not repeat extends its first and last colors past its gradient line. Repeating it
+        //     instead puts its first color where the edges of the box sample just past the end of the line.
+        spread_method: if color_stops.repeating {
+            DisplayListGradientSpreadMethod::Repeat
+        } else {
+            DisplayListGradientSpreadMethod::Pad
+        },
+        interpolation_method,
+        interpolates_with_method: true,
+        dithered: true,
+        ..Default::default()
+    }
+}
+
+fn rotation_about(center: FloatPoint, degrees: f32) -> OptionalAffineTransform {
+    let (sin, cos) = math::sincos(degrees.to_radians());
+    // NB: A right angle given in radians, such as 3.1416rad, is seldom exact.
+    let [sin, cos] = [sin, cos].map(|value| if value.abs() <= 1.0 / 4096.0 { 0.0 } else { value });
+    let x = sin * center.y + (1.0 - cos) * center.x;
+    let y = (1.0 - cos) * center.y - sin * center.x;
+    OptionalAffineTransform::some(AffineTransform::new(cos, sin, -sin, cos, x, y))
+}
+
 fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
     header: &DisplayListCommandHeader,
     payload: &'t [u8],
@@ -1231,6 +1300,97 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             if !draw_vector_image_from_raster(&command, records, &vector_image_context, canvas) {
                 replay_vector_image_in_place(&command, records, &vector_image_context, canvas);
             }
+        }
+        DisplayListCommandType::PaintLinearGradient => {
+            let command = read_command::<PaintLinearGradient>(payload);
+            let rect = command.gradient_rect.to_float();
+            let (sin, cos) = math::sincos((90.0 - command.gradient_angle) * std::f32::consts::PI / 180.0);
+            let length = (rect.height * sin).abs() + (rect.width * cos).abs();
+            let center = FloatPoint {
+                x: rect.x + rect.width / 2.0,
+                y: rect.y + rect.height / 2.0,
+            };
+            // Starting and ending points before rotation (0deg / "to top")
+            let start_point = FloatPoint {
+                x: center.x,
+                y: center.y + (0.5 - command.first_stop_position) * length,
+            };
+            let gradient = Gradient {
+                start_point,
+                end_point: FloatPoint {
+                    x: start_point.x,
+                    y: start_point.y + command.repeat_length * -length,
+                },
+                transform: rotation_about(center, command.gradient_angle),
+                ..css_gradient(payload, command.color_stops, command.interpolation_method)
+            };
+            canvas.painter.fill(
+                &Shape::Rect(rect),
+                &Paint {
+                    source: PaintSource::Gradient(gradient),
+                    opacity: 1.0,
+                    compositing_and_blending_operator: command.compositing_and_blending_operator,
+                    isolated_backdrop_color: command.isolated_backdrop_color,
+                    anti_aliased: false,
+                },
+            );
+        }
+        DisplayListCommandType::PaintRadialGradient => {
+            let command = read_command::<PaintRadialGradient>(payload);
+            let center = FloatPoint {
+                x: (command.center.x + command.rect.x) as f32,
+                y: (command.center.y + command.rect.y) as f32,
+            };
+            // A gradient has one radius, so the ellipse is its circle scaled horizontally.
+            let aspect_ratio = command.size.width as f32 / command.size.height as f32;
+            let horizontal_scale = if aspect_ratio.is_infinite() { 1.0 } else { aspect_ratio };
+            let x = center.x - horizontal_scale * center.x;
+            let scale_about_center = AffineTransform::new(horizontal_scale, 0.0, 0.0, 1.0, x, 0.0);
+            let gradient = Gradient {
+                kind: GradientKind::TwoCircleRadial,
+                start_point: center,
+                end_point: center,
+                end_radius: command.size.height as f32,
+                transform: OptionalAffineTransform::some(scale_about_center),
+                ..css_gradient(payload, command.color_stops, command.interpolation_method)
+            };
+            canvas.painter.fill(
+                &Shape::Rect(command.rect.to_float()),
+                &Paint {
+                    source: PaintSource::Gradient(gradient),
+                    opacity: 1.0,
+                    compositing_and_blending_operator: command.compositing_and_blending_operator,
+                    isolated_backdrop_color: command.isolated_backdrop_color,
+                    anti_aliased: true,
+                },
+            );
+        }
+        DisplayListCommandType::PaintConicGradient => {
+            let command = read_command::<PaintConicGradient>(payload);
+            let center = FloatPoint {
+                x: (command.position.x + command.rect.x) as f32,
+                y: (command.position.y + command.rect.y) as f32,
+            };
+            let gradient = Gradient {
+                kind: GradientKind::Sweep,
+                start_point: center,
+                // The stops run from the first stop's fraction of a turn across as many turns as the gradient's span.
+                start_angle: command.first_stop_position * 360.0,
+                end_angle: (command.first_stop_position + command.repeat_length) * 360.0,
+                transform: rotation_about(center, -90.0 + command.start_angle),
+                spread_method: DisplayListGradientSpreadMethod::Repeat,
+                ..css_gradient(payload, command.color_stops, command.interpolation_method)
+            };
+            canvas.painter.fill(
+                &Shape::Rect(command.rect.to_float()),
+                &Paint {
+                    source: PaintSource::Gradient(gradient),
+                    opacity: 1.0,
+                    compositing_and_blending_operator: command.compositing_and_blending_operator,
+                    isolated_backdrop_color: command.isolated_backdrop_color,
+                    anti_aliased: true,
+                },
+            );
         }
         // The backdrop filter is applied by the layer of the effect the command records under.
         DisplayListCommandType::BackdropFilterRegion => {}
@@ -2798,6 +2958,7 @@ mod tests {
             _raster: Option<&()>,
         ) {
         }
+        fn fill(&mut self, _shape: &Shape<'_>, _paint: &Paint<'_, ()>) {}
         fn draw_surface(&mut self, _draw: &SurfaceDraw) {}
 
         fn execute_run<'t>(
