@@ -1,0 +1,8 @@
+textarea row 3: 1 caret, on target row: true
+textarea row 1: 1 caret, on target row: true
+textarea row 0: 1 caret, on target row: true
+textarea row 2: 1 caret, on target row: true
+div row 3: 1 caret, on target row: true
+div row 1: 1 caret, on target row: true
+div row 0: 1 caret, on target row: true
+div row 2: 1 caret, on target row: true
