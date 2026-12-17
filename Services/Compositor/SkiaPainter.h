@@ -125,21 +125,15 @@ private:
     };
     sk_sp<SkImage> make_raster(Gfx::IntSize, Compositing::RustFFI::CanvasAtStart const&, RasterContent);
     void draw_raster(SkImage&, Compositing::RustFFI::RasterDraw const&);
-    void play_command_with_raster(Compositing::DisplayListCommandType, ReadonlyBytes payload, sk_sp<SkImage>);
     void fill(Compositing::RustFFI::FfiShape const&, Compositing::RustFFI::FfiPaint const&);
-    void fill_path(Compositing::FillPath const&, sk_sp<SkImage> pattern_tile_raster);
-    void stroke_path(Compositing::StrokePath const&, sk_sp<SkImage> pattern_tile_raster);
     void draw_surface(Compositing::RustFFI::SurfaceDraw const&);
 
     void clip_path(SkPath, Gfx::WindingRule, bool anti_aliased);
 
-    SkPaint paint_style_to_skia_paint(Compositing::DisplayListPaintStyle const&, sk_sp<SkImage> pattern_tile_raster);
     sk_sp<SkImageFilter> layer_image_filter(Compositing::ReplayLayer const&);
     sk_sp<SkImageFilter> backdrop_image_filter(Compositing::ReplayLayer const&, bool limited_to_region);
     sk_sp<SkImageFilter> image_filter_from_bytes(ReadonlyBytes, Optional<Gfx::FloatRect> blur_edge = {});
     SkPath path_from_data(Compositing::DisplayListDataSpan) const;
-    ReadonlySpan<Color> gradient_colors(Compositing::DisplayListGradientColorStops) const;
-    ReadonlySpan<float> gradient_positions(Compositing::DisplayListGradientColorStops) const;
 
     PainterResources const& m_resources;
     PainterOptions m_options;

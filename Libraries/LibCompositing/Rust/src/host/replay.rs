@@ -237,8 +237,6 @@ pub struct FfiRasterPainter {
         *mut c_void,
     ) -> *mut c_void,
     pub draw_raster: unsafe extern "C" fn(*mut c_void, *mut c_void, *const RasterDraw),
-    pub play_command_with_raster:
-        unsafe extern "C" fn(*mut c_void, DisplayListCommandType, *const u8, usize, *mut c_void),
     pub fill: unsafe extern "C" fn(*mut c_void, *const FfiShape, *const FfiPaint),
     pub release_raster: unsafe extern "C" fn(*mut c_void),
     pub draw_surface: unsafe extern "C" fn(*mut c_void, *const SurfaceDraw),
@@ -364,17 +362,6 @@ impl ReplayPainter for FfiRasterPainter {
     fn draw_raster(&mut self, raster: &FfiRaster, draw: &RasterDraw) {
         // SAFETY: The raster is live, and the C++ painter reads the draw synchronously.
         unsafe { (self.draw_raster)(self.context, raster.raster.as_ptr(), draw) };
-    }
-
-    fn play_command_with_raster(
-        &mut self,
-        command_type: DisplayListCommandType,
-        payload: &[u8],
-        raster: Option<&FfiRaster>,
-    ) {
-        let raster = raster.map_or(std::ptr::null_mut(), |raster| raster.raster.as_ptr());
-        // SAFETY: The raster is live or null, and the C++ painter reads the payload synchronously.
-        unsafe { (self.play_command_with_raster)(self.context, command_type, payload.as_ptr(), payload.len(), raster) };
     }
 
     fn fill(&mut self, shape: &Shape<'_>, paint: &Paint<'_, FfiRaster>) {
