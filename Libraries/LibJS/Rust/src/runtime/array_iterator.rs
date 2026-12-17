@@ -32,7 +32,10 @@ use crate::runtime::typed_array::{
     typed_array_of_object,
 };
 
-/// An Array Iterator instance, the iterator CreateArrayIterator creates.
+pub(crate) fn uses_builtin_array_iterator(vm: &Vm, realm: Gc<Realm>, method: Gc<FunctionObject>) -> bool {
+    method == realm.array_prototype_values_function() && realm_watchpoints::array_iterators_have_builtin_next(vm, realm)
+}
+
 /// Returns true if iterating `array` with `iterator_method` cannot be observed: `iterator_method` is this realm's
 /// original Array.prototype.values, array iterators of the realm have the builtin next method, and the array is a
 /// simple packed array. Its packed elements are then what the iterator protocol produces.
@@ -42,9 +45,7 @@ pub fn packed_array_iteration_is_unobservable(
     array: &Array,
     iterator_method: Gc<FunctionObject>,
 ) -> bool {
-    iterator_method == realm.array_prototype_values_function()
-        && array.is_simple_packed_array()
-        && realm_watchpoints::array_iterators_have_builtin_next(vm, realm)
+    array.is_simple_packed_array() && uses_builtin_array_iterator(vm, realm, iterator_method)
 }
 
 #[repr(C)]
