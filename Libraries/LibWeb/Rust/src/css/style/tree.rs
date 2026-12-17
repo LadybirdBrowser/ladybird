@@ -315,6 +315,14 @@ impl Default for TableSpans {
     }
 }
 
+/// A text node of an arriving subtree, with what it holds.
+pub(crate) struct TextArrival {
+    pub(super) node: StyleNodeID,
+    pub(super) data: ak::Utf16String,
+    pub(super) is_in_user_agent_shadow_tree: bool,
+    pub(super) is_password_input: bool,
+}
+
 /// What the host publishes of its nodes beside the element links the projection holds: which
 /// identities are live, each element's depth, the DOM child sequences text nodes included, the
 /// text nodes' rows, the id index and the paint facts of a row built for a node.
@@ -660,6 +668,27 @@ impl HostTree {
     /// Make the text identity `node`, which the host minted, live. Like an element's, it is new or
     /// one this tree released.
     pub fn mint_text(&mut self, node: StyleNodeID) {
+        let index = self.open_text_slot(node);
+        self.text.set_flag(index, TextFlags::LIVE, true);
+    }
+
+    /// The host gives an arriving text its identity and initial contents at once. Set the
+    /// flags together, including liveness, before anything can observe the new identity.
+    pub(super) fn mint_arriving_text(&mut self, text: TextArrival) {
+        let index = self.open_text_slot(text.node) as usize;
+        let mut flags = TextFlags::LIVE | TextFlags::of_data(&text.data);
+        if text.is_password_input {
+            flags |= TextFlags::IS_PASSWORD_INPUT;
+        }
+        if text.is_in_user_agent_shadow_tree {
+            flags |= TextFlags::IS_IN_USER_AGENT_SHADOW_TREE;
+        }
+        self.text.flags.grow_to(index + 1);
+        self.text.flags.set(index, TextFlags(flags));
+        self.text.data.set(index, text.data);
+    }
+
+    fn open_text_slot(&mut self, node: StyleNodeID) -> u32 {
         self.dom_order_version += 1;
         let index = node.text_index().expect("mint_text requires a text identity");
 
@@ -677,7 +706,7 @@ impl HostTree {
             self.text.links.grow_to(index as usize + 1);
             self.text.data.grow_to(index as usize + 1);
         }
-        self.text.set_flag(index, TextFlags::LIVE, true);
+        index
     }
 
     /// Mint a text identity from the tree's own space, for a test.
@@ -741,6 +770,7 @@ impl HostTree {
     }
 
     /// Record which kind of tree the text node arrived in.
+    #[cfg(test)]
     pub fn set_text_is_in_user_agent_shadow_tree(&mut self, node: StyleNodeID, value: bool) {
         let Some(index) = node.text_index() else {
             return;
@@ -759,6 +789,7 @@ impl HostTree {
     }
 
     /// Record whether the text node holds the value of a password input.
+    #[cfg(test)]
     pub fn set_text_is_password_input(&mut self, node: StyleNodeID, value: bool) {
         let Some(index) = node.text_index() else {
             return;
@@ -871,29 +902,10 @@ impl HostTree {
         if let Some(index) = node.text_index() {
             // NB: White space is a space, tab, line feed, line tabulation, form feed or carriage return, as AK's
             //     is_ascii_space() has it, which no data at all is nothing but.
-            let (last_code_unit, is_ascii_whitespace) = match data.as_units() {
-                ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => (
-                    units.last().map(|&unit| unit.into()),
-                    units.iter().all(|&unit| is_ascii_space(unit)),
-                ),
-                ak::Utf16StringUnits::Utf16(units) => {
-                    (units.last().copied(), units.iter().all(|&unit| is_ascii_space(unit)))
-                }
-            };
-            let mut flags = 0;
-            if last_code_unit.is_some() {
-                flags |= TextFlags::HOLDS_DATA;
-            }
-            if last_code_unit.is_some_and(is_ascii_space) {
-                flags |= TextFlags::ENDS_IN_WHITE_SPACE;
-            }
-            if is_ascii_whitespace {
-                flags |= TextFlags::IS_ASCII_WHITESPACE;
-            }
             self.text.set_flags(
                 index,
                 TextFlags::HOLDS_DATA | TextFlags::ENDS_IN_WHITE_SPACE | TextFlags::IS_ASCII_WHITESPACE,
-                flags,
+                TextFlags::of_data(&data),
             );
             self.text.data.grow_to(index as usize + 1);
             self.text.data.set(index as usize, data);
@@ -1270,6 +1282,29 @@ impl TextFlags {
     /// Whether the node's data ends in white space: a tab, a line feed, a line tabulation, a form feed, a carriage
     /// return or a space.
     const ENDS_IN_WHITE_SPACE: u8 = 1 << 5;
+
+    fn of_data(data: &ak::Utf16String) -> u8 {
+        let (last_code_unit, is_ascii_whitespace) = match data.as_units() {
+            ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => (
+                units.last().map(|&unit| unit.into()),
+                units.iter().all(|&unit| is_ascii_space(unit)),
+            ),
+            ak::Utf16StringUnits::Utf16(units) => {
+                (units.last().copied(), units.iter().all(|&unit| is_ascii_space(unit)))
+            }
+        };
+        let mut flags = 0;
+        if last_code_unit.is_some() {
+            flags |= TextFlags::HOLDS_DATA;
+        }
+        if last_code_unit.is_some_and(is_ascii_space) {
+            flags |= TextFlags::ENDS_IN_WHITE_SPACE;
+        }
+        if is_ascii_whitespace {
+            flags |= TextFlags::IS_ASCII_WHITESPACE;
+        }
+        flags
+    }
 }
 
 impl TextRows {
@@ -1555,6 +1590,36 @@ mod tests {
         assert_eq!(fixture.tree.deepest_depth_under(&fixture.projection, child), 2);
         assert_eq!(fixture.tree.deepest_depth_under(&fixture.projection, parent), 2);
         assert_eq!(fixture.tree.deepest_depth_under(&fixture.projection, root), 2);
+    }
+
+    #[test]
+    fn arriving_text_takes_its_data_and_flags_with_its_identity() {
+        let mut tree = HostTree::new();
+        let node = tree.mint_test_identity(true);
+        tree.mint_arriving_text(TextArrival {
+            node,
+            data: ak::Utf16String::from_utf16(&[u16::from(b'x'), u16::from(b' ')]),
+            is_in_user_agent_shadow_tree: true,
+            is_password_input: true,
+        });
+        let old = tree.clone();
+        tree.retire_texts([node]);
+        tree.release_retired_identities();
+        assert_eq!(tree.mint_test_identity(true), node);
+        tree.mint_arriving_text(TextArrival {
+            node,
+            data: ak::Utf16String::default(),
+            is_in_user_agent_shadow_tree: false,
+            is_password_input: false,
+        });
+        assert!(old.is_live(node) && tree.is_live(node));
+        assert!(old.text_is_in_user_agent_shadow_tree(node) && old.text_is_password_input(node));
+        assert!(!tree.text_is_in_user_agent_shadow_tree(node) && !tree.text_is_password_input(node));
+        assert!(!old.text_is_ascii_whitespace(node) && tree.text_is_ascii_whitespace(node));
+        assert_eq!(old.text_data_ends(node), (false, true));
+        assert_eq!(tree.text_data_ends(node), (true, false));
+        assert!(old.text_data(node).is_some_and(|data| *data == "x "));
+        assert!(tree.text_data(node).unwrap().is_empty());
     }
 
     #[test]

@@ -22,7 +22,7 @@ use super::instrumentation::Counter;
 use super::pipeline::projection::ProjectionPublication;
 use super::publication::RecordDemand;
 use super::random_bases::ParkedBaseValues;
-use super::tree::{StyleNodeID, TreeScopeID};
+use super::tree::{StyleNodeID, TextArrival, TreeScopeID};
 use super::{HashMap, StyleAtomID};
 use crate::css::transition::{FfiTransitionAction, FfiTransitionInput, TransitionDecision};
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
@@ -57,7 +57,7 @@ pub(crate) enum EngineWrite {
     MintStyleNodes(Box<[u32]>),
     /// The unique node ids the document names the elements of an arriving subtree by.
     ElementUniqueNodeIds(Box<[(StyleNodeID, i64)]>),
-    /// The text nodes of an arriving subtree, with what each holds.
+    /// Newly minted text identities of an arriving subtree, with what each holds.
     TextArrivals(Box<[TextArrival]>),
     /// Elements and text nodes take their places in their parents' child sequences, as (node, parent, previous
     /// sibling) triples in tree order, each previous sibling taking its place first.
@@ -229,9 +229,7 @@ impl EngineWrite {
             Self::DomOrderLinks(links) => engine.link_style_nodes_in_dom_order(&links),
             Self::TextArrivals(texts) => {
                 for text in texts {
-                    engine.set_text_is_in_user_agent_shadow_tree(text.node, text.is_in_user_agent_shadow_tree);
-                    engine.set_text_is_password_input(text.node, text.is_password_input);
-                    engine.set_text_data(text.node, text.data);
+                    engine.retained.tree.mint_arriving_text(text);
                 }
             }
             Self::Publish(publication) => {
@@ -446,14 +444,6 @@ pub(crate) fn mint_style_nodes(host: &DocumentHost, text: bool, nodes: &mut [u32
         .writes()
         .mint(nodes.iter().copied().filter_map(StyleNodeID::from_raw));
     host.queue_change(ArenaChange::Engine(EngineWrite::MintStyleNodes((&*nodes).into())));
-}
-
-/// A text node of an arriving subtree, with what it holds.
-pub(crate) struct TextArrival {
-    pub(super) node: StyleNodeID,
-    pub(super) data: ak::Utf16String,
-    pub(super) is_in_user_agent_shadow_tree: bool,
-    pub(super) is_password_input: bool,
 }
 
 /// Whether the host's projection row of `node` holds the attribute `name`.
@@ -728,7 +718,7 @@ pub(crate) struct EngineMemo {
     /// The atoms the host interned for the engine.
     pub(crate) atoms: std::cell::RefCell<super::host_atoms::HostAtoms>,
     /// The identity space of the document's style nodes, which the host mints from.
-    identities: std::cell::RefCell<super::identities::StyleNodeIdAllocator>,
+    pub(super) identities: std::cell::RefCell<super::identities::StyleNodeIdAllocator>,
     /// The nodes of the document by their identities, and the tree scopes numbered for its shadow roots.
     pub(crate) style_nodes: super::style_nodes::StyleNodes,
     /// The nodes that wait to arrive in the document's style engine.

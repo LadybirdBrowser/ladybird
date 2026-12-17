@@ -15,12 +15,12 @@ use std::collections::{HashMap, HashSet};
 use super::arrivals;
 use super::boundary::{self, StyleChange};
 use super::bridge::FfiElementArrival;
-use super::dom_inputs::{self, ArrivingText, ElementArrivalRow};
+use super::dom_inputs::{self, ElementArrivalRow};
 use super::element_facts;
 use super::engine_calls::EngineWrite;
 use super::host_atoms;
 use super::index::StyleAtomID;
-use super::tree::{StyleNodeID, TreeScopeID};
+use super::tree::{StyleNodeID, TextArrival, TreeScopeID};
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::prefetch;
 use crate::css::element_states;
@@ -143,10 +143,10 @@ pub(super) fn identified_host(element: &NodeRef) -> Option<&DocumentHost> {
     element.document_core().style_engine_host()
 }
 
-fn mint(host: &DocumentHost, text: bool, count: usize) -> Vec<u32> {
+fn mint_elements(host: &DocumentHost, count: usize) -> Vec<u32> {
     let mut nodes = vec![0; count];
     if count != 0 {
-        super::engine_calls::mint_style_nodes(host, text, &mut nodes);
+        super::engine_calls::mint_style_nodes(host, false, &mut nodes);
     }
     nodes
 }
@@ -187,7 +187,7 @@ fn register(host: &DocumentHost, style_node: StyleNodeID, node: NodeRef) {
 pub(crate) fn identity_of_shadow_root(host: &DocumentHost, shadow_root: NodeRef) -> u32 {
     let tree_scope = || host.engine_memo().style_nodes.tree_scope_of(shadow_root);
     if shadow_root.style_node_id().is_none() {
-        let style_node = StyleNodeID::from_raw(mint(host, false, 1)[0]).expect("a minted identity");
+        let style_node = StyleNodeID::from_raw(mint_elements(host, 1)[0]).expect("a minted identity");
         set_shadow_root_style_node_id(host, shadow_root, style_node);
         register(host, style_node, shadow_root);
         set_tree_scope_root(host, tree_scope(), style_node);
@@ -979,28 +979,32 @@ fn record_subtree_arrivals_with(
                     }
 
                     if !texts.is_empty() {
-                        let identities = mint(host, true, texts.len());
-                        let mut text_arrivals = Vec::with_capacity(texts.len());
-                        for (index, &raw) in identities.iter().enumerate() {
+                        // Text nodes have no selector projection. Their first write can carry
+                        // both the identity and everything the engine needs from the text.
+                        let mut identities = host.engine_memo().identities.borrow_mut();
+                        let mut arrivals = Vec::with_capacity(texts.len());
+                        for index in 0..texts.len() {
                             let text = texts.get(index);
-                            let style_node = StyleNodeID::from_raw(raw).expect("a minted identity");
-                            set_text_style_node_id(host, text, style_node);
-                            register(host, style_node, text);
+                            let node = identities.mint_text();
+                            set_text_style_node_id(host, text, node);
+                            register(host, node, text);
                             let root = text.root();
-                            text_arrivals.push(ArrivingText {
-                                text,
-                                node: style_node,
+                            arrivals.push(TextArrival {
+                                node,
+                                data: text.read(main_thread).data().to_utf16_string(),
                                 is_in_user_agent_shadow_tree: root.is_shadow_root()
                                     && root.is_user_agent_internal_shadow_root(),
                                 is_password_input: text.is_password_input_text(),
                             });
                         }
-                        // The text nodes of the subtrees take their places in the engine in one write.
-                        dom_inputs::stage_text_arrivals(host, main_thread, &text_arrivals);
+                        drop(identities);
+                        host.queue_change(ArenaChange::Engine(EngineWrite::TextArrivals(
+                            arrivals.into_boxed_slice(),
+                        )));
                     }
 
                     if !arrival_list.is_empty() {
-                        let identities = mint(host, false, arrival_list.len());
+                        let identities = mint_elements(host, arrival_list.len());
                         let mut next_element_identity = 0;
                         let mut next_shadow_root_identity = element_count;
                         for (index, &tree_scope) in tree_scopes.iter().enumerate() {
