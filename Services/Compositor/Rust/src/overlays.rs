@@ -352,6 +352,7 @@ impl OverlayPicture {
                 color_filter: Default::default(),
                 is_masked: false,
                 draws_content_onto_canvas_below: false,
+                filters_single_image: false,
             });
             replay_overlay_records(&controls.records, canvas);
             canvas.pop();

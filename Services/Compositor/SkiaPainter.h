@@ -118,6 +118,8 @@ private:
     Compositing::RustFFI::CanvasAtStart m_canvas_at_start;
 
     int m_save_count_of_canvas_before_painting { 0 };
+    RefPtr<SkColorFilter> m_single_image_filter;
+    int m_save_count_before_image_filter { 0 };
 };
 
 }

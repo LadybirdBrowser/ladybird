@@ -216,6 +216,9 @@ pub struct ReplayLayer {
     /// it holds, its backdrop included.
     pub is_masked: bool,
     pub draws_content_onto_canvas_below: bool,
+    /// The layer only filters one source-over image sampled without interpolation. A painter that can
+    /// apply the filter to the image directly can draw it without an intermediate surface.
+    pub filters_single_image: bool,
 }
 
 impl ContextRef {
