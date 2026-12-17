@@ -1791,9 +1791,9 @@ pub(crate) enum AutoMarginOverflow {
 }
 
 impl AutoMarginOverflow {
-    fn distribute(self, remainder: CssPixels) -> (CssPixels, CssPixels) {
+    fn distribute(remainder: CssPixels, overflow: impl FnOnce() -> Self) -> (CssPixels, CssPixels) {
         if remainder < CssPixels::default() {
-            match self {
+            match overflow() {
                 Self::LowSide => return (remainder, CssPixels::default()),
                 Self::HighSide => return (CssPixels::default(), remainder),
                 Self::Split => {}
@@ -1814,7 +1814,6 @@ pub(crate) struct AxisEquation {
     pub(crate) margin_start: AutoPx,
     pub(crate) margin_end: AutoPx,
     pub(crate) borders_and_paddings: CssPixels,
-    pub(crate) auto_margin_overflow: AutoMarginOverflow,
 }
 
 impl AxisEquation {
@@ -1847,7 +1846,12 @@ impl AxisEquation {
     /// static position where both insets are auto. An over-constrained equation keeps both insets as specified, since
     /// their resolved values are then their computed values.
     /// https://drafts.csswg.org/cssom/#resolved-value-special-case-property-like-top
-    fn solve(self, size: CssPixels, static_offset: impl FnOnce() -> CssPixels) -> AxisSolution {
+    fn solve(
+        self,
+        size: CssPixels,
+        static_offset: impl FnOnce() -> CssPixels,
+        auto_margin_overflow: impl FnOnce() -> AutoMarginOverflow,
+    ) -> AxisSolution {
         let Self {
             mut start,
             mut end,
@@ -1867,7 +1871,9 @@ impl AxisEquation {
         }
         if margin_start.is_none() && margin_end.is_none() {
             let remainder = available - auto_px_value(start) - auto_px_value(end);
-            let (start_margin, end_margin) = self.auto_margin_overflow.distribute(remainder);
+            // Only negative free space shared by two auto margins needs the
+            // writing mode and direction of the containing block.
+            let (start_margin, end_margin) = AutoMarginOverflow::distribute(remainder, auto_margin_overflow);
             margin_start = Some(start_margin);
             margin_end = Some(end_margin);
         }
@@ -2021,7 +2027,6 @@ impl AbsposEngine<'_> {
         axis: SizingAxis,
         containing_block_size: CssPixels,
         margin_basis: CssPixels,
-        auto_margin_overflow: AutoMarginOverflow,
     ) -> AxisEquation {
         let style = self
             .style_of(sized)
@@ -2050,7 +2055,6 @@ impl AbsposEngine<'_> {
             margin_start: resolve_margin_or_auto(margin_start, margin_basis),
             margin_end: resolve_margin_or_auto(margin_end, margin_basis),
             borders_and_paddings,
-            auto_margin_overflow,
         }
     }
 
@@ -2159,7 +2163,6 @@ impl AbsposEngine<'_> {
             SizingAxis::Inline,
             containing_block_inline_size,
             containing_block_inline_size,
-            self.auto_margin_overflow(inputs.containing_block, SizingAxis::Inline),
         );
         self.sizes_to_fit_content(sized, inline_equation, true)
     }
@@ -2183,7 +2186,6 @@ impl AbsposEngine<'_> {
             SizingAxis::Block,
             available_space.block_size.to_px_or_zero(),
             available_space.inline_size.to_px_or_zero(),
-            self.auto_margin_overflow(inputs.containing_block, SizingAxis::Block),
         );
         if self.sizes_to_fit_content(sized, equation, false) {
             return None;
@@ -2370,7 +2372,6 @@ impl AbsposEngine<'_> {
         available_space: AvailableSpace,
         constraints: ContainingBlockConstraints,
         inputs: &abspos_inputs::AbsposLayoutInputs,
-        auto_margin_overflow: AutoMarginOverflow,
     ) {
         let content_sizes_asked_for_before = self.state.content_sizes_asked_for();
         let containing_block_inline_size = available_space.inline_size.to_px_or_zero();
@@ -2380,7 +2381,6 @@ impl AbsposEngine<'_> {
             SizingAxis::Inline,
             containing_block_inline_size,
             containing_block_inline_size,
-            auto_margin_overflow,
         );
         let sizing = self.sizing();
         let uses_replaced_size =
@@ -2413,10 +2413,14 @@ impl AbsposEngine<'_> {
         };
         let used = sized.cells;
         used.set_content_inline_size(inline_size);
-        let solution = equation.solve(inline_size, || {
-            self.static_offset(sized, static_position_rect_for_sizing(inputs))
-                .inline_offset
-        });
+        let solution = equation.solve(
+            inline_size,
+            || {
+                self.static_offset(sized, static_position_rect_for_sizing(inputs))
+                    .inline_offset
+            },
+            || self.auto_margin_overflow(inputs.containing_block, SizingAxis::Inline),
+        );
         Self::set_used_inline_insets(sized, solution.start, solution.end);
         let follows_layout_input =
             !uses_replaced_size && self.state.content_sizes_asked_for() == content_sizes_asked_for_before;
@@ -2727,7 +2731,6 @@ impl AbsposEngine<'_> {
         constraints: ContainingBlockConstraints,
         inputs: &abspos_inputs::AbsposLayoutInputs,
         pass: BlockSizePass,
-        auto_margin_overflow: AutoMarginOverflow,
     ) {
         let content_sizes_asked_for_before = self.state.content_sizes_asked_for();
         let sizing = self.sizing();
@@ -2741,7 +2744,6 @@ impl AbsposEngine<'_> {
             SizingAxis::Block,
             containing_block_block_size,
             available_space.inline_size.to_px_or_zero(),
-            auto_margin_overflow,
         );
         let is_replaced = is_replaced
             && !self.inline_size_transfers_from_stretched_block_size(sized, inputs, available_space, equation)
@@ -2778,10 +2780,14 @@ impl AbsposEngine<'_> {
             used.update_cells(|cells| cells.has_definite_block_size = true);
         }
         let solution = match resolved_block_size {
-            Ok(block_size) => equation.solve(block_size, || {
-                self.static_offset(sized, static_position_rect_for_sizing(inputs))
-                    .block_offset
-            }),
+            Ok(block_size) => equation.solve(
+                block_size,
+                || {
+                    self.static_offset(sized, static_position_rect_for_sizing(inputs))
+                        .block_offset
+                },
+                || self.auto_margin_overflow(inputs.containing_block, SizingAxis::Block),
+            ),
             Err(_) => equation.unresolved(),
         };
         Self::set_used_block_insets(sized, solution.start, solution.end);
@@ -2853,13 +2859,7 @@ impl<'pass> AbsposEngine<'pass> {
             cells.padding_bottom = style.padding_bottom().to_px(containing_block_inline_size);
         });
 
-        self.compute_inline_size(
-            sized,
-            available_space,
-            constraints,
-            inputs,
-            self.auto_margin_overflow(inputs.containing_block, SizingAxis::Inline),
-        );
+        self.compute_inline_size(sized, available_space, constraints, inputs);
         let fc_type = formatting_context::formatting_context_type_created_by_box(self.facts(node));
         let flex_self_resolution_space = AvailableSpace {
             inline_size: AvailableSize::definite(sized.cells.content_inline_size()),
@@ -2882,7 +2882,6 @@ impl<'pass> AbsposEngine<'pass> {
             BlockSizePass::BeforeInsideLayout {
                 inside_layout_resolves_automatic_block_size,
             },
-            self.auto_margin_overflow(inputs.containing_block, SizingAxis::Block),
         );
 
         if self.sizing().establishes_orthogonal_flow(node)
@@ -2893,13 +2892,7 @@ impl<'pass> AbsposEngine<'pass> {
         {
             // The frame's block size is the orthogonal box's inline size. Its content-based block size depends on
             // wrapping at that resolved size.
-            self.compute_inline_size(
-                sized,
-                available_space,
-                constraints,
-                inputs,
-                self.auto_margin_overflow(inputs.containing_block, SizingAxis::Inline),
-            );
+            self.compute_inline_size(sized, available_space, constraints, inputs);
         }
 
         {
@@ -3005,7 +2998,6 @@ impl<'pass> AbsposEngine<'pass> {
                 constraints,
                 inputs,
                 BlockSizePass::AfterInsideLayout { inside_layout },
-                self.auto_margin_overflow(inputs.containing_block, SizingAxis::Block),
             );
         }
 
@@ -4125,7 +4117,6 @@ mod tests {
         end: Option<i64>,
         margin_start: Option<i64>,
         margin_end: Option<i64>,
-        auto_margin_overflow: AutoMarginOverflow,
     ) -> AxisEquation {
         AxisEquation {
             containing_block_size: px(containing_block_size),
@@ -4134,7 +4125,6 @@ mod tests {
             margin_start: margin_start.map(px),
             margin_end: margin_end.map(px),
             borders_and_paddings: CssPixels::default(),
-            auto_margin_overflow,
         }
     }
 
@@ -4156,8 +4146,11 @@ mod tests {
                     AutoMarginOverflow::LowSide,
                     AutoMarginOverflow::HighSide,
                 ] {
-                    let actual = equation(available, start, end, margin_start, margin_end, overflow)
-                        .solve(CssPixels::default(), || px(17));
+                    let actual = equation(available, start, end, margin_start, margin_end).solve(
+                        CssPixels::default(),
+                        || px(17),
+                        || overflow,
+                    );
                     assert_eq!(
                         actual,
                         AxisSolution {
@@ -4182,7 +4175,11 @@ mod tests {
         ] {
             for (available, margin_start, margin_end) in [(-50, negative_start, negative_end), (50, 25, 25)] {
                 assert_eq!(
-                    equation(available, Some(0), Some(0), None, None, overflow).solve(CssPixels::default(), || px(17)),
+                    equation(available, Some(0), Some(0), None, None).solve(
+                        CssPixels::default(),
+                        || px(17),
+                        || overflow
+                    ),
                     AxisSolution {
                         start: px(0),
                         end: px(0),
