@@ -4,16 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/JsonArray.h>
 #include <AK/Random.h>
-#include <LibWeb/DOM/Attr.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/HTMLCollection.h>
-#include <LibWeb/DOM/NamedNodeMap.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/NodeList.h>
-#include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -22,14 +17,8 @@
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWeb/WebDriver/BiDi/RemoteValue.h>
 #include <LibWeb/WebDriver/ElementReference.h>
-#include <LibWeb/WebDriver/JSON.h>
 
 namespace Web::WebDriver::BiDi {
-
-static String to_utf8(Utf16View view)
-{
-    return view.to_utf8_but_should_be_ported_to_utf16();
-}
 
 // NB: The id of a realm that is not the realm of a window, which no document names.
 static HashMap<HTML::EnvironmentSettingsObject const*, String>& other_realm_ids()
@@ -135,8 +124,6 @@ void web_bidi_realm_id(HTML::EnvironmentSettingsObject&, void* context, StringSt
 bool web_bidi_get_shared_id_for_a_node(DOM::Node&, void* context, StringSteps);
 bool web_bidi_window_proxy_navigable_id(HTML::WindowProxy&, void* context, StringSteps);
 u8 web_bidi_collection_kind(Bindings::Wrappable const&);
-u8 web_bidi_node_properties(DOM::Node&, void* context, JSONNodeSteps);
-DOM::Node* web_bidi_shadow_root_of(DOM::Node&);
 DOM::Node* web_bidi_deserialize_shared_reference(Optional<Error>&, HTML::EnvironmentSettingsObject&, ReadonlyBytes shared_id);
 }
 
@@ -172,77 +159,6 @@ u8 web_bidi_collection_kind(Bindings::Wrappable const& wrappable)
     if (is<DOM::HTMLCollection>(wrappable))
         return 2;
     return 0;
-}
-
-// NB: Part of serialize as a remote value for a platform object that implements Node: the members of serialized that
-//     are not remote values, in their order, which the Rust bindings complete with the children and the shadow root.
-u8 web_bidi_node_properties(DOM::Node& node, void* context, JSONNodeSteps steps)
-{
-    // 1. Let serialized be a map.
-    JsonObject serialized;
-
-    // 2. Set serialized["nodeType"] to Get(value, "nodeType").
-    serialized.set("nodeType"sv, node.node_type());
-
-    // 3. Set node value to Get(value, "nodeValue").
-    // 4. If node value is not null set serialized["nodeValue"] to node value.
-    if (auto node_value = node.node_value(); node_value.has_value())
-        serialized.set("nodeValue"sv, to_utf8(*node_value));
-
-    // 5. If value implements Element or Attr:
-    if (auto const* element = as_if<DOM::Element>(node)) {
-        // 1. Set serialized["localName"] to Get(value, "localName").
-        serialized.set("localName"sv, to_utf8(element->local_name()));
-
-        // 2. Set serialized["namespaceURI"] to Get(value, "namespaceURI")
-        if (auto const& namespace_uri = element->namespace_uri(); namespace_uri.has_value())
-            serialized.set("namespaceURI"sv, to_utf8(*namespace_uri));
-        else
-            serialized.set("namespaceURI"sv, JsonValue {});
-    } else if (auto const* attr = as_if<DOM::Attr>(node)) {
-        serialized.set("localName"sv, to_utf8(attr->local_name()));
-        if (auto const& namespace_uri = attr->namespace_uri(); namespace_uri.has_value())
-            serialized.set("namespaceURI"sv, to_utf8(*namespace_uri));
-        else
-            serialized.set("namespaceURI"sv, JsonValue {});
-    }
-
-    // 6. Let child node count be the size of value's children.
-    // 7. Set serialized["childNodeCount"] to child node count.
-    serialized.set("childNodeCount"sv, node.child_count());
-
-    // 10. If value implements Element:
-    if (auto* element = as_if<DOM::Element>(node)) {
-        // 1. Let attributes be a new map.
-        JsonObject attributes;
-
-        // 2. For each attribute in value's attribute list:
-        element->for_each_attribute([&](DOM::Attr const& attribute) {
-            // 1. Let name be attribute's qualified name
-            // 2. Let value be attribute's value.
-            // 3. Set attributes[name] to value
-            attributes.set(to_utf8(attribute.name()), to_utf8(attribute.value()));
-        });
-
-        // 3. Set serialized["attributes"] to attributes.
-        serialized.set("attributes"sv, move(attributes));
-    }
-
-    // 11. If value implements ShadowRoot, set serialized["mode"] to value's mode.
-    auto const* shadow_root = as_if<DOM::ShadowRoot>(node);
-    if (shadow_root)
-        serialized.set("mode"sv, shadow_root->mode() == Bindings::ShadowRootMode::Closed ? "closed"sv : "open"sv);
-
-    lend_json_nodes(serialized, context, steps);
-
-    if (!shadow_root)
-        return 0;
-    return shadow_root->mode() == Bindings::ShadowRootMode::Closed ? 3 : 1;
-}
-
-DOM::Node* web_bidi_shadow_root_of(DOM::Node& element)
-{
-    return as<DOM::Element>(element).shadow_root().ptr();
 }
 
 DOM::Node* web_bidi_deserialize_shared_reference(Optional<Error>& error, HTML::EnvironmentSettingsObject& settings, ReadonlyBytes shared_id)
