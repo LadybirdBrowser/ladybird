@@ -148,6 +148,13 @@ SkiaPainter::~SkiaPainter()
     surface().canvas().restoreToCount(m_save_count_of_canvas_before_painting);
 }
 
+SkCanvas& SkiaPainter::canvas_for_drawing()
+{
+    if (auto const& context = m_resources.skia_backend_context())
+        context->submit_if_resource_cache_is_over_budget();
+    return surface().canvas();
+}
+
 void SkiaPainter::start_canvas(SkCanvas& canvas, RustFFI::CanvasAtStart const& canvas_at_start)
 {
     canvas.resetMatrix();
@@ -261,7 +268,7 @@ void SkiaPainter::draw_surface(RustFFI::SurfaceDraw const& draw)
     auto const& source = *static_cast<Gfx::PaintingSurface const*>(draw.surface);
     SkPaint paint;
     paint.setBlendMode(SkBlendMode::kSrcOver);
-    source.draw_into(surface().canvas(), draw.source_rect, draw.target_rect, draw.filtered, paint);
+    source.draw_into(canvas_for_drawing(), draw.source_rect, draw.target_rect, draw.filtered, paint);
 }
 
 // Images invert lightness in Oklab, same as solid colors. Skia's high-contrast filter inverts through HSL, which sends
@@ -394,7 +401,7 @@ void SkiaPainter::draw_image(FoundImage const& found_image, RustFFI::ImageDraw c
         src_rect = clipped_src_rect;
     }
     auto dst_rect = to_skia_rect(drawn_dst_rect);
-    auto& canvas = surface().canvas();
+    auto& canvas = canvas_for_drawing();
     auto sampling = to_skia_sampling_options(draw.scaling_mode);
     if (registered_frame && draw.scaling_mode == Gfx::ScalingMode::Bilinear && !draw.src_rect.has_value()) {
         auto transform = canvas.getLocalToDeviceAs3x3();
@@ -483,7 +490,7 @@ void SkiaPainter::draw_raster(SkImage& raster, RustFFI::RasterDraw const& draw)
     SkPaint paint;
     if (draw.apply_force_dark)
         paint.setColorFilter(force_dark_image_color_filter());
-    auto& canvas = surface().canvas();
+    auto& canvas = canvas_for_drawing();
     canvas.save();
     canvas.setMatrix(SkMatrix::I());
     canvas.drawImageRect(&raster, to_skia_rect(draw.source_rect), to_skia_rect(draw.destination_rect), sampling, &paint, SkCanvas::kStrict_SrcRectConstraint);
@@ -773,7 +780,7 @@ void SkiaPainter::draw_glyph_run(RustFFI::GlyphRunDraw const& draw, RustFFI::Ffi
         paint->setStrokeWidth(draw.stroke_width);
         paint->setStrokeMiter(4);
     }
-    auto& canvas = surface().canvas();
+    auto& canvas = canvas_for_drawing();
     auto baseline_start = to_skia_point(draw.baseline_start);
     if (m_options.draws_text_unhinted_and_uncached) {
         auto run = uncached_glyph_run(*font, draw);
@@ -882,7 +889,7 @@ static void draw_shape(SkCanvas& canvas, RustFFI::FfiShape const& shape, SkPaint
 void SkiaPainter::fill(RustFFI::FfiShape const& shape, RustFFI::FfiPaint const& paint)
 {
     if (auto skia_paint = skia_paint_of(paint); skia_paint.has_value())
-        draw_shape(surface().canvas(), shape, *skia_paint, paint);
+        draw_shape(canvas_for_drawing(), shape, *skia_paint, paint);
 }
 
 void SkiaPainter::stroke(RustFFI::FfiShape const& shape, RustFFI::Stroke const& stroke, RustFFI::FfiPaint const& paint)
@@ -896,7 +903,7 @@ void SkiaPainter::stroke(RustFFI::FfiShape const& shape, RustFFI::Stroke const& 
     skia_paint->setStrokeJoin(to_skia_join(stroke.join_style));
     skia_paint->setStrokeMiter(stroke.miter_limit);
     skia_paint->setPathEffect(SkDashPathEffect::Make({ stroke.dash_array.data(), stroke.dash_array.size() }, stroke.dash_offset));
-    draw_shape(surface().canvas(), shape, *skia_paint, paint);
+    draw_shape(canvas_for_drawing(), shape, *skia_paint, paint);
 }
 
 void SkiaPainter::push_clip(ReplayClip const& clip)

@@ -58,8 +58,16 @@ static constexpr auto skia_deferred_cleanup_resource_age = std::chrono::seconds(
 static constexpr auto skia_deferred_cleanup_resource_age = std::chrono::seconds(1);
 #endif
 static constexpr auto skia_idle_cleanup_delay = AK::Duration::from_seconds(1);
-static constexpr auto skia_resource_cache_high_watermark = 144 * MiB;
-static constexpr auto skia_resource_cache_critical_watermark = 192 * MiB;
+
+static constexpr size_t resource_cache_high_watermark(size_t limit)
+{
+    return limit + limit / 2;
+}
+
+static constexpr size_t resource_cache_critical_watermark(size_t limit)
+{
+    return 2 * limit;
+}
 
 static auto& main_thread_context()
 {
@@ -159,6 +167,34 @@ void SkiaBackendContext::flush_and_submit_async(Function<void()>&& callback)
     perform_post_flush_cleanup();
 }
 
+void SkiaBackendContext::submit_if_resource_cache_is_over_budget()
+{
+    // Skia cannot evict resources referenced by pending draws. Each antialiased path can keep both
+    // a coverage mask and its upload buffer alive until the GPU finishes drawing it.
+    auto& context = *sk_context();
+    auto const limit = context.getResourceCacheLimit();
+    auto const bytes = resource_cache_bytes();
+
+    // Live images can keep the cache over budget even after a flush. Wait for the cache to grow
+    // by another half of its limit before flushing again, even if it stays above the high watermark.
+    m_lowest_cache_usage_since_pressure_flush = min(m_lowest_cache_usage_since_pressure_flush, bytes);
+    if (bytes < resource_cache_high_watermark(limit) || bytes - m_lowest_cache_usage_since_pressure_flush < limit / 2)
+        return;
+
+    // Reclaim completed work before deciding whether to submit more or wait for the GPU.
+    context.checkAsyncWorkCompletion();
+    auto const remaining_bytes = resource_cache_bytes();
+    if (remaining_bytes < resource_cache_high_watermark(limit))
+        return;
+
+    context.flush();
+    auto const sync = remaining_bytes >= resource_cache_critical_watermark(limit) ? GrSyncCpu::kYes : GrSyncCpu::kNo;
+    if (!context.submit(sync))
+        exit_for_lost_gpu_context();
+    perform_post_flush_cleanup();
+    m_lowest_cache_usage_since_pressure_flush = resource_cache_bytes();
+}
+
 void SkiaBackendContext::purge_unused_resources_once_idle()
 {
     if (!sk_context())
@@ -196,13 +232,12 @@ void SkiaBackendContext::perform_post_flush_cleanup()
     if (s_last_aggressive_cleanup.has_value() && now - *s_last_aggressive_cleanup < skia_aggressive_cleanup_interval)
         return;
 
-    size_t resource_bytes = 0;
-    context->getResourceCacheUsage(nullptr, &resource_bytes);
-    if (resource_bytes >= skia_resource_cache_high_watermark) {
+    auto const limit = context->getResourceCacheLimit();
+    auto const resource_bytes = resource_cache_bytes();
+    if (resource_bytes >= resource_cache_high_watermark(limit)) {
         s_last_aggressive_cleanup = now;
         context->performDeferredCleanup(std::chrono::milliseconds(0));
-        context->getResourceCacheUsage(nullptr, &resource_bytes);
-        if (resource_bytes >= skia_resource_cache_critical_watermark)
+        if (resource_cache_bytes() >= resource_cache_critical_watermark(limit))
             context->purgeUnlockedResources(GrPurgeResourceOptions::kScratchResourcesOnly);
         return;
     }
@@ -210,7 +245,7 @@ void SkiaBackendContext::perform_post_flush_cleanup()
     // NB: During continuous video playback or animations, m_idle_cleanup_timer keeps resetting and never fires.
     //     When the cache exceeds its target limit, purge unlocked scratch resources so transient GPU textures do not
     //     accumulate while leaving hot scratch textures intact when usage is under budget.
-    if (resource_bytes > skia_resource_cache_limit) {
+    if (resource_bytes > limit) {
         s_last_aggressive_cleanup = now;
         context->purgeUnlockedResources(GrPurgeResourceOptions::kScratchResourcesOnly);
     }
