@@ -30,6 +30,7 @@ use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::{pending_steps, run_pending_steps};
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue, ToWorldValue};
+use crate::bindings::wrapper::main_world_wrapper;
 use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::fetch::request::{RequestInfo, RequestInit, fetch_steps};
@@ -168,17 +169,7 @@ pub(crate) enum GlobalScopeObject {
 pub(crate) enum GlobalScopeString {
     WindowName = 0,
     WindowStatus = 1,
-    Origin = 2,
-    WorkerName = 3,
-}
-
-/// The booleans of a Window or a worker global scope that web_html_global_scope_boolean() reads.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-pub(crate) enum GlobalScopeBoolean {
-    OriginAgentCluster = 0,
-    IsSecureContext = 1,
-    CrossOriginIsolated = 2,
+    WorkerName = 2,
 }
 
 /// The kinds of a TimerHandler that web_html_global_scope_set_timer() takes.
@@ -199,8 +190,7 @@ unsafe extern "C" {
         which: GlobalScopeObject,
         result: *mut ObjectToWrap,
     ) -> bool;
-    fn web_html_global_scope_string(global_scope: *mut c_void, is_window: bool, which: GlobalScopeString) -> usize;
-    fn web_html_global_scope_boolean(global_scope: *mut c_void, is_window: bool, which: GlobalScopeBoolean) -> bool;
+    fn web_html_global_scope_string(global_scope: *mut c_void, which: GlobalScopeString) -> usize;
     fn web_html_global_scope_relevant_settings_object(global_scope: *mut c_void, is_window: bool) -> *mut c_void;
     fn web_html_global_scope_set_timer(
         exception: *mut HookException,
@@ -294,43 +284,42 @@ pub(crate) fn global_scope_object(
 /// The string of the global scope.
 pub(crate) fn global_scope_string(
     this: &DomEventTarget,
-    cx: &BrandedCallContext<'_>,
+    _: &BrandedCallContext<'_>,
     which: GlobalScopeString,
 ) -> Utf16String {
-    let (global_scope, is_window) = window_or_worker(this, cx);
     // SAFETY: The global scope is live, and LibWeb returns an owned string.
-    unsafe { Utf16String::from_raw_owned(web_html_global_scope_string(global_scope, is_window, which)) }
+    unsafe { Utf16String::from_raw_owned(web_html_global_scope_string(global_scope_cell(this), which)) }
 }
 
-/// The boolean of the global scope.
-pub(crate) fn global_scope_boolean(
-    this: &DomEventTarget,
-    cx: &BrandedCallContext<'_>,
-    which: GlobalScopeBoolean,
-) -> bool {
-    let (global_scope, is_window) = window_or_worker(this, cx);
-    // SAFETY: The global scope is live.
-    unsafe { web_html_global_scope_boolean(global_scope, is_window, which) }
+/// The relevant settings object of the Window or the WorkerGlobalScope, that of the realm of its wrapper in the main
+/// world.
+fn relevant_settings_object_of(this: &DomEventTarget) -> CppEnvironmentSettingsObject {
+    // SAFETY: The global scope is live, and is a Bindings::Wrappable.
+    let wrapper = unsafe { main_world_wrapper(NonNull::from(this.cell()).cast()) }
+        .expect("a global scope has a wrapper in its relevant realm");
+    relevant_settings_object(wrapper)
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#dom-origin
-pub(crate) fn origin(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
+pub(crate) fn origin(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdlResult<UsvString> {
+    // The origin getter steps are to return this's relevant settings object's origin, serialized.
     // NB: The serialization of an origin is ASCII.
-    Ok(UsvString::from_ascii_string(global_scope_string(
-        this,
-        cx,
-        GlobalScopeString::Origin,
-    )))
+    let origin = relevant_settings_object_of(this).origin().serialize();
+    Ok(UsvString::from_ascii_string(Utf16String::from_ascii(origin.as_bytes())))
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#dom-issecurecontext
-pub(crate) fn is_secure_context(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-    Ok(global_scope_boolean(this, cx, GlobalScopeBoolean::IsSecureContext))
+pub(crate) fn is_secure_context(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    // The isSecureContext getter steps are to return true if this's relevant settings object is a secure context, or
+    // false otherwise.
+    Ok(relevant_settings_object_of(this).is_secure_context())
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#dom-crossoriginisolated
-pub(crate) fn cross_origin_isolated(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-    Ok(global_scope_boolean(this, cx, GlobalScopeBoolean::CrossOriginIsolated))
+pub(crate) fn cross_origin_isolated(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    // The crossOriginIsolated getter steps are to return this's relevant settings object's cross-origin isolated
+    // capability.
+    Ok(relevant_settings_object_of(this).cross_origin_isolated_capability())
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#dom-reporterror

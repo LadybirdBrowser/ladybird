@@ -21,6 +21,7 @@ unsafe extern "C" {
     fn web_bindings_principal_realm_settings_object(host_defined: *mut c_void) -> *mut c_void;
     fn web_bindings_environment_settings_object_time_origin(settings_object: *mut c_void) -> f64;
     fn web_bindings_environment_settings_object_is_secure_context(settings_object: *mut c_void) -> bool;
+    fn web_bindings_environment_settings_object_cross_origin_isolated_capability(settings_object: *mut c_void) -> bool;
     fn web_bindings_environment_settings_object_agent_cluster(
         settings_object: *mut c_void,
         agent_cluster: *mut u64,
@@ -173,6 +174,12 @@ impl CppEnvironmentSettingsObject {
     pub(crate) fn is_secure_context(&self) -> bool {
         // SAFETY: The settings object is live.
         unsafe { web_bindings_environment_settings_object_is_secure_context(self.as_ptr()) }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-cross-origin-isolated-capability
+    pub(crate) fn cross_origin_isolated_capability(&self) -> bool {
+        // SAFETY: The settings object is live.
+        unsafe { web_bindings_environment_settings_object_cross_origin_isolated_capability(self.as_ptr()) }
     }
 
     /// The ID of the agent cluster of the settings object's agent, if it has one.

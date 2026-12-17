@@ -36,9 +36,6 @@ public:
     virtual DOM::EventTarget const& this_impl() const = 0;
 
     // JS API functions
-    Utf16String origin() const;
-    bool is_secure_context() const;
-    bool cross_origin_isolated() const;
 
     // NB: world_realm is the realm of the script of a wrapper world other than the main one that set a timer whose
     //     handler is a string, which runs in that realm, or null.

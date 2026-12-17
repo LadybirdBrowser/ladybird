@@ -105,27 +105,6 @@ void WindowOrWorkerGlobalScopeMixin::finalize()
         m_intensive_timer_throttling_grace_timer->stop();
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#dom-origin
-Utf16String WindowOrWorkerGlobalScopeMixin::origin() const
-{
-    // The origin getter steps are to return this's relevant settings object's origin, serialized.
-    return utf16_string_from_url_ascii(relevant_settings_object(*this).origin().serialize());
-}
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#dom-issecurecontext
-bool WindowOrWorkerGlobalScopeMixin::is_secure_context() const
-{
-    // The isSecureContext getter steps are to return true if this's relevant settings object is a secure context, or false otherwise.
-    return HTML::is_secure_context(relevant_settings_object(*this));
-}
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#dom-crossoriginisolated
-bool WindowOrWorkerGlobalScopeMixin::cross_origin_isolated() const
-{
-    // The crossOriginIsolated getter steps are to return this's relevant settings object's cross-origin isolated capability.
-    return relevant_settings_object(*this).cross_origin_isolated_capability() == CanUseCrossOriginIsolatedAPIs::Yes;
-}
-
 extern "C" {
 // Defined in Bindings/Rust/src/html/exports.rs.
 void web_rust_event_source_forcibly_close_all(EnvironmentSettingsObject&);

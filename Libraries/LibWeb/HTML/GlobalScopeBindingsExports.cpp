@@ -127,14 +127,7 @@ enum class WindowCrossOriginSteps : u8 {
 enum class GlobalScopeString : u8 {
     WindowName,
     WindowStatus,
-    Origin,
     WorkerName,
-};
-
-enum class GlobalScopeBoolean : u8 {
-    OriginAgentCluster,
-    IsSecureContext,
-    CrossOriginIsolated,
 };
 
 enum class TimerHandlerKind : u8 {
@@ -192,9 +185,9 @@ bool web_html_global_scope_object(DOM::RustFFI::HookException*, DOM::EventTarget
 WebIDL::Promise* web_html_service_worker_global_scope_skip_waiting(DOM::EventTarget*);
 CSS::FontFaceSet* web_html_worker_global_scope_fonts(DOM::EventTarget*);
 CustomElementRegistry* web_html_window_custom_elements(DOM::EventTarget*);
-FlatPtr web_html_global_scope_string(DOM::EventTarget*, bool is_window, GlobalScopeString);
+FlatPtr web_html_global_scope_string(DOM::EventTarget*, GlobalScopeString);
 void web_html_global_scope_set_string(DOM::EventTarget*, GlobalScopeString, FlatPtr);
-bool web_html_global_scope_boolean(DOM::EventTarget*, bool is_window, GlobalScopeBoolean);
+bool web_html_window_origin_agent_cluster(DOM::EventTarget*);
 void web_html_window_stop(DOM::EventTarget*);
 void web_html_window_print(DOM::EventTarget*);
 bool web_html_window_associated_document_is_sandboxed_from_modals(DOM::EventTarget*);
@@ -340,15 +333,13 @@ WebIDL::Promise* web_html_service_worker_global_scope_skip_waiting(DOM::EventTar
     return static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).skip_waiting().ptr();
 }
 
-FlatPtr web_html_global_scope_string(DOM::EventTarget* target, bool is_window, GlobalScopeString which)
+FlatPtr web_html_global_scope_string(DOM::EventTarget* target, GlobalScopeString which)
 {
     switch (which) {
     case GlobalScopeString::WindowName:
         return as_window(target).name().to_raw_leaked();
     case GlobalScopeString::WindowStatus:
         return as_window(target).status().to_raw_leaked();
-    case GlobalScopeString::Origin:
-        return as_window_or_worker_global_scope(target, is_window).origin().to_raw_leaked();
     case GlobalScopeString::WorkerName:
         return as_worker_global_scope(target).name().to_raw_leaked();
     }
@@ -368,17 +359,9 @@ void web_html_global_scope_set_string(DOM::EventTarget* target, GlobalScopeStrin
     }
 }
 
-bool web_html_global_scope_boolean(DOM::EventTarget* target, bool is_window, GlobalScopeBoolean which)
+bool web_html_window_origin_agent_cluster(DOM::EventTarget* target)
 {
-    switch (which) {
-    case GlobalScopeBoolean::OriginAgentCluster:
-        return as_window(target).origin_agent_cluster();
-    case GlobalScopeBoolean::IsSecureContext:
-        return as_window_or_worker_global_scope(target, is_window).is_secure_context();
-    case GlobalScopeBoolean::CrossOriginIsolated:
-        return as_window_or_worker_global_scope(target, is_window).cross_origin_isolated();
-    }
-    VERIFY_NOT_REACHED();
+    return as_window(target).origin_agent_cluster();
 }
 
 void web_html_window_stop(DOM::EventTarget* target)
