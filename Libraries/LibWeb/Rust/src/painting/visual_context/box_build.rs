@@ -80,6 +80,7 @@ impl PaintableVisualContextAssignment {
             .has_flag(PaintableFlag::ScrollContainer)
             != is_scroll_container;
         let enclosing_stacking_context = self.record.stacking_context.enclosing_stacking_context;
+        let establishes_stacking_context = self.record.stacking_context.establishes_stacking_context;
         {
             let mut data = layout_arena.paintable_data_mut(self.slot);
             data.establishes_stacking_context = self.record.stacking_context.establishes_stacking_context;
@@ -104,6 +105,10 @@ impl PaintableVisualContextAssignment {
             layout_arena.note_paint_change_in_paint_subtree(self.slot, RowPaintChange::SCROLL_METADATA);
         }
         if scroll_container_flipped {
+            // NB: The plan of a stacking context's root holds its overlay phase only while it is a scroller.
+            if establishes_stacking_context {
+                layout_arena.note_paint_change(self.slot, RowPaintChange::ORDER);
+            }
             layout_arena.note_overlays_of_stacking_context_may_move(enclosing_stacking_context);
         }
         if non_invertible_transform_flipped {
