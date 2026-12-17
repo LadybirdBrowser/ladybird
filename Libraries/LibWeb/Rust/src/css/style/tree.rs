@@ -811,13 +811,16 @@ impl HostTree {
     /// Record the unique node id the document names the element by. Only an element identity, the
     /// document's included, holds one.
     pub fn set_unique_node_id(&mut self, node: StyleNodeID, unique_node_id: i64) {
-        let Some(index) = node.element_index() else {
-            return;
-        };
-        let index = index as usize;
+        self.set_unique_node_ids(&[(node, unique_node_id)]);
+    }
 
-        self.elements.grow_to(index + 1);
-        self.update_element_row(index, |row| row.unique_node_id = unique_node_id.into());
+    pub(super) fn set_unique_node_ids(&mut self, ids: &[(StyleNodeID, i64)]) {
+        let mut elements = self.elements.writer();
+        for &(node, unique_node_id) in ids {
+            if let Some(index) = node.element_index() {
+                elements.row_mut(index as usize).unique_node_id = unique_node_id.into();
+            }
+        }
     }
 
     /// The unique node id the document names the element by, or zero for anything else.
