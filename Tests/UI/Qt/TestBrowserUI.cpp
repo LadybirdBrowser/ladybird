@@ -2924,3 +2924,43 @@ TEST_CASE(close_other_tabs_continues_in_the_original_window_when_the_prompting_t
     VERIFY(QTest::qWaitFor([&] { return destination.tab_count() == 2; }));
     EXPECT_EQ(destination.tab_at(1), moved);
 }
+
+TEST_CASE(bookmarks_menu_only_tracks_the_window_that_opened_it)
+{
+    auto& first_window = new_window_with_blank_tabs(2);
+    auto cleanup_first_window = delete_after_test(first_window);
+    auto* menu = Application::the().bookmarks_menu();
+    // Simulate a global menu requesting the contents without opening the menu.
+    menu->aboutToShow();
+
+    auto& second_window = new_window_with_blank_tabs(2);
+    auto cleanup_second_window = delete_after_test(second_window);
+    menu->popup({});
+
+    first_window.activate_tab(1);
+    EXPECT(menu->isVisible());
+    second_window.activate_tab(1);
+    EXPECT(!menu->isVisible());
+}
+
+TEST_CASE(changing_the_active_tab_dismisses_the_file_and_bookmarks_menus)
+{
+    auto& window = new_window_with_blank_tabs(4);
+    auto cleanup = delete_after_test(window);
+    auto* last_tab = window.tab_at(3);
+    auto* file_menu = window.menuBar()->actions().first()->menu();
+    auto* bookmarks_menu = Application::the().bookmarks_menu();
+
+    for (auto* menu : { file_menu, bookmarks_menu }) {
+        window.activate_tab(window.tab_index(last_tab));
+        menu->popup({});
+
+        VERIFY(window.definitely_close_tab(0));
+        EXPECT_EQ(window.current_tab(), last_tab);
+        EXPECT(menu->isVisible());
+
+        window.activate_tab(0);
+        EXPECT(!menu->isVisible());
+        menu->close();
+    }
+}

@@ -76,6 +76,14 @@ static void hide_native_context_menu_shortcuts(QMenu& menu)
     });
 }
 
+void dismiss_context_menu(QMenu& menu)
+{
+    if (menu.isVisible())
+        menu.close();
+    else if (auto* platform_menu = menu.platformMenu())
+        platform_menu->dismiss();
+}
+
 void execute_context_menu(QMenu& menu, QPoint const& global_position)
 {
     auto* parent = menu.parentWidget();
