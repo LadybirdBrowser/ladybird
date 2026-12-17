@@ -17,7 +17,6 @@ use libjs_abi::ArgumentsKind;
 
 use crate::ast::DeclarationKind;
 use crate::ast::FunctionKind;
-use crate::ast::LocalType;
 use crate::ast::Name;
 use crate::ast::Resolution;
 use crate::ast::SyntaxTree;
@@ -50,15 +49,28 @@ use super::EnclosingEnvironmentScope;
 use super::bindings::*;
 use super::context::Generator;
 use super::environment::LexicalBindingKind;
-use super::nodes::Identifier;
 use super::stream::Control;
 use super::stream::HeldRegisters;
 use super::stream::ScopeEnvironment;
 
+#[derive(Clone, Copy)]
+pub(super) enum Identifier {
+    Local {
+        name: Name,
+        slot: Operand,
+        is_const: bool,
+        initialized: bool,
+    },
+    Global(Name),
+    Environment {
+        name: Name,
+        initialized: bool,
+    },
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Location {
-    Local(u32),
-    Argument(u32),
+    Slot(Operand),
     Environment,
     Outer,
     /// The arguments object of a function that reads only `arguments.length` and `arguments[key]` of it, which its frame
@@ -386,7 +398,7 @@ impl CodeScope {
 
     pub(super) fn is_local(&mut self, name: Name) -> bool {
         self.binding_of(name)
-            .is_some_and(|id| matches!(self.binding(id).location, Location::Local(_) | Location::Argument(_)))
+            .is_some_and(|id| matches!(self.binding(id).location, Location::Slot(_)))
     }
 
     #[inline(always)]
@@ -394,7 +406,7 @@ impl CodeScope {
         self.locals.get(index as usize).is_some_and(|local| local.is_lexical)
     }
 
-    fn add_local(&mut self, name: Name, kind: BindingKind) -> u32 {
+    fn add_local(&mut self, name: Name, kind: BindingKind) -> Operand {
         let index = self.local_count();
         self.locals.push(LocalSlot {
             name,
@@ -402,14 +414,14 @@ impl CodeScope {
             is_lexical: kind != BindingKind::Plain,
             block_range: None,
         });
-        index
+        Operand::local(index)
     }
 
     fn add_scope_binding(&mut self, binding: ScopeBinding, shadowed: Option<BindingId>) -> BindingId {
         let location = if binding.is_captured {
             Location::Environment
         } else {
-            Location::Local(self.add_local(binding.name, binding.kind))
+            Location::Slot(self.add_local(binding.name, binding.kind))
         };
         // NB: Block functions are lexical declarations with plain local slots.
         let kind = match binding.kind {
@@ -469,9 +481,10 @@ impl CodeScope {
         let first_binding = self.block_starts.last().expect("a block is open").0 as usize;
         for binding in &self.bindings[first_binding..] {
             if binding.block == self.current_block
-                && let Location::Local(index) = binding.location
+                && let Location::Slot(slot) = binding.location
+                && slot.is_local()
             {
-                self.locals[index as usize].block_range = Some((start, end));
+                self.locals[slot.index() as usize].block_range = Some((start, end));
             }
         }
     }
@@ -760,9 +773,9 @@ impl Generator<'_> {
             let scope = &mut generator.context.scope;
             let shadowed = scope.binding_of(binding.name);
             let id = scope.add_scope_binding(binding, shadowed);
-            if let Location::Local(index) = scope.binding(id).location {
+            if let Location::Slot(slot) = scope.binding(id).location {
                 let empty = generator.context.constants.add_empty();
-                generator.emit_mov(Operand::local(index), empty);
+                generator.emit_mov(slot, empty);
             }
         });
     }
@@ -876,8 +889,7 @@ impl Generator<'_> {
     fn add_var_binding(&mut self, name: Name, is_captured: bool, parameter: Option<Binding>) -> BindingId {
         let initial_value = |generator: &mut Self| match parameter.map(|parameter| parameter.location) {
             None => generator.context.constants.add_undefined(),
-            Some(Location::Local(index)) => Operand::local(index),
-            Some(Location::Argument(index)) => Operand::argument(index),
+            Some(Location::Slot(slot)) => slot,
             Some(_) => {
                 let value = generator.temporary();
                 let identifier = generator.intern_identifier(name);
@@ -898,14 +910,14 @@ impl Generator<'_> {
             }
             Location::Environment
         } else {
-            let index = self.context.scope.add_local(name, BindingKind::Plain);
+            let slot = self.context.scope.add_local(name, BindingKind::Plain);
             self.in_head(|generator| {
                 let first_temporary = generator.next_temporary();
                 let value = initial_value(generator);
-                generator.emit_mov(Operand::local(index), value);
+                generator.emit_mov(slot, value);
                 generator.release_temporaries_from(first_temporary);
             });
-            Location::Local(index)
+            Location::Slot(slot)
         };
         let scope = &mut self.context.scope;
         if let Some(parameter) = parameter
@@ -1020,7 +1032,7 @@ impl Generator<'_> {
             let location = if is_captured {
                 Location::Environment
             } else {
-                Location::Argument(u32_from_usize(index))
+                Location::Slot(Operand::argument(u32_from_usize(index)))
             };
             let scope = &mut self.context.scope;
             scope.parameters.push((name, !is_captured));
@@ -1113,7 +1125,7 @@ impl Generator<'_> {
             });
             Location::Environment
         } else {
-            Location::Argument(index)
+            Location::Slot(Operand::argument(index))
         };
         let scope = &mut self.context.scope;
         scope.parameters.push((name, !is_captured));
@@ -1142,9 +1154,9 @@ impl Generator<'_> {
             self.create_lexical_binding(identifier, LexicalBindingKind::Mutable);
             Location::Environment
         } else if let Some(index) = argument {
-            Location::Argument(index)
+            Location::Slot(Operand::argument(index))
         } else {
-            Location::Local(self.context.scope.add_local(name, BindingKind::Let))
+            Location::Slot(self.context.scope.add_local(name, BindingKind::Let))
         };
         let scope = &mut self.context.scope;
         if argument.is_some() {
@@ -1199,10 +1211,10 @@ impl Generator<'_> {
         let location = if is_captured {
             Location::Environment
         } else {
-            Location::Local(self.context.scope.add_local(name, BindingKind::Plain))
+            Location::Slot(self.context.scope.add_local(name, BindingKind::Plain))
         };
         let dst = match location {
-            Location::Local(index) => Some(Operand::local(index)),
+            Location::Slot(slot) => Some(slot),
             _ => None,
         };
         self.in_head(|generator| {
@@ -1306,12 +1318,8 @@ impl Generator<'_> {
                 return self.identifier_of(name);
             }
             if block == BlockId::default() {
-                return Identifier {
+                return Identifier::Environment {
                     name,
-                    local_type: None,
-                    local_index: 0,
-                    is_global: false,
-                    declaration_kind: Some(kind),
                     initialized: false,
                 };
             }
@@ -1387,27 +1395,29 @@ impl Generator<'_> {
     }
 
     #[inline(always)]
-    fn identifier_of_binding(&mut self, id: BindingId) -> Identifier {
+    fn identifier_of_binding(&self, id: BindingId) -> Identifier {
         let scope = &self.context.scope;
         let binding = scope.binding(id);
-        let (local_type, local_index) = match binding.location {
-            Location::Local(index) => (Some(LocalType::Variable), index),
-            Location::Argument(index) => (Some(LocalType::Argument), index),
-            Location::Environment | Location::Outer => (None, 0),
-            Location::Frame => {
-                debug_assert!(false, "the frame only answers for arguments.length and arguments[key]");
-                (None, 0)
-            }
-        };
-        Identifier {
-            name: binding.name,
-            local_type,
-            local_index,
-            is_global: binding.is_global,
-            declaration_kind: binding.kind,
-            initialized: (local_type.is_some() || !scope.is_in_with())
-                && (binding.has_value_from_start || scope.is_initialized_at(id, scope.nested_functions.len())),
+        let name = binding.name;
+        let initialized = binding.kind == Some(DeclarationKind::Var)
+            || ((matches!(binding.location, Location::Slot(_)) || !scope.is_in_with())
+                && (binding.has_value_from_start || scope.is_initialized_at(id, scope.nested_functions.len())));
+        if let Location::Slot(slot) = binding.location {
+            return Identifier::Local {
+                name,
+                slot,
+                is_const: binding.kind == Some(DeclarationKind::Const),
+                initialized,
+            };
         }
+        debug_assert!(
+            binding.location != Location::Frame,
+            "the frame only answers for arguments.length and arguments[key]"
+        );
+        if binding.is_global && !scope.is_in_with() {
+            return Identifier::Global(name);
+        }
+        Identifier::Environment { name, initialized }
     }
 
     /// What a reference to `name` is at this point of the code.
@@ -1417,11 +1427,7 @@ impl Generator<'_> {
             Some(index) => index,
             None => self.resolve_free_name(name),
         };
-        let mut ident = self.identifier_of_binding(index);
-        if self.context.scope.with_depth != 0 {
-            ident.is_global = false;
-        }
-        ident
+        self.identifier_of_binding(index)
     }
 
     /// What a name means that nothing binds at the top level of a program.
@@ -1502,10 +1508,8 @@ impl Generator<'_> {
         let index = self.register_nested_function(row, None);
         self.context.scope.nested_functions[index as usize].is_hoisted = true;
         self.in_head(|generator| {
-            if ident.local_type == Some(LocalType::Variable) {
-                generator.put_new_function(Operand::local(ident.local_index), index, None);
-            } else if ident.local_type == Some(LocalType::Argument) {
-                generator.put_new_function(Operand::argument(ident.local_index), index, None);
+            if let Identifier::Local { slot, .. } = ident {
+                generator.put_new_function(slot, index, None);
             } else {
                 let function = generator.temporary();
                 generator.put_new_function(function, index, None);
@@ -1676,9 +1680,9 @@ impl Generator<'_> {
 
     /// A function that a block declares, which exists from the start of the block, at `row` of the index. Only a later
     /// one of a name finds that the binding has a value.
-    pub(super) fn instantiate_function_of_block(&mut self, name: Name, row: u32, is_first_of_name: bool) {
-        let existing = self.context.scope.binding_of(name);
+    pub(super) fn instantiate_function_of_block(&mut self, name: Name, row: u32) {
         let scope = &mut self.context.scope;
+        let existing = scope.binding_of(name);
         let block = scope.current_block;
         let binding = match existing.filter(|&binding| scope.binding(binding).block == block) {
             Some(binding) => binding,
@@ -1691,10 +1695,11 @@ impl Generator<'_> {
                 existing,
             ),
         };
-        let ident = self.identifier_of_binding(binding);
+        let location = scope.binding(binding).location;
+        let is_first_of_name = !scope.is_initialized_at(binding, scope.nested_functions.len());
         let index = self.register_nested_function(row, None);
-        if ident.is_local() {
-            self.put_new_function(Operand::local(ident.local_index), index, None);
+        if let Location::Slot(slot) = location {
+            self.put_new_function(slot, index, None);
         } else {
             let dst = self.temporary();
             self.put_new_function(dst, index, None);
@@ -1770,7 +1775,7 @@ impl Generator<'_> {
         self.value_of_identifier(inner_ident);
         let (value, _) = self.pop_operand();
         let outer_ident = self.identifier_of_binding(outer);
-        if outer_ident.is_local() {
+        if matches!(outer_ident, Identifier::Local { .. }) {
             self.store_declared(outer_ident, value, DeclarationKind::Var);
         } else {
             let identifier = self.intern_identifier(name);

@@ -8,8 +8,6 @@
 //! what a generating function needs of it right then: nothing here builds a view of a whole node, and the small structs
 //! are the fields of one tag, which are gone again once inlined.
 
-use crate::ast::DeclarationKind;
-use crate::ast::LocalType;
 use crate::ast::Name;
 use crate::ast::SyntaxTree;
 use crate::parser::literals;
@@ -56,31 +54,6 @@ impl<'t> NodeList<'t> {
     #[inline(always)]
     pub(super) fn iter(self) -> impl DoubleEndedIterator<Item = NodeId> + ExactSizeIterator + 't {
         self.0.iter().map(|&node| NodeId(node))
-    }
-}
-
-/// An identifier with what scope analysis found out about it.
-#[derive(Clone, Copy)]
-pub(super) struct Identifier {
-    pub(super) name: Name,
-    pub(super) local_type: Option<LocalType>,
-    pub(super) local_index: u32,
-    pub(super) is_global: bool,
-    pub(super) declaration_kind: Option<DeclarationKind>,
-    /// Whether the declaration has already initialized the binding at this use.
-    pub(super) initialized: bool,
-}
-
-impl Identifier {
-    /// Whether the binding can be read or assigned without a TDZ check.
-    #[inline(always)]
-    pub(super) fn is_known_initialized(&self) -> bool {
-        self.initialized || self.declaration_kind == Some(DeclarationKind::Var)
-    }
-
-    #[inline(always)]
-    pub(super) fn is_local(&self) -> bool {
-        self.local_type.is_some()
     }
 }
 

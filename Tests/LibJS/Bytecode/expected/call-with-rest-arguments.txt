@@ -61,8 +61,8 @@ forwardWithMore$47eeb790 call-with-rest-arguments.js:11:26
   Registers: 7
   Blocks:    1
   Constants:
-    [0] = Undefined
-    [1] = Int32(1)
+    [0] = Int32(1)
+    [1] = Undefined
 
 block0:
   [   0] Enter

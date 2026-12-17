@@ -30,7 +30,6 @@ use libjs_parser::token::N_PROTO;
 use libjs_parser::token::T;
 pub(crate) use libjs_parser::tree::CapturedName;
 pub use libjs_parser::tree::DeclarationKind;
-pub use libjs_parser::tree::LocalType;
 pub use libjs_parser::tree::Name;
 pub use libjs_parser::tree::PatternMode;
 pub(crate) use libjs_parser::tree::Resolution;

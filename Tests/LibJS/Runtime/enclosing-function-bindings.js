@@ -292,6 +292,22 @@ test("duplicate block function declarations", () => {
                 return read();
         }
     }
+    function inWith() {
+        with ({ target: () => "object" }) {
+            {
+                function target() {
+                    return "first";
+                }
+                function read() {
+                    return target();
+                }
+                function target() {
+                    return "second";
+                }
+                return read;
+            }
+        }
+    }
     function assignment() {
         {
             function target() {
@@ -309,7 +325,51 @@ test("duplicate block function declarations", () => {
     }
     expect(inBlock()).toBe("second");
     expect(inSwitch()).toBe("second");
+    expect(inWith()()).toBe("second");
     expect(assignment()).toBe("written");
+});
+
+test("a throwing captured read leaves the destination unchanged", () => {
+    function read() {
+        let result = "old";
+        try {
+            result = captured;
+        } catch (error) {
+            expect(error).toBeInstanceOf(ReferenceError);
+        }
+        return result;
+    }
+    expect(read()).toBe("old");
+    let captured = "new";
+    expect(read()).toBe("new");
+});
+
+test("captured reads into wide locals and arguments", () => {
+    let source = "let x = 1; const y = 2; return function (arg) {";
+    for (let i = 0; i < 300; ++i) source += `let l${i} = ${i};`;
+    source += "let a = x, b = y, c = typeof x; arg = y; return [l0, l299, a, b, c, arg]; }";
+    const read = new Function(source)();
+    expect(read()).toEqual([0, 299, 1, 2, "number", 2]);
+});
+
+test("identifier calls preserve the callee and the receiver of a with binding", () => {
+    function receiver() {
+        "use strict";
+        return this;
+    }
+    function callArgument(fn) {
+        return fn((fn = null));
+    }
+    function callCaptured(fn) {
+        return () => fn();
+    }
+    expect(callArgument(receiver)).toBeUndefined();
+    expect(callCaptured(receiver)()).toBeUndefined();
+    const object = { fn: receiver, eval: receiver };
+    with (object) {
+        expect(fn()).toBe(object);
+        expect(eval("0")).toBe(object);
+    }
 });
 
 test("non-strict direct eval in an enclosing function", () => {

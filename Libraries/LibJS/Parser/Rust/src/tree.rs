@@ -22,13 +22,6 @@ pub enum DeclarationKind {
     Const = 3,
 }
 
-/// Scope analysis result: how this identifier is resolved.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LocalType {
-    Argument,
-    Variable,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PatternMode {
     /// The pattern of a declaration, a parameter or a catch clause.
