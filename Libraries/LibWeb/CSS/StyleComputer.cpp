@@ -323,14 +323,6 @@ Optional<Utf16String> StyleComputer::user_agent_style_sheet_source(Utf16View nam
     return {};
 }
 
-static RefPtr<CustomPropertyData const> inheritable_custom_property_data(Layout::BegunRead const& read, DOM::AbstractElement abstract_element)
-{
-    auto data = abstract_element.custom_property_data();
-    if (!data)
-        return nullptr;
-    return data->inheritable(read, abstract_element.document());
-}
-
 // What one element's animation sample hands the style engine, which lives until the sample is finished.
 struct StyleComputer::AnimationSample {
     AK_ALLOC_WITH_KMALLOC;
@@ -440,8 +432,6 @@ NonnullOwnPtr<StyleComputer::AnimationSample> StyleComputer::begin_animation_sam
         base_custom_property_data = base_custom_property_data->parent();
     auto inheritance_parent = abstract_element.element_to_inherit_style_from();
     inheritance_custom_property_data = inheritance_parent.has_value() ? inheritance_parent->custom_property_data() : nullptr;
-    bool const element_declares_own_custom_properties = base_custom_property_data
-        && !(inheritance_parent.has_value() && inheritable_custom_property_data(read, *inheritance_parent).ptr() == base_custom_property_data.ptr());
 
     // The document's side of the environment keyframes compute in; the engine fills in the element's.
     auto& document_supported_color_scheme_codes = sample->document_supported_color_scheme_codes;
@@ -490,7 +480,6 @@ NonnullOwnPtr<StyleComputer::AnimationSample> StyleComputer::begin_animation_sam
         .custom_property_store = custom_property_data ? custom_property_data->rust_store() : nullptr,
         .base_custom_property_store = base_custom_property_data ? base_custom_property_data->rust_store() : nullptr,
         .inheritance_custom_property_store = inheritance_custom_property_data ? inheritance_custom_property_data->rust_store() : nullptr,
-        .element_declares_own_custom_properties = element_declares_own_custom_properties,
         .custom_property_environments = {
             custom_property_data ? custom_property_data->identity() : 0,
             inheritance_custom_property_data ? inheritance_custom_property_data->identity() : 0,

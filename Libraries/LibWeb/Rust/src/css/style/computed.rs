@@ -176,6 +176,22 @@ impl<'a> ViewLonghands<'a> {
         self.0.rare().table_flags.is_important(property)
     }
 
+    /// The names this element declares `!important`. Its resolved custom property store may
+    /// be shared with its parent even when it declares the same value again.
+    pub(crate) fn important_custom_property_names(
+        self,
+        engine: &super::StyleEngine,
+    ) -> std::collections::HashSet<usize> {
+        self.0
+            .custom_declarations()
+            .into_iter()
+            .flat_map(|declarations| declarations.iter())
+            .filter(|(declaration, _)| declaration.important())
+            .filter_map(|(declaration, _)| engine.declared_custom_property_name(declaration.name))
+            .map(|name| name.raw())
+            .collect()
+    }
+
     /// Whether the computed value of `property` was inherited.
     pub(crate) fn is_inherited(self, property: u16) -> bool {
         self.0.rare().table_flags.is_inherited(property)
