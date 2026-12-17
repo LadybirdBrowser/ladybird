@@ -641,50 +641,6 @@ impl SubtreePlan {
     }
 }
 
-/// Fetches what the walk reads of the elements of a child list some children ahead of planning them, a stage of
-/// [`crate::css::style::LayoutInputsPrefetch`] at a time, each closer to the child the walk plans than the one it reads.
-/// OPTIMIZATION: The walk reads each element through a chain of loads that miss the cache where the style pass left
-///               the element's style long ago; asking for the loads of the children ahead overlaps their misses.
-struct ChildReadAhead {
-    /// The child each stage fetches next, the stages in the order of [`Self::STAGES`].
-    cursors: [Option<StyleNodeID>; 3],
-}
-
-impl ChildReadAhead {
-    const STAGES: [(crate::css::style::LayoutInputsPrefetch, usize); 3] = [
-        (crate::css::style::LayoutInputsPrefetch::Rows, 8),
-        (crate::css::style::LayoutInputsPrefetch::Record, 4),
-        (crate::css::style::LayoutInputsPrefetch::Groups, 2),
-    ];
-
-    fn new(engine: &RetainedState, first_child: Option<StyleNodeID>) -> Self {
-        let mut read_ahead = Self {
-            cursors: [first_child; 3],
-        };
-        for (stage, &(kind, distance)) in Self::STAGES.iter().enumerate() {
-            for _ in 0..distance {
-                read_ahead.fetch(engine, stage, kind);
-            }
-        }
-        read_ahead
-    }
-
-    /// Fetches the stages of the children one child further ahead.
-    fn advance(&mut self, engine: &RetainedState) {
-        for (stage, &(kind, _)) in Self::STAGES.iter().enumerate() {
-            self.fetch(engine, stage, kind);
-        }
-    }
-
-    fn fetch(&mut self, engine: &RetainedState, stage: usize, kind: crate::css::style::LayoutInputsPrefetch) {
-        let Some(child) = self.cursors[stage] else {
-            return;
-        };
-        engine.prefetch_element_layout_inputs(child, kind);
-        self.cursors[stage] = engine.next_sibling_in_dom_order(child);
-    }
-}
-
 /// What planning the descendants of an element's box reads of the element, besides its box.
 #[derive(Clone, Copy)]
 struct DescendantFacts {
@@ -1825,13 +1781,7 @@ impl<'a> Planner<'a> {
         {
             self.plan_prepared_dom_children(&long_list);
         } else {
-            let mut child = first_child;
-            let mut read_ahead = ChildReadAhead::new(engine, child);
-            while let Some(current) = child {
-                read_ahead.advance(engine);
-                self.plan_node(current);
-                child = next_child(current);
-            }
+            self.plan_siblings(std::iter::successors(first_child, |&child| next_child(child)));
         }
         // NB: The jobs of the list run once the walk is past it, as its boxes are then final.
         self.seal_jobs_from(first_job);
@@ -1854,14 +1804,39 @@ impl<'a> Planner<'a> {
                 capacity: capacity.clamp(budget.splits.minimum_roots_per_job, ForkBudget::MAXIMUM_ROOTS_PER_JOB),
             });
         }
-        // OPTIMIZATION: The children are siblings in DOM order: the walk reads ahead along them as along a child list.
-        let mut read_ahead = ChildReadAhead::new(self.engine, children.first().copied());
-        for &child in children {
-            read_ahead.advance(self.engine);
-            self.plan_node(child);
-        }
+        self.plan_siblings(children.iter().copied());
         self.seal_jobs_from(first_job);
         self.batch = enclosing_batch;
+    }
+
+    /// Read the child list once. On long lists overlap the cache misses of reading the
+    /// rows, records and groups by prefetching each stage closer to the child we plan.
+    /// On short lists there is little distance to prefetch across.
+    fn plan_siblings(&mut self, mut children: impl Iterator<Item = StyleNodeID>) {
+        use crate::css::style::LayoutInputsPrefetch::{Groups, Record, Rows};
+        const DISTANCE: usize = 8;
+        let mut ahead = [None; DISTANCE];
+        for entry in &mut ahead {
+            let Some(child) = children.next() else {
+                for child in ahead.into_iter().flatten() {
+                    self.plan_node(child);
+                }
+                return;
+            };
+            *entry = Some(child);
+        }
+
+        let mut first = 0;
+        while let Some(child) = ahead[first] {
+            ahead[first] = children.next();
+            for (stage, distance) in [(Rows, DISTANCE), (Record, 4), (Groups, 2)] {
+                if let Some(upcoming) = ahead[(first + distance) % DISTANCE] {
+                    self.engine.prefetch_element_layout_inputs(upcoming, stage);
+                }
+            }
+            self.plan_node(child);
+            first = (first + 1) % DISTANCE;
+        }
     }
 
     /// Plans the children of `parent`, a long child list of the box the walk is in, in runs whose boxes are placed
