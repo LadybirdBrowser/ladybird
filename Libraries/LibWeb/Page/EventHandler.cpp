@@ -1974,6 +1974,8 @@ void EventHandler::scroll_for_key(EventHandler* handler, DOM::Node* document_nod
 
 void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key, DOM::RustFFI::KeyScroll scroll)
 {
+    constexpr auto animation_kind = Compositing::ScrollAnimationKind::Keyboard;
+
     // The held key keeps the gesture of each box it scrolls in progress until it is released.
     auto hold_scroll_gesture_until_key_release = [&](Compositing::SnapSelectionStrategy::Type intent) {
         m_held_scroll_key = key;
@@ -1994,7 +1996,7 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
         Layout::ForcedReadScope read { document };
         document.update_layout(DOM::UpdateLayoutReason::EventHandlerHandleKeyDown);
         auto* scroll_target_layout_node = scroll_target->layout_node(read);
-        return scroll_target_layout_node && scroll_containing_block_chain_smoothly(*m_navigable, *scroll_target_layout_node, delta, scroll_kind, Compositing::ScrollAnimationKind::SmoothScroll, box_ending_scroll_chain_from(*scroll_target_layout_node, delta));
+        return scroll_target_layout_node && scroll_containing_block_chain_smoothly(*m_navigable, *scroll_target_layout_node, delta, scroll_kind, animation_kind, box_ending_scroll_chain_from(*scroll_target_layout_node, delta));
     };
     auto layout_node_keys_scroll_from = [&](Layout::BegunRead const& read) -> Layout::Node* {
         document.update_layout(DOM::UpdateLayoutReason::EventHandlerHandleKeyDown);
@@ -2009,7 +2011,7 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
         auto* target = layout_node_keys_scroll_from(read);
         if (!target)
             return nullptr;
-        return scrolling_box_for_continued_scroll_step(*m_navigable, *target, delta, Compositing::ScrollAnimationKind::SmoothScroll, box_ending_scroll_chain_from(*target, delta));
+        return scrolling_box_for_continued_scroll_step(*m_navigable, *target, delta, animation_kind, box_ending_scroll_chain_from(*target, delta));
     };
     // The viewport is the last scroller a key scrolls. It is not offered a scroll that a box inside it keeps to itself.
     auto viewport_is_in_scroll_chain_for_key_input = [&](CSSPixelPoint delta) {
@@ -2032,7 +2034,7 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
         auto* scrolling_box = scrolling_box_for_key_input(read, delta);
         if (!scrolling_box)
             return false;
-        return m_navigable->perform_a_snapped_relative_user_scroll(*scrolling_box, delta, Compositing::SnapSelectionStrategy::Type::EndPosition, Painting::ScrollKind::Absolute);
+        return m_navigable->perform_a_snapped_scroll_for_key_input(*scrolling_box, delta, Compositing::SnapSelectionStrategy::Type::EndPosition, Painting::ScrollKind::Absolute);
     };
     auto scroll_by_for_key_input = [&](CSSPixels delta_x, CSSPixels delta_y, Compositing::SnapSelectionStrategy::Type intent) {
         auto key_holds_boxes_it_scrolls = hold_scroll_gesture_until_key_release(intent);
@@ -2040,7 +2042,7 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
             return;
         if (!viewport_is_in_scroll_chain_for_key_input({ delta_x, delta_y }))
             return;
-        m_navigable->scroll_viewport_by_delta({ delta_x, delta_y }, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Relative);
+        m_navigable->scroll_viewport_by_delta({ delta_x, delta_y }, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Relative, animation_kind);
     };
     auto scroll_by_page_for_key_input = [&](bool backward) {
         auto key_holds_boxes_it_scrolls = hold_scroll_gesture_until_key_release(Compositing::SnapSelectionStrategy::Type::EndPositionAndDirection);
@@ -2056,7 +2058,7 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
         CSSPixelPoint delta { 0, direction * page_scroll_distance_for_key_input(nullptr) };
         if (!viewport_is_in_scroll_chain_for_key_input(delta))
             return;
-        m_navigable->scroll_viewport_by_delta(delta, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Relative);
+        m_navigable->scroll_viewport_by_delta(delta, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Relative, animation_kind);
     };
     auto scroll_to_the_beginning_for_key_input = [&] {
         auto key_holds_boxes_it_scrolls = hold_scroll_gesture_until_key_release(Compositing::SnapSelectionStrategy::Type::EndPosition);
@@ -2068,7 +2070,7 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
             return;
         if (!viewport_is_in_scroll_chain_for_key_input({ 0, -CSSPixels::max() }))
             return;
-        m_navigable->scroll_viewport_by_delta({ 0, -CSSPixels::max() }, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Absolute);
+        m_navigable->scroll_viewport_by_delta({ 0, -CSSPixels::max() }, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Absolute, animation_kind);
     };
     auto scroll_to_the_end_for_key_input = [&] {
         auto key_holds_boxes_it_scrolls = hold_scroll_gesture_until_key_release(Compositing::SnapSelectionStrategy::Type::EndPosition);
@@ -2078,7 +2080,7 @@ void EventHandler::scroll_for_key(DOM::Document& document, UIEvents::KeyCode key
             return;
         if (!viewport_is_in_scroll_chain_for_key_input({ 0, CSSPixels::max() }))
             return;
-        m_navigable->scroll_viewport_by_delta({ 0, CSSPixels::max() }, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Absolute);
+        m_navigable->scroll_viewport_by_delta({ 0, CSSPixels::max() }, Bindings::ScrollBehavior::Smooth, Painting::ScrollKind::Absolute, animation_kind);
     };
     using KeyScroll = DOM::RustFFI::KeyScroll;
     switch (scroll) {

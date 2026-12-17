@@ -40,6 +40,7 @@ enum class ScrollAnimationKind : u8 {
     SmoothScroll,
     Wheel,
     Momentum,
+    Keyboard,
 };
 
 // Where the first step of a wheel gesture over a position goes, as far as the admission and the hit test decide it.

@@ -1413,6 +1413,70 @@ mod tests {
         assert!(test.context.async_scroll_tree.cached_viewport_rects_are_stale());
     }
 
+    fn scroll_key_down(key: KeyCode) -> KeyEvent {
+        KeyEvent {
+            r#type: KeyEventType::KeyDown,
+            key,
+            modifiers: KeyModifier::Mod_None,
+            code_point: 0,
+            repeat: false,
+            should_insert_text: false,
+            async_scroll_performed_default_action: false,
+            user_input_scroll_count_with_nothing_to_scroll: None,
+            id: 1,
+            editing_commands: Vec::new(),
+            native_editing_binding_resolved: false,
+            physical_key: key,
+            unmodified_key: key,
+        }
+    }
+
+    #[test]
+    fn keyboard_scrolls_take_150ms_regardless_of_distance() {
+        let mut test = WheelTest::new(AsyncScrollNodeKind::Element);
+        test.context
+            .adopt_keyboard_scroll_state(keyboard_scroll_state_targeting_element());
+        let mut start = MonotonicTime::from_nanoseconds(1_000_000_000);
+        for (key, destination) in [
+            (KeyCode::Key_End, 1000.0),
+            (KeyCode::Key_Home, 0.0),
+            (KeyCode::Key_Down, 40.0),
+        ] {
+            let initial_offset = test.offset().y;
+            let mut event = scroll_key_down(key);
+            assert!(test.context.handle_key_event(&event, start).accepted);
+            event.r#type = KeyEventType::KeyUp;
+            assert!(test.context.handle_key_event(&event, start).accepted);
+
+            test.context
+                .advance_smooth_scroll_animations(start + Duration::from_milliseconds(75));
+            assert_eq!(test.offset().y, (initial_offset + destination) / 2.0);
+            start += Duration::from_milliseconds(150);
+            test.context.advance_smooth_scroll_animations(start);
+            assert_eq!(test.offset().y, destination);
+            assert!(test.context.smooth_scroll_animations.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_repeated_key_continues_from_the_pending_destination() {
+        let mut test = WheelTest::new(AsyncScrollNodeKind::Element);
+        test.context
+            .adopt_keyboard_scroll_state(keyboard_scroll_state_targeting_element());
+        let start = MonotonicTime::from_nanoseconds(1_000_000_000);
+        let mut event = scroll_key_down(KeyCode::Key_Down);
+        assert!(test.context.handle_key_event(&event, start).accepted);
+        let repeat = start + Duration::from_milliseconds(75);
+        test.context.advance_smooth_scroll_animations(repeat);
+        assert_eq!(test.offset().y, 20.0);
+
+        event.repeat = true;
+        assert!(test.context.handle_key_event(&event, repeat).accepted);
+        test.context
+            .advance_smooth_scroll_animations(repeat + Duration::from_milliseconds(150));
+        assert_eq!(test.offset().y, 80.0);
+    }
+
     #[test]
     fn discrete_wheel_step_animates_until_200ms() {
         for kind in [AsyncScrollNodeKind::Viewport, AsyncScrollNodeKind::Element] {
