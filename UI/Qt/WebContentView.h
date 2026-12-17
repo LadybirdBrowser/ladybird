@@ -72,6 +72,11 @@ namespace Ladybird {
 using WebContentViewBase = QWidget;
 
 Web::UIEvents::KeyModifier get_modifiers_from_qt_keyboard_modifiers(Qt::KeyboardModifiers);
+#if defined(AK_OS_MACOS)
+inline constexpr auto hide_application_shortcut = Qt::CTRL | Qt::Key_H;
+#endif
+
+String extension_digit_shortcut(QKeyEvent const&);
 Web::UIEvents::KeyModifier get_modifiers_from_qt_key_event(QKeyEvent const&);
 
 class CrashOverlayUrlLabel;

@@ -16,6 +16,7 @@
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/ExtensionShortcut.h>
 #include <UI/Qt/ExtensionWindow.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Menu.h>
@@ -29,6 +30,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPlainTextEdit>
+#include <QShortcut>
 #include <QTimer>
 
 namespace Ladybird {
@@ -229,6 +231,151 @@ void Application::add_extension_window_actions(QWidget& parent)
     parent.addAction(m_quit_action);
 }
 
+void Application::for_each_application_shortcut(Function<void(QAction*, QList<QKeySequence> const&)> const& visit) const
+{
+    visit(m_new_tab_action, { QKeySequence(Qt::CTRL | Qt::Key_T) });
+    visit(m_new_window_action, QKeySequence::keyBindings(QKeySequence::StandardKey::New));
+    visit(m_new_private_window_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N) });
+    visit(m_reopen_recently_closed_tab_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T) });
+    auto close_tab_shortcuts = QKeySequence::keyBindings(QKeySequence::StandardKey::Close);
+#if !defined(AK_OS_MACOS)
+    QKeySequence control_f4(Qt::CTRL | Qt::Key_F4);
+    if (!close_tab_shortcuts.contains(control_f4))
+        close_tab_shortcuts.append(control_f4);
+#endif
+    visit(m_close_current_tab_action, close_tab_shortcuts);
+    visit(m_close_current_window_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_W) });
+    visit(m_open_next_tab_action, {
+                                      QKeySequence(Qt::CTRL | Qt::Key_PageDown),
+                                      QKeySequence(Qt::CTRL | Qt::Key_Tab),
+#if defined(AK_OS_MACOS)
+                                      QKeySequence(Qt::META | Qt::Key_Tab),
+                                      QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_BracketRight),
+                                      QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Right),
+#endif
+                                  });
+    visit(m_open_previous_tab_action, {
+                                          QKeySequence(Qt::CTRL | Qt::Key_PageUp),
+                                          QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab),
+#if defined(AK_OS_MACOS)
+                                          QKeySequence(Qt::META | Qt::SHIFT | Qt::Key_Tab),
+                                          QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_BracketLeft),
+                                          QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Left),
+#endif
+                                      });
+    visit(m_search_tabs_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_A) });
+    visit(m_open_file_action, { QKeySequence(QKeySequence::StandardKey::Open) });
+#if defined(AK_OS_MACOS)
+    visit(m_open_settings_action, { QKeySequence(QKeySequence::StandardKey::Preferences) });
+    visit(m_open_downloads_action, { QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_L) });
+    visit(m_history_action, { QKeySequence(Qt::CTRL | Qt::Key_Y) });
+    visit(m_clear_data_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Backspace) });
+#else
+    visit(m_open_settings_action, { QKeySequence(Qt::CTRL | Qt::Key_Comma) });
+    visit(m_open_downloads_action, { QKeySequence(Qt::CTRL | Qt::Key_J) });
+    visit(m_history_action, { QKeySequence(Qt::CTRL | Qt::Key_H) });
+    visit(m_clear_data_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Delete) });
+#endif
+    visit(m_navigate_back_action, QKeySequence::keyBindings(QKeySequence::StandardKey::Back));
+    visit(m_navigate_forward_action, QKeySequence::keyBindings(QKeySequence::StandardKey::Forward));
+#if defined(AK_OS_MACOS)
+    visit(m_navigate_home_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_H) });
+#else
+    visit(m_navigate_home_action, { QKeySequence(Qt::ALT | Qt::Key_Home) });
+#endif
+    visit(m_reload_action, { QKeySequence(Qt::CTRL | Qt::Key_R), QKeySequence(Qt::Key_F5) });
+#if defined(AK_OS_MACOS)
+    visit(m_reload_bypassing_cache_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_R) });
+#else
+    visit(m_reload_bypassing_cache_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R), QKeySequence(Qt::CTRL | Qt::Key_F5) });
+#endif
+    visit(m_stop_action, { QKeySequence(Qt::Key_Escape) });
+    visit(m_focus_location_action, { QKeySequence(Qt::CTRL | Qt::Key_L), QKeySequence(Qt::ALT | Qt::Key_D) });
+    visit(m_move_focus_action, { QKeySequence(Qt::Key_F6) });
+#if defined(AK_OS_MACOS)
+    visit(m_toggle_sidebar_action, { QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S) });
+#else
+    visit(m_toggle_sidebar_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S) });
+#endif
+    visit(m_find_in_page_action, QKeySequence::keyBindings(QKeySequence::StandardKey::Find));
+    visit(m_find_next_action, QKeySequence::keyBindings(QKeySequence::StandardKey::FindNext));
+    visit(m_find_previous_action, QKeySequence::keyBindings(QKeySequence::StandardKey::FindPrevious));
+    auto zoom_in_shortcuts = QKeySequence::keyBindings(QKeySequence::StandardKey::ZoomIn);
+    if (auto shortcut = QKeySequence(Qt::CTRL | Qt::Key_Equal); !zoom_in_shortcuts.contains(shortcut))
+        zoom_in_shortcuts.append(move(shortcut));
+    visit(m_zoom_in_action, zoom_in_shortcuts);
+    visit(m_zoom_out_action, { QKeySequence(QKeySequence::StandardKey::ZoomOut) });
+    visit(m_reset_zoom_action, { QKeySequence(Qt::CTRL | Qt::Key_0) });
+    visit(m_undo_action, { QKeySequence(QKeySequence::StandardKey::Undo) });
+    visit(m_redo_action, QKeySequence::keyBindings(QKeySequence::StandardKey::Redo));
+    visit(m_copy_selection_action, { QKeySequence(QKeySequence::StandardKey::Copy) });
+    visit(m_cut_selection_action, { QKeySequence(QKeySequence::StandardKey::Cut) });
+    visit(m_paste_action, { QKeySequence(QKeySequence::StandardKey::Paste) });
+#if defined(AK_OS_MACOS)
+    visit(m_paste_and_match_style_action, { QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_V), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V) });
+#else
+    visit(m_paste_and_match_style_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V) });
+#endif
+    visit(m_select_all_action, { QKeySequence(QKeySequence::StandardKey::SelectAll) });
+#if defined(AK_OS_MACOS)
+    visit(m_view_source_action, { QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_U) });
+#else
+    visit(m_view_source_action, { QKeySequence(Qt::CTRL | Qt::Key_U) });
+#endif
+    visit(m_toggle_devtools_action, {
+                                        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I),
+                                        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C),
+                                        QKeySequence(Qt::Key_F12),
+                                    });
+    visit(m_open_task_manager_action, { QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M) });
+    visit(m_quit_action, QKeySequence::keyBindings(QKeySequence::StandardKey::Quit));
+}
+
+Vector<String> Application::browser_shortcuts() const
+{
+    Vector<String> shortcuts;
+    auto append = [&](QKeySequence const& sequence) {
+        if (auto text = extension_shortcut_for_key_sequence(sequence); !text.isEmpty())
+            shortcuts.append(ak_string_from_qstring(text));
+    };
+    for_each_application_shortcut([&](QAction*, QList<QKeySequence> const& sequences) {
+        for (auto const& sequence : sequences)
+            append(sequence);
+    });
+    for (auto const& sequence : Bookmarks::shortcuts())
+        append(sequence);
+    for (auto const& sequence : BrowserWindow::window_shortcuts())
+        append(sequence);
+#if defined(AK_OS_MACOS)
+    append(hide_application_shortcut);
+#endif
+    return shortcuts;
+}
+
+QSet<QKeySequence> Application::shortcuts_for_window(QWidget const& window) const
+{
+    QSet<QKeySequence> keys;
+    auto add_actions = [&](QList<QAction*> const& actions) {
+        for (auto* action : actions) {
+            for (auto const& key : action->shortcuts())
+                keys.insert(key);
+        }
+    };
+    auto collect = [&](QObject const& owner) {
+        add_actions(owner.findChildren<QAction*>());
+        for (auto* shortcut : owner.findChildren<QShortcut*>()) {
+            for (auto const& key : shortcut->keys())
+                keys.insert(key);
+        }
+    };
+    collect(*qApp);
+    collect(*m_application_menu_owner);
+    collect(window);
+    add_actions(window.actions());
+    add_actions(m_bookmarks_menu->actions());
+    return keys;
+}
+
 void Application::create_application_actions(PageOptions const& options)
 {
     m_bookmarks_menu = &m_bookmarks->create_menu(*m_application_menu_owner);
@@ -242,16 +389,12 @@ void Application::create_application_actions(PageOptions const& options)
     };
 
     m_new_tab_action = make_action("New &Tab"sv, [this]() { open_new_tab(); });
-    m_new_tab_action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_T));
 
     m_new_window_action = make_action("New &Window"sv, [this]() { open_new_window(WebView::IsPrivate::No); });
-    m_new_window_action->setShortcuts(QKeySequence::keyBindings(QKeySequence::StandardKey::New));
 
     m_new_private_window_action = make_action("New Pri&vate Window"sv, [this]() { open_new_window(WebView::IsPrivate::Yes); });
-    m_new_private_window_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
 
     m_reopen_recently_closed_tab_action = make_action("&Reopen Closed Tab"sv, [this]() { reopen_recently_closed_tab(active_window_if_any()); });
-    m_reopen_recently_closed_tab_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T));
     update_reopen_recently_closed_actions();
 
     m_close_current_tab_action = make_action("&Close Current Tab"sv, [this]() {
@@ -274,13 +417,6 @@ void Application::create_application_actions(PageOptions const& options)
 
         tab->request_close();
     });
-    auto close_tab_shortcuts = QKeySequence::keyBindings(QKeySequence::StandardKey::Close);
-#if !defined(AK_OS_MACOS)
-    QKeySequence control_f4(Qt::CTRL | Qt::Key_F4);
-    if (!close_tab_shortcuts.contains(control_f4))
-        close_tab_shortcuts.append(control_f4);
-#endif
-    m_close_current_tab_action->setShortcuts(close_tab_shortcuts);
 
     m_close_current_window_action = make_action("Close Current Win&dow"sv, [this]() {
         if (auto* window = active_extension_window())
@@ -288,92 +424,48 @@ void Application::create_application_actions(PageOptions const& options)
         else if (auto* window = active_window_if_any())
             window->close();
     });
-    m_close_current_window_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_W));
 
     m_open_next_tab_action = make_action("Open &Next Tab"sv, [this]() {
         if (auto* window = active_window_if_any())
             window->open_next_tab();
-    });
-    m_open_next_tab_action->setShortcuts({
-        QKeySequence(Qt::CTRL | Qt::Key_PageDown),
-        QKeySequence(Qt::CTRL | Qt::Key_Tab),
-#if defined(AK_OS_MACOS)
-        QKeySequence(Qt::META | Qt::Key_Tab),
-        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_BracketRight),
-        QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Right),
-#endif
     });
 
     m_open_previous_tab_action = make_action("Open &Previous Tab"sv, [this]() {
         if (auto* window = active_window_if_any())
             window->open_previous_tab();
     });
-    m_open_previous_tab_action->setShortcuts({
-        QKeySequence(Qt::CTRL | Qt::Key_PageUp),
-        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab),
-#if defined(AK_OS_MACOS)
-        QKeySequence(Qt::META | Qt::SHIFT | Qt::Key_Tab),
-        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_BracketLeft),
-        QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Left),
-#endif
-    });
 
     m_search_tabs_action = make_action("&Search Tabs…"sv, [this]() {
         if (auto* window = active_window_if_any())
             window->show_all_tabs();
     });
-    m_search_tabs_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_A));
 
     m_open_file_action = make_action("&Open File…"sv, [this]() { open_file(); });
-    m_open_file_action->setShortcut(QKeySequence(QKeySequence::StandardKey::Open));
 
     m_open_settings_action = make_action("Settings"sv, [this]() { activate_or_open_tab_with_url(URL::about_settings()); });
-#if defined(AK_OS_MACOS)
-    m_open_settings_action->setShortcut(QKeySequence::StandardKey::Preferences);
-#else
-    m_open_settings_action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Comma));
-#endif
 
     m_open_downloads_action = make_action("Downloads"sv, [this]() { activate_or_open_tab_with_url(URL::about_downloads()); });
-#if defined(AK_OS_MACOS)
-    m_open_downloads_action->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_L));
-#else
-    m_open_downloads_action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_J));
-#endif
 
     m_open_extensions_action = make_action("Extensions"sv, [this]() { activate_or_open_tab_with_url(URL::about_extensions()); });
 
     m_navigate_back_action = make_action("Back"sv, on_active_view([](auto& view) { view.traverse_the_history_by_delta(-1); }));
-    m_navigate_back_action->setShortcuts(QKeySequence::keyBindings(QKeySequence::StandardKey::Back));
 
     m_navigate_forward_action = make_action("Forward"sv, on_active_view([](auto& view) { view.traverse_the_history_by_delta(+1); }));
-    m_navigate_forward_action->setShortcuts(QKeySequence::keyBindings(QKeySequence::StandardKey::Forward));
 
     m_navigate_home_action = make_action("Home"sv, on_active_view([](auto& view) {
         view.load_from_user_input(Application::settings().new_tab_page_url());
         view.setFocus();
     }));
-#if defined(AK_OS_MACOS)
-    m_navigate_home_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_H));
-#else
-    m_navigate_home_action->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Home));
-#endif
 
     m_reload_action = make_action("Reload"sv, on_active_view([](auto& view) {
         view.reload(WebView::BypassCache::No);
         view.setFocus();
     }));
-    m_reload_action->setShortcuts({ QKeySequence(Qt::CTRL | Qt::Key_R), QKeySequence(Qt::Key_F5) });
 
     m_reload_bypassing_cache_action = make_action("Reload Without Cache"sv, on_active_view([](auto& view) {
         view.reload(WebView::BypassCache::Yes);
         view.setFocus();
     }));
-#if defined(AK_OS_MACOS)
-    m_reload_bypassing_cache_action->setShortcuts({ QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_R) });
-#else
-    m_reload_bypassing_cache_action->setShortcuts({ QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R), QKeySequence(Qt::CTRL | Qt::Key_F5) });
-#endif
 
     // Esc only labels the item. The page view stops a load on Esc itself, after the node picker has had its chance at
     // the key, so it isn't a window-wide shortcut that would take Esc from every widget.
@@ -381,30 +473,22 @@ void Application::create_application_actions(PageOptions const& options)
         if (auto* tab = active_tab(); tab && tab->view().is_loading())
             tab->view().stop_loading();
     });
-    m_stop_action->setShortcut(QKeySequence(Qt::Key_Escape));
     m_stop_action->setShortcutContext(Qt::WidgetShortcut);
 
     m_focus_location_action = make_action("Open &Location…"sv, [this]() {
         if (auto* tab = active_tab())
             tab->focus_location_editor();
     });
-    m_focus_location_action->setShortcuts({ QKeySequence(Qt::CTRL | Qt::Key_L), QKeySequence(Qt::ALT | Qt::Key_D) });
 
     m_move_focus_action = make_action("Move &Focus Between Toolbar and Page"sv, [this]() {
         if (auto* window = active_window_if_any())
             window->move_focus_between_chrome_and_page();
     });
-    m_move_focus_action->setShortcut(QKeySequence(Qt::Key_F6));
 
     m_toggle_sidebar_action = make_action("Show Sidebar"sv, [this]() {
         if (auto* window = active_window_if_any())
             window->toggle_sidebar();
     });
-#if defined(AK_OS_MACOS)
-    m_toggle_sidebar_action->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S));
-#else
-    m_toggle_sidebar_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S));
-#endif
     update_vertical_tabs_action();
 
     m_toggle_menu_bar_action = make_action("Show Menu Bar"sv, []() {
@@ -416,61 +500,48 @@ void Application::create_application_actions(PageOptions const& options)
     m_toggle_menu_bar_action->setChecked(settings().appearance().show_menu_bar);
 
     m_find_in_page_action = make_action("&Find in Page…"sv);
-    m_find_in_page_action->setShortcuts(QKeySequence::keyBindings(QKeySequence::StandardKey::Find));
     QObject::connect(m_find_in_page_action, &QAction::triggered, m_application_menu_owner.ptr(), [this]() {
         if (auto* window = active_window_if_any())
             window->show_find_in_page();
     });
 
     m_find_next_action = make_action("Find &Next"sv);
-    m_find_next_action->setShortcuts(QKeySequence::keyBindings(QKeySequence::StandardKey::FindNext));
     QObject::connect(m_find_next_action, &QAction::triggered, m_application_menu_owner.ptr(), [this]() {
         if (auto* tab = active_tab())
             tab->find_next();
     });
 
     m_find_previous_action = make_action("Find Pre&vious"sv);
-    m_find_previous_action->setShortcuts(QKeySequence::keyBindings(QKeySequence::StandardKey::FindPrevious));
     QObject::connect(m_find_previous_action, &QAction::triggered, m_application_menu_owner.ptr(), [this]() {
         if (auto* tab = active_tab())
             tab->find_previous();
     });
 
     m_zoom_in_action = make_action("Zoom In"sv, on_active_view([](auto& view) { view.zoom_in(); }));
-    auto zoom_in_shortcuts = QKeySequence::keyBindings(QKeySequence::StandardKey::ZoomIn);
-    if (auto shortcut = QKeySequence(Qt::CTRL | Qt::Key_Equal); !zoom_in_shortcuts.contains(shortcut))
-        zoom_in_shortcuts.append(move(shortcut));
-    m_zoom_in_action->setShortcuts(zoom_in_shortcuts);
 
     m_zoom_out_action = make_action("Zoom Out"sv, on_active_view([](auto& view) { view.zoom_out(); }));
-    m_zoom_out_action->setShortcut(QKeySequence::StandardKey::ZoomOut);
 
     m_reset_zoom_action = make_action("Reset Zoom"sv, on_active_view([](auto& view) { view.reset_zoom(); }));
-    m_reset_zoom_action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_0));
 
     m_undo_action = make_action("Undo"sv,
         on_focused_text_field_or_active_view(
             [](auto& text_field) { text_field.undo(); },
             [](auto& view) { HubConnection::the().async_view_undo(view.view_id()); }));
-    m_undo_action->setShortcut(QKeySequence::StandardKey::Undo);
 
     m_redo_action = make_action("Redo"sv,
         on_focused_text_field_or_active_view(
             [](auto& text_field) { text_field.redo(); },
             [](auto& view) { HubConnection::the().async_view_redo(view.view_id()); }));
-    m_redo_action->setShortcuts(QKeySequence::keyBindings(QKeySequence::StandardKey::Redo));
 
     m_copy_selection_action = make_action("Copy"sv,
         on_focused_text_field_or_active_view(
             [](auto& text_field) { text_field.copy(); },
             [](auto& view) { view.copy_selection(); }));
-    m_copy_selection_action->setShortcut(QKeySequence::StandardKey::Copy);
 
     m_cut_selection_action = make_action("Cut"sv,
         on_focused_text_field_or_active_view(
             [](auto& text_field) { text_field.cut(); },
             [](auto& view) { view.cut_selection(); }));
-    m_cut_selection_action->setShortcut(QKeySequence::StandardKey::Cut);
 
     auto paste_text_field = [](auto& text_field) {
         // With no text on the clipboard, QLineEdit::paste() would delete the selected text.
@@ -482,7 +553,6 @@ void Application::create_application_actions(PageOptions const& options)
         on_focused_text_field_or_active_view(
             paste_text_field,
             [](auto& view) { view.paste(Web::Clipboard::PasteMode::AllMimeTypes); }));
-    m_paste_action->setShortcut(QKeySequence::StandardKey::Paste);
 
     m_paste_and_match_style_action = make_action("Paste and Match Style"sv,
         on_focused_text_field_or_active_view(
@@ -496,43 +566,28 @@ void Application::create_application_actions(PageOptions const& options)
                 }
             },
             [](auto& view) { view.paste(Web::Clipboard::PasteMode::PlainTextOnly); }));
-#if defined(AK_OS_MACOS)
-    m_paste_and_match_style_action->setShortcuts({ QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_V), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V) });
-#else
-    m_paste_and_match_style_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V));
-#endif
 
     m_select_all_action = make_action("Select All"sv,
         on_focused_text_field_or_active_view(
             [](auto& text_field) { text_field.selectAll(); },
             [](auto& view) { view.select_all(); }));
-    m_select_all_action->setShortcut(QKeySequence::StandardKey::SelectAll);
 
     m_view_source_action = add_menu_action(*m_inspect_menu, "View Page Source"sv, on_active_view([](auto& view) { view.view_source(); }));
-#if defined(AK_OS_MACOS)
-    m_view_source_action->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_U));
-#else
-    m_view_source_action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_U));
-#endif
 
     m_toggle_devtools_action = add_menu_action(*m_inspect_menu, "Enable DevTools"sv, []() {
         HubConnection::the().async_toggle_devtools_enabled();
     });
-    m_toggle_devtools_action->setShortcuts({
-        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_I),
-        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C),
-        QKeySequence(Qt::Key_F12),
-    });
     update_devtools_action(options.devtools_enabled);
 
     m_open_task_manager_action = add_menu_action(*m_inspect_menu, "Open Task Manager"sv, [this]() { show_process_manager(); });
-    m_open_task_manager_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M));
 
     m_quit_action = make_action("&Quit"sv, [this]() { quit(); });
-    m_quit_action->setShortcuts(QKeySequence::keyBindings(QKeySequence::StandardKey::Quit));
 
-    create_view_actions();
     create_history_actions();
+    for_each_application_shortcut([](QAction* action, QList<QKeySequence> const& shortcuts) {
+        action->setShortcuts(shortcuts);
+    });
+    create_view_actions();
     create_debug_actions(options);
     create_help_actions();
 
@@ -585,23 +640,13 @@ void Application::create_view_actions()
 
 void Application::create_history_actions()
 {
-    auto* history_action = add_menu_action(*m_history_menu, "View History"sv, [this]() { activate_or_open_tab_with_url(URL::about_history()); });
-#if defined(AK_OS_MACOS)
-    history_action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Y));
-#else
-    history_action->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_H));
-#endif
+    m_history_action = add_menu_action(*m_history_menu, "View History"sv, [this]() { activate_or_open_tab_with_url(URL::about_history()); });
 
-    auto* clear_data_action = add_menu_action(*m_history_menu, "Clear Browsing Data…"sv, [this]() {
+    m_clear_data_action = add_menu_action(*m_history_menu, "Clear Browsing Data…"sv, [this]() {
         auto url = URL::about_settings();
         url.set_fragment("clearBrowsingData"sv);
         activate_or_open_tab_with_url(url);
     });
-#if defined(AK_OS_MACOS)
-    clear_data_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Backspace));
-#else
-    clear_data_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Delete));
-#endif
 
     add_history_navigation_actions(*m_history_menu, *m_navigate_back_action, *m_navigate_forward_action, *m_navigate_home_action);
 

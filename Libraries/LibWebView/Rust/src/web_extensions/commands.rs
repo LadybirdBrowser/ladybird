@@ -239,6 +239,12 @@ impl Commands {
         }
     }
 
+    pub fn shortcuts(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.bindings
+            .keys()
+            .filter_map(|key| self.target(key).map(|(id, _)| (key.as_str(), id)))
+    }
+
     pub fn target(&self, key: &str) -> Option<(&str, &str)> {
         if self.reserved.contains(key) {
             return None;

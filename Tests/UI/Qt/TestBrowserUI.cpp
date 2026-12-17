@@ -45,6 +45,7 @@
 #include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QShortcut>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolButton>
@@ -62,7 +63,8 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     QCoreApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
 
     auto extension_path = ak_string_from_qstring(QFileInfo(__FILE__).dir().absoluteFilePath("Extensions/slow-popup"));
-    Array argument_strings { arguments.strings[0], "--test-mode"sv, "--load-extension"sv, extension_path.bytes_as_string_view() };
+    auto commands_path = ak_string_from_qstring(QFileInfo(__FILE__).dir().absoluteFilePath("Extensions/shortcuts"));
+    Array argument_strings { arguments.strings[0], "--test-mode"sv, "--load-extension"sv, extension_path.bytes_as_string_view(), "--load-extension"sv, commands_path.bytes_as_string_view() };
     Main::Arguments browser_arguments { 1, arguments.argv, argument_strings };
 #if defined(LADYBIRD_BINARY_PATH)
     auto application = TRY(Application::create(browser_arguments, LADYBIRD_BINARY_PATH));
@@ -232,6 +234,40 @@ TEST_CASE(return_clicks_reload_on_the_crash_screen)
     press_key_in_focused_widget(Qt::Key_Return);
     QObject::disconnect(connection);
     EXPECT(clicked);
+}
+
+TEST_CASE(extension_shortcuts_yield_to_browser_actions_and_shortcuts)
+{
+    HubConnection::the().async_ui_did_start();
+    VERIFY(QTest::qWaitFor([] { return !HubConnection::the().extension_shortcuts(false).is_empty(); }));
+    auto const& keys = HubConnection::the().extension_shortcuts(false);
+    EXPECT_EQ(keys.size(), 3u);
+    EXPECT(keys.contains_slow("Alt+Shift+P"sv));
+    EXPECT(keys.contains_slow("Alt+Shift+S"sv));
+    EXPECT(keys.contains_slow("Alt+Shift+Z"sv));
+
+    BrowserWindow window({ URL::about_blank() });
+    auto count = [&](QKeySequence const& key) {
+        int matches = 0;
+        for (auto* shortcut : window.findChildren<QShortcut*>()) {
+            if (shortcut->keys().contains(key))
+                ++matches;
+        }
+        return matches;
+    };
+    QKeySequence first(Qt::ALT | Qt::SHIFT | Qt::Key_P);
+    QKeySequence second(Qt::ALT | Qt::SHIFT | Qt::Key_S);
+    QKeySequence third(Qt::ALT | Qt::SHIFT | Qt::Key_Z);
+    EXPECT_EQ(count(first), 1);
+    EXPECT_EQ(count(second), 1);
+    QAction action(&window);
+    action.setShortcuts({ QKeySequence(Qt::Key_F2), first });
+    window.addAction(&action);
+    QShortcut shortcut(second, &window);
+    window.update_extension_shortcuts();
+    EXPECT_EQ(count(first), 0);
+    EXPECT_EQ(count(second), 1);
+    EXPECT_EQ(count(third), 1);
 }
 
 TEST_CASE(middle_click_opens_a_bookmark_in_the_clicked_window)

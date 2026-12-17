@@ -131,6 +131,13 @@ public:
     // --forget-extension.
     ErrorOr<void, String> forget(StringView id);
 
+    void reserve_browser_shortcuts(Vector<String> const&);
+    struct Shortcuts {
+        Vector<String> normal;
+        Vector<String> private_windows;
+    };
+    Shortcuts shortcuts() const;
+
     struct CommandTarget {
         String extension_id;
         String name;

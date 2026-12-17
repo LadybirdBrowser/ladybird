@@ -946,6 +946,38 @@ pub unsafe extern "C" fn web_extensions_registry_forget(
 }
 
 /// # Safety
+/// The registry and the shortcut string must be live for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_reserve_shortcut(registry: &mut ExtensionRegistry, key: FfiBytes) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        registry.commands.reserve(&[&unsafe { key.to_string_lossy() }]);
+    });
+}
+
+/// # Safety
+/// The registry must be live and the callback must copy both strings before returning.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_shortcuts(
+    registry: &ExtensionRegistry,
+    ctx: *mut c_void,
+    callback: unsafe extern "C" fn(*mut c_void, FfiBytes, FfiBytes),
+) {
+    abort_on_panic(|| {
+        for (key, id) in registry.commands.shortcuts() {
+            // SAFETY: Both strings outlive the callback.
+            unsafe {
+                callback(
+                    ctx,
+                    FfiBytes::from_slice(key.as_bytes()),
+                    FfiBytes::from_slice(id.as_bytes()),
+                );
+            }
+        }
+    });
+}
+
+/// # Safety
 /// The caller lends the registry and key. The callbacks copy the ID and command name before returning.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_registry_command_target(

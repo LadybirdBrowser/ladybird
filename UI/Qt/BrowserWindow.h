@@ -9,6 +9,7 @@
 
 #include <AK/Array.h>
 #include <AK/HashMap.h>
+#include <AK/HashTable.h>
 #include <AK/Optional.h>
 #include <AK/ScopeGuard.h>
 #include <AK/kmalloc.h>
@@ -31,6 +32,7 @@
 #include <QMainWindow>
 #include <QPushButton>
 
+class QShortcut;
 class QIcon;
 class QPropertyAnimation;
 class QTimer;
@@ -194,6 +196,9 @@ public:
     Tab* tab_at(int index) const { return m_tabs_container->tab(index); }
     ExtensionSidePanel* extension_side_panel(u64 view_id) const { return m_extension_side_panels.get(view_id).value_or(nullptr); }
     ExtensionSidePanel& open_extension_side_panel(Optional<u64> hub_view_id, String extension_id);
+    static QList<QKeySequence> window_shortcuts();
+    void update_extension_shortcuts();
+    void activate_extension_command(String const&);
     void update_extension_side_panel_header();
     void set_extension_side_panel_visible(ExtensionSidePanel&, bool);
     void close_extension_side_panel(ExtensionSidePanel&);
@@ -413,6 +418,8 @@ private:
 
     TabWidget* m_tabs_container { nullptr };
     HashMap<u64, ExtensionSidePanel*> m_extension_side_panels;
+    Vector<QShortcut*> m_extension_shortcuts;
+    HashTable<String> m_extension_digit_shortcuts;
     Tab* m_current_tab { nullptr };
 
     struct SidebarLayout {

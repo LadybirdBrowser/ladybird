@@ -366,6 +366,13 @@ void ConnectionFromUI::extension_sidebar_opened(u64 view_id)
     Application::the().extension_sidebar_opened(view_id);
 }
 
+void ConnectionFromUI::extension_command_activated(u64 view_id, String shortcut)
+{
+    auto* view = find_view(view_id);
+    if (view && view->is_tab())
+        WebView::ExtensionActions::dispatch_command(*view, shortcut);
+}
+
 void ConnectionFromUI::extension_action_clicked(u64 owner_view_id, String extension_id, bool sidebar)
 {
     // NB: The UI shows the toolbar buttons of extensions in the windows of tabs.

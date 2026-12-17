@@ -34,6 +34,7 @@
 #include <LibWebCommon/UIEvents/PhysicalKey.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CrashReport.h>
+#include <LibWebView/ExtensionActions.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebCompatReport.h>
 #include <LibWebView/WebContentClient.h>
@@ -867,7 +868,7 @@ static bool is_browser_reserved_shortcut(QKeyEvent const& event, QWidget const& 
     }
 
 #if defined(AK_OS_MACOS)
-    if (modifiers == Qt::ControlModifier && key == Qt::Key_H)
+    if (QKeyCombination(modifiers, static_cast<Qt::Key>(key)) == hide_application_shortcut)
         return true;
 
     if (modifiers == Qt::MetaModifier && key == Qt::Key_Tab)
@@ -3496,6 +3497,21 @@ static Web::UIEvents::KeyCode get_unmodified_key_from_qt_key_event(QKeyEvent con
     (void)event;
 #endif
     return Web::UIEvents::Key_Invalid;
+}
+
+String extension_digit_shortcut(QKeyEvent const& event)
+{
+    using namespace Web::UIEvents;
+    auto key = get_keycode_from_qt_key_event(event);
+    auto physical_key = get_physical_key_from_qt_key_event(event);
+    if (!(physical_key >= Key_0 && physical_key <= Key_9) && !(key >= Key_0 && key <= Key_9))
+        return {};
+    return WebView::ExtensionActions::command_shortcut({
+        .type = Web::KeyEvent::Type::KeyDown,
+        .key = key,
+        .modifiers = get_modifiers_from_qt_key_event(event),
+        .physical_key = physical_key,
+    });
 }
 
 void WebContentView::enqueue_native_event(Web::KeyEvent::Type type, QKeyEvent const& event)
