@@ -18,8 +18,8 @@ use crate::css::declaration_block::SharedDeclarationBlock;
 pub(crate) struct ProcessStyle {
     /// The atoms every engine and document host of the process interns names in.
     pub(super) atoms: Arc<ProcessAtoms>,
-    /// Keep the type attribute name interned while selectors and style sharing compare its ID.
-    pub(super) type_attribute_name: std::sync::OnceLock<super::atoms::AtomLease>,
+    /// The names of attributes for which style sharing checks each matching rule.
+    pub(super) revalidated_attributes: std::sync::OnceLock<[super::atoms::AtomLease; 2]>,
     /// The serial the next selector arena of the process takes.
     selector_arena_serials: std::sync::atomic::AtomicU64,
     /// The sheets the process parsed, which a page of the same site finds as it parses them again.
@@ -144,7 +144,7 @@ impl ProcessStyle {
     pub(super) fn with_atoms(atoms: Arc<ProcessAtoms>) -> Self {
         Self {
             atoms,
-            type_attribute_name: Default::default(),
+            revalidated_attributes: Default::default(),
             selector_arena_serials: std::sync::atomic::AtomicU64::new(1),
             parsed_sheets: Default::default(),
             user_agent_rules: Default::default(),

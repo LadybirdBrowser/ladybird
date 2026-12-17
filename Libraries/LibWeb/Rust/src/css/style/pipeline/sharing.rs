@@ -10,16 +10,15 @@
 //!
 //! Two elements agree when their parents are the same element or shared a style through this cache, which by
 //! induction makes their ancestor chains indistinguishable to selectors, and they themselves have
-//! the same tag, namespace, type attribute, relevant classes and states, no id a selector tests for,
-//! and no declarations of their own. Rules that read anything beyond that, such as other attributes or siblings,
-//! revalidate: they are evaluated for the element and must match exactly as they matched the
-//! candidate.
+//! the same tag, namespace, relevant attributes, classes and states, no id a selector tests for,
+//! and no declarations of their own. Rules that read anything beyond that, such as siblings or
+//! attributes in any namespace, revalidate: they must match exactly as they matched the candidate.
 //!
 //! The children of two shadow roots can also agree. Selectors in a shadow tree see a featureless
 //! host except through selectors such as `:host()`, which revalidate. Start the same induction
 //! at roots with the same sheets and layers when their children inherit the same style.
 
-use super::super::index::StateSet;
+use super::super::index::{AttributeFact, StateSet};
 use super::super::pointer_key::PointerKey;
 use super::super::*;
 use super::invalidation::Trigger;
@@ -77,7 +76,7 @@ impl TestedNames {
     }
 }
 
-/// What two elements must agree on, besides the class prefix, custom states and parts, to share.
+/// What two elements must agree on, besides their lists, to share.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct SharingKey {
     parents: Parents,
@@ -267,15 +266,18 @@ impl SharingKey {
     }
 }
 
-fn same_type_attribute(left: &ElementFacts, right: &ElementFacts) -> bool {
-    if left.attributes().is_empty() && right.attributes().is_empty() {
-        return true;
-    }
-    let name = selector_analysis::type_attribute_name();
+/// Compare attributes a selector could test once instead of matching all the rules
+/// testing them again. Selectors with a namespace prefix, a mixed-case name
+/// or the raw spelling of the id or class attribute still revalidate.
+fn same_attributes(state: &RetainedState, left: &ElementFacts, right: &ElementFacts) -> bool {
+    let revalidated = selector_analysis::revalidated_attributes();
+    let tested = |attribute: &&AttributeFact| {
+        !revalidated.contains(&attribute.name) && state.selector_tested_attribute_names().contains(&attribute.name)
+    };
     left.attributes()
         .iter()
-        .filter(|attr| attr.name == name)
-        .eq(right.attributes().iter().filter(|attr| attr.name == name))
+        .filter(tested)
+        .eq(right.attributes().iter().filter(tested))
 }
 
 impl SharingCache {
@@ -284,13 +286,14 @@ impl SharingCache {
     /// everything else.
     pub(super) fn find(
         &mut self,
-        projection: &super::projection::Projection,
+        state: &RetainedState,
         records: &Records<'_>,
         node: StyleNodeID,
         key: &SharingKey,
         facts: &ElementFacts,
         mut revalidate: impl FnMut() -> Option<Revalidation>,
     ) -> Option<(Arc<Record>, StyleNodeID)> {
+        let projection = &state.projection;
         let mut revalidation = None;
         let bucket = key.bucket();
         let mut local = self.buckets[bucket];
@@ -324,10 +327,11 @@ impl SharingCache {
             let Some(held) = projection.facts(candidate.identity) else {
                 continue;
             };
-            if held.classes()[..key.class_prefix_len] != facts.classes()[..key.class_prefix_len]
-                || !same_type_attribute(held, facts)
-                || held.custom_states() != facts.custom_states()
-                || held.parts() != facts.parts()
+            if held.lists_identity() != facts.lists_identity()
+                && (held.classes()[..key.class_prefix_len] != facts.classes()[..key.class_prefix_len]
+                    || !same_attributes(state, held, facts)
+                    || held.custom_states() != facts.custom_states()
+                    || held.parts() != facts.parts())
             {
                 continue;
             }

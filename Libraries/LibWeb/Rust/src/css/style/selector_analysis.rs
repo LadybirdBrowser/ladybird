@@ -103,7 +103,7 @@ fn names_the_host(compound: &CompoundRef<'_>) -> bool {
 }
 
 /// Whether a selector can tell apart two elements that agree on the style sharing key: their tag,
-/// namespace, type attribute, classes and states, the absence of an id a selector tests for, and
+/// namespace, relevant attributes, classes and states, the absence of an id a selector tests for, and
 /// parents that are the same element or themselves shared a style, all the way up. What it reads
 /// of the elements and their ancestors beyond that key, such as siblings and tree position, it has to
 /// be evaluated for.
@@ -130,14 +130,20 @@ fn revalidates(selector: Selector<'_>) -> bool {
     false
 }
 
-/// Many user agent rules distinguish form controls by their `type` attribute. Compare
-/// it once when looking for a shared style instead of matching all those rules again.
-pub(super) fn type_attribute_name() -> StyleAtomID {
+/// Distinct IDs and class tokens often go untested. Keep revalidating selectors
+/// on the raw ID and class attributes so these elements can still share.
+pub(super) fn revalidated_attributes() -> [StyleAtomID; 2] {
     let style = crate::render_state::process_style();
     style
-        .type_attribute_name
-        .get_or_init(|| style.atoms().intern(&b"type".map(u16::from)))
-        .atom()
+        .revalidated_attributes
+        .get_or_init(|| {
+            [
+                style.atoms().intern(&b"id".map(u16::from)),
+                style.atoms().intern(&b"class".map(u16::from)),
+            ]
+        })
+        .each_ref()
+        .map(|name| name.atom())
 }
 
 fn simple_revalidates(simple: &SimpleSelector<'_>) -> bool {
@@ -151,7 +157,8 @@ fn simple_revalidates(simple: &SimpleSelector<'_>) -> bool {
             if matches!(
                 attribute.qualified_name.namespace_type,
                 NamespaceType::Default | NamespaceType::None
-            ) && attribute.qualified_name.name == type_attribute_name() =>
+            ) && attribute.qualified_name.name_is_ascii_lowercase
+                && !revalidated_attributes().contains(&attribute.qualified_name.name) =>
         {
             false
         }
