@@ -459,6 +459,18 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
             }
             return;
         }
+        // A childless element that needs no steps has no shadow root either. It already
+        // has its root and can finish here without starting a descendant walk.
+        if node.first_child().is_none()
+            && let Some(prefix) = facts
+        {
+            if connecting_element_insertion_steps_do_nothing(node, &prefix, node) {
+                node.core().set_is_connected(true);
+                return;
+            }
+            // The first node of the walk below needs its steps.
+            facts = None;
+        }
         let (old_root, root) = (node.pointer(), node.core().root());
         for descendant in shadow_including_inclusive_descendants(node) {
             // NB: The nodes below node take its root here where linking left them their old one, see
