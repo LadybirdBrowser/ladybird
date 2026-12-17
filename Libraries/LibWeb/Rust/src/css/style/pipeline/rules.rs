@@ -1813,10 +1813,11 @@ fn indexed_selectors(program: &RuleStore, rule: RuleID) -> Option<crate::css::se
     program.rule_selectors(rule)
 }
 
-/// Whether the rules of `sheet` decide through the user agent index: those of a user agent sheet of
-/// the document.
+/// Whether the rules of `sheet` decide through the user agent index: those of a sheet of the process's
+/// user agent rules. A sheet of the user agent origin that is the document's own, as its dynamic view
+/// transition sheet is, decides through the document's index.
 fn is_user_agent_sheet(program: &RuleStore, sheet: SheetID) -> bool {
-    program.sheet_origin(sheet) == CascadeOrigin::UserAgent
+    program.stands_for_user_agent_sheet(sheet)
 }
 
 /// What a rule index indexed, by the identities of the rules and sheets in the rule store, which a

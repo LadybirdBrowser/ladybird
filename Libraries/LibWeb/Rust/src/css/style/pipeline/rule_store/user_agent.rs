@@ -270,6 +270,11 @@ impl RuleStore {
         }
     }
 
+    /// Whether `sheet` stands for a sheet of the process's user agent rules, rather than holding rules of its own.
+    pub(in crate::css::style) fn stands_for_user_agent_sheet(&self, sheet: SheetID) -> bool {
+        self.sheets[sheet.0 as usize].user_agent.is_some()
+    }
+
     /// The process's user agent rules the document holds.
     pub(in crate::css::style) fn user_agent_rules(&self) -> Option<&Arc<UserAgentRules>> {
         self.user_agent.as_ref().map(|binding| &binding.rules)
