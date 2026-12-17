@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Selecting an item with an unresolvable var() is invalid at computed-value time
+Pass	Selecting a resolvable item produces a value even when other items are unresolvable
+Pass	A var() fallback inside the selected item is used

@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	random-item() nested inside random-item()
+Pass	random-item() resolved through var()
+Pass	random-item() used as a var() fallback
+Pass	random-item() expands in a shorthand property
+Pass	auto random-item() nested inside auto random-item() have independent random base values
+Pass	random-item() accepts a {}-wrapped <random-key>
+Pass	random-item() accepts a {}-wrapped <random-key> built from var()

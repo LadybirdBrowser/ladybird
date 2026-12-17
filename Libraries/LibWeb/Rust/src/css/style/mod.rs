@@ -98,7 +98,7 @@ pub(crate) mod position_try;
 mod process_style;
 mod projection_writes;
 mod publication;
-mod random_bases;
+pub(crate) mod random_bases;
 pub mod reaction_application;
 mod resource_contexts;
 pub(crate) mod rule_cache;

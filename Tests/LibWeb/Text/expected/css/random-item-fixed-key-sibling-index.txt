@@ -1,0 +1,2 @@
+before: --pick: first, color: rgb(255, 0, 0)
+after an insertion: --pick: second, color: rgb(0, 0, 255)

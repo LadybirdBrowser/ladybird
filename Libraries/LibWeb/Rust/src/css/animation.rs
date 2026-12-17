@@ -598,12 +598,16 @@ fn substitution_marks_of(written: &StyleValueData) -> u8 {
     let unresolved_payload: &UnresolvedPayload = unresolved_payload;
     let presence_var = &unresolved_payload.presence().var;
     let presence_ident = &unresolved_payload.presence().ident;
+    let presence_random_item = &unresolved_payload.presence().random_item;
     let presence_attr = &unresolved_payload.presence().attr;
     let presence_if = &unresolved_payload.presence().if_;
     let presence_inherit = &unresolved_payload.presence().inherit;
     let presence_dashed_function = &unresolved_payload.presence().dashed_function;
     [
-        (*presence_var || *presence_ident, SUBSTITUTION_MARK_VAR),
+        (
+            *presence_var || *presence_ident || *presence_random_item,
+            SUBSTITUTION_MARK_VAR,
+        ),
         (*presence_attr, SUBSTITUTION_MARK_ATTR),
         (*presence_if, SUBSTITUTION_MARK_IF),
         (*presence_inherit, SUBSTITUTION_MARK_INHERIT),
@@ -9231,6 +9235,8 @@ pub unsafe extern "C" fn rust_substitute_compositor_keyframe_value(
             &[],
             &written,
             &style_query_references,
+            // NB: The main thread drew the keys when it sampled the same value.
+            None,
         );
         StyleValueArc::into_raw(substituted.into_arc())
     })
@@ -9364,7 +9370,7 @@ fn select_contributing_custom_property_intervals(
 /// Resolve the declarations of the effects an element samples from their descriptions: each
 /// keyframe's easing and each value written as a token stream substituted against the element, a
 /// keyframe holding the element's own value given it, and every custom property minted into a
-/// number.
+/// number. The random caching keys a value needs that are not drawn yet go to `random_requests`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_published_animation_declarations(
     engine: &crate::css::style::StyleEngine,
@@ -9377,6 +9383,7 @@ pub(crate) fn resolve_published_animation_declarations(
     direction: u8,
     important_property_bitmap: &[u8],
     conversions: &std::cell::RefCell<KeyframeConversionCache>,
+    random_requests: &std::cell::RefCell<Vec<crate::css::style::random_bases::RandomBaseRequest>>,
 ) -> PublishedAnimationDeclarations {
     use crate::animations::keyframes::KeyframeEasing;
     use crate::css::style::effect_descriptions::easing_from_computed_timing_function;
@@ -9403,6 +9410,7 @@ pub(crate) fn resolve_published_animation_declarations(
                 root_name,
                 written,
                 &style_query_references,
+                Some(random_requests),
             )
         })
     };

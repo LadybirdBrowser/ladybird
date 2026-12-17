@@ -23,6 +23,8 @@ use std::sync::Arc;
 struct DeclaredOnlySubject<'a> {
     state: &'a RetainedState,
     node: StyleNodeID,
+    /// The random caching keys a substitution needed the base value of, which have not been drawn.
+    random_requests: std::cell::RefCell<Vec<super::super::random_bases::RandomBaseRequest>>,
 }
 
 impl SubstitutingSubject for DeclaredOnlySubject<'_> {
@@ -40,6 +42,21 @@ impl SubstitutingSubject for DeclaredOnlySubject<'_> {
     }
 
     fn apply_container_unit_bases(&self, _length: &mut crate::css::style_compute::FfiLengthResolutionContext) {}
+
+    fn random_base_value(&self, name: &[u16], element_shared: bool) -> f64 {
+        self.state
+            .drawn_random_base_value(self.node, name, element_shared)
+            .unwrap_or_else(|| {
+                self.random_requests
+                    .borrow_mut()
+                    .push(super::super::random_bases::RandomBaseRequest {
+                        node: self.node,
+                        name: name.into(),
+                        element_shared,
+                    });
+                0.0
+            })
+    }
 }
 
 impl StyleEngine {
@@ -100,7 +117,11 @@ impl RetainedState {
         random_requests: &mut Vec<super::super::random_bases::RandomBaseRequest>,
     ) -> Option<Arc<Record>> {
         let initial = &live.initial;
-        let subject = DeclaredOnlySubject { state: self, node };
+        let subject = DeclaredOnlySubject {
+            state: self,
+            node,
+            random_requests: Default::default(),
+        };
         let substitutions = std::cell::RefCell::new(SubstitutionCache::default());
         let custom_properties = self
             .custom_property_store(None, None, &cascade.custom_winners, &mut HashMap::default(), &subject)
@@ -155,6 +176,7 @@ impl RetainedState {
             })
         })
         .ok()?;
+        random_requests.extend(subject.random_requests.take());
         let custom_properties = registered.unwrap_or(custom_properties);
         let value_of = |property| computed.groups.value(property);
         let counter_style_environment_identity = self.values_counter_style_environment_identity(

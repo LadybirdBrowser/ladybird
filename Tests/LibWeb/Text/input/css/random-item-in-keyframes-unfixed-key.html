@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<style>
+@keyframes pick {
+    from, to {
+        background-color: random-item(--k, rgb(255, 0, 0), rgb(0, 128, 0), rgb(0, 0, 255));
+        width: random-item(auto, 10px, 20px, 30px);
+    }
+}
+#target {
+    color: random-item(--k, rgb(255, 0, 0), rgb(0, 128, 0), rgb(0, 0, 255));
+    animation: pick 100s paused;
+}
+</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // A keyframe's random-item() picks an item whatever its key, with the base value a declaration with the same
+        // key draws.
+        const style = getComputedStyle(document.getElementById("target"));
+        println(`background-color is the color: ${style.backgroundColor === style.color}`);
+        println(`background-color is an item: ${["rgb(255, 0, 0)", "rgb(0, 128, 0)", "rgb(0, 0, 255)"].includes(style.backgroundColor)}`);
+        println(`width is an item: ${["10px", "20px", "30px"].includes(style.width)}`);
+        const width = style.width;
+        println(`width is stable: ${getComputedStyle(document.getElementById("target")).width === width}`);
+    });
+</script>

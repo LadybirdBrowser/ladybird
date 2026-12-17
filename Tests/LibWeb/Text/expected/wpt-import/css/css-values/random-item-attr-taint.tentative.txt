@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	attr-taint from the selected item taints the whole random-item()
+Pass	attr-taint from the <random-key> taints the whole random-item()

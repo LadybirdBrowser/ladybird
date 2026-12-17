@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<style>
+.item {
+    --pick: random-item(fixed calc(sibling-index() / 4), first, second);
+    color: random-item(fixed calc(sibling-index() / 4), rgb(255, 0, 0), rgb(0, 0, 255));
+}
+</style>
+<div id="list"><div class="item" id="target"></div><div class="item"></div></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // A fixed random-item() key computed from sibling-index() follows the element's place among its siblings.
+        const target = document.getElementById("target");
+        const show = label => {
+            const style = getComputedStyle(target);
+            println(`${label}: --pick: ${style.getPropertyValue("--pick")}, color: ${style.color}`);
+        };
+        show("before");
+        const inserted = document.createElement("div");
+        inserted.className = "item";
+        document.getElementById("list").insertBefore(inserted, target);
+        show("after an insertion");
+    });
+</script>

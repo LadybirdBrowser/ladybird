@@ -43,6 +43,7 @@ use crate::css::parser::query_parser::{
 use crate::css::parser::syntax::{SyntaxNode, SyntaxType, parse_syntax_values, parse_with_syntax_component_values};
 use crate::css::parser::value_parser::{
     FfiValueParsingContext, FfiValueParsingContextKind, ParseContext, RandomFunctionIndex, is_css_wide_keyword,
+    is_valid_custom_ident,
 };
 use crate::css::property_metadata::property_id;
 use crate::css::serialize::{
@@ -1386,6 +1387,20 @@ struct ASFResolutionContext<'a> {
     token_cache: Option<&'a mut CustomPropertyTokenCache>,
     /// Where the custom properties of the element the substitution under way looks up are noted, if anywhere.
     element_property_reads: Option<&'a mut HashSet<Utf16FlyString>>,
+    /// Gives the base value of a random caching key of the element substituted for, from its name and whether the
+    /// key's element is null. A random-item() has no item to pick without it.
+    random_base_value: Option<&'a DrawRandomBaseValue<'a>>,
+    /// The property whose value the substitution under way is for, which names the random caching keys of its
+    /// random-item() functions, and how many of those it substituted so far.
+    random_item_property: Option<SubstitutedProperty>,
+    random_items_substituted: usize,
+}
+
+/// A property a value is substituted for.
+#[derive(Clone)]
+enum SubstitutedProperty {
+    Longhand(u16),
+    Custom(Utf16FlyString),
 }
 
 impl ASFResolutionContext<'_> {
@@ -1675,6 +1690,8 @@ fn compute_element_custom_property(
             function_local_scopes: Vec::new(),
             token_cache: context.token_cache.as_deref_mut(),
             element_property_reads: context.element_property_reads.as_deref_mut(),
+            random_item_property: Some(SubstitutedProperty::Custom(name.clone())),
+            random_items_substituted: 0,
             ..*context
         };
 
@@ -1752,6 +1769,7 @@ pub(crate) fn resolve_element_custom_properties(
         element_store: Some(store),
         element_values: Some(&mut FastMap::default()),
         token_cache: Some(&mut environment.token_cache),
+        random_base_value: inputs.random_base_value,
         ..Default::default()
     };
 
@@ -3425,6 +3443,21 @@ fn computed_integer(
     registry: Option<&CustomPropertyRegistry>,
     context: &mut ASFResolutionContext,
 ) -> Option<i64> {
+    let value = computed_number(values, SyntaxType::Integer, registry, context)?;
+    // NB: As for an integer calculation, a .5 fraction rounds toward +∞. Adding 0.5 would round an integer past
+    //     2^52 to the next even one.
+    let floor = value.floor();
+    let rounded = if value - floor >= 0.5 { floor + 1.0 } else { floor };
+    Some(rounded as i64)
+}
+
+/// The computed value of values that parse as a `<number>` or an `<integer>`, as `syntax_type` says.
+fn computed_number(
+    values: &[ComponentValue],
+    syntax_type: SyntaxType,
+    registry: Option<&CustomPropertyRegistry>,
+    context: &mut ASFResolutionContext,
+) -> Option<f64> {
     let random_function_index = RandomFunctionIndex::default();
     let registry_parse_context;
     let parse_context = match (context.parse_context, registry) {
@@ -3435,17 +3468,194 @@ fn computed_integer(
         }
         (None, None) => return None,
     };
-    let value =
-        parse_with_syntax_component_values(parse_context, values, &SyntaxNode::Type(SyntaxType::Integer), None)?;
+    let value = parse_with_syntax_component_values(parse_context, values, &SyntaxNode::Type(syntax_type), None)?;
     let value = StyleRangeValue::of(&value, context)?;
-    if value.kind != CanonicalNumericType::Number {
-        return None;
+    (value.kind == CanonicalNumericType::Number).then_some(value.value)
+}
+
+// https://drafts.csswg.org/css-values-5/#typedef-random-key
+// <random-key> = auto | <random-cache-key> | fixed <number [0,1]>
+// <random-cache-key> = <dashed-ident> || element-scoped || [ property-scoped | property-index-scoped | <random-ua-ident> ]
+enum RandomKey {
+    Fixed(f64),
+    Cache {
+        name: Option<Vec<u16>>,
+        element_scoped: bool,
+        scope: Option<RandomKeyScope>,
+    },
+}
+
+enum RandomKeyScope {
+    Property,
+    PropertyIndex,
+    UserAgent(Vec<u16>),
+}
+
+fn parse_random_key(
+    tokens: &[ComponentValue],
+    registry: Option<&CustomPropertyRegistry>,
+    context: &mut ASFResolutionContext,
+) -> Option<RandomKey> {
+    let tokens = trim_whitespace(tokens);
+    let first = tokens.first()?.ident()?;
+    if first.eq_ignore_ascii_case("fixed") {
+        let value = computed_number(trim_whitespace(&tokens[1..]), SyntaxType::Number, registry, context)?;
+        return (0.0..=1.0).contains(&value).then_some(RandomKey::Fixed(value));
     }
-    // NB: As for an integer calculation, a .5 fraction rounds toward +∞. Adding 0.5 would round an integer past
-    //     2^52 to the next even one.
-    let floor = value.value.floor();
-    let rounded = if value.value - floor >= 0.5 { floor + 1.0 } else { floor };
-    Some(rounded as i64)
+    if first.eq_ignore_ascii_case("auto") {
+        return (tokens.len() == 1).then_some(RandomKey::Cache {
+            name: None,
+            element_scoped: true,
+            scope: Some(RandomKeyScope::PropertyIndex),
+        });
+    }
+    let mut name = None;
+    let mut element_scoped = false;
+    let mut scope = None;
+    for token in tokens.iter().filter(|token| !token.is_whitespace()) {
+        let ident = token.ident()?;
+        if ident.starts_with_ascii("--") {
+            if name.replace(ident.to_vec()).is_some() {
+                return None;
+            }
+        } else if ident.eq_ignore_ascii_case("element-scoped") {
+            if std::mem::replace(&mut element_scoped, true) {
+                return None;
+            }
+        } else {
+            let this_scope = if ident.eq_ignore_ascii_case("property-scoped") {
+                RandomKeyScope::Property
+            } else if ident.eq_ignore_ascii_case("property-index-scoped") {
+                RandomKeyScope::PropertyIndex
+            } else if ident.starts_with_ascii("ua-") && is_valid_custom_ident(ident, &[]) {
+                RandomKeyScope::UserAgent(ident.to_vec())
+            } else {
+                return None;
+            };
+            if scope.replace(this_scope).is_some() {
+                return None;
+            }
+        }
+    }
+    Some(RandomKey::Cache {
+        name,
+        element_scoped,
+        scope,
+    })
+}
+
+fn replace_random_item_function(
+    store: Option<&CustomPropertyStore>,
+    registry: Option<&CustomPropertyRegistry>,
+    arguments: &[ComponentValue],
+    context: &mut ASFResolutionContext,
+    recursion_depth: u32,
+) -> TokenResolution {
+    context.random_items_substituted += 1;
+    let index = context.random_items_substituted;
+
+    // https://drafts.csswg.org/css-values-5/#replace-a-random-item-function
+    // 1. Let value sharing be the first <declaration-value> in arguments, and options be a list of the remaining
+    //    <declaration-value>? options.
+    let arguments = split_function_arguments(arguments);
+    let Some((value_sharing, options)) = arguments.split_first() else {
+        return TokenResolution::Invalid;
+    };
+
+    // 2. Substitute arbitrary substitution functions in value sharing, then parse it as <random-key>. If parsing
+    //    returns failure, return the guaranteed-invalid value; otherwise set value sharing to the result.
+    let value_sharing = without_argument_braces(value_sharing);
+    let value_sharing = match substitute_tokens(store, registry, value_sharing, context, recursion_depth + 1) {
+        TokenResolution::Resolved(tokens) => tokens,
+        result => return result,
+    };
+    let Some(value_sharing) = parse_random_key(&value_sharing, registry, context) else {
+        return TokenResolution::Invalid;
+    };
+
+    // 3. Select one of the options, as specified in § 9.3 Evaluating Random Values, using value sharing as specified
+    //    in § 9.4 Sharing (Or Not) Random Values: the <random-key> value, and let chosen option be the result.
+    let base_value = match value_sharing {
+        RandomKey::Fixed(value) => value,
+        RandomKey::Cache {
+            name,
+            element_scoped,
+            scope,
+        } => {
+            let Some(random_base_value) = context.random_base_value else {
+                return TokenResolution::Invalid;
+            };
+            let property_name = || match &context.random_item_property {
+                Some(SubstitutedProperty::Longhand(property)) => {
+                    crate::css::property_metadata::property_name(*property)
+                        .encode_utf16()
+                        .collect()
+                }
+                Some(SubstitutedProperty::Custom(name)) => name.to_utf16().to_vec(),
+                None => Vec::new(),
+            };
+            // NB: The key's name joins its <dashed-ident> and its <random-ua-ident>, with a U+0000 between them that
+            //     neither can hold: an escaped space can be part of a <dashed-ident>, but input preprocessing and
+            //     escapes turn every U+0000 into U+FFFD.
+            let mut key = name.unwrap_or_default();
+            if let Some(scope) = scope {
+                if !key.is_empty() {
+                    key.push(0);
+                }
+                key.extend("ua-".encode_utf16());
+                match scope {
+                    RandomKeyScope::Property => key.extend(property_name()),
+                    RandomKeyScope::PropertyIndex => {
+                        key.extend(property_name());
+                        key.extend(format!("-{index}").encode_utf16());
+                    }
+                    RandomKeyScope::UserAgent(ident) => key.extend_from_slice(&ident[3..]),
+                }
+            }
+            // FIXME: Each custom function call is a hypothetical element of its own, whose element-scoped keys are
+            //        not the element's. Inside a custom function, they are the element's for now.
+            random_base_value(&key, !element_scoped)
+        }
+    };
+    // NB: Base values lie in [0, 1), and a fixed 1 is the largest of them.
+    let base_value = base_value.min(1.0 - f64::EPSILON);
+    // https://drafts.csswg.org/css-values-5/#random-evaluation
+    // for a random-item() function with N <declaration-value>? arguments:
+    // Let index be a random integer less than N, given R.
+    // Return the index’th argument (0-indexed).
+    // https://drafts.csswg.org/css-values-5/#generate-a-random-integer
+    // To generate a random integer less than some integer limit given a random base value R, return
+    // round(down, R * limit, 1)
+    let chosen_option = options[(base_value * options.len() as f64).floor() as usize];
+
+    // 4. Substitute arbitrary substitution functions in chosen option, then return the result.
+    substitute_tokens(
+        store,
+        registry,
+        without_argument_braces(chosen_option),
+        context,
+        recursion_depth + 1,
+    )
+}
+
+/// https://drafts.csswg.org/css-values-5/#component-function-commas
+/// An argument without the whitespace around it, and without the {} block that wraps it, if one does: braces
+/// disambiguate an argument that holds a top-level comma, and are not part of its value.
+fn without_argument_braces(argument: &[ComponentValue]) -> &[ComponentValue] {
+    let argument = trim_whitespace(argument);
+    match argument {
+        [
+            ComponentValue {
+                kind:
+                    ComponentKind::SimpleBlock {
+                        opening: ParserTokenKind::OpenCurly,
+                        values,
+                    },
+                ..
+            },
+        ] => trim_whitespace(values),
+        argument => argument,
+    }
 }
 
 fn replace_if_function(
@@ -3772,6 +3982,7 @@ fn is_substitution_function(name: &[u16]) -> bool {
         || name.eq_ignore_ascii_case("ident")
         || name.eq_ignore_ascii_case("if")
         || name.eq_ignore_ascii_case("inherit")
+        || name.eq_ignore_ascii_case("random-item")
 }
 
 /// Whether a function's arguments are, or are made into, a URL.
@@ -3847,6 +4058,9 @@ fn substitute_tokens<'a>(
             }
             Some(name) if name.eq_ignore_ascii_case("if") => {
                 replace_if_function(store, registry, contents, context, recursion_depth)
+            }
+            Some(name) if name.eq_ignore_ascii_case("random-item") => {
+                replace_random_item_function(store, registry, contents, context, recursion_depth)
             }
             Some(name) if name.starts_with_ascii("--") => {
                 replace_a_dashed_function(store, registry, name, contents, context, recursion_depth)
@@ -3961,6 +4175,9 @@ pub(crate) struct VarResolutionInputs<'a> {
     pub(crate) media_environment: Option<&'a FfiMediaEnvironment<'a>>,
     pub(crate) attribute_names_are_ascii_case_insensitive: bool,
     pub(crate) style_query_inputs: Option<&'a crate::css::cascaded_properties::StyleQueryInputs>,
+    /// Gives the base value of a random caching key of the element substituted for, from its name and whether the
+    /// key's element is null.
+    pub(crate) random_base_value: Option<&'a DrawRandomBaseValue<'a>>,
 }
 
 /// The custom properties of the element that substituting `value`, as the custom property `name`, looks up with the
@@ -3990,6 +4207,8 @@ pub(crate) fn custom_properties_a_substitution_reads(
         style_query_tree_counting: inputs.style_query_inputs.and_then(|inputs| inputs.tree_counting),
         token_cache: Some(token_cache),
         element_property_reads: Some(&mut reads),
+        random_base_value: inputs.random_base_value,
+        random_item_property: Some(SubstitutedProperty::Custom(name.clone())),
         ..Default::default()
     };
     let tokens = value.components();
@@ -4022,6 +4241,7 @@ pub(crate) fn resolve_vars(
         media_environment,
         attribute_names_are_ascii_case_insensitive,
         style_query_inputs,
+        random_base_value,
     } = *inputs;
     assert_eq!(
         !root_custom_property_name.is_empty(),
@@ -4050,6 +4270,11 @@ pub(crate) fn resolve_vars(
         style_query_tree_counting: style_query_inputs.and_then(|inputs| inputs.tree_counting),
         style_query_dependencies,
         token_cache: Some(token_cache),
+        random_base_value,
+        random_item_property: Some(match root_custom_property_name {
+            [] => SubstitutedProperty::Longhand(property_id),
+            name => SubstitutedProperty::Custom(Utf16FlyString::from_utf16(name)),
+        }),
         ..Default::default()
     };
     let StyleValueData::Unresolved(unresolved_payload) = value_data else {
@@ -4653,6 +4878,7 @@ mod tests {
             media_environment: None,
             attribute_names_are_ascii_case_insensitive: false,
             style_query_inputs: None,
+            random_base_value: None,
         };
 
         let functions = CustomFunctionRegistry::empty();

@@ -9,7 +9,7 @@
 
 use super::super::custom_property_cascade::{
     PreparedCustomFunctions, StyleQueryReferences, SubstitutionAttributes, SubstitutionInputs,
-    engine_resolution_context, substitute_against_stores, value_builds_identifiers, value_calls_custom_functions,
+    engine_resolution_context, substitute_against_stores, value_calls_custom_functions, value_computes_element_numbers,
     value_reads_attributes, value_reads_conditions, value_reads_inherited_values, value_reads_substitution_subject,
 };
 use super::super::*;
@@ -114,6 +114,11 @@ pub(in crate::css::style) trait SubstitutingSubject {
     /// Resolve the container-relative lengths of `length` against the element's query
     /// containers.
     fn apply_container_unit_bases(&self, length: &mut crate::css::style_compute::FfiLengthResolutionContext);
+
+    /// https://drafts.csswg.org/css-values-5/#random-caching
+    /// The base value of a random caching key of the element, from its name and whether the key's element is null.
+    /// A key not drawn yet reads as 0, and is noted for the pass to draw before it styles the element again.
+    fn random_base_value(&self, name: &[u16], element_shared: bool) -> f64;
 }
 
 use super::records::HeldCustomProperties;
@@ -354,6 +359,9 @@ impl RetainedState {
         let mut references = subject
             .and_then(SubstitutingSubject::style_query_references)
             .map(std::cell::RefCell::borrow_mut);
+        let random_base_value = |name: &[u16], element_shared: bool| {
+            subject.map_or(0.0, |subject| subject.random_base_value(name, element_shared))
+        };
         let mut resolution_context = engine_resolution_context(
             &parse_context,
             Some(&cascaded_store),
@@ -364,6 +372,7 @@ impl RetainedState {
             style_query.as_ref(),
             functions.as_ref(),
         );
+        resolution_context.inputs.random_base_value = subject.is_some().then_some(&random_base_value as _);
         resolution_context.style_query_dependencies = references.as_deref_mut();
         // https://drafts.csswg.org/css-values-5/#random-caching
         // A random function in a registered value computes against the base value its random
@@ -514,6 +523,7 @@ impl RetainedState {
             style_query: None,
             style_query_references: None,
             functions: None,
+            random_base_value: None,
         };
         substitute_against_stores(store, inheritance_store, &inputs, property, &[], written)
     }
@@ -539,11 +549,16 @@ impl RetainedState {
                 self.html_element_namespace,
             )
         });
-        let reads_style_query_inputs =
-            functions.is_some() || value_reads_conditions(written.data()) || value_builds_identifiers(written.data());
+        // FIXME: The numbers of an ident() or a random-item() key resolve font-relative lengths against the style
+        //        query inputs, which hold the parent's font, rather than against the element's own font.
+        let reads_style_query_inputs = functions.is_some()
+            || value_reads_conditions(written.data())
+            || value_computes_element_numbers(written.data());
         let style_query = reads_style_query_inputs
             .then(|| stores.subject.style_query_inputs())
             .flatten();
+        let random_base_value =
+            |name: &[u16], element_shared: bool| stores.subject.random_base_value(name, element_shared);
         let inputs = SubstitutionInputs {
             document: &self.document_style_computation_inputs,
             media: &self.document_media,
@@ -551,6 +566,7 @@ impl RetainedState {
             style_query: style_query.as_ref(),
             style_query_references: stores.subject.style_query_references(),
             functions: functions.as_ref(),
+            random_base_value: Some(&random_base_value),
         };
         substitute_against_stores(
             stores.own.map(Arc::as_ref),

@@ -1518,6 +1518,7 @@ impl<'a> Scratch<'a> {
                 &subject,
                 &mut self.statistics.random_requests,
             );
+            self.statistics.random_requests.extend(subject.take_random_requests());
             if self.pseudo_element_waits(node, requested) {
                 return Err(PseudoElementOutcome::Waiting);
             }
@@ -1734,15 +1735,17 @@ impl<'a> Scratch<'a> {
         };
         let custom_properties = match &old.custom_declarations() {
             Some(declarations) => {
+                let subject = SubstitutionSubject::new(context, node, None);
                 match state.custom_property_store(
                     handed_down.as_deref(),
                     held.as_deref(),
                     declarations,
                     &mut self.custom_property_stores,
-                    &SubstitutionSubject::new(context, node, None),
+                    &subject,
                 ) {
-                    Some(store) => store,
-                    None => return false,
+                    // NB: A random base value still to be drawn waits for the element's full computation.
+                    Some(store) if subject.take_random_requests().is_empty() => store,
+                    _ => return false,
                 }
             }
             None => handed_down.as_deref().cloned(),
@@ -1995,6 +1998,7 @@ impl<'a> Scratch<'a> {
                 &subject,
                 &mut self.statistics.random_requests,
             );
+            self.statistics.random_requests.extend(subject.take_random_requests());
             if self.waits(node, requested) {
                 return Err(Outcome::ComputeDeclined);
             }
@@ -2415,6 +2419,8 @@ struct SubstitutionSubject<'c, 'p> {
     /// against once it computed them, and whether a style query asked for them before.
     pseudo_element_style: std::cell::OnceCell<(crate::css::computed_values::StyleGroups, u8)>,
     asked_pseudo_element_style: std::cell::Cell<bool>,
+    /// The random caching keys a substitution needed the base value of, which have not been drawn.
+    random_requests: std::cell::RefCell<Vec<RandomBaseRequest>>,
 }
 
 impl<'c, 'p> SubstitutionSubject<'c, 'p> {
@@ -2427,7 +2433,13 @@ impl<'c, 'p> SubstitutionSubject<'c, 'p> {
             style_query_references: Default::default(),
             pseudo_element_style: std::cell::OnceCell::new(),
             asked_pseudo_element_style: std::cell::Cell::new(false),
+            random_requests: Default::default(),
         }
+    }
+
+    /// The random caching keys the substitutions for the element need drawn, noted since this was last asked.
+    fn take_random_requests(&self) -> Vec<RandomBaseRequest> {
+        self.random_requests.take()
     }
 
     /// Whether a style query of the pseudo-element asked for the style it computes before it
@@ -2492,6 +2504,20 @@ impl SubstitutingSubject for SubstitutionSubject<'_, '_> {
 
     fn style_query_references(&self) -> Option<&StyleQueryReferences> {
         Some(&self.style_query_references)
+    }
+
+    fn random_base_value(&self, name: &[u16], element_shared: bool) -> f64 {
+        self.context
+            .state
+            .drawn_random_base_value(self.node, name, element_shared)
+            .unwrap_or_else(|| {
+                self.random_requests.borrow_mut().push(RandomBaseRequest {
+                    node: self.node,
+                    name: name.into(),
+                    element_shared,
+                });
+                0.0
+            })
     }
 
     /// A pseudo-element's container-relative lengths resolve against its element's query

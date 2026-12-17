@@ -1,0 +1,43 @@
+Harness status: OK
+
+Found 37 tests
+
+36 Pass
+1 Fail
+Pass	Property color value 'random-item(fixed 0, rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1))'
+Pass	Property color value 'random-item(fixed 0.5, rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1))'
+Pass	Property color value 'random-item(fixed 0.999, rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1))'
+Pass	Property color value 'random-item(fixed 1, rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1))'
+Pass	Property color value 'random-item(fixed 0, rgb(1, 0, 0))'
+Pass	Property color value 'random-item(auto, rgb(1, 0, 0))'
+Pass	Property color value 'random-item(auto, rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1))'
+Pass	Property color value 'random-item(--key, rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1))'
+Pass	Property color value 'random-item(element-scoped, rgb(1, 0, 0), rgb(0, 1, 0))'
+Pass	Property color value 'random-item(--key element-scoped, rgb(1, 0, 0), rgb(0, 1, 0))'
+Pass	Property font-family value 'random-item(fixed 0, {Times, serif}, {Arial, sans-serif})'
+Pass	Property font-family value 'random-item(fixed 0.999, {Times, serif}, {Arial, sans-serif})'
+Pass	Property font-family value 'random-item(fixed 0, { Times, serif }, { Arial, sans-serif })'
+Pass	Property font-family value 'random-item(fixed 0.999, { Times, serif }, { Arial, sans-serif })'
+Pass	Property color value 'random-item(fixed calc(0.5), rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1))'
+Pass	Property color value 'random-item(fixed calc(1 / 4), rgb(1, 0, 0), rgb(0, 1, 0), rgb(0, 0, 1))'
+Pass	Property color value 'random-item(fixed 1, rgb(1, 0, 0))'
+Pass	Property color value 'random-item(element-scoped --key, rgb(1, 0, 0), rgb(0, 1, 0))'
+Pass	random-item() with a var()-derived <random-key> resolves
+Pass	random-item() selecting var(--a) into a registered <length>
+Pass	random-item() selecting var(--b) into a registered <length>
+Pass	random-item() into a registered <length>
+Pass	random-item() into a registered <number>
+Pass	Selecting an empty item is invalid at computed-value time
+Pass	random-item() selection is stable across style recalculation
+Pass	Independent auto random-item() instances each resolve to a valid item
+Pass	random-item() with an auto <random-key> is element-scoped
+Pass	random-item() with a bare element-scoped <random-key> is not shared between elements
+Pass	random-item() with a <dashed-ident> element-scoped <random-key> is not shared between elements
+Pass	random-item() with a <dashed-ident> <random-key> is shared between elements
+Pass	A shared dashed-ident key selects the same item across properties
+Pass	random() and random-item() using auto in one declaration both resolve
+Pass	A bare element-scoped key selects the same item across random-item() instances
+Fail	random() and random-item() share the base value for a bare element-scoped key
+Pass	auto random() and auto random-item() in one value do not share a base value
+Pass	auto random() substituted through var() does not share a base value with random-item()
+Pass	Property color value 'random-item(--, rgb(1, 0, 0), rgb(0, 1, 0))'

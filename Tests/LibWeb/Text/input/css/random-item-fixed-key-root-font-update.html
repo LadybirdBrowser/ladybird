@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<style>
+html {
+    font-size: 16px;
+}
+#wrapper {
+    font-size: 10px;
+}
+.item {
+    --pick: random-item(fixed calc(1rem / 64px), first, second);
+    color: random-item(fixed calc(1rem / 64px), rgb(255, 0, 0), rgb(0, 0, 255));
+}
+</style>
+<div id="wrapper"><div class="item" id="target"></div></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // A fixed random-item() key computed from a root-relative length follows the root element's font.
+        const show = label => {
+            const style = getComputedStyle(document.getElementById("target"));
+            println(`${label}: --pick: ${style.getPropertyValue("--pick")}, color: ${style.color}`);
+        };
+        show("before");
+        document.documentElement.style.fontSize = "32px";
+        show("after the root font changed");
+    });
+</script>

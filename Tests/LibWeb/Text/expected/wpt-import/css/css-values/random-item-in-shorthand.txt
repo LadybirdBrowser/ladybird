@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	random-item(auto, ...) in a shorthand gives every longhand the same item
+Pass	random-item(property-scoped, ...) in a shorthand gives every longhand the same item
+Pass	random-item(property-index-scoped, ...) in a shorthand gives every longhand the same item
+Pass	random-item(element-scoped property-scoped, ...) in a shorthand gives every longhand the same item
+Pass	random-item(element-scoped property-index-scoped, ...) in a shorthand gives every longhand the same item
+Pass	random-item() functions in a shorthand are indexed before the shorthand is expanded
+Pass	random-item() in a longhand is not shared with random-item() in its shorthand
+Pass	random-item(property-scoped) in a longhand is not shared with random-item(property-scoped) in its shorthand
