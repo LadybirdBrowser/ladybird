@@ -584,13 +584,17 @@ impl<'tree> Commit<'_, 'tree> {
                 self.recommitted.push(previous);
             }
         }
-        let needs_box_fragments = !keeps_committed_subtree
-            || fragments.len() > 1
-            || fragments
-                .first()
-                .and_then(|fragment| fragment.containing_block_fragment)
-                .is_some_and(|cbf| cbf != self.arena().committed_side_data(node).containing_block_fragment)
-            || !self.arena().committed_side_data(node).box_fragments().is_empty();
+        // A new row starts with one fragment in the first fragment of its containing block.
+        let needs_box_fragments = has_more_fragments
+            || if row_existed_before_this_commit {
+                !keeps_committed_subtree
+                    || first
+                        .containing_block_fragment
+                        .is_some_and(|cbf| cbf != self.arena().committed_side_data(node).containing_block_fragment)
+                    || !self.arena().committed_side_data(node).box_fragments().is_empty()
+            } else {
+                first.containing_block_fragment.unwrap_or_default() != 0
+            };
         if needs_box_fragments {
             self.set_box_fragments(node, &fragments);
         }
@@ -639,7 +643,7 @@ impl<'tree> Commit<'_, 'tree> {
                 link.fragment.sides.content_size,
             );
             line_root_changes_for_children = line_root_changes_for_children.union(line_data_changes);
-        } else {
+        } else if row_existed_before_this_commit {
             self.clear_line_data(node);
         }
         self.arena_mut().gather_layout_style_snapshot_geometry(node);
