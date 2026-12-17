@@ -176,8 +176,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 #endif
                 view.setFocus();
                 window->show();
-                window->activateWindow();
-                window->raise();
+                window->bring_to_front();
                 return;
             }
             app->new_window({ file_url });
@@ -196,8 +195,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
                 window.new_tab_from_url(urls[i], (i == 0) ? Web::HTML::ActivateTab::Yes : Web::HTML::ActivateTab::No, Ladybird::BrowserWindow::TabLocation::end());
             }
             window.show();
-            window.activateWindow();
-            window.raise();
+            window.bring_to_front();
         };
 
         app->on_new_window = [&](auto const& urls, WebView::IsPrivate is_private) {

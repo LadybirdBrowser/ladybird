@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AllOf.h>
 #include <AK/Hex.h>
 #include <LibCore/ArgsParser.h>
 #include <LibCore/BrowserVersion.h>
@@ -330,16 +331,17 @@ public:
 
 static constexpr int new_window_cascade_offset = 32;
 
-#if defined(AK_OS_MACOS)
-static bool has_visible_browser_window()
+static Vector<BrowserWindow*> visible_browser_windows_active_first(BrowserWindow* active_window)
 {
+    Vector<BrowserWindow*> windows;
+    if (active_window && active_window->isVisible())
+        windows.append(active_window);
     for (auto* widget : QApplication::topLevelWidgets()) {
-        if (as_if<BrowserWindow>(widget) && widget->isVisible())
-            return true;
+        if (auto* window = as_if<BrowserWindow>(widget); window && window != active_window && window->isVisible())
+            windows.append(window);
     }
-    return false;
+    return windows;
 }
-#endif
 
 // Whether this process is a browser by now, rather than a launch that may still hand over to another browser and end.
 static bool s_browser_has_started = false;
@@ -431,8 +433,13 @@ public:
         auto handled = QApplication::event(event);
 
 #if defined(AK_OS_MACOS)
-        if (event_type == QEvent::ApplicationActivate && !has_visible_browser_window())
-            application.open_new_window(WebView::IsPrivate::No);
+        if (event_type == QEvent::ApplicationActivate) {
+            auto windows = visible_browser_windows_active_first(application.active_window_if_any());
+            if (windows.is_empty())
+                application.open_new_window(WebView::IsPrivate::No);
+            else if (all_of(windows, [](auto* window) { return window->isMinimized(); }))
+                windows.first()->bring_to_front();
+        }
 #endif
 
         return handled;
@@ -1955,18 +1962,6 @@ void Application::open_file()
     }
 
     m_active_window->open_file();
-}
-
-static Vector<BrowserWindow*> visible_browser_windows_active_first(BrowserWindow* active_window)
-{
-    Vector<BrowserWindow*> windows;
-    if (active_window && active_window->isVisible())
-        windows.append(active_window);
-    for (auto* widget : QApplication::topLevelWidgets()) {
-        if (auto* window = as_if<BrowserWindow>(widget); window && window != active_window && window->isVisible())
-            windows.append(window);
-    }
-    return windows;
 }
 
 // The windows that a quit asks and closes. The browser window that the user looked at last is asked first.

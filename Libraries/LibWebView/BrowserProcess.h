@@ -72,6 +72,8 @@ public:
     BrowserProcess() = default;
     ~BrowserProcess();
 
+    static NewWindow window_for_handover(ReadonlySpan<ByteString>, NewWindow);
+
     // NB: ui_pid is the process that shows this browser to the user, if that is not this process. A browser whose UI
     //     is gone cannot be seen or closed by the user, so a later launch ends it without asking if it is unresponsive.
     //     An unresponsive browser that started before replace_browser_from_before is ended as well. That is the time

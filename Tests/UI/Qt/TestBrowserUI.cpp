@@ -10,6 +10,7 @@
 #include <LibTest/TestSuite.h>
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
+#include <LibWebView/BrowserProcess.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BookmarkStore.h>
 #include <UI/Qt/BrowserWindow.h>
@@ -66,6 +67,70 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     Test::TestSuite::release();
     return result != 0;
 }
+
+TEST_CASE(second_launch_window_selection)
+{
+    using WebView::BrowserProcess;
+    using WebView::NewWindow;
+
+    Vector<ByteString> urls;
+    EXPECT_EQ(BrowserProcess::window_for_handover(urls, NewWindow::No), NewWindow::Yes);
+    EXPECT_EQ(BrowserProcess::window_for_handover(urls, NewWindow::Yes), NewWindow::Yes);
+    EXPECT_EQ(BrowserProcess::window_for_handover(urls, NewWindow::Private), NewWindow::Private);
+
+    urls.append("about:blank");
+    EXPECT_EQ(BrowserProcess::window_for_handover(urls, NewWindow::No), NewWindow::No);
+    urls.append("about:version");
+    EXPECT_EQ(BrowserProcess::window_for_handover(urls, NewWindow::No), NewWindow::No);
+    EXPECT_EQ(BrowserProcess::window_for_handover(urls, NewWindow::Yes), NewWindow::Yes);
+    EXPECT_EQ(BrowserProcess::window_for_handover(urls, NewWindow::Private), NewWindow::Private);
+}
+
+#if defined(AK_OS_MACOS)
+TEST_CASE(second_launch_from_dock)
+{
+    auto& application = Application::the();
+    Vector<QPointer<QWidget>> other_windows;
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        if (is<BrowserWindow>(*widget) && widget->isVisible()) {
+            widget->hide();
+            other_windows.append(widget);
+        }
+    }
+
+    QEvent activate(QEvent::ApplicationActivate);
+    QApplication::sendEvent(qApp, &activate);
+    QPointer<BrowserWindow> first = application.active_window_if_any();
+    VERIFY(first);
+    EXPECT(first->isVisible());
+    EXPECT_EQ(first->tab_count(), 1);
+
+    QPointer<BrowserWindow> second = &application.new_window({ URL::about_blank() });
+    second->showMinimized();
+    VERIFY(second->isMinimized());
+    QApplication::sendEvent(qApp, &activate);
+    EXPECT_EQ(application.active_window_if_any(), second.data());
+    EXPECT(second->isMinimized());
+    EXPECT_EQ(first->tab_count(), 1);
+
+    first->showMinimized();
+    VERIFY(first->isMinimized());
+    QApplication::sendEvent(qApp, &activate);
+    EXPECT_EQ(application.active_window_if_any(), second.data());
+    EXPECT(first->isMinimized());
+    EXPECT(!second->isMinimized());
+    EXPECT_EQ(second->tab_count(), 1);
+    EXPECT(QTest::qWaitFor([&] { return first->view().url() == Application::settings().new_tab_page_url(); }));
+
+    first->deleteLater();
+    second->deleteLater();
+    EXPECT(QTest::qWaitFor([&] { return !first && !second; }));
+    for (auto& other : other_windows) {
+        if (other)
+            other->show();
+    }
+}
+#endif
 
 TEST_CASE(new_tab_from_tab_menu_focuses_the_address_bar)
 {
