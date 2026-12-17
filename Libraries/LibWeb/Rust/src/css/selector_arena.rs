@@ -653,6 +653,25 @@ impl SelectorArena {
         }
     }
 
+    #[inline]
+    fn attribute_selector(&self, bits: ComponentBits, data: u32) -> AttributeSelector<'_> {
+        let rare = &self.attributes[data as usize];
+        let namespace_type = bits.namespace();
+        AttributeSelector {
+            match_type: attribute_operator(bits.pseudo() & 0b111),
+            qualified_name: QualifiedName {
+                namespace_type,
+                namespace: rare.name.prefix,
+                name: rare.name.local,
+                name_is_ascii_lowercase: bits.has(ASCII_LOWERCASE),
+            },
+            value: self.text(rare.text),
+            value_identity: rare.value,
+            case_type: attribute_case(bits.pseudo() >> 3),
+            names_a_legacy_case_insensitive_attribute: bits.has(LEGACY_CASE_INSENSITIVE),
+        }
+    }
+
     fn decode(&self, at: usize) -> SimpleSelector<'_> {
         let Component { bits, data } = self.components[at];
         match bits.kind() {
@@ -666,23 +685,7 @@ impl SelectorArena {
                 name: StyleAtomID(data),
                 is_ascii_lowercase: bits.has(ASCII_LOWERCASE),
             }),
-            ComponentKind::Attribute => {
-                let rare = &self.attributes[data as usize];
-                let namespace_type = bits.namespace();
-                SimpleSelector::Attribute(AttributeSelector {
-                    match_type: attribute_operator(bits.pseudo() & 0b111),
-                    qualified_name: QualifiedName {
-                        namespace_type,
-                        namespace: rare.name.prefix,
-                        name: rare.name.local,
-                        name_is_ascii_lowercase: bits.has(ASCII_LOWERCASE),
-                    },
-                    value: self.text(rare.text),
-                    value_identity: rare.value,
-                    case_type: attribute_case(bits.pseudo() >> 3),
-                    names_a_legacy_case_insensitive_attribute: bits.has(LEGACY_CASE_INSENSITIVE),
-                })
-            }
+            ComponentKind::Attribute => SimpleSelector::Attribute(self.attribute_selector(bits, data)),
             ComponentKind::PseudoClass => self.decode_pseudo_class(bits, data),
             ComponentKind::PseudoElement => self.decode_pseudo_element(bits, data),
             ComponentKind::Nesting => SimpleSelector::Nesting(match bits.pseudo() {
@@ -1011,6 +1014,13 @@ pub(crate) struct ComponentRef<'a> {
 }
 
 impl<'a> ComponentRef<'a> {
+    /// An attribute test, read directly from the attribute pool.
+    #[inline]
+    pub(crate) fn attribute(self) -> Option<AttributeSelector<'a>> {
+        let Component { bits, data } = self.arena.components[self.index];
+        (bits.kind() == ComponentKind::Attribute).then(|| self.arena.attribute_selector(bits, data))
+    }
+
     #[must_use]
     pub(crate) fn decode(self) -> SimpleSelector<'a> {
         self.arena.decode(self.index)
