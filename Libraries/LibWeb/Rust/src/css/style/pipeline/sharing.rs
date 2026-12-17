@@ -237,6 +237,15 @@ pub(super) struct ParallelCandidates {
     buckets: [[OnceLock<Candidate>; 4]; BUCKETS],
 }
 
+impl ParallelCandidates {
+    /// Elements that differ only in which selectors revalidate can fill a bucket on their own.
+    /// Let a full bucket spill into its neighbor. Readers stop at the first unpublished slot,
+    /// so they still search just one bucket in the usual case.
+    fn slots(&self, bucket: usize) -> impl Iterator<Item = &OnceLock<Candidate>> {
+        self.buckets[bucket].iter().chain(&self.buckets[(bucket + 1) % BUCKETS])
+    }
+}
+
 #[derive(Default)]
 pub(super) struct SharingCache {
     pub(super) parallel: Option<Arc<ParallelCandidates>>,
@@ -296,7 +305,7 @@ impl SharingCache {
         let parallel = self
             .parallel
             .iter()
-            .flat_map(|table| table.buckets[bucket].iter().map_while(OnceLock::get));
+            .flat_map(|table| table.slots(bucket).map_while(OnceLock::get));
         for candidate in recent.chain(parallel) {
             if candidate.key != *key {
                 continue;
@@ -349,7 +358,7 @@ impl SharingCache {
         // The traversal has installed the element's record, matches and pseudo-elements before
         // publishing the candidate here. A reader of the slot can now read them all by identity.
         if let Some(table) = &self.parallel {
-            for slot in &table.buckets[candidate.key.bucket()] {
+            for slot in table.slots(candidate.key.bucket()) {
                 if slot.get().is_none() {
                     match slot.set(candidate) {
                         Ok(()) => return,
