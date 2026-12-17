@@ -1501,7 +1501,7 @@ impl Generator<'_> {
             (tag::ARRAY_PATTERN, _) => self.bind_array_pattern(target, first_row, value, mode),
             (tag::OBJECT_PATTERN, _) => self.bind_object_pattern(target, first_row, value, mode),
             (_, PatternMode::Assigns) => {
-                let reference = self.pop_target();
+                let (reference, _) = self.pop_target();
                 self.check_target_is_initialized(reference);
                 self.store_to_target(reference, value);
                 Ok(())
