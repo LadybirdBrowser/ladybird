@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    main.on section.left .branch > .leaf { margin-left: 1px; }
+    main.on section.right .branch > .leaf { margin-left: 2px; }
+    main.on section.left > .branch + .branch .leaf { margin-top: 3px; }
+    main.on section.right + section .branch .leaf { margin-right: 4px; }
+    main.on section.left ~ section.right .branch .leaf { margin-bottom: 5px; }
+    section.active > .branch .leaf { padding-top: 6px; }
+    section.active .branch > .leaf + b { padding-left: 7px; }
+    section.active + section .branch b { padding-bottom: 8px; }
+    main.on section:nth-child(3n) b { padding-right: 9px; }
+</style>
+<main></main>
+<script>
+    test(() => {
+        const main = document.querySelector("main");
+        const branch = '<div class="branch"><span class="leaf"></span><b></b></div>';
+        for (let i = 0; i < 32; ++i) {
+            const section = document.createElement("section");
+            section.className = i % 4 === 1 ? "left" : "right";
+            section.innerHTML = branch.repeat(3);
+            main.append(section);
+        }
+        function check(step, swapped = false) {
+            const on = main.classList.contains("on");
+            let followsLeft = false;
+            for (const [i, section] of Array.from(main.children).entries()) {
+                const previous = section.previousElementSibling;
+                const left = section.classList.contains("left");
+                for (const [j, branch] of Array.from(section.children).entries()) {
+                    const leaf = getComputedStyle(branch.firstElementChild);
+                    const tail = getComputedStyle(branch.lastElementChild);
+                    const actual = [leaf.marginLeft, leaf.marginTop, leaf.marginRight, leaf.marginBottom,
+                        leaf.paddingTop, tail.paddingLeft, tail.paddingBottom, tail.paddingRight].join(" ");
+                    const expected = [
+                        on ? (left !== swapped ? 1 : 2) : 0,
+                        on && left && j > 0 ? 3 : 0,
+                        on && previous?.classList.contains("right") ? 4 : 0,
+                        on && !left && followsLeft ? 5 : 0,
+                        section.classList.contains("active") ? 6 : 0,
+                        section.classList.contains("active") ? 7 : 0,
+                        previous?.classList.contains("active") ? 8 : 0,
+                        on && (i + 1) % 3 === 0 ? 9 : 0
+                    ].map(value => value + "px").join(" ");
+                    if (actual !== expected)
+                        println(`step ${step}, section ${i} branch ${j}, got ${actual} instead of ${expected}`);
+                }
+                followsLeft ||= left;
+            }
+        }
+        check(0);
+        main.className = "on";
+        check(1);
+        for (const section of main.children)
+            section.classList.add("active");
+        check(2);
+        main.prepend(main.lastElementChild);
+        for (const [i, section] of Array.from(main.children).entries()) {
+            section.classList.toggle("active", i % 3 === 1);
+            section.classList.toggle("left", i % 5 === 3);
+            section.classList.toggle("right", i % 5 !== 3);
+        }
+        check(3);
+        main.className = "";
+        check(4);
+        // Change which links reach the same leaves in the next update.
+        const sheet = document.querySelector("style").sheet;
+        sheet.cssRules[0].selectorText = "main.on section.right .branch > .leaf";
+        sheet.cssRules[1].selectorText = "main.on section.left .branch > .leaf";
+        check(5, true);
+        main.className = "on";
+        check(6, true);
+        println("PASS");
+    });
+</script>

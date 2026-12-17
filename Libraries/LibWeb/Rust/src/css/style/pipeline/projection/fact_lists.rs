@@ -87,8 +87,9 @@ unsafe impl Send for FactLists {}
 unsafe impl Sync for FactLists {}
 
 /// The identity of one allocation of lists, which interning makes one per content.
+/// A filter only compares the address for equality while the projection owns the lists.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::css::style) struct FactListsIdentity(Option<NonNull<Header>>);
+pub(in crate::css::style) struct FactListsIdentity(Option<core::num::NonZeroUsize>);
 
 /// The words of every list's entries, by `Present::LISTS` order.
 fn entry_words(counts: [u32; 4]) -> [usize; 4] {
@@ -307,11 +308,11 @@ impl FactLists {
         self.atom(Present::ASSIGNED_SLOT).and_then(StyleNodeID::from_raw)
     }
 
-    /// The Bloom summary of the dispatch keys the lists carry.
     pub(super) fn identity(&self) -> FactListsIdentity {
-        FactListsIdentity(self.0)
+        FactListsIdentity(self.0.map(NonNull::addr))
     }
 
+    /// The Bloom summary of the dispatch keys the lists carry.
     pub(super) fn bloom(&self) -> u64 {
         self.header().map_or(0, |header| {
             u64::from(header.bloom[0]) | (u64::from(header.bloom[1]) << 32)
