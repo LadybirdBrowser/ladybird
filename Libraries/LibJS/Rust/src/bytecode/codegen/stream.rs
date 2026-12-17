@@ -158,6 +158,8 @@ pub struct Val {
     pub kind: ValKind,
     /// The first register that is free again once this is consumed.
     pub first_temporary: u32,
+    /// The first register above the copies that this and everything below it on the stack hold.
+    copies_end: u32,
 }
 
 impl Val {
@@ -253,6 +255,11 @@ struct LastComparison {
 }
 
 impl Stream {
+    #[inline(always)]
+    fn copies_end(&self) -> u32 {
+        self.values.last().map_or(0, |value| value.copies_end)
+    }
+
     /// Rewrites a function with more frame slots than operands can name: what reads or writes one of the others
     /// goes through a low temporary and a `MovWide`, and instructions are in their final form afterwards.
     /// The temporaries come right after the reserved registers, and everything else moves up to make room.
@@ -566,7 +573,6 @@ pub(super) struct Handler {
 pub(super) struct HeldRegisters {
     first_temporary: u32,
     next_temporary: u32,
-    floor: u32,
 }
 
 /// The way out of the code being emitted for a `break`, a `continue` or a `return`.
@@ -757,8 +763,6 @@ pub struct Stream {
     controls: Vec<Control>,
     first_temporary: u32,
     next_temporary: u32,
-    /// Registers below this stay taken until the end of the statement, for copies of locals made along the way.
-    floor: u32,
     temporary_count: u32,
     last_jump: Option<LastJump>,
     last_comparison: Option<LastComparison>,
@@ -973,7 +977,6 @@ impl Generator<'_> {
         let stream = &mut self.context.stream;
         stream.first_temporary = first_temporary;
         stream.next_temporary = first_temporary;
-        stream.floor = first_temporary;
         stream.temporary_count = first_temporary;
     }
 
@@ -1064,7 +1067,7 @@ impl Generator<'_> {
     #[inline(always)]
     pub(super) fn release_temporaries_from(&mut self, first_temporary: u32) {
         let stream = &mut self.context.stream;
-        stream.next_temporary = first_temporary.max(stream.floor);
+        stream.next_temporary = first_temporary.max(stream.first_temporary).max(stream.copies_end());
     }
 
     #[inline(always)]
@@ -1078,7 +1081,6 @@ impl Generator<'_> {
         HeldRegisters {
             first_temporary: stream.first_temporary,
             next_temporary: stream.next_temporary,
-            floor: stream.floor,
         }
     }
 
@@ -1088,28 +1090,14 @@ impl Generator<'_> {
         let register = self.temporary();
         let stream = &mut self.context.stream;
         stream.first_temporary = stream.next_temporary;
-        stream.floor = stream.next_temporary;
         register
     }
 
     pub(super) fn release_held_registers(&mut self, held: HeldRegisters) {
         let stream = &mut self.context.stream;
-        // NB: A value below the held registers on the stack may have got a copy above them, and it outlives them.
-        let mut first_free = held.next_temporary;
-        for value in &mut stream.values {
-            value.for_each_read_operand(|operand| {
-                if operand.is_register() {
-                    first_free = first_free.max(operand.index() + 1);
-                }
-            });
-        }
         stream.first_temporary = held.first_temporary;
-        stream.floor = if first_free > held.next_temporary {
-            first_free
-        } else {
-            held.floor
-        };
-        stream.next_temporary = first_free;
+        // NB: A value below the held registers on the stack may have got a copy above them, and it outlives them.
+        stream.next_temporary = held.next_temporary.max(stream.copies_end());
     }
 
     // --- Exception handlers ---
@@ -1466,7 +1454,13 @@ impl Generator<'_> {
 
     #[inline(always)]
     fn push(&mut self, kind: ValKind, first_temporary: u32) {
-        self.context.stream.values.push(Val { kind, first_temporary });
+        let stream = &mut self.context.stream;
+        let copies_end = stream.copies_end();
+        stream.values.push(Val {
+            kind,
+            first_temporary,
+            copies_end,
+        });
     }
 
     /// Releases the operands' temporaries and uses the first available register for the result.
@@ -1554,6 +1548,9 @@ impl Generator<'_> {
                     *operand = self.copy_once(*operand, &mut copies);
                 }
             });
+            if !copies.is_empty() {
+                value.copies_end = self.next_temporary();
+            }
             self.context.stream.values[index] = value;
         }
         self.context.stream.spare_local_copies = copies;
@@ -1563,16 +1560,9 @@ impl Generator<'_> {
         if let Some(&(_, copy)) = copies.iter().find(|&&(local, _)| local == operand) {
             return copy;
         }
-        let copy = self.copy_to_kept_temporary(operand);
-        copies.push((operand, copy));
-        copy
-    }
-
-    fn copy_to_kept_temporary(&mut self, operand: Operand) -> Operand {
         let copy = self.temporary();
         self.emit_mov(copy, operand);
-        let stream = &mut self.context.stream;
-        stream.floor = stream.next_temporary;
+        copies.push((operand, copy));
         copy
     }
 
@@ -2375,16 +2365,11 @@ impl Generator<'_> {
     pub(super) fn optional_link(&mut self, is_first_of_chain: bool) {
         self.copy_locals_on_stack();
         if is_first_of_chain {
-            let first_temporary = self
-                .context
-                .stream
-                .values
-                .last()
-                .expect("a chain has a base")
-                .first_temporary;
             let stream = &mut self.context.stream;
+            let (base, around) = stream.values.split_last().expect("a chain has a base");
+            let first_temporary = base.first_temporary;
             // NB: What a copy of a local holds for the code around the chain stays there.
-            let dst = first_temporary.max(stream.floor);
+            let dst = first_temporary.max(around.last().map_or(0, |value| value.copies_end));
             stream.temporary_count = stream.temporary_count.max(dst + 1);
             let short_circuit = self.new_label();
             self.context.stream.controls.push(Control::Chain {
@@ -3085,7 +3070,8 @@ impl Generator<'_> {
     pub(super) fn logical_assignment_after_read(&mut self, operator: LogicalOp) {
         let (old_value, _) = self.pop_operand();
         self.copy_locals_on_stack();
-        let dst = self.copy_to_kept_temporary(old_value);
+        let dst = self.temporary();
+        self.emit_mov(dst, old_value);
         let end_label = self.new_label();
         self.jump_if_short_circuited(operator, dst, end_label);
         self.context
@@ -3464,7 +3450,6 @@ impl Generator<'_> {
     #[inline(always)]
     pub(super) fn end_of_statement(&mut self) {
         let stream = &mut self.context.stream;
-        stream.floor = stream.first_temporary;
         stream.next_temporary = stream.first_temporary;
     }
 

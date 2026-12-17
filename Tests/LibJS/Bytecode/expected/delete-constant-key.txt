@@ -14,7 +14,7 @@ block0:
 
 
 deleteKeys$c5398f5b delete-constant-key.js:4:5
-  Registers: 7
+  Registers: 6
   Blocks:    4
   Constants:
     [0] = String("0")
@@ -30,11 +30,11 @@ block0:
   [  11] JumpNullish condition:reg5, true_target:block2, false_target:block1
 
 block1:
-  [  1b] DeleteById dst:reg6, base:reg5, `name`
+  [  1b] DeleteById dst:reg5, base:reg5, `name`
   [  20] Jump target:block3
 
 block2:
-  [  25] Mov dst:reg6, src:Bool(true)
+  [  25] Mov dst:reg5, src:Bool(true)
 
 block3:
-  [  28] Return value:reg6
+  [  28] Return value:reg5
