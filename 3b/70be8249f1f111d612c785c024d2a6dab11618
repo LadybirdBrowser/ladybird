@@ -1,0 +1,10 @@
+Ladybird asks GL for component sizes on a WebGL 2 framebuffer. Both
+Blink’s WebGL2RenderingContextBase and WebKit’s WebGL2RenderingContext
+query GL in getFramebufferAttachmentParameter(). Gecko reads the
+attached image’s format in WebGLFBAttachPoint::GetParameter().
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 reported 32 bits
+per color component for RGBA32F and 16 for RGBA16F. After redefining
+the texture as RG8, all three reported eight red and green bits and
+no blue or alpha bits. Both attachment points of a DEPTH24_STENCIL8
+renderbuffer reported 24 depth bits and eight stencil bits.
