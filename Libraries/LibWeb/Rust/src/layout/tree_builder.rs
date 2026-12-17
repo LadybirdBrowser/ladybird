@@ -1410,8 +1410,10 @@ impl<'a> TreeBuilderHost<'a> {
         let slot = self.arena.allocate_unbound();
         self.arena_mut().stamp_anonymous_box(slot, node_kind, derived);
         self.arena_mut().refresh_insets_use_anchor_functions_flag(slot);
-        // An anonymous inline box takes its style from its parent, so it may name images too.
-        if node_kind == NodeKind::InlineNode {
+        if self
+            .arena()
+            .with_style_store(|engine| engine.style_record_holds_image_values(derived.record))
+        {
             self.arena_mut().owe_image_resources(
                 slot,
                 OwedImageResources::StyleResources {

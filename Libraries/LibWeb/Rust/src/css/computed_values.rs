@@ -841,7 +841,7 @@ fn layer_values_hold_image(handle: &ComputedStyleValueHandle) -> bool {
 
 /// The `<image>` values a style group's payload holds in the properties whose images a layout node
 /// loads and observes.
-trait StyleGroupImageValues: StyleGroupPayload {
+pub(crate) trait StyleGroupImageValues: StyleGroupPayload {
     fn holds_image_values(&self) -> bool;
 
     /// Whether `self` and `new` hold different images, by value.

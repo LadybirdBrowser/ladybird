@@ -11,6 +11,7 @@ use super::shell_reads::read_arena;
 use super::tree_shape::{Chunk, PUBLISHED_ROWS_PER_CHUNK, ShapeWriter, ShapeWrites, TreeShape};
 use crate::cow_column::{ColumnSnapshot, CowColumn, CowVec};
 use crate::cow_map::{CowMap, CowSet};
+use crate::css::computed_values::StyleGroupImageValues;
 use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use crate::css::style::bridge::{REBUILD_LEVEL, RELAYOUT_LEVEL};
 use crate::css::style::fast_hash::{FastMap as HashMap, FastSet as HashSet};
@@ -4484,11 +4485,17 @@ impl LayoutNodeArena {
         let previous_payloads = self.data(slot).style.get();
         let changes_layout_affecting_style = !self.holds_derived_style_shown_before_host_install(slot)
             && !self.style_move_keeps_layout_inputs(slot, previous_payloads, Some(derived.payloads));
+        let cursor_images_changed = previous_payloads.is_some_and(|previous| {
+            // SAFETY: The box still pins its style, and the derived record is pinned for it.
+            let (old, new) = unsafe { (previous.view(), derived.payloads.view()) };
+            old.inherited_ui().image_values_differ(new.inherited_ui())
+        });
         self.replace_arena_pinned_style_record(slot, derived);
         if changes_layout_affecting_style {
             self.invalidate_fragments_and_intrinsic_sizes_of_self_and_ancestors(slot);
         }
-        self.notify_shell_of_style_change(host_calls, slot, false);
+        let attach_resources = cursor_images_changed && self.owe_style_image_resources_once(slot);
+        self.notify_shell_of_style_change(host_calls, slot, attach_resources);
         changes_layout_affecting_style
     }
 
