@@ -267,8 +267,11 @@ pub(crate) struct FragmentainerOutcome {
 
 /// The space a fragmentainer run lays out in: the fragmentainer's size, the break the run continues from, how it
 /// breaks, and the memos the columns of a multi-column box share.
+#[derive(Clone)]
 pub(crate) struct FragmentainerSpace {
     pub(crate) block_size: Option<CssPixels>,
+    pub(crate) has_content: bool,
+    pub(crate) break_before_is_avoided: bool,
     pub(crate) honors_forced_breaks: bool,
     pub(crate) incoming: Option<Rc<BlockBreakToken>>,
     pub(crate) inline_items: Rc<inline_level_iterator::InlineItemCache>,
@@ -321,14 +324,31 @@ impl<'run> Fragmentainer<'run> {
         true
     }
 
+    pub(super) fn include_child(&self, child: &FragmentainerOutcome, offset: CssPixels) {
+        if let Some(node) = child.needs_early_break_before {
+            self.request_early_break_before(node);
+        }
+        if let Some(shortage) = child.minimal_space_shortage {
+            self.record_shortage(shortage);
+        }
+        self.note_unbreakable_block_size(child.tallest_unbreakable_block_size);
+        self.note_content_block_end(offset + child.content_block_end);
+        let mut outcome = self.outcome_mut();
+        outcome.violates_break_avoidance |= child.violates_break_avoidance;
+        outcome.overflows |= child.overflows;
+    }
+
     pub(crate) fn note_space_shortage(&self, block_end: CssPixels) {
         let Some(block_size) = self.block_size else {
             return;
         };
         let shortage = block_end - block_size;
-        if shortage <= CssPixels::default() {
-            return;
+        if shortage > CssPixels::default() {
+            self.record_shortage(shortage);
         }
+    }
+
+    fn record_shortage(&self, shortage: CssPixels) {
         let mut outcome = self.outcome.borrow_mut();
         outcome.minimal_space_shortage = Some(
             outcome

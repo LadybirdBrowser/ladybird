@@ -71,8 +71,8 @@ floats beside text across columns, lead 45: height 120: 0,0 200x45 | 0,45 30x35 
 floats beside text across columns, lead 60: height 125: 0,0 200x60 | 0,60 30x35 | 0,60 200x40 | 0,105 200x20 + 210,0 200x20 | 210,25 30x25 | 210,25 200x40 | 210,70 200x50
 floats beside text across columns, lead 75: height 140: 0,0 200x75 | 0,75 30x35 | 0,75 200x40 | 0,120 200x20 + 210,0 200x20 | 210,25 30x25 | 210,25 200x40 | 210,70 200x50
 collapsing margins at column starts, lead 0: height 90: 0,0 200x0 | 0,20 200x15 | 0,20 200x15 | 0,55 200x30 | 0,55 200x30 | 210,0 200x25 | 210,0 200x25 | 210,43 200x30
-collapsing margins at column starts, lead 15: height 100: 0,0 200x15 | 0,35 200x15 | 0,35 200x15 | 0,70 200x30 | 0,70 200x30 | 210,0 200x25 | 210,0 200x25 | 210,43 200x30
-collapsing margins at column starts, lead 30: height 115: 0,0 200x30 | 0,50 200x15 | 0,50 200x15 | 0,85 200x30 | 0,85 200x30 | 210,0 200x25 | 210,0 200x25 | 210,43 200x30
+collapsing margins at column starts, lead 15: height 98: 0,0 200x15 | 0,35 200x15 | 0,35 200x15 | 0,70 200x27.5 + 210,0 200x10 | 0,70 200x27.5 + 210,0 200x10 | 210,23 200x25 | 210,23 200x25 | 210,66 200x30
+collapsing margins at column starts, lead 30: height 105: 0,0 200x30 | 0,50 200x15 | 0,50 200x15 | 0,85 200x20 + 210,0 200x10 | 0,85 200x20 + 210,0 200x10 | 210,23 200x25 | 210,23 200x25 | 210,66 200x30
 collapsing margins at column starts, lead 45: height 116: 0,0 200x45 | 0,65 200x15 | 0,65 200x15 | 210,0 200x30 | 210,0 200x30 | 210,43 200x25 | 210,43 200x25 | 210,86 200x30
 collapsing margins at column starts, lead 60: height 120: 0,0 200x60 | 0,80 200x15 | 0,80 200x15 | 210,0 200x30 | 210,0 200x30 | 210,43 200x25 | 210,43 200x25 | 210,86 200x30
 collapsing margins at column starts, lead 75: height 128: 0,0 200x75 | 0,95 200x15 | 0,95 200x15 | 210,0 200x30 | 210,0 200x30 | 210,43 200x25 | 210,43 200x25 | 210,86 200x30
@@ -88,11 +88,11 @@ wrappers around boxes crossing every column, lead 30: height 130: 0,0 200x130 + 
 wrappers around boxes crossing every column, lead 45: height 138: 0,0 200x137.5 + 210,0 200x130 | 0,0 200x137.5 + 210,0 200x130 | 0,0 200x45 | 0,45 200x30 | 0,80 200x40 | 0,125 200x10 | 210,0 200x50 | 210,55 200x30 | 210,90 200x40
 wrappers around boxes crossing every column, lead 60: height 145: 0,0 200x145 + 210,0 200x145 | 0,0 200x145 + 210,0 200x145 | 0,0 200x60 | 0,60 200x30 | 0,95 200x40 | 210,0 200x10 | 210,15 200x50 | 210,70 200x30 | 210,105 200x40
 wrappers around boxes crossing every column, lead 75: height 153: 0,0 200x152.5 + 210,0 200x145 | 0,0 200x152.5 + 210,0 200x145 | 0,0 200x75 | 0,75 200x30 | 0,110 200x40 | 210,0 200x10 | 210,15 200x50 | 210,70 200x30 | 210,105 200x40
-positioned boxes inside kept boxes, lead 0: height 100: 0,0 200x0 | 0,0 200x30 | 0,20 200x30 | 0,20 200x30 | 0,70 200x30 | 0,70 200x30 | 20,70 10x90 | 210,0 200x10 | 210,0 200x10 | 210,15 10x10 | 210,15 200x40
+positioned boxes inside kept boxes, lead 0: height 90: 0,0 200x0 | 0,0 200x30 | 0,20 200x30 | 0,20 200x30 | 0,70 200x20 + 210,0 200x10 | 0,70 200x20 + 210,0 200x10 | 230,0 10x90 | 210,15 200x10 | 210,15 200x10 | 210,30 10x10 | 210,30 200x40
 positioned boxes inside kept boxes, lead 15: height 90: 0,0 200x15 | 0,15 200x30 | 0,35 200x30 | 0,35 200x30 | 210,0 200x30 | 210,0 200x30 | 230,0 10x90 | 210,35 200x10 | 210,35 200x10 | 210,50 10x10 | 210,50 200x40
 positioned boxes inside kept boxes, lead 30: height 98: 0,0 200x30 | 0,30 200x30 | 0,50 200x30 | 0,50 200x30 | 210,0 200x30 | 210,0 200x30 | 230,0 10x90 | 210,35 200x10 | 210,35 200x10 | 210,50 10x10 | 210,50 200x40
-positioned boxes inside kept boxes, lead 45: height 110: 0,0 200x45 | 0,45 200x30 | 0,65 200x30 | 0,65 200x30 | 210,0 200x30 | 210,0 200x30 | 230,0 10x90 | 210,35 200x10 | 210,35 200x10 | 210,50 10x10 | 210,50 200x40
-positioned boxes inside kept boxes, lead 60: height 125: 0,0 200x60 | 0,60 200x30 | 0,80 200x30 | 0,80 200x30 | 210,0 200x30 | 210,0 200x30 | 230,0 10x90 | 210,35 200x10 | 210,35 200x10 | 210,50 10x10 | 210,50 200x40
+positioned boxes inside kept boxes, lead 45: height 105: 0,0 200x45 | 0,45 200x30 | 0,65 200x25 + 210,-15 200x10 | 0,65 200x25 + 210,-15 200x10 | 210,15 200x30 | 210,15 200x30 | 230,15 10x90 | 210,50 200x10 | 210,50 200x10 | 210,65 10x10 | 210,65 200x40
+positioned boxes inside kept boxes, lead 60: height 115: 0,0 200x60 | 0,60 200x30 | 0,80 200x20 + 210,-15 200x10 | 0,80 200x20 + 210,-15 200x10 | 210,15 200x30 | 210,15 200x30 | 230,15 10x90 | 210,50 200x10 | 210,50 200x10 | 210,65 10x10 | 210,65 200x40
 positioned boxes inside kept boxes, lead 75: height 125: 0,0 200x75 | 0,75 200x30 | 210,-15 200x30 | 210,-15 200x30 | 210,35 200x30 | 210,35 200x30 | 230,35 10x90 | 210,70 200x10 | 210,70 200x10 | 210,85 10x10 | 210,85 200x40
 forced breaks inside and at the start of kept boxes, lead 0: height 80: 0,0 200x80 + 210,0 200x20 | 0,0 200x20 | 210,0 200x20 | 210,20 200x0 | 210,20 200x30 | 210,20 200x15 | 210,35 200x15 | 420,0 200x30 | 420,35 200x40
 forced breaks inside and at the start of kept boxes, lead 15: height 80: 0,0 200x80 + 210,0 200x20 | 0,0 200x20 | 210,0 200x20 | 210,20 200x15 | 210,35 200x30 | 210,35 200x15 | 210,50 200x15 | 420,0 200x30 | 420,35 200x40

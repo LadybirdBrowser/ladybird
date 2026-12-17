@@ -220,6 +220,36 @@ pub(crate) fn run_fragmentainer(
     }
 }
 
+pub(super) fn run_fragmented_block(
+    parent: &FormattingContextRun,
+    child: Node,
+    cells: used_values::RootInputCells,
+    input: LayoutInput,
+    definite_basis: bool,
+    space: &fragmentation::FragmentainerSpace,
+) -> (ChildLayout, fragmentation::FragmentainerOutcome) {
+    let plan = child_run_plan(
+        parent,
+        child,
+        Some(FormattingContextType::Block),
+        input,
+        true,
+        definite_basis,
+    );
+    let request = RunRequest::of_child(parent, child, plan, cells);
+    let side = RunSideInputs {
+        fragmentainer: Some(space),
+        ..Default::default()
+    };
+    let (result, parts) = execute_run(parent.pass, &request, side, None);
+    let layout = child_layout_from_outputs(&parent.pass, &request, LayoutResultHandle::Owned(result));
+    layout.report_percentage_block_size_dependency_of(parent, child);
+    (
+        layout,
+        parts.expect("a fragmented block returns its break decisions").outcome,
+    )
+}
+
 /// What the run of a fragmentainer leaves for the run of the box the fragmentainer belongs to besides its result.
 struct FragmentainerRunParts {
     outcome: fragmentation::FragmentainerOutcome,
@@ -3076,6 +3106,21 @@ fn lay_out_run_root_and_contents<'pass>(
             result.content_block_size_for_aspect_ratio_minimum,
         );
     }
+    let is_column =
+        run.fragmentainer.is_some() && matches!(input.participation, ParticipationInParentFormattingContext::Root);
+    if let Some(space) = run.fragmentainer
+        && !is_column
+        && space.outcome_mut().outgoing.is_some()
+    {
+        let mut cells = root.get();
+        if let Some(size) = space.block_size {
+            cells.set_content_block_size(size.max(CssPixels::default()));
+        }
+        cells.margin_bottom = CssPixels::default();
+        cells.border_bottom = CssPixels::default();
+        cells.padding_bottom = CssPixels::default();
+        root.set(cells);
+    }
     let root_cells_left_by_run = root.get();
     let root_in_own_frame_left_by_run = root_cells_left_by_run.in_frame(parent_frame, own_frame);
     let table_cell_contents_offset = FfiCssPixelPoint {
@@ -3149,7 +3194,7 @@ fn lay_out_run_root_and_contents<'pass>(
                 == AfterDimensioning::LaysOutAbsposContainedByRoot
         });
     let laid_out_abspos_contained_by_root = lays_out_abspos_contained_by_root
-        && run.fragmentainer.is_none()
+        && !is_column
         && lay_out_abspos_contained_by_run_root(body_run, root_in_own_frame_left_by_run, own_frame);
     // NB: The root's descendants are laid out in the frame the root establishes. A fragmentainer has no fragment of its
     //     own, so the run hands what it laid out there to the run of the box the fragmentainer belongs to. Any other
@@ -3157,15 +3202,19 @@ fn lay_out_run_root_and_contents<'pass>(
     let contents = run
         .fragments
         .map(|fragments| fragments.take_run_contents(&body_run.pass));
-    let (root, fragmentainer_parts) = if run.fragmentainer.is_some() {
-        let parts = FragmentainerRunParts {
-            outcome: state.fragmentainer_outcome().take(),
-            contents,
-            root_line_data,
-        };
-        (None, Some(parts))
+    let mut fragmentainer_parts = run.fragmentainer.map(|_| FragmentainerRunParts {
+        outcome: state.fragmentainer_outcome().take(),
+        contents: None,
+        root_line_data: None,
+    });
+    let root = if let Some(parts) = &mut fragmentainer_parts
+        && is_column
+    {
+        parts.contents = contents;
+        parts.root_line_data = root_line_data;
+        None
     } else {
-        let root = contents.map(|contents| {
+        contents.map(|contents| {
             contents.into_run_root_fragment(
                 &pass,
                 fragment_tree::FragmentGeometry {
@@ -3174,8 +3223,7 @@ fn lay_out_run_root_and_contents<'pass>(
                 },
                 root_payload,
             )
-        });
-        (root, None)
+        })
     };
     let observed = fc_run_cache::observations_of(
         run,

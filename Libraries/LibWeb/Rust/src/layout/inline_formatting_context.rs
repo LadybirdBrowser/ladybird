@@ -5279,12 +5279,17 @@ impl<'context> InlineFormattingContext<'context> {
                 } else {
                     self.parent.note_violated_break_avoidance();
                 }
-            } else if !stopped_at_line_limit && content_lines.len().saturating_sub(kept_content_lines) < widows {
-                let lines_keeping_widows = content_lines.len().saturating_sub(widows);
-                if lines_keeping_widows >= orphans {
-                    stop = content_lines[lines_keeping_widows];
-                } else {
+            } else if !stopped_at_line_limit {
+                // https://drafts.csswg.org/css-break-3/#unforced-breaks
+                // AD-HOC: Rule 3 requires enough lines on both sides of the break. For compatibility, move only the
+                // lines above the orphans minimum, even if meeting widows would require moving the whole block.
+                let lines_before_widows = content_lines.len().saturating_sub(widows);
+                if lines_before_widows < orphans && !fragmentation.fragmentainer_had_content {
                     self.parent.note_violated_break_avoidance();
+                }
+                let lines_to_keep = lines_before_widows.max(orphans);
+                if lines_to_keep < kept_content_lines {
+                    stop = content_lines[lines_to_keep];
                 }
             }
         }
