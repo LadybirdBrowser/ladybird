@@ -40,6 +40,7 @@ pub struct CompositorScrollNodeRecord {
     pub scroll_node_index: SpatialNodeIndex,
     pub parent_scroll_node_index: SpatialNodeIndex,
     pub scrollport_rect: IntRect,
+    pub page_step: FloatPoint,
     pub min_scroll_offset: FloatPoint,
     pub max_scroll_offset: FloatPoint,
     pub scroll_node_kind: CompositorScrollNodeKind,
@@ -109,6 +110,8 @@ impl CompositorScrollTable {
                     .get(node.scroll_node_index.0 as usize)
                     .is_some_and(|spatial| matches!(spatial.data, SpatialData::Scroll(_)))
                     && [
+                        node.page_step.x,
+                        node.page_step.y,
                         node.min_scroll_offset.x,
                         node.min_scroll_offset.y,
                         node.max_scroll_offset.x,

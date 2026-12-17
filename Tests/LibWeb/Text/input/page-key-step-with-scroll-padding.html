@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script src="HTML/frame-in-flight/frame-in-flight.js"></script>
+<style>
+    body { margin: 0; height: 10000px; scroll-padding-top: 80px; }
+    #scroller { position: fixed; top: 0; width: 400px; height: 300px; overflow: auto; scroll-padding: 20% 10% 0 60px; }
+</style>
+<div id="scroller" tabindex="0"><div style="width: 4000px; height: 3000px"></div></div>
+<script>
+    promiseTest(async () => {
+        const root = document.documentElement;
+        const scroller = document.getElementById("scroller");
+
+        async function pageDown(padding) {
+            root.style.scrollPadding = padding;
+            await twoFramesLanded();
+            const start = scrollY;
+            await scrollSettled(document, () => internals.sendKeyThroughUIProcess("PageDown"));
+            println(`Root padding ${padding}, PageDown: ${scrollY - start}px`);
+        }
+
+        await pageDown("100px 0 0");
+        await scrollSettled(document, () => internals.sendKey(document.body, "Space"));
+        println(`After Space in the page: ${scrollY}px`);
+        await scrollSettled(document, () => internals.sendKey(document.body, "Space", internals.MOD_SHIFT));
+        println(`After Shift+Space in the page: ${scrollY}px`);
+        await pageDown("100px 0 50px");
+        await pageDown("10% 0 0");
+        await scrollSettled(document, () => internals.sendKey(document.body, "PageUp"));
+        println(`After PageUp in the page: ${scrollY}px`);
+        await pageDown("auto");
+        await pageDown("110% 0 0");
+
+        root.style.scrollPadding = "100px 0 0";
+        scroller.focus();
+        await twoFramesLanded();
+        await scrollSettled(scroller, () => internals.sendKeyThroughUIProcess("Space"));
+        println(`Focused scroller, Space: ${scroller.scrollTop}px`);
+        await scrollSettled(scroller, () => internals.sendKey(scroller, "PageDown"));
+        println(`After PageDown in the scroller: ${scroller.scrollTop}px`);
+        await scrollSettled(scroller, () => internals.sendKey(scroller, "PageUp"));
+        println(`After PageUp in the scroller: ${scroller.scrollTop}px`);
+
+        async function clickTrack(x, y) {
+            await internals.mouseEventThroughUIProcess("mousemove", x, y);
+            await internals.mouseEventThroughUIProcess("mousedown", x, y);
+            await internals.mouseEventThroughUIProcess("mouseup", x, y);
+        }
+
+        await scrollSettled(scroller, () => clickTrack(397, 200));
+        println(`Vertical track: ${scroller.scrollTop}px`);
+        await scrollSettled(scroller, () => clickTrack(300, 297));
+        println(`Horizontal track: ${scroller.scrollLeft}px`);
+
+        await scrollSettled(scroller, () => {
+            scroller.scrollTop = scroller.scrollHeight;
+        });
+        await twoFramesLanded();
+        const start = scrollY;
+        await scrollSettled(document, () => internals.sendKeyThroughUIProcess("PageDown"));
+        println(`PageDown at the scroller's end: ${scrollY - start}px`);
+    });
+</script>

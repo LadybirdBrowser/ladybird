@@ -529,6 +529,12 @@ pub unsafe extern "C" fn web_dom_element_perform_a_scroll(
     }
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn web_navigable_scrolling_viewport_page_step(document: &NodeCell) -> f64 {
+    ScrollBox::of_node(on_main_thread(), document, document)
+        .map_or(0.0, |viewport| viewport.page_scroll_distance().to_double())
+}
+
 /// The default action of a key that scrolls `document`, the active document, from `scroll_target`, which keeps the
 /// gesture of each box it scrolls in progress until it is released.
 #[unsafe(no_mangle)]

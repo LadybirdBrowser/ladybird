@@ -2257,6 +2257,27 @@ impl<'a> ScrollBox<'a> {
         crate::layout::script_entries::auto_scroll_step(host, self.slot, &viewport_mapping, &viewport_size, mouse)
     }
 
+    pub fn page_scroll_distance(self) -> CssPixels {
+        let (mut main_thread, document, host) = self.main_thread_document_and_host();
+        let step = host.read_rows(forced_read(), true, |rows| {
+            if !rows.paintable_row_is_populated(self.slot) {
+                return None;
+            }
+            let scrollport = paintable_geometry::absolute_padding_box_rect(rows, self.slot);
+            Some(crate::painting::scroll_snap::page_scroll_step(rows, self.slot, scrollport).y)
+        });
+        if let Some(step) = step {
+            return step;
+        }
+        let height = if self.is_viewport() {
+            let facts = hooks::prepare_geometry_read(&mut main_thread, document, GeometryRead::DocumentState);
+            viewport_rect(&facts).height
+        } else {
+            CssPixels::default()
+        };
+        crate::painting::scroll_snap::page_step_for_length(height)
+    }
+
     pub fn absolute_padding_box_rect(self) -> CssPixelRect {
         let mut rect = FfiCssPixelRect::default();
         crate::layout::script_entries::layout_script_paintable_absolute_padding_box_rect(

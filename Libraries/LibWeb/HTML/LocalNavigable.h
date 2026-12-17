@@ -626,6 +626,7 @@ void web_navigable_scrolling_give_back_unsent_scroll_requests(GC::ForeignCell&, 
 // Performs a scroll of the element, or of the viewport for none.
 // The default action of a key that scrolls, a DOM::RustFFI::KeyScroll, from the scroll target.
 void web_navigable_scrolling_scroll_for_key(GC::ForeignCell&, DOM::Document&, DOM::Node const* scroll_target, u32 key, u8 scroll);
+double web_navigable_scrolling_viewport_page_step(DOM::Document&);
 void web_navigable_scrolling_scroll_by_wheel_step(GC::ForeignCell&, DOM::Document&, u32 slot, double delta_x, double delta_y, bool& performed_default_action);
 void web_navigable_scrolling_start_auto_scroll(GC::ForeignCell&, DOM::Document&, u32 caret_slot);
 // Moves `mouse` to where the pointer of the selection the auto scroll scrolls for goes.

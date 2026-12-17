@@ -1,0 +1,14 @@
+Root padding 100px 0 0, PageDown: 460px
+After Space in the page: 920px
+After Shift+Space in the page: 460px
+Root padding 100px 0 50px, PageDown: 410px
+Root padding 10% 0 0, PageDown: 500px
+After PageUp in the page: 870px
+Root padding auto, PageDown: 560px
+Root padding 110% 0 0, PageDown: 1px
+Focused scroller, Space: 210px
+After PageDown in the scroller: 420px
+After PageUp in the scroller: 210px
+Vertical track: 420px
+Horizontal track: 262.5px
+PageDown at the scroller's end: 460px

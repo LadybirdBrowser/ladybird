@@ -14,7 +14,7 @@ use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{
     scroll_snap_align, scroll_snap_axis, scroll_snap_stop, scroll_snap_strictness, writing_mode,
 };
-use crate::css::css_pixels::{CssPixelRect, CssPixels};
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::node_facts;
 use crate::painting::chrome_geometry::{maximum_scroll_offset, minimum_scroll_offset};
@@ -186,6 +186,23 @@ pub(crate) fn scroll_snapport_rect(
         return scrollport;
     };
     shrink_by_scroll_padding(scrollport, &style.misc_interaction().scroll_padding)
+}
+
+// https://drafts.csswg.org/css-scroll-snap-1/#scroll-padding
+pub(crate) fn page_scroll_step(
+    arena: &impl PaintRead,
+    scroller: NodeSlotId,
+    scrollport: CssPixelRect,
+) -> CssPixelPoint {
+    let region = scroll_snapport_rect(arena, scroller, scrollport);
+    CssPixelPoint::new(page_step_for_length(region.width), page_step_for_length(region.height))
+}
+
+pub(crate) fn page_step_for_length(length: CssPixels) -> CssPixels {
+    length
+        .scaled(0.875)
+        .max(length - CssPixels::from_integer(40))
+        .max(CssPixels::from_integer(1))
 }
 
 fn shrink_by_scroll_padding(scrollport: CssPixelRect, scroll_padding: &ComputedLengthBox) -> CssPixelRect {
