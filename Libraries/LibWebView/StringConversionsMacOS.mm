@@ -22,6 +22,8 @@ NSString* string_to_ns_string(StringView string)
 
 Utf16String ns_string_to_utf16_string(NSString* string)
 {
+    if (!string.length)
+        return {};
     Vector<char16_t> code_units;
     code_units.resize(string.length);
     [string getCharacters:reinterpret_cast<unichar*>(code_units.data()) range:NSMakeRange(0, string.length)];

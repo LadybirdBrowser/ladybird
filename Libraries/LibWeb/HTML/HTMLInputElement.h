@@ -194,7 +194,7 @@ public:
 
     // ^FormAssociatedTextControlElement
     virtual HTMLElement& text_control_to_html_element() override { return *this; }
-    virtual GC::Ptr<DOM::Element> text_control_scroll_container() override { return m_text_input_parts ? static_cast<DOM::Element*>(m_text_input_parts->parts.inner_text_element.ptr()) : nullptr; }
+    virtual GC::Ptr<DOM::Element const> text_control_scroll_container() const override { return m_text_input_parts ? static_cast<DOM::Element*>(m_text_input_parts->parts.inner_text_element.ptr()) : nullptr; }
 
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
     bool suffering_from_a_pattern_mismatch() const;

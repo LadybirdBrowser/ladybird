@@ -6,6 +6,12 @@
 #include <LibWebCommon/WebView/AccessibilityNodeData.h>
 
 [ExistingCpp]
+struct WebView::AccessibilityTextRange {
+    u32 start;
+    u32 end;
+}
+
+[ExistingCpp]
 enum WebView::AccessibilityNodeData::CheckedState : u8 {
     NotApplicable,
     Unchecked,
@@ -35,6 +41,8 @@ enum WebView::AccessibilityNodeData::PressedState : u8 {
 struct WebView::AccessibilityNodeDetails {
     String description;
     String value;
+    Optional<WebView::AccessibilityTextRange> text_control_selection_utf16;
+    Gfx::IntPoint text_control_origin;
     String url;
     String language;
     String live;
@@ -69,6 +77,7 @@ struct WebView::AccessibilityTextStyle {
 [ExistingCpp]
 struct WebView::AccessibilityTextGeometry {
     Vector<i32> data;
+    Vector<i32> line_end_x;
 }
 
 [ExistingCpp]

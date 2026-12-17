@@ -36,6 +36,11 @@ static u64 hash_computed_fields(WebView::AccessibilityNodeData const& data)
     mix((static_cast<u64>(static_cast<u32>(data.bounds.width())) << 32) | static_cast<u32>(data.bounds.height()));
     mix((static_cast<u64>(static_cast<u32>(data.caret_offset)) << 32) | static_cast<u32>(data.selection_start));
     mix((static_cast<u64>(static_cast<u32>(data.selection_end)) << 32) | (data.is_focused ? 1 : 0));
+    if (auto const& range = data.details->text_control_selection_utf16; range.has_value()) {
+        mix((static_cast<u64>(range->start) << 32) | range->end);
+        auto origin = data.details->text_control_origin;
+        mix((static_cast<u64>(static_cast<u32>(origin.x())) << 32) | static_cast<u32>(origin.y()));
+    }
     return hash;
 }
 

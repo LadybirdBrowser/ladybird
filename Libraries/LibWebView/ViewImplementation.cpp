@@ -2618,9 +2618,9 @@ void ViewImplementation::request_accessibility_tree()
     page().async_request_accessibility_tree();
 }
 
-void ViewImplementation::perform_accessibility_action(i64 node_id, String action, Optional<double> value)
+void ViewImplementation::perform_accessibility_action(i64 node_id, String action, WebView::AccessibilityActionValue value)
 {
-    page().async_perform_accessibility_action(node_id, move(action), value);
+    page().async_perform_accessibility_action(node_id, move(action), move(value));
 }
 
 void ViewImplementation::start_node_picker(DevTools::DevToolsDelegate::OnNodePickerEvent on_node_picker_event)

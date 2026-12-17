@@ -9,11 +9,13 @@
 
 #import "LadybirdAccessibilityElement.h"
 
+#include <AK/NumericLimits.h>
 #include <AK/Optional.h>
 #include <AK/Utf8View.h>
 #include <AK/WeakPtr.h>
 #include <LibWebCommon/WebView/AccessibilityNodeData.h>
 #include <LibWebView/AccessibilityTreeManager.h>
+#include <LibWebView/StringConversionsMacOS.h>
 
 #include <ApplicationServices/ApplicationServices.h>
 
@@ -186,6 +188,16 @@ static NSString* nsStringFromAK(String const& string)
                                   encoding:NSUTF8StringEncoding];
 }
 
+static Optional<NSRange> textRange(id value, NSUInteger length)
+{
+    if (![value isKindOfClass:[NSValue class]] || strcmp([value objCType], @encode(NSRange)) != 0)
+        return {};
+    auto range = [value rangeValue];
+    if (range.location > length || range.length > length - range.location)
+        return {};
+    return range;
+}
+
 @implementation LadybirdAccessibilityElement
 {
     int64_t _nodeID;
@@ -342,6 +354,14 @@ static NSString* nsStringFromAK(String const& string)
     if (!data)
         return baseAttributes;
     auto role_sv = data->role.view();
+    if (data->details->text_control_selection_utf16.has_value()) {
+        return [baseAttributes arrayByAddingObjectsFromArray:@[
+            NSAccessibilitySelectedTextAttribute,
+            NSAccessibilitySelectedTextRangeAttribute,
+            NSAccessibilityNumberOfCharactersAttribute,
+            NSAccessibilityVisibleCharacterRangeAttribute,
+        ]];
+    }
     NSArray* attributes = baseAttributes;
     if (role_sv == "document"sv)
         attributes = documentAttributes;
@@ -368,6 +388,10 @@ static NSString* nsStringFromAK(String const& string)
         // secure subrole below — as WebKit (AccessibilityObject::subrolePlatformString() for isSecureField()), Blink
         // (AXPlatformNodeCocoa, a protected kTextField) and Gecko (mozTextAccessible, roles::PASSWORD_TEXT) expose it.
         if (data->is_password)
+            return NSAccessibilityTextFieldRole;
+        if (data->role.view() == "textbox"sv && data->is_multi_line)
+            return NSAccessibilityTextAreaRole;
+        if (data->role.view() == "searchbox"sv)
             return NSAccessibilityTextFieldRole;
         return aria_role_to_ns_role(data->role.view());
     }
@@ -436,6 +460,26 @@ static NSString* nsStringFromAK(String const& string)
         return nsStringFromAK(data->details->description);
     }
 
+    if (data && data->details->text_control_selection_utf16.has_value()) {
+        auto const& selection = *data->details->text_control_selection_utf16;
+        if (selection.start > selection.end)
+            return nil;
+        if ([attribute isEqualToString:NSAccessibilitySelectedTextRangeAttribute])
+            return [NSValue valueWithRange:NSMakeRange(selection.start, selection.end - selection.start)];
+        if ([attribute isEqualToString:NSAccessibilityNumberOfCharactersAttribute]
+            || [attribute isEqualToString:NSAccessibilityVisibleCharacterRangeAttribute]
+            || [attribute isEqualToString:NSAccessibilitySelectedTextAttribute]) {
+            NSString* text = nsStringFromAK(data->details->value) ?: @"";
+            if ([attribute isEqualToString:NSAccessibilityNumberOfCharactersAttribute])
+                return @(text.length);
+            if ([attribute isEqualToString:NSAccessibilityVisibleCharacterRangeAttribute])
+                return [NSValue valueWithRange:NSMakeRange(0, text.length)];
+            if (selection.end > text.length)
+                return nil;
+            return [text substringWithRange:NSMakeRange(selection.start, selection.end - selection.start)];
+        }
+    }
+
     if ([attribute isEqualToString:NSAccessibilityValueAttribute]) {
         if (!data)
             return nil;
@@ -462,6 +506,8 @@ static NSString* nsStringFromAK(String const& string)
         }
         if (data->role.view() == "text leaf"sv)
             return nsStringFromAK(data->name);
+        if (data->details->text_control_selection_utf16.has_value())
+            return nsStringFromAK(data->details->value) ?: @"";
         if (!data->details->value.is_empty())
             return nsStringFromAK(data->details->value);
         return nil;
@@ -833,13 +879,63 @@ static NSString* nsStringFromAK(String const& string)
     auto const* data = [self nodeData];
     if (data && data->role.view() == "document"sv)
         return documentParamAttributes;
+    if (data && data->details->text_control_selection_utf16.has_value())
+        return [baseParamAttributes arrayByAddingObjectsFromArray:@[ NSAccessibilityStringForRangeParameterizedAttribute, NSAccessibilityBoundsForRangeParameterizedAttribute ]];
     return baseParamAttributes;
+}
+
+- (NSValue*)boundsForRange:(NSRange)range text:(NSString*)text node:(WebView::AccessibilityNodeData const&)data
+{
+    auto const& geometry = *data.text_geometry;
+    auto heights = geometry.line_heights();
+    auto tops = geometry.line_tops();
+    if (heights.is_empty() || geometry.line_end_x.size() != heights.size())
+        return nil;
+
+    auto value = WebView::ns_string_to_utf16_string(text);
+    auto start = value.utf16_view().code_point_offset_of(range.location);
+    auto end = value.utf16_view().code_point_offset_of(NSMaxRange(range));
+    if (end > geometry.character_count())
+        return nil;
+
+    auto origin = _manager->bounds_in_viewport(data).location() + data.details->text_control_origin;
+    NSRect bounds = NSZeroRect;
+    for (auto offset = start;; ++offset) {
+        auto line = geometry.line_of(offset);
+        auto x = offset == geometry.character_count() ? geometry.line_end_x[line] : geometry.character_offset(offset).x();
+        auto next_x = x;
+        if (start != end) {
+            next_x = offset + 1 < geometry.character_count() && geometry.line_of(offset + 1) == line
+                ? geometry.character_offset(offset + 1).x()
+                : geometry.line_end_x[line];
+        }
+        auto rect = NSMakeRect(origin.x() + static_cast<CGFloat>(min(x, next_x)), origin.y() + static_cast<CGFloat>(tops[line]),
+            max(1.0, fabs(static_cast<CGFloat>(next_x) - x)), heights[line]);
+        bounds = offset == start ? rect : NSUnionRect(bounds, rect);
+        if (offset + 1 >= end)
+            break;
+    }
+    return [NSValue valueWithRect:[_view accessibilityScreenRectForViewRect:bounds]];
 }
 
 - (id)accessibilityAttributeValue:(NSString*)attribute forParameter:(id)parameter
 {
     if (!_manager)
         return nil;
+
+    if ([attribute isEqualToString:NSAccessibilityStringForRangeParameterizedAttribute]
+        || [attribute isEqualToString:NSAccessibilityBoundsForRangeParameterizedAttribute]) {
+        auto const* data = [self nodeData];
+        if (!data || !data->details->text_control_selection_utf16.has_value())
+            return nil;
+        NSString* text = nsStringFromAK(data->details->value) ?: @"";
+        auto range = textRange(parameter, text.length);
+        if (!range.has_value())
+            return nil;
+        if ([attribute isEqualToString:NSAccessibilityBoundsForRangeParameterizedAttribute])
+            return [self boundsForRange:*range text:text node:*data];
+        return [text substringWithRange:*range];
+    }
 
     if ([attribute isEqualToString:@"AXUIElementsForSearchPredicate"] ||
         [attribute isEqualToString:@"AXUIElementCountForSearchPredicate"]) {
@@ -1181,13 +1277,31 @@ static NSString* nsStringFromAK(String const& string)
 {
     if ([attribute isEqualToString:NSAccessibilityFocusedAttribute])
         return YES;
-    return NO;
+    auto const* data = [self nodeData];
+    return data && data->details->text_control_selection_utf16.has_value() && data->is_editable
+        && ([attribute isEqualToString:NSAccessibilitySelectedTextRangeAttribute]
+            || [attribute isEqualToString:NSAccessibilitySelectedTextAttribute]
+            || [attribute isEqualToString:NSAccessibilityValueAttribute]);
 }
 
 - (void)accessibilitySetValue:(id)value forAttribute:(NSString*)attribute
 {
-    if ([attribute isEqualToString:NSAccessibilityFocusedAttribute] && [value boolValue])
-        [_view performAccessibilityAction:@"focus" forNodeID:_nodeID];
+    if (![self accessibilityIsAttributeSettable:attribute])
+        return;
+    if ([attribute isEqualToString:NSAccessibilityFocusedAttribute]) {
+        if ([value boolValue])
+            [_view performAccessibilityAction:@"focus" forNodeID:_nodeID];
+    } else if ([attribute isEqualToString:NSAccessibilitySelectedTextRangeAttribute]) {
+        NSString* text = nsStringFromAK([self nodeData]->details->value) ?: @"";
+        auto range = textRange(value, text.length);
+        if (!range.has_value() || NSMaxRange(*range) > NumericLimits<u32>::max())
+            return;
+        WebView::AccessibilityTextRange selection { static_cast<u32>(range->location), static_cast<u32>(NSMaxRange(*range)) };
+        [_view performAccessibilityAction:@"set_text_selection" forNodeID:_nodeID value:selection];
+    } else if ([value isKindOfClass:[NSString class]]) {
+        auto* action = [attribute isEqualToString:NSAccessibilityValueAttribute] ? @"set_text" : @"replace_selected_text";
+        [_view performAccessibilityAction:action forNodeID:_nodeID value:WebView::ns_string_to_utf16_string(value)];
+    }
 }
 
 - (NSArray*)accessibilityActionNames

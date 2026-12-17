@@ -7,6 +7,7 @@
  */
 
 #include <AK/Utf16StringBuilder.h>
+#include <LibWeb/ARIA/AttributeNames.h>
 #include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/DOM/Document.h>
@@ -146,6 +147,23 @@ bool FormAssociatedTextControlElement::selection_applies() const
 {
     auto const* input_element = as_if<HTMLInputElement>(text_control_to_html_element());
     return !input_element || input_element->selection_or_range_applies();
+}
+
+bool FormAssociatedTextControlElement::supports_accessible_text_ranges() const
+{
+    auto const* input = as_if<HTMLInputElement>(text_control_to_html_element());
+    if (!input || input->type_state() == HTMLInputElement::TypeAttributeState::Email)
+        return true;
+    return input->selection_or_range_applies() && input->type_state() != HTMLInputElement::TypeAttributeState::Password;
+}
+
+bool FormAssociatedTextControlElement::can_edit_accessible_text(Page const& page) const
+{
+    auto const& element = text_control_to_html_element();
+    return &element.document().page() == &page && element.document().is_fully_active() && element.is_connected()
+        && supports_accessible_text_ranges() && element.is_mutable()
+        && element.get_attribute(ARIA::AttributeNames::aria_read_only).value_or({}) != "true"sv
+        && element.get_attribute(ARIA::AttributeNames::aria_disabled).value_or({}) != "true"sv;
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setselectionrange
@@ -328,7 +346,7 @@ void FormAssociatedTextControlElement::selection_was_changed(SelectionSource sou
         VERIFY_NOT_REACHED();
     }
 
-    if (element.document().page().accessibility_interested() && element.is_focused())
+    if (element.document().page().accessibility_interested())
         element.document().page().client().page_did_change_accessibility_tree();
 
     if (element.document().editing_follows_caret())

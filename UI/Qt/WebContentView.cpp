@@ -282,8 +282,14 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
             return;
         }
         m_accessibility_whole_tree_pending = false;
+#if defined(Q_OS_MACOS)
+        auto changes = text_control_changes(*m_accessibility_manager, nodes.value());
+#endif
         m_accessibility_manager->update_tree(nodes.release_value(), sequence);
         did_update_accessibility_tree({});
+#if defined(Q_OS_MACOS)
+        post_text_control_changes(this, changes);
+#endif
     };
 
     on_accessibility_tree_changed = [this](u64 base_sequence, u64 sequence, auto const& encoded_delta) {
@@ -291,6 +297,11 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
         if (m_accessibility_whole_tree_pending)
             return;
         auto delta = encoded_delta.decode();
+#if defined(Q_OS_MACOS)
+        Vector<TextControlChange> changes;
+        if (!delta.is_error())
+            changes = text_control_changes(*m_accessibility_manager, delta.value().changed_nodes);
+#endif
         auto removed_ids = delta.is_error() ? Optional<Vector<i64>> {} : m_accessibility_manager->apply_delta(delta.value(), base_sequence, sequence);
         if (!removed_ids.has_value()) {
             // A change to a tree this view doesn't hold (one it dropped while it didn't display the tab, e.g.), or one
@@ -303,6 +314,9 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
         announce_accessibility_objects_arriving();
 #endif
         did_update_accessibility_tree(removed_ids.release_value());
+#if defined(Q_OS_MACOS)
+        post_text_control_changes(this, changes);
+#endif
     };
 
     on_accessibility_focus_changed = [this](i64 node_id) {
