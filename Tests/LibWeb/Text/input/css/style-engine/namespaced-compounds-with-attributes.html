@@ -1,0 +1,37 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<style>
+    @namespace h url("http://www.w3.org/1999/xhtml");
+    @namespace s url("http://www.w3.org/2000/svg");
+    @namespace x url("urn:x");
+    h|*.item { outline-offset: 1px }
+    s|*.item { outline-offset: 2px }
+    h|A.item[data-state="on" i] { outline-offset: 3px }
+    s|a.item[x|state="on" i] { outline-offset: 4px }
+    s|linearGradient.item[spreadMethod="pad"] { outline-offset: 5px }
+    h|div:has(> s|svg > s|a.item[x|state]) { outline-offset: 6px }
+</style>
+<div id="box">
+    <a class="item" data-state="ON"></a>
+    <svg>
+        <a class="item" data-state="ON"></a>
+        <linearGradient class="item" spreadMethod="pad"></linearGradient>
+    </svg>
+</div>
+<script>
+    test(() => {
+        const [html, svg, gradient] = document.querySelectorAll(".item");
+        function dump() {
+            const elements = [html, svg, gradient, document.getElementById("box")];
+            println(elements.map(element => getComputedStyle(element).outlineOffset).join(" "));
+        }
+        dump();
+        html.removeAttribute("data-state");
+        svg.setAttributeNS("urn:x", "x:state", "On");
+        gradient.setAttribute("spreadMethod", "reflect");
+        dump();
+        svg.removeAttributeNS("urn:x", "state");
+        svg.setAttribute("state", "on");
+        dump();
+    });
+</script>

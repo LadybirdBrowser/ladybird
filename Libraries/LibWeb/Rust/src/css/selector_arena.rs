@@ -631,30 +631,33 @@ impl SelectorArena {
         }
     }
 
+    #[inline]
+    fn qualified_name(&self, bits: ComponentBits, data: u32) -> QualifiedName {
+        let namespace = bits.namespace();
+        match namespace {
+            NamespaceType::Named => {
+                let rare = self.qualified[data as usize];
+                QualifiedName {
+                    namespace_type: namespace,
+                    namespace: rare.prefix,
+                    name: rare.local,
+                    name_is_ascii_lowercase: bits.has(ASCII_LOWERCASE),
+                }
+            }
+            _ => QualifiedName {
+                namespace_type: namespace,
+                namespace: StyleAtomID::NONE,
+                name: StyleAtomID(data),
+                name_is_ascii_lowercase: bits.has(ASCII_LOWERCASE),
+            },
+        }
+    }
+
     fn decode(&self, at: usize) -> SimpleSelector<'_> {
         let Component { bits, data } = self.components[at];
-        let qualified = |namespace: NamespaceType| -> QualifiedName {
-            match namespace {
-                NamespaceType::Named => {
-                    let rare = self.qualified[data as usize];
-                    QualifiedName {
-                        namespace_type: namespace,
-                        namespace: rare.prefix,
-                        name: rare.local,
-                        name_is_ascii_lowercase: bits.has(ASCII_LOWERCASE),
-                    }
-                }
-                _ => QualifiedName {
-                    namespace_type: namespace,
-                    namespace: StyleAtomID::NONE,
-                    name: StyleAtomID(data),
-                    name_is_ascii_lowercase: bits.has(ASCII_LOWERCASE),
-                },
-            }
-        };
         match bits.kind() {
-            ComponentKind::Universal => SimpleSelector::Universal(qualified(bits.namespace())),
-            ComponentKind::Tag => SimpleSelector::TagName(qualified(bits.namespace())),
+            ComponentKind::Universal => SimpleSelector::Universal(self.qualified_name(bits, data)),
+            ComponentKind::Tag => SimpleSelector::TagName(self.qualified_name(bits, data)),
             ComponentKind::Id => SimpleSelector::Id(NameSelector {
                 name: StyleAtomID(data),
                 is_ascii_lowercase: bits.has(ASCII_LOWERCASE),
@@ -960,12 +963,7 @@ impl<'a> SimpleSelectors<'a> {
             match bits.kind() {
                 ComponentKind::Id => SimpleView::Id(name()),
                 ComponentKind::Class => SimpleView::Class(name()),
-                ComponentKind::Tag if bits.namespace() != NamespaceType::Named => SimpleView::TagName(QualifiedName {
-                    namespace_type: bits.namespace(),
-                    namespace: StyleAtomID::NONE,
-                    name: StyleAtomID(data),
-                    name_is_ascii_lowercase: bits.has(ASCII_LOWERCASE),
-                }),
+                ComponentKind::Tag => SimpleView::TagName(arena.qualified_name(bits, data)),
                 ComponentKind::PseudoClass => SimpleView::PseudoClass {
                     kind: pseudo_class_from_ffi(bits.pseudo()),
                     is_search_text_filter: bits.has(SEARCH_TEXT_FILTER),
@@ -982,7 +980,7 @@ impl<'a> SimpleSelectors<'a> {
 pub(crate) enum SimpleView<'a> {
     Id(NameSelector),
     Class(NameSelector),
-    /// A type selector naming no namespace prefix.
+    /// A type selector with its namespace and local name.
     TagName(QualifiedName),
     /// A pseudo-class, by its kind as the component says it, which needs no decode to tell a state or a structural
     /// test taking no argument, with the component to decode for the rest.
