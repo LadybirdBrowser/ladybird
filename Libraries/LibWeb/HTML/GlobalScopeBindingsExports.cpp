@@ -69,13 +69,6 @@ enum class WindowMetric : u8 {
     DevicePixelRatio,
 };
 
-enum class WindowMoveOrResize : u8 {
-    MoveTo,
-    MoveBy,
-    ResizeTo,
-    ResizeBy,
-};
-
 enum class GlobalScopeObject : u8 {
     History,
     Navigation,
@@ -199,7 +192,6 @@ void web_html_invoke_frame_request_callback(WebIDL::CallbackType&, double now);
 
 extern "C" {
 double web_html_window_metric(DOM::EventTarget*, WindowMetric);
-void web_html_window_move_or_resize(DOM::EventTarget*, WindowMoveOrResize, i32, i32);
 bool web_html_global_scope_object(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, Bindings::WrapperWorld*, GlobalScopeObject, ObjectToWrap* result);
 WebIDL::Promise* web_html_service_worker_global_scope_skip_waiting(DOM::EventTarget*);
 CSS::FontFaceSet* web_html_worker_global_scope_fonts(DOM::EventTarget*);
@@ -257,22 +249,6 @@ double web_html_window_metric(DOM::EventTarget* target, WindowMetric metric)
         return window.outer_height();
     case WindowMetric::DevicePixelRatio:
         return window.device_pixel_ratio();
-    }
-    VERIFY_NOT_REACHED();
-}
-
-void web_html_window_move_or_resize(DOM::EventTarget* target, WindowMoveOrResize kind, i32 x, i32 y)
-{
-    auto& window = as_window(target);
-    switch (kind) {
-    case WindowMoveOrResize::MoveTo:
-        return window.move_to(x, y);
-    case WindowMoveOrResize::MoveBy:
-        return window.move_by(x, y);
-    case WindowMoveOrResize::ResizeTo:
-        return window.resize_to(x, y);
-    case WindowMoveOrResize::ResizeBy:
-        return window.resize_by(x, y);
     }
     VERIFY_NOT_REACHED();
 }
