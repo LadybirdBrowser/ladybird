@@ -9,6 +9,15 @@
 
 .text
 
+.data
+.p2align 3
+.globl CSYM(js_interpreter_cage_offset_mask)
+CSYM(js_interpreter_cage_offset_mask):
+asm_cage_offset_mask:
+    .quad 0
+
+.text
+
 .section .data.rel.ro
 .p2align 3
 .globl CSYM(js_interpreter_dispatch_table)

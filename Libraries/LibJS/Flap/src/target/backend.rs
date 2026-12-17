@@ -191,6 +191,8 @@ pub(crate) trait Backend: Sync {
 
     fn finalize_vm_load(&self, emit: &mut Emit<'_>, operands: &[AllocatedOperand]);
 
+    fn finalize_cage_offset_mask(&self, emit: &mut Emit<'_>, operands: &[AllocatedOperand]);
+
     /// Materialize the current program counter as a value. Targets that do not
     /// keep it in a register derive it from their dispatch state here.
     fn finalize_program_counter_load(&self, emit: &mut Emit<'_>, operands: &[AllocatedOperand]);

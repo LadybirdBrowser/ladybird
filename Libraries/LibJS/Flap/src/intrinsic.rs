@@ -634,6 +634,9 @@ define_named_intrinsic_enum! {
         Move => "mov" signatures [signature!([Out AnyGpr, In AnyGpr])];
         LoadEffectiveAddress => "lea" signatures [signature!([Out AnyGpr, In Memory])];
         LoadVm => "load_vm" signatures [signature!([] -> Vm), signature!([Out AnyGpr])];
+        // ANDs a value with the cage offset mask: the word the runtime stores in the interpreter's cage_offset_mask
+        // symbol before it runs any code, and never changes afterwards.
+        AndCageOffsetMask => "and_cage_offset_mask" signatures [signature!([In U64] -> U64)];
         Increment32Memory => "inc32_mem" signatures [signature!([In Memory])];
         Or8Memory => "or8_mem" signatures [signature!([In Memory, In AnyGpr])];
         Or32Memory => "or32_mem" signatures [signature!([In Memory, In AnyGpr])];

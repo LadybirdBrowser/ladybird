@@ -2379,6 +2379,12 @@ fn lower_instruction(
                 } => [destination.clone(), bit.clone()];
             );
         }
+        Operation::Intrinsic(Intrinsic::LowLevel(LowLevelOperation::AndCageOffsetMask)) => {
+            let [destination] = require_results(&results, "and_cage_offset_mask")?;
+            let [source] = require_inputs(&inputs, "and_cage_offset_mask")?;
+            emit!(output; MachineOperation::Move(IntegerWidth::U64) => [destination.clone(), source.clone()];);
+            emit!(output; MachineOperation::AndCageOffsetMask => [destination.clone()];);
+        }
         Operation::Intrinsic(Intrinsic::LowLevel(LowLevelOperation::Negate)) => {
             let [destination] = require_results(&results, "neg")?;
             let [source] = require_inputs(&inputs, "neg")?;
@@ -3557,6 +3563,7 @@ fn low_level_machine_operation(operation: LowLevelOperation) -> MachineOperation
         LowLevelOperation::Move => MachineOperation::Move(IntegerWidth::U64),
         LowLevelOperation::LoadEffectiveAddress => MachineOperation::LoadEffectiveAddress,
         LowLevelOperation::LoadVm => MachineOperation::LoadVm,
+        LowLevelOperation::AndCageOffsetMask => MachineOperation::AndCageOffsetMask,
         LowLevelOperation::Increment32Memory => MachineOperation::Increment32Memory,
         LowLevelOperation::Or8Memory => MachineOperation::MemoryUpdate {
             operation: BinaryOperation::Or,

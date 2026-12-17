@@ -392,6 +392,7 @@ fn finalize_instruction(
             backend.finalize_effective_address(emit, opcode, operands)?;
         }
         Operation::LoadVm => backend.finalize_vm_load(emit, operands),
+        Operation::AndCageOffsetMask => backend.finalize_cage_offset_mask(emit, operands),
         Operation::LoadProgramCounter => backend.finalize_program_counter_load(emit, operands),
         Operation::Call(kind) => finalize_call(backend, emit, kind, operands)?,
         Operation::Control(

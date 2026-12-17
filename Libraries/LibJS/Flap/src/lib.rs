@@ -619,6 +619,13 @@ impl Compiler {
         program.dispatch = prepared.bytecode.dispatch.clone();
 
         for template in &prepared.handlers {
+            if self.options.profile == Profile::WebAssembly && uses_cage_offset_mask(&template.function) {
+                return Err(CompileError::new(
+                    CompileStage::Semantic,
+                    Some(template.name()),
+                    "and_cage_offset_mask is not available in the WebAssembly profile",
+                ));
+            }
             let mut handler = low_ir::lowering::lower_handler_with_constants(
                 &template.function,
                 template.temperature == BlockTemperature::Cold,
@@ -822,6 +829,14 @@ fn check_profile_registers(function: &ssa::Function, profile: Profile) -> Result
     Ok(())
 }
 
+fn uses_cage_offset_mask(function: &ssa::Function) -> bool {
+    function.instructions.iter().any(|instruction| {
+        instruction.operation
+            == ssa::Operation::Intrinsic(intrinsic::Intrinsic::LowLevel(
+                intrinsic::LowLevelOperation::AndCageOffsetMask,
+            ))
+    })
+}
 #[cfg(test)]
 mod tests {
     use super::*;
