@@ -61,6 +61,7 @@ unsafe extern "C" {
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-adopt
+#[inline]
 pub(crate) fn adopt(main_thread: &mut MainThread<'_>, node: NodeRef, document: NodeRef) {
     // To adopt a node node into a document document:
 
