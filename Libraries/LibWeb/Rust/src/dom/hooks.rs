@@ -965,6 +965,9 @@ pub struct ElementStepHooks {
     ),
     /// See [`resolve_promise`].
     pub resolve_promise: unsafe extern "C" fn(promise: *mut c_void),
+    /// See [`with_temporary_execution_context`].
+    pub with_temporary_execution_context:
+        unsafe extern "C" fn(node: RawNodeRef, run: unsafe extern "C" fn(*mut c_void), context: *mut c_void),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -1130,6 +1133,26 @@ pub(crate) fn scroll_window(
 pub(crate) fn resolve_promise(main_thread: &mut MainThread<'_>, promise: *mut c_void) {
     // SAFETY: The callback is called on the main thread with a live promise.
     unsafe { (hooks(main_thread).element_steps.resolve_promise)(promise) }
+}
+
+/// Runs `steps` with a temporary execution context of the relevant realm of the node document of `node`, see
+/// Bindings/Rust/src/bindings/interface.rs.
+pub(crate) fn with_temporary_execution_context<'m, F: FnOnce(&mut MainThread<'m>)>(
+    main_thread: &mut MainThread<'m>,
+    node: NodeRef,
+    steps: F,
+) {
+    unsafe extern "C" fn run_once<'m, F: FnOnce(&mut MainThread<'m>)>(context: *mut c_void) {
+        // SAFETY: The context is the steps and the main thread below, which outlive the call.
+        let (steps, main_thread) = unsafe { &mut *context.cast::<(Option<F>, *mut MainThread<'m>)>() };
+        // SAFETY: Nothing else uses the main thread while the steps run.
+        (steps.take().expect("the steps run once"))(unsafe { &mut **main_thread });
+    }
+    let with_temporary_execution_context = hooks(main_thread).element_steps.with_temporary_execution_context;
+    let mut context = (Some(steps), &raw mut *main_thread);
+    // SAFETY: The callback is called on the main thread with a live node, and runs `run_once` with the steps before
+    //         it returns.
+    unsafe { with_temporary_execution_context(node, run_once::<'m, F>, (&raw mut context).cast()) };
 }
 
 /// Registers the DOM's callbacks.
@@ -1545,12 +1568,6 @@ pub enum TextControlStep {
     /// Responds to a change of the selection of the target that the source made: schedules a selectionchange event,
     /// and repaints the target.
     SelectionWasChangedBySource,
-    /// Moves the cursor of the target to the previous page, collapsing the selection where the flag says so, as the
-    /// user does.
-    MoveCursorToPreviousPage,
-    /// Moves the cursor of the target to the next page, collapsing the selection where the flag says so, as the user
-    /// does.
-    MoveCursorToNextPage,
 }
 
 /// Runs `step` for `text_control`, with `flag` and `source` as `step` says.

@@ -45,7 +45,8 @@ use crate::bindings::intrinsics::{
 use crate::bindings::platform_object::preserve_identity_of_wrapper;
 use crate::bindings::realm_data::{world_data, wrapper_world_of};
 use crate::bindings::services::{
-    web_bindings_settings_object_exposes_experimental_member, web_bindings_with_temporary_execution_context,
+    web_bindings_relevant_settings_object_of_node_document, web_bindings_settings_object_exposes_experimental_member,
+    web_bindings_with_temporary_execution_context,
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world_realms::{realm_of_world_for_window, window_of_realm};
@@ -765,6 +766,28 @@ pub(crate) fn report_an_exception_to_global_object(realm: Gc<Realm>, exception: 
 /// run on behalf of script, as an HTML::TemporaryExecutionContext does for C++.
 pub(crate) fn with_temporary_execution_context<F: FnOnce() -> R, R>(realm: Gc<Realm>, steps: F) -> R {
     run_with_temporary_execution_context(realm, false, steps)
+}
+
+/// The relevant realm of the node document of `node`, a live node.
+pub(crate) fn realm_of_node_document(node: *mut c_void) -> Gc<Realm> {
+    // SAFETY: The node is live, and so is the relevant settings object of its document.
+    unsafe { CppEnvironmentSettingsObject::from_raw(web_bindings_relevant_settings_object_of_node_document(node)) }
+        .realm()
+}
+
+/// Runs `run` with `context` with a temporary execution context of the relevant realm of the node document of `node`.
+///
+/// # Safety
+///
+/// The node must be live, `run` must be callable with `context`, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_with_temporary_execution_context_of_node_document(
+    node: NonNull<c_void>,
+    run: unsafe extern "C" fn(*mut c_void),
+    context: *mut c_void,
+) {
+    // SAFETY: Guaranteed by the caller.
+    with_temporary_execution_context(realm_of_node_document(node.as_ptr()), || unsafe { run(context) });
 }
 
 /// Runs the steps as with_temporary_execution_context() does, with the realm prepared to run callbacks as well, as an
