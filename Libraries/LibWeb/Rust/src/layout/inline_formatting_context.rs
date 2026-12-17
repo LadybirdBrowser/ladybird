@@ -4008,10 +4008,13 @@ impl<'context> InlineFormattingContext<'context> {
                             }
                             TextItemWrapOpportunity::BeforeText
                             | TextItemWrapOpportunity::AfterOverflowBreakableText => {
-                                let measure_rest_of_run = !is_whitespace
-                                    && !run_fits_after_previous_whitespace
+                                // Measuring the first segment can require reshaping the word. Even
+                                // with soft wraps there is no break before it on an empty line
+                                // unobstructed by floats. Splitting inside the word comes below.
+                                let measure_run = (has_soft_wraps
+                                    || (!is_whitespace && !run_fits_after_previous_whitespace))
                                     && line_builder.can_break_before_next_item();
-                                let unbreakable_run_inline_size = if measure_rest_of_run || has_soft_wraps {
+                                let unbreakable_run_inline_size = if measure_run {
                                     let stop_at_overflow_breakable_text = opportunity
                                         == TextItemWrapOpportunity::AfterOverflowBreakableText
                                         || line_builder.current_line_is_empty();
