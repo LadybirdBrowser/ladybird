@@ -105,6 +105,7 @@ pub(super) struct PseudoElementComposition {
 
 /// The facts of an installation the main-side effects read beside the two records.
 pub(super) struct InstallationFacts {
+    pub(super) host_facts: element_host_facts::HostFactSet,
     /// The host composes the element's animations over the record.
     pub(super) composed_by_the_host: bool,
     /// The element owes the plan of its animations, which the host applies before it composes them.
@@ -259,8 +260,8 @@ impl RetainedState {
         new: StyleRecordView<'_>,
         facts: InstallationFacts,
     ) -> InstalledElementEffects {
-        let adjustment_facts = self.projection.adjustment_facts(node);
-        let construction_facts = self.element_construction_facts(node);
+        let adjustment_facts = facts.host_facts.adjustment_facts;
+        let construction_facts = facts.host_facts.construction_facts;
         let new_values = new.computed_values();
         let old_values = old.map(|record| record.computed_values());
         let is_none = |values: ComputedValuesView<'_>| values.display().is_none();
