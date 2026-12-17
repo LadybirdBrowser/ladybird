@@ -2887,6 +2887,23 @@ impl<'pass> AbsposEngine<'pass> {
             cells.padding_bottom = style.padding_bottom().to_px(containing_block_inline_size);
         });
 
+        // Two specified lengths with their initial limits decide both axes of a
+        // normal box. Neither its contents nor an inset can change its size.
+        if style.unresolved_width().is_length()
+            && style.unresolved_height().is_length()
+            && sized.anchor_resolved_values.is_none()
+            && sizing_context::is_plain_auto(style.unresolved_min_width())
+            && style.unresolved_max_width().is_none()
+            && sizing_context::is_plain_auto(style.unresolved_min_height())
+            && style.unresolved_max_height().is_none()
+            && !facts.is_table_wrapper()
+            && !facts.has_auto_content_box_size()
+            && !facts.has_preferred_aspect_ratio()
+            && facts.default_preferred_width().is_none()
+        {
+            self.size_from_lengths(sized, style, inputs, available_space, constraints);
+            return None;
+        }
         self.compute_inline_size(sized, available_space, constraints, inputs);
         // Only a child about to lay out its contents can resolve its own auto height.
         let fc_type = if inside_layout_follows && sizing_context::is_plain_auto(style.height()) {
@@ -2952,6 +2969,42 @@ impl<'pass> AbsposEngine<'pass> {
         (inside_layout_resolves_automatic_block_size
             && fc_type == Some(formatting_context::FormattingContextType::Flex))
         .then_some(flex_self_resolution_space)
+    }
+
+    fn size_from_lengths(
+        &self,
+        sized: OutOfFlowBox<'_>,
+        style: StyleValues<'_>,
+        inputs: &abspos_inputs::AbsposLayoutInputs,
+        available_space: AvailableSpace,
+        constraints: ContainingBlockConstraints,
+    ) {
+        use fragment_tree::SizeHeld;
+        let sizing = self.sizing();
+        let inline_basis = available_space.inline_size.to_px_or_zero();
+        let block_basis = available_space.block_size.to_px_or_zero();
+        let used = sized.cells;
+
+        let inline_size = sizing.calculate_inner_inline_size(
+            sized.sized_box(),
+            available_space.inline_size,
+            style.width(),
+            constraints,
+        );
+        used.set_content_inline_size(inline_size);
+        let equation = self.axis_equation(sized, inputs, SizingAxis::Inline, inline_basis, inline_basis);
+        self.solve_inline_margins_and_insets(sized, inputs, equation, inline_size);
+
+        let block_size =
+            sizing.calculate_inner_block_size(sized.sized_box(), available_space, style.height(), constraints);
+        used.set_content_block_size(block_size);
+        used.update_cells(|cells| {
+            cells.has_definite_block_size = true;
+            cells.note_size_follows_layout_input(SizeHeld::INLINE.with(SizeHeld::BLOCK), true);
+            cells.note_size_follows_layout_input(SizeHeld::TAKES_IN_BLOCK_SIZE_OF_CONTAINING_BLOCK, false);
+        });
+        let equation = self.axis_equation(sized, inputs, SizingAxis::Block, block_basis, inline_basis);
+        self.solve_block_margins_and_insets(sized, inputs, equation, Some(block_size));
     }
 
     fn inside_layout_resolves_automatic_block_size(
