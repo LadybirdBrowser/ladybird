@@ -147,6 +147,7 @@ pub struct ContentScriptEntry {
     pub world: ContentScriptWorld,
     pub all_frames: bool,
     pub match_about_blank: bool,
+    pub match_origin_as_fallback: bool,
 }
 
 /// The options page: options_ui, or options_page, which always opens in a tab.
@@ -1206,6 +1207,8 @@ fn read_content_scripts(reader: &Reader<'_>, warnings: &mut Vec<String>) -> Resu
                     ));
                 }
             };
+            let match_origin_as_fallback = entry.boolean("match_origin_as_fallback")?;
+            let match_about_blank = entry.boolean("match_about_blank")?.unwrap_or(false);
             let content_script = ContentScriptEntry {
                 matches,
                 exclude_matches: entry.string_list("exclude_matches")?.unwrap_or_default(),
@@ -1216,7 +1219,8 @@ fn read_content_scripts(reader: &Reader<'_>, warnings: &mut Vec<String>) -> Resu
                 run_at,
                 world,
                 all_frames: entry.boolean("all_frames")?.unwrap_or(false),
-                match_about_blank: entry.boolean("match_about_blank")?.unwrap_or(false),
+                match_about_blank: match_about_blank && match_origin_as_fallback.is_none(),
+                match_origin_as_fallback: match_origin_as_fallback.unwrap_or(false),
             };
             if content_script.js.is_empty() && content_script.css.is_empty() {
                 warnings.push(format!("{path}: Has no \"js\" or \"css\" files, so it is not used"));
@@ -1909,6 +1913,23 @@ mod tests {
         parse(&format!(
             r#"{{ "manifest_version": 3, "name": "T", "version": "1"{separator} {keys} }}"#
         ))
+    }
+
+    #[test]
+    fn manifest_origin_fallback_takes_precedence_over_blank_matching() {
+        let manifest = manifest_v3(
+            r#""content_scripts": [
+                { "matches": ["https://a.example/*"], "js": ["a.js"], "match_origin_as_fallback": true },
+                { "matches": ["https://a.example/*"], "js": ["b.js"], "match_origin_as_fallback": false,
+                  "match_about_blank": true }
+            ]"#,
+        )
+        .unwrap();
+        let entries = &manifest.content_scripts;
+        assert!(entries[0].match_origin_as_fallback);
+        assert!(!entries[0].match_about_blank);
+        assert!(!entries[1].match_origin_as_fallback);
+        assert!(!entries[1].match_about_blank);
     }
 
     #[test]

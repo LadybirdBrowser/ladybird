@@ -41,7 +41,7 @@ pub fn matcher_of(entry: &ContentScriptEntry) -> Result<ContentScriptMatcher, St
         include_globs: entry.include_globs.as_deref().map(strings),
         exclude_globs: entry.exclude_globs.as_deref().map(strings),
         all_frames: entry.all_frames,
-        match_about_blank: entry.match_about_blank,
+        match_about_blank: entry.match_about_blank || entry.match_origin_as_fallback,
     })
     .map_err(|error| error.to_string())
 }

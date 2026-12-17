@@ -69,6 +69,7 @@ struct ContentScriptScope {
     exclude_globs: Option<Vec<String>>,
     all_frames: bool,
     match_about_blank: bool,
+    match_origin_as_fallback: bool,
 }
 
 /// A grant, by which the grants of two versions are compared.
@@ -104,6 +105,7 @@ impl Grants {
             exclude_globs: entry.exclude_globs.clone(),
             all_frames: entry.all_frames,
             match_about_blank: entry.match_about_blank,
+            match_origin_as_fallback: entry.match_origin_as_fallback,
         });
         Self {
             permissions: (manifest.permissions.api.iter())
@@ -472,14 +474,16 @@ fn split_by_installed(grants: &Grants, installed: &Grants) -> (Grants, Grants) {
             .push(pattern.clone());
     }
     // NB: A host permission grants every page of the hosts that its pattern matches, in any frame, which includes each
-    //     page that a content script with the same patterns runs in.
+    //     page that a content script with the same patterns runs in. It doesn't grant the documents that origin
+    //     fallback reaches through the origin that created them.
     for scope in &grants.content_scripts {
-        let is_new = !installed_keys.contains(&GrantKey::ContentScript(scope))
-            && (scope.matches.is_empty()
-                || !scope
-                    .matches
-                    .iter()
-                    .all(|pattern| installed_host_patterns.contains(pattern.as_str())));
+        let is_covered_by_hosts = !scope.match_origin_as_fallback
+            && !scope.matches.is_empty()
+            && scope
+                .matches
+                .iter()
+                .all(|pattern| installed_host_patterns.contains(pattern.as_str()));
+        let is_new = !installed_keys.contains(&GrantKey::ContentScript(scope)) && !is_covered_by_hosts;
         if is_new { &mut new } else { &mut kept }
             .content_scripts
             .push(scope.clone());
@@ -776,6 +780,14 @@ mod tests {
             (format!(r#"{matches}, "include_globs": ["*help*"]"#), matches.to_owned()),
             (matches.to_owned(), format!(r#"{matches}, "all_frames": true"#)),
             (matches.to_owned(), format!(r#"{matches}, "match_about_blank": true"#)),
+            (
+                matches.to_owned(),
+                format!(r#"{matches}, "match_origin_as_fallback": true"#),
+            ),
+            (
+                format!(r#"{matches}, "match_about_blank": true"#),
+                format!(r#"{matches}, "match_origin_as_fallback": true"#),
+            ),
         ] {
             let (new_groups, kept_groups) = update(&with_content_script(&old), &with_content_script(&new));
             assert_eq!(
@@ -787,6 +799,26 @@ mod tests {
         }
         let entry = with_content_script(&format!(r#"{matches}, "exclude_globs": ["*account*"]"#));
         let (new_groups, _) = update(&entry, &entry);
+        assert!(new_groups.is_empty());
+    }
+
+    #[test]
+    fn an_update_that_adds_origin_fallback_is_new_even_with_access_to_its_hosts() {
+        let script = |entry: &str| {
+            format!(
+                r#"{{ "manifest_version": 3, "name": "T", "version": "1",
+                    "content_scripts": [{{ "js": ["a.js"], "matches": ["https://bank.example/*"]{entry} }}] }}"#
+            )
+        };
+        let fallback = script(r#", "match_origin_as_fallback": true"#);
+        let (new_groups, _) = update(&script(""), &fallback);
+        assert_eq!(
+            lines_of(&new_groups, PermissionGroupKind::Sites),
+            ["Read and change bank.example"]
+        );
+        let (new_groups, _) = update(&fallback, &fallback);
+        assert!(new_groups.is_empty());
+        let (new_groups, _) = update(&script(""), &script(r#", "all_frames": true"#));
         assert!(new_groups.is_empty());
     }
 

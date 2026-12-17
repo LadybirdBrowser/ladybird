@@ -257,9 +257,8 @@ impl Registration {
                 run_at: self.run_at,
                 world: self.world,
                 all_frames: self.all_frames,
-                // NB: The browser has no frames of data: URLs and the like that inherit an origin, so what matches the
-                //     origin of a document as a fallback matches about:blank and about:srcdoc ones.
-                match_about_blank: self.match_origin_as_fallback,
+                match_about_blank: false,
+                match_origin_as_fallback: self.match_origin_as_fallback,
             },
             js: read(&self.js)?,
             css: read(&self.css)?,
@@ -741,8 +740,6 @@ impl RegisteredContentScripts {
         };
         let (js_names, js) = sources("js")?;
         let (css_names, css) = sources("css")?;
-        let match_about_blank = optional_bool(options, "matchAboutBlank")?.unwrap_or(false)
-            || optional_bool(options, "matchOriginAsFallback")?.unwrap_or(false);
         let entry = ContentScriptEntry {
             matches,
             exclude_matches: optional_owned_strings(options, "excludeMatches")?.unwrap_or_default(),
@@ -753,7 +750,8 @@ impl RegisteredContentScripts {
             run_at,
             world,
             all_frames: optional_bool(options, "allFrames")?.unwrap_or(false),
-            match_about_blank,
+            match_about_blank: optional_bool(options, "matchAboutBlank")?.unwrap_or(false),
+            match_origin_as_fallback: optional_bool(options, "matchOriginAsFallback")?.unwrap_or(false),
         };
         matcher_of(&entry)?;
         Ok((ContentScript { entry, js, css }, is_user_style_sheet))
@@ -879,22 +877,33 @@ impl RegisteredContentScripts {
         Ok(())
     }
 
-    /// Calls `on_file` for each file of the registered content scripts that goes into the document with the URL, see
-    /// ContentScripts::for_each_file_of_document(). Only the scripts whose `may_go_into` answers true for whether they
-    /// go into about:blank and about:srcdoc documents go in. A style sheet of the user origin goes in as such, and the
-    /// files of a user script with what it has of its own.
     pub fn for_each_file_of_document<'a>(
         &'a self,
         url: &str,
         principal_url: Option<&str>,
+        fallback_url: Option<&str>,
         is_top_level: bool,
-        may_go_into: impl Fn(bool) -> bool,
+        may_go_into: impl Fn(&str, bool) -> bool,
         mut on_file: impl FnMut(ContentScriptInjection, ContentScriptWorld, Option<&'a UserScript>, &'a ContentScriptFile),
     ) {
         let matching = self.matchers.matching_entries(url, principal_url, is_top_level);
-        for (entry, matches) in self.entries.iter().zip(matching) {
+        let matching_fallback = fallback_url.map(|fallback_url| {
+            (
+                fallback_url,
+                self.matchers.matching_entries(fallback_url, None, is_top_level),
+            )
+        });
+        for (index, (entry, matches)) in self.entries.iter().zip(matching).enumerate() {
             let script = &entry.content_script;
-            if !matches || !may_go_into(script.entry.match_about_blank) {
+            let match_about_blank = script.entry.match_about_blank || script.entry.match_origin_as_fallback;
+            let goes_in = matches && may_go_into(url, match_about_blank);
+            let goes_in_by_fallback = || {
+                script.entry.match_origin_as_fallback
+                    && matching_fallback.as_ref().is_some_and(|(fallback_url, matching)| {
+                        matching[index] && may_go_into(fallback_url, match_about_blank)
+                    })
+            };
+            if !goes_in && !goes_in_by_fallback() {
                 continue;
             }
             let style_sheet = if entry.is_user_style_sheet {
@@ -960,8 +969,9 @@ mod tests {
         scripts.for_each_file_of_document(
             url,
             None,
+            None,
             true,
-            |_| true,
+            |_, _| true,
             |injection, world, user_script, file| {
                 let user_script = user_script.map_or(String::new(), |user_script| {
                     format!(" user script {} {}", user_script.number, user_script.metadata_json)
@@ -1028,6 +1038,65 @@ mod tests {
             call(&mut scripts, "getRegisteredContentScripts", json!({"ids": ["b"]})),
             Ok("[]".to_owned())
         );
+    }
+
+    #[test]
+    fn registered_scripts_distinguish_blank_matching_from_origin_fallback() {
+        let mut scripts = scripts();
+        for (option, file) in [("matchAboutBlank", "blank.js"), ("matchOriginAsFallback", "origin.js")] {
+            let options =
+                json!({"matches": ["https://a.example/*"], "js": [{"file": file}], "allFrames": true, (option): true});
+            scripts
+                .handle_content_scripts((1, 1), "register", &[options], &Files, |_| true)
+                .unwrap();
+        }
+        call(
+            &mut scripts,
+            "registerContentScripts",
+            json!([{
+                "id": "fallback", "matches": ["https://a.example/*"], "js": ["registered.js"],
+                "allFrames": true, "matchOriginAsFallback": true
+            }]),
+        )
+        .unwrap();
+        let files = |url, principal_url, fallback_url| {
+            let mut paths = vec![];
+            scripts.for_each_file_of_document(
+                url,
+                principal_url,
+                fallback_url,
+                false,
+                |effective, _| effective == url || Some(effective) == fallback_url,
+                |_, _, _, file| paths.push(file.path.as_str()),
+            );
+            paths
+        };
+        for url in ["about:blank", "about:srcdoc"] {
+            assert_eq!(
+                files(url, Some("https://a.example/page"), None),
+                ["blank.js", "origin.js", "registered.js"]
+            );
+            assert_eq!(
+                files(url, Some("https://a.example/page"), Some("https://a.example/")),
+                ["blank.js", "origin.js", "registered.js"]
+            );
+            assert_eq!(
+                files(url, Some("blob:https://a.example/id"), Some("https://a.example/")),
+                ["origin.js", "registered.js"]
+            );
+            assert_eq!(
+                files(url, None, Some("https://a.example/")),
+                ["origin.js", "registered.js"]
+            );
+        }
+        for url in ["data:text/html,hello", "blob:https://a.example/id"] {
+            assert!(files_of(&scripts, url).is_empty());
+            assert!(files(url, None, Some("https://b.example/")).is_empty());
+            assert_eq!(
+                files(url, None, Some("https://a.example/")),
+                ["origin.js", "registered.js"]
+            );
+        }
     }
 
     #[test]
