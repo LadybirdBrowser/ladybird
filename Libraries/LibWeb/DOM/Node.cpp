@@ -4371,6 +4371,7 @@ extern "C" void web_html_issue_speculative_fetch(Node* document, RustFFI::Specul
 extern "C" {
 void web_dom_element_perform_a_scroll(Node*, CSSPixelPoint const* position, u8 behavior, CSSPixelPoint const* relative_displacement, void* promise);
 void web_html_window_scroll(EventTarget*, double x, double y, CSSPixelPoint const* relative_displacement, void* promise);
+void web_bindings_with_temporary_execution_context_of_node_document(Node*, void (*run)(void*), void* context);
 void web_webidl_resolve_promise_with_undefined(void* promise);
 }
 
@@ -4542,6 +4543,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .perform_a_scroll = web_dom_element_perform_a_scroll,
         .scroll_window = web_html_window_scroll,
         .resolve_promise = web_webidl_resolve_promise_with_undefined,
+        .with_temporary_execution_context = web_bindings_with_temporary_execution_context_of_node_document,
     },
     .editing = {
         .dispatch_history_input_event = Editing::RustEditingHooks::dispatch_history_input_event,

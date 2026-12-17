@@ -172,7 +172,7 @@ fn root_and_body(element: NodeRef) -> (bool, bool) {
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrolltop
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollleft
-fn scroll_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> f64 {
+pub(crate) fn scroll_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> f64 {
     let element = element_for_scrolling(main_thread, element);
     let is_top = metric == LayoutMetric::ScrollTop;
 
@@ -621,7 +621,12 @@ fn scrolling_box_of(main_thread: &MainThread<'_>, element: NodeRef) -> Option<(C
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrolltop
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollleft
-fn set_scroll_position(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric, value: f64) {
+pub(crate) fn set_scroll_position(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    metric: LayoutMetric,
+    value: f64,
+) {
     let element = element_for_scrolling(main_thread, element);
     let is_top = metric == LayoutMetric::ScrollTop;
 
@@ -914,24 +919,6 @@ pub fn element_set_scroll_position(cx: impl OnMainThread, element: &NodeCell, me
     assert!(matches!(metric, LayoutMetric::ScrollTop | LayoutMetric::ScrollLeft));
     let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
     set_scroll_position(&mut main_thread, element, metric, value);
-}
-
-/// Sets scrollTop or scrollLeft, as `metric` names, of `element` to `value`, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_set_scroll_position(element: &NodeCell, metric: LayoutMetric, value: f64) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        element_set_scroll_position(
-            crate::dom::bindings::OnMainThreadByContract::new(),
-            element,
-            metric,
-            value,
-        );
-    }
 }
 
 /// The member `metric` of `element`, an HTML element for the members of HTMLElement.

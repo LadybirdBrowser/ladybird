@@ -155,7 +155,6 @@ protected:
 
 private:
     TextAffinity selection_end_affinity() const { return static_cast<TextAffinity>(m_text_control_core.selection_end_affinity); }
-    void move_cursor_by_page(bool forward, bool collapse);
     void scroll_cursor_into_view();
     void selection_was_changed(SelectionSource);
 };

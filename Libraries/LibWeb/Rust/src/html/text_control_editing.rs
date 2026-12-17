@@ -11,11 +11,11 @@
 //! the writing suggestions, and the cursor, see hooks::text_control_will_fire_user_edit_input_event() and
 //! hooks::text_control_did_fire_user_edit_input_event().
 //!
-//! The moves of the selection end of a text control that the user makes with the keyboard and the mouse live here too,
-//! but for the page that a move by a page goes, which C++ works out.
+//! The moves of the selection end of a text control that the user makes with the keyboard and the mouse live here too.
 
 use crate::css::css_pixels::CssPixels;
-use crate::dom::cssom_view::{self, host_of};
+use crate::dom::bindings::OnMainThreadByContract;
+use crate::dom::cssom_view::{self, LayoutMetric, ScrollBox, host_of};
 use crate::dom::dispatch;
 use crate::dom::hooks;
 use crate::dom::hooks::TextControlStep;
@@ -736,12 +736,7 @@ pub(crate) fn move_cursor_for_user(
             return move_cursor_by_character(main_thread, control, SelectionDirection::Backward, collapse);
         }
         Movement::PreviousPage | Movement::NextPage => {
-            let step = if movement == Movement::NextPage {
-                TextControlStep::MoveCursorToNextPage
-            } else {
-                TextControlStep::MoveCursorToPreviousPage
-            };
-            return hooks::text_control_step(main_thread, control, step, collapse, SelectionSource::Ui);
+            return move_cursor_by_page(main_thread, control, movement == Movement::NextPage, collapse);
         }
         Movement::StartOfCurrentLine => on_lines(TextCaretMovement::LineStart),
         Movement::EndOfCurrentLine => on_lines(TextCaretMovement::LineEnd),
@@ -764,31 +759,50 @@ fn move_cursor_without_layout(
     }
 }
 
-/// Moves the selection end of `control` by a page of `page_distance` raw CSS pixels, forward where `forward` says so,
-/// and its start along with it where `collapse` says so, for C++, which works out the page and scrolls by it.
-///
-/// # Safety
-///
-/// The element must be a live input or textarea element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_text_control_move_cursor_by_page(
-    control: &NodeCell,
-    forward: bool,
-    collapse: bool,
-    page_distance: i32,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, control) = unsafe { main_thread_and_node(control) };
-    let movement = if forward {
-        TextCaretMovement::NextPage
-    } else {
-        TextCaretMovement::PreviousPage
-    };
-    move_cursor_on_lines(
-        &mut main_thread,
-        control,
-        movement,
-        collapse,
-        CssPixels::from_raw(page_distance),
-    );
+/// Moves the selection end of `control` by a page, forward where `forward` says so, and its start along with it where
+/// `collapse` says so, as the user does.
+fn move_cursor_by_page(main_thread: &mut MainThread<'_>, control: NodeRef, forward: bool, collapse: bool) {
+    hooks::with_temporary_execution_context(main_thread, control, |main_thread| {
+        hooks::update_layout_for_caret_navigation(main_thread, control);
+        let document = control.document();
+        // SAFETY: The main thread token proves that this runs on the main thread.
+        let cx = unsafe { OnMainThreadByContract::new() };
+        let Some(layout_box) = ScrollBox::of_node(cx, document.cell(), control.cell()) else {
+            return;
+        };
+        let page_height = layout_box
+            .absolute_padding_box_rect()
+            .height
+            .to_int()
+            .min(hooks::window_inner_height(main_thread, document));
+        if page_height <= 0 {
+            return;
+        }
+        let mut distance = (f64::from(page_height) * 0.875) as i32;
+        if cfg!(target_os = "macos") {
+            distance = distance.max(page_height - 40);
+        }
+        let distance = distance.max(1);
+
+        // NB: Moving the cursor by a page scrolls the text control by the same page, so the cursor keeps its place in
+        //     the view. Extending the selection by a page only reveals its end, as any selection change does.
+        if collapse {
+            let scroll_top = cssom_view::scroll_position(main_thread, control, LayoutMetric::ScrollTop);
+            let step = f64::from(if forward { distance } else { -distance });
+            cssom_view::set_scroll_position(main_thread, control, LayoutMetric::ScrollTop, scroll_top + step);
+        }
+
+        let movement = if forward {
+            TextCaretMovement::NextPage
+        } else {
+            TextCaretMovement::PreviousPage
+        };
+        move_cursor_on_lines(
+            main_thread,
+            control,
+            movement,
+            collapse,
+            CssPixels::from_integer(i64::from(distance)),
+        );
+    });
 }
