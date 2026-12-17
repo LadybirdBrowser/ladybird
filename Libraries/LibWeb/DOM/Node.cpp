@@ -2484,9 +2484,9 @@ public:
         subtree_insertion_scope.enter(*node);
 
         // 7. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree order:
-        // NB: libweb_rust leaves out the insertion steps of a plain HTML element at the root of the subtree where they
-        //     have nothing to do, which they only have where its arrival was not recorded above, see Node::inserted()
-        //     and connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs.
+        // NB: libweb_rust can leave out the insertion steps of a plain HTML element at the root where there is
+        //     no style engine or its arrival was recorded above. See Node::inserted() and
+        //     connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs.
         RustFFI::rust_dom_run_insertion_steps(node, content_blocker_has_cosmetic_rules, node->style_arrival_pending(), any_node_has_post_connection_steps);
 
         subtree_insertion_scope.leave();

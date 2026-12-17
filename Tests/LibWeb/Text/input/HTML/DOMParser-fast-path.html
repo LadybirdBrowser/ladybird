@@ -45,5 +45,24 @@ test(() => {
     document.body.append(container);
     container.replaceChildren(...doc.body.childNodes);
     println(`Adopted: ${container.querySelectorAll('li.item').length}, ${doc.body.childNodes.length}`);
+
+    // The label, its control and a second element with the same ID are separate children of the body.
+    const parsed = parser.parseFromString('prefix<label for="item">Hello</label>\n'
+        + '<input id="item" type="checkbox" checked><span id="item">Other</span>tail', 'text/html');
+    const nodes = [...parsed.body.childNodes];
+    const label = parsed.querySelector('label');
+    const control = parsed.querySelector('input');
+    const elements = parsed.getElementsByTagName('*');
+    if (nodes.length !== 6 || parsed.body.textContent !== 'prefixHello\nOthertail'
+        || elements.length !== 6 || parsed.getElementById('item') !== control
+        || label.control !== control || control.labels[0] !== label || !control.checked
+        || !nodes.every(node => node.isConnected && node.getRootNode() === parsed && node.ownerDocument === parsed))
+        throw new Error('Incorrect body contents after parsing');
+    container.replaceChildren(...nodes);
+    if (elements.length !== 3 || parsed.getElementById('item') || parsed.body.firstChild
+        || document.getElementById('item') !== control || label.control !== control || !control.checked
+        || !nodes.every((node, i) => container.childNodes[i] === node && node.getRootNode() === document && node.ownerDocument === document))
+        throw new Error('Incorrect body contents after adoption');
+    println('The body connected its children in tree order');
 });
 </script>
