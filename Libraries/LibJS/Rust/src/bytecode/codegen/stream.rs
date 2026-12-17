@@ -91,11 +91,10 @@ pub enum ValKind {
 pub enum TargetKind {
     /// The local `a`.
     Local {
-        name: Name,
         is_const: bool,
         known_initialized: bool,
-        /// Whether this write of a declaration gives the local its first value.
-        initializes: bool,
+        /// The name of the binding, if this write of a declaration gives it its first value.
+        initializes: Option<Name>,
     },
     /// A global or a binding of an environment.
     Name { name: Name, kind: NameTargetKind },
@@ -1810,7 +1809,13 @@ impl Generator<'_> {
         } else if !initialized && self.context.scope.is_local_lexical(local.index()) {
             // NB: The initializer of a local sees it in its dead zone, whatever the iteration before left in there.
             let is_being_initialized = self.context.stream.values.iter().any(|value| {
-                matches!(value.kind, ValKind::Target(TargetKind::Local { initializes: true, .. })) && value.a == local
+                matches!(
+                    value.kind,
+                    ValKind::Target(TargetKind::Local {
+                        initializes: Some(_),
+                        ..
+                    })
+                ) && value.a == local
             });
             if is_being_initialized {
                 let empty = self.context.constants.add_empty();
@@ -2876,10 +2881,9 @@ impl Generator<'_> {
             } => {
                 self.push_target(
                     TargetKind::Local {
-                        name,
                         is_const: is_const && !matches!(binding, TargetBinding::Declared | TargetBinding::Initialize),
                         known_initialized: initialized,
-                        initializes: binding == TargetBinding::Initialize,
+                        initializes: (binding == TargetBinding::Initialize).then_some(name),
                     },
                     first_temporary,
                     slot,
@@ -3007,8 +3011,7 @@ impl Generator<'_> {
             TargetKind::Invalid => {}
         }
         if let TargetKind::Local {
-            name,
-            initializes: true,
+            initializes: Some(name),
             ..
         }
         | TargetKind::Name {
