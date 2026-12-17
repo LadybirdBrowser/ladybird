@@ -120,6 +120,9 @@ pub(super) struct Cascade {
     /// for, which takes from the host's rules only the properties that pseudo-element supports, or
     /// `u8::MAX`.
     backed_kind: u8,
+    /// Whether the element backing a pseudo-element has no siblings, which a view transition pseudo-element's
+    /// `:only-child` asks.
+    backed_is_only_child: bool,
     /// The pseudo-element kind the last cascade was for, which takes from the rules only the
     /// properties that pseudo-element supports, or `u8::MAX` for the element itself.
     pseudo_kind: u8,
@@ -165,6 +168,7 @@ impl Cascade {
             decided_names: Vec::new(),
             reverting_names: Vec::new(),
             backed_kind: u8::MAX,
+            backed_is_only_child: false,
             pseudo_kind: u8::MAX,
             animation_name_scope: DeclarationScope::Unscoped,
             position_try_fallbacks_scope: None,
@@ -208,6 +212,7 @@ impl Cascade {
         matches: &[ElementMatch],
     ) {
         self.backed_kind = u8::MAX;
+        self.backed_is_only_child = false;
         self.cascade(
             state,
             index,
@@ -219,7 +224,8 @@ impl Cascade {
 
     /// Cascade an element standing for its host's pseudo-element `target`, such as the element a
     /// `::placeholder` is: the host's matches for that pseudo-element, of which it takes
-    /// only the properties the pseudo-element supports, with the element's own declarations.
+    /// only the properties the pseudo-element supports, with the element's own declarations. The
+    /// element has no siblings where `is_only_child`.
     pub(super) fn cascade_backing_element(
         &mut self,
         state: &RetainedState,
@@ -227,8 +233,10 @@ impl Cascade {
         node: StyleNodeID,
         host_matches: &[ElementMatch],
         target: super::PseudoElementTarget,
+        is_only_child: bool,
     ) {
         self.backed_kind = target.kind;
+        self.backed_is_only_child = is_only_child;
         self.cascade(state, index, node, host_matches, target);
     }
 
@@ -252,6 +260,7 @@ impl Cascade {
         target: super::PseudoElementTarget,
     ) {
         self.backed_kind = u8::MAX;
+        self.backed_is_only_child = false;
         self.cascade(state, index, node, matches, target);
     }
 
@@ -279,7 +288,7 @@ impl Cascade {
         // target's; its greatest specificity decides for the rule.
         let mut targeted = matches
             .iter()
-            .filter(|matched| matched.styles(state, index, target))
+            .filter(|matched| matched.styles(state, index, target, self.backed_is_only_child))
             .peekable();
         while let Some(first) = targeted.next() {
             let mut specificity: Specificity = first.specificity;

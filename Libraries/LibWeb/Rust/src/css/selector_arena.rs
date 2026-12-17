@@ -1418,6 +1418,23 @@ impl<'a> Selector<'a> {
         }
     }
 
+    /// Whether the selector ends in a named view transition pseudo-element followed by `:only-child`, which matches only
+    /// where that pseudo-element has no siblings.
+    /// https://drafts.csswg.org/css-view-transitions-1/#pseudo-root
+    #[must_use]
+    pub fn targets_only_child_view_transition_pseudo_element(self) -> bool {
+        self.target_view_transition_argument().is_some()
+            && self
+                .first_compound()
+                .simple_selectors
+                .after_first()
+                .iter()
+                .any(|simple| {
+                    matches!(simple, SimpleSelector::PseudoClass(pseudo_class)
+                    if pseudo_class.pseudo_class == PseudoClassType::OnlyChild)
+                })
+    }
+
     /// Whether the named view transition pseudo-element this selector ends in is one whose view transition name is
     /// `name`, and whose captured element has the class list `classes`.
     #[must_use]

@@ -1197,7 +1197,7 @@ impl<'a> Scratch<'a> {
         self.retain_matches_whose_gates_hold(context, host, target.kind, &mut host_matches);
         if matched {
             self.cascade
-                .cascade_backing_element(state, context.index, node, &host_matches, target);
+                .cascade_backing_element(state, context.index, node, &host_matches, target, false);
         }
         matched
     }
@@ -1262,8 +1262,11 @@ impl<'a> Scratch<'a> {
         let mut matches = std::mem::take(&mut self.view_transition_matches);
         host_matches.matches_for(target, &mut matches);
         self.retain_matches_whose_gates_hold(context, host, target.kind, &mut matches);
+        let projection = &context.state.projection;
+        let is_only_child =
+            projection.previous_element_sibling(node).is_none() && projection.next_element_sibling(node).is_none();
         self.cascade
-            .cascade_backing_element(context.state, context.index, node, &matches, target);
+            .cascade_backing_element(context.state, context.index, node, &matches, target, is_only_child);
         self.view_transition_matches = matches;
         true
     }
@@ -1413,7 +1416,7 @@ impl<'a> Scratch<'a> {
         // supply content before the cascade can possibly generate this one.
         let needs_content = generating && matches!(kind, pseudo_kind::BEFORE | pseudo_kind::AFTER);
         let has_rules = matches.iter().any(|matched| {
-            matched.styles(state, context.index, target)
+            matched.styles(state, context.index, target, false)
                 && (!needs_content
                     || state
                         .rules
