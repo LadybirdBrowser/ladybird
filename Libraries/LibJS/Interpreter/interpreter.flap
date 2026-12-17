@@ -1484,8 +1484,6 @@ handler Mov(
     dispatch_next;
 }
 
-specialize Mov(src: Undefined);
-
 # NB: The only way to reach the frame slots that no other instruction can name.
 handler MovWide(
     dst_slot: u32,
