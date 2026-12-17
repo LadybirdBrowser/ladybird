@@ -548,6 +548,7 @@ pub(super) fn record_stylesheet_attached(
 
     // Naming the successor rather than a position is what lets the engine keep order as tokens: an insertion writes one
     // label and renumbers nothing.
+    let conditions_at_attachment = sheet.conditions_hold();
     if let Some(sheet_id) = sheet_number(sheet_id) {
         queue_style_change(
             host,
@@ -556,7 +557,7 @@ pub(super) fn record_stylesheet_attached(
                 tree_scope,
                 identity: sheet.occurrence_id(),
                 before: before.map_or(0, NativeStyleSheet::occurrence_id),
-                conditions_hold: sheet.conditions_hold(),
+                conditions_hold: conditions_at_attachment,
             },
         );
     }
@@ -566,14 +567,17 @@ pub(super) fn record_stylesheet_attached(
     if sheet.constructed() {
         // SAFETY: The state of an attaching sheet is live, as is the document.
         evaluate_media_queries(sheet, document);
-        queue_style_change(
-            host,
-            StyleChange::SetSheetOccurrenceConditions {
-                tree_scope,
-                identity: sheet.occurrence_id(),
-                conditions_hold: sheet.conditions_hold(),
-            },
-        );
+        let conditions_hold = sheet.conditions_hold();
+        if conditions_hold != conditions_at_attachment || sheet_id == 0 {
+            queue_style_change(
+                host,
+                StyleChange::SetSheetOccurrenceConditions {
+                    tree_scope,
+                    identity: sheet.occurrence_id(),
+                    conditions_hold,
+                },
+            );
+        }
     }
 
     // Layer ranks belong to the attachment's tree scope. Publishing them while attaching keeps the first transaction
