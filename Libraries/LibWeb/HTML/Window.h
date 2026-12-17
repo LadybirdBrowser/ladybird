@@ -51,8 +51,6 @@ WEB_API WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window&
 
 namespace Web::HTML {
 
-using AnimationFrameCallbackHandler = GC::Ref<GC::Function<void(double)>>;
-
 // The kind of a named item of a Window or a Document that C++ hands the Rust bindings, see
 // Bindings/Rust/src/html/named_items.rs.
 enum class NamedItemKind : u8 {
@@ -200,11 +198,8 @@ public:
     i32 outer_height() const;
     double device_pixel_ratio() const;
 
-    AnimationFrameCallbackDriver& animation_frame_callback_driver();
-    bool has_animation_frame_callbacks();
-
-    WebIDL::UnsignedLong request_animation_frame(AnimationFrameCallbackHandler);
-    void cancel_animation_frame(WebIDL::UnsignedLong handle);
+    // Adds the steps to run with the timestamp when this next runs its animation frame callbacks.
+    void add_animation_frame_steps(GC::Ref<GC::Function<void(double)>>);
 
     GC::Ptr<Selection::Selection> get_selection() const;
 
@@ -284,8 +279,6 @@ private:
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-navigation-api
     GC::Ptr<Navigation> m_navigation;
 
-    GC::Ptr<AnimationFrameCallbackDriver> m_animation_frame_callback_driver;
-
     // https://html.spec.whatwg.org/multipage/interaction.html#user-activation-data-model
     HighResolutionTime::DOMHighResTimeStamp m_last_activation_timestamp { AK::Infinity<double> };
 
@@ -315,7 +308,5 @@ private:
     // Each Window has has dispatched scroll event, a boolean which is initially set to false.
     bool m_has_dispatched_scroll_event { false };
 };
-
-void run_animation_frame_callbacks(DOM::Document&, double now);
 
 }

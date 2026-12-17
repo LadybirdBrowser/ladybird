@@ -33,6 +33,7 @@ use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValu
 use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::fetch::request::{RequestInfo, RequestInit, fetch_steps};
+use crate::html::animation_frame_callbacks;
 use crate::html::exception_reporting::{OmitError, report_an_exception};
 use crate::html::message_port::StructuredSerializeOptions;
 use crate::html::microtask_queue;
@@ -200,19 +201,6 @@ unsafe extern "C" {
     ) -> bool;
     fn web_html_global_scope_string(global_scope: *mut c_void, is_window: bool, which: GlobalScopeString) -> usize;
     fn web_html_global_scope_boolean(global_scope: *mut c_void, is_window: bool, which: GlobalScopeBoolean) -> bool;
-    fn web_html_global_scope_request_animation_frame(
-        exception: *mut HookException,
-        global_scope: *mut c_void,
-        is_window: bool,
-        callback: *mut c_void,
-        handle: *mut u32,
-    ) -> bool;
-    fn web_html_global_scope_cancel_animation_frame(
-        exception: *mut HookException,
-        global_scope: *mut c_void,
-        is_window: bool,
-        handle: u32,
-    ) -> bool;
     fn web_html_global_scope_relevant_settings_object(global_scope: *mut c_void, is_window: bool) -> *mut c_void;
     fn web_html_global_scope_set_timer(
         exception: *mut HookException,
@@ -640,23 +628,17 @@ pub(crate) fn request_animation_frame(
     cx: &BrandedCallContext<'_>,
     callback: CallbackFunction,
 ) -> WebIdlResult<u32> {
-    let (global_scope, is_window) = window_or_worker(this, cx);
-    let mut exception = HookException::new();
-    let mut handle = 0;
-    // SAFETY: The slot holds no exception, and the global scope and the callback are live.
-    let completed = unsafe {
-        web_html_global_scope_request_animation_frame(
-            &raw mut exception,
-            global_scope,
+    let is_window = dom_bindings::event_target_is_window(cx, this.cell());
+    // SAFETY: The global scope is live, and is a Window if it says so, or else a DedicatedWorkerGlobalScope, the other
+    //         global scope that the AnimationFrameProvider mixin is included in.
+    unsafe {
+        animation_frame_callbacks::request_animation_frame(
+            cx.vm(),
+            NonNull::from(this.cell()).cast(),
             is_window,
-            callback.as_ptr(),
-            &raw mut handle,
+            callback,
         )
-    };
-    if !completed {
-        return Err(hook_exception(cx.vm(), &mut exception));
     }
-    Ok(handle)
 }
 
 /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#animationframeprovider-cancelanimationframe
@@ -665,22 +647,10 @@ pub(crate) fn cancel_animation_frame(
     cx: &BrandedCallContext<'_>,
     handle: u32,
 ) -> WebIdlResult<()> {
-    let (global_scope, is_window) = window_or_worker(this, cx);
-    let mut exception = HookException::new();
-    // SAFETY: The slot holds no exception, and the global scope is live.
-    if !unsafe { web_html_global_scope_cancel_animation_frame(&raw mut exception, global_scope, is_window, handle) } {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
-    Ok(())
-}
-
-/// Invokes the frame request callback of requestAnimationFrame() of a Window or a DedicatedWorkerGlobalScope with the
-/// timestamp, and reports what it throws to the console of the realm of the callback function.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_invoke_frame_request_callback(callback: &LentCppCell<cpp_class::CallbackType>, now: f64) {
-    let vm = Vm::of_this_thread();
-    let callback = CallbackFunction::from_lent(callback);
-    if let Err(Exception::Thrown(error)) = callback.invoke_detached(vm, (), (now,)) {
-        crate::bindings::interface::report_an_exception(callback.callback_realm(), error.value());
+    let is_window = dom_bindings::event_target_is_window(cx, this.cell());
+    // SAFETY: The global scope is live, and is a Window if it says so, or else a DedicatedWorkerGlobalScope, the other
+    //         global scope that the AnimationFrameProvider mixin is included in.
+    unsafe {
+        animation_frame_callbacks::cancel_animation_frame(cx.vm(), NonNull::from(this.cell()).cast(), is_window, handle)
     }
 }

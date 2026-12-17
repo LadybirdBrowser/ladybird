@@ -38,6 +38,12 @@
 
 namespace Web::HTML {
 
+extern "C" {
+// Defined in Bindings/Rust/src/html/animation_frame_callbacks.rs.
+u32 web_html_window_request_animation_frame(Window&, GC::Function<void(double)>&);
+void web_html_window_cancel_animation_frame(Window&, u32 handle);
+}
+
 MediaControls::MediaControls(HTMLMediaElement& host, HTMLMediaElement& media_element)
     : m_host(host)
     , m_media_element(media_element)
@@ -174,7 +180,7 @@ void MediaControls::remove_event_listeners()
     // host's finalizer, so the GC may already have cleared our weak pointer to it, while the window may live on and
     // would otherwise call back into us.
     if (m_request_animation_frame_id != 0 && m_animation_frame_window)
-        m_animation_frame_window->cancel_animation_frame(m_request_animation_frame_id);
+        web_html_window_cancel_animation_frame(*m_animation_frame_window, m_request_animation_frame_id);
 }
 
 // NB: Timeline and volume scrubbing share one mousemove listener slot, so a scrub that starts before the previous one
@@ -735,7 +741,7 @@ void MediaControls::request_timeline_update()
 
     auto& window = relevant_window(*m_host);
     m_animation_frame_window = window;
-    m_request_animation_frame_id = window.request_animation_frame(GC::create_function(GC::Heap::the(), GC::captures(make_weak_ptr()), [](WeakPtr<MediaControls>& weak_self, double) {
+    m_request_animation_frame_id = web_html_window_request_animation_frame(window, *GC::create_function(GC::Heap::the(), GC::captures(make_weak_ptr()), [](WeakPtr<MediaControls>& weak_self, double) {
         auto* self = weak_self.ptr();
         if (!self)
             return;

@@ -13,7 +13,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/HTML/AnimationFrameCallbackDriver.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/PaintConfig.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
@@ -26,6 +25,12 @@
 #include <LibWebCommon/WebDriver/Screenshot.h>
 
 namespace Web::WebDriver::BiDi {
+
+extern "C" {
+// Defined in Bindings/Rust/src/html/animation_frame_callbacks.rs.
+u32 web_html_window_add_animation_frame_steps(HTML::Window&, GC::Function<void(double)>&, bool after_callbacks);
+void web_html_window_remove_animation_frame_steps(HTML::Window&, u32 handle);
+}
 
 static Error invalid_argument(StringView message)
 {
@@ -254,7 +259,7 @@ void capture_screenshot(HTML::Navigable& navigable, JsonObject const& params, Co
             if (!observer)
                 return;
             if (auto window = observer->document()->window(); window && callback_id.has_value())
-                window->animation_frame_callback_driver().remove(*callback_id);
+                web_html_window_remove_animation_frame_steps(*window, *callback_id);
             callback_id.clear();
             observer->set_document_became_inactive(nullptr);
             observer->set_document_visibility_state_observer(nullptr);
@@ -299,7 +304,7 @@ void capture_screenshot(HTML::Navigable& navigable, JsonObject const& params, Co
     }));
 
     // 5. Immediately after the next invocation of the run the animation frame callbacks algorithm for document:
-    state->callback_id = window->animation_frame_callback_driver().add_after_callbacks(GC::create_function(GC::Heap::the(), GC::captures(state, document, GC::Ref { *local_navigable }, move(origin), move(clip), max_width, max_height, move(format_type), format_quality, request_id), [](auto& state, auto& document, auto& navigable, auto& origin, auto& clip, auto& max_width, auto& max_height, auto& format_type, auto& format_quality, auto& request_id, double) {
+    state->callback_id = web_html_window_add_animation_frame_steps(*window, *GC::create_function(GC::Heap::the(), GC::captures(state, document, GC::Ref { *local_navigable }, move(origin), move(clip), max_width, max_height, move(format_type), format_quality, request_id), [](auto& state, auto& document, auto& navigable, auto& origin, auto& clip, auto& max_width, auto& max_height, auto& format_type, auto& format_quality, auto& request_id, double) {
         if (!state->on_complete)
             return;
         state->stop_waiting_for_frame();
@@ -490,7 +495,8 @@ void capture_screenshot(HTML::Navigable& navigable, JsonObject const& params, Co
             state->complete(serialize_framebuffer_rendering(destination_size, format_type, format_quality));
         };
         navigable->render_screenshot(request_id, framebuffer_size, paint_config, move(on_screenshot), source_rectangle.location());
-    }));
+    }),
+        true);
     document->page().client().request_frame();
 }
 

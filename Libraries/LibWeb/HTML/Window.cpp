@@ -35,7 +35,6 @@
 #include <LibWeb/DOM/RootedNodeList.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
-#include <LibWeb/HTML/AnimationFrameCallbackDriver.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
@@ -175,17 +174,6 @@ void Window::for_each_active(Function<IterationDecision(Window&)> callback)
     }
 }
 
-// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#run-the-animation-frame-callbacks
-void run_animation_frame_callbacks(DOM::Document& document, double now)
-{
-    // FIXME: Bring this closer to the spec.
-    auto& driver = document.window()->animation_frame_callback_driver();
-    set_rendering_pending(document, RenderingPendingReason::ScheduledAnimationFrameCallbacks, 0);
-    driver.run(now);
-    if (Core::StatsLog::the())
-        set_rendering_pending(document, RenderingPendingReason::ScheduledAnimationFrameCallbacks, driver.callback_count());
-}
-
 GC::Ref<Window> Window::create()
 {
     return GC::Heap::the().allocate<Window>();
@@ -222,7 +210,6 @@ void Window::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_location);
     visitor.visit(m_navigator);
     visitor.visit(m_navigation);
-    visitor.visit(m_animation_frame_callback_driver);
     DOM::RustFFI::rust_html_trace_close_watcher_manager(&m_close_watcher_manager, reinterpret_cast<GCVisitor*>(&visitor));
     visitor.visit(m_cookie_store);
     visitor.visit(m_speech_synthesis);
@@ -1496,44 +1483,12 @@ double Window::device_pixel_ratio() const
     return page().client().device_pixels_per_css_pixel();
 }
 
-// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-animationframeprovider-requestanimationframe
-WebIDL::UnsignedLong Window::request_animation_frame(AnimationFrameCallbackHandler callback)
-{
-    // FIXME: Make this fully spec compliant. Currently implements a mix of 'requestAnimationFrame()' and 'run the animation frame callbacks'.
-    auto handle = animation_frame_callback_driver().add(callback);
-    if (Core::StatsLog::the())
-        set_rendering_pending(associated_document(), RenderingPendingReason::ScheduledAnimationFrameCallbacks, animation_frame_callback_driver().callback_count());
-    page().client().request_frame();
-    return handle;
-}
+// Defined in Bindings/Rust/src/html/animation_frame_callbacks.rs.
+extern "C" u32 web_html_window_add_animation_frame_steps(Window&, GC::Function<void(double)>&, bool after_callbacks);
 
-// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#animationframeprovider-cancelanimationframe
-void Window::cancel_animation_frame(WebIDL::UnsignedLong handle)
+void Window::add_animation_frame_steps(GC::Ref<GC::Function<void(double)>> steps)
 {
-    // 1. If this is not supported, then throw a "NotSupportedError" DOMException.
-    // NOTE: Doesn't apply in this Window-specific implementation.
-
-    // 2. Let callbacks be this's target object's map of animation frame callbacks.
-    // 3. Remove callbacks[handle].
-    if (m_animation_frame_callback_driver) {
-        (void)m_animation_frame_callback_driver->remove(handle);
-        if (Core::StatsLog::the())
-            set_rendering_pending(associated_document(), RenderingPendingReason::ScheduledAnimationFrameCallbacks, m_animation_frame_callback_driver->callback_count());
-    }
-}
-
-AnimationFrameCallbackDriver& Window::animation_frame_callback_driver()
-{
-    if (!m_animation_frame_callback_driver)
-        m_animation_frame_callback_driver = AnimationFrameCallbackDriver::create();
-    return *m_animation_frame_callback_driver;
-}
-
-bool Window::has_animation_frame_callbacks()
-{
-    if (!m_animation_frame_callback_driver)
-        return false;
-    return m_animation_frame_callback_driver->has_callbacks();
+    (void)web_html_window_add_animation_frame_steps(*this, *steps, false);
 }
 
 // https://w3c.github.io/selection-api/#dom-window-getselection

@@ -16,6 +16,8 @@ pub(crate) mod predefined_color_space;
 
 // What follows runs on the JS runtime, which the tests of the crate do not link.
 #[cfg(not(test))]
+pub(crate) mod animation_frame_callbacks;
+#[cfg(not(test))]
 pub(crate) mod async_wait_hooks;
 #[cfg(not(test))]
 pub(crate) mod audio_track;
@@ -29,6 +31,8 @@ pub(crate) mod bar_prop;
 pub(crate) mod before_unload_event;
 #[cfg(not(test))]
 pub(crate) mod broadcast_channel;
+#[cfg(not(test))]
+pub(crate) mod callback_map;
 #[cfg(not(test))]
 pub(crate) mod canvas_compositing;
 #[cfg(not(test))]

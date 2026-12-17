@@ -30,6 +30,8 @@ pub(crate) mod cpp_class {
 
     /// A GC::Function<void()> that runs an abort algorithm.
     pub(crate) enum AbortAlgorithm {}
+    /// A GC::Function<void(double)> that runs with the animation frame callbacks of a Window.
+    pub(crate) enum AnimationFrameSteps {}
     /// A Fetch::Fetching::BodyStreamPullSource.
     pub(crate) enum BodyStreamPullSource {}
     /// A GC::Function<void(ByteBuffer)>, a Streams::ReadableStreamDefaultReader::SuccessSteps.

@@ -22,7 +22,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/EventTiming/EventTiming.h>
-#include <LibWeb/HTML/AnimationFrameCallbackDriver.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/EventLoop/ClockPlan.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -66,6 +65,9 @@ void web_rust_paint_timing_mark_paint_timing(DOM::Document&);
 // Defined in Bindings/Rust/src/request_idle_callback/idle_callbacks.rs.
 bool web_html_window_has_idle_callbacks(Window&);
 void web_html_window_start_an_idle_period(Window&);
+// Defined in Bindings/Rust/src/html/animation_frame_callbacks.rs.
+bool web_html_global_scope_has_animation_frame_callbacks(DOM::EventTarget&);
+size_t web_html_global_scope_run_the_animation_frame_callbacks(DOM::EventTarget&, double now);
 
 // Called by Bindings/Rust/src/request_idle_callback/idle_callbacks.rs.
 void web_html_event_loop_did_request_idle_callback();
@@ -1081,7 +1083,7 @@ void EventLoop::update_the_rendering()
         auto container = document->navigable()->container();
         if (!container || container->has_layout_box())
             return false;
-        return !document->window()->animation_frame_callback_driver().has_callbacks()
+        return !web_html_global_scope_has_animation_frame_callbacks(*document->window())
             && !document->has_associated_animations()
             && !document->has_intersection_observers()
             && !document->has_resize_observers()
@@ -1163,9 +1165,10 @@ void EventLoop::update_the_rendering()
 
     // 14. For each doc of docs, run the animation frame callbacks for doc, passing in the relative high resolution time given frameTimestamp and doc's relevant global object as the timestamp.
     for (auto& document : docs) {
-        auto now = relative_frame_timestamp_for(*document);
-        run_animation_frame_callbacks(*document, now);
-        document->window()->animation_frame_callback_driver().run_after_callbacks(now);
+        // FIXME: Bring this closer to the spec.
+        set_rendering_pending(*document, RenderingPendingReason::ScheduledAnimationFrameCallbacks, 0);
+        auto callback_count = web_html_global_scope_run_the_animation_frame_callbacks(*document->window(), relative_frame_timestamp_for(*document));
+        set_rendering_pending(*document, RenderingPendingReason::ScheduledAnimationFrameCallbacks, callback_count);
     }
 
     // AD-HOC: Captures in this update's video frame and animation frame callbacks draw the frame that the video frame
@@ -2204,7 +2207,7 @@ double EventLoop::compute_deadline() const
         // 1. If windowInSameLoop's map of animation frame callbacks is not empty,
         //    or if the user agent believes that the windowInSameLoop might have pending rendering updates,
         //    set hasPendingRenders to true.
-        if (window->has_animation_frame_callbacks())
+        if (web_html_global_scope_has_animation_frame_callbacks(*window))
             has_pending_renders = true;
         // FIXME: 2. Let timerCallbackEstimates be the result of getting the values of windowInSameLoop's map of active timers.
         // FIXME: 3. For each timeoutDeadline of timerCallbackEstimates, if timeoutDeadline is less than deadline, set deadline to timeoutDeadline.
