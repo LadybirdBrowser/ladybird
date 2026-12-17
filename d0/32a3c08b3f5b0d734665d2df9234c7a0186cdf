@@ -1,0 +1,35 @@
+Ladybird measures a grid item’s intrinsic width against its row span
+when a percentage height reaches a descendant with an aspect ratio.
+Chrome 159.0.8154.59 and Firefox 151.0 give both the grid and its item
+a width of about 269px for a 152px row and a 140/79 ratio. WebKit 26.5
+gives the item that width but leaves the grid at 0px.
+
+Blink’s GridLayoutAlgorithm::ContributionSizeForGridItem() records
+dependencies on block constraints. ComputeMinMaxSizes() can then size
+the rows and repeat column sizing. Gecko’s nsGridContainerFrame::
+ComputeIntrinsicISize() resolves rows between its two column passes.
+WebKit’s RenderGrid::computeAspectRatioDependentAndBaselineItems()
+checks grid items before repeatTracksSizingIfNeeded().
+
+For a fixed row shorter than the grid and for a span with a gap,
+Ladybird follows Chrome and uses the grid area as required by the CSS
+Grid sizing algorithm. Firefox used the container height in the first
+case and counted only the padding in the second.
+
+Ladybird measures an auto-height single-line flex column from its
+items’ intrinsic widths. Blink’s FlexLayoutAlgorithm does that in
+ComputeMinMaxSizes() and Gecko’s nsFlexContainerFrame does it in
+ComputeIntrinsicISize(). WebKit’s FlexLayout also collects those
+contributions in computeIntrinsicLogicalWidths(), but the inner grid
+contributes zero to the carousel there.
+
+With an auto-height wrapper stretched into the row, with or without
+a percentage minimum, Ladybird and Firefox still give the grid zero
+width. Chrome uses the stretched height. WebKit gives the wrapper
+that width but leaves the grid at zero.
+
+With a 100px flex basis and a child whose height is 100% and whose
+aspect ratio is 1, Ladybird, Chrome 159, Firefox 151 and WebKit 26.5
+give the column zero width. That holds with or without flex growth,
+with a 50px sibling and with wrapping. Specifying a 100px height on
+the item instead gives the column a width of 100px.
