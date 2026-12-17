@@ -7,11 +7,17 @@
     .reversed-reset { counter-reset: reversed(n); }
     .decrement { counter-increment: n -1; }
     .decrement::before { content: counter(n) " "; }
+    #mixed { counter-reset: outer 8; }
+    #mixed .local { counter-reset: inner 2; }
+    #mixed span { counter-increment: inner outer; }
+    #mixed span::before { content: counter(inner) "/" counter(outer); }
+    #mixed::after { content: counter(outer); }
 </style>
 <div id="root">
     <div id="runs" class="reset"><div class="contained"></div></div>
     <div id="toggled" class="reset"><div id="toggled-container" class="contained"><span class="increment"></span><span class="increment"></span></div><span class="increment"></span></div>
     <div id="reversed"><div class="contained reversed-reset"><span class="decrement"></span></div><span class="decrement"></span></div>
+    <div id="mixed"><div class="contained"><div class="local"><span></span></div></div></div>
 </div>
 <script src="../include.js"></script>
 <script src="resources/layout-summaries.js"></script>
@@ -23,7 +29,8 @@
         document.querySelector("#runs .contained").innerHTML = repeatMarkup(12, () => '<span class="increment"></span>');
         // The increments inside an element with style containment do not count toward the start of the reversed counter it
         // resets.
-        for (const id of ["runs", "toggled", "reversed"])
+        // In #mixed the first increment finds its counter below the boundary. The second crosses it.
+        for (const id of ["runs", "toggled", "reversed", "mixed"])
             println(`${id}: ${summarizeLayoutSubtree(document.getElementById(id)).text}`);
 
         // Turning style containment off and on again moves the counters its descendants increment.

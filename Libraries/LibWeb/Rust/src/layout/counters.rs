@@ -568,21 +568,6 @@ fn preceding_owner_in_tree_order(
     Some(current)
 }
 
-/// The nearest element above `owner` with style containment, which `owner` is in the sub-tree of.
-pub(crate) fn nearest_style_containment_boundary(engine: &RetainedState, owner: CounterOwner) -> Option<StyleNodeID> {
-    let mut current = parent_element(engine, owner);
-    while let Some(element) = current {
-        if engine
-            .published_style_view(element, None)
-            .is_some_and(style_queries::has_style_containment)
-        {
-            return Some(element);
-        }
-        current = parent_element(engine, CounterOwner::element(element));
-    }
-    None
-}
-
 /// Whether `owner` is in the sub-tree of `element`, and is not `element` itself.
 pub(crate) fn is_in_sub_tree_of(engine: &RetainedState, owner: CounterOwner, element: StyleNodeID) -> bool {
     let mut current = parent_element(engine, owner);
@@ -606,9 +591,28 @@ pub(crate) fn style_containment_scopes_out(
     creator: CounterOwner,
     boundary: &mut Option<Option<StyleNodeID>>,
 ) -> bool {
-    boundary
-        .get_or_insert_with(|| nearest_style_containment_boundary(engine, element))
-        .is_some_and(|boundary| !is_in_sub_tree_of(engine, creator, boundary))
+    if let Some(cached) = *boundary {
+        return cached.is_some_and(|boundary| !is_in_sub_tree_of(engine, creator, boundary));
+    }
+
+    let mut current = parent_element(engine, element);
+    while let Some(ancestor) = current {
+        if engine
+            .published_style_view(ancestor, None)
+            .is_some_and(style_queries::has_style_containment)
+        {
+            *boundary = Some(Some(ancestor));
+            return !is_in_sub_tree_of(engine, creator, ancestor);
+        }
+        // Any boundary farther up the tree contains the creator too. Leave the
+        // boundary unknown for counters with a different creator on this owner.
+        if ancestor == creator.element {
+            return false;
+        }
+        current = parent_element(engine, CounterOwner::element(ancestor));
+    }
+    *boundary = Some(None);
+    false
 }
 
 fn last_counter_with_name<'a>(counters: &'a mut [Counter], name: &CssString) -> Option<&'a mut Counter> {
