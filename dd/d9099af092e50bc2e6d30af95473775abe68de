@@ -1,0 +1,7 @@
+Ladybird reads the sidebar action and leaves it closed at install.
+Gecko’s sidebarAction.onManifestEntry() also reads the install flag,
+but can open the sidebar then. WebKit reads the title, icon and path
+in WebExtension::populateSidebarActionProperties(). Chromium reads
+a path under a different key in SidePanelInfo::GetDefaultPath().
+
+These comparisons come from reading the engines’ sources only.
