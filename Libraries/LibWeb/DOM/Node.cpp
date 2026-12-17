@@ -2436,10 +2436,18 @@ public:
     }
 
     // https://dom.spec.whatwg.org/#concept-node-insert
-    // NB: Only the DOM's insertions into a connected parent call this, inside the scope that
-    //     with_subtree_insertion_scope() opened, see Rust/src/dom/insert.rs.
+    // NB: Only the DOM's insertions into a connected parent call this, see Rust/src/dom/insert.rs.
     static void inserted_into_connected_children(void* scope, bool content_blocker_has_cosmetic_rules, Node* parent, Node* node, bool* any_node_has_post_connection_steps)
     {
+        // A single subtree can open its scope here. So can a subtree whose parent only became
+        // connected during the insertion, after the point where a shared scope would open.
+        Optional<SubtreeInsertionScope> local_scope;
+        if (!scope) {
+            local_scope.emplace(*parent);
+            scope = &*local_scope;
+            content_blocker_has_cosmetic_rules = ContentBlocker::the().has_cosmetic_rules();
+        }
+
         // NB: libweb_rust can leave the nodes below node with the root they had until the walk of step 7 below gives
         //     them theirs, see subtree_roots_for_insertion() in Rust/src/dom/insert.rs. The steps before the walk read
         //     none of their roots, except where the walk up from a focused area that is not connected may pass through
