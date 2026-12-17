@@ -2680,11 +2680,14 @@ impl Generator<'_> {
                 let property = self.intern_property_key(name);
                 self.push_result_of(first_temporary, |dst| op::DeleteById { dst, base, property });
             }
-            Target::Index { base, key } => self.push_result_of(first_temporary, |dst| op::DeleteByValue {
-                dst,
-                base,
-                property: key,
-            }),
+            Target::Index { base, key } => match self.try_constant_string_to_property_key(key) {
+                Some(property) => self.push_result_of(first_temporary, |dst| op::DeleteById { dst, base, property }),
+                None => self.push_result_of(first_temporary, |dst| op::DeleteByValue {
+                    dst,
+                    base,
+                    property: key,
+                }),
+            },
             Target::Super { .. } => {
                 let error_string = self.intern_string_text(utf16!("Can't delete a property on 'super'").into());
                 self.push_result(first_temporary, |generator, dst| {
