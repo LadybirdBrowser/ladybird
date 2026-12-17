@@ -665,6 +665,7 @@ struct ArrivingNames<'h> {
     kinds: TableByName<(StyleAtomID, StyleAtomID, StyleAtomID), 64>,
     /// The atom of each qualified name of an attribute, and whether nothing of the engine reads it.
     attribute_names: TableByName<(StyleAtomID, bool), 32>,
+    class_names: TableByName<StyleAtomID, 32>,
     classes: Vec<StyleAtomID>,
     attributes: Vec<AttributeFact>,
 }
@@ -676,6 +677,7 @@ impl<'h> ArrivingNames<'h> {
             fold_ids_and_classes,
             kinds: TableByName::default(),
             attribute_names: TableByName::default(),
+            class_names: TableByName::default(),
             classes: Vec::new(),
             attributes: Vec::new(),
         }
@@ -717,8 +719,12 @@ impl<'h> ArrivingNames<'h> {
 
         let classes_start = self.classes.len();
         for class in element.classes() {
-            // SAFETY: The class lives for the call.
-            let atom = unsafe { host_atoms::intern_id_or_class(host, class.raw_identity(), self.fold_ids_and_classes) };
+            // Class names are nonempty tokens. The elements hold them throughout the block.
+            let identity = class.raw_identity();
+            let atom = self.class_names.get_or_insert(identity, || {
+                // SAFETY: The class is live.
+                unsafe { host_atoms::intern_id_or_class(host, identity, self.fold_ids_and_classes) }
+            });
             self.classes.push(atom);
         }
 
