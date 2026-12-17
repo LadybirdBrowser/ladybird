@@ -20,7 +20,7 @@ use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
 use serde_json::{Map, Value, json};
 
 use super::api::{self, MAX_ARGUMENTS_LENGTH};
-use super::cookies::DEFAULT_STORE_ID;
+use super::cookies::{DEFAULT_STORE_ID, PRIVATE_STORE_ID};
 use super::manifest::{ContentScriptWorld, Manifest, RunAt};
 use super::parse_url;
 use super::window_model::{Window, WindowState};
@@ -89,6 +89,8 @@ pub struct Tab<'a> {
     pub url: &'a str,
     pub title: &'a str,
     pub fav_icon_url: Option<&'a str>,
+    /// Whether the tab is in a private window.
+    pub incognito: bool,
 }
 
 /// The left, top, width and height of a window, each if it is given.
@@ -126,6 +128,7 @@ pub enum UiRequest {
         state: Option<WindowState>,
         is_popup: bool,
         bounds: PartialBounds,
+        is_private: bool,
     },
     /// windows.update(): resolves with the window.
     ChangeWindow {
@@ -341,6 +344,8 @@ pub struct TabAccess {
     uuid: String,
     flavor: ExtensionFlavor,
     own_base_url: String,
+    /// Whether the extension runs in private windows, which decides whether it may open them.
+    pub private_browsing_allowed: bool,
 }
 
 /// The origin of the URL, if it is one of a web page, which is the only kind that activeTab grants.
@@ -496,6 +501,11 @@ fn move_steps(
             last_insertions.push((to_window, 0));
             continue;
         }
+        // NB: As other browsers do, a tab does not move between a private and a non-private window, and the call goes on.
+        let is_private = |window_id: u64| windows.iter().any(|window| window.id == window_id && window.is_private);
+        if !is_same_window && is_private(from_window) != is_private(to_window) {
+            continue;
+        }
         let (Some(from_key), Some(to_key)) = (
             windows::key_of(from_window, windows),
             windows::key_of(to_window, windows),
@@ -575,6 +585,7 @@ impl TabAccess {
             uuid: uuid.to_owned(),
             flavor,
             own_base_url: format!("{}://{uuid}/", flavor.scheme()),
+            private_browsing_allowed: false,
         };
         access.permissions_did_change(manifest);
         access
@@ -665,9 +676,15 @@ impl TabAccess {
         object.insert("attention".to_owned(), json!(false));
         object.insert("successorTabId".to_owned(), json!(-1));
         object.insert("discarded".to_owned(), json!(false));
-        object.insert("incognito".to_owned(), json!(false));
-        // NB: Every tab that extensions see uses the default cookie store, as only tabs outside private windows do.
-        object.insert("cookieStoreId".to_owned(), json!(DEFAULT_STORE_ID));
+        object.insert("incognito".to_owned(), json!(tab.incognito));
+        object.insert(
+            "cookieStoreId".to_owned(),
+            json!(if tab.incognito {
+                PRIVATE_STORE_ID
+            } else {
+                DEFAULT_STORE_ID
+            }),
+        );
         object.insert(
             "status".to_owned(),
             json!(if tab.loading { "loading" } else { "complete" }),
@@ -2090,6 +2107,30 @@ mod tests {
         );
         assert!(moves(json!([2]), json!({ "index": -2 })).is_err());
         assert!(moves(json!([2]), json!({ "index": 0, "windowId": 9 })).is_err());
+
+        let (mut tabs, mut windows) = reported_tabs();
+        tabs.push(Tab {
+            id: 6,
+            window_id: 4,
+            incognito: true,
+            ..Tab::default()
+        });
+        windows.push(Window {
+            id: 4,
+            key: Some(40),
+            is_private: true,
+            ..Window::default()
+        });
+        let moves = |ids: Value, properties: Value| access.handle("move", &[ids, properties], &tabs, &windows, None);
+        // NB: A tab never moves between a private and a non-private window.
+        assert_eq!(
+            moves(json!([2, 6]), json!({ "index": 0, "windowId": 4 })),
+            Ok(Action::Result("[]".to_owned()))
+        );
+        assert_eq!(
+            moves(json!([6]), json!({ "index": 0, "windowId": 1 })),
+            Ok(Action::Result("[]".to_owned()))
+        );
     }
 
     #[test]

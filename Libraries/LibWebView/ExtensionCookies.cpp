@@ -16,6 +16,7 @@
 #include <LibWebView/ExtensionCookies.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
 
 namespace WebView::ExtensionCookies {
@@ -35,10 +36,11 @@ static StringView same_site_name(HTTP::Cookie::SameSite same_site)
     return "unspecified"sv;
 }
 
-// The cookie as cookies.rs reads it, see JarCookie::from_json().
-static JsonObject cookie_json(HTTP::Cookie::Cookie const& cookie)
+// The cookie of the jar of a session that is as private as given, as cookies.rs reads it, see JarCookie::from_json().
+static JsonObject cookie_json(HTTP::Cookie::Cookie const& cookie, IsPrivate is_private)
 {
     JsonObject object;
+    object.set("private"sv, is_private == IsPrivate::Yes);
     object.set("name"sv, cookie.name);
     object.set("value"sv, cookie.value);
     object.set("domain"sv, cookie.domain);
@@ -57,20 +59,20 @@ static JsonObject cookie_json(HTTP::Cookie::Cookie const& cookie)
 // The cookies of the jar that the call may find, as cookies.rs reads them, which picks from them: for details with a
 // URL, those that the host of the URL may get; else for details with a domain, those of the domain and its subdomains;
 // and of those, the ones with the name of the details, if they have one. set() and getAllCookieStores() find none.
-static String candidate_cookies_json(CookieJar& jar, StringView function_name, StringView arguments_json)
+static void append_candidate_cookies(JsonArray& cookies, CookieJar& jar, IsPrivate is_private, StringView function_name, StringView arguments_json)
 {
     if (!function_name.is_one_of("get"sv, "getAll"sv, "remove"sv))
-        return "[]"_string;
+        return;
     auto arguments = JsonValue::from_string(arguments_json);
     if (arguments.is_error() || !arguments.value().is_array() || arguments.value().as_array().is_empty() || !arguments.value().as_array().at(0).is_object())
-        return "[]"_string;
+        return;
     auto const& details = arguments.value().as_array().at(0).as_object();
     Optional<ByteString> host;
     Optional<ByteString> domain;
     if (auto url_string = details.get_string("url"sv); url_string.has_value()) {
         auto url = URL::Parser::basic_parse(*url_string);
         if (!url.has_value() || !url->host().has_value())
-            return "[]"_string;
+            return;
         host = url->serialized_host().to_byte_string().to_lowercase();
     } else if (auto domain_string = details.get_string("domain"sv); domain_string.has_value()) {
         auto lowercase = domain_string->to_byte_string().to_lowercase();
@@ -81,7 +83,6 @@ static String candidate_cookies_json(CookieJar& jar, StringView function_name, S
     auto is_same_or_subdomain = [](StringView subdomain, StringView domain) {
         return subdomain == domain || (subdomain.ends_with(domain) && subdomain.length() > domain.length() && subdomain[subdomain.length() - domain.length() - 1] == '.');
     };
-    JsonArray cookies;
     for (auto const& cookie : jar.get_all_cookies()) {
         if (name.has_value() && cookie.name != *name)
             continue;
@@ -89,9 +90,8 @@ static String candidate_cookies_json(CookieJar& jar, StringView function_name, S
             continue;
         if (domain.has_value() && !is_same_or_subdomain(cookie.domain, *domain))
             continue;
-        cookies.must_append(cookie_json(cookie));
+        cookies.must_append(cookie_json(cookie, is_private));
     }
-    return cookies.serialized();
 }
 
 // Sets the cookie that cookies.rs describes, see CookieToSet::to_json(), as a Set-Cookie header of a response from its
@@ -148,9 +148,27 @@ void handle_request(WebContentPage& page, Extension const& extension, Web::HTML:
         else
             page.async_deliver_extension_api_response(document_id, {}, request_id, move(answer.value), {});
     };
-    // NB: Extensions see the cookies of the session that is not private only.
+    // NB: The private store is open to an extension that runs in private windows, while there is a private session.
     auto& jar = *Application::default_session().cookie_jar;
-    auto answer = extension.handle_cookies_request(function_name, arguments_json, candidate_cookies_json(jar, function_name, arguments_json), ExtensionTabs::tab_ids());
+    auto private_session = extension.may_run_in(IsPrivate::Yes) ? Application::private_session_if_open() : nullptr;
+    auto jar_of = [&](StringView cookie_json) -> CookieJar* {
+        auto parsed = JsonValue::from_string(cookie_json);
+        auto is_private = !parsed.is_error() && parsed.value().is_object() && parsed.value().as_object().get_bool("private"sv).value_or(false);
+        if (!is_private)
+            return &jar;
+        return private_session ? private_session->cookie_jar.ptr() : nullptr;
+    };
+    JsonArray candidates;
+    append_candidate_cookies(candidates, jar, IsPrivate::No, function_name, arguments_json);
+    Optional<Vector<u64>> private_tab_ids;
+    if (private_session) {
+        append_candidate_cookies(candidates, *private_session->cookie_jar, IsPrivate::Yes, function_name, arguments_json);
+        private_tab_ids = ExtensionTabs::tab_ids(IsPrivate::Yes);
+    }
+    Optional<ReadonlySpan<u64>> private_tab_span;
+    if (private_tab_ids.has_value())
+        private_tab_span = private_tab_ids->span();
+    auto answer = extension.handle_cookies_request(function_name, arguments_json, candidates.serialized(), ExtensionTabs::tab_ids(IsPrivate::No), private_tab_span, page.client().is_private());
     switch (answer.kind) {
     case ExtensionCookiesAnswer::Kind::Result:
         respond({ ExtensionAPIAnswer::Kind::Result, move(answer.value) });
@@ -159,18 +177,21 @@ void handle_request(WebContentPage& page, Extension const& extension, Web::HTML:
         respond({ ExtensionAPIAnswer::Kind::Error, move(answer.value) });
         break;
     case ExtensionCookiesAnswer::Kind::Set: {
-        auto stored = set_cookie(jar, answer.cookie_json);
-        respond(extension.cookies_set_result(answer.cookie_json, stored.has_value() ? cookie_json(*stored).serialized() : String {}));
+        auto* target = jar_of(answer.cookie_json);
+        auto stored = target ? set_cookie(*target, answer.cookie_json) : Optional<HTTP::Cookie::Cookie> {};
+        auto is_private = target == &jar ? IsPrivate::No : IsPrivate::Yes;
+        respond(extension.cookies_set_result(answer.cookie_json, stored.has_value() ? cookie_json(*stored, is_private).serialized() : String {}));
         break;
     }
     case ExtensionCookiesAnswer::Kind::Remove:
-        remove_cookie(jar, answer.cookie_json);
+        if (auto* target = jar_of(answer.cookie_json))
+            remove_cookie(*target, answer.cookie_json);
         respond({ ExtensionAPIAnswer::Kind::Result, move(answer.value) });
         break;
     }
 }
 
-void cookie_did_change(HTTP::Cookie::Cookie const& cookie, CookieChange change)
+void cookie_did_change(HTTP::Cookie::Cookie const& cookie, CookieChange change, IsPrivate is_private)
 {
     Optional<String> json;
     auto cause = [&] {
@@ -190,12 +211,12 @@ void cookie_did_change(HTTP::Cookie::Cookie const& cookie, CookieChange change)
         if (!extension->is_loaded() || !extension->has_cookie_access())
             continue;
         if (!json.has_value())
-            json = cookie_json(cookie).serialized();
+            json = cookie_json(cookie, is_private).serialized();
         auto arguments = extension->cookie_changed_event(*json, change.removed, cause);
         if (!arguments.has_value())
             continue;
         auto event_name = "cookies.onChanged"_string;
-        WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, event_name, *arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+        WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, event_name, *arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
     }
 }
 

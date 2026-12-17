@@ -145,8 +145,8 @@ struct Listener {
     /// The tab and the window whose requests alone the listener sees, if the filter names them.
     tab_id: Option<i64>,
     window_id: Option<i64>,
-    /// Whether the listener sees the requests of private windows only, which no listener sees.
-    private_only: bool,
+    /// Whether the listener sees only the requests of private windows, or only those of the others, if the filter says.
+    incognito: Option<bool>,
     blocking: bool,
     /// Whether the listener sees the headers of the request or the response that the event is for.
     with_headers: bool,
@@ -184,6 +184,8 @@ pub struct RequestInfo<'a> {
     pub request_body: Option<&'a Value>,
     /// The error that the request failed with, for onErrorOccurred.
     pub error: Option<&'a str>,
+    /// Whether the request is one of a private session.
+    pub incognito: bool,
 }
 
 /// The listeners of one document that a request goes to: those that block it, or those that only see it.
@@ -426,9 +428,9 @@ impl WebRequestListeners {
         };
         let tab_id = integer("tabId")?;
         let window_id = integer("windowId")?;
-        let private_only = match filter.get("incognito") {
-            None | Some(Value::Null) => false,
-            Some(Value::Bool(incognito)) => *incognito,
+        let incognito = match filter.get("incognito") {
+            None | Some(Value::Null) => None,
+            Some(Value::Bool(incognito)) => Some(*incognito),
             Some(_) => return Err("The incognito of the filter is not a boolean".to_owned()),
         };
         let mut blocking = false;
@@ -471,7 +473,7 @@ impl WebRequestListeners {
             types,
             tab_id,
             window_id,
-            private_only,
+            incognito,
             blocking,
             with_headers,
             with_request_body,
@@ -488,9 +490,7 @@ impl WebRequestListeners {
             .into_iter()
             .flat_map(BTreeMap::values)
             .filter(|listener| {
-                listener.blocking
-                    && !listener.private_only
-                    && (!listener.url_patterns.is_empty() || !listener.own_file_patterns.is_empty())
+                listener.blocking && (!listener.url_patterns.is_empty() || !listener.own_file_patterns.is_empty())
             })
             .collect();
         let filter_of = |listener: &Listener| {
@@ -508,6 +508,9 @@ impl WebRequestListeners {
                     .map(|(_, name)| *name)
                     .collect();
                 filter["types"] = json!(names);
+            }
+            if let Some(incognito) = listener.incognito {
+                filter["incognito"] = json!(incognito);
             }
             let mut recorded = json!({ "event": listener.event, "filter": filter });
             if listener.with_request_body {
@@ -638,7 +641,7 @@ impl WebRequestListeners {
     }
 
     /// Whether a blocking listener of the last session matches the event of the request, which then waits.
-    pub fn holds_at_start(&self, event: &str, url: &str, resource_type: &str) -> bool {
+    pub fn holds_at_start(&self, event: &str, url: &str, resource_type: &str, incognito: bool) -> bool {
         if self.primed.is_empty() {
             return false;
         }
@@ -655,6 +658,9 @@ impl WebRequestListeners {
                 && listener
                     .types
                     .is_none_or(|types| resource_type_bit(resource_type).is_some_and(|bit| types & bit != 0))
+                && listener
+                    .incognito
+                    .is_none_or(|listener_incognito| listener_incognito == incognito)
         })
     }
 
@@ -779,6 +785,7 @@ impl WebRequestListeners {
         details.insert("tabId".to_owned(), json!(request.tab_id));
         details.insert("frameId".to_owned(), json!(request.frame_id));
         details.insert("parentFrameId".to_owned(), json!(request.parent_frame_id));
+        details.insert("incognito".to_owned(), json!(request.incognito));
         let time_stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0.0, |duration| duration.as_secs_f64() * 1000.0);
@@ -889,7 +896,9 @@ impl WebRequestListeners {
                             && listener
                                 .window_id
                                 .is_none_or(|window_id| window_id == request.window_id)
-                            && !listener.private_only
+                            && listener
+                                .incognito
+                                .is_none_or(|incognito| incognito == request.incognito)
                     })
                     .map(|(id, _)| *id)
                     .collect();
@@ -1201,6 +1210,7 @@ mod tests {
             redirect_url: None,
             error: None,
             request_body: None,
+            incognito: false,
         }
     }
 
@@ -1229,6 +1239,11 @@ mod tests {
         }
         let page = request("https://a.example.com/", "main_frame", None);
         assert_eq!(recipient_ids(&listeners, &page), [(false, json!([1, 3]))]);
+        let private_page = RequestInfo {
+            incognito: true,
+            ..request("https://a.example.com/", "main_frame", None)
+        };
+        assert_eq!(recipient_ids(&listeners, &private_page), [(false, json!([1, 5]))]);
         for arguments in [
             r#"["onBeforeRequest",6,{"urls":["<all_urls>"],"tabId":"3"},null]"#,
             r#"["onBeforeRequest",6,{"urls":["<all_urls>"],"windowId":1.5},null]"#,
@@ -1610,7 +1625,7 @@ mod tests {
         assert!(listeners.may_block_event("onAuthRequired"));
         assert!(listeners.blocking_listeners_of(DOCUMENT).contains("onAuthRequired"));
         assert!(!listeners.blocking_listeners_of(DOCUMENT).contains("onBeforeRequest"));
-        assert!(!listeners.holds_at_start("onBeforeRequest", "https://a.org/", "script"));
+        assert!(!listeners.holds_at_start("onBeforeRequest", "https://a.org/", "script", false));
         manifest.permissions.api.retain(|name| name != "webRequestAuthProvider");
         assert!(listeners.permissions_did_change(&manifest));
         assert_eq!(listeners.blocking_listeners_of(DOCUMENT), "[]");
@@ -1880,13 +1895,13 @@ mod tests {
         started.prime(&recorded);
         assert!(started.has_listeners("onBeforeRequest"));
         assert_eq!(started.observed_url_patterns(), vec!["https://*/*".to_owned()]);
-        assert!(started.holds_at_start("onBeforeRequest", "https://x.a.org/s.js", "script"));
-        assert!(!started.holds_at_start("onBeforeRequest", "https://x.a.org/i.png", "image"));
-        assert!(!started.holds_at_start("onBeforeRequest", "https://b.org/s.js", "script"));
-        assert!(!started.holds_at_start("onHeadersReceived", "https://x.a.org/s.js", "script"));
+        assert!(started.holds_at_start("onBeforeRequest", "https://x.a.org/s.js", "script", false));
+        assert!(!started.holds_at_start("onBeforeRequest", "https://x.a.org/i.png", "image", false));
+        assert!(!started.holds_at_start("onBeforeRequest", "https://b.org/s.js", "script", false));
+        assert!(!started.holds_at_start("onHeadersReceived", "https://x.a.org/s.js", "script", false));
         assert!(started.clear_primed());
         assert!(!started.clear_primed());
-        assert!(!started.holds_at_start("onBeforeRequest", "https://x.a.org/s.js", "script"));
+        assert!(!started.holds_at_start("onBeforeRequest", "https://x.a.org/s.js", "script", false));
 
         // NB: The body of a request that a listener of the last session holds is read for it as the request starts.
         add(
@@ -1931,6 +1946,32 @@ mod tests {
     }
 
     #[test]
+    fn blocking_listeners_of_the_last_session_keep_their_privacy() {
+        let mut last_session = listeners(&["webRequest", "webRequestBlocking", "https://*.a.org/*"]);
+        add(
+            &mut last_session,
+            r#"["onBeforeRequest",1,{"urls":["https://*.a.org/p"],"incognito":true},["blocking"]]"#,
+        )
+        .unwrap();
+        add(
+            &mut last_session,
+            r#"["onBeforeRequest",2,{"urls":["https://*.a.org/n"],"incognito":false},["blocking"]]"#,
+        )
+        .unwrap();
+        let recorded = last_session.blocking_listeners_of(DOCUMENT);
+        assert_eq!(
+            recorded,
+            r#"[{"event":"onBeforeRequest","filter":{"urls":["https://*.a.org/p"],"incognito":true}},{"event":"onBeforeRequest","filter":{"urls":["https://*.a.org/n"],"incognito":false}}]"#
+        );
+        let mut started = listeners(&["webRequest", "webRequestBlocking", "https://*.a.org/*"]);
+        started.prime(&recorded);
+        assert!(started.holds_at_start("onBeforeRequest", "https://x.a.org/p", "script", true));
+        assert!(!started.holds_at_start("onBeforeRequest", "https://x.a.org/p", "script", false));
+        assert!(started.holds_at_start("onBeforeRequest", "https://x.a.org/n", "script", false));
+        assert!(!started.holds_at_start("onBeforeRequest", "https://x.a.org/n", "script", true));
+    }
+
+    #[test]
     fn blocking_listeners_for_own_files_hold_requests_at_start() {
         let own_file = format!("moz-extension://{UUID}/war/probe.js");
         let mut last_session = listeners(&["webRequest", "webRequestBlocking"]);
@@ -1942,8 +1983,13 @@ mod tests {
         let recorded = last_session.blocking_listeners_of(DOCUMENT);
         let mut started = listeners(&["webRequest", "webRequestBlocking"]);
         started.prime(&recorded);
-        assert!(started.holds_at_start("onBeforeRequest", &own_file, "script"));
-        assert!(!started.holds_at_start("onBeforeRequest", &format!("moz-extension://{UUID}/other.js"), "script"));
+        assert!(started.holds_at_start("onBeforeRequest", &own_file, "script", false));
+        assert!(!started.holds_at_start(
+            "onBeforeRequest",
+            &format!("moz-extension://{UUID}/other.js"),
+            "script",
+            false
+        ));
 
         // NB: Too many listeners keep a pattern of all of the extension's files.
         for id in 0..=MAX_RECORDED_LISTENERS as u64 {
@@ -1963,7 +2009,7 @@ mod tests {
         );
         let mut started = listeners(&["webRequest", "webRequestBlocking"]);
         started.prime(&recorded);
-        assert!(started.holds_at_start("onBeforeRequest", &own_file, "script"));
+        assert!(started.holds_at_start("onBeforeRequest", &own_file, "script", false));
     }
 
     #[test]

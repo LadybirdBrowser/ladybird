@@ -326,8 +326,7 @@ void closed_tab_restored(u64 request_id, Optional<String> const& error, u64 tab_
 
 static void fire_sessions_changed(Extension const& extension)
 {
-    // NB: Only tabs closed outside private windows are kept, so only pages outside them hear of the changes.
-    WebContentPage::for_each_extension_document(extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, "sessions.onChanged"_string, "[]"_string); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+    WebContentPage::for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, "sessions.onChanged"_string, "[]"_string); }, WebContentPage::IncludeDocumentsToCommit::Yes);
 }
 
 void closed_tabs_changed()
@@ -367,9 +366,7 @@ static void fire_history_event(StringView event_name, String const& arguments)
     for (auto const& extension : Application::extension_registry().extensions()) {
         if (!extension->is_loaded() || !extension->has_api_permission("history"sv))
             continue;
-        // NB: Only the pages of extensions in sessions that are not private hear of the history, even of an extension
-        //     that may run in private sessions, which have no history.
-        WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, name, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+        WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, name, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
     }
 }
 

@@ -136,7 +136,7 @@ TEST_CASE(switching_tabs_hides_a_panel_after_its_permission_is_removed)
     VERIFY(WebView::ExtensionTabs::window_did_report(window));
     Core::EventLoop::current().spin_until([&] { return WebView::ExtensionTabs::window_id_of(*queued).has_value(); });
     VERIFY(extension->has_side_panel_registration(window_id, queued->view_id()));
-    auto ids = WebView::ExtensionTabs::tab_ids();
+    auto ids = WebView::ExtensionTabs::tab_ids_of(*extension);
     auto set_options = [&](StringView options) {
         auto answer = extension->handle_action_request("sidePanel"sv, "setOptions"sv, options, ids);
         VERIFY(!answer.is_error);
@@ -184,7 +184,7 @@ TEST_CASE(sidebar_overrides_last_until_the_tab_closes)
     VERIFY(WebView::ExtensionTabs::window_did_report({ .window_key = 42, .bounds = {}, .view_ids = { id }, .current_index = 0, .moved_view_id = {} }));
     Core::EventLoop::current().spin_until([&] { return loads && WebView::ExtensionTabs::window_id_of(*tab).has_value(); });
 
-    auto ids = WebView::ExtensionTabs::tab_ids();
+    auto ids = WebView::ExtensionTabs::tab_ids_of(*extension);
     auto set = [&](StringView api, StringView function, StringView property) {
         auto arguments = MUST(String::formatted(R"([{{"tabId":{},{}}}])", id, property));
         VERIFY(!extension->handle_action_request(api, function, arguments, ids).is_error);

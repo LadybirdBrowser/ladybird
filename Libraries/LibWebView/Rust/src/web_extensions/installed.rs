@@ -62,6 +62,8 @@ pub struct InstalledExtension {
     /// The optional permissions that the user granted the extension since, which an update keeps while the new
     /// version names them as optional.
     pub granted_permissions: Permissions,
+    /// Whether the user lets the extension run in private windows. An update keeps it, a new install does not.
+    pub private_browsing_allowed: bool,
 }
 
 impl InstalledExtension {
@@ -81,6 +83,7 @@ impl InstalledExtension {
             "previousVersion": self.previous_version,
             "approvedHosts": self.approved_hosts,
             "grantedPermissions": permissions::to_json(&self.granted_permissions),
+            "privateBrowsingAllowed": self.private_browsing_allowed,
         })
     }
 
@@ -151,6 +154,7 @@ impl InstalledExtension {
                 .get("grantedPermissions")
                 .and_then(permissions::from_json)
                 .unwrap_or_default(),
+            private_browsing_allowed: field(object, &id, "privateBrowsingAllowed", Value::as_bool, false)?,
             id,
             uuid,
         })
@@ -675,6 +679,7 @@ impl InstalledExtensions {
                         previous_version: None,
                         approved_hosts: None,
                         granted_permissions: Permissions::default(),
+                        private_browsing_allowed: false,
                     });
                     entries.last_mut().expect("an entry was just added")
                 }
@@ -685,6 +690,7 @@ impl InstalledExtensions {
                 entry.first_load_pending = true;
                 entry.previous_version = None;
                 entry.granted_permissions = Permissions::default();
+                entry.private_browsing_allowed = false;
             } else {
                 // Picking the same legacy XPI from disk also renews approval.
                 let approval_only = entry.version == prompt.version
@@ -802,6 +808,18 @@ impl InstalledExtensions {
                 .find(|entry| entry.id == id && !entry.removed)
                 .ok_or_else(|| format!("No extension with the ID {id} is installed"))?;
             entry.granted_permissions = granted.clone();
+            Ok(())
+        })
+    }
+
+    /// Keeps whether the user lets the installed extension run in private windows.
+    pub fn set_private_browsing_allowed(&mut self, id: &str, allowed: bool) -> Result<(), String> {
+        self.update(|entries| {
+            let entry = entries
+                .iter_mut()
+                .find(|entry| entry.id == id && !entry.removed)
+                .ok_or_else(|| format!("No extension with the ID {id} is installed"))?;
+            entry.private_browsing_allowed = allowed;
             Ok(())
         })
     }
@@ -957,6 +975,7 @@ pub(crate) mod tests {
             previous_version: None,
             approved_hosts: None,
             granted_permissions: Permissions::default(),
+            private_browsing_allowed: false,
         };
         let installed_grants = Grants::of_manifest(&manifest_of(
             r#"{ "manifest_version": 2, "name": "T", "version": "1", "permissions": ["storage"] }"#,
@@ -1100,6 +1119,7 @@ pub(crate) mod tests {
         installed
             .set_granted_permissions("t@example.com", &granted(&["cookies", "tabs"]))
             .unwrap();
+        installed.set_private_browsing_allowed("t@example.com", true).unwrap();
 
         let (updated, updated_path) = installed
             .install(
@@ -1112,6 +1132,7 @@ pub(crate) mod tests {
             )
             .unwrap();
         assert_eq!(updated.granted_permissions, granted(&["tabs"]));
+        assert!(updated.private_browsing_allowed);
         assert_eq!(updated.uuid, entry.uuid);
         assert_eq!(updated_path, path);
         assert_eq!(std::fs::read(&path).unwrap(), b"version 2");
@@ -1380,11 +1401,17 @@ pub(crate) mod tests {
         let profile = TemporaryDirectory::new("installed");
         let (mut installed, _) = InstalledExtensions::open(Some(&profile.path));
         let (_, path) = installed.install(b"package", &prompt("t@example.com", "1"), 1).unwrap();
+        installed.set_private_browsing_allowed("t@example.com", true).unwrap();
 
         installed.mark_removed("t@example.com").unwrap();
         let entry = &installed.entries()[0];
         assert!(entry.removed && !entry.enabled);
         assert!(installed.set_enabled("t@example.com", true).is_err());
+        assert!(installed.set_private_browsing_allowed("t@example.com", true).is_err());
+        // NB: Installing it again is a new install, which may not run in private windows until the user allows it.
+        let (reinstalled, _) = installed.install(b"package", &prompt("t@example.com", "1"), 2).unwrap();
+        assert!(!reinstalled.private_browsing_allowed);
+        installed.mark_removed("t@example.com").unwrap();
 
         let uuid = installed.entries()[0].uuid.clone();
         assert!(

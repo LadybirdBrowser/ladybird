@@ -137,7 +137,7 @@ static void send_panel_event(Extension const& extension, String const& name, u64
     JsonArray arguments;
     arguments.must_append(move(info));
     auto json = arguments.serialized();
-    WebContentPage::for_each_extension_document(extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
+    WebContentPage::for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
         page.async_deliver_extension_event(document_id, {}, 0, name, json);
     });
 }
@@ -163,7 +163,8 @@ ErrorOr<void, String> Application::open_extension_sidebar(u64 window_id, Extensi
 
     auto owner = tab_id.has_value() && extension.has_side_panel(tab_id) ? tab_id : Optional<u64> {};
     auto tab = ExtensionTabs::active_tab_of(window_id);
-    if (!tab.has_value())
+    // NB: The sidebar opens only in a window that the extension runs in.
+    if (!tab.has_value() || !ExtensionTabs::is_tab_of(extension, *tab))
         return MUST(String::formatted("No window with id: {}.", window_id));
     auto* panel = extension_sidebar_for_scope(window_id, owner);
     auto opening = !panel || panel->extension_id() != extension.id();

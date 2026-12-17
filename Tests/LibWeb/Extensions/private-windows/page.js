@@ -1,0 +1,35 @@
+// Runs the calls that the test which framed this page asks for, and tells it what the extension hears of private tabs.
+browser.runtime.onMessage.addListener((message, sender) =>
+    parent.postMessage({ content: message, tabId: sender.tab?.id }, "*")
+);
+browser.webRequest.onBeforeRequest.addListener(
+    details => parent.postMessage({ request: { url: details.url, incognito: details.incognito } }, "*"),
+    { urls: ["*://*/*private-windows-target*"] }
+);
+const calls = {
+    info: async () => ({
+        allowed: await browser.extension.isAllowedIncognitoAccess(),
+        inIncognitoContext: browser.extension.inIncognitoContext,
+    }),
+    get: async tabId => {
+        const tab = await browser.tabs.get(tabId);
+        return { incognito: tab.incognito, cookieStoreId: tab.cookieStoreId };
+    },
+    windows: async () => (await browser.windows.getAll()).map(window => window.incognito),
+    update: async ({ tabId, url }) => (await browser.tabs.update(tabId, { url })).id === tabId,
+    stores: async () => (await browser.cookies.getAllCookieStores()).map(store => `${store.id} ${store.incognito}`),
+    createWindow: async () => (await browser.windows.create({ incognito: true })).incognito,
+    windowOf: async tabId => (await browser.tabs.get(tabId)).windowId,
+    move: async ({ tabId, windowId }) => (await browser.tabs.move(tabId, { windowId, index: 0 })).length,
+    openOptionsPage: async () => (await browser.runtime.openOptionsPage()) === undefined,
+    remove: async tabId => (await browser.tabs.remove(tabId)) === undefined,
+};
+addEventListener("message", async event => {
+    const { id, call, argument } = event.data;
+    try {
+        parent.postMessage({ id, result: await calls[call](argument) }, "*");
+    } catch (error) {
+        parent.postMessage({ id, error: error.message }, "*");
+    }
+});
+parent.postMessage({ ready: true }, "*");

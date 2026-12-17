@@ -357,9 +357,18 @@ Vector<InstalledExtension> ExtensionRegistry::installed() const
             .is_update_pending = object.get_bool("updatePending"sv).value_or(false),
             .removed = object.get_bool("removed"sv).value_or(false),
             .is_removal_pending = object.get_bool("removalPending"sv).value_or(false),
+            .private_browsing_allowed = object.get_bool("privateBrowsingAllowed"sv).value_or(false),
+            .private_browsing_refused = object.get_bool("privateBrowsingRefused"sv).value_or(false),
         });
     });
     return extensions;
+}
+
+ErrorOr<InstalledExtensionChange, String> ExtensionRegistry::set_private_browsing_allowed(StringView id, bool allowed)
+{
+    String error;
+    auto change = FFI::web_extensions_registry_set_private_browsing_allowed(m_registry, bytes_of(id), allowed, &error, set_error);
+    return change_of(change, move(error));
 }
 
 ErrorOr<InstalledExtensionChange, String> ExtensionRegistry::set_installed_enabled(StringView id, bool enabled)

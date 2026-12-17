@@ -497,6 +497,8 @@ pub struct Manifest {
     pub side_panel: Option<String>,
     /// The legacy user scripts of Manifest V2.
     pub user_scripts: Option<UserScripts>,
+    /// Whether the manifest's incognito key keeps the user from letting the extension run in private windows.
+    pub incognito_not_allowed: bool,
     /// The keys of the manifest that are not modeled above, as the manifest has them.
     pub other_keys: Map<String, Value>,
     /// What the manifest has that is not used, such as a host permission that is not a valid match pattern.
@@ -531,6 +533,7 @@ const MODELED_KEYS: &[&str] = &[
     "sidebar_action",
     "side_panel",
     "user_scripts",
+    "incognito",
 ];
 
 /// Parses the text of a manifest.json into its JSON object, which is to be localized before it is read.
@@ -651,6 +654,32 @@ pub fn localize(value: &mut Value, localize_string: &dyn Fn(&str) -> Option<Stri
 struct Reader<'a> {
     object: &'a Map<String, Value>,
     path: String,
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/incognito
+fn read_incognito(reader: &Reader, warnings: &mut Vec<String>) -> bool {
+    match reader.value("incognito").map(|value| value.as_str()) {
+        None | Some(Some("spanning")) => false,
+        Some(Some("not_allowed")) => true,
+        // NB: As other browsers do, "split" is not supported and is read as "not_allowed", which mixes no state of
+        //     private windows with that of the others.
+        Some(Some("split")) => {
+            warnings.push(
+                "incognito: \"split\" is not supported, so the extension does not run in private windows".to_owned(),
+            );
+            true
+        }
+        // NB: An extension with any other value loaded before the key was read, so it still does, kept out of private
+        //     windows.
+        Some(_) => {
+            warnings.push(
+                "incognito: Expected \"spanning\", \"split\" or \"not_allowed\", so the extension does not run in \
+                 private windows"
+                    .to_owned(),
+            );
+            true
+        }
+    }
 }
 
 impl<'a> Reader<'a> {
@@ -827,6 +856,7 @@ impl Manifest {
             } else {
                 read_user_scripts(&reader)?
             },
+            incognito_not_allowed: read_incognito(&reader, &mut warnings),
             other_keys: Map::new(),
             warnings,
         };
@@ -1518,6 +1548,24 @@ mod tests {
         )
         .unwrap();
         assert_eq!(declared_id(&object).unwrap().as_deref(), Some("a@example.com"));
+    }
+
+    #[test]
+    fn incognito_says_whether_the_extension_may_run_in_private_windows() {
+        let with =
+            |value: &str| format!(r#"{{ "manifest_version": 2, "name": "T", "version": "1", "incognito": {value} }}"#);
+        let manifest = parse(r#"{ "manifest_version": 2, "name": "T", "version": "1" }"#).unwrap();
+        assert!(!manifest.incognito_not_allowed);
+        assert!(!parse(&with(r#""spanning""#)).unwrap().incognito_not_allowed);
+        assert!(parse(&with(r#""not_allowed""#)).unwrap().incognito_not_allowed);
+        let split = parse(&with(r#""split""#)).unwrap();
+        assert!(split.incognito_not_allowed);
+        assert_eq!(split.warnings.len(), 1);
+        for other in [r#""sometimes""#, "true"] {
+            let manifest = parse(&with(other)).unwrap();
+            assert!(manifest.incognito_not_allowed);
+            assert_eq!(manifest.warnings.len(), 1);
+        }
     }
 
     #[test]

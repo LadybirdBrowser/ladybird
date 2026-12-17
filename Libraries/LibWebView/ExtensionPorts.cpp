@@ -120,7 +120,7 @@ void connect(Extension const& extension, PortEnd opener, String const& sender_js
         return;
     }
     Vector<PortEnd> receivers;
-    WebContentPage::for_each_extension_document(extension, opener.page->client().is_private(), [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
+    WebContentPage::for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
         if (document_id == opener.document_id && !opener.content_script_extension_uuid.has_value())
             return;
         receivers.append({ page, document_id, {} });

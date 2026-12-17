@@ -1302,7 +1302,7 @@ bool Application::extension_permissions_did_change(Extension& extension, String 
         return true;
     WebContentClient::for_each_client([&](WebContentClient& client) {
         if (client.is_open() && client.hosted_extension() == &extension)
-            client.async_set_hosted_extension(extension.uuid(), extension.api_bootstrap_json());
+            client.async_set_hosted_extension(extension.uuid(), extension.api_bootstrap_json(client.is_private()));
         return IterationDecision::Continue;
     });
     ExtensionWebRequests::extension_permissions_did_change(extension);
@@ -1317,10 +1317,9 @@ bool Application::extension_permissions_did_change(Extension& extension, String 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/onAdded
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions/onRemoved
     // NB: The pages rebuild their API from the bootstrap, so that their namespaces follow the change.
-    auto arguments = MUST(String::formatted("[{},{}]", changed.value(), extension.api_bootstrap_json()));
-    for (auto is_private : { IsPrivate::No, IsPrivate::Yes }) {
-        WebContentPage::for_each_extension_document(extension, is_private, [&](WebContentPage& page, Web::HTML::CrossProcessId id) { page.async_deliver_extension_event(id, {}, 0, MUST(String::from_utf8(event_name)), arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
-    }
+    WebContentPage::for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId id) {
+        auto arguments = MUST(String::formatted("[{},{}]", changed.value(), extension.api_bootstrap_json(page.client().is_private())));
+        page.async_deliver_extension_event(id, {}, 0, MUST(String::from_utf8(event_name)), arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
     return true;
 }
 
@@ -1388,6 +1387,21 @@ void Application::set_installed_extension_enabled(StringView id, bool enabled)
         load_installed_extension(id, "Couldn’t start extension"_string);
     else if (change.value() == InstalledExtensionChange::UnloadNow)
         (void)unload_extension(id);
+}
+
+// NB: As other browsers do, the extension loads again, so that nothing of what it did in private windows stays with it,
+//     and it hears of those windows from the start.
+ErrorOr<void, String> Application::set_extension_private_browsing_allowed(StringView id, bool allowed)
+{
+    ScopeGuard update_pages = [] { ExtensionsUI::installed_extensions_changed(); };
+    auto change = m_extension_registry->set_private_browsing_allowed(id, allowed);
+    if (change.is_error()) {
+        show_extension_error(*this, "Couldn’t save changes"_string, { "Try again."_string, change.error() });
+        return change.release_error();
+    }
+    if (change.value() == InstalledExtensionChange::ReloadNow)
+        return reload_extension(id);
+    return {};
 }
 
 void Application::remove_installed_extension(StringView id)
@@ -1943,6 +1957,14 @@ NonnullRefPtr<BrowsingSession> Application::session_for_new_view(IsPrivate is_pr
         return *session;
 
     auto session = BrowsingSession::create(IsPrivate::Yes);
+    // NB: Only the extensions that run in private windows hear of these, see ExtensionCookies. A session that a reset
+    //     replaced keeps its views until they are gone, and its cookies are none of the current private session.
+    session->cookie_jar->set_on_cookie_change([jar = session->cookie_jar.ptr()](HTTP::Cookie::Cookie const& cookie, CookieChange change) {
+        auto current = the().m_private_session.ptr();
+        if (!current || current->cookie_jar.ptr() != jar)
+            return;
+        ExtensionCookies::cookie_did_change(cookie, change, IsPrivate::Yes);
+    });
     session->permission_manager = PermissionManager::create_for_private_session(*the().m_default_session->permission_manager);
     session->permission_manager->register_observer(*the().m_permission_manager_observer);
     session->permission_manager->on_deadlines_changed = [] { the().schedule_permission_expiry(); };
@@ -2129,6 +2151,8 @@ void Application::complete_webdriver_screenshot_command_if_answered(u64 command_
 void Application::reset_private_browsing_session()
 {
     m_file_downloader.discard_private_downloads();
+    if (auto session = m_private_session.strong_ref())
+        ExtensionDownloads::private_session_did_end(session->id());
 
     // RequestServer answers our own private client with the cookies of the session it was created for, so the next
     // private request made by the UI process needs a client of the new session.
@@ -2843,9 +2867,8 @@ ErrorOr<void> Application::launch_services()
         m_download_store = DownloadStore::create_disabled();
     }
 
-    // NB: Extensions hear of the changes of the cookies of this session only.
     m_default_session->cookie_jar->set_on_cookie_change([](HTTP::Cookie::Cookie const& cookie, CookieChange change) {
-        ExtensionCookies::cookie_did_change(cookie, change);
+        ExtensionCookies::cookie_did_change(cookie, change, IsPrivate::No);
     });
 
     m_default_session->blob_url_store = make<BlobURLStore>();
@@ -4302,9 +4325,7 @@ void Application::extension_settings_may_have_changed()
             auto arguments = extension->setting_change_event(setting);
             if (!arguments.has_value())
                 continue;
-            for (auto is_private : { IsPrivate::No, IsPrivate::Yes }) {
-                WebContentPage::for_each_extension_document(*extension, is_private, [&](WebContentPage& page, Web::HTML::CrossProcessId id) { page.async_deliver_extension_event(id, {}, 0, event_name, *arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
-            }
+            WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId id) { page.async_deliver_extension_event(id, {}, 0, event_name, *arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
         }
     }
 }

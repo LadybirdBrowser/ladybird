@@ -81,6 +81,7 @@ struct WebView::WindowReport {
     Vector<Optional<u64>> view_ids;
     Optional<u32> current_index;
     Optional<u64> moved_view_id;
+    bool is_private;
 }
 
 [ExistingCpp]
