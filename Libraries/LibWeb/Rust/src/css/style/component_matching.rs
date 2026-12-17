@@ -82,7 +82,7 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
         }
         let target = selector.first_compound();
         if targets_a_pseudo_element(&target) {
-            let Some(left) = left_of(selector) else {
+            let Some(left) = left_of(target) else {
                 return Ok(false);
             };
             // The pseudo-classes written after an element-backed pseudo-element describe the element backing it,
@@ -119,12 +119,11 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
     /// targets was matched.
     fn matches_chain_from(&mut self, at: Selector<'_>, node: S::Node, context: MatchContext<'_>) -> Answer<S> {
         let target = at.first_compound();
-        let rest = left_of(at);
         if let Some(names) = part_names(&target) {
-            return self.matches_part(rest, &target, names, node, context);
+            return self.matches_part(left_of(target), &target, names, node, context);
         }
         if let Some(argument) = slotted_argument(&target) {
-            return self.matches_slotted(rest, argument, node, context);
+            return self.matches_slotted(left_of(target), argument, node, context);
         }
         self.matches_from(at, None, node, context)
     }
@@ -1576,9 +1575,9 @@ fn scope_level_ranges(
     (0..0, 0..0)
 }
 
-/// The selector left of the first compound of `selector`, or none where that compound is the leftmost one written.
-fn left_of(selector: Selector<'_>) -> Option<Selector<'_>> {
-    selector
+/// The selector left of `compound`, or none where that compound is the leftmost one written.
+fn left_of(compound: CompoundRef<'_>) -> Option<Selector<'_>> {
+    compound
         .left()
         .map(|(_, left)| left)
         .filter(|left| !left.is_relative_anchor())
