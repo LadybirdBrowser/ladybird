@@ -25,8 +25,11 @@ SC for Viewport<#document> [0,0 800x600] (z-index: auto)
  SC for BlockContainer(anonymous) [0,0 800x600] (z-index: top layer)
  SC for BlockContainer<DIALOG>#dialog [0,0 50x50] (z-index: top layer)
  SC for BlockContainer<DIV> [0,0 800x600] (z-index: top layer)
-  SC for BlockContainer<DIV> [0,0 100x100] (z-index: auto)
-   SC for ImageBox<DIV> [0,0 100x50] (z-index: auto)
-   SC for ImageBox<DIV> [0,0 100x50] (z-index: auto)
-  SC for ImageBox<DIV> [0,0 100x33.328125] (z-index: auto)
-  SC for ImageBox<DIV> [0,0 100x200] (z-index: auto)
+  SC for BlockContainer<DIV> [0,0 100x100] (z-index: auto), has_transform
+   SC for BlockContainer<DIV> [0,0 100x100] (z-index: auto)
+    SC for ImageBox<DIV> [0,0 100x50] (z-index: auto)
+    SC for ImageBox<DIV> [0,0 100x50] (z-index: auto)
+  SC for BlockContainer<DIV> [0,0 100x100] (z-index: auto), has_transform
+   SC for ImageBox<DIV> [0,0 100x33.328125] (z-index: auto)
+  SC for BlockContainer<DIV> [0,0 100x100] (z-index: auto), has_transform
+   SC for ImageBox<DIV> [0,0 100x200] (z-index: auto)

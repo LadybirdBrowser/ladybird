@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<style>
+    :root { view-transition-name: none; }
+    body { margin: 0; }
+    #a { position: absolute; left: 20px; top: 30px; width: 40px; height: 10px; view-transition-name: a; }
+    .moved #a { left: 100px; }
+    #b {
+        position: absolute; left: 0; top: 100px; width: 10px; height: 20px; view-transition-name: b;
+        transform: scale(2); transform-origin: 0 0;
+        writing-mode: vertical-rl; direction: rtl; text-orientation: upright;
+        mix-blend-mode: multiply; backdrop-filter: blur(2px); color-scheme: dark;
+    }
+    ::view-transition-group(*) { animation-name: none; }
+</style>
+<div id="a"></div>
+<div id="b"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const root = document.documentElement;
+        const transition = document.startViewTransition(() => root.classList.add("moved"));
+        await transition.ready;
+        for (const name of ["a", "b"]) {
+            const style = getComputedStyle(root, `::view-transition-group(${name})`);
+            println(`group(${name}): ${style.width} x ${style.height}, transform ${style.transform}`);
+            println(`  writing-mode ${style.writingMode}, direction ${style.direction}, text-orientation ${style.textOrientation}`);
+            println(`  mix-blend-mode ${style.mixBlendMode}, backdrop-filter ${style.backdropFilter}, color-scheme ${style.colorScheme}`);
+        }
+        transition.skipTransition();
+        await transition.finished;
+        done();
+    });
+</script>

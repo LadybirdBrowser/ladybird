@@ -46,7 +46,9 @@ use crate::painting::paint_read::{GeometryRead as _, PaintRead, PaintRow};
 use crate::painting::paintable_data::{
     SELECTION_STATE_END, SELECTION_STATE_FULL, SELECTION_STATE_START, SELECTION_STATE_START_AND_END,
 };
-use crate::painting::viewport_mapping::{ResolvedViewportMapping, ViewportMapping, resolved_viewport_mapping};
+use crate::painting::viewport_mapping::{
+    ResolvedViewportMapping, ViewportMapping, ViewportSpace, resolved_viewport_mapping,
+};
 use crate::painting::{client_rects, paintable_geometry, style_queries};
 use crate::render_state::{DocumentHost, ScriptForcedRead};
 use crate::stage::MainThread;
@@ -1081,6 +1083,21 @@ pub(crate) fn bounding_client_rect_of(main_thread: &mut MainThread<'_>, element:
     // 1. Let list be the result of invoking getClientRects() on element.
     query_client_rects(main_thread, element, |rows, slot, viewport_mapping, take_off| {
         client_rects::bounding_client_rect(rows, slot, viewport_mapping).translated(-take_off.x, -take_off.y)
+    })
+}
+
+/// The matrix that maps the border box of `element` from the origin of the viewport to where the element shows in the
+/// viewport, with the transforms that apply to it and its ancestors, in CSS pixels, row by row, or none where the
+/// element has no box.
+pub fn border_box_transform_to_viewport(cx: impl OnMainThread, element: &NodeCell) -> Option<[[f32; 4]; 4]> {
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    query_client_rects(&mut main_thread, element, |rows, slot, viewport_mapping, take_off| {
+        let border_box = paintable_geometry::absolute_border_box_rect(rows, slot);
+        let mut translation = libgfx_rust::FloatMatrix4x4::identity();
+        translation.elements[0][3] = (border_box.x - take_off.x).to_float();
+        translation.elements[1][3] = (border_box.y - take_off.y).to_float();
+        let to_viewport = viewport_mapping.css_matrix_to_viewport(rows, slot, ViewportSpace::LayoutViewport);
+        Some(to_viewport.multiplied(translation).elements)
     })
 }
 

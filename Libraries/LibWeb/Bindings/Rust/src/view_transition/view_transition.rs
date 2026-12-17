@@ -12,6 +12,7 @@ use ak::{Utf16FlyString, Utf16String};
 use indexmap::IndexMap;
 use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Realm, Trace, Vm, utf16_formatted};
 use libweb_rust::dom::bindings::{self as dom_bindings, TreeLink};
+use libweb_rust::dom::cssom_view::border_box_transform_to_viewport;
 use libweb_rust::dom::node_class::node_classes;
 use libweb_rust::dom::view_transition_tree::{
     ViewTransitionGroupEntry, clear_view_transition_tree, set_up_view_transition_tree,
@@ -19,7 +20,7 @@ use libweb_rust::dom::view_transition_tree::{
 };
 use libweb_rust::typed_om::serialize_an_identifier;
 
-use super::services::Size;
+use super::services::{CapturedProperty, Size};
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::PromiseCallbackFunction;
 use crate::bindings::dom_node::{DomNode, dom_exception};
@@ -64,24 +65,98 @@ fn capture_the_class_list(capture: &mut CapturedElement, element: &CppElement) {
     capture.class_list = computed_classes;
 }
 
+/// The width, height, transform, writing-mode, direction, text-orientation, mix-blend-mode, backdrop-filter and
+/// color-scheme that the old state or the new element of a captured element gives its group, the values as CSS text.
+#[derive(Clone, Default, PartialEq)]
+struct GroupValues {
+    width: f64,
+    height: f64,
+    transform: Utf16String,
+    writing_mode: Utf16String,
+    direction: Utf16String,
+    text_orientation: Utf16String,
+    mix_blend_mode: Utf16String,
+    backdrop_filter: Utf16String,
+    color_scheme: Utf16String,
+}
+
+impl GroupValues {
+    /// The values of `element`, the size of whose rect is `size`: the snapshot containing block for the document element,
+    /// and its border box otherwise.
+    fn of(vm: &Vm, element: &CppElement, size: Size) -> Self {
+        Self {
+            width: size.width,
+            height: size.height,
+            transform: transform_from_the_snapshot_containing_block_origin(vm, element, size),
+            writing_mode: element.computed_value(CapturedProperty::WritingMode),
+            direction: element.computed_value(CapturedProperty::Direction),
+            text_orientation: element.computed_value(CapturedProperty::TextOrientation),
+            mix_blend_mode: element.computed_value(CapturedProperty::MixBlendMode),
+            backdrop_filter: element.computed_value(CapturedProperty::BackdropFilter),
+            color_scheme: element.computed_value(CapturedProperty::ColorScheme),
+        }
+    }
+}
+
+/// A <transform-function> that maps the border box of `element`, whose size is `size`, from the snapshot containing
+/// block origin to its current visual position.
+/// NB: The rect of the document element is the snapshot containing block itself, which the identity maps.
+fn transform_from_the_snapshot_containing_block_origin(vm: &Vm, element: &CppElement, size: Size) -> Utf16String {
+    const IDENTITY: [[f32; 4]; 4] = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    // NB: The snapshot containing block is the viewport, which starts where the layout viewport does.
+    let mut rows = match is_document_element(vm, element) {
+        true => IDENTITY,
+        false => border_box_transform_to_viewport(on_main_thread(vm), element.cell()).unwrap_or(IDENTITY),
+    };
+    // NB: The group applies the transform around its transform-origin, which is the center of its box, so the matrix
+    //     is the one between a translation to that center and the translation back.
+    let center = [(size.width / 2.0) as f32, (size.height / 2.0) as f32];
+    for row in &mut rows {
+        row[3] += row[0] * center[0] + row[1] * center[1];
+    }
+    let last_row = rows[3];
+    for (row, center) in rows.iter_mut().zip(center) {
+        for (value, last) in row.iter_mut().zip(last_row) {
+            *value -= center * last;
+        }
+    }
+    let is_2d_affine =
+        rows[0][2] == 0.0 && rows[1][2] == 0.0 && rows[2] == [0.0, 0.0, 1.0, 0.0] && rows[3] == [0.0, 0.0, 0.0, 1.0];
+    // https://drafts.csswg.org/css-transforms-1/#funcdef-transform-matrix
+    // https://drafts.csswg.org/css-transforms-2/#funcdef-matrix3d
+    let text = if is_2d_affine {
+        let [a, b, c, d, e, f] = [rows[0][0], rows[1][0], rows[0][1], rows[1][1], rows[0][3], rows[1][3]];
+        format!("matrix({a}, {b}, {c}, {d}, {e}, {f})")
+    } else {
+        let values: Vec<String> = (0..4)
+            .flat_map(|column| (0..4).map(move |row| rows[row][column].to_string()))
+            .collect();
+        format!("matrix3d({})", values.join(", "))
+    };
+    Utf16String::from_utf8(&text)
+}
+
 // https://drafts.csswg.org/css-view-transitions-1/#captured-element
-// FIXME: Add the old transform, writing-mode, direction, text-orientation, mix-blend-mode, backdrop-filter and
-//        color-scheme.
 #[derive(Default, Trace)]
 struct CapturedElement {
     #[gc(untraced)]
     old_image: Option<CapturedImage>,
+    /// The old width, height, transform, writing-mode, direction, text-orientation, mix-blend-mode, backdrop-filter and
+    /// color-scheme.
     #[gc(untraced)]
-    old_width: f64,
-    #[gc(untraced)]
-    old_height: f64,
+    old: GroupValues,
     new_element: Option<CppElement>,
     #[gc(untraced)]
     class_list: Vec<Utf16FlyString>,
 
-    /// The size that the group styles rule gives the group, or none while there is no such rule.
+    /// The values that the group styles rule gives the group, or none while there is no such rule.
     #[gc(untraced)]
-    group_styles_size: Option<Size>,
+    group_styles: Option<GroupValues>,
 }
 
 // https://drafts.csswg.org/css-view-transitions-1/#viewtransition-phase
@@ -451,25 +526,16 @@ impl ViewTransition {
             capture.old_image = Some(capture_the_image(element, original_rect));
 
             // 4. Set capture’s old width to originalRect’s width.
-            capture.old_width = original_rect.width;
-
             // 5. Set capture’s old height to originalRect’s height.
-            capture.old_height = original_rect.height;
-
-            // FIXME: 6. Set capture’s old transform to a <transform-function> that would map element’s border box from the
-            //           snapshot containing block origin to its current visual position.
-
-            // FIXME: 7. Set capture’s old writing-mode to the computed value of writing-mode on element.
-
-            // FIXME: 8. Set capture’s old direction to the computed value of direction on element.
-
-            // FIXME: 9. Set capture’s old text-orientation to the computed value of text-orientation on element.
-
-            // FIXME: 10. Set capture’s old mix-blend-mode to the computed value of mix-blend-mode on element.
-
-            // FIXME: 11. Set capture’s old backdrop-filter to the computed value of backdrop-filter on element.
-
-            // FIXME: 12. Set capture’s old color-scheme to the computed value of color-scheme on element.
+            // 6. Set capture’s old transform to a <transform-function> that would map element’s border box from the
+            //    snapshot containing block origin to its current visual position.
+            // 7. Set capture’s old writing-mode to the computed value of writing-mode on element.
+            // 8. Set capture’s old direction to the computed value of direction on element.
+            // 9. Set capture’s old text-orientation to the computed value of text-orientation on element.
+            // 10. Set capture’s old mix-blend-mode to the computed value of mix-blend-mode on element.
+            // 11. Set capture’s old backdrop-filter to the computed value of backdrop-filter on element.
+            // 12. Set capture’s old color-scheme to the computed value of color-scheme on element.
+            capture.old = GroupValues::of(vm, element, original_rect);
 
             // NB: Level 2 captures the class list along with the rest of the old state.
             capture_the_class_list(&mut capture, element);
@@ -655,15 +721,17 @@ impl ViewTransition {
 
             // 9. If both of capturedElement’s old image and new element are not null, then:
             if captured_element.old_image.is_some() && captured_element.new_element.is_some() {
-                // FIXME: 1. Let transform be capturedElement’s old transform.
+                // 1. Let transform be capturedElement’s old transform.
+                let transform = &captured_element.old.transform;
 
                 // 2. Let width be capturedElement’s old width.
-                let width = captured_element.old_width;
+                let width = captured_element.old.width;
 
                 // 3. Let height be capturedElement’s old height.
-                let height = captured_element.old_height;
+                let height = captured_element.old.height;
 
-                // FIXME: 4. Let backdropFilter be capturedElement’s old backdrop-filter.
+                // 4. Let backdropFilter be capturedElement’s old backdrop-filter.
+                let backdrop_filter = &captured_element.old.backdrop_filter;
 
                 // 5. Set capturedElement’s group keyframes to a new CSSKeyframesRule representing the following CSS, and
                 //    append it to document’s dynamic view transition style sheet:
@@ -676,20 +744,18 @@ impl ViewTransition {
                 //       }
                 //     }
                 // NOTE: The above code example contains variables to be replaced.
-                // FIXME: The transform and the backdrop-filter should be the serialized variables, and the width and the
-                //        height should have a unit.
                 rules.push(&utf16_formatted(
                     "
                     @keyframes {} {
                         from {
-                            transform: transform;
-                            width: {};
-                            height: {};
-                            backdrop-filter: backdrop_filter;
+                            transform: {};
+                            width: {}px;
+                            height: {}px;
+                            backdrop-filter: {};
                         }
                     }
                     ",
-                    &[&serialized_keyframes_name, &width, &height],
+                    &[&serialized_keyframes_name, transform, &width, &height, backdrop_filter],
                 ));
 
                 // 6. Set capturedElement’s group animation name rule to a new CSSStyleRule representing the following
@@ -974,32 +1040,18 @@ impl ViewTransition {
         for (transition_name, captured_element) in self.named_elements.borrow_mut(vm).iter_mut() {
             // 1. Let width, height, transform, writingMode, direction, textOrientation, mixBlendMode, backdropFilter and
             //    colorScheme be null.
-            // FIXME: Add all of them but the width and the height.
-            let (width, height) = match &captured_element.new_element {
+            let values = match &captured_element.new_element {
                 // 2. If capturedElement’s new element is null, then:
-                None => {
-                    // 1. Set width to capturedElement’s old width.
-                    let width = captured_element.old_width;
-
-                    // 2. Set height to capturedElement’s old height.
-                    let height = captured_element.old_height;
-
-                    // FIXME: 3. Set transform to capturedElement’s old transform.
-
-                    // FIXME: 4. Set writingMode to capturedElement’s old writing-mode.
-
-                    // FIXME: 5. Set direction to capturedElement’s old direction.
-
-                    // FIXME: 6. Set textOrientation to capturedElement’s old text-orientation.
-
-                    // FIXME: 7. Set mixBlendMode to capturedElement’s old mix-blend-mode.
-
-                    // FIXME: 8. Set backdropFilter to capturedElement’s old backdrop-filter.
-
-                    // FIXME: 9. Set colorScheme to capturedElement’s old color-scheme.
-
-                    (width, height)
-                }
+                //    1. Set width to capturedElement’s old width.
+                //    2. Set height to capturedElement’s old height.
+                //    3. Set transform to capturedElement’s old transform.
+                //    4. Set writingMode to capturedElement’s old writing-mode.
+                //    5. Set direction to capturedElement’s old direction.
+                //    6. Set textOrientation to capturedElement’s old text-orientation.
+                //    7. Set mixBlendMode to capturedElement’s old mix-blend-mode.
+                //    8. Set backdropFilter to capturedElement’s old backdrop-filter.
+                //    9. Set colorScheme to capturedElement’s old color-scheme.
+                None => captured_element.old.clone(),
 
                 // 3. Otherwise:
                 Some(new_element) => {
@@ -1040,29 +1092,16 @@ impl ViewTransition {
                     };
 
                     // 3. Set width to the current width of newRect.
-                    let width = new_rect.width;
-
                     // 4. Set height to the current height of newRect.
-                    let height = new_rect.height;
-
-                    // FIXME: 5. Set transform to a transform that would map newRect from the snapshot containing block
-                    //           origin to its current visual position.
-
-                    // FIXME: 6. Set writingMode to the computed value of writing-mode on capturedElement’s new element.
-
-                    // FIXME: 7. Set direction to the computed value of direction on capturedElement’s new element.
-
-                    // FIXME: 8. Set textOrientation to the computed value of text-orientation on capturedElement’s new
-                    //           element.
-
-                    // FIXME: 9. Set mixBlendMode to the computed value of mix-blend-mode on capturedElement’s new element.
-
-                    // FIXME: 10. Set backdropFilter to the computed value of backdrop-filter on capturedElement’s new
-                    //            element.
-
-                    // FIXME: 11. Set colorScheme to the computed value of color-scheme on capturedElement’s new element.
-
-                    (width, height)
+                    // 5. Set transform to a transform that would map newRect from the snapshot containing block origin
+                    //    to its current visual position.
+                    // 6. Set writingMode to the computed value of writing-mode on capturedElement’s new element.
+                    // 7. Set direction to the computed value of direction on capturedElement’s new element.
+                    // 8. Set textOrientation to the computed value of text-orientation on capturedElement’s new element.
+                    // 9. Set mixBlendMode to the computed value of mix-blend-mode on capturedElement’s new element.
+                    // 10. Set backdropFilter to the computed value of backdrop-filter on capturedElement’s new element.
+                    // 11. Set colorScheme to the computed value of color-scheme on capturedElement’s new element.
+                    GroupValues::of(vm, new_element, new_rect)
                 }
             };
 
@@ -1071,9 +1110,12 @@ impl ViewTransition {
             //    associated document’s dynamic view transition style sheet.
             //    Otherwise, update capturedElement’s group styles rule to match the following CSS:
             // NB: write_the_dynamic_style_sheet() has the CSS.
-            let group_styles_size = Some(Size { width, height });
-            if captured_element.group_styles_size != group_styles_size {
-                captured_element.group_styles_size = group_styles_size;
+            let natural_size = Size {
+                width: values.width,
+                height: values.height,
+            };
+            if captured_element.group_styles.as_ref() != Some(&values) {
+                captured_element.group_styles = Some(values);
                 self.dynamic_style_sheet_is_current.set(false);
             }
 
@@ -1084,10 +1126,7 @@ impl ViewTransition {
                 //    element.
                 // NB: The image is set once every captured element has been read, as setting it has the layout read
                 //     here lay out again.
-                new_images.push((
-                    transition_name.clone(),
-                    capture_the_image(new_element, Size { width, height }),
-                ));
+                new_images.push((transition_name.clone(), capture_the_image(new_element, natural_size)));
             }
         }
 
@@ -1130,7 +1169,7 @@ impl ViewTransition {
             //     1. If style is not null, and style is in document’s dynamic view transition style sheet, then remove
             //        style from document’s dynamic view transition style sheet.
             // NB: The style sheet holds nothing but the style definitions of this transition.
-            has_style_definitions |= captured_element.group_styles_size.is_some();
+            has_style_definitions |= captured_element.group_styles.is_some();
         }
         if has_style_definitions {
             document.set_dynamic_view_transition_style_sheet_rules(Utf16String::default());
@@ -1173,7 +1212,7 @@ impl ViewTransition {
         rules.push(&self.setup_rules.borrow());
 
         for (transition_name, captured_element) in self.named_elements.borrow().iter() {
-            let Some(Size { width, height }) = captured_element.group_styles_size else {
+            let Some(values) = &captured_element.group_styles else {
                 continue;
             };
             // NB: The name is an arbitrary identifier, which must be escaped where it goes into CSS text.
@@ -1192,23 +1231,32 @@ impl ViewTransition {
             //       color-scheme: colorScheme;
             //     }
             // NOTE: The above code example contains variables to be replaced.
-            // FIXME: All of the values should be the serialized variables, and the width and the height should have a
-            //        unit.
             rules.push(&utf16_formatted(
                 "
                 :root::view-transition-group({}) {
-                    width: {};
-                    height: {};
-                    transform: transform;
-                    writing-mode: writing_mode;
-                    direction: direction;
-                    text-orientation: text_orientation;
-                    mix-blend-mode: mix_blend_mode;
-                    backdrop-filter: backdrop_filter;
-                    color-scheme: color_scheme;
+                    width: {}px;
+                    height: {}px;
+                    transform: {};
+                    writing-mode: {};
+                    direction: {};
+                    text-orientation: {};
+                    mix-blend-mode: {};
+                    backdrop-filter: {};
+                    color-scheme: {};
                 }
                 ",
-                &[&serialized_transition_name, &width, &height],
+                &[
+                    &serialized_transition_name,
+                    &values.width,
+                    &values.height,
+                    &values.transform,
+                    &values.writing_mode,
+                    &values.direction,
+                    &values.text_orientation,
+                    &values.mix_blend_mode,
+                    &values.backdrop_filter,
+                    &values.color_scheme,
+                ],
             ));
         }
 
