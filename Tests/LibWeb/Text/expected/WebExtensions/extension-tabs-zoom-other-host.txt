@@ -1,1 +1,1 @@
-Zoom of this tab before: 1.5, after: 1
+Zoom of this tab before: 1.5, after: 1.5
