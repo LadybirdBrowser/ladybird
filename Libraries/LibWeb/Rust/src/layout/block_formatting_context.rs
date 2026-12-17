@@ -6145,7 +6145,10 @@ impl<'pass> BlockFormattingContext<'pass> {
     ) -> Option<CleanFlowChild> {
         // NB: Placing a box notes it as an anchor by what the document anchors now, which a change of that need not
         //     mark the box for.
+        // A kept layout must be the one shown by the child's committed
+        // fragment. Skip the key and validity checks for new boxes.
         if self.run.fragmentainer.is_some()
+            || !self.run.pass.has_committed_fragment_link(child)
             || self.facts(child).is_anchor_candidate()
             || self
                 .in_flow_children_laid_out_ahead
@@ -7153,10 +7156,11 @@ impl<'pass> BlockFormattingContext<'pass> {
             ) else {
                 return ChildAheadPlan::NotEligible;
             };
-            if self
-                .memo_stands_here(child, block_container.node)
-                .and_then(|stands| self.committed_kept_layout_of(child, stands))
-                .is_some()
+            if pass.has_committed_fragment_link(child)
+                && self
+                    .memo_stands_here(child, block_container.node)
+                    .and_then(|stands| self.committed_kept_layout_of(child, stands))
+                    .is_some()
             {
                 return ChildAheadPlan::ReusesStoredLayout;
             }
