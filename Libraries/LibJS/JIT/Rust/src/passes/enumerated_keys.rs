@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Enumerated keys: the keyed loads and `hasOwnProperty` probes of a for-in
+//! Enumerated keys: the keyed loads, `in` and `hasOwnProperty` probes of a for-in
 //! loop's key, where the key comes straight from the loop's property
 //! iterator cache, get the cache and the key's index as inputs too. For
 //! objects of the shape the cache has, code generation then finds the
@@ -20,11 +20,7 @@ pub fn run(graph: &mut Graph, _work: &Zone) {
         for index in 0..graph.blocks[block].body.len() {
             let node = graph.blocks[block].body[index];
             let data = graph.node(node);
-            let probes_key = match data.op {
-                Op::ProbeKeyedCache { .. } => true,
-                Op::ProbeHasProperty { own } => own,
-                _ => false,
-            };
+            let probes_key = matches!(data.op, Op::ProbeKeyedCache { .. } | Op::ProbeHasProperty { .. });
             if !probes_key || data.inputs.len() != 2 {
                 continue;
             }
