@@ -402,7 +402,8 @@ struct ElementPublication<'r, 'a, 'b, 'c> {
     inherited: Vec<Inherited>,
     asked_their_language: &'r mut RootedNodes<'b>,
     rows: Vec<ElementArrivalRow>,
-    beside_row: Vec<u8>,
+    /// Rows with something more to publish once the block is written, in arrival order.
+    beside_row: Vec<(usize, u8)>,
     custom_states: Vec<u32>,
     elements: &'r mut RootedNodes<'c>,
 }
@@ -700,7 +701,9 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
             assigned_slot: arriving.map_or(0, |(_, assigned_slot)| assigned_slot),
             has_relations: arriving.is_some(),
         });
-        self.beside_row.push(beside_row);
+        if beside_row != 0 || Some(element) == self.hovered_element {
+            self.beside_row.push((self.elements.len(), beside_row));
+        }
         self.elements.push(element);
     }
 
@@ -719,13 +722,12 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
             self.rows.clear();
             self.custom_states.clear();
         }
-        for index in 0..self.elements.len() {
+        for &(index, beside_row) in &self.beside_row {
             let element = self.elements.get(index);
             // The hover follows the element the events hover to where it arrives, the place a move took it to.
             if Some(element) == self.hovered_element {
                 record_hover(self.host, self.document, element.style_node_id());
             }
-            let beside_row = self.beside_row[index];
             if beside_row & BESIDE_ROW_PARTS_AND_INLINE_STYLE != 0
                 && !super::element_parts::with_part_names(element, <[ak::Utf16FlyString]>::is_empty)
             {
