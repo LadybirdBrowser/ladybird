@@ -1,0 +1,24 @@
+<!doctype html>
+<template id="source"><div class="item"><label>label</label><x-item></x-item></div></template>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const source = document.getElementById("source").content;
+        const scoped = new CustomElementRegistry();
+        class GlobalItem extends HTMLElement {}
+        class ScopedItem extends HTMLElement {}
+        customElements.define("x-item", GlobalItem);
+        scoped.define("x-item", ScopedItem);
+
+        function check(copy, registry, constructor) {
+            const div = copy.firstElementChild;
+            println(div.customElementRegistry === registry);
+            println(div.firstElementChild.customElementRegistry === registry);
+            println(div.lastElementChild instanceof constructor);
+        }
+
+        check(document.importNode(source, true), customElements, GlobalItem);
+        check(document.importNode(source, { customElementRegistry: scoped }), scoped, ScopedItem);
+        println(source.firstElementChild.customElementRegistry === null);
+    });
+</script>

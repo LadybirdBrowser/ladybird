@@ -42,6 +42,7 @@ use super::attributes;
 use super::attributes::HTML_NAMESPACE;
 use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
 use super::element_core::ElementCore;
+use super::element_factory::ElementRegistry;
 use super::element_steps;
 use super::element_steps::CreationStep;
 use super::node::NodeCell;
@@ -66,6 +67,7 @@ use super::prefix::ParentNodePrefix;
 use super::qualified_name::QualifiedNameImpl;
 use super::strings::units_contain_ascii;
 use super::strings::units_equal_ascii;
+use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -678,13 +680,13 @@ pub(super) fn create_element(
 /// The copy that "clone a single node" makes of the element `node` into `document`, but for its attributes, where Rust
 /// can make it without C++: where the class of `node` is one whose objects Rust defines, and the element holds nothing
 /// in the slots C++ keeps that cloning reads or that the cloning steps of other specifications copy. Otherwise none, and
-/// C++ makes the copy. `uses_fallback_registry` says whether the clone has a fallback registry, which is non-null.
+/// C++ makes the copy.
 /// https://dom.spec.whatwg.org/#clone-a-single-node
 pub(super) fn clone_element(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     node: NodeRef,
-    uses_fallback_registry: bool,
+    fallback_registry: Option<CustomElementRegistry>,
 ) -> Option<NodeRef> {
     let index = RUST_OWNED_ELEMENT_CLASS_INDICES[node.class_id().index()];
     // NB: C++ constructs the payload of an element, and copies it in the cloning steps of its class.
@@ -722,10 +724,18 @@ pub(super) fn clone_element(
     //     that is global, and null otherwise, unless the fallback registry stands in for a null one.
     let uses_document_global_registry =
         element.core.flags() & ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY != 0;
-    if !uses_document_global_registry && uses_fallback_registry {
-        return None;
-    }
-    let flags = if uses_document_global_registry && document.document_core().custom_element_registry_is_global() {
+    // When importing from a template the source registry is often null and the fallback is the destination's
+    // global registry. Both cloning with that fallback and cloning with a global registry set the same flag.
+    let uses_global_registry = if uses_document_global_registry {
+        document.document_core().custom_element_registry_is_global()
+    } else {
+        match ElementRegistry::new(document, fallback_registry) {
+            ElementRegistry::GlobalRegistryOfDocument => true,
+            ElementRegistry::Other(None) => false,
+            ElementRegistry::Other(Some(_)) => return None,
+        }
+    };
+    let flags = if uses_global_registry {
         ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY
     } else {
         0
