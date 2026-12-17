@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    main, .override {
+        --ink: red !important;
+    }
+
+    @keyframes paint {
+        from, to { --ink: blue; }
+    }
+
+    section {
+        animation: paint 1s both paused;
+        color: var(--ink);
+    }
+</style>
+<main><section></section><section class="override"></section></main>
+<script>
+    test(() => {
+        const [first, second] = document.querySelectorAll("section");
+        println(getComputedStyle(first).color);
+        println(getComputedStyle(second).color);
+
+        first.classList.add("override");
+        second.classList.remove("override");
+        println(getComputedStyle(first).color);
+        println(getComputedStyle(second).color);
+    });
+</script>
