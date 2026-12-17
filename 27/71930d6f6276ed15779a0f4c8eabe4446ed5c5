@@ -1,0 +1,280 @@
+Ladybird shares the sidebar between the sidebarAction and sidePanel
+APIs. Its toolbar preference matches SidePanelService’s setting in
+Chromium. The two events match what DispatchOnOpenedEvent() and
+DispatchOnClosedEvent() send. The errors match Chromium’s, since
+extension scripts can read them.
+
+Ladybird uses a tab’s own sidePanel options as a unit. Chromium’s
+SidePanelService::GetOptions() returns the tab’s own record, even when
+it has no path, and SetOptions() merges changes for the same tab.
+Gecko’s sidebarAction.getContextData() inherits individual values.
+WebKit’s getSidebarWithIdentifiers() looks up the sidebar by tab,
+window, or default, and sidebarPath() can use a parent’s path.
+
+Ladybird keeps a tab’s sidebar title, icon, and panel across navigation
+and reloads. Only the toolbar action resets on a change of document.
+Gecko’s sidebarAction.build() listens for tab selection, and leaves
+the values in TabContext. PanelActionBase.handleLocationChange()
+clears the toolbar action’s values. WebKit keeps the title and path
+in WebExtensionContext::m_sidebarTabMap. The sidebarAction API in
+WebKit leaves WebExtensionAPISidebarAction::setIcon() unimplemented.
+Chromium stores a tab’s options in SidePanelService::SetOptions()
+and looks them up by extension and tab ID in GetOptions().
+
+Ladybird keeps a tab’s path across changes to its enabled state. A tab
+with only an enabled flag has no path: Chromium’s SidePanelService
+rejects OpenSidePanelForTab() and CloseSidePanelForTab() for that tab,
+while OpenSidePanelForWindow() can still open the enabled global panel —
+and Ladybird does the same.
+
+Ladybird closes only a panel of the scope that the call names.
+Chromium’s SidePanelService checks the configured path and the enabled
+state in CloseSidePanelForTab() and CloseSidePanelForWindow(). And its
+CloseContextualExtensionSidePanel() and CloseGlobalExtensionSidePanel()
+leave other panels alone. Gecko’s sidebarAction.close() acts on the
+window. WebKit checks for a tab sidebar in WebExtensionContext::
+sidebarClose(), but uses its own error when the tab has none.
+
+Ladybird keeps a separate document for the window and for each tab with
+its own panel, even when their URLs match, with a panel view and a page
+host for each. Only the selected tab’s panel occupies the page row. A
+tab’s panel is hidden while another tab is selected: Its document stays
+alive, switching back restores it, and the round trip sends no events.
+And closing a panel from its header removes just that view, so a hidden
+tab’s panel keeps its document.
+
+On a tab switch, Chromium’s GetNewActiveKeyOnTabChanged() selects the
+new tab’s entry, and the old entry’s view is kept, by CacheView() and
+MaybeShowEntryOnTabStripModelChanged(). ExtensionSidePanelCoordinator::
+OnEntryWillHide() ignores a tab switch, and its OnEntryShown()
+skips the notification for an active panel. Gecko has one sidebar
+per window: Its updateButton() compares URLs on tab selection, and
+SidebarController._setExtensionAttributes() refreshes the open
+panel only if its URL changes — so Ladybird keeps that behavior
+for sidebarAction. WebKit chooses a shared or a separate view in
+WebExtensionSidebar::webView().
+
+Ladybird removes the sidebar from extension.getViews() before it
+delivers sidePanel.onClosed, though the document can remain fully
+active until its discard task runs. Chromium reports the close through
+ExtensionSidePanelCoordinator::OnViewDestroyed(), when the view goes
+away. Gecko and WebKit have no matching sidebarAction event.
+
+Ladybird waits for the UI to place a tab that a sidebar call names, as
+it does for tabs.get(). Both APIs share the limits that the Hub sets
+for calls waiting on a tab, and a call keeps the user activation it had
+when the document made it.
+
+A panel’s own document can close its panel: with sidePanel.close() for
+the window or the tab, and from a click, with sidebarAction.close() or
+sidebarAction.toggle(). In each case, Ladybird fires sidePanel.onClosed
+once, reports the sidebar as closed, and lists no sidebar view
+afterward. Neither engine treats the caller differently when it’s
+the panel: Chromium’s SidePanelCloseFunction::RunFunction() calls
+SidePanelService::CloseSidePanelForTab() or CloseSidePanelForWindow()
+for any document of the extension, and Gecko’s sidebarAction close()
+and toggle() hide the window’s sidebar through SidebarController.hide()
+whenever the action’s sidebar is the open one.
+
+Ladybird returns the path the extension gave in its manifest or in
+sidePanel.setOptions(). Loading the panel and reporting its URL in
+sidebarAction.getPanel() still use the resolved path. A path set by
+sidebarAction.setPanel() keeps its leading slash in getOptions().
+
+Chromium stores the manifest string in SidePanelInfo::default_path.
+SidePanelService::SetOptions() keeps the path as supplied, and its
+GetOptions() returns it. WebKit keeps the path in WebExtensionSidebar::
+setOptions() and resolves it against the base URL when loading the
+page. Gecko resolves the URL in sidebarAction.setPanel() and returns
+that URL from getPanel(). Ladybird shares the panel across both APIs.
+
+Ladybird passes the active flag from tabs.create() to the browser
+through ViewImplementation::open_blank_new_tab_for_extension(). Qt
+selects the tab only on request in BrowserWindow::create_new_tab().
+The sidebar callback handles window.open(), which asks to activate
+the tab. In test-web, each view gets a window of its own, so both
+tabs are active in their own windows. The original window keeps its
+selected tab in both cases.
+
+Chromium maps active to the tab disposition in OpenTabHelper::
+OpenTab(). Gecko selects the tab only when active is true in the
+create() handler in ext-tabs.js. WebKit passes shouldBeActive to
+the delegate in WebExtensionContext::tabsCreate().
+
+Ladybird opens a tab’s own panel on a toolbar click, using the
+global panel if the tab has no options. The Hub sends each selected
+tab’s state even if the action has no overrides.
+
+In Chromium’s sources, HasSidePanelActionForTab() checks the
+effective path and enabled flag. Gecko’s updateButton() uses the
+selected tab’s settings. In WebKit, isEnabled() on
+WebExtensionSidebar can inherit the parent’s value.
+
+Ladybird keeps one panel for the window and one for each tab that has
+opened its own. Opening a panel replaces only the panel of the same
+scope. Switching tabs restores the selected tab’s document or the
+window’s document without sending another opening event.
+
+In Chromium’s sources, GetNewActiveKeyOnTabChanged() checks the
+selected tab’s registry first. SidePanelCoordinator keeps the view with
+CacheView() on a tab switch. WebKit’s WebExtensionSidebar::webView() can
+share a window’s view or keep a tab’s own view. Gecko’s updateButton()
+updates one sidebar per window for sidebarAction.
+
+Ladybird opens the global panel for a tab with no options of its
+own. The opening event names the window alone, and closing the
+window’s panel closes that view.
+
+Chromium’s SidePanelService::OpenSidePanelForTab() falls back to
+OpenGlobalExtensionSidePanel(). WebKit’s WebExtensionSidebar::webView()
+shares the window’s view when the tab has no panel path of its own.
+Gecko’s getContextData() inherits settings for sidebarAction.
+
+Ladybird rejects malformed tab and window IDs even when the other ID
+names a valid target. A tab ID that names no tab gets the message
+“No tab with id: N.”, negative or not, and scripts can read it.
+
+Chromium’s OpenSidePanelForTab() and CloseSidePanelForTab() both use
+kTabNotFoundError, which says “id” even for negative IDs. WebKit’s
+sidebarOpen() and sidebarClose() check getTabFromIdentifiers(). Gecko’s
+sidebarAction.open() and close() take no arguments.
+
+Ladybird uses the last-focused browser window for a background page in
+ExtensionTabs::window_id_of(). A toolbar or menu click lets its handler
+open, close, or toggle the sidebar there. Without user input, the
+background page gets the same rejection as any other caller.
+
+In the sources, Gecko uses windowTracker.topWindow for all three
+calls in ext-sidebarAction.js. WebKit uses getTabFromIdentifiers() in
+WebExtensionContext::sidebarToggle(). Chromium takes an explicit target
+in SidePanelOpenFunction::RunFunction().
+
+Ladybird enables the toolbar button when the action is enabled or
+a click would toggle a panel on the selected tab. Without a panel,
+the action can still open its popup or fire onClicked.
+
+In Chromium, ExtensionActionViewModel::IsEnabled() accepts either case.
+ExtensionActionRunner::RunAction() checks the panel first with
+SidePanelService::HasSidePanelActionForTab(). WebKit checks for the
+sidebar in WebExtensionContext::performAction() before the popup or
+click event. Gecko keeps sidebarAction separate from the action in
+ext-browserAction.js, where triggerAction() calls triggerClickOrPopup().
+
+Ladybird accepts a request to open an inactive tab’s own panel and
+waits for tab activation to create the view and send onOpened. Closing
+the queued panel, or losing the last sidebar grant, cancels the request
+without sending either event.
+
+Chromium’s OpenContextualExtensionSidePanel() selects the entry in the
+inactive tab’s registry. ExtensionSidePanelCoordinator sends the opening
+event from OnOpened() once the panel is shown and loaded. WebKit’s
+WebExtensionContext::sidebarOpen() finds a sidebar for the requested tab
+and asks the browser to show it. Gecko’s sidebarAction acts on a window
+and takes no tab ID in open().
+
+Ladybird gives a sidebar the window of the tab that opened it and
+leaves its page out of tabs.query() and windows.getAll(). The Hub
+checks is_exposed_to_webdriver() before placing a view as a tab.
+
+Chromium uses window controllers in TabsQueryFunction::BuildTabList()
+and WindowsGetAllFunction::Run(). Gecko uses tabManager.query() and
+windowManager.getAll(). WebKit enumerates the tabs of open windows in
+WebExtensionContext::tabsQuery() and windowsGetAll().
+
+Ladybird uses the last-focused window for sidebarAction calls from a
+background page. In test-web, each test that loads an extension and
+reports windows acts as a separate UI. So, its background page picks
+the last-focused window among those the test reported. Otherwise a
+parallel test can replace the sidebar before its document loads.
+
+Gecko takes windowTracker.topWindow for open(), close(), and toggle()
+in ext-sidebarAction.js. WebKit uses the active tab of frontmostWindow()
+in WebExtensionContext::getTabFromIdentifiers() for sidebarToggle().
+Chromium needs a tab or window in SidePanelOpenFunction::RunFunction().
+
+Ladybird lets a Manifest V3 extension request sidePanel at runtime.
+Giving it up hides the sidePanel menu entry but leaves any open panel
+and its options in place. A new grant restores access to the same
+options, including a path set in place of the manifest default.
+
+Chromium allows the grant in APIPermissionInfo::supports_optional().
+SidePanelService::GetOptions() uses the manifest as a fallback, and
+RemoveExtensionOptions() runs on unload or uninstall. Neither the
+service nor ExtensionSidePanelManager removes an entry on permission
+changes. ExtensionContextMenuModel::AddSidePanelEntryIfPresent()
+checks the permission each time. Ladybird lets a grant take effect
+in an open window too. Chromium’s manager checks the permission in
+MaybeCreateExtensionSidePanelCoordinator() at setup or extension load.
+
+Ladybird keeps chrome.sidePanel in a page that had it. A call after
+removal throws Chromium’s error because scripts can read it. Chromium’s
+NativeExtensionBindingsSystem::UpdateBindingsForContext() adds APIs
+and BindingAccessChecker::HasAccessOrThrowError() checks each call.
+Gecko’s sidebarAction.onManifestEntry() sets up the sidebar without
+observing permission changes. WebKit’s WebExtension::hasSidePanel()
+checks the permission requested in the manifest.
+
+Ladybird requires user input for sidePanel.open(), but an extension
+can close its panel without input. Chromium checks user_gesture()
+only in SidePanelOpenFunction::RunFunction(). Gecko requires input
+for all three sidebarAction calls in the sidebar_action.json schema.
+
+Ladybird doesn’t grant activeTab on a toolbar click that toggles a
+panel. Chromium’s ExtensionActionRunner::RunAction() returns before
+GrantTabPermissions() for that action.
+
+Ladybird keeps an open global panel visible on a disabled tab, even
+when that tab’s ID opened it. Chromium’s OnPanelOptionsChanged()
+updates only the matching registry. GetNewActiveKeyOnTabChanged()
+can still select the global entry when the user switches tabs.
+
+Ladybird cancels queued opens when an extension loses its last
+sidebar grant. Selecting a tab can still restore its own document
+or the window’s. An explicit click can toggle a registered panel.
+
+Chromium’s ExtensionSidePanelManager checks the permission when
+creating a coordinator. It keeps that coordinator across permission
+changes. OpenContextualExtensionSidePanel() selects the inactive
+tab’s entry, which MaybeShowEntryOnTabStripModelChanged() can show
+on activation. Ladybird applies the permission change to work the
+extension queued before the Hub created a view.
+
+If there’s no panel to toggle, Ladybird runs the ordinary action.
+Chromium’s ExtensionActionRunner::RunAction() can select a panel
+from its options even when SidePanelCoordinator::Toggle() finds no
+entry. Ladybird keeps the popup or click available in that case.
+
+Gecko’s sidebarAction.open() acts on a window. The browser action
+calls triggerClickOrPopup() independently. WebKit’s sidebarOpen()
+asks the browser to show the panel directly. Its performAction()
+falls back to the popup or click if it can’t toggle the sidebar.
+
+Ladybird reports a panel open once the UI accepts it. Rejecting the
+view sends neither event. Chromium’s ExtensionSidePanelCoordinator
+also waits for the first load in OnOpened(). Its OnClosed() checks
+that it sent the opening event.
+
+Ladybird sends the Hub’s window key with a sidebar request, so moving
+the selected tab can’t redirect the request. Chromium passes the
+chosen window to OpenGlobalExtensionSidePanel(), and Gecko calls
+SidebarController.show() on the window chosen by sidebarAction.open().
+
+Ladybird lets close and toggle cancel a sidebar while the UI is placing
+it. A late reply can’t reopen it or send either event. In Gecko,
+SidebarController._show() unhides the sidebar and sets its command
+before the page loads. So sidebarAction.close() and toggle() can hide it
+right away. Chromium’s SidePanelCoordinator::Toggle() can cancel an
+entry loading in a visible panel.
+
+When the selected tab has no registered panel after permission removal,
+Ladybird hides the other tab’s panel and keeps its document. Chromium’s
+MaybeShowEntryOnTabStripModelChanged() caches the view and closes the
+panel if GetNewActiveKeyOnTabChanged() finds no matching entry in either
+the tab or the window registry.
+
+Ladybird enables a tab’s panel if its first sidePanel.setOptions() call
+omits enabled, even with the global panel disabled. Chromium’s
+SidePanelService::SetOptions() applies the default on insertion.
+GetOptions() returns the tab record as a unit.
+
+These comparisons come from reading the engines’ sources only.
