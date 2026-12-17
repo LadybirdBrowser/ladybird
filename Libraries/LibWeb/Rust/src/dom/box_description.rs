@@ -13,6 +13,7 @@ use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::row_reads::RowSnapshot;
+use crate::painting::paint_read::PaintRow;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use libcompositing_rust::scrolling::{AsyncScrollNodeKind, AsyncScrollNodeStableID};
@@ -210,7 +211,8 @@ pub(crate) fn async_scroll_node_stable_id(
             .filter(|generator| generator.is_element())?;
         (generator, AsyncScrollNodeKind::PseudoElement)
     } else {
-        let element = dom_node_of_row(main_thread, document, &rows, id)
+        let owner = row.scroll_owner(id, |parent| rows.node(parent).map(|row| row.kind));
+        let element = dom_node_of_row(main_thread, document, &rows, owner)
             .filter(|node| node.node_type() == NodeType::ELEMENT_NODE)?;
         (element, AsyncScrollNodeKind::Element)
     };

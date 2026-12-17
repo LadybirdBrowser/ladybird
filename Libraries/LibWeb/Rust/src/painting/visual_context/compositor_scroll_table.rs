@@ -49,7 +49,7 @@ pub(crate) fn compositor_scroll_node_kind(
         Some(CompositorScrollNodeKind::Viewport)
     } else if source.node_generated_for(paintable) != 0 {
         Some(CompositorScrollNodeKind::PseudoElement)
-    } else if source.node_is_element_backed(paintable) {
+    } else if source.node_is_element_backed(source.scroll_owner(paintable)) {
         Some(CompositorScrollNodeKind::Element)
     } else {
         None

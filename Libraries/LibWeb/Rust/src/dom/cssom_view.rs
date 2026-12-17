@@ -231,23 +231,8 @@ pub(crate) fn scroll_position(main_thread: &mut MainThread<'_>, element: NodeRef
     // 8. If the element does not have any associated box, return zero and terminate these steps.
     // NB: A box that is not a scroll container is never scrolled away from its default alignment, even if it keeps a
     //     stored scroll offset from when it was one for restoration when it becomes one again.
-    let Some(host) = host_of(main_thread, element) else {
+    let Some((scroll_offset, effective_zoom)) = scrolling_box_of(main_thread, element) else {
         return 0.0;
-    };
-    let Some(slot) = layout_node(main_thread, host, element) else {
-        return 0.0;
-    };
-    let Some(effective_zoom) = host.read_rows(forced_read(), false, |rows| {
-        style_queries::is_scroll_container(rows, slot)
-            .then(|| (effective_zoom(rows, slot), rows.paintable_row_is_populated(slot)))
-    }) else {
-        return 0.0;
-    };
-    let (effective_zoom, has_committed_box) = effective_zoom;
-    let scroll_offset = if has_committed_box {
-        host.ask(forced_read(), |state| state.arena_mut().row_scroll_offset(slot))
-    } else {
-        CssPixelPoint::default()
     };
 
     // 9. Return the y-coordinate of the scrolling area at the alignment point with the top of the padding edge of the
@@ -295,6 +280,19 @@ fn scroll_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: Layou
         let element_scrolling_area = element_slot
             .filter(|&slot| rows.paintable_row_is_populated(slot))
             .map(|slot| {
+                if let Some(inner) = rows
+                    .fieldset_scroll_box(slot)
+                    .filter(|&inner| rows.paintable_row_is_populated(inner))
+                {
+                    let padding = paintable_geometry::committed_padding(rows, slot);
+                    let extra = if is_width {
+                        padding.left + padding.right
+                    } else {
+                        padding.top + padding.bottom
+                    };
+                    return paintable_geometry::scrollable_overflow_rect(rows, inner)
+                        .map(|rect| unscaled(size_of(rect) + extra, effective_zoom(rows, slot)));
+                }
                 // INTEROP: A text field's scrolling area is that of the box its text scrolls in, grown by the field's
                 //          padding and anything else beside that box.
                 if let Some(scrolling_slot) = scrolling_slot.filter(|&inner| rows.paintable_row_is_populated(inner)) {
@@ -600,9 +598,15 @@ fn scroll_container_of<'a>(
 ) -> Option<(&'a DocumentHost, NodeSlotId, f64, bool)> {
     let host = host_of(main_thread, element)?;
     let slot = layout_node(main_thread, host, element)?;
-    let (effective_zoom, has_committed_box) = host.read_rows(forced_read(), false, |rows| {
-        style_queries::is_scroll_container(rows, slot)
-            .then(|| (effective_zoom(rows, slot), rows.paintable_row_is_populated(slot)))
+    let (slot, effective_zoom, has_committed_box) = host.read_rows(forced_read(), false, |rows| {
+        let scrolling_slot = rows.fieldset_scroll_box(slot).unwrap_or(slot);
+        style_queries::is_scroll_container(rows, scrolling_slot).then(|| {
+            (
+                scrolling_slot,
+                effective_zoom(rows, slot),
+                rows.paintable_row_is_populated(scrolling_slot),
+            )
+        })
     })?;
     Some((host, slot, effective_zoom, has_committed_box))
 }
@@ -2000,7 +2004,16 @@ impl<'a> ScrollBox<'a> {
             let style_node = element.read(&main_thread).core().style_node_id()?;
             let identities = host.row_identities(forced_read());
             match id.kind {
-                AsyncScrollNodeKind::Element => identities.bound_row(style_node)?,
+                AsyncScrollNodeKind::Element => {
+                    let slot = identities.bound_row(style_node)?;
+                    if element.class_id() == NodeClassId::HTMLFieldSetElement {
+                        host.read_rows(forced_read(), false, |rows| {
+                            rows.fieldset_scroll_box(slot).unwrap_or(slot)
+                        })
+                    } else {
+                        slot
+                    }
+                }
                 // NB: Only a synthetic pseudo-element has a box of its own, which its generating element names.
                 AsyncScrollNodeKind::PseudoElement
                     if lookup != ScrollBoxLookup::Committed

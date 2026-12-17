@@ -1101,6 +1101,18 @@ fn reconcile(
             })
             .collect()
     };
+    let fieldset_overflow = if host.data(root).kind.get() == NodeKind::FieldSetBox {
+        dropped
+            .iter()
+            .filter(|row| row.parent == root && row.is_wrapper)
+            .find_map(|row| {
+                let style = host.style(row.slot)?;
+                node_facts::node_is_fieldset_content_wrapper(host.data(row.slot), Some(style))
+                    .then_some((style.overflow_x(), style.overflow_y()))
+            })
+    } else {
+        None
+    };
     let replaced_fragments = drop_list_rows(host, &dropped);
 
     // The list links its rows as the plan does, with the anonymous boxes it had in place of the ones that took them
@@ -1123,6 +1135,12 @@ fn reconcile(
             shape.set_first_child(NodeSlotId::INVALID);
             shape.set_last_child(NodeSlotId::INVALID);
         }
+    }
+    if let Some((x, y)) = fieldset_overflow {
+        let host_calls = host.host_calls();
+        let arena = host.arena_mut();
+        arena.update_layout_style(host_calls, root, |style, _| style.set_overflow(x, y));
+        arena.refresh_has_scroll_offset_flag(root);
     }
     for (&planned_wrapper, &wrapper) in &taken_over {
         host.free_subtree(planned_wrapper);

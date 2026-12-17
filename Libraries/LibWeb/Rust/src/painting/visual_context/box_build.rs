@@ -605,7 +605,7 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
         );
         let scroll_node_index = state_for_descendants.spatial;
         assignment.own_scroll_node_index = scroll_node_index;
-        assignment.node_identity = layout_arena.unique_node_ids().id(slot);
+        assignment.node_identity = layout_arena.unique_node_ids().id(layout_arena.scroll_owner(slot));
         nearest_scroll_like_node_for_descendants = scroll_node_index;
     }
 

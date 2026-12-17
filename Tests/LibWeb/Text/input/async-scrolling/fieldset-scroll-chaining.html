@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .outer {
+        width: 160px;
+        height: 150px;
+        overflow: auto;
+    }
+    .inner {
+        margin: 0;
+        border: 0;
+        padding: 0;
+        width: 120px;
+        height: 100px;
+        overflow: auto;
+        overscroll-behavior-y: contain;
+    }
+    legend {
+        height: 20px;
+    }
+    .inner > div, .outer::after {
+        display: block;
+        content: "";
+        height: 300px;
+    }
+</style>
+<div class="outer">
+    <fieldset class="inner"><legend></legend><div></div></fieldset>
+</div>
+<div class="outer">
+    <div class="inner"><div></div></div>
+</div>
+<script>
+    promiseTest(async () => {
+        for (const inner of document.querySelectorAll(".inner")) {
+            const outer = inner.parentElement;
+            inner.scrollTop = inner.scrollHeight;
+            const end = inner.scrollTop;
+            for (const behavior of ["contain", "auto", "none"]) {
+                outer.scrollTop = 0;
+                inner.style.overscrollBehaviorY = behavior;
+                await animationFrame();
+                await animationFrame();
+                const rect = inner.getBoundingClientRect();
+                await internals.wheelThroughUIProcess(rect.left + 50, rect.top + 50, 0, 50, true, "ongoing");
+                await internals.wheelThroughUIProcess(rect.left + 50, rect.top + 50, 0, 0, true, "ended");
+                await scrollOffsetStopsChanging(() => outer.scrollTop);
+                println(`${inner.localName} ${behavior}: at end ${end > 0 && inner.scrollTop === end}, outer ${outer.scrollTop}`);
+            }
+        }
+    });
+</script>

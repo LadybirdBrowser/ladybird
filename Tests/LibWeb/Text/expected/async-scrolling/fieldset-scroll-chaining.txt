@@ -1,0 +1,6 @@
+fieldset contain: at end true, outer 0
+fieldset auto: at end true, outer 50
+fieldset none: at end true, outer 0
+div contain: at end true, outer 0
+div auto: at end true, outer 50
+div none: at end true, outer 0

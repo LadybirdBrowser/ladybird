@@ -31,7 +31,7 @@ use crate::layout::node_data::{
 };
 use crate::layout::node_facts::ReplacedContentFacts;
 use crate::layout::tree_mutation::HostCalls;
-use crate::painting::paint_read::{GeometryRead, PaintRead};
+use crate::painting::paint_read::{GeometryRead, PaintRead, PaintRow};
 use crate::painting::record::change_ticks::RowPaintChange;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
@@ -2660,14 +2660,19 @@ impl LayoutNodeArena {
         self.with_style_store(|engine| engine.shadow_host_of(element))
     }
 
-    /// What the row is scrolled to: the viewport's row holds the navigable's offset, a
-    /// pseudo-element's box the pseudo-element's, and a row built for an element the element's.
-    /// Every other row holds none, including the generated content inside a pseudo-element's box
-    /// and a pseudo-element's box that has been replaced by another.
+    /// What the row is scrolled to: the viewport's row holds the navigable's offset, a pseudo-element's box the
+    /// pseudo-element's, and a row built for an element the element's. A fieldset's anonymous content box scrolls
+    /// in place of the fieldset, so it holds the fieldset's offset, and the fieldset's own row then holds none. Every
+    /// other row holds none, including the generated content inside a pseudo-element's box and a pseudo-element's
+    /// box that has been replaced by another.
     pub(crate) fn row_scroll_offset(&self, slot: NodeSlotId) -> CssPixelPoint {
         if !self.slot_is_live(slot) {
             return CssPixelPoint::default();
         }
+        if self.data(slot).kind.get() == NodeKind::FieldSetBox && self.fieldset_scroll_box(slot).is_some() {
+            return CssPixelPoint::default();
+        }
+        let slot = self.scroll_owner(slot);
         let data = self.data(slot);
         if data.kind.get() == NodeKind::Viewport {
             return self.viewport_scroll_offset;
@@ -2695,10 +2700,19 @@ impl LayoutNodeArena {
     /// Sets the row's `HasScrollOffset` flag from what it is scrolled to, as a row is stamped,
     /// bound or unbound, and as the offset it holds changes. The viewport's row is measured eagerly
     /// anyway, so it never carries the flag.
-    fn refresh_has_scroll_offset_flag(&mut self, slot: NodeSlotId) {
+    pub(super) fn refresh_has_scroll_offset_flag(&mut self, slot: NodeSlotId) {
         let has_scroll_offset = self.data(slot).kind.get() != NodeKind::Viewport
             && self.row_scroll_offset(slot) != CssPixelPoint::default();
         self.set_node_flag(slot, NodeFlag::HasScrollOffset, has_scroll_offset);
+    }
+
+    fn refresh_fieldset_scroll_flags(&mut self, parent: NodeSlotId, child: NodeSlotId) {
+        if self.node_kind_if_live(parent) == Some(NodeKind::FieldSetBox)
+            && self.live_row(child).is_some_and(|row| row.is_anonymous_scroll_box())
+        {
+            self.refresh_has_scroll_offset_flag(child);
+            self.refresh_has_scroll_offset_flag(parent);
+        }
     }
 
     pub(crate) fn set_writing_suggestion(&mut self, suggestion: Option<PublishedWritingSuggestion>) {
@@ -2729,6 +2743,9 @@ impl LayoutNodeArena {
         while let Some(row) = cursor {
             cursor = self.next_row_sharing_dom_node_with(bound_row, row);
             self.refresh_has_scroll_offset_flag(row);
+            if let Some(inner) = self.fieldset_scroll_box(row) {
+                self.refresh_has_scroll_offset_flag(inner);
+            }
         }
     }
 
@@ -5079,6 +5096,7 @@ impl LayoutNodeArena {
         data.set_style(Some(derived.payloads));
         data.mark();
         self.note_row_style(slot);
+        self.refresh_fieldset_scroll_flags(self.data(slot).parent.get(), slot);
         self.enroll_node_for_replaced_content_facts_sync_if_eligible(slot);
     }
 
@@ -6980,6 +6998,7 @@ impl LayoutNodeArena {
         } else {
             self.write_shape(before).set_previous_sibling(child);
         }
+        self.refresh_fieldset_scroll_flags(parent, child);
     }
 
     pub(crate) fn remove_child(&mut self, parent: NodeSlotId, child: NodeSlotId) {
@@ -7031,6 +7050,7 @@ impl LayoutNodeArena {
         child_data.set_parent(NodeSlotId::INVALID);
         child_data.set_previous_sibling(NodeSlotId::INVALID);
         child_data.set_next_sibling(NodeSlotId::INVALID);
+        self.refresh_fieldset_scroll_flags(parent, child);
     }
 
     pub(crate) fn paint_state(&self) -> &crate::painting::paint_state::PaintState {
@@ -8298,6 +8318,64 @@ mod tests {
                 .destroy_shells_and_invoke_callbacks(&main_thread);
         }
         arena.set_style_engine(crate::css::style::StyleEngineHandle::null());
+    }
+
+    #[test]
+    fn a_rebuilt_fieldset_content_box_starts_with_the_fieldsets_scroll_offset() {
+        use crate::css::css_enums::overflow;
+        use crate::css::css_pixels::CssPixelPoint;
+        use crate::css::style::layout_style::LayoutScratchStyle;
+        use crate::css::style::tree::StyleNodeID;
+
+        let mut arena = LayoutNodeArena::new();
+        let element = StyleNodeID::element(3);
+        let fieldset = arena.allocate(NodeConstructionFacts {
+            style_node: element.raw(),
+            ..test_construction_facts_with_kind(NodeKind::FieldSetBox)
+        });
+        arena.bind_row(fieldset);
+        let offset = CssPixelPoint::new(CssPixels::from_integer(0), CssPixels::from_integer(50));
+        arena.set_element_scroll_offset(element, offset);
+
+        let has_scroll_offset =
+            |arena: &LayoutNodeArena, row| arena.node_flags_if_live(row) & NodeFlag::HasScrollOffset as u32 != 0;
+        let style = LayoutScratchStyle::over_defaults(|style| style.set_overflow(overflow::AUTO, overflow::AUTO));
+        for planned in [false, true] {
+            let taken = planned.then(|| {
+                let slot = arena.allocate_unbound();
+                arena.link_child(fieldset, slot, NodeSlotId::INVALID);
+                arena.allocate_preallocated_row(slot)
+            });
+            let content = arena.allocate_unbound();
+            arena.stamp_anonymous_box(
+                content,
+                NodeKind::BlockContainer,
+                DerivedStyleRecord {
+                    record: 7,
+                    payloads: style.style(),
+                },
+            );
+            if let Some(taken) = taken {
+                arena.give_back_planned_row(content, taken, false);
+            } else {
+                arena.link_child(fieldset, content, NodeSlotId::INVALID);
+            }
+
+            assert_eq!(arena.row_scroll_offset(content), offset);
+            assert!(has_scroll_offset(&arena, content));
+            assert!(!has_scroll_offset(&arena, fieldset));
+
+            arena.unlink_child(fieldset, content);
+            assert_eq!(arena.row_scroll_offset(fieldset), offset);
+            assert!(has_scroll_offset(&arena, fieldset));
+            assert!(!has_scroll_offset(&arena, content));
+            arena
+                .free_subtree(content)
+                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+        }
+        arena
+            .free_subtree(fieldset)
+            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
     }
 
     #[test]

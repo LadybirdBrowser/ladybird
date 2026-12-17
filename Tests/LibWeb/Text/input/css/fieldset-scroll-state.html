@@ -1,0 +1,51 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    fieldset {
+        container-type: scroll-state;
+        overflow: auto;
+        height: 100px;
+        border: 0;
+        padding: 0;
+    }
+    #target {
+        height: 300px;
+        --up: no;
+        --down: no;
+        --direction: none;
+        @container scroll-state(scrollable: top) {
+            --up: yes;
+        }
+        @container scroll-state(scrollable: bottom) {
+            --down: yes;
+        }
+        @container scroll-state(scrolled: top) {
+            --direction: up;
+        }
+        @container scroll-state(scrolled: bottom) {
+            --direction: down;
+        }
+    }
+</style>
+<fieldset id="scroller"><div id="target"></div></fieldset>
+<script>
+    promiseTest(async () => {
+        async function report() {
+            await animationFrame();
+            await animationFrame();
+            const style = getComputedStyle(target);
+            const value = name => style.getPropertyValue(name);
+            println(`At ${scroller.scrollTop}: up ${value("--up")}, down ${value("--down")}, scrolled ${value("--direction")}`);
+        }
+
+        await report();
+        scroller.scrollBy(0, 200);
+        await report();
+        scroller.style.display = "grid";
+        await report();
+        scroller.scrollBy(0, -50);
+        await report();
+        scroller.style.display = "block";
+        await report();
+    });
+</script>

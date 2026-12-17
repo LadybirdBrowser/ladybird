@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/fieldset-wheel-scroll-ref.html">
+<style>
+    .scroller {
+        margin: 0;
+        border: 0;
+        padding: 0;
+        width: 100px;
+        height: 100px;
+        overflow: auto;
+        scrollbar-width: none;
+    }
+    fieldset.scroller {
+        height: 120px;
+    }
+    legend {
+        padding: 0;
+        width: 100%;
+        height: 20px;
+        background: blue;
+    }
+    .content {
+        border-block: 50px solid red;
+        height: 100px;
+        background: green;
+    }
+</style>
+<fieldset class="scroller">
+    <legend></legend>
+    <div class="content"></div>
+</fieldset>
+<div class="scroller"><div class="content"></div></div>
+<script>
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+
+    async function checkOffset(scroller, expected) {
+        const deadline = performance.now() + 3000;
+        const presented = () => internals.compositorScrollState(scroller).scrollOffset.y;
+        while (scroller.scrollTop !== expected || presented() !== expected) {
+            if (performance.now() >= deadline) {
+                document.body.append(`${scroller.localName}: expected ${expected}, got ${scroller.scrollTop}, compositor ${presented()}`);
+                return;
+            }
+            await frame();
+        }
+    }
+
+    window.onload = async () => {
+        await frame();
+        await frame();
+        for (const scroller of document.querySelectorAll(".scroller")) {
+            await checkOffset(scroller, 0);
+            const content = scroller.lastElementChild;
+            const top = content.getBoundingClientRect().top;
+            const y = scroller.getBoundingClientRect().top + 50;
+            internals.beginInputTrace();
+            await internals.wheelThroughUIProcess(50, y, 0, 50, true);
+            await checkOffset(scroller, 50);
+            const trace = internals.takeInputTrace();
+            if (!trace.some(record => record.decision === "default-action-performed-by-compositor"))
+                document.body.append(`${scroller.localName}: wheel missed the compositor`);
+
+            scroller.style.width = "120px";
+            await frame();
+            await frame();
+            await checkOffset(scroller, 50);
+            const shift = top - content.getBoundingClientRect().top;
+            if (shift !== 50)
+                document.body.append(`${scroller.localName}: content moved by ${shift}px`);
+        }
+        document.documentElement.classList.remove("reftest-wait");
+    };
+</script>

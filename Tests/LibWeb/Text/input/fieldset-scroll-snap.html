@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    .scroller {
+        margin: 0;
+        border: 0;
+        padding: 0;
+        height: 100px;
+        overflow: auto;
+        scroll-snap-type: y mandatory;
+        scroll-padding-top: 10px;
+    }
+    legend {
+        height: 20px;
+    }
+    .scroller > div {
+        height: 100px;
+        scroll-snap-align: start;
+    }
+</style>
+<fieldset class="scroller"><legend></legend><div></div><div></div><div></div></fieldset>
+<div class="scroller"><div></div><div></div><div></div></div>
+<script>
+    test(() => {
+        for (const scroller of document.querySelectorAll(".scroller")) {
+            scroller.scrollTop = 75;
+            println(`${scroller.localName} snap: ${scroller.scrollTop}`);
+            scroller.style.scrollPaddingTop = "20px";
+            scroller.scrollTop = 75;
+            println(`${scroller.localName} changed padding: ${scroller.scrollTop}`);
+            scroller.style.scrollSnapType = "none";
+            scroller.scrollTop = 75;
+            println(`${scroller.localName} no snap: ${scroller.scrollTop}`);
+        }
+    });
+</script>

@@ -38,7 +38,8 @@ use crate::painting::ffi::{
     render_state_paintable_scrollable_overflow, render_state_sticky_device_offset,
 };
 use crate::painting::host::FfiSnapAreaIdentity;
-use crate::painting::style_queries::is_sticky_position;
+use crate::painting::paint_read::{PaintRead, PaintRow};
+use crate::painting::style_queries::{self, is_sticky_position};
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost, RenderWait};
 use crate::stage::MainThread;
 
@@ -172,7 +173,11 @@ fn scrolling_box_of(
             .bound_viewport_row()
             .filter(|&row| identities.shell_facts(row).is_some());
     }
-    row_of(host, read, style_node_id(main_thread, element)).filter(|&row| is_scroll_container(host, read, row))
+    let row = row_of(host, read, style_node_id(main_thread, element))?;
+    host.read_rows(read, false, |rows| {
+        let scrolling_box = rows.fieldset_scroll_box(row).unwrap_or(row);
+        style_queries::is_scroll_container(rows, scrolling_box).then_some(scrolling_box)
+    })
 }
 
 // https://drafts.csswg.org/css-conditional-5/#stuck
@@ -380,7 +385,8 @@ pub(crate) fn did_scroll_relatively(
         if node.generated_for != 0 {
             return;
         }
-        element = dom_node_of_row(main_thread, document, &rows, row).filter(|node| node.is_element());
+        let owner = node.scroll_owner(row, |parent| rows.node(parent).map(|row| row.kind));
+        element = dom_node_of_row(main_thread, document, &rows, owner).filter(|node| node.is_element());
         if element.is_none() {
             return;
         }
