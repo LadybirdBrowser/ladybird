@@ -1608,6 +1608,10 @@ impl ElementCore {
         self.qualified_name().parts().local_name_facts() & qualified_name::LOCAL_NAME_IS_BDI != 0
     }
 
+    pub(crate) fn may_have_value_or_checked_attribute(&self) -> bool {
+        self.data.attribute_name_facts() & qualified_name::LOCAL_NAME_IS_READ_BY_INPUT_RESET != 0
+    }
+
     pub(crate) fn may_have_dir_attribute(&self) -> bool {
         self.data.attribute_name_facts() & qualified_name::LOCAL_NAME_IS_DIR != 0
     }
@@ -1889,6 +1893,28 @@ mod tests {
             attributes[1].value().units(),
             ak::Utf16StringUnits::Ascii(b"")
         ));
+    }
+
+    #[test]
+    fn input_reset_reads_attribute_names_even_on_a_shared_list() {
+        let input = || ElementCore::for_test(QualifiedNameField::for_test("input", None));
+        let element = input()
+            .with_attributes_for_test(vec![
+                (QualifiedNameField::for_test("class", None), "checked"),
+                (QualifiedNameField::for_test("type", None), "checkbox"),
+                (QualifiedNameField::for_test("name", None), "value"),
+            ])
+            .with_subtree_name_filter_for_test(u64::MAX);
+        assert!(!element.may_have_value_or_checked_attribute());
+
+        for name in ["value", "checked"] {
+            let source = input().with_attributes_for_test(vec![(QualifiedNameField::for_test(name, None), "")]);
+            let shared = source.data().share().unwrap();
+            let other = input();
+            other.data().adopt(&shared);
+            shared.release(&mut MainThread::for_test());
+            assert!(other.may_have_value_or_checked_attribute());
+        }
     }
 
     #[test]
