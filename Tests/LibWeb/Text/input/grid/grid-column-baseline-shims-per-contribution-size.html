@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<link rel="stylesheet" href="../../../Ref/data/fonts/ahem.css">
+<style>
+.grid {
+    display: inline-grid;
+    writing-mode: vertical-rl;
+    text-orientation: sideways;
+    grid-template-columns: auto;
+    justify-items: baseline;
+    font: 20px/1 Ahem;
+}
+</style>
+<div style="writing-mode: vertical-rl">
+<div class="grid" id="min" style="inline-size: min-content"><div>X X X X X</div><div>X X X X X X X X X X</div></div>
+<div class="grid" id="none" style="inline-size: max-content; justify-items: start"><div>X X X X X</div><div>X X X X X X X X X X</div></div>
+</div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        await document.fonts.ready;
+        for (const grid of document.querySelectorAll(".grid")) {
+            const rect = grid.getBoundingClientRect();
+            const items = [...grid.children].map(item => {
+                const itemRect = item.getBoundingClientRect();
+                return `${itemRect.left - rect.left},${itemRect.top - rect.top} ${itemRect.width}x${itemRect.height}`;
+            });
+            println(`${grid.id}: ${rect.width}x${rect.height} ${items.join(" | ")}`);
+        }
+        done();
+    });
+</script>

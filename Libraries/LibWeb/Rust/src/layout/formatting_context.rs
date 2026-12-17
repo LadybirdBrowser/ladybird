@@ -3297,7 +3297,7 @@ fn result_in_parent_frame(
     result
 }
 
-fn orthogonal_flow_baselines(
+pub(crate) fn orthogonal_flow_baselines(
     baselines: DerivedBaselines,
     content_block_size: CssPixels,
     pass: &LayoutPass<'_>,
@@ -3395,7 +3395,7 @@ fn distance_from_alphabetic_to_dominant_baseline(style: StyleValues<'_>) -> CssP
 }
 
 /// Whether the lines of a box with `style` have the central baseline as their dominant one, rather than the alphabetic.
-fn dominant_baseline_is_central(style: StyleValues<'_>) -> bool {
+pub(crate) fn dominant_baseline_is_central(style: StyleValues<'_>) -> bool {
     matches!(
         style.writing_mode(),
         writing_mode::VERTICAL_RL | writing_mode::VERTICAL_LR
