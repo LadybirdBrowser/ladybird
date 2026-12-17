@@ -22,7 +22,7 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call_function_object, get_prototype_from_constructor};
 use crate::runtime::async_generator_request::AsyncGeneratorRequest;
 use crate::runtime::completion::{Completion, CompletionType, Must, ThrowCompletionOr};
-use crate::runtime::generator_object::GeneratingFunction;
+use crate::runtime::function_object::FunctionObject;
 use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::native_function::NativeFunction;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
@@ -71,13 +71,13 @@ impl AsyncGenerator {
     pub fn create(
         vm: &Vm,
         realm: Gc<Realm>,
-        generating_function: GeneratingFunction,
+        generating_function: Gc<FunctionObject>,
         execution_context: OwnedExecutionContext,
     ) -> Gc<AsyncGenerator> {
         // 2. Let _generator_ be ? OrdinaryCreateFromConstructor(_functionObject_, *"%AsyncGeneratorPrototype%"*,
         //    « [[AsyncGeneratorState]], [[AsyncGeneratorContext]], [[AsyncGeneratorQueue]], [[GeneratorBrand]] »).
         let generating_function_prototype_object =
-            get_prototype_from_constructor(vm, generating_function.as_function_object(), |intrinsics, _| {
+            get_prototype_from_constructor(vm, generating_function, |intrinsics, _| {
                 intrinsics.async_generator_prototype()
             })
             .must();

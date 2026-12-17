@@ -21,38 +21,11 @@ use crate::layout::realm::Realm;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::get_prototype_from_constructor;
 use crate::runtime::completion::{Completion, CompletionType, Must, Throw, ThrowCompletionOr};
-use crate::runtime::ecmascript_function_object::EcmascriptFunctionObject;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::iterator::{BuiltinIteratorNext, BuiltinIteratorStep};
-use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, ObjectMethods};
-use crate::runtime::shared_function_instance_data::FunctionKind;
-
-/// Variant<GC::Ref<ECMAScriptFunctionObject>, GC::Ref<NativeJavaScriptBackedFunction>>: the function whose body a
-/// generator or an async generator runs.
-#[derive(Clone, Copy)]
-pub enum GeneratingFunction {
-    Ecmascript(Gc<EcmascriptFunctionObject>),
-    NativeJavaScriptBacked(Gc<NativeJavaScriptBackedFunction>),
-}
-
-impl GeneratingFunction {
-    pub fn kind(self) -> FunctionKind {
-        match self {
-            GeneratingFunction::Ecmascript(function) => function.kind(),
-            GeneratingFunction::NativeJavaScriptBacked(function) => function.kind(),
-        }
-    }
-
-    pub fn as_function_object(self) -> Gc<FunctionObject> {
-        match self {
-            GeneratingFunction::Ecmascript(function) => function.upcast(),
-            GeneratingFunction::NativeJavaScriptBacked(function) => function.upcast(),
-        }
-    }
-}
 
 /// GeneratorObject::IterationResult: what resuming a generator produced.
 #[derive(Clone, Copy, Debug)]
@@ -126,24 +99,16 @@ impl GeneratorObject {
     pub fn create(
         vm: &Vm,
         realm: Gc<Realm>,
-        generating_function: GeneratingFunction,
+        generating_function: Gc<FunctionObject>,
         execution_context: OwnedExecutionContext,
     ) -> Gc<GeneratorObject> {
-        let kind = generating_function.kind();
-
-        let generating_function_prototype_object = if kind == FunctionKind::Async {
-            // We implement async functions by transforming them to generator function in the bytecode
-            // interpreter. However an async function does not have a prototype and should not be
-            // changed thus we hardcode the prototype.
-            realm.intrinsics().generator_prototype()
-        } else {
-            // 1. Let _generator_ be ? OrdinaryCreateFromConstructor(_functionObject_, *"%GeneratorPrototype%"*,
-            //    « [[GeneratorState]], [[GeneratorContext]], [[GeneratorBrand]] »).
-            get_prototype_from_constructor(vm, generating_function.as_function_object(), |intrinsics, _| {
+        // 2. Let _gen_ be ? OrdinaryCreateFromConstructor(_funcObj_, *"%GeneratorPrototype%"*,
+        //    « [[GeneratorState]], [[GeneratorContext]], [[GeneratorBrand]] »).
+        let generating_function_prototype_object =
+            get_prototype_from_constructor(vm, generating_function, |intrinsics, _| {
                 intrinsics.generator_prototype()
             })
-            .must()
-        };
+            .must();
 
         realm.create_object(vm, |_| {
             GeneratorObject::new(

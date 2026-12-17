@@ -11,6 +11,7 @@ use core::ptr::NonNull;
 use ak::ScopeGuard;
 
 use super::vm::Vm;
+use crate::ast::FunctionKind;
 use crate::bytecode::dump_options::should_dump_bytecode;
 use crate::bytecode::executable::Executable;
 use crate::gc::root::Root;
@@ -20,10 +21,13 @@ use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
 use crate::layout::function_object::EcmascriptFunctionObject;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::runtime::async_function_driver_wrapper::AsyncFunctionDriverWrapper;
+use crate::runtime::async_generator::AsyncGenerator;
 use crate::runtime::completion::{Completion, Throw, ThrowCompletionOr};
 use crate::runtime::environment::Environment;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
+use crate::runtime::generator_object::GeneratorObject;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::promise::Promise;
 use crate::runtime::source_text_module::SourceTextModule;
@@ -212,6 +216,44 @@ impl Vm {
         if let Some(debugger) = self.debugger() {
             debugger.did_finish_bytecode_execution();
         }
+    }
+
+    /// Runs a JavaScript function, including a builtin written in JavaScript, in its call's frame.
+    pub(crate) fn run_function_body(&self, executable: Gc<Executable>, kind: FunctionKind) -> ThrowCompletionOr<Value> {
+        let context = self.running_execution_context_ref();
+        let result = self.run_executable(NonNull::from(context), executable, 0);
+        if kind == FunctionKind::Normal {
+            return result.map_err(Throw::new);
+        }
+
+        let realm = self.current_realm().expect("a function runs in a realm");
+        if kind == FunctionKind::Async {
+            return Ok(Value::from_object(AsyncFunctionDriverWrapper::start(
+                self, realm, result,
+            )));
+        }
+
+        // A generator runs up to its initial yield. Any exception in the parameters leaves the call directly.
+        result.map_err(Throw::new)?;
+        let function = context
+            .function
+            .get()
+            .expect("a generator runs in its function's frame");
+        if kind == FunctionKind::AsyncGenerator {
+            return Ok(Value::from_object(AsyncGenerator::create(
+                self,
+                realm,
+                function,
+                context.copy(),
+            )));
+        }
+        debug_assert!(kind == FunctionKind::Generator);
+        Ok(Value::from_object(GeneratorObject::create(
+            self,
+            realm,
+            function,
+            context.copy(),
+        )))
     }
 
     /// Resumes the running context of a generator or async function after a yield or await.

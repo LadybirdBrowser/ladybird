@@ -355,7 +355,8 @@ the return value slot. `run_executable()` enters compiled code at the resume ent
 executable has code with one there, and interprets the continuation otherwise.
 
 Generators and async generators suspend at an initial `Yield` before the body runs. An async
-function runs in its call's frame until it first awaits.
+function runs in its call's frame until an await schedules a job. Its `AsyncFunctionDriverWrapper`
+keeps a copy of that frame for all subsequent resumptions.
 
 ### 4.2 Exception handlers
 

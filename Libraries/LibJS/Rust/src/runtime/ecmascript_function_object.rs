@@ -28,16 +28,13 @@ use crate::layout::member::NullableMember;
 use crate::layout::object::{IndexedStorageKind, Object};
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{create_unmapped_arguments_object, new_call_environment};
-use crate::runtime::async_function_driver_wrapper::AsyncFunctionDriverWrapper;
-use crate::runtime::async_generator::AsyncGenerator;
 use crate::runtime::class_field_definition::{ClassElementName, ClassFieldDefinition};
-use crate::runtime::completion::{Must, Throw, ThrowCompletionOr};
+use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_environment::FunctionEnvironment;
 use crate::runtime::function_object::{FUNCTION_OBJECT_METHODS, FunctionObject};
 use crate::runtime::function_prototype::FunctionPrototype;
-use crate::runtime::generator_object::{GeneratingFunction, GeneratorObject};
 use crate::runtime::object::{
     MayInterfereWithIndexedPropertyAccess, ObjectMethods, PrivateElement, StackFrameInfo, allocate_object,
 };
@@ -702,7 +699,7 @@ impl EcmascriptFunctionObject {
         }
 
         // 6. Let result be Completion(OrdinaryCallEvaluateBody(F, argumentsList)).
-        let result = function.ordinary_call_evaluate_body(vm, callee_context);
+        let result = function.ordinary_call_evaluate_body(vm);
 
         // 7. Remove calleeContext from the execution context stack and restore callerContext as the running execution context.
         vm.pop_execution_context();
@@ -774,7 +771,7 @@ impl EcmascriptFunctionObject {
         let constructor_env = callee_context.lexical_environment.get();
 
         // 8. Let result be Completion(OrdinaryCallEvaluateBody(F, argumentsList)).
-        let result = function.ordinary_call_evaluate_body(vm, callee_context);
+        let result = function.ordinary_call_evaluate_body(vm);
 
         // 9. Remove calleeContext from the execution context stack and restore callerContext as the running execution context.
         vm.pop_execution_context();
@@ -987,47 +984,11 @@ impl EcmascriptFunctionObject {
 
     // 10.2.1.4 OrdinaryCallEvaluateBody ( F, argumentsList ), https://tc39.es/ecma262/#sec-ordinarycallevaluatebody
     // 15.8.4 Runtime Semantics: EvaluateAsyncFunctionBody, https://tc39.es/ecma262/#sec-runtime-semantics-evaluatefunctionbody
-    fn ordinary_call_evaluate_body(&self, vm: &Vm, context: &ExecutionContext) -> ThrowCompletionOr<Value> {
+    fn ordinary_call_evaluate_body(&self, vm: &Vm) -> ThrowCompletionOr<Value> {
         // NB: The function was compiled before the call, but its code may have been flushed since (see
         //     `bytecode::flushing`), as nothing held it while the call allocated.
         let executable = self.compiled_executable(vm)?;
-        let result = vm.run_executable(NonNull::from(context), executable, 0);
-
-        // NOTE: Running the bytecode should eventually return a completion.
-        // Until it does, we assume "return" and include the undefined fallback from the call site.
-        if self.kind() == FunctionKind::Normal {
-            return result.map_err(Throw::new);
-        }
-
-        // NB: The context is the running one, so its realm is the current realm.
-        let realm = vm.current_realm().expect("a function runs in a realm");
-        if self.kind() == FunctionKind::Async {
-            return Ok(Value::from_object(AsyncFunctionDriverWrapper::start(
-                vm,
-                realm,
-                GeneratingFunction::Ecmascript(self.as_ecmascript_function_gc()),
-                context,
-                result,
-            )));
-        }
-        result.map_err(Throw::new)?;
-
-        if self.kind() == FunctionKind::AsyncGenerator {
-            return Ok(Value::from_object(AsyncGenerator::create(
-                vm,
-                realm,
-                GeneratingFunction::Ecmascript(self.as_ecmascript_function_gc()),
-                context.copy(),
-            )));
-        }
-
-        debug_assert!(self.kind() == FunctionKind::Generator);
-        Ok(Value::from_object(GeneratorObject::create(
-            vm,
-            realm,
-            GeneratingFunction::Ecmascript(self.as_ecmascript_function_gc()),
-            context.copy(),
-        )))
+        vm.run_function_body(executable, self.kind())
     }
 
     pub fn set_name(&self, vm: &Vm, name: &Utf16FlyString) {

@@ -223,14 +223,57 @@ describe("async functions run in their call until they first await", () => {
         expect(settle(guarded(Promise.resolve()))).toEqual({ value: "resolved" });
     });
 
-    test("show up once in stack traces before their first await", () => {
-        async function listsItselfOnce() {
-            const stack = new Error().stack;
+    test("show up once in stack traces before and after each await", () => {
+        const listsItselfOnce = new Function(`return async function listsItselfOnce(pending) {
+            const stacks = [new Error().stack];
             await 0;
-            return stack;
+            stacks.push(new Error().stack);
+            await pending;
+            stacks.push(new Error().stack);
+            return stacks;
+        }`)();
+        const check = () => {
+            let resolve;
+            const pending = new Promise(r => (resolve = r));
+            const result = listsItselfOnce(pending);
+            runQueuedPromiseJobs();
+            gc();
+            resolve();
+            const { value } = settle(result);
+            expect(value).toHaveLength(3);
+            for (const stack of value)
+                expect(stack.split("\n").filter(line => line.includes("listsItselfOnce"))).toHaveLength(1);
+        };
+        jit.prepare(listsItselfOnce);
+        check();
+        compile(listsItselfOnce, () => listsItselfOnce(1));
+        check();
+    });
+
+    test("a throwing promise constructor getter resumes the first await synchronously in the same frame", () => {
+        const steps = [];
+        async function catchInPlace(promise) {
+            try {
+                await promise;
+            } catch (error) {
+                steps.push(error);
+                const stack = new Error().stack;
+                await 0;
+                steps.push("resumed");
+                return stack;
+            }
         }
-        const { value } = settle(listsItselfOnce());
-        expect(value.split("\n").filter(line => line.includes("listsItselfOnce"))).toHaveLength(1);
+        const promise = Promise.resolve();
+        Object.defineProperty(promise, "constructor", {
+            get() {
+                throw "constructor";
+            },
+        });
+        const result = catchInPlace(promise);
+        expect(steps).toEqual(["constructor"]);
+        const { value } = settle(result);
+        expect(steps).toEqual(["constructor", "resumed"]);
+        expect(value.split("\n").filter(line => line.includes("catchInPlace"))).toHaveLength(1);
     });
 });
 

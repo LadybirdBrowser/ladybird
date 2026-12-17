@@ -303,32 +303,6 @@ impl ExecutionContext {
         }
         copy
     }
-
-    /// A copy of the context that runs nothing: an uninitialized frame of the same function, realm, script, and lexical
-    /// and variable environments, with only empty reserved registers. It keeps none of the values the context's frame
-    /// held alive.
-    pub fn copy_without_values(&self) -> OwnedExecutionContext {
-        let copy = OwnedExecutionContext::create(RESERVED_REGISTER_COUNT, 0, 0);
-        copy.function.set(self.function.get());
-        copy.realm_without_function.set(self.realm_without_function.get());
-        copy.script_or_module_without_function
-            .set(self.script_or_module_without_function.get());
-        copy.lexical_environment.set(self.lexical_environment.get());
-        copy.variable_environment_in_frame
-            .set(self.variable_environment_in_frame.get());
-        // NB: The copy holds no private environment: its trace would not visit one, as it is never entered, so the
-        //     private environment of a class whose computed key the context awaits in could be collected while the copy
-        //     still pointed to it.
-        copy.program_counter.set(self.program_counter.get());
-        copy.frame_id.set(self.frame_id.get());
-        copy.caller_is_construct.set(self.caller_is_construct.get());
-        copy.caller_is_derived_construct
-            .set(self.caller_is_derived_construct.get());
-        copy.this_value.set(self.this_value.get());
-        copy.new_target.set(self.new_target.get());
-        copy.executable.set(self.executable.get());
-        copy
-    }
 }
 
 // SAFETY: Visits every cell a frame can reach. Until the frame is initialized only its reserved registers and its
