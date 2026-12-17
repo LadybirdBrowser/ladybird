@@ -3147,8 +3147,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             || {
                 let block_size = self.compute_automatic_block_size_for_block_level_element(
                     sized_child,
-                    self.metrics_of(sized_child)
-                        .available_inner_space_or_constraints_from(available_space),
+                    available_space,
                     constraints,
                     children,
                 );
@@ -4101,8 +4100,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         ) {
             let content_block_size = self.compute_automatic_block_size_for_block_level_element(
                 sized_child,
-                self.cells_laid_out_here(sized_child)
-                    .available_inner_space_or_constraints_from(available_space),
+                available_space,
                 constraints,
                 children,
             );
@@ -5646,8 +5644,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         if sizes_to_contents {
             let size = self.compute_automatic_block_size_for_block_level_element(
                 sized_child,
-                self.metrics_of(sized_child)
-                    .available_inner_space_or_constraints_from(available_space_for_block_size_resolution),
+                available_space_for_block_size_resolution,
                 input.containing_block_constraints,
                 summary_of_children_laid_out_in_this_flow.as_ref(),
             );
@@ -7867,7 +7864,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
         let content_block_size = self.automatic_block_size_for_block_level_element_disregarding_marker(
             sized_child,
-            used.available_inner_space_or_constraints_from(available_space),
+            available_space,
             constraints,
             false,
             children,
@@ -9603,15 +9600,21 @@ impl<'pass> BlockFormattingContext<'pass> {
             }
             return CssPixels::default();
         }
-        if facts.creates_block_formatting_context()
-            || style.display().is_flex_inside()
-            || style.display().is_grid_inside()
-            || style.display().is_table_inside()
+        // With a summary of children this flow laid out, we already know the box shares its formatting context.
+        debug_assert!(
+            children.is_none() || formatting_context::formatting_context_type_created_by_box(facts).is_none()
+        );
+        if children.is_none()
+            && (facts.creates_block_formatting_context()
+                || style.display().is_flex_inside()
+                || style.display().is_grid_inside()
+                || style.display().is_table_inside())
         {
+            let metrics = self.metrics_of(sized_child);
             return formatting_context::independent_root_automatic_block_size(
                 &self.sizing(),
-                sizing_context::SizedBox::new(node, &self.metrics_of(sized_child)),
-                available_space,
+                sizing_context::SizedBox::new(node, &metrics),
+                metrics.available_inner_space_or_constraints_from(available_space),
                 constraints,
             );
         }
