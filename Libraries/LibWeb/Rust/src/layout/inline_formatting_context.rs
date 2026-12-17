@@ -3511,16 +3511,14 @@ impl<'context> InlineFormattingContext<'context> {
             }
             remaining -= space.inline_size;
             remaining -= word.inline_size;
-            let mut space = iterator.take_next_item();
             // This space follows a word on the same line, so it survives collapsing.
             if space.is_collapsible_whitespace {
                 line_builder.add_struts_of_inline_boxes_around(node, CssPixels::default());
             }
-            line_builder.append_text_item(&mut space, iterator.prepared_content(), style);
-            let mut word = iterator.take_next_item();
             item_index += 2;
             self.set_current_line_start_offset(item_index, word.offset_in_node);
-            line_builder.append_text_item(&mut word, iterator.prepared_content(), style);
+            line_builder.append_fitting_pair(space, word, prepared, style);
+            iterator.skip_items(2);
         }
     }
 

@@ -965,13 +965,65 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         prepared: &prepared_inline_content::PreparedInlineContent,
         style: StyleValues,
     ) {
-        let glyphs = item.take_glyph_run(prepared);
-        let text_type = glyphs.text_type;
-        let font = glyphs.font;
         self.prepare_to_append_inline_content();
         let line_index = self.ensure_last_line_index();
-        let bidi = self.bidi_for_position(item.bidi_position(prepared));
         let mut line = self.line_mut(line_index);
+        let glyphs = item.take_glyph_run(prepared);
+        let text_type = glyphs.text_type;
+        let edges = item.bidi_inline_box_edges.take();
+        self.add_text_fragment(&mut line, item, prepared, style, glyphs, edges);
+        // https://drafts.csswg.org/css-overflow-4/#block-ellipsis
+        // AD-HOC: Block ellipses displace content at soft wraps. Legacy clamping preserves glyph-based truncation
+        //         inside shaped runs, so only standard clamping keeps these internal opportunities.
+        if self.context().parent.has_line_clamp() && !self.context().parent.clamped_content_is_scrollable_overflow() {
+            let fragment = line.fragments.last_mut().unwrap();
+            let text = fragment.block_ellipsis_text.get_or_insert_default();
+            text.runs.push((item.offset_in_node + item.length_in_node, text_type));
+            text.soft_wrap_offsets.extend(item.soft_wrap_offsets(prepared));
+        }
+        let line_block_length = line.block_length;
+        drop(line);
+        self.max_block_size_on_current_line = self.max_block_size_on_current_line.max(line_block_length);
+    }
+
+    /// The preceding word already started this line. Borrow both items from the queue,
+    /// since neither needs splitting or tracking for a clamp.
+    pub(super) fn append_fitting_pair(
+        &mut self,
+        space: &inline_level_iterator::Item,
+        word: &inline_level_iterator::Item,
+        prepared: &prepared_inline_content::PreparedInlineContent,
+        style: StyleValues,
+    ) {
+        debug_assert!(!self.context().parent.has_line_clamp());
+        let mut line = self.line_mut(self.line_count() - 1);
+        for item in [space, word] {
+            let glyphs = item.glyph_run(prepared).expect("a text item has a glyph run");
+            self.add_text_fragment(
+                &mut line,
+                item,
+                prepared,
+                style,
+                glyphs,
+                item.bidi_inline_box_edges.clone(),
+            );
+        }
+        let line_block_length = line.block_length;
+        drop(line);
+        self.max_block_size_on_current_line = self.max_block_size_on_current_line.max(line_block_length);
+    }
+
+    fn add_text_fragment(
+        &self,
+        line: &mut line_box::LineBoxData,
+        item: &inline_level_iterator::Item,
+        prepared: &prepared_inline_content::PreparedInlineContent,
+        style: StyleValues,
+        glyphs: line_box_fragment::ItemGlyphRun<'_>,
+        edges: Option<Box<bidi::InlineBoxEdges>>,
+    ) {
+        let font = glyphs.font;
+        let bidi = self.bidi_for_position(item.bidi_position(prepared));
         line.add_fragment(
             item.node,
             item.offset_in_node,
@@ -990,20 +1042,8 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             item.trailing_whitespace,
             bidi,
             item.bidi_start_edges_on_left + item.bidi_end_edges_on_left,
-            item.bidi_inline_box_edges.take(),
+            edges,
         );
-        // https://drafts.csswg.org/css-overflow-4/#block-ellipsis
-        // AD-HOC: Block ellipses displace content at soft wraps. Legacy clamping preserves glyph-based truncation
-        //         inside shaped runs, so only standard clamping keeps these internal opportunities.
-        if self.context().parent.has_line_clamp() && !self.context().parent.clamped_content_is_scrollable_overflow() {
-            let fragment = line.fragments.last_mut().unwrap();
-            let text = fragment.block_ellipsis_text.get_or_insert_default();
-            text.runs.push((item.offset_in_node + item.length_in_node, text_type));
-            text.soft_wrap_offsets.extend(item.soft_wrap_offsets(prepared));
-        }
-        let line_block_length = line.block_length;
-        drop(line);
-        self.max_block_size_on_current_line = self.max_block_size_on_current_line.max(line_block_length);
     }
 
     fn bidi_for_position(&self, position: Option<bidi::Position>) -> Option<(bidi::Position, &bidi::Paragraph)> {
