@@ -383,7 +383,8 @@ impl RetainedState {
             }
             // The installation is final: the main thread installs what the render side did, and nothing takes
             // it back.
-            self.assign_element_record(node, record, new_record);
+            let host_facts = self.projection.host_facts(node);
+            self.assign_element_record(node, record, new_record, host_facts.adjustment_facts);
             let reads = slot.boxless_pseudo_read_flags();
             let boxless_reads = |mask| reads & mask != 0;
             if boxless_reads(BoxlessPseudoReads::HOST_EFFECTS) {
@@ -436,7 +437,7 @@ impl RetainedState {
             let composed_by_the_host = owes_an_animation_plan
                 || owes_a_transition_step
                 || old_record.is_animation_overlay()
-                || self.projection.adjustment_facts(node) & bridge::element_adjustment_fact::HAS_ANIMATIONS != 0;
+                || host_facts.adjustment_facts & bridge::element_adjustment_fact::HAS_ANIMATIONS != 0;
             let mut pseudo_elements = super::main_effects::PseudoElementFacts::default();
             rows.push(PublishedStyleDeltaRecord {
                 style_node: node.raw(),
@@ -698,6 +699,7 @@ impl RetainedState {
                 };
                 let new_view = computed::StyleRecordView::of_host_record(installed);
                 let facts = super::main_effects::InstallationFacts {
+                    host_facts,
                     composed_by_the_host,
                     owes_an_animation_plan,
                     owes_a_transition_step,
@@ -823,6 +825,7 @@ impl RetainedState {
         node: StyleNodeID,
         record: &Record,
         new_record: computed::FinalStyleRecordID,
+        adjustment_facts: u32,
     ) {
         self.computed_group_sets.assign_installed_record(node, new_record);
         // The containers the element's descendants ask about are the ones its new record describes.
@@ -831,7 +834,7 @@ impl RetainedState {
         // What its container-relative lengths read of the containers above it is the host's to
         // record, which restyles it when they resize.
         self.note_container_unit_reads(node, record, false);
-        if self.projection.adjustment_facts(node) & bridge::element_adjustment_fact::IS_DOCUMENT_ELEMENT != 0 {
+        if adjustment_facts & bridge::element_adjustment_fact::IS_DOCUMENT_ELEMENT != 0 {
             self.prepare_root_font_metrics_from_record(new_record);
         }
     }
