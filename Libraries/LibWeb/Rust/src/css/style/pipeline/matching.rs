@@ -475,23 +475,42 @@ impl<'a> Matcher<'a> {
     ) -> Result<(), Incomplete> {
         let (scope, family) = (reach.scope, reach.family);
         let index = self.buckets;
+        let projection = self.projection;
+        let is_document_root = projection.parent(node).is_none();
+        // OPTIMIZATION: The element already summarizes every key for_each_dispatch_probe will
+        //               visit. Keep only the sources with at least one bucket it could reach.
+        let dispatch_bloom = facts.dispatch_bloom(is_document_root);
+        let mut sources: SmallVec<[BucketSource<'a>; 8]> = SmallVec::new();
+        let mut combined_bucket_bits = 0;
+        let mut add_source = |source: BucketSource<'a>| {
+            let bits = source.buckets.family(family).key_bits();
+            if bits & dispatch_bloom != 0 {
+                sources.push(source);
+                combined_bucket_bits |= bits;
+            }
+        };
         // https://drafts.csswg.org/css-scoping-1/#shadow-cascading
         // NB: A shadow tree decides with the document's user agent and user sheets, and with its
         //     author sheets as well where it is built from the document's styles.
-        let mut sources: SmallVec<[BucketSource<'_>; 8]> = SmallVec::new();
         match scope {
-            TreeScopeID::DOCUMENT => sources.extend(index.bucket_sources(ScopeGroupID::DOCUMENT, false)),
+            TreeScopeID::DOCUMENT => index
+                .bucket_sources(ScopeGroupID::DOCUMENT, false)
+                .for_each(&mut add_source),
             _ => {
                 if let Some(group) = index.group_of(scope) {
-                    sources.extend(index.bucket_sources(group, false));
+                    index.bucket_sources(group, false).for_each(&mut add_source);
                 }
                 // NB: A tree built from the document's styles stands in for what they were written for, whose host they do
                 //     not name.
                 let non_author = family == Family::Host || !self.state.rules.scope_uses_document_sheets(scope);
-                sources.extend(index.bucket_sources(ScopeGroupID::DOCUMENT, non_author));
+                index
+                    .bucket_sources(ScopeGroupID::DOCUMENT, non_author)
+                    .for_each(&mut add_source);
             }
         }
-        sources.extend(index.user_agent_buckets());
+        if let Some(source) = index.user_agent_buckets() {
+            add_source(source);
+        }
         if sources.is_empty() {
             return Ok(());
         }
@@ -503,8 +522,6 @@ impl<'a> Matcher<'a> {
             self.stamp = 1;
         }
         self.enter_scope(scope, reach.part_exposure);
-        let projection = self.projection;
-        let is_document_root = projection.parent(node).is_none();
         let keys = ElementKeys {
             bloom: element_bloom_of(
                 facts,
@@ -515,32 +532,17 @@ impl<'a> Matcher<'a> {
             tag_is_lowercase: facts.folded_tag().is_none(),
         };
         // NB: Each source is asked for the same keys, which are read from the element and hashed once.
-        let mut combined_bucket_bits: u64 = 0;
-        for source in &sources {
-            combined_bucket_bits |= source.buckets.family(family).key_bits();
-        }
-        if combined_bucket_bits == 0 {
-            return Ok(());
-        }
         let mut probes: SmallVec<[(DispatchKey, KeyHash, u64); 16]> = SmallVec::new();
-        let mut probe_bits: u64 = 0;
         projection.for_each_dispatch_probe(facts, is_document_root, |key, _| {
             let bit = crate::css::style::index::dispatch_bloom_bit(key);
             if combined_bucket_bits & bit != 0 {
-                probe_bits |= bit;
                 probes.push((key, Buckets::hash_of(&key), bit));
             }
         });
-        if probe_bits == 0 {
-            return Ok(());
-        }
         let scope_group = self.index.group_of(scope);
         for &source in &sources {
             let buckets = source.buckets.family(family);
             let bucket_bits = buckets.key_bits();
-            if bucket_bits & probe_bits == 0 {
-                continue;
-            }
             for (key, hash, bit) in &probes {
                 if bucket_bits & *bit != 0
                     && let Some(bucket) = buckets.get_hashed(key, *hash)
