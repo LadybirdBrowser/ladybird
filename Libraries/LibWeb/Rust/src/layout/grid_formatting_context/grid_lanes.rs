@@ -256,12 +256,27 @@ impl GridFormattingContext<'_> {
         // NB: An auto-placed item may land in any of the rows it could start in, so for track sizing it shares a
         //     baseline with the items placed in each of them and with every other auto-placed item that could start
         //     there too.
+        // NB: Items that baseline-align in their columns share their baselines the same way. Only align-self records
+        //     a last baseline, so none of them aligns by one.
+        // FIXME: Share the baselines of the items whose block flow runs against the Column axis among themselves, as
+        //        placing them does, and the baselines that depend on the size of each kind of contribution, rather
+        //        than not shimming those items.
         let baselines = if axis.is_column() {
-            Vec::new()
+            self.column_baselines_for_track_sizing()
+                .into_iter()
+                .zip(&self.items)
+                .map(|(baseline, &item)| {
+                    baseline
+                        .filter(|baseline| {
+                            baseline.min_content == baseline.max_content && self.item_column_baseline_group(item) == 0
+                        })
+                        .map(|baseline| baseline.max_content)
+                })
+                .collect()
         } else {
             self.row_first_baselines_for_track_sizing()
         };
-        let mut shared_baselines = self.shared_row_baselines(&baselines);
+        let mut shared_baselines = self.shared_baselines_in_axis(axis, &baselines);
         let last_baselines = if axis.is_column() {
             Vec::new()
         } else {
@@ -374,7 +389,12 @@ impl GridFormattingContext<'_> {
         // NB: Whether an item takes part in baseline alignment can depend on the tracks it spans, so it is checked at
         //     each start an auto-placed item could take.
         let shim_at = |item_index: usize, placed: GridItem, start: usize| {
-            if !self.item_participates_in_row_baseline_alignment(placed) {
+            let participates = if axis.is_column() {
+                self.item_participates_in_column_baseline_alignment(placed)
+            } else {
+                self.item_participates_in_row_baseline_alignment(placed)
+            };
+            if !participates {
                 return None;
             }
             if let Some(last_baseline) = last_baselines.get(item_index).copied().flatten() {
@@ -428,7 +448,7 @@ impl GridFormattingContext<'_> {
                     &mut contribution,
                     item,
                     axis,
-                    shim_at(item_index, item, item.row.max(0) as usize),
+                    shim_at(item_index, item, item.position(axis).max(0) as usize),
                 );
                 result.push(contribution);
                 continue;

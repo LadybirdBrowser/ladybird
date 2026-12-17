@@ -1,0 +1,2 @@
+definite-width: 116px, items at 0px, 16px
+min-width-with-aligned-content: 104px, items at 4px, 0px

@@ -4362,7 +4362,7 @@ impl<'pass> GridFormattingContext<'pass> {
                 continue;
             }
             let mut contribution = self.item_contribution(item, axis, track_count);
-            self.add_baseline_shim(
+            self.add_baseline_shims(
                 &mut contribution,
                 item,
                 axis,
@@ -4401,13 +4401,25 @@ impl<'pass> GridFormattingContext<'pass> {
         axis: Axis,
         shim: Option<CssPixels>,
     ) {
-        let Some(shim) = shim.filter(|&shim| shim > CssPixels::default()) else {
+        self.add_baseline_shims(contribution, item, axis, shim.map(BaselineShims::uniform));
+    }
+
+    fn add_baseline_shims(
+        &self,
+        contribution: &mut ItemContribution,
+        item: GridItem,
+        axis: Axis,
+        shims: Option<BaselineShims>,
+    ) {
+        let Some(shims) =
+            shims.filter(|shims| shims.min_content > CssPixels::default() || shims.max_content > CssPixels::default())
+        else {
             return;
         };
         if !self.item_contributes_to_track_sizing(item, axis) {
             return;
         }
-        contribution.add_baseline_shim(shim);
+        contribution.add_baseline_shims(shims);
     }
 
     // https://drafts.csswg.org/css-grid-2/#algo-content
@@ -4417,48 +4429,104 @@ impl<'pass> GridFormattingContext<'pass> {
     //    specified.
     //    Consider these “shims” as part of the items’ intrinsic size contribution for the purpose of track sizing,
     //    below.
-    /// The shim of each item, by its index, for sizing the columns of a horizontal grid.
-    // FIXME: Shim items in an orthogonal flow too, once their baselines are measured for track sizing. Until then they
-    //        neither take a shim nor push the others' shims.
-    fn column_baseline_shims(&self) -> Vec<CssPixels> {
-        if self.run.pass.frame.is_transposed() {
-            return Vec::new();
-        }
-        // NB: An item in a horizontal writing mode synthesizes its baseline in the Column axis at the left edge of its
-        //     border box, which its left margin puts there.
-        let baselines: Vec<Option<CssPixels>> = self
-            .items
-            .iter()
-            .map(|&item| {
-                (self.item_participates_in_column_baseline_alignment(item)
-                    && !self.item_establishes_orthogonal_flow(item))
-                .then(|| self.cells_of(item).margin_left + item.extra_margin_left)
-            })
-            .collect();
+    /// The shims of each item, by its index, for sizing the columns.
+    fn column_baseline_shims(&self) -> Vec<BaselineShims> {
+        let baselines = self.column_baselines_for_track_sizing();
         if baselines.iter().all(Option::is_none) {
             return Vec::new();
         }
-        let mut shared_baselines: Vec<Option<CssPixels>> = vec![None; self.columns.len().max(1)];
+        // NB: The items share their baselines by the column they start in and the baseline-sharing group they are in,
+        //     as they do when they're placed. Where an item's baseline depends on its size, the items share the
+        //     baselines they have at the size of each kind of contribution, and each contribution takes the shim of its
+        //     kind.
+        let group_index = |item: &GridItem| 2 * item.column.max(0) as usize + self.item_column_baseline_group(*item);
+        let mut shared_baselines: Vec<Option<ColumnBaseline>> = vec![None; 2 * self.columns.len().max(1)];
         for (item, baseline) in self.items.iter().zip(&baselines) {
             let Some(baseline) = *baseline else {
                 continue;
             };
-            let column = item.column.max(0) as usize;
-            if shared_baselines.len() <= column {
-                shared_baselines.resize(column + 1, None);
+            let group = group_index(item);
+            if shared_baselines.len() <= group {
+                shared_baselines.resize(group + 1, None);
             }
-            shared_baselines[column] = shared_baselines[column].max(Some(baseline));
+            let shared = &mut shared_baselines[group];
+            *shared = Some(shared.map_or(baseline, |shared| ColumnBaseline {
+                min_content: shared.min_content.max(baseline.min_content),
+                max_content: shared.max_content.max(baseline.max_content),
+            }));
         }
         self.items
             .iter()
             .zip(baselines)
             .map(|(item, baseline)| {
-                baseline.map_or_else(CssPixels::default, |baseline| {
-                    shared_baselines[item.column.max(0) as usize]
-                        .map_or_else(CssPixels::default, |shared| shared - baseline)
-                })
+                let (Some(baseline), Some(shared)) = (baseline, shared_baselines[group_index(item)]) else {
+                    return BaselineShims::default();
+                };
+                BaselineShims {
+                    min_content: shared.min_content - baseline.min_content,
+                    max_content: shared.max_content - baseline.max_content,
+                }
             })
             .collect()
+    }
+
+    /// The baseline of each item that baseline-aligns in its column, by its index, as it is laid out for its
+    /// contributions to the columns.
+    fn column_baselines_for_track_sizing(&self) -> Vec<Option<ColumnBaseline>> {
+        self.items
+            .iter()
+            .map(|&item| {
+                self.item_participates_in_column_baseline_alignment(item)
+                    .then(|| self.column_baseline_for_track_sizing(item))
+            })
+            .collect()
+    }
+
+    /// The distance from the start of the item's grid area to its alignment baseline in the Column axis, as the item is
+    /// laid out for its min-content and max-content contributions to the columns. This is where item_column_baseline()
+    /// finds it once the item is laid out in its area.
+    fn column_baseline_for_track_sizing(&self, item: GridItem) -> ColumnBaseline {
+        let metrics = self.cells_of(item);
+        let collapsed = metrics.uses_collapsing_borders_model;
+        // https://drafts.csswg.org/css-align-3/#synthesize-baseline
+        // NB: In a horizontal container, an item in a horizontal writing mode synthesizes its baseline in the Column
+        //     axis at the left edge of its border box, which its left margin puts there.
+        if !self.run.pass.frame.is_transposed() && !self.item_establishes_orthogonal_flow(item) {
+            return ColumnBaseline::uniform(metrics.margin_left + item.extra_margin_left);
+        }
+        let max_content_contribution = self.max_content_contribution(item, Axis::Column);
+        let sizing = self.sizing();
+        if sizing.establishes_orthogonal_flow(item.box_) {
+            // NB: The item's baselines lie across its content box, as wide as its contribution, less its margins,
+            //     borders and padding, as placing the item lays it out.
+            let content_block_size = max_content_contribution
+                - item.extra_margin_left
+                - item.extra_margin_right
+                - metrics.margin_left
+                - metrics.margin_right
+                - metrics.border_box_left(collapsed)
+                - metrics.border_box_right(collapsed);
+            if let Some(baseline) = sizing
+                .orthogonal_flow_baselines(
+                    item.box_,
+                    self.intrinsic_contribution_constraints(item, Axis::Column),
+                    content_block_size.max(CssPixels::default()),
+                )
+                .and_then(|baselines| baselines.first)
+            {
+                return ColumnBaseline::uniform(
+                    item.extra_margin_left + metrics.margin_left + metrics.border_box_left(collapsed) + baseline,
+                );
+            }
+        }
+        // https://drafts.csswg.org/css-align-3/#synthesize-baseline
+        // NB: Other items synthesize their baselines at the right edge of their border boxes, which each contribution
+        //     ends, less their right margins.
+        let end_edges = item.extra_margin_right + metrics.margin_right;
+        ColumnBaseline {
+            min_content: self.min_content_contribution(item, Axis::Column) - end_edges,
+            max_content: max_content_contribution - end_edges,
+        }
     }
 
     /// The baseline of each item that baseline-aligns in its row, by its index, as it is laid out for its contribution
@@ -4494,9 +4562,9 @@ impl<'pass> GridFormattingContext<'pass> {
     /// The first baseline of each item that aligns by it in its row, by its index, as it is laid out for its
     /// contribution to the rows.
     fn row_first_baselines_for_track_sizing(&self) -> Vec<Option<CssPixels>> {
-        // FIXME: Shim the rows in a vertical writing mode too, once lines there record their central baseline, which
-        //        the items align by, rather than the alphabetic one.
-        if self.run.pass.frame.is_transposed() {
+        // FIXME: Shim the rows where the items align by their central baselines too, once lines record their central
+        //        baseline, which the items align by, rather than the alphabetic one.
+        if self.rows_align_by_central_baselines() {
             return Vec::new();
         }
         self.items
@@ -4512,7 +4580,7 @@ impl<'pass> GridFormattingContext<'pass> {
     /// The distance from the end of its grid area to the last baseline of each item that aligns by it in its row, by
     /// its index, as it is laid out for its contribution to the rows.
     fn row_last_baselines_for_track_sizing(&self) -> Vec<Option<CssPixels>> {
-        if self.run.pass.frame.is_transposed() {
+        if self.rows_align_by_central_baselines() {
             return Vec::new();
         }
         self.items
@@ -4525,10 +4593,17 @@ impl<'pass> GridFormattingContext<'pass> {
             .collect()
     }
 
-    /// The largest of `baselines` among the items that start in each row, by its index. An item auto-placed in grid
-    /// lanes has no row of its own yet, and shares none.
-    fn shared_row_baselines(&self, baselines: &[Option<CssPixels>]) -> Vec<Option<CssPixels>> {
-        let mut shared_baselines: Vec<Option<CssPixels>> = vec![None; self.rows.len().max(1)];
+    // https://drafts.csswg.org/css-inline-3/#dominant-baseline-property
+    // NB: In a vertical writing mode, the dominant baseline of a grid whose text is not typeset sideways is the central
+    //     one, which the items in its rows align by.
+    fn rows_align_by_central_baselines(&self) -> bool {
+        self.run.pass.frame.is_transposed() && formatting_context::dominant_baseline_is_central(self.container_style)
+    }
+
+    /// The largest of `baselines` among the items that start in each track of `axis`, by its index. An item
+    /// auto-placed in grid lanes has no track of its own yet, and shares none.
+    fn shared_baselines_in_axis(&self, axis: Axis, baselines: &[Option<CssPixels>]) -> Vec<Option<CssPixels>> {
+        let mut shared_baselines: Vec<Option<CssPixels>> = vec![None; self.axis_tracks(axis).len().max(1)];
         for (item, baseline) in self.items.iter().zip(baselines) {
             let Some(baseline) = *baseline else {
                 continue;
@@ -4536,11 +4611,11 @@ impl<'pass> GridFormattingContext<'pass> {
             if item.is_auto_placed_in_grid_lanes {
                 continue;
             }
-            let row = item.row.max(0) as usize;
-            if shared_baselines.len() <= row {
-                shared_baselines.resize(row + 1, None);
+            let track = item.position(axis).max(0) as usize;
+            if shared_baselines.len() <= track {
+                shared_baselines.resize(track + 1, None);
             }
-            let shared = &mut shared_baselines[row];
+            let shared = &mut shared_baselines[track];
             *shared = Some(shared.map_or(baseline, |shared| shared.max(baseline)));
         }
         shared_baselines
@@ -4608,7 +4683,7 @@ impl<'pass> GridFormattingContext<'pass> {
                     &metrics,
                     baseline_set,
                     content_baselines,
-                );
+                ) + self.row_baseline_mirror_shift(item, &metrics, content_baselines, baseline_set);
                 // NB: The item's outer block size contribution ends its grid area, after its min and max block sizes
                 //     apply to the size it was measured at.
                 if baseline_set == formatting_context::BaselineSet::Last {
@@ -6303,6 +6378,33 @@ impl<'pass> GridFormattingContext<'pass> {
         self.container_style.writing_mode() == writing_mode::VERTICAL_LR
     }
 
+    // https://drafts.csswg.org/css-writing-modes-4/#line-orientation
+    // NB: The lines of an item in vertical-lr are mirrored within themselves as they are placed, since their line-over
+    //     side is their block-end side, which moves the alphabetic baselines they give it. Those of an item in the
+    //     grid's own writing mode lie along the grid's Row axis, so they align where the lines put them. A central
+    //     baseline lies midway between the sides of its line, where mirroring leaves it.
+    fn row_baseline_mirror_shift(
+        &self,
+        item: GridItem,
+        metrics: &used_values::RootInputCells,
+        content_baselines: formatting_context::DerivedBaselines,
+        baseline_set: formatting_context::BaselineSet,
+    ) -> CssPixels {
+        if self.rows_align_by_central_baselines()
+            || self.item_style(item).writing_mode() != self.container_style.writing_mode()
+        {
+            return CssPixels::default();
+        }
+        formatting_context::mirror_shift_of_child_baseline(
+            &self.run.pass,
+            item.box_,
+            metrics,
+            content_baselines,
+            baseline_set,
+            formatting_context::ChildBaselineSource::Own,
+        )
+    }
+
     /// The distance from the start of the item's grid area to its first baseline, or from the end of its area to its
     /// last baseline, as the item is laid out in its area.
     fn item_row_baseline(&self, item: GridItem) -> CssPixels {
@@ -6322,7 +6424,7 @@ impl<'pass> GridFormattingContext<'pass> {
                 &metrics,
                 baseline_set,
                 content_baselines,
-            )
+            ) + self.row_baseline_mirror_shift(item, &metrics, content_baselines, baseline_set)
         } else if self.line_under_is_block_start() {
             // https://drafts.csswg.org/css-align-3/#synthesize-baseline
             // NB: The alphabetic baseline is synthesized from the line-under edge of the border box.
@@ -7153,6 +7255,40 @@ pub(crate) enum SpaceDistributionPhase {
     MaxContent,
 }
 
+/// The distance from the start of an item's grid area to its baseline, as the item is laid out at the size of its
+/// min-content and max-content contributions.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct ColumnBaseline {
+    min_content: CssPixels,
+    max_content: CssPixels,
+}
+
+impl ColumnBaseline {
+    fn uniform(baseline: CssPixels) -> Self {
+        Self {
+            min_content: baseline,
+            max_content: baseline,
+        }
+    }
+}
+
+/// The shims an item's contributions take: its minimum and min-content contributions the first, and its max-content
+/// contribution the second.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct BaselineShims {
+    min_content: CssPixels,
+    max_content: CssPixels,
+}
+
+impl BaselineShims {
+    fn uniform(shim: CssPixels) -> Self {
+        Self {
+            min_content: shim,
+            max_content: shim,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct ItemContribution {
     /// Range in the axis's interleaved track-and-gap array, excluding the trailing gap.
@@ -7250,14 +7386,22 @@ impl ItemContribution {
     // INTEROP: Other engines clamp an automatic minimum size to the fixed tracks the item spans with its shim, which
     //          the clamp leaves room for, along with the item's margins, borders and padding.
     fn add_baseline_shim(&mut self, shim: CssPixels) {
+        self.add_baseline_shims(BaselineShims::uniform(shim));
+    }
+
+    // NB: The minimum contribution is based on the item's min-content size, so it takes the same shim.
+    fn add_baseline_shims(&mut self, shims: BaselineShims) {
+        let min_shim = shims.min_content;
         self.minimum = match self.automatic_minimum_clamp {
-            Some(clamp) => (self.minimum + shim).min(clamp.limit).max(clamp.outer_edges + shim),
-            None => self.minimum + shim,
+            Some(clamp) => (self.minimum + min_shim)
+                .min(clamp.limit)
+                .max(clamp.outer_edges + min_shim),
+            None => self.minimum + min_shim,
         };
-        self.min_content += shim;
-        self.limited_min_content += shim;
-        self.max_content += shim;
-        self.limited_max_content += shim;
+        self.min_content += min_shim;
+        self.limited_min_content += min_shim;
+        self.max_content += shims.max_content;
+        self.limited_max_content += shims.max_content;
     }
 
     fn participates_in_intrinsic_sizing(&self, tracks: &[Track<'_>], available: AvailableSize) -> bool {

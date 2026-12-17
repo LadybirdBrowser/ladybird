@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 24 tests
 
-1 Pass
-23 Fail
+12 Pass
+12 Fail
 Fail	.inline-grid 1
 Fail	.inline-grid 2
 Fail	.inline-grid 3
@@ -11,17 +11,17 @@ Fail	.inline-grid 4
 Fail	.inline-grid 5
 Fail	.inline-grid 6
 Pass	.inline-grid 7
-Fail	.inline-grid 8
-Fail	.inline-grid 9
-Fail	.inline-grid 10
-Fail	.inline-grid 11
-Fail	.inline-grid 12
-Fail	.inline-grid 13
-Fail	.inline-grid 14
-Fail	.inline-grid 15
-Fail	.inline-grid 16
-Fail	.inline-grid 17
-Fail	.inline-grid 18
+Pass	.inline-grid 8
+Pass	.inline-grid 9
+Pass	.inline-grid 10
+Pass	.inline-grid 11
+Pass	.inline-grid 12
+Pass	.inline-grid 13
+Pass	.inline-grid 14
+Pass	.inline-grid 15
+Pass	.inline-grid 16
+Pass	.inline-grid 17
+Pass	.inline-grid 18
 Fail	.inline-grid 19
 Fail	.inline-grid 20
 Fail	.inline-grid 21

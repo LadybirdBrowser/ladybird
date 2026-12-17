@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<link rel="stylesheet" href="../../../Ref/data/fonts/ahem.css">
+<style>
+.grid {
+    display: inline-grid;
+    justify-items: baseline;
+    font: 20px/1 Ahem;
+}
+.grid > div {
+    writing-mode: vertical-rl;
+    text-orientation: sideways;
+    height: 80px;
+}
+#definite-width > div {
+    width: 100px;
+}
+#min-width-with-aligned-content > div {
+    min-width: 100px;
+    align-content: end;
+}
+</style>
+<div class="grid" id="definite-width"><div>X</div><div style="font-size: 40px">X</div></div>
+<div class="grid" id="min-width-with-aligned-content"><div>X</div><div style="font-size: 40px">X</div></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        await document.fonts.ready;
+        for (const grid of document.querySelectorAll(".grid")) {
+            const rect = grid.getBoundingClientRect();
+            const items = [...grid.children].map(item => `${item.getBoundingClientRect().left - rect.left}px`);
+            println(`${grid.id}: ${rect.width}px, items at ${items.join(", ")}`);
+        }
+        done();
+    });
+</script>

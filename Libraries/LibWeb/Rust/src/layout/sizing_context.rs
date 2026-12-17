@@ -4082,6 +4082,20 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         formatting_context::ChildRunShape::of_measurement_root(&self.pass, node, root, input)
     }
 
+    /// The baselines of `node`, which establishes an orthogonal flow, across its block axis as this context sees it,
+    /// from the left edge of its content box, as it is laid out for its max-content inline size here and ends up
+    /// `content_block_size` across that axis.
+    pub(crate) fn orthogonal_flow_baselines(
+        &self,
+        node: Node,
+        constraints: ContainingBlockConstraints,
+        content_block_size: CssPixels,
+    ) -> Option<formatting_context::DerivedBaselines> {
+        debug_assert!(self.establishes_orthogonal_flow(node));
+        let scope = intrinsic_sizing::ContentSizingScope::new(&self.pass, node, constraints, None);
+        intrinsic_sizing::baselines_of_orthogonal_flow(self.pass, &scope, constraints, content_block_size)
+    }
+
     /// The baselines of the contents of a box laid out at `inline_size` with an indefinite block size, with the content
     /// block size it lays out to, if its contents are what it lays out to measure its block size.
     pub(crate) fn content_baselines_at_inline_size(
