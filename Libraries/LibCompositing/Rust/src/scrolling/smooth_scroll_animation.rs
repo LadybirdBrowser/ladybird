@@ -14,6 +14,9 @@ pub const MOMENTUM_DISTANCE_SHARE_PER_FRAME: f64 = 0.92;
 pub const MOMENTUM_FRAME_DURATION_IN_SECONDS: f64 = 0.016;
 pub const MAXIMUM_MOMENTUM_DURATION_IN_SECONDS: f64 = 5.0;
 
+// Home and End should feel just as quick on long pages as on short ones.
+const KEYBOARD_SCROLL_DURATION_IN_SECONDS: f64 = 0.15;
+
 // A smooth scroll takes a sixtieth of a second per square root of the pixels it covers along its longer axis.
 const SMOOTH_SCROLL_DURATION_DIVISOR: f64 = 60.0;
 const MAXIMUM_SMOOTH_SCROLL_DURATION_IN_SECONDS: f64 = 1.5;
@@ -24,8 +27,8 @@ const MAXIMUM_WHEEL_SCROLL_DURATION_IN_SECONDS: f64 = 0.2;
 const WHEEL_SCROLL_DISTANCE_COVERED_AT_MAXIMUM_DURATION: f64 = 120.0;
 const WHEEL_SCROLL_DURATION_REDUCTION_PER_PIXEL: f64 = 1.0 / 3600.0;
 
-// A smooth scroll eases with cubic-bezier(0.4, 0, 0, 1), which starts quickly and takes long to settle, and a wheel step
-// with ease-in-out, cubic-bezier(0.42, 0, 0.58, 1). A retargeted scroll changes y1 so that it keeps the speed it had.
+// A smooth scroll eases with cubic-bezier(0.4, 0, 0, 1), which starts quickly and takes long to settle. Keyboard and
+// wheel steps use ease-in-out, cubic-bezier(0.42, 0, 0.58, 1). Retargeting changes y1 to preserve the current speed.
 const SMOOTH_SCROLL_CONTROL_POINTS_X: (f64, f64) = (0.4, 0.0);
 const EASE_IN_OUT_CONTROL_POINTS_X: (f64, f64) = (0.42, 0.58);
 const EASING_CONTROL_POINT_Y2: f64 = 1.0;
@@ -135,6 +138,7 @@ impl SmoothScrollAnimation {
             return Duration::zero();
         }
         let duration_in_seconds = match self.kind {
+            ScrollAnimationKind::Keyboard => KEYBOARD_SCROLL_DURATION_IN_SECONDS,
             ScrollAnimationKind::SmoothScroll => min(
                 horizontal_distance.abs().max(vertical_distance.abs()).sqrt() / SMOOTH_SCROLL_DURATION_DIVISOR,
                 MAXIMUM_SMOOTH_SCROLL_DURATION_IN_SECONDS,
@@ -154,7 +158,9 @@ impl SmoothScrollAnimation {
     fn control_points_x(&self) -> (f64, f64) {
         match self.kind {
             ScrollAnimationKind::SmoothScroll => SMOOTH_SCROLL_CONTROL_POINTS_X,
-            ScrollAnimationKind::Wheel | ScrollAnimationKind::Momentum => EASE_IN_OUT_CONTROL_POINTS_X,
+            ScrollAnimationKind::Keyboard | ScrollAnimationKind::Wheel | ScrollAnimationKind::Momentum => {
+                EASE_IN_OUT_CONTROL_POINTS_X
+            }
         }
     }
 

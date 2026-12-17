@@ -146,7 +146,7 @@ impl ContextState {
         for running_animation in &self.smooth_scroll_animations {
             if running_animation.stable_node_id == stable_node_id
                 && running_animation.is_user_scroll
-                && running_animation.animation.kind() == ScrollAnimationKind::SmoothScroll
+                && running_animation.animation.kind() == ScrollAnimationKind::Keyboard
             {
                 scroll_in_flight_destination = Some(running_animation.animation.destination_offset());
             }
@@ -211,7 +211,7 @@ impl ContextState {
             let animation = &self.smooth_scroll_animations[index];
             if animation.stable_node_id != stable_node_id
                 || !animation.is_user_scroll
-                || animation.animation.kind() != ScrollAnimationKind::SmoothScroll
+                || animation.animation.kind() != ScrollAnimationKind::Keyboard
             {
                 continue;
             }
@@ -223,7 +223,7 @@ impl ContextState {
                 stable_node_id,
                 step_start,
                 destination,
-                ScrollAnimationKind::SmoothScroll,
+                ScrollAnimationKind::Keyboard,
                 scrolls_to_extent,
             );
             return result_of_pan(self.async_scrolling_viewport_rect);
@@ -233,11 +233,7 @@ impl ContextState {
         self.smooth_scroll_animations.push(ActiveSmoothScrollAnimation {
             stable_node_id,
             operation_id,
-            animation: self.user_scroll_animation(
-                current_offset.unwrap(),
-                destination,
-                ScrollAnimationKind::SmoothScroll,
-            ),
+            animation: self.user_scroll_animation(current_offset.unwrap(), destination, ScrollAnimationKind::Keyboard),
             started_at: now,
             is_user_scroll: true,
             heads_to_end_of_scroll_range: scrolls_to_extent,
@@ -247,7 +243,7 @@ impl ContextState {
             stable_node_id,
             step_start,
             destination,
-            ScrollAnimationKind::SmoothScroll,
+            ScrollAnimationKind::Keyboard,
             scrolls_to_extent,
         );
         result_of_pan(self.async_scrolling_viewport_rect)
@@ -257,8 +253,7 @@ impl ContextState {
         let mut snapshot = self.scroll_state_snapshot.clone();
         for running_animation in &self.smooth_scroll_animations {
             // A key continues a keyboard animation, but takes over other animations from the presented offset.
-            if !running_animation.is_user_scroll
-                || running_animation.animation.kind() != ScrollAnimationKind::SmoothScroll
+            if !running_animation.is_user_scroll || running_animation.animation.kind() != ScrollAnimationKind::Keyboard
             {
                 continue;
             }
