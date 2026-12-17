@@ -162,6 +162,7 @@ use super::strings::BorrowedString;
 use super::strings::StringField;
 use super::strings::units_contain_ascii_string;
 use super::strings::units_equal_ascii;
+use super::tree::shadow_including_inclusive_descendants;
 pub use super::xml_serialization::XmlSerializationException;
 use super::xml_serialization::serialize_to_string as xml_serialization_serialize_to_string;
 use crate::html::all_collection;
@@ -881,6 +882,25 @@ pub unsafe fn node_document(cx: impl OnMainThread, this: &NodeCell) -> &NodeCell
 pub fn is_shadow_including_inclusive_ancestor_of(cx: impl OnMainThread, this: &NodeCell, other: &NodeCell) -> bool {
     let (this, other) = (node(cx, this), node(cx, other));
     is_shadow_including_inclusive_descendant_of(other, this)
+}
+
+/// The first shadow-including descendant of the node, in shadow-including tree order, for which the predicate, which
+/// must not change the tree, holds.
+/// https://dom.spec.whatwg.org/#concept-shadow-including-descendant
+///
+/// # Safety
+///
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
+pub unsafe fn find_shadow_including_descendant(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    mut predicate: impl FnMut(&NodeCell) -> bool,
+) -> Option<&NodeCell> {
+    let descendant = shadow_including_inclusive_descendants(node(cx, this))
+        .skip(1)
+        .find(|descendant| predicate(cell_of(this, *descendant)))?;
+    Some(cell_of(this, descendant))
 }
 
 /// The behavior of the direct getter of a tree link of the node, which the engine calls only when it does not follow

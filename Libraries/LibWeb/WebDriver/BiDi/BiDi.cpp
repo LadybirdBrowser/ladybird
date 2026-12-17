@@ -7,10 +7,13 @@
 #include <AK/HashTable.h>
 #include <AK/JsonArray.h>
 #include <LibGC/Function.h>
+#include <LibWeb/ARIA/Roles.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/Navigable.h>
+#include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
@@ -216,6 +219,8 @@ HTML::EnvironmentSettingsObject* web_bidi_active_document_settings(HTML::Navigab
 void web_bidi_lend_preload_scripts(void* context, JSONNodeSteps);
 void web_bidi_complete_command(GC::Function<void(Response)>& on_complete, void* context, JSONCloneSteps);
 void web_bidi_run_activation_notification_steps(HTML::EnvironmentSettingsObject&);
+bool web_bidi_accessibility_attribute(DOM::Node&, bool name, void* context, StringSteps);
+bool web_bidi_content_navigable_id(DOM::Node&, void* context, StringSteps);
 }
 
 bool web_bidi_is_active(ReadonlyBytes event_name)
@@ -256,6 +261,37 @@ HTML::EnvironmentSettingsObject* web_bidi_active_document_settings(HTML::Navigab
     auto& settings = document->relevant_settings_object();
     execution_ready = settings.execution_ready;
     return &settings;
+}
+
+// NB: Part of collect nodes using accessibility attributes: the computed role, or the accessible name, of the element.
+bool web_bidi_accessibility_attribute(DOM::Node& node, bool name, void* context, StringSteps steps)
+{
+    auto& element = as<DOM::Element>(node);
+    if (!name) {
+        auto role = element.role_or_default();
+        if (!role.has_value())
+            return false;
+        auto role_name = ARIA::role_name(*role).to_utf8();
+        steps(context, role_name.bytes());
+        return true;
+    }
+    auto accessible_name = element.accessible_name(element.document());
+    if (accessible_name.is_error())
+        return false;
+    auto utf8_name = accessible_name.value().to_utf8();
+    steps(context, utf8_name.bytes());
+    return true;
+}
+
+bool web_bidi_content_navigable_id(DOM::Node& node, void* context, StringSteps steps)
+{
+    auto* navigable_container = as_if<HTML::NavigableContainer>(node);
+    auto content_navigable = navigable_container ? navigable_container->content_navigable() : nullptr;
+    if (!content_navigable)
+        return false;
+    auto id = navigable_id(*content_navigable);
+    steps(context, id.bytes());
+    return true;
 }
 
 void web_bidi_lend_preload_scripts(void* context, JSONNodeSteps steps)

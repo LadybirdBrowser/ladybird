@@ -31,17 +31,6 @@ static String to_utf8(Utf16View view)
     return view.to_utf8_but_should_be_ported_to_utf16();
 }
 
-RemoteValueSerializationOptions RemoteValueSerializationOptions::from(SerializationOptions const& options)
-{
-    return {
-        .has_max_dom_depth = options.max_dom_depth.has_value(),
-        .max_dom_depth = options.max_dom_depth.value_or(0),
-        .has_max_object_depth = options.max_object_depth.has_value(),
-        .max_object_depth = options.max_object_depth.value_or(0),
-        .include_shadow_tree = options.include_shadow_tree,
-    };
-}
-
 // NB: The id of a realm that is not the realm of a window, which no document names.
 static HashMap<HTML::EnvironmentSettingsObject const*, String>& other_realm_ids()
 {
@@ -142,8 +131,6 @@ using StringSteps = void (*)(void* context, ReadonlyBytes);
 // NB: Called by the Rust bindings, in Bindings/Rust/src/webdriver/bidi.rs, which serialize and deserialize remote
 //     values.
 extern "C" {
-void web_bidi_serialize_node(JSONBuilder&, HTML::EnvironmentSettingsObject&, DOM::Node&, RemoteValueSerializationOptions const&, ResultOwnership);
-
 void web_bidi_realm_id(HTML::EnvironmentSettingsObject&, void* context, StringSteps);
 bool web_bidi_get_shared_id_for_a_node(DOM::Node&, void* context, StringSteps);
 bool web_bidi_window_proxy_navigable_id(HTML::WindowProxy&, void* context, StringSteps);
@@ -151,14 +138,6 @@ u8 web_bidi_collection_kind(Bindings::Wrappable const&);
 u8 web_bidi_node_properties(DOM::Node&, void* context, JSONNodeSteps);
 DOM::Node* web_bidi_shadow_root_of(DOM::Node&);
 DOM::Node* web_bidi_deserialize_shared_reference(Optional<Error>&, HTML::EnvironmentSettingsObject&, ReadonlyBytes shared_id);
-}
-
-JsonValue serialize_node_as_a_remote_value(DOM::Node& node, SerializationOptions const& serialization_options, ResultOwnership ownership_type, HTML::EnvironmentSettingsObject& settings)
-{
-    auto options = RemoteValueSerializationOptions::from(serialization_options);
-    return build_json_value([&](JSONBuilder& builder) {
-        web_bidi_serialize_node(builder, settings, node, options, ownership_type);
-    });
 }
 
 void web_bidi_realm_id(HTML::EnvironmentSettingsObject& settings, void* context, StringSteps steps)

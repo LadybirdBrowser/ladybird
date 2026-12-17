@@ -21,13 +21,13 @@ use crate::bindings::world::BrandedCallContext;
 /// takes them.
 #[derive(Clone, Copy)]
 #[repr(u8)]
-enum NodeListSteps {
+pub(crate) enum NodeListSteps {
     Length = 0,
     Item = 1,
 }
 
 unsafe extern "C" {
-    fn web_dom_node_list_steps(list: NonNull<c_void>, steps: NodeListSteps, index: u32) -> usize;
+    pub(crate) fn web_dom_node_list_steps(list: NonNull<c_void>, steps: NodeListSteps, index: u32) -> usize;
 }
 
 /// The list that the wrapper `this` wraps.

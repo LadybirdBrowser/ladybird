@@ -47,8 +47,6 @@ use super::queries::DOCUMENT_POSITION_FOLLOWING;
 use super::queries::DOCUMENT_POSITION_PRECEDING;
 use super::queries::compare_document_position;
 use super::queries::descendant_text_content;
-use super::rooted_nodes::RootedNodeListCore;
-use super::rooted_nodes::RootedNodes;
 use super::strings::FlyStringField;
 use super::strings::equals_ignoring_ascii_case;
 use super::strings::units_equal;
@@ -234,7 +232,7 @@ impl Expression {
 
     /// Compiles the expression whose text is the WTF-8 `bytes`, resolving each namespace prefix it uses with
     /// `resolve`.
-    fn compile_wtf8<E>(
+    pub fn compile_wtf8<E>(
         bytes: &[u8],
         mut resolve: impl FnMut(ak::Utf16String) -> Result<ak::Utf16FlyString, E>,
     ) -> Result<Self, CompileError<E>> {
@@ -379,61 +377,6 @@ pub unsafe fn version_of_tree(root: &NodeCell) -> u64 {
     // SAFETY: Guaranteed by the caller.
     let (_, root) = unsafe { main_thread_and_node(root) };
     tree_version::later_version(root)
-}
-
-/// The outcome of locating nodes with an XPath expression for WebDriver.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LocateNodesOutcome {
-    Located,
-    /// Evaluating the expression threw a "SyntaxError" DOMException.
-    SyntaxError,
-    /// Evaluating the expression threw another exception.
-    OtherError,
-}
-
-/// Appends the nodes the expression whose UTF-8 text is the `length` bytes at `selector` selects with `context` as the
-/// context node to `result`, in document order, as evaluating it with no resolver for ORDERED_NODE_SNAPSHOT_TYPE does,
-/// for WebDriver's locating nodes using XPath.
-/// https://w3c.github.io/webdriver-bidi/#locate-nodes-using-xpath
-///
-/// # Safety
-///
-/// The node must be live, the bytes live for the call, `result` the core of a DOM::RootedNodeList that lives for the
-/// call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_xpath_locate_nodes(
-    context: &NodeCell,
-    selector: *const u8,
-    length: usize,
-    result: &RootedNodeListCore,
-) -> LocateNodesOutcome {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, context) = unsafe { main_thread_and_node(context) };
-    // SAFETY: The bytes live for the call.
-    let selector = unsafe { ak::slice_from_raw_parts(selector, length) };
-    // SAFETY: The list lives for the call, and nothing else uses it.
-    let mut result = unsafe { RootedNodes::from_core(result) };
-
-    // A prefix has no namespace without a resolver, which throws a "NamespaceError" DOMException.
-    let expression = match Expression::compile_wtf8(selector, |_| Err(())) {
-        Ok(expression) => expression,
-        Err(CompileError::Syntax(_)) => return LocateNodesOutcome::SyntaxError,
-        Err(CompileError::Prefix(..)) => return LocateNodesOutcome::OtherError,
-    };
-    match expression.evaluate_with(&mut main_thread, context, ORDERED_NODE_SNAPSHOT_TYPE) {
-        Ok(Outcome::Nodes { nodes, .. }) => {
-            for node in nodes {
-                // SAFETY: The nodes of the outcome live in the trees of the context node and of its document, which the
-                //         caller keeps alive.
-                result.push(unsafe { NodeRef::from_cell_unchecked(node) });
-            }
-            LocateNodesOutcome::Located
-        }
-        Ok(_) => unreachable!("a node result type selects nodes"),
-        Err(EvaluateError::NotANodeSet) => LocateNodesOutcome::SyntaxError,
-        Err(_) => LocateNodesOutcome::OtherError,
-    }
 }
 
 /// A set of nodes without duplicates. If it isn't sorted, its order means nothing.

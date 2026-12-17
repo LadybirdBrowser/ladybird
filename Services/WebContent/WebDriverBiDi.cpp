@@ -116,15 +116,13 @@ void run_webdriver_bidi_command(PageClient& page_client, u64 command_id, Web::HT
         return;
     }
 
-    if (method.is_one_of("script.evaluate"sv, "script.callFunction"sv, "script.disown"sv, "script.getRealms"sv))
+    if (method.is_one_of("script.evaluate"sv, "script.callFunction"sv, "script.disown"sv, "script.getRealms"sv, "browsingContext.locateNodes"sv))
         return Web::WebDriver::BiDi::run_command(*navigable, method, params, move(on_complete));
     if (method == "browsingContext.captureScreenshot"sv) {
         if (!screenshot_request_id.has_value())
             return on_complete->function()(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnsupportedOperation, "The Browser did not ask for a screenshot"sv));
         return Web::WebDriver::BiDi::capture_screenshot(*navigable, params, *screenshot_request_id, move(on_complete));
     }
-    if (method == "browsingContext.locateNodes"sv)
-        return on_complete->function()(Web::WebDriver::BiDi::locate_nodes(*navigable, params));
     if (method == "input.performActions"sv)
         return Web::WebDriver::BiDi::perform_actions(*navigable, params, move(on_complete));
     if (method == "input.releaseActions"sv)
