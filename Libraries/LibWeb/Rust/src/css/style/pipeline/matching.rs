@@ -51,9 +51,15 @@ impl ElementMatch {
     }
 
     pub(super) fn styles(&self, index: &RuleIndex, target: super::PseudoElementTarget) -> bool {
+        use super::super::publication::pseudo_kind;
         self.pseudo_kind == target.kind
-            && (target.kind != super::super::publication::pseudo_kind::HIGHLIGHT
-                || index.entry_styles_custom_highlight(self.entry, target.name))
+            && match target.kind {
+                pseudo_kind::HIGHLIGHT => index.entry_styles_custom_highlight(self.entry, target.name),
+                kind if pseudo_kind::is_named_view_transition(kind) => {
+                    index.entry_styles_view_transition_name(self.entry, target.name)
+                }
+                _ => true,
+            }
     }
 
     /// Whether the entry styles a pseudo-element.

@@ -1367,11 +1367,43 @@ impl<'a> Selector<'a> {
         }
     }
 
+    /// The name the argument of the pseudo-element this selector ends in gives: the custom highlight name of a
+    /// `::highlight()`, or the view transition name of a named view transition pseudo-element.
     #[must_use]
-    pub fn target_highlight_name_text(self) -> Option<&'a [u16]> {
-        match self.target_highlight()?.value {
-            PseudoElementValue::Identifiers(names) => names.iter().next(),
-            _ => None,
+    pub fn target_name_argument_text(self) -> Option<&'a [u16]> {
+        if let Some(selector) = self.target_highlight() {
+            return match selector.value {
+                PseudoElementValue::Identifiers(names) => names.iter().next(),
+                _ => None,
+            };
+        }
+        match self.target_view_transition_name()?.0 {
+            TransitionNameSelector::Name(name) => Some(name),
+            TransitionNameSelector::Universal => None,
+        }
+    }
+
+    /// The <pt-name-selector> of the named view transition pseudo-element this selector ends in, where it has one, with
+    /// the process style atom of the name it gives.
+    fn target_view_transition_name(self) -> Option<(TransitionNameSelector<'a>, Option<StyleAtomID>)> {
+        self.target_pseudo_element()?;
+        let SimpleSelector::PseudoElement(selector) = self.first_compound().simple_selectors.first()? else {
+            return None;
+        };
+        let PseudoElementValue::TransitionName(argument) = selector.value else {
+            return None;
+        };
+        Some((argument.name?, selector.identifier_identities.first().copied()))
+    }
+
+    /// https://drafts.csswg.org/css-view-transitions-1/#typedef-pt-name-selector
+    /// Whether the named view transition pseudo-element this selector ends in is one whose view transition name is
+    /// `name`: its <pt-name-selector> is `*` or `name`, or it has none.
+    #[must_use]
+    pub fn targets_view_transition_name(self, name: StyleAtomID) -> bool {
+        match self.target_view_transition_name() {
+            Some((TransitionNameSelector::Name(_), identity)) => identity == Some(name),
+            Some((TransitionNameSelector::Universal, _)) | None => true,
         }
     }
 
@@ -1642,7 +1674,8 @@ pub struct PseudoElementSelector<'a> {
     pub pseudo_element: PseudoElementType,
     pub serialized_name: Option<&'a [u16]>,
     pub value: PseudoElementValue<'a>,
-    /// The process style atom of each name in `value`, when it holds identifiers.
+    /// The process style atom of each name in `value`, when it holds identifiers, or of the name of a named view
+    /// transition pseudo-element.
     pub identifier_identities: &'a [StyleAtomID],
 }
 

@@ -138,7 +138,8 @@ impl RecordHeader {
     }
 }
 
-/// The pseudo-element of a kind, with the name its argument gives, as the `::highlight()` of a custom highlight name.
+/// The pseudo-element of a kind, with the name its argument gives: the custom highlight name of a `::highlight()`, or
+/// the view transition name of a named view transition pseudo-element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(in super::super) struct PseudoElementTarget {
     pub(in super::super) kind: u8,
@@ -161,7 +162,7 @@ impl PseudoElementTarget {
     }
 
     pub(in super::super) fn is_custom_highlight(self) -> bool {
-        !self.name.is_none()
+        self.kind == super::super::publication::pseudo_kind::HIGHLIGHT && !self.name.is_none()
     }
 }
 

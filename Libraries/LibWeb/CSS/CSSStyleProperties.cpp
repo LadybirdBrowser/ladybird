@@ -774,7 +774,7 @@ Optional<StyleProperty> CSSStyleProperties::get_direct_property(PropertyNameAndI
                 // it would have for this read alone; a read it answers with none has no value.
                 auto& style_computer = abstract_element.document().style_computer();
                 if (auto pseudo_element = abstract_element.pseudo_element(); pseudo_element.has_value()) {
-                    auto name_argument = abstract_element.is_custom_highlight() ? style_computer.style_engine().intern_atom(abstract_element.name_argument()) : StyleAtomID {};
+                    auto name_argument = abstract_element.name_argument().is_empty() ? StyleAtomID {} : style_computer.style_engine().intern_atom(abstract_element.name_argument());
                     if (auto demanded_pseudo_element = StyleEngine::demanded_pseudo_element(*pseudo_element); demanded_pseudo_element.has_value())
                         transient_style = style_computer.engine_transient_pseudo_element_style(read, abstract_element.element(), *demanded_pseudo_element, name_argument);
                     auto originating_record = abstract_element.element().installed_style().record().value();
