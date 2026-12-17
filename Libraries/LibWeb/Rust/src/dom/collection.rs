@@ -65,6 +65,7 @@ use crate::html::form_owner::is_listed;
 use crate::html::label;
 use crate::html::named_properties;
 use crate::html::option;
+use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::table;
 use crate::stage::MainThread;
@@ -774,7 +775,8 @@ fn matches(main_thread: &MainThread<'_>, collection: &Collection, node: NodeRef)
         CollectionFilter::LabelElements => node.class_id() == NodeClassId::HTMLLabelElement,
         CollectionFilter::ElementsByName => {
             node.class_id().is_a(NodeClassId::HTMLElement)
-                && non_empty_name(main_thread, node).is_some_and(|value| units_equal(value.units(), name().as_units()))
+                && attribute_in_no_namespace(element(), "name")
+                    .is_some_and(|value| units_equal(value.units(), name().as_units()))
         }
         CollectionFilter::AllNamedElements => all_collection::matches_name(main_thread, node, name().as_units()),
         CollectionFilter::NamedElementsOfDocument => {
