@@ -32,7 +32,6 @@ use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Interface, Ref, implementation_of, with_temporary_execution_context_and_callbacks};
 use crate::bindings::interface::{cell_from_abi, report_an_exception};
-use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::{realm_data, wrapper_world_of};
 use crate::bindings::world::with_call_context;
@@ -45,6 +44,7 @@ use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
 use crate::html::message_port::{MessagePort, StructuredSerializeOptions};
 use crate::html::mime_type::MimeType;
+use crate::html::navigable_scrolling::{ScrollBehavior, window_scroll};
 use crate::html::plugin::Plugin;
 use crate::html::structured_serialize::transfer_record::{TransferRecord, TransferRecordRef};
 use crate::html::structured_serialize::{
@@ -518,14 +518,6 @@ pub(crate) use crate::html::window_or_worker_global_scope::{
     set_interval, set_timeout, structured_clone_member as structured_clone, trusted_types_member as trusted_types,
 };
 
-/// The steps of web_html_window_scroll() and web_html_window_scroll_to_coordinates().
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum WindowScroll {
-    Scroll = 0,
-    ScrollBy = 1,
-}
-
 unsafe extern "C" {
     fn web_html_global_scope_set_string(window: *mut c_void, which: GlobalScopeString, value: usize);
     fn web_html_window_stop(window: *mut c_void);
@@ -545,23 +537,6 @@ unsafe extern "C" {
     fn web_html_window_match_media(window: *mut c_void, query: usize) -> *mut c_void;
     fn web_html_window_get_selection(window: *mut c_void) -> *mut c_void;
     fn web_html_window_custom_elements(window: *mut c_void) -> *mut c_void;
-    fn web_html_window_scroll(
-        window: *mut c_void,
-        kind: WindowScroll,
-        behavior: u8,
-        has_left: bool,
-        left: f64,
-        has_top: bool,
-        top: f64,
-        promise: *mut c_void,
-    );
-    fn web_html_window_scroll_to_coordinates(
-        window: *mut c_void,
-        kind: WindowScroll,
-        x: f64,
-        y: f64,
-        promise: *mut c_void,
-    );
     fn web_html_window_request_idle_callback(
         window: *mut c_void,
         callback: *mut c_void,
@@ -773,27 +748,6 @@ pub(crate) fn get_selection(this: &DomEventTarget, _: &BrandedCallContext<'_>) -
     Ok((!selection.is_null()).then(|| unsafe { cell_from_abi(selection) }))
 }
 
-fn scroll_with_options(this: &DomEventTarget, kind: WindowScroll, options: &ScrollToOptions, promise: WebIdlPromise) {
-    // SAFETY: The Window and the promise are live.
-    unsafe {
-        web_html_window_scroll(
-            window_cell(this),
-            kind,
-            options.parent.behavior as u8,
-            options.left.is_some(),
-            options.left.unwrap_or_default(),
-            options.top.is_some(),
-            options.top.unwrap_or_default(),
-            promise.as_ptr().cast(),
-        );
-    }
-}
-
-fn scroll_with_coordinates(this: &DomEventTarget, kind: WindowScroll, x: f64, y: f64, promise: WebIdlPromise) {
-    // SAFETY: The Window and the promise are live.
-    unsafe { web_html_window_scroll_to_coordinates(window_cell(this), kind, x, y, promise.as_ptr().cast()) };
-}
-
 /// https://drafts.csswg.org/cssom-view/#dom-window-scroll
 pub(crate) fn scroll(
     this: &DomEventTarget,
@@ -801,8 +755,15 @@ pub(crate) fn scroll(
     promise: StoredPromise,
     options: ScrollToOptions,
 ) -> WebIdlResult<()> {
-    let promise = promise.raw();
-    scroll_with_options(this, WindowScroll::Scroll, &options, promise);
+    let behavior = options.parent.behavior.into();
+    window_scroll::scroll(
+        window_cell(this),
+        options.left,
+        options.top,
+        behavior,
+        Some(promise),
+        None,
+    );
     Ok(())
 }
 
@@ -814,8 +775,14 @@ pub(crate) fn scroll_coordinates(
     x: f64,
     y: f64,
 ) -> WebIdlResult<()> {
-    let promise = promise.raw();
-    scroll_with_coordinates(this, WindowScroll::Scroll, x, y, promise);
+    window_scroll::scroll(
+        window_cell(this),
+        Some(x),
+        Some(y),
+        ScrollBehavior::Auto,
+        Some(promise),
+        None,
+    );
     Ok(())
 }
 
@@ -826,8 +793,8 @@ pub(crate) fn scroll_by(
     promise: StoredPromise,
     options: ScrollToOptions,
 ) -> WebIdlResult<()> {
-    let promise = promise.raw();
-    scroll_with_options(this, WindowScroll::ScrollBy, &options, promise);
+    let behavior = options.parent.behavior.into();
+    window_scroll::scroll_by(window_cell(this), options.left, options.top, behavior, Some(promise));
     Ok(())
 }
 
@@ -839,8 +806,7 @@ pub(crate) fn scroll_by_coordinates(
     x: f64,
     y: f64,
 ) -> WebIdlResult<()> {
-    let promise = promise.raw();
-    scroll_with_coordinates(this, WindowScroll::ScrollBy, x, y, promise);
+    window_scroll::scroll_by(window_cell(this), Some(x), Some(y), ScrollBehavior::Auto, Some(promise));
     Ok(())
 }
 

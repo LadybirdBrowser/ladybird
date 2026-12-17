@@ -119,12 +119,6 @@ pub extern "C" fn render_state_has_paintable_row(host: &DocumentHost, slot: Node
     })
 }
 
-#[repr(C)]
-pub struct FfiPhysicalOverflowDirections {
-    pub horizontal_axis_is_positive: bool,
-    pub vertical_axis_is_positive: bool,
-}
-
 /// # Safety
 ///
 /// `host` must be a live document host, on its document's thread. The callbacks must remain valid until it is
@@ -304,20 +298,15 @@ pub(crate) fn committed_transform_reference_box(rows: &impl PaintRead, slot: Nod
     ))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_physical_overflow_directions(
+pub(crate) fn physical_overflow_directions(
     host: &DocumentHost,
     paintable: NodeSlotId,
-) -> FfiPhysicalOverflowDirections {
+) -> crate::painting::scrollable_overflow::PhysicalOverflowDirections {
     read_arena(host, node_read(), paintable, |arena, paintable| {
-        let directions = if arena.paintable_row_is_populated(paintable) {
+        if arena.paintable_row_is_populated(paintable) {
             crate::painting::scrollable_overflow::physical_overflow_directions(arena, paintable)
         } else {
             crate::painting::scrollable_overflow::PhysicalOverflowDirections::default()
-        };
-        FfiPhysicalOverflowDirections {
-            horizontal_axis_is_positive: directions.horizontal_axis_is_positive,
-            vertical_axis_is_positive: directions.vertical_axis_is_positive,
         }
     })
 }

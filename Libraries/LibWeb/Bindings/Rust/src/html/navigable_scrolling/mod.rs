@@ -18,6 +18,7 @@ mod perform;
 mod requests;
 pub(crate) mod scroll_into_view;
 mod user_input;
+pub(crate) mod window_scroll;
 
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -87,6 +88,16 @@ pub(crate) enum ScrollBehavior {
     Auto,
     Instant,
     Smooth,
+}
+
+impl From<crate::css::css::ScrollBehavior> for ScrollBehavior {
+    fn from(behavior: crate::css::css::ScrollBehavior) -> Self {
+        match behavior {
+            crate::css::css::ScrollBehavior::Auto => Self::Auto,
+            crate::css::css::ScrollBehavior::Instant => Self::Instant,
+            crate::css::css::ScrollBehavior::Smooth => Self::Smooth,
+        }
+    }
 }
 
 /// The facts of the navigable that its scrolls read, as C++ writes them.

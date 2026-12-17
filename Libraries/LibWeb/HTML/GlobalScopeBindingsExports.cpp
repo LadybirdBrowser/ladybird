@@ -141,11 +141,6 @@ enum class GlobalScopeBoolean : u8 {
     CrossOriginIsolated,
 };
 
-enum class WindowScroll : u8 {
-    Scroll,
-    ScrollBy,
-};
-
 enum class TimerHandlerKind : u8 {
     String,
     Function,
@@ -232,8 +227,6 @@ void web_html_window_set_opener_browsing_context_to_null(DOM::EventTarget*);
 void* web_html_window_get_computed_style(DOM::EventTarget*, DOM::Element*, bool has_pseudo_element, FlatPtr pseudo_element);
 CSS::MediaQueryList* web_html_window_match_media(DOM::EventTarget*, FlatPtr query);
 Selection::Selection* web_html_window_get_selection(DOM::EventTarget*);
-void web_html_window_scroll(DOM::EventTarget*, WindowScroll, u8 behavior, bool has_left, double left, bool has_top, double top, WebIDL::Promise*);
-void web_html_window_scroll_to_coordinates(DOM::EventTarget*, WindowScroll, double x, double y, WebIDL::Promise*);
 u32 web_html_window_request_idle_callback(DOM::EventTarget*, WebIDL::CallbackType*, bool has_timeout, u32 timeout);
 void web_html_window_cancel_idle_callback(DOM::EventTarget*, u32);
 bool web_html_global_scope_request_animation_frame(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, WebIDL::CallbackType*, u32* handle);
@@ -577,26 +570,6 @@ CSS::MediaQueryList* web_html_window_match_media(DOM::EventTarget* target, FlatP
 Selection::Selection* web_html_window_get_selection(DOM::EventTarget* target)
 {
     return as_window(target).get_selection().ptr();
-}
-
-void web_html_window_scroll(DOM::EventTarget* target, WindowScroll kind, u8 behavior, bool has_left, double left, bool has_top, double top, WebIDL::Promise* promise)
-{
-    HTML::ScrollToOptions options;
-    options.behavior = static_cast<Bindings::ScrollBehavior>(behavior);
-    if (has_left)
-        options.left = left;
-    if (has_top)
-        options.top = top;
-    if (kind == WindowScroll::Scroll)
-        return as_window(target).scroll(options, promise);
-    as_window(target).scroll_by(options, promise);
-}
-
-void web_html_window_scroll_to_coordinates(DOM::EventTarget* target, WindowScroll kind, double x, double y, WebIDL::Promise* promise)
-{
-    if (kind == WindowScroll::Scroll)
-        return as_window(target).scroll(x, y, promise);
-    as_window(target).scroll_by(x, y, promise);
 }
 
 u32 web_html_window_request_idle_callback(DOM::EventTarget* target, WebIDL::CallbackType* callback, bool has_timeout, u32 timeout)

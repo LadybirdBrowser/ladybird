@@ -59,7 +59,6 @@ use crate::html::html_insertion::{
     fragment_serializing_algorithm_steps, get_trusted_type_compliant_input_for_legacy_sink,
     html_fragment_serialization, insert, is_in_xml_document, target_for_html_insertion,
 };
-use crate::html::navigable_scrolling::ScrollBehavior as NavigableScrollBehavior;
 use crate::html::navigable_scrolling::scroll_into_view::scroll_element_into_view;
 use crate::html::sanitizer::SetHTMLOptions;
 use crate::trusted_types::require_trusted_types_for_directive::does_sink_require_trusted_types;
@@ -1111,11 +1110,7 @@ pub(crate) fn scroll_into_view(
     };
     scroll_element_into_view(
         this.cell(),
-        match behavior {
-            ScrollBehavior::Auto => NavigableScrollBehavior::Auto,
-            ScrollBehavior::Instant => NavigableScrollBehavior::Instant,
-            ScrollBehavior::Smooth => NavigableScrollBehavior::Smooth,
-        },
+        behavior.into(),
         alignment(block),
         alignment(inline),
         matches!(container, ScrollIntoViewContainer::Nearest),

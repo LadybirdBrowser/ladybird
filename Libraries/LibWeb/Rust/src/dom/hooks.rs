@@ -39,6 +39,7 @@ use super::range::RangeCell;
 use super::rooted_nodes::RootedNodes;
 use super::steps::children_changed_steps_do_nothing;
 use super::steps::element_has_list_owner;
+use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use crate::css::declaration_block::{DeclarationBlock, SharedDeclarationBlock};
 use crate::css::display::FfiDisplay;
 use crate::css::property_metadata::property_id;
@@ -951,6 +952,14 @@ pub struct ElementStepHooks {
         inline_: ScrollIntoViewAlignment,
         scroll_mode: ScrollIntoViewMode,
     ),
+    /// See [`scroll_window`].
+    pub scroll_window: unsafe extern "C" fn(
+        window: RawEventTargetRef,
+        x: f64,
+        y: f64,
+        relative_displacement: Option<&FfiCssPixelPoint>,
+        promise: *mut c_void,
+    ),
 }
 
 /// The callbacks through which the presentational hints of elements reach C++: the steps of the C++ classes that have
@@ -1064,6 +1073,26 @@ pub(crate) fn scroll_into_view(
             scroll_mode,
         );
     };
+}
+
+/// Invokes scroll() on `window` with `x` and `y` as arguments, as for the displacement of a scrollBy() call where
+/// `relative_displacement` says so, and resolves `promise`, a WebIDL::Promise or null, with the promise that returns,
+/// see Bindings/Rust/src/html/navigable_scrolling/window_scroll.rs. Can run layout, and script where `promise` is not
+/// null.
+#[inline]
+pub(crate) fn scroll_window(
+    main_thread: &mut MainThread<'_>,
+    window: EventTargetRef,
+    x: f64,
+    y: f64,
+    relative_displacement: Option<CssPixelPoint>,
+    promise: *mut c_void,
+) {
+    let relative_displacement = relative_displacement.map(FfiCssPixelPoint::from);
+    // SAFETY: The callback is called on the main thread with a live window and a live promise or null.
+    unsafe {
+        (hooks(main_thread).element_steps.scroll_window)(window, x, y, relative_displacement.as_ref(), promise);
+    }
 }
 
 /// Registers the DOM's callbacks.
@@ -4642,6 +4671,8 @@ pub enum GeometryRead {
     AutoScroll,
     /// Brings the whole layout of the node's document up to date, as scrolling an element into view reads it.
     ElementScrollIntoView,
+    /// Brings the whole layout of the node, a document, up to date, as scroll() on its window reads it.
+    WindowScroll,
     /// Says whether the layout of the node, a document, is up to date and not being updated.
     LayoutIsUsable,
 }
@@ -4703,9 +4734,6 @@ pub(crate) fn prepare_geometry_read(
 pub enum ScrollStep {
     /// Resolves the promise.
     ResolvePromise,
-    /// Invokes scroll() on the window of the element's document with x and y as arguments, and resolves the promise,
-    /// if any, with the promise that returns.
-    ScrollWindow,
     /// Performs a scroll of the element to the position, with the behavior, where its document has a navigable, and
     /// resolves the promise, if any, with the promise that returns, or else resolves it.
     ScrollElement,
@@ -4717,9 +4745,6 @@ pub enum ScrollStep {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ScrollStepArguments {
-    /// For [`ScrollStep::ScrollWindow`], the arguments of scroll().
-    pub x: f64,
-    pub y: f64,
     /// For [`ScrollStep::ScrollElement`], the position to scroll to, as raw CSS pixels.
     pub position_x: i32,
     pub position_y: i32,
