@@ -11,7 +11,7 @@ use super::super::component_matching::EntrySelector;
 use super::super::input_types::TransactionFactSide;
 use super::super::selector_evaluation::StructuralRead;
 use super::super::*;
-use super::bloom::{AncestorFilter, SiblingFilter};
+use super::bloom::{AncestorFilter, SiblingFilter, SiblingKey};
 use super::extent_map::KeyHash;
 use super::projection::{ElementFacts, Projection, ProjectionEvaluator};
 use super::rules::{BucketSlots, BucketSource, Buckets, RuleIndex, ScopeGroupID, ScopeIndex};
@@ -206,6 +206,7 @@ pub(super) struct Matcher<'a> {
     stamp: u32,
     /// The filter of the element asked for last, which its candidates ask for one after another.
     last_earlier_siblings: Option<(StyleNodeID, SiblingFilter)>,
+    last_previous_sibling: Option<(StyleNodeID, u32)>,
 
     pub(super) statistics: MatchCounters,
 }
@@ -249,6 +250,7 @@ impl<'a> Matcher<'a> {
             offered_offset,
             stamp: 0,
             last_earlier_siblings: None,
+            last_previous_sibling: None,
 
             statistics: MatchCounters::default(),
         }
@@ -330,6 +332,43 @@ impl<'a> Matcher<'a> {
         filter
     }
 
+    /// One subject can reach several adjacent sibling selectors. Ask for the previous
+    /// element's dispatch bits once for all of them. Missing facts cannot reject a match.
+    fn previous_sibling_bits(&mut self, node: StyleNodeID) -> u32 {
+        if let Some((last, bits)) = self.last_previous_sibling
+            && node == last
+        {
+            return bits;
+        }
+        let bits = self.projection.previous_element_sibling(node).map_or(0, |previous| {
+            self.projection.facts(previous).map_or(u32::MAX, |facts| {
+                SiblingKey::previous_bits(element_bloom_of(
+                    facts,
+                    false,
+                    self.state.document_matching().fold_ids_and_classes,
+                ))
+            })
+        });
+        self.last_previous_sibling = Some((node, bits));
+        bits
+    }
+
+    fn rejected_by_siblings(&mut self, node: StyleNodeID, key: SiblingKey) -> bool {
+        let read = match key {
+            SiblingKey::Earlier(hash) if !self.earlier_siblings(node).might_contain(hash) => {
+                StructuralRead::EarlierSiblings
+            }
+            SiblingKey::Previous(bits) if bits & !self.previous_sibling_bits(node) != 0 => {
+                StructuralRead::PreviousSibling
+            }
+            _ => return false,
+        };
+        // Changing the preceding elements can make the selector match.
+        self.projection
+            .note_structural_read(TransactionFactSide::After, node, read);
+        true
+    }
+
     /// Whether `node`, with `facts`, matches the entry, outside the buckets and the ancestor filter.
     /// An entry whose rule does not decide in the element's own tree matches nothing.
     pub(super) fn matches_entry(&mut self, node: StyleNodeID, entry: u32) -> Result<bool, Incomplete> {
@@ -350,11 +389,9 @@ impl<'a> Matcher<'a> {
         // An element is rejected on the keys of its earlier siblings as a candidate of the buckets is.
         let selector = self.index.entry_selector_of_view(entry, indexed);
         if !indexed.scoped()
-            && let Some(key) = super::bloom::earlier_sibling_key(selector.selector)
-            && !self.earlier_siblings(node).might_contain(key)
+            && let Some(key) = SiblingKey::required_left_of(selector.selector)
+            && self.rejected_by_siblings(node, key)
         {
-            self.projection
-                .note_structural_read(TransactionFactSide::After, node, StructuralRead::EarlierSiblings);
             return Ok(false);
         }
         self.enter_scope(scope, None);
@@ -727,12 +764,8 @@ impl<'a> Matcher<'a> {
             // ancestors.
             if filter.is_some()
                 && let Some(key) = bucket_entry.sibling_key()
-                && !self.earlier_siblings(node).might_contain(key)
+                && self.rejected_by_siblings(node, key)
             {
-                // NB: What the element's earlier siblings carry rejected it, which an element arriving among them
-                //     can move.
-                self.projection
-                    .note_structural_read(TransactionFactSide::After, node, StructuralRead::EarlierSiblings);
                 bloom_rejections += 1;
                 continue;
             }

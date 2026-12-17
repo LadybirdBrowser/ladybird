@@ -1,0 +1,35 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<style>
+    .row { outline-offset: 0px }
+    .start ~ .row { outline-offset: 1px }
+    .start + .row { outline-offset: 2px }
+    input:checked + .row { outline-offset: 3px }
+    [data-kind="active" i] + .row::before { content: "set" }
+</style>
+<body>
+<script>
+    test(() => {
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        const first = document.createElement("div");
+        const second = document.createElement("div");
+        first.className = second.className = "row";
+        document.body.append(first, document.createTextNode(" "), input, second);
+        function dump() {
+            for (const row of [first, second])
+                println(getComputedStyle(row).outlineOffset + " " + getComputedStyle(row, "::before").content);
+        }
+        dump();
+        input.className = "start";
+        input.dataset.kind = "ACTIVE";
+        dump();
+        input.checked = true;
+        first.before(input);
+        dump();
+        input.after(document.createElement("span"));
+        dump();
+        input.remove();
+        dump();
+    });
+</script>
