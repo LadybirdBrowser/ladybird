@@ -1,0 +1,9 @@
+Ladybird closes a select’s menu when its document goes away. Blink’s
+MenuListSelectType::DidDetachLayoutTree() disconnects the popup, and
+WebKit’s HTMLSelectElement::didDetachRenderers() hides it. Gecko’s
+SelectChild listens for pagehide and sends Forms:HideDropDown.
+
+After the frame navigated, Space opened the date picker without a
+keypress in Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5.
+Firefox and WebKit reported the select open before the navigation.
+Headless Chrome didn’t report it open.
