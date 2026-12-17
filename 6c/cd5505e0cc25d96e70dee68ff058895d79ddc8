@@ -1,0 +1,15 @@
+Ladybird requests a frame for the first element change even when
+interning the attribute name or value has already written to the
+style engine’s catalogs. That lets a transition or CSS animation
+start on an idle page without a style read or another frame request.
+
+Blink’s StyleEngine::AttributeChangedForElement() schedules selector
+invalidation that calls Document::ScheduleLayoutTreeUpdateIfNeeded().
+WebKit’s AttributeChangeInvalidation invalidates the affected style,
+and Node::updateAncestorsForStyleRecalc() schedules a style recalc.
+Gecko’s RestyleManager::TakeSnapshotForAttributeChange() calls
+SnapshotFor(), which marks the element dirty with NoteDirtyForServo().
+
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 all finished the
+background transition and the CSS animation after a timer changed
+an attribute, with no further frame requests from the test.
