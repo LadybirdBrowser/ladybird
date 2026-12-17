@@ -11,9 +11,7 @@ use core::ffi::c_void;
 use libgc_api::capi::GCHeap;
 
 use crate::embedding::abi_types::{JSRealm, cell_from_abi, completion_into_abi, optional_cell_from_abi, vm_from_abi};
-use crate::embedding::hooks::{
-    Embedder, EmbedderAgent, JSAgent, JSPromiseJob, JSVmHostHooks, install_embedder, promise_job_from_abi,
-};
+use crate::embedding::hooks::{Embedder, JSPromiseJob, JSVmHostHooks, install_embedder, promise_job_from_abi};
 use crate::embedding::realm::JSJobCallback;
 use crate::interpreter::vm::{
     Vm, VmOptions, default_host_enqueue_promise_job, default_host_promise_job_queue_is_empty,
@@ -21,7 +19,6 @@ use crate::interpreter::vm::{
 use crate::layout::host_class::{JSCompletion, JSVM, JSValue};
 use crate::layout::value::Value;
 use crate::layout::vm::{VM_ALIGN, VM_SIZE};
-use crate::runtime::agent::AgentRecord;
 use crate::runtime::job_callback::call_job_callback;
 
 // LibJS/Embedding/Layout.h tells an embedder to reserve this much storage for the VM.
@@ -146,25 +143,6 @@ pub unsafe extern "C" fn js_vm_interrupt_requested(vm: *mut JSVM) -> bool {
 pub unsafe extern "C" fn js_vm_is_waiting_on_shared_memory(vm: *mut JSVM) -> bool {
     // SAFETY: The caller keeps the VM alive, and the call only touches its agent waiter.
     unsafe { vm_from_abi(vm) }.agent_waiter().is_waiting()
-}
-
-/// Makes `agent` the surrounding agent of the VM: its [[CanBlock]] says whether Atomics.wait() may block, and await in
-/// native code spins its event loop until the awaited promise settles. Without an agent, which a null `agent` sets,
-/// Atomics.wait() may block and await runs the VM's own queue of promise jobs, which is empty if an enqueue_promise_job
-/// hook takes the jobs. The VM copies the agent, whose data the embedder keeps alive until it sets another agent or
-/// destroys the VM. Only the VM's thread may call this.
-///
-/// # Safety
-///
-/// `vm` must be a live VM and `agent` null or a valid agent with a spin_event_loop_until function.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_vm_set_agent(vm: *mut JSVM, agent: *const JSAgent) {
-    // SAFETY: The caller passes a live VM and a valid agent or null.
-    let (vm, agent) = unsafe { (vm_from_abi(vm), agent.as_ref()) };
-    vm.set_agent(agent.map_or_else(AgentRecord::default, |agent| AgentRecord {
-        can_block: agent.can_block,
-        embedder_agent: Some(EmbedderAgent::of(agent)),
-    }));
 }
 
 /// The runtime's own HostEnqueuePromiseJob ( job, realm ), which an enqueue_promise_job hook can fall back to: queues

@@ -2265,25 +2265,15 @@ impl Vm {
         {
             return;
         }
-        self.run_queued_promise_jobs_impl(|| false);
-    }
-
-    /// The native Await shim cannot suspend its Rust stack, so it must be able to drive an already-running queue
-    /// while waiting for its promise to settle. Leave later jobs queued once the await can resume.
-    pub(crate) fn run_queued_promise_jobs_for_await(&self, is_settled: impl Fn() -> bool) {
-        self.run_queued_promise_jobs_impl(is_settled);
-    }
-
-    fn run_queued_promise_jobs_impl(&self, should_stop: impl Fn() -> bool) {
-        let was_running_promise_jobs = self.running_promise_jobs.replace(true);
+        self.running_promise_jobs.set(true);
         let job_queues = self.job_queues();
-        while !should_stop() && !self.interrupt_requested() {
+        while !self.interrupt_requested() {
             let Some(job) = job_queues.promise_jobs.borrow_mut(self).pop_front() else {
                 break;
             };
             let _ = HeapFunction::call(job, self);
         }
-        self.running_promise_jobs.set(was_running_promise_jobs);
+        self.running_promise_jobs.set(false);
     }
 
     // 9.5.4 HostEnqueuePromiseJob ( job, realm ), https://tc39.es/ecma262/#sec-hostenqueuepromisejob
