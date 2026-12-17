@@ -406,9 +406,9 @@ fn document_allows_child(parent: NodeRef, node: NodeRef) -> bool {
 }
 
 #[inline(always)]
-fn connecting_steps_do_nothing(node: NodeRef, facts: &ConnectingSubtreeFacts, is_subtree_root: bool) -> bool {
+fn connecting_steps_do_nothing(node: NodeRef, facts: &ConnectingSubtreeFacts, subtree_root: NodeRef) -> bool {
     connecting_character_data_insertion_steps_do_nothing(node, facts)
-        || connecting_element_insertion_steps_do_nothing(node, facts, is_subtree_root)
+        || connecting_element_insertion_steps_do_nothing(node, facts, subtree_root)
 }
 
 /// Step 7.7 of inserting nodes: the walk over the shadow-including inclusive descendants of `node`, which has just
@@ -472,7 +472,7 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
             //               register and no auto directionality to note. An element with
             //               dir=auto that comes later cannot be an ancestor of this text.
             if let Some(prefix) = &facts {
-                if connecting_steps_do_nothing(descendant, prefix, descendant == node) {
+                if connecting_steps_do_nothing(descendant, prefix, node) {
                     descendant.core().set_is_connected(true);
                     continue;
                 }
@@ -516,9 +516,8 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
         //               steps. The same goes for plain HTML elements, the root among them, with what the scope knows of
         //               the content blocker. Such an element has no post-connection steps either. The root is the first
         //               node of the walk, so the facts say whether it waits to arrive before anything calls into C++.
-        let is_subtree_root = inclusive_descendant == node;
         if let Some(facts) = &facts
-            && connecting_steps_do_nothing(inclusive_descendant, facts, is_subtree_root)
+            && connecting_steps_do_nothing(inclusive_descendant, facts, node)
         {
             return;
         }

@@ -52,6 +52,7 @@ use super::element_core::ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS;
 use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
 use super::hooks::IsSubtreeRoot;
 use super::hooks::RemovalFacts;
+use super::node::NodeCell;
 use super::node_class::NODE_CLASS_HAS_ADOPTING_STEPS;
 use super::node_class::NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
 use super::node_class::NODE_CLASS_HAS_INSERTION_STEPS;
@@ -286,6 +287,11 @@ pub(super) fn note_connected_auto_directionality(main_thread: &MainThread<'_>, n
     }
 }
 
+unsafe extern "C" {
+    /// Whether the subtree joined a parent with no inclusive form or fieldset ancestor.
+    fn web_dom_subtree_is_outside_forms_and_fieldsets(subtree_root: &NodeCell) -> bool;
+}
+
 /// Whether `node` is a button or input with no previous form owner or radio group to update.
 /// A control keeps its previous form owner and parser-inserted flag in rare data.
 #[inline]
@@ -294,6 +300,26 @@ fn is_unowned_control_outside_radio_group(node: NodeRef) -> bool {
     matches!(class, NodeClassId::HTMLInputElement | NodeClassId::HTMLButtonElement)
         && node.rare_data().is_null()
         && (class != NodeClassId::HTMLInputElement || !radio_button_group::needs_registration_update(node))
+}
+
+fn can_skip_form_control_insertion_steps(node: NodeRef, subtree_root: NodeRef) -> bool {
+    if !is_unowned_control_outside_radio_group(node) {
+        return false;
+    }
+    if !node.document_core().has_form_or_fieldset_element() {
+        return true;
+    }
+
+    // OPTIMIZATION: Before the first insertion step that needs C++, the walk in insert.rs
+    //               checks each node before marking it connected. No form, fieldset or
+    //               shadow host can precede this control in that prefix, since those
+    //               have insertion steps. Only the ancestors above the subtree can
+    //               matter, which the insertion scope remembers across sibling subtrees.
+    if node.is_connected() {
+        return false;
+    }
+    // SAFETY: The subtree root is live for the walk. The scope only reads the tree.
+    unsafe { web_dom_subtree_is_outside_forms_and_fieldsets(subtree_root.cell()) }
 }
 
 // HTMLInputElement::removed_from() also closes any open data list suggestions.
@@ -306,8 +332,7 @@ fn is_unowned_control_with_no_removing_steps(node: NodeRef) -> bool {
 /// Whether the insertion steps with `node`, which is in a subtree that has just connected and whose insertion steps the
 /// callback for the DOM's insertions into a connected parent serves (see
 /// RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp), have nothing to do because it is a plain HTML
-/// element. `facts` are those of the subtree, see ConnectingSubtreeFacts, and `is_subtree_root` says whether `node` is
-/// the root of the subtree.
+/// element. `facts` are those of the subtree rooted at `subtree_root`, see ConnectingSubtreeFacts.
 ///
 /// The insertion steps of an HTML element whose class has none of its own are those of DOM::Node, DOM::Element,
 /// HTML::HTMLOrSVGOrMathMLElement and HTML::HTMLElement, after which insert.rs does the steps of custom
@@ -341,7 +366,7 @@ fn is_unowned_control_with_no_removing_steps(node: NodeRef) -> bool {
 pub(super) fn connecting_element_insertion_steps_do_nothing(
     node: NodeRef,
     facts: &ConnectingSubtreeFacts,
-    is_subtree_root: bool,
+    subtree_root: NodeRef,
 ) -> bool {
     if !facts.document_lets_nodes_arrive_with_parent_elements {
         return false;
@@ -359,9 +384,7 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(
     //               to be published. A form or fieldset records its presence before the steps
     //               reach the controls inside it. The attribute check below rules out a form
     //               attribute. Keep this in sync with HTMLInputElement::inserted().
-    if steps & NODE_CLASS_HAS_INSERTION_STEPS != 0
-        && (node.document_core().has_form_or_fieldset_element() || !is_unowned_control_outside_radio_group(node))
-    {
+    if steps & NODE_CLASS_HAS_INSERTION_STEPS != 0 && !can_skip_form_control_insertion_steps(node, subtree_root) {
         return false;
     }
     let Some(core) = node.element_core() else {
@@ -395,7 +418,7 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(
     let Some(parent) = node.parent() else {
         return false;
     };
-    let needs_no_arrival = match is_subtree_root {
+    let needs_no_arrival = match node == subtree_root {
         true => facts.subtree_root_needs_no_arrival,
         false => parent.element_core().is_some() && parent.core().style_node_id().is_none(),
     };

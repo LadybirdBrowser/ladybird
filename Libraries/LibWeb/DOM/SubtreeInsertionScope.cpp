@@ -83,4 +83,12 @@ Element* SubtreeInsertionScope::nearest_inclusive_form_ancestor_of_parent()
     return m_nearest_inclusive_form_ancestor_of_parent.ptr();
 }
 
+bool RustFFI::web_dom_subtree_is_outside_forms_and_fieldsets(Node const* subtree_root)
+{
+    auto* scope = subtree_root->document().subtree_insertion_scope();
+    if (!scope || subtree_root->parent() != &scope->parent())
+        return false;
+    return !scope->nearest_inclusive_form_ancestor_of_parent() && scope->inclusive_fieldset_ancestors_of_parent().is_empty();
+}
+
 }

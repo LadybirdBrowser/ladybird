@@ -3276,6 +3276,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/dom/fullscreen.rs"),
             manifest_dir.join("src/dom/hooks.rs"),
             manifest_dir.join("src/dom/insert.rs"),
+            manifest_dir.join("src/dom/steps.rs"),
             manifest_dir.join("src/dom/links.rs"),
             manifest_dir.join("src/dom/move_node.rs"),
             manifest_dir.join("src/dom/mutation_observers.rs"),
