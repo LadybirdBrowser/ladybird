@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    test(() => {
+        const source = new DOMParser().parseFromString(
+            "<div><span>first</span></div><div><span>second</span></div>",
+            "text/html"
+        );
+        const [first, second] = source.body.children;
+        const registry = new CustomElementRegistry();
+        const scoped = source.createElement("section", { customElementRegistry: registry });
+        const child = source.createElement("b");
+        scoped.append(child);
+        first.append(scoped);
+        const attr = source.createAttribute("title");
+        second.firstChild.setAttributeNode(attr);
+
+        const target = document.createElement("main");
+        document.body.append(target);
+        target.replaceChildren(...source.body.children);
+
+        const ordinary = [first, first.firstChild, second, second.firstChild];
+        println("Used document registry " + ordinary.every(element => element.customElementRegistry === customElements));
+        println("Kept scoped registry " + (scoped.customElementRegistry === registry));
+        println("Child of scoped element kept null registry " + (child.customElementRegistry === null));
+        println("Adopted attribute " + (attr.ownerDocument === document));
+
+        const usesRegistry = registry =>
+            second.customElementRegistry === registry && second.firstChild.customElementRegistry === registry;
+        source.adoptNode(second);
+        println("Left global registry " + usesRegistry(null));
+        document.adoptNode(second);
+        println("Rejoined global registry " + usesRegistry(customElements));
+    });
+</script>

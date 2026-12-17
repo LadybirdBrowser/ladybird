@@ -18,6 +18,7 @@ use core::ptr::NonNull;
 
 use super::attr::for_each_attribute_node;
 use super::element::is_custom;
+use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
 use super::element_factory::ElementRegistry;
 use super::hooks;
 use super::mutation_observers::note_observed_types_of_registered_observers;
@@ -156,7 +157,7 @@ fn adopt_from_other_document(
                 }
             }
             // 3. Otherwise, if inclusiveDescendant is an element:
-            else if inclusive_descendant.is_element() {
+            else if let Some(element) = inclusive_descendant.element_core() {
                 // 1. Set the node document of each attribute in inclusiveDescendant’s attribute list to document.
                 // NB: An attribute node that has not been created yet takes its document when it is.
                 for_each_attribute_node(inclusive_descendant, |attribute| {
@@ -168,6 +169,25 @@ fn adopt_from_other_document(
                 //      registry null is false; or
                 //    - inclusiveDescendant’s custom element registry is a global custom element registry,
                 //    then:
+                // OPTIMIZATION: After the document change, the global registry flag
+                //               already denotes the new document's registry. A child
+                //               with no custom element fields also takes that registry
+                //               from a flagged parent, or from the document at the root.
+                if document.document_core().custom_element_registry_is_global() {
+                    if element.flags() & ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY != 0 {
+                        return;
+                    }
+                    if inclusive_descendant.rare_data().is_null()
+                        && inclusive_descendant.parent().is_none_or(|parent| {
+                            parent.element_core().is_some_and(|parent| {
+                                parent.flags() & ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY != 0
+                            })
+                        })
+                    {
+                        element.set_flag(ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY, true);
+                        return;
+                    }
+                }
                 let current_registry = look_up_a_custom_element_registry(inclusive_descendant);
                 if (current_registry.is_none() && !keep_custom_element_registry_null(inclusive_descendant))
                     || is_a_global_custom_element_registry(current_registry)
