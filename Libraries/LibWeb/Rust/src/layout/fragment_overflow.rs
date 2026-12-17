@@ -47,7 +47,6 @@ struct BoxesRelativeToOwnPaddingBox {
     content_size: FfiCssPixelSize,
     padding_box: CssPixelRect,
     content_box: CssPixelRect,
-    border_box: CssPixelRect,
 }
 
 impl BoxesRelativeToOwnPaddingBox {
@@ -60,7 +59,6 @@ impl BoxesRelativeToOwnPaddingBox {
             content_size,
             padding_box,
             content_box,
-            border_box: inflated_by(padding_box, fragment.sides.border_box_edges()),
         }
     }
 }
@@ -88,6 +86,7 @@ impl ContainedBoxesRelativeToContainerPaddingBox {
 struct ContainedBoxTransformGeometry<'boxes> {
     contained: &'boxes ContainedBoxesRelativeToContainerPaddingBox,
     container: &'boxes BoxesRelativeToOwnPaddingBox,
+    container_border: Sides,
     svg: Option<&'boxes SvgPayload>,
 }
 
@@ -113,7 +112,7 @@ impl TransformGeometry for ContainedBoxTransformGeometry<'_> {
         match coord_box {
             keyword::CONTENT_BOX | keyword::FILL_BOX => self.container.content_box,
             keyword::PADDING_BOX => self.container.padding_box,
-            _ => self.container.border_box,
+            _ => inflated_by(self.container.padding_box, self.container_border),
         }
     }
 
@@ -502,6 +501,7 @@ pub(crate) fn scrollable_overflow_of<'link>(
                     &ContainedBoxTransformGeometry {
                         contained: &contained,
                         container: &own,
+                        container_border: fragment.sides.border_box_edges(),
                         svg: child
                             .svg()
                             .filter(|_| style_queries::kind_is_svg_element_box(child_row.kind())),
