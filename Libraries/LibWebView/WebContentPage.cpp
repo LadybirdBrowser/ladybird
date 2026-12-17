@@ -1936,6 +1936,15 @@ void WebContentPage::did_request_extension_resource(URL::URL url, ByteString met
     if (access == ExtensionResourceAccess::WebAccessibleOnly && has_origin_of_url_unlike_client && client_document_id.has_value() && extension->manifest_version() == 2
         && extension_request_sender(*this, *client_document_id, [&](CanonicalNavigable const& navigable, CanonicalDocument const& document) { return ExtensionContentScripts::run_in(*extension, *this, navigable, document); }).has_value())
         access = ExtensionResourceAccess::All;
+    // NB: A sandboxed document of one of the extension's pages loads the files of the extension as that page does.
+    //     Site isolation hosts it only with other sandboxed documents of the extension's pages, and what they made.
+    if (access == ExtensionResourceAccess::WebAccessibleOnly && client().extension_of_hosted_sandboxed_documents() == extension && client_document_id.has_value()
+        && extension_request_sender(*this, *client_document_id, [&](CanonicalNavigable const&, CanonicalDocument const& document) {
+               return document.origin().is_opaque() && has_flag(document.active_sandboxing_flag_set(), Web::HTML::SandboxingFlagSet::SandboxedOrigin)
+                   && Application::extension_registry().extension_for_url(document.creation_url()) == extension;
+           })
+            .has_value())
+        access = ExtensionResourceAccess::All;
 
     // NB: The requester is the document that the process names, if this page hosts it or one was populated for this
     //     page to host, with the origin that the Hub knows it by. A request that names no such document comes from no

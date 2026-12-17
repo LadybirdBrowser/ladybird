@@ -1,0 +1,16 @@
+ext-plain: origin extension, api yes, style ok, script ok, image ok, fetch private ok, fetch accessible ok, xhr private ok
+ext-private-page: origin extension, api yes, style ok, script ok, image ok, fetch private ok, fetch accessible ok, xhr private ok
+ext-sandboxed-private-page: origin null, api no, style ok, script ok, image ok, fetch private ok, fetch accessible ok, xhr private ok
+ext-sandboxed: origin null, api no, style ok, script ok, image ok, fetch private ok, fetch accessible ok, xhr private ok
+ext-srcdoc-sandboxed: origin null, api no, style refused, script refused, image refused, fetch private refused, fetch accessible ok, xhr private refused
+ext-srcdoc: origin extension, api yes, style ok, script ok, image ok, fetch private ok, fetch accessible ok, xhr private ok
+other-sandboxed: origin null, api no, style refused, script refused, image refused, fetch private refused, fetch accessible ok, xhr private refused
+web-data: origin null, api no, style refused, script refused, image refused, fetch private refused, fetch accessible ok, xhr private refused
+web-ext: origin extension, api yes, style ok, script ok, image ok, fetch private ok, fetch accessible ok, xhr private ok
+web-sandboxed-ext-nested: origin null, api no, style ok, script ok, image ok, fetch private ok, fetch accessible ok, xhr private ok
+web-sandboxed-ext: origin null, api no, style ok, script ok, image ok, fetch private ok, fetch accessible ok, xhr private ok
+web-srcdoc-sandboxed: origin null, api no, style refused, script refused, image refused, fetch private refused, fetch accessible ok, xhr private refused
+web-srcdoc: origin web, api no, style refused, script refused, image refused, fetch private refused, fetch accessible ok, xhr private refused
+web-ext of the extension as it was: fetch private refused
+web-sandboxed-ext of the extension as it was: fetch private refused
+web-sandboxed-ext-again: origin null, api no, style ok, script ok, image ok, fetch private ok, fetch accessible ok, xhr private ok
