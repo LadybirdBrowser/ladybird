@@ -9,12 +9,8 @@
 //! NB: The only HTMLAllCollection is the one document.all returns, which is rooted at the document and whose filter
 //!     matches all elements, so the elements it represents are the document's descendant elements in tree order.
 
-use core::ffi::c_void;
-
 use ak::Utf16StringUnits;
 
-use crate::dom::character_data::units_of_view;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::FlyStringField;
@@ -22,12 +18,6 @@ use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
-
-/// Where an HTML::HTMLAllCollection keeps the pointer to its root, in bytes from the start of its cell, which
-/// HTMLAllCollection.cpp asserts.
-pub const HTML_ALL_COLLECTION_ROOT_OFFSET: usize = 24;
 
 /// The classes of the "all"-named elements.
 const ALL_NAMED_ELEMENT_CLASSES: [NodeClassId; 14] = [
@@ -106,7 +96,7 @@ fn get_the_all_named_elements(
 
     // 2. Let subCollection be an HTMLCollection object rooted at the same Document as collection, whose filter matches
     //    only elements that are either:
-    // NB: C++ makes the HTMLCollection where there is more than one such element, which is all that is returned.
+    // NB: The bindings make the HTMLCollection where there is more than one such element, which is all that is returned.
     let mut matching = elements(root).filter(|&element| matches_name(main_thread, element, name));
     let Some(first) = matching.next() else {
         // 4. If subCollection is empty, return null.
@@ -123,7 +113,7 @@ fn get_the_all_named_elements(
 }
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#concept-get-all-indexed
-fn get_the_all_indexed_element(root: NodeRef, index: u32) -> Option<NodeRef> {
+pub(crate) fn get_the_all_indexed_element(root: NodeRef, index: u32) -> Option<NodeRef> {
     // To get the "all"-indexed element from an HTMLAllCollection collection given an index index, return the indexth
     // element in collection, or null if there is no such indexth element.
     elements(root).nth(index as usize)
@@ -165,7 +155,7 @@ fn parse_array_index_property_name(name_or_index: Utf16StringUnits<'_>) -> Optio
 
 /// The supported property names of the collection rooted at `root`.
 /// https://dom.spec.whatwg.org/#ref-for-dfn-supported-property-names
-fn supported_property_names(main_thread: &MainThread<'_>, root: NodeRef) -> Vec<ak::Utf16FlyString> {
+pub(crate) fn supported_property_names(main_thread: &MainThread<'_>, root: NodeRef) -> Vec<ak::Utf16FlyString> {
     // The supported property names consist of the non-empty values of all the id attributes of all the
     // elements represented by the collection, and the non-empty values of all the name attributes of
     // all the "all"-named elements represented by the collection, in tree order, ignoring later duplicates,
@@ -199,49 +189,6 @@ pub(crate) fn length(root: NodeRef) -> u32 {
     elements(root).count() as u32
 }
 
-/// The "all"-indexed element `index` of the HTMLAllCollection rooted at `root`, or null.
-///
-/// # Safety
-///
-/// The root must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_all_collection_indexed_element(root: &NodeCell, index: u32) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (_, root) = unsafe { main_thread_and_node(root) };
-    get_the_all_indexed_element(root, index).map_or(core::ptr::null(), |element| element.cell() as *const NodeCell)
-}
-
-/// The result of getting the "all"-named element(s) of the HTMLAllCollection rooted at `root` given the string of
-/// `length` code units at `latin1` or `utf16`: the element to return, or null, with `many` set where an HTMLCollection
-/// of the elements whose name or ID is the string is to be returned instead.
-/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#concept-get-all-named
-///
-/// # Safety
-///
-/// The root must be live, the code units must be valid for the call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_all_collection_named(
-    root: &NodeCell,
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-    many: &mut bool,
-) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, root) = unsafe { main_thread_and_node(root) };
-    // SAFETY: Guaranteed by the caller.
-    let name = unsafe { units_of_view(latin1, utf16, length) };
-    *many = false;
-    match get_the_all_named_elements(&main_thread, root, name) {
-        AllNamedElements::None => core::ptr::null(),
-        AllNamedElements::One(element) => element.cell() as *const NodeCell,
-        AllNamedElements::Many => {
-            *many = true;
-            core::ptr::null()
-        }
-    }
-}
-
 /// The result of getting the "all"-indexed or named element(s) of the HTMLAllCollection rooted at `root` given
 /// `name_or_index` where `allow_index` is true, or of getting the "all"-named element(s) given it where it is false.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#concept-get-all-indexed-or-named
@@ -259,24 +206,4 @@ pub(crate) fn get_the_all_indexed_or_named_elements(
 
     // 2. Return the result of getting the "all"-named element(s) from collection given nameOrIndex.
     get_the_all_named_elements(main_thread, root, name_or_index)
-}
-
-/// Calls `append` with `names` and the raw word of each supported property name of the HTMLAllCollection rooted at
-/// `root`, in order, which takes a reference to each.
-///
-/// # Safety
-///
-/// The root must be live, `append` must be callable with `names`, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_all_collection_supported_property_names(
-    root: &NodeCell,
-    names: *mut c_void,
-    append: unsafe extern "C" fn(names: *mut c_void, name: usize),
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, root) = unsafe { main_thread_and_node(root) };
-    for name in supported_property_names(&main_thread, root) {
-        // SAFETY: Guaranteed by the caller, and the string lives for the call.
-        unsafe { append(names, name.raw_identity()) };
-    }
 }

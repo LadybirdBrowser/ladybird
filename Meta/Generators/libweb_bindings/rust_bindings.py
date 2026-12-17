@@ -466,6 +466,8 @@ def write_rust_wrapper_host_class(out: TextIO, context: GenerationContext, inter
         )
         hooks = f"(&raw const {hooks_name}).cast()"
         flags = "PLATFORM_OBJECT_HOST_CLASS_FLAGS | JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE"
+        if interface.name == "HTMLAllCollection":
+            flags += " | JS_HOST_CLASS_IS_HTMLDDA"
     elif not supports_indexed_properties:
         documentation = """/// The wrappers are platform objects with ordinary internal methods: their implementation is a cell in their host
 /// data, not an implementation object in their wrappable slot, so they need none of the hooks and flags through which

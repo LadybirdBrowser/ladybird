@@ -29,6 +29,7 @@ use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::dom::custom_event::create_trusted_custom_event;
 use crate::dom::dom_token_list::DOMTokenList;
 use crate::file_api::file_list::FileList;
+use crate::html::html_all_collection::HTMLAllCollection;
 use crate::infra::json::utf16_string_of_utf8;
 
 /// The JSON value that C++ builds as this appends its parts, a WebDriver::JSONBuilder in
@@ -697,6 +698,7 @@ fn is_collection(value: Gc<Object>) -> bool {
         // - instance of a supported platform collection
         || implementation_if_wrapper::<DOMTokenList>(value).is_some()
         || implementation_if_wrapper::<FileList>(value).is_some()
+        || implementation_if_wrapper::<HTMLAllCollection>(value).is_some()
         // SAFETY: The wrapper keeps its live wrappable alive.
         || wrappable_of(&value).is_some_and(|wrappable| unsafe { web_webdriver_is_platform_collection(wrappable.as_ptr()) })
 }

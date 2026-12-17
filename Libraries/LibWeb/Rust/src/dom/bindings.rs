@@ -167,7 +167,6 @@ pub use super::xml_serialization::XmlSerializationException;
 use super::xml_serialization::serialize_to_string as xml_serialization_serialize_to_string;
 use crate::html::all_collection;
 use crate::html::all_collection::AllNamedElements;
-use crate::html::all_collection::HTML_ALL_COLLECTION_ROOT_OFFSET;
 use crate::html::attr_associated;
 pub use crate::html::attr_associated::ReflectedElementAttribute;
 use crate::html::autocomplete as html_autocomplete;
@@ -1145,28 +1144,30 @@ pub fn constraint_validation_report_validity(cx: impl OnMainThread, this: &NodeC
     constraint_validation::report_validity_steps(&mut main_thread, element)
 }
 
-/// The root of the HTMLAllCollection whose cell starts at `collection`.
-///
-/// # Safety
-///
-/// `collection` must be the start of the cell of a live HTMLAllCollection.
-#[inline(always)]
-pub unsafe fn html_all_collection_root<'a>(collection: NonNull<c_void>) -> &'a NodeCell {
-    // SAFETY: An HTMLAllCollection holds a pointer to its root HTML_ALL_COLLECTION_ROOT_OFFSET bytes into its cell, which
-    //         keeps the root alive, and the caller passes a live one.
-    unsafe {
-        &**collection
-            .as_ptr()
-            .cast_const()
-            .byte_add(HTML_ALL_COLLECTION_ROOT_OFFSET)
-            .cast::<*const NodeCell>()
-    }
-}
-
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmlallcollection-length
 #[inline(always)]
 pub fn html_all_collection_length(cx: impl OnMainThread, root: &NodeCell) -> u32 {
     all_collection::length(node(cx, root))
+}
+
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#concept-get-all-indexed
+///
+/// # Safety
+///
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
+pub unsafe fn html_all_collection_indexed_element(
+    cx: impl OnMainThread,
+    root: &NodeCell,
+    index: u32,
+) -> Option<&NodeCell> {
+    all_collection::get_the_all_indexed_element(node(cx, root), index).map(|element| cell_of(root, element))
+}
+
+/// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#the-htmlallcollection-interface:supported-property-names
+pub fn html_all_collection_supported_property_names(cx: impl OnMainThread, root: &NodeCell) -> Vec<Utf16FlyString> {
+    let (main_thread, root) = main_thread_and_node(cx, root);
+    all_collection::supported_property_names(&main_thread, root)
 }
 
 /// What getting the "all"-indexed or named element(s) of an HTMLAllCollection finds.
