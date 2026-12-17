@@ -799,10 +799,23 @@ pub(crate) enum OwnedImageProvider {
     HandedOver,
 }
 
+pub(super) enum SubtreeRemoval<'a> {
+    AlreadyDetached,
+    Detach,
+    /// Clear the committed boxes while their enclosing paint order is still known.
+    DetachPseudoElement(HostCalls<'a>),
+}
+
+struct FreedRow {
+    slot: NodeSlotId,
+    /// The kind the host needs if this removal also detached the row.
+    detached_kind: Option<NodeKind>,
+}
+
 #[must_use]
 pub(crate) struct FreedSubtree {
     /// Each freed row, as it was named before it was freed.
-    rows: Vec<NodeSlotId>,
+    rows: Vec<FreedRow>,
     paintable_row_resets: Vec<crate::painting::paintable_rows::PaintableRowReset>,
     arena_pinned_style_records: Vec<u64>,
     style_engine: crate::css::style::StyleEngineHandle,
@@ -841,16 +854,22 @@ impl FreedSubtree {
         self.arena_pinned_style_records.len()
     }
 
-    /// Destroys the freed rows' shells, then what the host holds for the rows by slot.
+    /// Deliver all detachment callbacks in tree order before destroying any shells,
+    /// then drop what the host holds for the rows by slot.
     pub(crate) fn destroy_shells_and_invoke_callbacks(self, main_thread: &crate::stage::MainThread) {
         if let Some(host_tables) = main_thread.host_tables() {
-            for &slot in &self.rows {
+            for row in &self.rows {
+                if let Some(kind) = row.detached_kind {
+                    tell_host_of_row_detach(main_thread, row.slot, kind);
+                }
+            }
+            for &FreedRow { slot, .. } in &self.rows {
                 let shell = host_tables.shells.borrow_mut().remove(&slot);
                 if let Some(shell) = shell {
                     crate::layout::tree_mutation::destroy_shell(main_thread, shell.as_ptr());
                 }
             }
-            for &slot in &self.rows {
+            for &FreedRow { slot, .. } in &self.rows {
                 host_tables.rows_with_layer_image_paint_facts.borrow_mut().remove(&slot);
                 // NB: The image drops its client set as it goes, which never re-enters the arena.
                 let image = host_tables.owned_image_providers.borrow_mut().remove(&slot);
@@ -1869,7 +1888,31 @@ impl LayoutNodeArena {
     }
 
     pub(crate) fn free_subtree(&mut self, root: NodeSlotId) -> FreedSubtree {
+        self.remove_subtree(root, SubtreeRemoval::AlreadyDetached)
+    }
+
+    /// Collect the subtree once, while all rows still have their original links.
+    /// Detachment, freeing and the host callbacks consume the same rows in tree order.
+    pub(super) fn remove_subtree(&mut self, root: NodeSlotId, removal: SubtreeRemoval<'_>) -> FreedSubtree {
         assert!(!root.is_invalid(), "invalid layout node arena slot ID");
+        let mut rows = Vec::new();
+        self.for_each_node_in_layout_subtree_in_pre_order(root, |slot| {
+            rows.push(FreedRow {
+                slot,
+                detached_kind: None,
+            });
+        });
+        if let SubtreeRemoval::DetachPseudoElement(host_calls) = removal {
+            for row in &rows {
+                crate::painting::ffi::paintable_cleared_from_node(host_calls, self, row.slot);
+            }
+        }
+        if !matches!(removal, SubtreeRemoval::AlreadyDetached) {
+            for row in &mut rows {
+                row.detached_kind = Some(self.prepare_detached_row(row.slot));
+            }
+            self.detach_from_parent(root);
+        }
         self.assert_node_is_unlinked_from_parent(root);
         if self.layout_root == root {
             self.layout_root = NodeSlotId::INVALID;
@@ -1881,12 +1924,17 @@ impl LayoutNodeArena {
             overflow.needs_visual_context_update = false;
             self.links_held_apart_from_their_containing_blocks.clear();
         }
-        let mut rows = Vec::new();
-        self.for_each_node_in_layout_subtree_in_pre_order(root, |slot| rows.push(slot));
+        // The root is detached and all remaining links are internal. No one can
+        // observe the sibling chains, so clear the links once per row.
+        if rows.len() > 1 {
+            for row in &rows {
+                self.write_shape(row.slot).clear_tree_links();
+            }
+        }
 
         let mut paintable_row_resets = Vec::new();
         let mut arena_pinned_style_records = Vec::new();
-        for &slot in &rows {
+        for &FreedRow { slot, .. } in &rows {
             if self.style_record_pins[slot.slot_index() as usize] != ArenaStylePin::None {
                 arena_pinned_style_records.push(self.style_records[slot.slot_index() as usize]);
             }
@@ -1897,7 +1945,6 @@ impl LayoutNodeArena {
             if let Some(shown) = self.derived_styles_shown_before_host_installs.remove(&slot) {
                 arena_pinned_style_records.push(shown.record);
             }
-            self.unlink_children_of_node_being_freed(slot);
             if let Some(reset) = self.free_unlinked_slot(slot) {
                 paintable_row_resets.push(reset);
             }
@@ -1916,8 +1963,8 @@ impl LayoutNodeArena {
     /// OPTIMIZATION: A build that replaces a tree makes the new rows before the old ones are freed, so the old rows'
     ///               slots are free from then on, and no later build fills more than a few of them. The columns never
     ///               shrink, but a freed row is the default in each, and a column stores nothing for a chunk of those.
-    fn stop_storing_rows_of_free_chunks(&mut self, freed: &[NodeSlotId]) {
-        let chunks = freed.iter().map(|slot| slot.slot_index() / SLOTS_PER_CHUNK as u32);
+    fn stop_storing_rows_of_free_chunks(&mut self, freed: &[FreedRow]) {
+        let chunks = freed.iter().map(|row| row.slot.slot_index() / SLOTS_PER_CHUNK as u32);
         if freed.len() < SLOTS_PER_CHUNK / 4 {
             // OPTIMIZATION: Too few rows to have emptied a chunk that was mostly live, but the last of many such frees
             //               does empty one, as when a list loses its items one by one. Their chunks are noted, and
@@ -1969,14 +2016,10 @@ impl LayoutNodeArena {
         );
     }
 
-    fn unlink_children_of_node_being_freed(&mut self, id: NodeSlotId) {
-        loop {
-            let child = self.data(id).first_child.get();
-            if child.is_invalid() {
-                break;
-            }
-            self.unlink_child(id, child);
-        }
+    fn prepare_detached_row(&mut self, row: NodeSlotId) -> NodeKind {
+        self.pin_style_record_for_detachment(row);
+        self.note_paint_change(row, RowPaintChange::DRAWING | RowPaintChange::HIT_TESTING);
+        self.data(row).kind.get()
     }
 
     fn free_unlinked_slot(&mut self, id: NodeSlotId) -> Option<crate::painting::paintable_rows::PaintableRowReset> {
@@ -7112,9 +7155,7 @@ pub unsafe extern "C" fn render_state_set_node_style(
 /// journal, which would resolve the node's identity after a replacement row was bound. The image
 /// observers the row holds are dropped, and the image provider it owns is told.
 pub(crate) fn prepare_row_for_detach(host_calls: HostCalls<'_>, arena: &mut LayoutNodeArena, row: NodeSlotId) {
-    arena.pin_style_record_for_detachment(row);
-    arena.note_paint_change(row, RowPaintChange::DRAWING | RowPaintChange::HIT_TESTING);
-    host_calls.row_detached(row, arena.data(row).kind.get());
+    host_calls.row_detached(row, arena.prepare_detached_row(row));
 }
 
 /// The host half of a row leaving the layout tree: the style images it holds are dropped, and

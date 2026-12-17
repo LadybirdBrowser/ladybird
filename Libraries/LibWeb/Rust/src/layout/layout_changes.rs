@@ -490,9 +490,7 @@ impl LayoutWrite<'_> {
             }
             Self::RetireSubtree { root } => {
                 if arena.slot_is_live(root) {
-                    super::layout_node_arena::prepare_subtree_for_detach(host_calls, arena, root);
-                    arena.detach_from_parent(root);
-                    host_calls.free_subtree(arena, root);
+                    host_calls.retire_subtree(arena, root);
                 }
                 false
             }

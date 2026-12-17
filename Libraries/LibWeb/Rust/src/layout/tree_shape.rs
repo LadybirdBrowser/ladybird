@@ -181,6 +181,16 @@ impl<'a> ShapeWriter<'a> {
         self.writes.note_chunk_written(self.chunk_index);
     }
 
+    /// Disconnect a row in a subtree whose every row is being freed.
+    pub(crate) fn clear_tree_links(&mut self) {
+        self.mark();
+        self.data.parent.set(NodeSlotId::INVALID);
+        self.data.first_child.set(NodeSlotId::INVALID);
+        self.data.last_child.set(NodeSlotId::INVALID);
+        self.data.previous_sibling.set(NodeSlotId::INVALID);
+        self.data.next_sibling.set(NodeSlotId::INVALID);
+    }
+
     pub(crate) fn set_parent(&mut self, parent: NodeSlotId) {
         self.write(|data| &mut data.parent, parent);
     }
