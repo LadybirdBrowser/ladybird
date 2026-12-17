@@ -329,15 +329,9 @@ impl Generator<'_> {
         scope.layout.add_binding(name, flags);
     }
 
-    fn binding_location_for_from_scope_index(
-        &self,
-        name: &Utf16FlyString,
-        scope_index: Option<usize>,
-    ) -> Option<BindingLocation> {
-        let local_scopes = match scope_index {
-            Some(scope_index) => &self.context.environment_coordinate_scope_stack[..=scope_index],
-            None => &[],
-        };
+    /// Finds the binding of `name` as seen from the innermost of the first `scope_count` scopes.
+    fn binding_location_from_scopes(&self, name: &Utf16FlyString, scope_count: usize) -> Option<BindingLocation> {
+        let local_scopes = &self.context.environment_coordinate_scope_stack[..scope_count];
         let mut hops = 0;
         for scope in local_scopes.iter().rev() {
             match look_up_in_scope(name, hops, Some(&scope.layout), scope.stops_unresolved_lookups) {
@@ -400,10 +394,8 @@ impl Generator<'_> {
 
     fn look_up_binding_location(&mut self, identifier: IdentifierTableIndex) -> Option<BindingLocation> {
         let name = &self.context.names.identifier_fly_string(self.tree, identifier);
-        let location = self.binding_location_for_from_scope_index(
-            name,
-            self.context.environment_coordinate_scope_stack.len().checked_sub(1),
-        );
+        let scope_count = self.context.environment_coordinate_scope_stack.len();
+        let location = self.binding_location_from_scopes(name, scope_count);
         let index = identifier.0 as usize;
         let generation = self.context.environment_generation;
         let memo = &mut self.context.binding_locations;
@@ -419,7 +411,8 @@ impl Generator<'_> {
         identifier: IdentifierTableIndex,
     ) -> Option<BindingLocation> {
         let name = &self.context.names.identifier_fly_string(self.tree, identifier);
-        self.binding_location_for_from_scope_index(name, Some(self.variable_environment_coordinate_scope_index?))
+        let scope_count = self.variable_environment_coordinate_scope_index? + 1;
+        self.binding_location_from_scopes(name, scope_count)
             .filter(BindingLocation::fits_in_instruction)
     }
 }
