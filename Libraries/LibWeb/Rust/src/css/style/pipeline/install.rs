@@ -367,9 +367,12 @@ impl RetainedState {
             let new_record = self.install_record(record, &mut scratch.installed);
             // NB: Where the element installs a copy of the record, as in another custom property environment, the element
             //     keeps what it installed, and its own goes: the composition of its animations lies over what it holds.
-            if let Some(installed) = self.computed_group_sets.installed_record(new_record)
-                && !Arc::ptr_eq(installed, computed_record)
-            {
+            let installed = self
+                .computed_group_sets
+                .installed_record(new_record)
+                .expect("a newly installed record is live");
+            let installed_pointer = Arc::as_ptr(installed);
+            if !Arc::ptr_eq(installed, computed_record) {
                 scratch
                     .adopted
                     .push((node, Arc::as_ptr(computed_record) as usize, installed.clone()));
@@ -415,13 +418,17 @@ impl RetainedState {
             // display:none.
             let main_holds_new = self.held_style_record(node) == Some(new) && !self.cleared_by_ancestor(node, scratch);
             if !main_holds_new {
-                installation.swaps.push(StyleSwap::new(
-                    self,
-                    node,
-                    PseudoSlot::ELEMENT,
-                    StyleAtomID::NONE,
-                    new_record,
-                ));
+                // The element assignment holds this record until the host takes the swap.
+                debug_assert_eq!(
+                    self.computed_group_sets.host_record(new).map(Arc::as_ptr),
+                    Some(installed_pointer)
+                );
+                installation.swaps.push(StyleSwap {
+                    style_node: node.raw(),
+                    slot: PseudoSlot::ELEMENT,
+                    highlight_name: StyleAtomID::NONE.0,
+                    record: installed_pointer,
+                });
             }
             let record_damage = match old != 0 && old != new {
                 true => element_damage | bridge::FfiStyleInvalidationField::EngineComputed as u32,
