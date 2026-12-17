@@ -420,7 +420,7 @@ impl RetainedState {
             .expect("a random function's base values are drawn before the row is driven");
         let resource_contexts = store.drive_resource_contexts(self);
         // NB: Include the originating element when selecting a pseudo-element's query containers.
-        let container_unit_bases = (store.container_unit_mask(self) != 0)
+        let container_unit_bases = (store.container_unit_mask != 0)
             .then(|| self.container_unit_bases_with(records, subject.target.node(), subject.target.is_pseudo()));
         let document_base_url = &self.document_resource_contexts.document_base_url;
         let store = store.view(self);
