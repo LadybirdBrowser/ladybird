@@ -784,19 +784,21 @@ impl<'tree> Commit<'_, 'tree> {
         // record_lines_hit_test_items() emits an EmptyEditable target only without paint
         // children. An out-of-flow child can change that eligibility without changing the
         // editor's box properties or inline content, so descendant dirtiness alone is insufficient.
-        let empty_editable_children_changed = change.child_placements_changed
-            && node_painting::has_lines(self.arena(), node)
-            && self
-                .arena()
-                .node_has_dom_paint_fact(node, DomPaintFact::EditableOrEditingHost)
-            && fragment
-                .line_data
-                .as_ref()
-                .is_none_or(|content| content.fragments.is_empty());
+        let empty_editable_children_changed = || {
+            change.child_placements_changed
+                && node_painting::has_lines(self.arena(), node)
+                && self
+                    .arena()
+                    .node_has_dom_paint_fact(node, DomPaintFact::EditableOrEditingHost)
+                && fragment
+                    .line_data
+                    .as_ref()
+                    .is_none_or(|content| content.fragments.is_empty())
+        };
         let mut paint_change = RowPaintChange::NONE;
         if change.changes_what_the_box_itself_shows()
             || (change.fragment_identity_changed && has_descendant_dependent_paint(self.arena(), node))
-            || empty_editable_children_changed
+            || empty_editable_children_changed()
         {
             paint_change |= RowPaintChange::EVERYTHING_IT_PAINTS;
         }
