@@ -4258,9 +4258,7 @@ impl LayoutStageJob {
             // NB: The full pass covered every subtree the last build rebuilt.
             LayoutStageKind::Root { .. } => arena.clear_pending_rebuilt_subtree_roots(),
             LayoutStageKind::Boundary { .. } => {
-                // The root's new size may affect the scrollable overflow of the boxes it is placed in. Partial relayout
-                // roots are SVG viewports or abspos boxes, never SVG content boxes that would require a new layout
-                // instead of an overflow update.
+                // SVG content boxes would need layout instead of an overflow update.
                 debug_assert!(!node_facts::kind_is_svg_box(arena.data(root).kind.get()));
                 arena.request_fragment_overflow_recalculation_of_containing_block(root);
             }
@@ -4505,7 +4503,7 @@ fn compute_subtree_layout_fragments(input: LayoutStageInput<'_>, containing_bloc
     };
 
     // Abspos boundaries recompute their size and position in their containing block's space.
-    // In-flow SVG boundaries keep their committed geometry and lay out only their contents.
+    // In-flow boundaries keep their committed geometry and lay out only their contents.
     let root_is_absolutely_positioned = NodeFacts::new(&pass, root).is_absolutely_positioned();
     let (entry_root, entry_root_containing_block) = if root_is_absolutely_positioned {
         (containing_block, NodeSlotId::INVALID)
@@ -4569,7 +4567,6 @@ fn layout_subtree_with_frozen_root_geometry(run: &FormattingContextRun<'_>) {
     );
 
     let facts = NodeFacts::new(pass, root);
-    debug_assert!(facts.is_svg_svg_box());
     let fc_type = formatting_context_type_created_by_box(facts)
         .expect("partial relayout root must establish an independent formatting context");
     let request = RunRequest::new(
@@ -4632,9 +4629,8 @@ fn layout_subtree_with_frozen_root_geometry(run: &FormattingContextRun<'_>) {
         None,
         FfiCssPixelPoint::default(),
     );
-    // NB: An outermost svg element is clipped as a CSS box is, and its run does not lay out its clip path, so the
-    //     relayout lays it out again as the placement of the box would.
-    if is_outermost_svg_box(pass, root)
+    // Placement lays out a CSS box's clip path, including an outermost svg element's. A frozen root skips placement.
+    if (!facts.is_svg_svg_box() || is_outermost_svg_box(pass, root))
         && facts
             .computed_values_view_if_styled()
             .is_some_and(|style| crate::painting::style_queries::references_svg_resource(style.mask()))

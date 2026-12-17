@@ -1,0 +1,18 @@
+auto height: layout FULL, 10 -> 20
+percentage width: layout FULL, 20 -> 80
+fit-content: layout FULL, 20 -> 80
+min-content: layout FULL, 20 -> 80
+max-content: layout FULL, 20 -> 80
+float: layout FULL, 20 -> 80
+fixed float: layout FULL, 40 -> 80
+inline-block: layout FULL, 20 -> 80
+fixed inline-block: layout FULL, 40 -> 80
+minimum contribution: layout FULL, 40 -> 80
+maximum contribution: layout FULL, 20 -> 40
+flex basis: layout FULL, 20 -> 80
+flex baseline: layout FULL, 0 -> 10
+grid baseline: layout FULL, 0 -> 10
+visible overflow: layout FULL, 50 -> 80
+columns: layout FULL, 40 -> 80
+own size: layout FULL, 40 -> 60
+nested baseline: layout FULL, 0 -> 10

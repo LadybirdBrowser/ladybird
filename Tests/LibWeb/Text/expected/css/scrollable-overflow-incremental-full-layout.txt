@@ -14,3 +14,6 @@ clip unchanged geometry: outer=100x120, nested=120x90
   layout: FULL
 restore visible overflow: outer=250x190, nested=120x90
   layout: FULL
+clamped offsets: 10,10
+shrink inside fixed-size boundary: outer=250x190, nested=90x70
+  layout: PARTIAL BlockContainer<DIV>#nested

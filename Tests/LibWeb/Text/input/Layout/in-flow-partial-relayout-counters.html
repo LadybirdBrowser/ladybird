@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    section { display: grid; grid-template-columns: repeat(4, 1fr); width: 400px; }
+    section > div { display: flex; flex-direction: column; align-items: center; }
+    div > span { width: 80px; height: 32px; overflow: hidden; text-align: center; font-variant-numeric: tabular-nums; }
+</style>
+<section>
+    <div><span id="a"><span>100</span></span></div>
+    <div><span id="b"><span>100</span></span></div>
+    <div><span id="c"><span>100</span></span></div>
+    <div><span id="d"><span>100</span></span></div>
+</section>
+<script>
+    asyncTest(async done => {
+        const counters = [...document.querySelectorAll("span span")];
+        const grid = document.querySelector("section");
+        const output = [];
+        grid.offsetHeight;
+        for (const value of ["101", "102", "102", "103"]) {
+            await new Promise(requestAnimationFrame);
+            const old = counters.map(counter => counter.firstChild);
+            internals.beginLayoutTrace();
+            for (const counter of counters)
+                counter.textContent = value;
+            const left = grid.getBoundingClientRect().left;
+            const correct = counters.every((counter, i) => {
+                const box = counter.parentElement.getBoundingClientRect();
+                const text = counter.getBoundingClientRect();
+                return counter.firstChild !== old[i] && counter.textContent === value
+                    && box.left === left + 100 * i + 10 && box.width === 80 && box.height === 32
+                    && text.width > 0 && Math.abs(text.left + text.width / 2 - box.left - 40) < 1;
+            });
+            const roots = internals.takeLayoutTrace().split("\n").filter(line => line.startsWith("layout"));
+            output.push(`${value}: ${correct}, ${roots.sort().join(", ")}`);
+        }
+        for (const line of output)
+            println(line);
+        done();
+    });
+</script>
