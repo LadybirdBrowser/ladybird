@@ -387,17 +387,28 @@ impl StyleJob {
         engine.defer_atom_sweep(false);
         // The host reads the record each row replaces as well, as it compares a box's old style with its new one. Only a
         // live base record comes along: the host asks about a replaced overlay record itself.
-        let mut records: Vec<u64> = output
-            .answers()
-            .iter()
-            .flat_map(|row| {
-                let old = Some(row.old_style_record)
-                    .filter(|&old| engine.computed_group_sets.final_style_record_is_live(old));
-                [old, Some(row.new_style_record)]
-            })
-            .flatten()
-            .filter(|&record| record != 0)
-            .collect();
+        // A list often installs the same few records many times. Drop repeats
+        // before sorting. The low bits name the slot, but compare the whole
+        // identity and leave any collisions to the final deduplication.
+        let mut recent = [0; 64];
+        let mut records = Vec::new();
+        let mut note = |record: u64| {
+            let last = &mut recent[record as usize % 64];
+            if record != 0 && *last != record {
+                *last = record;
+                records.push(record);
+            }
+        };
+        for row in output.answers() {
+            if row.old_style_record != 0
+                && engine
+                    .computed_group_sets
+                    .final_style_record_is_live(row.old_style_record)
+            {
+                note(row.old_style_record);
+            }
+            note(row.new_style_record);
+        }
         records.sort_unstable();
         records.dedup();
         let records = records
@@ -409,6 +420,7 @@ impl StyleJob {
         let mut decided_transition_steps: Vec<_> = output
             .answers()
             .iter()
+            .filter(|row| row.owes_a_transition_step)
             .filter_map(|row| crate::css::transition::DecidedTransitionStep::of_row(&mut *engine, row))
             .collect();
         let mut installation_for_host = engine.take_installation();
