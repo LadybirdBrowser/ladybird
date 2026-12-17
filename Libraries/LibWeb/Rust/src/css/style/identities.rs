@@ -57,6 +57,12 @@ impl Default for StyleNodeIdAllocator {
 }
 
 impl StyleNodeIdAllocator {
+    /// How many text identities the next batch can reuse before allocating new ones.
+    /// The rest have never been handed out, so there is no state to clear for them.
+    pub(super) fn reusable_text_count(&self) -> usize {
+        self.texts.released.len()
+    }
+
     /// Mints an identity for an element, a shadow root or the document.
     pub fn mint_element(&mut self) -> StyleNodeID {
         StyleNodeID::element(self.elements.mint())
@@ -96,7 +102,9 @@ mod tests {
         assert_eq!(allocator.mint_element(), StyleNodeID::element(2));
         assert_eq!(allocator.mint_text(), StyleNodeID::text(1));
         allocator.release(&[StyleNodeID::element(1).raw(), StyleNodeID::text(1).raw()]);
+        assert_eq!(allocator.reusable_text_count(), 1);
         assert_eq!(allocator.mint_text(), StyleNodeID::text(1));
+        assert_eq!(allocator.reusable_text_count(), 0);
         assert_eq!(allocator.mint_text(), StyleNodeID::text(2));
         assert_eq!(allocator.mint_element(), StyleNodeID::element(1));
         assert_eq!(allocator.mint_element(), StyleNodeID::element(3));

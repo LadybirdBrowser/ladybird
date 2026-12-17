@@ -151,14 +151,6 @@ fn mint_elements(host: &DocumentHost, count: usize) -> Vec<u32> {
     nodes
 }
 
-/// Gives `text`, which has no identity, its first one.
-fn set_text_style_node_id(host: &DocumentHost, text: NodeRef, style_node: StyleNodeID) {
-    text.set_style_node_id(Some(style_node));
-    if host.host_tables().has_layout_arena() {
-        crate::layout::layout_changes::style_node_changed(host, None, Some(style_node), &[]);
-    }
-}
-
 fn set_shadow_root_style_node_id(host: &DocumentHost, shadow_root: NodeRef, style_node: StyleNodeID) {
     shadow_root.set_style_node_id(Some(style_node));
     if host.host_tables().has_layout_arena() {
@@ -979,11 +971,18 @@ fn record_subtree_arrivals_with(
                         // Text nodes have no selector projection. Their first write can carry
                         // both the identity and everything the engine needs from the text.
                         let mut identities = host.engine_memo().identities.borrow_mut();
+                        let reused = identities.reusable_text_count();
                         let mut arrivals = Vec::with_capacity(texts.len());
                         for index in 0..texts.len() {
                             let text = texts.get(index);
                             let node = identities.mint_text();
-                            set_text_style_node_id(host, text, node);
+                            text.set_style_node_id(Some(node));
+                            // An identity never issued before cannot carry marks from a previous holder.
+                            if index < reused && host.host_tables().has_layout_arena() {
+                                host.write_marks(crate::layout::tree_update_marks::LayoutTreeUpdateMarkWrite::Clear(
+                                    node,
+                                ));
+                            }
                             register(host, node, text);
                             let root = text.root();
                             arrivals.push(TextArrival {
