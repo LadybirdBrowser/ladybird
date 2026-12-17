@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AnyOf.h>
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
 #include <AK/JsonObject.h>
@@ -15,6 +16,7 @@
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -23,6 +25,7 @@
 #include <LibWeb/WebExtensions/ExtensionAPI.h>
 
 extern "C" {
+bool rust_html_the_end_has_dispatched_dom_content_loaded(Web::DOM::Document const&);
 // Defined in Bindings/Rust/src/bindings/world_realms.rs.
 GC::Cell* web_bindings_realm_of_wrapper_world_for_window(Web::Bindings::Wrappable* window, Web::Bindings::WrapperWorld* wrapper_world);
 // Defined in Bindings/Rust/src/html/running_scripts.rs.
@@ -316,7 +319,12 @@ static void inject_now(DOM::Document& document, ContentInjection const& injectio
     VERIFY_NOT_REACHED();
 }
 
-static bool time_came(DOM::Document const& document, ContentInjectionTime time)
+enum class AtIdle : u8 {
+    No,
+    Yes,
+};
+
+static bool time_came(DOM::Document const& document, ContentInjectionTime time, AtIdle at_idle = AtIdle::No)
 {
     switch (time) {
     // INTEROP: A script that runs at document_start in a document whose parser has yet to start, as one whose parser
@@ -327,7 +335,9 @@ static bool time_came(DOM::Document const& document, ContentInjectionTime time)
     case ContentInjectionTime::DocumentEnd:
         return document.readiness() != HTML::DocumentReadyState::Loading;
     case ContentInjectionTime::DocumentIdle:
-        return document.readiness() == HTML::DocumentReadyState::Complete;
+        return document.readiness() == HTML::DocumentReadyState::Complete
+            || (at_idle == AtIdle::Yes && document.readiness() == HTML::DocumentReadyState::Interactive
+                && rust_html_the_end_has_dispatched_dom_content_loaded(document));
     }
     VERIFY_NOT_REACHED();
 }
@@ -356,6 +366,8 @@ void inject_content(DOM::Document& document, ContentInjection injection, Content
     }
     auto& entry = pending_injections().ensure(document.id(), [&] { return DocumentInjections { document, {} }; });
     entry.injections.append({ move(injection), move(callback) });
+    if (entry.injections.size() == 1 && rust_html_the_end_has_dispatched_dom_content_loaded(document))
+        queue_idle_content_scripts(document);
 }
 
 void cancel_injections(String const& extension_uuid, u64 extension_load_serial)
@@ -397,7 +409,7 @@ void document_stopped_being_active(DOM::Document& document)
         pending.callback(ContentInjectionOutcome::DocumentWentAway, {});
 }
 
-static void run_injections_whose_time_came(DOM::Document& document)
+static void run_injections_whose_time_came(DOM::Document& document, AtIdle at_idle)
 {
     // NB: An injection can change the readiness of the document, or make it go away, so each round looks the document
     //     up again, and takes the injection that it does out of the entry first.
@@ -406,7 +418,7 @@ static void run_injections_whose_time_came(DOM::Document& document)
         if (entry == pending_injections().end() || entry->value.document.ptr().ptr() != &document || !document.is_fully_active())
             return;
         auto& injections = entry->value.injections;
-        auto index = injections.find_first_index_if([&](auto const& pending) { return time_came(document, pending.injection.run_at); });
+        auto index = injections.find_first_index_if([&](auto const& pending) { return time_came(document, pending.injection.run_at, at_idle); });
         if (!index.has_value())
             return;
         auto pending = injections.take(*index);
@@ -416,7 +428,7 @@ static void run_injections_whose_time_came(DOM::Document& document)
     }
 }
 
-static void run_declared_content_scripts_whose_time_came(DOM::Document& document)
+static void run_declared_content_scripts_whose_time_came(DOM::Document& document, AtIdle at_idle)
 {
     if (documents().is_empty())
         return;
@@ -448,7 +460,7 @@ static void run_declared_content_scripts_whose_time_came(DOM::Document& document
             return;
         if (ran == Ran::DocumentStart && document.readiness() == HTML::DocumentReadyState::Loading)
             return;
-        if (ran == Ran::DocumentEnd && document.readiness() != HTML::DocumentReadyState::Complete)
+        if (ran == Ran::DocumentEnd && !time_came(document, ContentInjectionTime::DocumentIdle, at_idle))
             return;
 
         Vector<ContentScriptsOfExtension> to_run;
@@ -487,15 +499,33 @@ static void run_declared_content_scripts_whose_time_came(DOM::Document& document
     }
 }
 
+void queue_idle_content_scripts(DOM::Document& document)
+{
+    if (!document.optional_id().has_value() || !document.is_fully_active())
+        return;
+    if (!pending_injections().contains(document.id())) {
+        auto entry = documents().find(document.id());
+        if (entry == documents().end() || !any_of(entry->value.scripts, [](auto const& scripts) { return !scripts.document_idle_scripts.is_empty(); }))
+            return;
+    }
+    HTML::queue_global_task(HTML::Task::Source::IdleTask, HTML::relevant_settings_object(document), GC::create_function(GC::Heap::the(), GC::captures(document, document.parser_generation()), [](DOM::Document& document, u64 generation) {
+        if (document.parser_generation() != generation)
+            return;
+        run_declared_content_scripts_whose_time_came(document, AtIdle::Yes);
+        run_injections_whose_time_came(document, AtIdle::Yes);
+    }),
+        HTML::Task::Priority::Idle);
+}
+
 void run_content_scripts_whose_time_came(DOM::Document& document)
 {
     // NB: A document of no browsing context, as one that DOMParser or an SVG image makes, has no ID, and gets no content
     //     scripts.
     if (!document.optional_id().has_value())
         return;
-    run_declared_content_scripts_whose_time_came(document);
+    run_declared_content_scripts_whose_time_came(document, AtIdle::No);
     if (!pending_injections().is_empty())
-        run_injections_whose_time_came(document);
+        run_injections_whose_time_came(document, AtIdle::No);
 }
 
 }

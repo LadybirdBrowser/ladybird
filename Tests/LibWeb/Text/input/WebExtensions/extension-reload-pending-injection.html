@@ -18,24 +18,22 @@
         });
 
         const reportUrl = await server.createEcho("POST", `/reload-pending-injection-report-${id}`, { status: 200 });
-        // NB: The image keeps the page from being complete until the page stops loading.
-        const imageUrl = new URL(
-            await server.createEcho("GET", `/reload-pending-injection-image-${id}`, {
+        const token = `reload-pending-injection-${id}`;
+        const scriptUrl = new URL(
+            await server.createEcho("GET", `/reload-pending-injection-script-${id}`, {
                 status: 200,
-                delay_ms: 60000,
-                headers: { "Cache-Control": "no-store", "Content-Type": "image/png" },
+                wait_for_unblock: token,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/javascript" },
                 body: "",
             })
         );
-        imageUrl.hostname = "page.unload.localhost";
-        imageUrl.searchParams.set("listen", id);
+        scriptUrl.hostname = "page.unload.localhost";
+        scriptUrl.searchParams.set("listen", id);
         const pageUrl = new URL(
             await server.createEcho("GET", `/reload-pending-injection-page-${id}`, {
                 status: 200,
                 headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
-                body: `<!DOCTYPE html><img src="${imageUrl.href}"><script>
-                    addEventListener("message", event => { if (event.data === "stop") stop(); });
-                <\/script>`,
+                body: `<!DOCTYPE html><script defer src="${scriptUrl.href}"><\/script>`,
             })
         );
         pageUrl.hostname = "page.unload.localhost";
@@ -50,7 +48,7 @@
         const answer = await (await fetch(server.recordedRequestBodyURL(reportUrl))).text();
         println(`answer: ${answer}`);
 
-        page.postMessage("stop", "*");
+        await fetch(`${server.baseURL}/unblock/${token}`);
         println(`injected: ${await injected}`);
         page.close();
         // NB: The extension of this copy of the test goes away with it.

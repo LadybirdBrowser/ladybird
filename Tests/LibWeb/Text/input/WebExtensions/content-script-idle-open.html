@@ -1,0 +1,67 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id } = JSON.parse(await internals.loadTestExtension("idle-injection"));
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const script = new URL(
+            await server.createEcho("GET", `/defer-${token}`, {
+                status: 200,
+                wait_for_unblock: token,
+                headers: { "Content-Type": "text/javascript", "Cache-Control": "no-store" },
+                body: 'document.documentElement.dataset.deferred = "yes";',
+            })
+        );
+        script.hostname = "idle-injection.localhost";
+        script.searchParams.set("replace", id);
+        const image = await server.createEcho("GET", `/initial-${token}`, {
+            status: 200,
+            wait_for_unblock: token + "-image",
+            headers: { "Content-Type": "image/png", "Cache-Control": "no-store" },
+            body: "",
+        });
+        const url = new URL(
+            await server.createEcho("GET", `/replace-${token}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+                body: `<!doctype html><img src="${image}"><script>
+                    addEventListener("DOMContentLoaded", () => postMessage("replace", "*"));
+                    addEventListener("message", () => {
+                        document.open();
+                        addEventListener("DOMContentLoaded", () => {
+                            const data = document.documentElement.dataset;
+                            data.parsed = data.deferred;
+                        });
+                        document.write('<!doctype html><script defer src="${script}"><\\/script>');
+                        document.close();
+                    });
+                <\/script>`,
+            })
+        );
+        url.hostname = "idle-injection.localhost";
+        url.searchParams.set("id", id);
+        url.searchParams.set("replace", "yes");
+        const frame = document.createElement("iframe");
+        const report = key =>
+            new Promise(resolve => {
+                addEventListener("message", function receive(event) {
+                    if (event.source !== frame.contentWindow || !(key in event.data)) return;
+                    removeEventListener("message", receive);
+                    resolve(event.data);
+                });
+            });
+        const idle = report("idle");
+        const injected = report("injected");
+        const waiting = report("waiting");
+        frame.src = url.href;
+        document.body.append(frame);
+        await server.waitForRequest(script.href);
+        println(`while deferred script is pending: ${(await waiting).waiting}`);
+        await fetch(`${server.baseURL}/unblock/${token}-image`);
+        await fetch(`${server.baseURL}/unblock/${token}`);
+        println(`declared after replacement DOMContentLoaded: ${(await idle).parsed ?? "no"}`);
+        println(`injected after replacement DOMContentLoaded: ${(await injected).injected}`);
+        await internals.unloadExtension(id);
+    });
+</script>

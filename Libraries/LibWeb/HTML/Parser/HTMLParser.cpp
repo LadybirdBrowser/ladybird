@@ -61,6 +61,7 @@
 #include <LibWeb/SVG/SVGSVGElement.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
+#include <LibWeb/WebExtensions/ContentScripts.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/Infra/CharacterTypes.h>
@@ -354,6 +355,7 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         return;
     case TheEndOperation::SetDOMContentLoadedEventEndTime:
         document.load_timing_info().dom_content_loaded_event_end_time = current_high_resolution_time_of(document);
+        WebExtensions::queue_idle_content_scripts(document);
         return;
     case TheEndOperation::ReleaseServiceWorkerJobs:
         if (document.has_service_worker_jobs_waiting_for_dom_content_loaded())

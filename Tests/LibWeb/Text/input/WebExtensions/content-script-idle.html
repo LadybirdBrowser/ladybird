@@ -1,0 +1,49 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id } = JSON.parse(await internals.loadTestExtension("idle-injection"));
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const image = await server.createEcho("GET", `/idle-image-${token}`, {
+            status: 200,
+            wait_for_unblock: token,
+            headers: { "Content-Type": "image/png", "Cache-Control": "no-store" },
+            body: "",
+        });
+        const url = new URL(
+            await server.createEcho("GET", `/idle-page-${token}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+                body: `<!doctype html><img src="${image}"><script>
+                addEventListener("DOMContentLoaded", () => document.documentElement.dataset.parsed = "yes");
+                addEventListener("load", () => parent.postMessage({ runs: document.documentElement.dataset.runs }, "*"));
+            <\/script>`,
+            })
+        );
+        url.hostname = "idle-injection.localhost";
+        url.searchParams.set("id", id);
+        const frame = document.createElement("iframe");
+        const report = key =>
+            new Promise(resolve => {
+                addEventListener("message", function receive(event) {
+                    if (event.source !== frame.contentWindow || !(key in event.data)) return;
+                    removeEventListener("message", receive);
+                    resolve(event.data);
+                });
+            });
+        const idle = report("idle");
+        const injected = report("injected");
+        const loaded = report("runs");
+        frame.src = url.href;
+        document.body.append(frame);
+        await server.waitForRequest(image);
+        const release = () => fetch(`${server.baseURL}/unblock/${token}`);
+        const [result, injection] = await Promise.all([idle, injected]);
+        println(`idle: ${result.idle}, after DOMContentLoaded: ${result.parsed}`);
+        println(`tabs.executeScript: ${injection.injected}`);
+        await release();
+        println(`runs at load: ${(await loaded).runs}`);
+        await internals.unloadExtension(id);
+    });
+</script>

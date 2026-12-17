@@ -24,9 +24,7 @@ namespace Web::WebExtensions {
 // scripts that go into it.
 WEB_API void document_has_content_scripts(DOM::Document&, Vector<ContentScriptsOfExtension>);
 
-// The document became active, or its readiness changed. Runs the content scripts whose time came: those of
-// "document_start" once the document is active, of "document_end" once it is interactive, and of "document_idle" once
-// it is complete.
+void queue_idle_content_scripts(DOM::Document&);
 WEB_API void run_content_scripts_whose_time_came(DOM::Document&);
 
 // What an injection did: the JSON of the result of its last script, once a promise that it gave settled, or the message
