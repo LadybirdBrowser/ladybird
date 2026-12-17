@@ -4639,8 +4639,7 @@ impl LayoutNodeArena {
     }
 
     pub(crate) fn forget_committed_out_of_flow_facts(&mut self, node: NodeSlotId) {
-        let mut data = self.write_shape(node);
-        data.set_flags(data.flags.get() & !(NodeFlag::AbsposDescendantEscapes as u32));
+        self.set_node_flag(node, NodeFlag::AbsposDescendantEscapes, false);
         let contained = &mut self.out_of_flow_positioning_contained;
         if !contained.is_empty() {
             contained.remove(&node);
