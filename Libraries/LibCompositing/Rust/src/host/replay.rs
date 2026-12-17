@@ -103,12 +103,11 @@ pub struct GlyphRunDraw<'a> {
     pub glyphs: Span<'a, DisplayListGlyph>,
     pub baseline_start: FloatPoint,
     pub scale: f32,
+    /// Condenses the glyphs and their positions towards the start of the baseline.
+    pub horizontal_scale: f32,
     pub font_smoothing: u8,
     pub lcd_antialiased: bool,
-    pub color: Color,
     pub stroke_width: f32,
-    pub blur_sigma: f32,
-    pub color_glyphs_as_silhouettes: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -257,7 +256,8 @@ pub struct FfiRasterPainter {
     pub push_transform: unsafe extern "C" fn(*mut c_void, *const AffineTransform),
     pub push: unsafe extern "C" fn(*mut c_void),
     pub clip_path_bytes: unsafe extern "C" fn(*mut c_void, *const u8, usize, WindingRule, ClipMode),
-    pub draw_glyph_run: unsafe extern "C" fn(*mut c_void, *const GlyphRunDraw),
+    pub draw_glyph_run: unsafe extern "C" fn(*mut c_void, *const GlyphRunDraw, *const FfiPaint),
+    pub bounds_of_glyph_run: unsafe extern "C" fn(*mut c_void, *const GlyphRunDraw, *mut FloatRect),
     pub draw_image: unsafe extern "C" fn(*mut c_void, *const FfiImageSource, *const ImageDraw),
     pub make_raster: unsafe extern "C" fn(
         *mut c_void,
@@ -339,9 +339,17 @@ impl ReplayPainter for FfiRasterPainter {
         unsafe { (self.clip_path_bytes)(self.context, path_bytes.as_ptr(), path_bytes.len(), winding_rule, mode) };
     }
 
-    fn draw_glyph_run(&mut self, draw: &GlyphRunDraw<'_>) {
-        // SAFETY: The C++ painter reads the draw and its glyphs synchronously.
-        unsafe { (self.draw_glyph_run)(self.context, draw) };
+    fn draw_glyph_run(&mut self, draw: &GlyphRunDraw<'_>, paint: &Paint<'_, FfiRaster>) {
+        let paint = ffi_paint(paint);
+        // SAFETY: The C++ painter reads the draw, its glyphs and the paint synchronously.
+        unsafe { (self.draw_glyph_run)(self.context, draw, &raw const paint) };
+    }
+
+    fn bounds_of_glyph_run(&mut self, draw: &GlyphRunDraw<'_>) -> FloatRect {
+        let mut bounds = FloatRect::default();
+        // SAFETY: The C++ painter reads the draw and its glyphs, and writes the bounds, synchronously.
+        unsafe { (self.bounds_of_glyph_run)(self.context, draw, &raw mut bounds) };
+        bounds
     }
 
     fn draw_image(&mut self, source: &ImageSource, draw: &ImageDraw) {

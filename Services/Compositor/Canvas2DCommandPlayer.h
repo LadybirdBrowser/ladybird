@@ -37,7 +37,6 @@ class Canvas2DCommandPlayer {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    using FontResolver = Function<Gfx::Font const*(u64)>;
     using ImageFrameResolver = Function<Gfx::DecodedImageFrame const*(u64)>;
     struct CanvasSource {
         Gfx::PaintingSurface const* surface { nullptr };
@@ -50,7 +49,6 @@ public:
 
     struct Resolvers {
         CanvasSurfaceResolver canvas_surface;
-        FontResolver font;
         ImageFrameResolver image_frame;
         VideoFrameImageResolver video_frame_image;
     };
@@ -68,7 +66,6 @@ public:
     void play_command(Compositing::DisplayListCommandType, ReadonlyBytes payload);
 
 private:
-    void play_command(Compositing::Canvas2DDrawGlyphRuns const&);
     void play_command(Compositing::Canvas2DDrawImageFrame const&);
     void play_command(Compositing::Canvas2DDrawCanvas const&);
     void play_command(Compositing::Canvas2DDrawVideoFrame const&);
