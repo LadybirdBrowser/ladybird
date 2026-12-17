@@ -1444,9 +1444,15 @@ impl RetainedState {
 
     /// The caller already has this record in hand. Check its groups directly instead of
     /// looking it up again by the identity it was installed under.
+    #[inline]
     pub(super) fn record_supports_size_queries(&self, node: StyleNodeID, record: &super::pipeline::Record) -> bool {
-        self.container_query_input_row_of_payloads(node, &record.payloads, 0, false)
-            .is_some_and(|row| row.supports_size_queries())
+        // A name or scroll-state alone can make a query container, but never a size container.
+        let values = crate::css::computed_value_views::ComputedValuesView::of(&record.payloads);
+        let box_values = values.box_values();
+        (box_values.is_size_container || box_values.is_inline_size_container)
+            && self
+                .container_query_input_row_of_payloads(node, &record.payloads, 0, false)
+                .is_some_and(|row| row.supports_size_queries())
     }
 
     /// What a record says of its element as a query container: none for a record without its box
