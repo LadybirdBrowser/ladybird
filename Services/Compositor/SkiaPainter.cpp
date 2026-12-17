@@ -127,6 +127,7 @@ struct SkiaPainter::PainterCallbacks {
             .make_raster = [](void* context, Gfx::IntSize size, RustFFI::CanvasAtStart const* canvas_at_start, void (*paint)(void*, RustFFI::FfiRasterPainter*), void* paint_context) -> void* { return PainterCallbacks::painter(context).make_raster(size, *canvas_at_start, { paint, paint_context }).release(); },
             .draw_raster = [](void* context, void* raster, RustFFI::RasterDraw const* draw) { PainterCallbacks::painter(context).draw_raster(*static_cast<SkImage*>(raster), *draw); },
             .fill = [](void* context, RustFFI::FfiShape const* shape, RustFFI::FfiPaint const* paint) { PainterCallbacks::painter(context).fill(*shape, *paint); },
+            .stroke = [](void* context, RustFFI::FfiShape const* shape, RustFFI::Stroke const* stroke, RustFFI::FfiPaint const* paint) { PainterCallbacks::painter(context).stroke(*shape, *stroke, *paint); },
             .release_raster = [](void* raster) { static_cast<SkImage*>(raster)->unref(); },
             .draw_surface = [](void* context, RustFFI::SurfaceDraw const* draw) { PainterCallbacks::painter(context).draw_surface(*draw); },
         };
@@ -685,7 +686,7 @@ static sk_sp<SkShader> image_pattern_shader(SkImage& image, RustFFI::ImagePatter
     return tile_recorder.finishRecordingAsPicture()->makeShader(tile_mode_x, tile_mode_y, sampling.filter, &matrix, &tile_bounds);
 }
 
-void SkiaPainter::fill(RustFFI::FfiShape const& shape, RustFFI::FfiPaint const& fill_paint)
+Optional<SkPaint> SkiaPainter::skia_paint_of(RustFFI::FfiPaint const& fill_paint)
 {
     SkPaint paint;
     paint.setAntiAlias(fill_paint.anti_aliased);
@@ -704,7 +705,7 @@ void SkiaPainter::fill(RustFFI::FfiShape const& shape, RustFFI::FfiPaint const& 
         auto const& registered_frame = image_frame(fill_paint.image_frame_id);
         auto image = raster_cache().image_for_image_frame(registered_frame.frame(), fill_paint.image_frame_id, m_resources.skia_backend_context);
         if (!image)
-            return;
+            return {};
         auto should_force_dark = fill_paint.pattern.apply_force_dark && registered_frame.should_force_dark(fill_paint.pattern.force_dark_as_fill);
         shader = image_pattern_shader(*image, fill_paint.pattern, should_force_dark ? force_dark_image_color_filter() : nullptr);
         break;
@@ -715,7 +716,11 @@ void SkiaPainter::fill(RustFFI::FfiShape const& shape, RustFFI::FfiPaint const& 
     }
     paint.setAlphaf(paint.getAlphaf() * fill_paint.opacity);
     set_blended_shader(paint, move(shader), fill_paint);
-    auto& canvas = surface().canvas();
+    return paint;
+}
+
+static void draw_shape(SkCanvas& canvas, RustFFI::FfiShape const& shape, SkPaint const& paint)
+{
     switch (shape.kind) {
     case RustFFI::ShapeKind::EverythingInsideClip:
         canvas.drawPaint(paint);
@@ -729,17 +734,34 @@ void SkiaPainter::fill(RustFFI::FfiShape const& shape, RustFFI::FfiPaint const& 
         canvas.drawPath(path, paint);
         return;
     }
-    case RustFFI::ShapeKind::StrokedPath:
-        paint.setStyle(SkPaint::Style::kStroke_Style);
-        paint.setStrokeWidth(shape.stroke.thickness);
-        paint.setStrokeCap(to_skia_cap(shape.stroke.cap_style));
-        paint.setStrokeJoin(to_skia_join(shape.stroke.join_style));
-        paint.setStrokeMiter(shape.stroke.miter_limit);
-        paint.setPathEffect(SkDashPathEffect::Make({ shape.stroke.dash_array.data(), shape.stroke.dash_array.size() }, shape.stroke.dash_offset));
-        canvas.drawPath(Gfx::skia_path_from_serialized_bytes(shape.path_bytes), paint);
+    case RustFFI::ShapeKind::Line:
+        canvas.drawLine(to_skia_point(shape.from), to_skia_point(shape.to), paint);
+        return;
+    case RustFFI::ShapeKind::Ellipse:
+        canvas.drawOval(to_skia_rect(shape.rect), paint);
         return;
     }
     VERIFY_NOT_REACHED();
+}
+
+void SkiaPainter::fill(RustFFI::FfiShape const& shape, RustFFI::FfiPaint const& paint)
+{
+    if (auto skia_paint = skia_paint_of(paint); skia_paint.has_value())
+        draw_shape(surface().canvas(), shape, *skia_paint);
+}
+
+void SkiaPainter::stroke(RustFFI::FfiShape const& shape, RustFFI::Stroke const& stroke, RustFFI::FfiPaint const& paint)
+{
+    auto skia_paint = skia_paint_of(paint);
+    if (!skia_paint.has_value())
+        return;
+    skia_paint->setStyle(SkPaint::Style::kStroke_Style);
+    skia_paint->setStrokeWidth(stroke.thickness);
+    skia_paint->setStrokeCap(to_skia_cap(stroke.cap_style));
+    skia_paint->setStrokeJoin(to_skia_join(stroke.join_style));
+    skia_paint->setStrokeMiter(stroke.miter_limit);
+    skia_paint->setPathEffect(SkDashPathEffect::Make({ stroke.dash_array.data(), stroke.dash_array.size() }, stroke.dash_offset));
+    draw_shape(surface().canvas(), shape, *skia_paint);
 }
 
 // Skia scales the blur of a mask filter by how far apart the canvas matrix maps points around the origin of the local
@@ -962,77 +984,6 @@ void SkiaPainter::play_command(FillRoundedRectRing const& command)
 SkPath SkiaPainter::path_from_data(DisplayListDataSpan path_data) const
 {
     return Gfx::skia_path_from_serialized_bytes(inline_data(path_data));
-}
-
-void SkiaPainter::play_command(DrawEllipse const& command)
-{
-    auto const& rect = command.rect;
-    auto& canvas = surface().canvas();
-    SkPaint paint;
-    paint.setAntiAlias(true);
-    paint.setStyle(SkPaint::kStroke_Style);
-    paint.setStrokeWidth(command.thickness);
-    paint.setColor(to_skia_color(command.color));
-    canvas.drawOval(to_skia_rect(rect), paint);
-}
-
-void SkiaPainter::play_command(DrawLine const& command)
-{
-    auto from = to_skia_point(command.from);
-    auto to = to_skia_point(command.to);
-    auto& canvas = surface().canvas();
-
-    SkPaint paint;
-    paint.setAntiAlias(true);
-    paint.setStrokeWidth(command.thickness);
-    paint.setColor(to_skia_color(command.color));
-
-    switch (command.style) {
-    case Gfx::LineStyle::Solid:
-        break;
-    case Gfx::LineStyle::Dotted: {
-        auto length = command.to.distance_from(command.from);
-        auto dot_count = floor(length / (static_cast<float>(command.thickness) * 2));
-        auto interval = length / dot_count;
-        SkScalar intervals[] = { 0, interval };
-        paint.setPathEffect(SkDashPathEffect::Make(intervals, 0));
-        paint.setStrokeCap(SkPaint::Cap::kRound_Cap);
-
-        // NOTE: As Skia doesn't render a dot exactly at the end of a line, we need
-        //       to extend it by less then an interval.
-        auto direction = to - from;
-        direction.normalize();
-        to += direction * (interval / 2.0f);
-        break;
-    }
-    case Gfx::LineStyle::Dashed: {
-        auto length = command.to.distance_from(command.from) + command.thickness;
-        auto dash_count = floor(length / static_cast<float>(command.thickness) / 4) * 2 + 1;
-        auto interval = length / dash_count;
-        SkScalar intervals[] = { interval, interval };
-        paint.setPathEffect(SkDashPathEffect::Make(intervals, 0));
-
-        auto direction = to - from;
-        direction.normalize();
-        from -= direction * (command.thickness / 2.0f);
-        to += direction * (command.thickness / 2.0f);
-        break;
-    }
-    }
-
-    canvas.drawLine(from, to, paint);
-}
-
-void SkiaPainter::play_command(DrawRect const& command)
-{
-    auto const& rect = command.rect;
-    auto& canvas = surface().canvas();
-    SkPaint paint;
-    paint.setAntiAlias(true);
-    paint.setStyle(SkPaint::kStroke_Style);
-    paint.setStrokeWidth(1);
-    paint.setColor(to_skia_color(command.color));
-    canvas.drawRect(to_skia_rect(rect), paint);
 }
 
 void SkiaPainter::push_clip(ReplayClip const& clip)

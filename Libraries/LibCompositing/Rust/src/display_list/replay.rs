@@ -10,11 +10,12 @@ use crate::display_list::builder::{
 use crate::display_list::commands::{
     ClipMode, ClipNodeIndex, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
     DisplayListDataSpan, DisplayListGradientColorStops, DisplayListGradientSpreadMethod, DisplayListPaintStyle,
-    DisplayListPaintStyleType, DrawCompositedContext, DrawGlyphRun, DrawIsolatedGroup, DrawRepeatedDecodedImageFrame,
-    DrawRepeatedTile, DrawTiledDecodedImageFrame, EffectNodeIndex, FillPath, FillRect, FillRectWithRoundedCorners,
-    ImageFrameResourceId, InlineClipKind, LayerColorFilter, OptionalAffineTransform, OptionalColor, OptionalFloatRect,
-    PaintCaret, PaintConicGradient, PaintLinearGradient, PaintRadialGradient, PaintScrollBar, PaintVectorImage,
-    PathPaintKind, Repeat, ReplayClip, ReplayLayer, SpatialNodeIndex, StrokePath, command_types_played_as_recorded,
+    DisplayListPaintStyleType, DrawCompositedContext, DrawEllipse, DrawGlyphRun, DrawIsolatedGroup, DrawLine, DrawRect,
+    DrawRepeatedDecodedImageFrame, DrawRepeatedTile, DrawTiledDecodedImageFrame, EffectNodeIndex, FillPath, FillRect,
+    FillRectWithRoundedCorners, ImageFrameResourceId, InlineClipKind, LayerColorFilter, OptionalAffineTransform,
+    OptionalColor, OptionalFloatRect, PaintCaret, PaintConicGradient, PaintLinearGradient, PaintRadialGradient,
+    PaintScrollBar, PaintVectorImage, PathPaintKind, Repeat, ReplayClip, ReplayLayer, SpatialNodeIndex, StrokePath,
+    command_types_played_as_recorded,
 };
 use crate::display_list::depth_sorted_plan::{
     DepthSortedReplayPlan, DepthSortedReplayStep, build_depth_sorted_replay_plan,
@@ -45,10 +46,10 @@ use ak::math;
 use libgfx_rust::filter::Filter;
 use libgfx_rust::path::Path;
 use libgfx_rust::{
-    AffineTransform, Color, CompositingAndBlendingOperator, CornerRadii, FloatMatrix4x4, FloatPoint, FloatRect,
-    FloatSize, FloatVector3, GlyphRunOrientation, GradientInterpolationMethod, IntPoint, IntRect, IntSize,
-    InterpolationColorSpace, MaskKind, ScalingMode, ShouldAntiAlias, WindingRule, affine_to_matrix, enclosed_int_rect,
-    enclosing_int_rect,
+    AffineTransform, CapStyle, Color, CompositingAndBlendingOperator, CornerRadii, FloatMatrix4x4, FloatPoint,
+    FloatRect, FloatSize, FloatVector3, GlyphRunOrientation, GradientInterpolationMethod, IntPoint, IntRect, IntSize,
+    InterpolationColorSpace, LineStyle, MaskKind, ScalingMode, ShouldAntiAlias, WindingRule, affine_to_matrix,
+    enclosed_int_rect, enclosing_int_rect,
 };
 use std::cell::{OnceCell, RefCell};
 use std::hash::Hasher;
@@ -61,7 +62,8 @@ pub enum Shape<'a> {
     EverythingInsideClip,
     Rect(FloatRect),
     Path { bytes: &'a [u8], winding_rule: WindingRule },
-    StrokedPath { bytes: &'a [u8], stroke: Stroke<'a> },
+    Line { from: FloatPoint, to: FloatPoint },
+    Ellipse(FloatRect),
 }
 
 pub enum PaintSource<'a, Raster> {
@@ -109,6 +111,7 @@ pub trait ReplayPainter {
     ) -> Option<Self::Raster>;
     fn draw_raster(&mut self, raster: &Self::Raster, draw: &RasterDraw);
     fn fill(&mut self, shape: &Shape<'_>, paint: &Paint<'_, Self::Raster>);
+    fn stroke(&mut self, shape: &Shape<'_>, stroke: &Stroke<'_>, paint: &Paint<'_, Self::Raster>);
     /// Draws pixels of a surface of the compositor under the canvas's matrix and clip.
     fn draw_surface(&mut self, draw: &SurfaceDraw);
 
@@ -1053,7 +1056,7 @@ fn raster_of_tile<'t, Painter: ReplayPainter + ?Sized>(
     })
 }
 
-fn path_paint<'a, Raster>(color: Color, opacity: f32, should_anti_alias: ShouldAntiAlias) -> Paint<'a, Raster> {
+fn color_paint<'a, Raster>(color: Color, opacity: f32, should_anti_alias: ShouldAntiAlias) -> Paint<'a, Raster> {
     Paint {
         source: PaintSource::Color(color),
         opacity,
@@ -1063,8 +1066,70 @@ fn path_paint<'a, Raster>(color: Color, opacity: f32, should_anti_alias: ShouldA
     }
 }
 
-fn fill_path<'t, Painter: ReplayPainter + ?Sized>(
+fn plain_stroke<'a>(thickness: f32) -> Stroke<'a> {
+    Stroke {
+        thickness,
+        miter_limit: 4.0,
+        ..Default::default()
+    }
+}
+
+fn draw_line<Painter: ReplayPainter + ?Sized>(painter: &mut Painter, command: &DrawLine) {
+    let to_float = |point: IntPoint| FloatPoint {
+        x: point.x as f32,
+        y: point.y as f32,
+    };
+    let (mut from, mut to) = (to_float(command.from), to_float(command.to));
+    let distance = from.distance_from(to);
+    let direction = if distance == 0.0 {
+        FloatPoint::default()
+    } else {
+        FloatPoint {
+            x: (to.x - from.x) / distance,
+            y: (to.y - from.y) / distance,
+        }
+    };
+    let thickness = command.thickness as f32;
+    let (cap_style, intervals) = match command.style {
+        LineStyle::Solid => (CapStyle::Butt, None),
+        LineStyle::Dotted => {
+            let interval = distance / (distance / (thickness * 2.0)).floor();
+            // A dot at the very end of the line is only drawn once the line reaches a little past it.
+            to = to + direction.scaled(interval / 2.0);
+            (CapStyle::Round, Some([0.0, interval]))
+        }
+        LineStyle::Dashed => {
+            let length = distance + thickness;
+            let interval = length / ((length / thickness / 4.0).floor() * 2.0 + 1.0);
+            from = from - direction.scaled(thickness / 2.0);
+            to = to + direction.scaled(thickness / 2.0);
+            (CapStyle::Butt, Some([interval, interval]))
+        }
+    };
+    let stroke = Stroke {
+        cap_style,
+        dash_array: Span::new(intervals.as_ref().map_or(&[], |intervals| intervals.as_slice())),
+        ..plain_stroke(thickness)
+    };
+    let paint = color_paint(command.color, 1.0, ShouldAntiAlias::Yes);
+    painter.stroke(&Shape::Line { from, to }, &stroke, &paint);
+}
+
+fn fill_or_stroke<Painter: ReplayPainter + ?Sized>(
+    painter: &mut Painter,
+    shape: &Shape<'_>,
+    stroke: Option<&Stroke<'_>>,
+    paint: &Paint<'_, Painter::Raster>,
+) {
+    match stroke {
+        Some(stroke) => painter.stroke(shape, stroke, paint),
+        None => painter.fill(shape, paint),
+    }
+}
+
+fn paint_path<'t, Painter: ReplayPainter + ?Sized>(
     shape: &Shape<'t>,
+    stroke: Option<&Stroke<'t>>,
     paint_style: Option<&DisplayListPaintStyle>,
     paint: Paint<'t, Painter::Raster>,
     payload: &'t [u8],
@@ -1072,8 +1137,7 @@ fn fill_path<'t, Painter: ReplayPainter + ?Sized>(
     canvas: &mut ReplayCanvas<'_, Painter>,
 ) {
     let Some(paint_style) = paint_style else {
-        canvas.painter.fill(shape, &paint);
-        return;
+        return fill_or_stroke(canvas.painter, shape, stroke, &paint);
     };
     let svg_gradient = &paint_style.gradient;
     let gradient = || Gradient {
@@ -1133,7 +1197,7 @@ fn fill_path<'t, Painter: ReplayPainter + ?Sized>(
             PaintSource::RasterPattern(raster, pattern)
         }
     };
-    canvas.painter.fill(shape, &Paint { source, ..paint });
+    fill_or_stroke(canvas.painter, shape, stroke, &Paint { source, ..paint });
 }
 
 trait ValueOfAnyBits {}
@@ -1527,8 +1591,8 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 winding_rule: command.winding_rule,
             };
             let paint_style = (command.paint_kind == PathPaintKind::PaintStyle).then_some(&command.paint_style);
-            let paint = path_paint(command.color, command.opacity, command.should_anti_alias);
-            fill_path(&shape, paint_style, paint, payload, context, canvas);
+            let paint = color_paint(command.color, command.opacity, command.should_anti_alias);
+            paint_path(&shape, None, paint_style, paint, payload, context, canvas);
         }
         DisplayListCommandType::StrokePath => {
             let command = read_command::<StrokePath>(payload);
@@ -1540,13 +1604,28 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 dash_array: span_of_validated_values(payload, command.dash_array),
                 dash_offset: command.dash_offset,
             };
-            let shape = Shape::StrokedPath {
+            let shape = Shape::Path {
                 bytes: span_bytes(payload, command.path_data),
-                stroke,
+                winding_rule: WindingRule::Nonzero,
             };
             let paint_style = (command.paint_kind == PathPaintKind::PaintStyle).then_some(&command.paint_style);
-            let paint = path_paint(command.color, command.opacity, command.should_anti_alias);
-            fill_path(&shape, paint_style, paint, payload, context, canvas);
+            let paint = color_paint(command.color, command.opacity, command.should_anti_alias);
+            paint_path(&shape, Some(&stroke), paint_style, paint, payload, context, canvas);
+        }
+        DisplayListCommandType::DrawLine => draw_line(canvas.painter, &read_command::<DrawLine>(payload)),
+        DisplayListCommandType::DrawEllipse => {
+            let command = read_command::<DrawEllipse>(payload);
+            let stroke = plain_stroke(command.thickness as f32);
+            let shape = Shape::Ellipse(command.rect.to_float());
+            let paint = color_paint(command.color, 1.0, ShouldAntiAlias::Yes);
+            canvas.painter.stroke(&shape, &stroke, &paint);
+        }
+        DisplayListCommandType::DrawRect => {
+            let command = read_command::<DrawRect>(payload);
+            let stroke = plain_stroke(1.0);
+            let shape = Shape::Rect(command.rect.to_float());
+            let paint = color_paint(command.color, 1.0, ShouldAntiAlias::Yes);
+            canvas.painter.stroke(&shape, &stroke, &paint);
         }
         command_type @ command_types_played_as_recorded!() => canvas.painter.play_command(command_type, payload),
         DisplayListCommandType::DeclareMaskContent
@@ -3082,6 +3161,7 @@ mod tests {
         }
         fn draw_raster(&mut self, _raster: &(), _draw: &RasterDraw) {}
         fn fill(&mut self, _shape: &Shape<'_>, _paint: &Paint<'_, ()>) {}
+        fn stroke(&mut self, _shape: &Shape<'_>, _stroke: &Stroke<'_>, _paint: &Paint<'_, ()>) {}
         fn draw_surface(&mut self, _draw: &SurfaceDraw) {}
 
         fn execute_run<'t>(
