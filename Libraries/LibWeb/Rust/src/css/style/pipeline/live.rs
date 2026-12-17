@@ -1222,7 +1222,18 @@ impl Live {
                         }
                         (None, None) => self.records.forget(node),
                         (old, Some(new)) if old.is_none_or(|old| old.parent != new.parent) => {
-                            self.hints.add(node, RESTYLE_SELF | RESTYLE_DESCENDANTS);
+                            // A parent arriving in the same transaction already rematches its
+                            // entire subtree. Slotted children can inherit from a different tree,
+                            // and a shadow root holds no relations of its own.
+                            let arrives_with_parent = old.is_none()
+                                && new.assigned_slot.is_none()
+                                && new_parent.is_some_and(|parent| {
+                                    !projection.is_connected_on(TransactionFactSide::Before, parent)
+                                        && projection.is_connected_on(TransactionFactSide::After, parent)
+                                });
+                            if !arrives_with_parent {
+                                self.hints.add(node, RESTYLE_SELF | RESTYLE_DESCENDANTS);
+                            }
                             // NB: The element and its children are matched again, which notes anew what they read.
                             projection.forget_structural_flags(node);
                             // An arrival is restyled in full. If no style read the parent's emptiness
