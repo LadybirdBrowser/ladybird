@@ -481,6 +481,13 @@ const parallelReuseScenarios = [
         undefined,
         () => `c top ${$("c").offsetTop - stage.offsetTop}`,
     ],
+    [
+        "an empty child and an independent flow between two siblings",
+        `<div id=a class=b></div><div id=first><div>x</div></div><div style="height: 0"><div></div></div><div style="display: flow-root"><div>y</div></div><div id=last><div>z</div></div>`,
+        () => ($("a").style.height = "20px"),
+        undefined,
+        () => `last top ${$("last").offsetTop - stage.offsetTop}`,
+    ],
 ];
 
 function $(id) {
