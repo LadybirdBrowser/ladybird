@@ -530,9 +530,16 @@ unsafe extern "C" {
     fn web_html_global_scope_set_string(window: *mut c_void, which: GlobalScopeString, value: usize);
     fn web_html_window_stop(window: *mut c_void);
     fn web_html_window_print(window: *mut c_void);
-    fn web_html_window_alert(window: *mut c_void, message: usize);
-    fn web_html_window_confirm(window: *mut c_void, message: usize) -> bool;
-    fn web_html_window_prompt(window: *mut c_void, message: usize, default: usize, result: *mut usize) -> bool;
+    fn web_html_window_associated_document_is_sandboxed_from_modals(window: *mut c_void) -> bool;
+    fn web_html_event_loop_termination_nesting_level() -> usize;
+    fn web_html_window_page_did_request_alert(window: *mut c_void, message: usize);
+    fn web_html_window_page_did_request_confirm(window: *mut c_void, message: usize) -> bool;
+    fn web_html_window_page_did_request_prompt(
+        window: *mut c_void,
+        message: usize,
+        default: usize,
+        result: *mut usize,
+    ) -> bool;
     fn web_html_window_find(window: *mut c_void, string: usize) -> bool;
     fn web_html_window_open(
         exception: *mut HookException,
@@ -686,21 +693,58 @@ pub(crate) fn alert(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebId
     alert_with_message(this, cx, Utf16String::from_ascii(b""))
 }
 
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#cannot-show-simple-dialogs
+fn cannot_show_simple_dialogs(this: &DomEventTarget) -> bool {
+    // 1. If the active sandboxing flag set of window's associated Document has the sandboxed modals flag set, then
+    //    return true.
+    // SAFETY: The Window is live.
+    if unsafe { web_html_window_associated_document_is_sandboxed_from_modals(window_cell(this)) } {
+        return true;
+    }
+
+    // 2. If window's relevant agent's event loop's termination nesting level is nonzero, then optionally return true.
+    // SAFETY: A Window runs on the main thread, whose event loop is live.
+    if unsafe { web_html_event_loop_termination_nesting_level() } != 0 {
+        return true;
+    }
+
+    // 3. Optionally, return true.
+    // 4. Return false.
+    false
+}
+
 /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-alert
 pub(crate) fn alert_with_message(
     this: &DomEventTarget,
     _: &BrandedCallContext<'_>,
     message: Utf16String,
 ) -> WebIdlResult<()> {
+    // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#simple-dialogs
+    // Note: This method is defined using two overloads, instead of using an optional argument,
+    //       for historical reasons. The practical impact of this is that alert(undefined) is
+    //       treated as alert("undefined"), but alert() is treated as alert("").
+
+    // 1. If we cannot show simple dialogs for this, then return.
+    if cannot_show_simple_dialogs(this) {
+        return Ok(());
+    }
+
+    // FIXME: Make the remaining steps fully spec compliant.
     // SAFETY: The Window is live, and the message is lent for the call.
-    unsafe { web_html_window_alert(window_cell(this), message.raw_identity()) };
+    unsafe { web_html_window_page_did_request_alert(window_cell(this), message.raw_identity()) };
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-confirm
 pub(crate) fn confirm(this: &DomEventTarget, _: &BrandedCallContext<'_>, message: Utf16String) -> WebIdlResult<bool> {
+    // 1. If we cannot show simple dialogs for this, then return false.
+    if cannot_show_simple_dialogs(this) {
+        return Ok(false);
+    }
+
+    // FIXME: Make the remaining steps fully spec compliant.
     // SAFETY: The Window is live, and the message is lent for the call.
-    Ok(unsafe { web_html_window_confirm(window_cell(this), message.raw_identity()) })
+    Ok(unsafe { web_html_window_page_did_request_confirm(window_cell(this), message.raw_identity()) })
 }
 
 /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-prompt
@@ -710,10 +754,16 @@ pub(crate) fn prompt(
     message: Utf16String,
     default: Utf16String,
 ) -> WebIdlResult<Option<Utf16String>> {
+    // 1. If we cannot show simple dialogs for this, then return null.
+    if cannot_show_simple_dialogs(this) {
+        return Ok(None);
+    }
+
+    // FIXME: Make the remaining steps fully spec compliant.
     let mut result = 0;
     // SAFETY: The Window is live, and the strings are lent for the call.
     let answered = unsafe {
-        web_html_window_prompt(
+        web_html_window_page_did_request_prompt(
             window_cell(this),
             message.raw_identity(),
             default.raw_identity(),

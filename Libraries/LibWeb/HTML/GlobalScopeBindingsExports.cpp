@@ -24,6 +24,7 @@
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
+#include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/External.h>
 #include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -52,6 +53,7 @@
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/Promise.h>
+#include <LibWebCommon/HTML/SandboxingFlagSet.h>
 
 // NB: The engine functions that the Rust bindings of the members of Window and of the worker global scopes call. The
 //     Rust bindings check the this value and pass the start of its cell, the DOM::EventTarget of the global scope, and
@@ -195,9 +197,11 @@ void web_html_global_scope_set_string(DOM::EventTarget*, GlobalScopeString, Flat
 bool web_html_global_scope_boolean(DOM::EventTarget*, bool is_window, GlobalScopeBoolean);
 void web_html_window_stop(DOM::EventTarget*);
 void web_html_window_print(DOM::EventTarget*);
-void web_html_window_alert(DOM::EventTarget*, FlatPtr message);
-bool web_html_window_confirm(DOM::EventTarget*, FlatPtr message);
-bool web_html_window_prompt(DOM::EventTarget*, FlatPtr message, FlatPtr default_, FlatPtr* result);
+bool web_html_window_associated_document_is_sandboxed_from_modals(DOM::EventTarget*);
+size_t web_html_event_loop_termination_nesting_level();
+void web_html_window_page_did_request_alert(DOM::EventTarget*, FlatPtr message);
+bool web_html_window_page_did_request_confirm(DOM::EventTarget*, FlatPtr message);
+bool web_html_window_page_did_request_prompt(DOM::EventTarget*, FlatPtr message, FlatPtr default_, FlatPtr* result);
 bool web_html_window_find(DOM::EventTarget*, FlatPtr string);
 bool web_html_window_open(DOM::RustFFI::HookException*, DOM::EventTarget*, FlatPtr url, FlatPtr target, FlatPtr features, WindowProxy** result);
 WindowProxy* web_html_window_cross_origin_window_proxy(DOM::EventTarget*, RemoteWindow*, WindowCrossOriginValue);
@@ -387,20 +391,30 @@ void web_html_window_print(DOM::EventTarget* target)
     as_window(target).print();
 }
 
-void web_html_window_alert(DOM::EventTarget* target, FlatPtr message)
+bool web_html_window_associated_document_is_sandboxed_from_modals(DOM::EventTarget* target)
 {
-    as_window(target).alert(Utf16String::from_raw(message));
+    return has_flag(as_window(target).associated_document().active_sandboxing_flag_set(), SandboxingFlagSet::SandboxedModals);
 }
 
-bool web_html_window_confirm(DOM::EventTarget* target, FlatPtr message)
+size_t web_html_event_loop_termination_nesting_level()
 {
-    return as_window(target).confirm(Utf16String::from_raw(message));
+    return main_thread_event_loop().termination_nesting_level();
 }
 
-bool web_html_window_prompt(DOM::EventTarget* target, FlatPtr message, FlatPtr default_, FlatPtr* result)
+void web_html_window_page_did_request_alert(DOM::EventTarget* target, FlatPtr message)
+{
+    as_window(target).page().did_request_alert(Utf16String::from_raw(message));
+}
+
+bool web_html_window_page_did_request_confirm(DOM::EventTarget* target, FlatPtr message)
+{
+    return as_window(target).page().did_request_confirm(Utf16String::from_raw(message));
+}
+
+bool web_html_window_page_did_request_prompt(DOM::EventTarget* target, FlatPtr message, FlatPtr default_, FlatPtr* result)
 {
     *result = 0;
-    auto answer = as_window(target).prompt(Utf16String::from_raw(message), Utf16String::from_raw(default_));
+    auto answer = as_window(target).page().did_request_prompt(Utf16String::from_raw(message), Utf16String::from_raw(default_));
     if (!answer.has_value())
         return false;
     *result = answer.release_value().to_raw_leaked();
