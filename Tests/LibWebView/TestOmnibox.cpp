@@ -1876,6 +1876,23 @@ TEST_CASE(scenario_typing_a_visited_site_completes_it_with_its_favicon)
     EXPECT(walk_page_address(scenario.return_destination()) == "reddit.com/"sv);
 }
 
+// Typing short.example went to https://short.example/, which redirected to a page on another site. The history only has
+// the page it redirected to.
+TEST_CASE(scenario_a_redirecting_site_completes_after_one_use)
+{
+    ScenarioProfile profile;
+    profile.visit("https://dashboards.example/public/1"sv, "Dashboard"sv, 1);
+    profile.learn("short.example"sv, "https://short.example/"sv, 0, 1);
+    Scenario scenario(move(profile));
+    scenario.type("short"sv);
+
+    EXPECT_EQ(scenario.harness.display_text, "short.example"sv);
+    EXPECT_EQ(scenario.harness.selection_start, 5u);
+    EXPECT(scenario.top_row_is_highlighted());
+    EXPECT(!scenario.return_searches());
+    EXPECT(walk_page_address(scenario.return_destination()) == "short.example/"sv);
+}
+
 TEST_CASE(scenario_backspacing_a_completion_leads_with_the_search)
 {
     Scenario scenario(reddit_profile());

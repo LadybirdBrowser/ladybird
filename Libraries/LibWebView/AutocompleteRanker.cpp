@@ -461,8 +461,11 @@ Vector<AutocompleteSuggestion> rank_engagement_suggestions(StringView query, Vec
             }
 
             auto parsed_url = URL::Parser::basic_parse(engagement.destination);
+            auto is_site = parsed_url.has_value()
+                && !url_has_non_origin_components(*parsed_url)
+                && !parsed_url->includes_credentials();
             auto is_deep_page_without_path_input = parsed_url.has_value()
-                && url_has_non_origin_components(*parsed_url)
+                && !is_site
                 && !query_contains_url_suffix(query);
             auto short_deep_prefix_explicit_threshold = query_length == 1 ? 3 : 2;
             auto short_deep_prefix_has_evidence = query_length <= 2
@@ -474,7 +477,9 @@ Vector<AutocompleteSuggestion> rank_engagement_suggestions(StringView query, Vec
                 adjusted_match_relevance -= 200;
             auto syntactic_url_prefix = autocomplete_url_can_complete(query, engagement.destination);
             auto explicit_threshold = query_length == 1 ? 3u : 1u;
-            if (exact_association) {
+            if (is_site && syntactic_url_prefix && query_length >= 2) {
+                can_be_automatically_selected = true;
+            } else if (exact_association) {
                 can_be_automatically_selected = engagement.explicit_use_count >= explicit_threshold
                     || (query_length >= 2 && weighted_uses >= 3.0);
             } else {

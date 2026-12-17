@@ -393,6 +393,37 @@ TEST_CASE(adaptive_url_prefix_can_complete)
     EXPECT(suggestions[0].can_be_inline_completed);
 }
 
+TEST_CASE(adaptive_site_can_complete_after_one_use)
+{
+    auto rank = [](StringView query, StringView input, StringView destination) {
+        auto used_once = engagement(input, WebView::OmniboxDestinationKind::URL, destination, 0, 1);
+        auto now = UnixDateTime::from_seconds_since_epoch(now_seconds);
+        auto suggestions = WebView::rank_engagement_suggestions(query, { used_once }, 8, now);
+        VERIFY(suggestions.size() == 1);
+        return suggestions.take_first();
+    };
+
+    for (auto input : { "lady"sv, "ladybird"sv, "ladybird.org"sv }) {
+        auto site = rank("lady"sv, input, "https://ladybird.org/"sv);
+        EXPECT(site.can_be_automatically_selected);
+        EXPECT(site.can_be_inline_completed);
+    }
+
+    for (auto address : { "ladybird.org/docs"sv, "ladybird.org/?session=secret"sv }) {
+        auto page = rank("lady"sv, address, MUST(String::formatted("https://{}", address)));
+        EXPECT(!page.can_be_automatically_selected);
+        EXPECT(!page.can_be_inline_completed);
+    }
+
+    auto credentials = rank("user"sv, "user:secret@ladybird.org"sv, "https://user:secret@ladybird.org/"sv);
+    EXPECT(!credentials.can_be_automatically_selected);
+    EXPECT(!credentials.can_be_inline_completed);
+
+    auto one_character = rank("l"sv, "ladybird.org"sv, "https://ladybird.org/"sv);
+    EXPECT(!one_character.can_be_automatically_selected);
+    EXPECT(!one_character.can_be_inline_completed);
+}
+
 TEST_CASE(query_string_completion_requires_an_exact_adaptive_association)
 {
     auto suggestions = WebView::rank_engagement_suggestions("exa"sv, {

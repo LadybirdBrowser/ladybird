@@ -169,6 +169,11 @@ An exact input-to-URL association of at least two characters becomes automatic a
 choice, including search-like input containing whitespace. This allows the omnibox to learn a
 deliberate navigation without allowing passive title matches to replace the search action.
 
+After one use of a site, meaning an address without a path, query or credentials, at least two
+characters from the start of the input used for it complete to the site, if they also start its
+address. This also covers a site that redirects to another address, for which history only has the
+page it redirected to. Pages need the repeated use described above.
+
 Adaptive scores decay with time. Prefix evidence is scaled by the square root of the typed-prefix
 length divided by the learned-input length, so very short prefixes receive less credit.
 
@@ -210,6 +215,8 @@ for example:
 - A sufficiently long URL prefix backed by direct visits.
 - A bookmark URL prefix of at least two characters.
 - An adaptive association whose evidence meets the short-prefix thresholds.
+- At least two characters from the start of the input used for a site before, if they also start
+  its address.
 
 Title-only, folder, substring, previous-search, and remote suggestion matches are not automatic URL
 actions. The verbatim URL-or-search action remains available in every non-empty result list.
