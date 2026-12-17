@@ -2351,7 +2351,7 @@ impl<'a> Planner<'a> {
             return;
         }
         if display.is_contents() {
-            return self.plan_display_contents(element);
+            return self.plan_display_contents(element, content_visibility, may_change_counters);
         }
         match layout_kind {
             // Only direct mask, clip-path and marker uses inherit this construction mode.
@@ -2863,7 +2863,7 @@ impl<'a> Planner<'a> {
         );
     }
 
-    fn plan_display_contents(&mut self, element: StyleNodeID) {
+    fn plan_display_contents(&mut self, element: StyleNodeID, content_visibility: u8, may_change_counters: bool) {
         let engine = self.engine;
         let (shadow_root, assigned_nodes) = engine.shadow_root_and_assigned_nodes(element);
         let has_assigned_nodes = !assigned_nodes.is_empty();
@@ -2872,17 +2872,7 @@ impl<'a> Planner<'a> {
         } else {
             engine.first_dom_child(shadow_root.unwrap_or(element))
         };
-        let (content_visibility_hidden, may_change_counters) =
-            engine
-                .element_layout_inputs(element)
-                .record
-                .map_or((false, true), |record| {
-                    let summary = record.summary();
-                    (
-                        summary.content_visibility == crate::css::css_enums::content_visibility::HIDDEN,
-                        summary.may_change_counters,
-                    )
-                });
+        let content_visibility_hidden = content_visibility == crate::css::css_enums::content_visibility::HIDDEN;
         // The element's subtree loses whatever boxes it had before its children are built again.
         // NB: In a child list planned again, the boxes of its children are entries of the list, which the list keeps or
         //     drops.
