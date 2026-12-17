@@ -58,6 +58,7 @@ use super::generators::generate_await_of_value;
 use super::generators::generate_yield_of_value;
 use super::members::*;
 use super::names::NameClass;
+use super::nodes::Property;
 use super::operators::emit_binary_op;
 use super::scope::Identifier;
 
@@ -89,7 +90,6 @@ pub enum ValKind {
     FrameArguments(ArgumentsKind),
 }
 
-/// Something that is about to be written.
 #[derive(Clone, Copy, Debug)]
 pub enum Target {
     Local {
@@ -1920,11 +1920,7 @@ impl Generator<'_> {
                 return;
             }
         }
-        let (base, first_temporary) = self.pop_operand();
-        let key = PropertyKey::Named(self.intern_property_key(name));
-        self.push_result(first_temporary, |generator, dst| {
-            generator.put_get(dst, base, key);
-        });
+        self.value_of_property(Property::Member(name));
     }
 
     pub(super) fn put_get(&mut self, dst: Operand, base: Operand, key: PropertyKey) {
@@ -1974,24 +1970,66 @@ impl Generator<'_> {
     /// `base[key]`, for the two values on top of the stack.
     pub(super) fn value_of_index(&mut self) {
         let values = &self.context.stream.values;
-        if values.len() >= 2
-            && let ValKind::FrameArguments(kind) = values[values.len() - 2].kind
-        {
+        if let ValKind::FrameArguments(kind) = values[values.len() - 2].kind {
             let (key, _) = self.pop_operand();
-            let base = self.pop_value();
-            self.push_result_of(base.first_temporary, |dst| op::GetArgument {
+            let first_temporary = self.pop_value().first_temporary;
+            self.push_result_of(first_temporary, |dst| op::GetArgument {
                 dst,
                 index: key,
                 kind: kind as u8,
             });
             return;
         }
-        let (key, _) = self.pop_operand();
-        let key = self.property_key_of_operand(key);
+        self.value_of_property(Property::Index);
+    }
+
+    #[inline(always)]
+    fn pop_property(&mut self, property: Property) -> (Target, u32) {
+        let key = match property {
+            Property::Member(name) | Property::SuperMember(name) => PropertyKey::Named(self.intern_property_key(name)),
+            Property::Index | Property::SuperIndex => {
+                let (key, _) = self.pop_operand();
+                self.property_key_of_operand(key)
+            }
+            Property::PrivateMember(name) => {
+                let (base, first_temporary) = self.pop_operand();
+                return (Target::Private { base, name }, first_temporary);
+            }
+        };
+        if matches!(property, Property::SuperMember(_) | Property::SuperIndex) {
+            let this_value = self.pop_value();
+            debug_assert!(matches!(this_value.kind, ValKind::SuperThis));
+            let base = self.temporary();
+            self.put(op::ResolveSuperBase { dst: base });
+            return (Target::Super { base, key }, this_value.first_temporary);
+        }
         let (base, first_temporary) = self.pop_operand();
+        (Target::Property { base, key }, first_temporary)
+    }
+
+    #[inline(always)]
+    pub(super) fn value_of_property(&mut self, property: Property) {
+        let (reference, first_temporary) = self.pop_property(property);
         self.push_result(first_temporary, |generator, dst| {
-            generator.put_get(dst, base, key);
+            generator.put_get_of_target(dst, reference);
         });
+    }
+
+    pub(super) fn callee_of_property(&mut self, property: Property) {
+        let (reference, first_temporary) = self.pop_property(property);
+        let callee = self.temporary();
+        self.put_get_of_target(callee, reference);
+        let this_value = match reference {
+            Target::Property { base, .. } | Target::Private { base, .. } => base,
+            Target::Super { .. } => Operand::register(Register::THIS_VALUE),
+            Target::Local { .. } | Target::Name { .. } | Target::Invalid(_) => unreachable!("this is no property"),
+        };
+        self.push_callee(callee, this_value, first_temporary);
+    }
+
+    pub(super) fn target_of_property(&mut self, property: Property) {
+        let (reference, first_temporary) = self.pop_property(property);
+        self.push(ValKind::Target(reference), first_temporary);
     }
 
     // --- Properties of `super` and private names ---
@@ -2002,47 +2040,6 @@ impl Generator<'_> {
         self.value_of_this();
         self.drop_value();
         self.push(ValKind::SuperThis, first_temporary);
-    }
-
-    fn pop_super_base(&mut self) -> (Operand, u32) {
-        let this_value = self.pop_value();
-        debug_assert!(matches!(this_value.kind, ValKind::SuperThis));
-        let base = self.temporary();
-        self.put(op::ResolveSuperBase { dst: base });
-        (base, this_value.first_temporary)
-    }
-
-    /// Takes the key of a property of `super` off the stack, unless it has a name, and the base.
-    fn pop_super_reference(&mut self, name: Option<Name>) -> (Operand, PropertyKey, u32) {
-        let key = match name {
-            Some(name) => PropertyKey::Named(self.intern_property_key(name)),
-            None => {
-                let (key, _) = self.pop_operand();
-                self.property_key_of_operand(key)
-            }
-        };
-        let (base, first_temporary) = self.pop_super_base();
-        (base, key, first_temporary)
-    }
-
-    /// `super.name`, or `super[key]` with the key on top of the stack, as a value or something to call.
-    pub(super) fn value_of_super_property(&mut self, name: Option<Name>, is_callee: bool) {
-        let (base, key, first_temporary) = self.pop_super_reference(name);
-        if is_callee {
-            let callee = self.temporary();
-            emit_get_with_this(self, callee, base, key);
-            self.push_callee(callee, Operand::register(Register::THIS_VALUE), first_temporary);
-            return;
-        }
-        self.push_result(first_temporary, |generator, dst| {
-            emit_get_with_this(generator, dst, base, key);
-        });
-    }
-
-    /// `super.name`, or `super[key]` with the key on top of the stack, about to be written.
-    pub(super) fn target_of_super_property(&mut self, name: Option<Name>) {
-        let (base, key, first_temporary) = self.pop_super_reference(name);
-        self.push(ValKind::Target(Target::Super { base, key }), first_temporary);
     }
 
     /// `super` as what gets called, whose constructor comes before the arguments.
@@ -2095,14 +2092,6 @@ impl Generator<'_> {
         self.push_result_of(first_temporary, |dst| op::HasPrivateId { dst, base, property });
     }
 
-    /// `value.#name`, for the value on top of the stack.
-    pub(super) fn value_of_private_member(&mut self, name: Name) {
-        let (base, first_temporary) = self.pop_operand();
-        self.push_result(first_temporary, |generator, dst| {
-            generator.put_get_private(dst, base, name);
-        });
-    }
-
     fn put_get_private(&mut self, dst: Operand, base: Operand, name: Name) {
         let property = intern_private_name(self, name);
         let cache = self.next_property_lookup_cache();
@@ -2115,18 +2104,6 @@ impl Generator<'_> {
             },
             dst,
         );
-    }
-
-    pub(super) fn callee_of_private_member(&mut self, name: Name) {
-        let (base, first_temporary) = self.pop_operand();
-        let callee = self.temporary();
-        self.put_get_private(callee, base, name);
-        self.push_callee(callee, base, first_temporary);
-    }
-
-    pub(super) fn target_of_private_member(&mut self, name: Name) {
-        let (base, first_temporary) = self.pop_operand();
-        self.push(ValKind::Target(Target::Private { base, name }), first_temporary);
     }
 
     pub(super) fn value_of_new_target(&mut self) {
@@ -2163,24 +2140,6 @@ impl Generator<'_> {
 
     fn push_callee(&mut self, callee: Operand, this_value: Operand, first_temporary: u32) {
         self.push(ValKind::Callee { callee, this_value }, first_temporary);
-    }
-
-    /// `value.name`, about to be called on the value on top of the stack.
-    pub(super) fn callee_of_member(&mut self, name: Name) {
-        let (base, first_temporary) = self.pop_operand();
-        let callee = self.temporary();
-        let key = PropertyKey::Named(self.intern_property_key(name));
-        self.put_get(callee, base, key);
-        self.push_callee(callee, base, first_temporary);
-    }
-
-    pub(super) fn callee_of_index(&mut self) {
-        let (key, _) = self.pop_operand();
-        let (base, first_temporary) = self.pop_operand();
-        let callee = self.temporary();
-        let key = self.property_key_of_operand(key);
-        self.put_get(callee, base, key);
-        self.push_callee(callee, base, first_temporary);
     }
 
     // --- Calls ---
@@ -2924,21 +2883,6 @@ impl Generator<'_> {
             }
         }
         self.push(ValKind::Target(Target::Name { name, kind }), first_temporary);
-    }
-
-    /// `value.name` is what gets written, with the value on top of the stack.
-    #[inline(always)]
-    pub(super) fn target_of_member(&mut self, name: Name) {
-        let (base, first_temporary) = self.pop_operand();
-        let key = PropertyKey::Named(self.intern_property_key(name));
-        self.push(ValKind::Target(Target::Property { base, key }), first_temporary);
-    }
-
-    pub(super) fn target_of_index(&mut self) {
-        let (key, _) = self.pop_operand();
-        let (base, first_temporary) = self.pop_operand();
-        let key = self.property_key_of_operand(key);
-        self.push(ValKind::Target(Target::Property { base, key }), first_temporary);
     }
 
     /// Stores `value` to `target`.
