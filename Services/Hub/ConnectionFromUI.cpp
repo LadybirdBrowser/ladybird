@@ -22,6 +22,7 @@
 #include <LibWebView/ExtensionMenus.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionPopup.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/PageHost.h>
@@ -1208,10 +1209,12 @@ View* ConnectionFromUI::find_view_accepting_input(u64 view_id)
     return view;
 }
 
-void ConnectionFromUI::view_load(u64 view_id, URL::URL url, Web::Bindings::NavigationHistoryBehavior history_behavior)
+void ConnectionFromUI::view_load(u64 view_id, Optional<URL::URL> url, Web::Bindings::NavigationHistoryBehavior history_behavior)
 {
     if (auto* view = find_view(view_id)) {
-        view->load_from_browser_ui(url, history_behavior);
+        if (!url.has_value())
+            url = Application::extension_registry().new_tab_page_url(view->is_private(), Application::settings().new_tab_page_url());
+        view->load_from_browser_ui(*url, history_behavior);
         view->push_state_to_ui();
     }
 }

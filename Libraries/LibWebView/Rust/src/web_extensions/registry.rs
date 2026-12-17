@@ -953,6 +953,7 @@ pub struct ExtensionRegistry {
     installed_load_errors: HashMap<String, LoadError>,
     /// Where each extension that loaded was loaded from, by ID, so that it can load again from there.
     load_sources: HashMap<String, LoadSource>,
+    new_tab_pages: Vec<(String, Option<String>)>,
     ui_locale: String,
     /// The directory with the storage of each extension, by UUID, next to the file of UUIDs.
     storage_root: Option<PathBuf>,
@@ -1150,6 +1151,7 @@ impl ExtensionRegistry {
             loaded_installed: HashMap::new(),
             installed_load_errors: HashMap::new(),
             load_sources: HashMap::new(),
+            new_tab_pages: Vec::new(),
             ui_locale: ui_locale.to_owned(),
             storage_root: extensions_directory.map(|parent| parent.join("Storage")),
             installed,
@@ -1238,6 +1240,16 @@ impl ExtensionRegistry {
         };
         let is_installed = matches!(source, LoadSource::Installed);
         self.load_sources.insert(extension.id.clone(), source);
+        if let Some(path) = &extension.manifest.new_tab_page {
+            let page = super::popup::popup_file_url_path(&extension, path)
+                .ok()
+                .map(|path| format!("{}{path}", extension.base_url().trim_end_matches('/')));
+            if let Some((_, url)) = self.new_tab_pages.iter_mut().find(|(id, _)| id == &extension.id) {
+                *url = page;
+            } else {
+                self.new_tab_pages.push((extension.id.clone(), page));
+            }
+        }
         browser_settings::did_load(&extension.id);
         let mut extension = extension;
         if extension.manifest.incognito_not_allowed {
@@ -1371,7 +1383,24 @@ impl ExtensionRegistry {
         })
     }
 
+    pub fn new_tab_page(&self) -> Option<&str> {
+        self.new_tab_pages
+            .iter()
+            .filter_map(|(id, url)| Some((id, url.as_deref()?)))
+            .max_by_key(|(id, _)| {
+                if self.is_loaded_from_installed_package(id) {
+                    self.installed_entry(id).map_or(0, |entry| entry.install_time)
+                } else {
+                    u64::MAX
+                }
+            })
+            .map(|(_, url)| url)
+    }
+
     pub fn did_unload(&mut self, id: &str) {
+        if let Some((_, url)) = self.new_tab_pages.iter_mut().find(|(key, _)| key == id) {
+            *url = None;
+        }
         browser_settings::did_unload(id);
         self.private_browsing_refused.remove(id);
         self.loaded_versions.remove(id);
@@ -1390,6 +1419,7 @@ impl ExtensionRegistry {
         self.toolbar_pins.set_pinned(id, true)?;
         self.session_grants.remove(id);
         self.session_private_browsing.remove(id);
+        self.new_tab_pages.retain(|(key, _)| key != id);
         forget_with(
             &mut self.uuids,
             self.storage_root.as_ref(),
@@ -2904,6 +2934,96 @@ mod tests {
     const INSTALLED_V2: &str = r#"{ "manifest_version": 2, "name": "Installed", "version": "2",
         "browser_specific_settings": { "gecko": { "id": "installed@example.com" } },
         "permissions": ["storage"] }"#;
+
+    #[test]
+    fn a_new_tab_page_must_exist_in_the_package() {
+        let directory = extension_directory(
+            r#"{ "manifest_version": 3, "name": "Tabs", "version": "1",
+                 "chrome_url_overrides": { "newtab": "page.txt" } }"#,
+        );
+        let mut registry = registry();
+        let extension = registry.load(&directory.path).unwrap();
+        assert_eq!(registry.new_tab_page(), None);
+        registry.did_unload(&extension.id);
+        directory.write("page.txt", "Tab");
+        let extension = registry.load_again(&extension.id).unwrap();
+        assert_eq!(
+            registry.new_tab_page().unwrap(),
+            format!("{}page.txt", extension.base_url())
+        );
+        registry.did_unload(&extension.id);
+        directory.write(
+            "manifest.json",
+            r#"{ "manifest_version": 3, "name": "Tabs", "version": "2" }"#,
+        );
+        registry.load_again(&extension.id).unwrap();
+        assert_eq!(registry.new_tab_page(), None);
+    }
+
+    #[test]
+    fn disabling_and_removing_an_installed_new_tab_page_restores_the_next_one() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let mut install = |name, time| {
+            let path = write_package(
+                &downloads,
+                name,
+                r#"{ "manifest_version": 2, "name": "Tabs", "version": "1",
+                     "chrome_url_overrides": { "newtab": "manifest.json" } }"#,
+            );
+            let (request, _) = registry.begin_install(&path).unwrap();
+            registry.answer_install(request, true, time).unwrap().unwrap().0
+        };
+        let first = install("first.xpi", 10);
+        let second = install("second.xpi", 20);
+        let second_url = format!("{}manifest.json", registry.load_installed(&second).unwrap().base_url());
+        let first_url = format!("{}manifest.json", registry.load_installed(&first).unwrap().base_url());
+        assert_eq!(registry.new_tab_page(), Some(second_url.as_str()));
+        assert_eq!(
+            registry.set_installed_enabled(&second, false).unwrap(),
+            InstalledChange::UnloadNow
+        );
+        registry.did_unload(&second);
+        assert_eq!(registry.new_tab_page(), Some(first_url.as_str()));
+        assert_eq!(
+            registry.set_installed_enabled(&second, true).unwrap(),
+            InstalledChange::LoadNow
+        );
+        registry.load_installed(&second).unwrap();
+        assert_eq!(registry.new_tab_page(), Some(second_url.as_str()));
+        assert_eq!(registry.remove_installed(&second).unwrap(), InstalledChange::UnloadNow);
+        registry.did_unload(&second);
+        registry.remove_installed(&second).unwrap();
+        assert_eq!(registry.new_tab_page(), Some(first_url.as_str()));
+    }
+
+    #[test]
+    fn reloading_an_installed_new_tab_page_keeps_the_choice_between_equal_install_times() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let mut install = |name| {
+            let path = write_package(
+                &downloads,
+                name,
+                r#"{ "manifest_version": 2, "name": "Tabs", "version": "1",
+                     "chrome_url_overrides": { "newtab": "manifest.json" } }"#,
+            );
+            let (request, _) = registry.begin_install(&path).unwrap();
+            registry.answer_install(request, true, 10).unwrap().unwrap().0
+        };
+        let ids = [install("first.xpi"), install("second.xpi")];
+        for id in &ids {
+            registry.load_installed(id).unwrap();
+        }
+        let chosen = registry.new_tab_page().unwrap().to_owned();
+        for id in &ids {
+            registry.did_unload(id);
+            registry.load_installed(id).unwrap();
+            assert_eq!(registry.new_tab_page(), Some(chosen.as_str()));
+        }
+    }
 
     // NB: The registry owns the profile, as the browser does that runs with a UI, until it is prepared otherwise.
     fn profile_registry(profile: &TemporaryDirectory) -> ExtensionRegistry {

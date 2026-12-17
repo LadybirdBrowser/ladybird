@@ -165,6 +165,11 @@ struct ApplicationSettingsObserver final : public SettingsObserver {
         Application::the().appearance_changed({});
     }
 
+    virtual void new_tab_page_url_changed() override
+    {
+        Application::the().extension_settings_may_have_changed();
+    }
+
     virtual void tab_settings_changed() override
     {
         Application::the().tab_settings_changed({});
@@ -1119,6 +1124,7 @@ void Application::did_load_extension(NonnullRefPtr<Extension> const& extension)
 {
     // NB: An extension that loads again sets the URL anew, if it sets one.
     m_uninstall_urls_of_removed_extensions.remove(extension->id());
+    extension_settings_may_have_changed();
     ExtensionTabs::extension_did_load(*extension);
     ExtensionWebNavigation::extension_did_load(*extension);
     if (extension->background_page_url().has_value()) {
@@ -4312,7 +4318,9 @@ void Application::update_ui_process_loader_config()
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/types/BrowserSetting/onChange
 void Application::extension_settings_may_have_changed()
 {
-    auto changed = m_extension_registry->take_changed_settings();
+    if (!m_extension_registry)
+        return;
+    auto changed = m_extension_registry->take_changed_settings(settings().new_tab_page_url());
     if (changed.is_empty())
         return;
     if (auto enabled = ExtensionRegistry::network_prediction_enabled(); enabled != m_network_prediction_enabled) {

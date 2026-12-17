@@ -1,0 +1,10 @@
+initial: about:newtab, not_controllable
+observer: true, controlled_by_other_extensions
+new tab setting: true, controlled_by_this_extension
+tab 1: Extension new tab
+tab 2: Extension new tab
+explicit URL: true
+new window: Extension new tab
+explicit window URL: true
+other extension's window: Extension new tab
+restored: about:newtab, not_controllable

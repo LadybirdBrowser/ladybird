@@ -187,11 +187,16 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         app->on_new_tab = [&](auto const& urls) {
             auto* non_private_window = app->non_private_window_if_any();
             if (!non_private_window) {
-                app->new_window(urls);
+                if (urls.is_empty())
+                    app->open_new_window(WebView::IsPrivate::No);
+                else
+                    app->new_window(urls);
                 return;
             }
 
             auto& window = *non_private_window;
+            if (urls.is_empty())
+                window.open_new_tab();
             for (size_t i = 0; i < urls.size(); ++i) {
                 window.new_tab_from_url(urls[i], (i == 0) ? Web::HTML::ActivateTab::Yes : Web::HTML::ActivateTab::No, Ladybird::BrowserWindow::TabLocation::end());
             }
@@ -201,7 +206,10 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
         };
 
         app->on_new_window = [&](auto const& urls, WebView::IsPrivate is_private) {
-            app->new_window(urls, app->configuration_for_new_window(), Ladybird::BrowserWindow::IsPopupWindow::No, is_private);
+            if (urls.is_empty())
+                app->open_new_window(is_private);
+            else
+                app->new_window(urls, app->configuration_for_new_window(), Ladybird::BrowserWindow::IsPopupWindow::No, is_private);
         };
 
         auto configuration = app->configuration_for_new_window();

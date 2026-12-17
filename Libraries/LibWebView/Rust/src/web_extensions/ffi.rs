@@ -242,6 +242,11 @@ pub unsafe extern "C" fn web_extensions_registry_did_deliver_install_event(
     })
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_registry_new_tab_page(registry: &ExtensionRegistry) -> FfiBytes {
+    abort_on_panic(|| FfiBytes::from_slice(registry.new_tab_page().unwrap_or_default().as_bytes()))
+}
+
 fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut FfiExtension {
     let background_page_url_path = extension.background_page_url_path();
     let base_url = extension.base_url();
@@ -1952,10 +1957,20 @@ pub unsafe extern "C" fn web_extensions_extension_cookie_changed(
 /// last call, see browser_settings::take_changed().
 ///
 /// # Safety
-/// `on_setting` must be safe to call with `ctx`.
+/// The URL and owner ID must lend their bytes for the call, and `on_setting` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_extensions_take_changed_settings(ctx: *mut c_void, on_setting: OnString) {
+pub unsafe extern "C" fn web_extensions_take_changed_settings(
+    page: FfiBytes,
+    owner: FfiBytes,
+    ctx: *mut c_void,
+    on_setting: OnString,
+) {
     abort_on_panic(|| {
+        // SAFETY: The caller lends the URL and extension ID for the call.
+        let (page, owner) = unsafe { (page.to_string_lossy(), owner.to_string_lossy()) };
+        if browser_settings::update_new_tab_page(page, owner) {
+            report(ctx, on_setting, "browserSettings.newTabPageOverride");
+        }
         for setting in browser_settings::take_changed() {
             report(ctx, on_setting, &setting);
         }

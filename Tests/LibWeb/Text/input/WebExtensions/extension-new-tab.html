@@ -1,0 +1,36 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        await httpTestServer().withLock("extension-new-tab", async () => {
+            const { nextMessage } = messageQueue();
+            const observer = document.createElement("iframe");
+            observer.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/new-tab-observer.html";
+            document.body.appendChild(observer);
+            const { initial } = await nextMessage(message => message.initial);
+            println(`initial: ${initial.value}, ${initial.levelOfControl}`);
+
+            const { id, uuid } = JSON.parse(await internals.loadTestExtension("new-tab"));
+            try {
+                const { change } = await nextMessage(message => message.change);
+                const expected = `moz-extension://${uuid}/tab.html?source=new#start`;
+                println(`observer: ${change.value === expected}, ${change.levelOfControl}`);
+                const frame = document.createElement("iframe");
+                frame.src = `moz-extension://${uuid}/war/run.html`;
+                document.body.appendChild(frame);
+                const result = await nextMessage(message => message.ready || Array.isArray(message));
+                if (result.ready) {
+                    observer.contentWindow.postMessage("open window", "*");
+                    const { tabId } = await nextMessage(message => message.tabId);
+                    frame.contentWindow.postMessage({ tabId }, "*");
+                }
+                for (const line of result.ready ? await nextMessage(Array.isArray) : result) println(line);
+            } finally {
+                await internals.unloadExtension(id);
+            }
+            const { change } = await nextMessage(message => message.change);
+            println(`restored: ${change.value}, ${change.levelOfControl}`);
+        });
+    });
+</script>

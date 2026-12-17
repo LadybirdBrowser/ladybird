@@ -1,0 +1,8 @@
+{
+    "manifest_version": 3,
+    "name": "New tab test extension",
+    "version": "1.0",
+    "permissions": ["tabs", "browserSettings"],
+    "chrome_url_overrides": { "newtab": "tab.html?source=new#start" },
+    "web_accessible_resources": [{ "resources": ["war/*"], "matches": ["<all_urls>"] }]
+}

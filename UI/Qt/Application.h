@@ -144,7 +144,7 @@ public:
     SessionLaunchPolicy launch_restore_policy() const;
 
     void open_new_tab();
-    void open_new_window(WebView::IsPrivate);
+    BrowserWindow& open_new_window(WebView::IsPrivate);
     enum class ReopenClosedWindow {
         InNewWindow,
         InTargetWindow,
