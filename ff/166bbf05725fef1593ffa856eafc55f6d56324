@@ -1,0 +1,24 @@
+Ladybird skips both load and pageshow when a DOMContentLoaded event
+listener calls window.stop() in HTML or XHTML. With or without a
+pending image, Chrome 159.0.8154.59 and Firefox 151.0 also reached
+“complete” before stop() returned. WebKit 26.5 stayed at “interactive”
+and dispatched DOMContentLoaded twice in XHTML.
+
+Blink’s Document::CancelParsing() sets readiness to “complete” and
+marks the load event finished. It ignores document.open() only if
+the parser was still parsing. Gecko’s nsDocLoader::Stop() passes
+NS_BINDING_ABORTED to DocLoaderIsEmpty(). So, nsDocumentViewer::
+LoadComplete() skips load and pageshow. In WebKit, the parser that
+Document::implicitClose() needs to fire load has been detached by
+Document::cancelParsing() already.
+
+Ladybird also lets document.open() replace the contents while the
+HTML parser waits for a deferred script. Canceling a navigation in
+open() and calling stop() explicitly both leave the document writable.
+Chrome 159.0.8154.59, Firefox 151.0 and WebKit 26.5 accepted two
+successive writes in both cases. The deferred script never ran.
+
+Blink’s Document::CancelParsing() checks IsParsing() and WebKit’s
+Document::cancelParsing() checks processingData() before blocking
+writes. Gecko’s Document::Open() resets mParserAborted when it
+creates the replacement parser.
