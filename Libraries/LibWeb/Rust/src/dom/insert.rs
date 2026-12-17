@@ -354,7 +354,9 @@ fn insert_each_node<I: Inserter>(
                     );
                 }),
             }
-        } else {
+        } else if node.first_child().is_some() || node.shadow_root().is_some() || !insertion_steps_do_nothing(node) {
+            // A disconnected leaf often finishes here while building a subtree. Once a hook
+            // can run we still have to walk any children it adds, even to a leaf.
             run_insertion_steps_for_subtree::<I>(
                 main_thread,
                 node,
