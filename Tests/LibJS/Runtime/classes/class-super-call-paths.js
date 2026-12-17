@@ -28,6 +28,42 @@ describe("construct results of derived constructors", () => {
         });
     });
 
+    test("falling through a derived constructor needs an initialized receiver", () => {
+        class Base {
+            constructor(fail) {
+                if (fail) throw new Error("failed");
+                return { target: new.target };
+            }
+        }
+        class Conditional extends Base {
+            constructor(skip) {
+                if (!skip) super(false);
+            }
+        }
+        class Caught extends Base {
+            constructor(fail) {
+                try {
+                    super(fail);
+                } catch {}
+            }
+        }
+        class Derived extends Base {
+            field = this.target;
+            constructor() {
+                super(false);
+            }
+        }
+        repeat(i => {
+            expect(new Derived().field).toBe(Derived);
+            expect(new Conditional(false).target).toBe(Conditional);
+            expect(new Caught(false).target).toBe(Caught);
+            if (i % 100 === 0) {
+                expect(() => new Conditional(true)).toThrow(ReferenceError);
+                expect(() => new Caught(true)).toThrow(ReferenceError);
+            }
+        });
+    });
+
     test("a primitive return without super() is a TypeError", () => {
         class A {}
         class B extends A {

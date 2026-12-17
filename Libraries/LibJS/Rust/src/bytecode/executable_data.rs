@@ -241,6 +241,8 @@ pub struct ExecutableData {
     /// Whether the code only reads its rest parameter to spread it into calls (CallWithRestArguments), which pass on
     /// the arguments of the frame, so that CreateRestParams creates no array.
     pub rest_parameter_is_only_forwarded: bool,
+    /// Whether a derived constructor always returns the object it got from super() on normal completion.
+    pub returns_object_from_super: bool,
     pub cache_counts: ExecutableCacheCounts,
     pub identifier_table: BlockSlice<ak::Utf16FlyString>,
     /// The names of the local variables, then the names of the arguments.
