@@ -5535,38 +5535,39 @@ asm_handler_PutById:
     b.ne .Lasm_PutById.ssa_block_1
     and x2, x2, #0x7ffffffff
     add x2, x2, x24
-    ldr w1, [x2, #20]
-    cbz x1, .Lasm_PutById.assert_failure_0
-    add x1, x24, w1, uxtw #3
-    ldr x0, [x28, #88]
-    cbz x0, .Lasm_PutById.assert_predicate_failure_14
-    ldr x0, [x0, #152]
-    cbz x0, .Lasm_PutById.assert_failure_1
+    ldr w0, [x2, #20]
+    cbz x0, .Lasm_PutById.assert_failure_0
+    add x0, x24, w0, uxtw #3
+    ldr x1, [x28, #88]
+    cbz x1, .Lasm_PutById.assert_predicate_failure_29
+    ldr x1, [x1, #152]
+    cbz x1, .Lasm_PutById.assert_failure_1
     ldrh w3, [x21, #6]
-    ldr x0, [x0, x3, lsl #3]
-    cbz x0, .Lasm_PutById.ssa_block_1
-    and x0, x0, #0xfffffffffffffffc
-    cbz x0, .Lasm_PutById.assert_predicate_failure_23
-    ldp x4, x3, [x0, #24]
-    cmp x4, x1
+    ldr x1, [x1, x3, lsl #3]
+    cbz x1, .Lasm_PutById.ssa_block_1
+    and x1, x1, #0xfffffffffffffffc
+    cbz x1, .Lasm_PutById.assert_predicate_failure_50
+    ldp x4, x3, [x1, #24]
+    cmp x4, x0
     b.ne .Lasm_PutById.ssa_block_2
     cbnz x3, .Lasm_PutById.ssa_block_1
-    ldp w3, w4, [x0, #4]
-    ldr w9, [x1, #40]
-    cmp w9, w4
+    ldr w3, [x1, #8]
+    ldr w9, [x0, #40]
+    cmp w9, w3
     b.ne .Lasm_PutById.ssa_block_2
-    ldrb w9, [x0, #12]
-    cbz w9, .Lasm_PutById.ssa_block_2
+    ldrb w9, [x1, #12]
+    cbz w9, .Lasm_PutById.ssa_block_3
     ldr x0, [x2, #24]
     cbz x0, .Lasm_PutById.assert_failure_2
-    ldr x1, [x0, x3, lsl #3]
-    lsr x9, x1, #48
+    ldr w1, [x1, #4]
+    ldr x2, [x0, x1, lsl #3]
+    lsr x9, x2, #48
     mov w10, #65532
     cmp x9, x10
     b.eq .Lasm_PutById.ssa_block_2
-    ldrb w1, [x21, #4]
-    ldr x1, [x27, x1, lsl #3]
-    str x1, [x0, x3, lsl #3]
+    ldrb w2, [x21, #4]
+    ldr x2, [x27, x2, lsl #3]
+    str x2, [x0, x1, lsl #3]
     ldrb w9, [x21, #8]
     add x21, x21, #8
     ldr x10, [x19, x9, lsl #3]
@@ -14648,6 +14649,21 @@ asm_handler_GetByIdWithThis_cold:
 asm_handler_GetByIdWithThis_cold_end:
 asm_handler_PutById_cold:
 // Cold paths for PutById
+.Lasm_PutById.ssa_block_3:
+    ldr w0, [x1]
+    cmp w0, #1
+    b.ne .Lasm_PutById.ssa_block_2
+    ldrb w0, [x21, #1]
+    ldr x0, [x27, x0, lsl #3]
+    bl CSYM(asm_try_add_own_property)
+    cbz x0, .Lasm_PutById.ssa_block_2
+    ldrb w1, [x21, #4]
+    ldr x1, [x27, x1, lsl #3]
+    str x1, [x0]
+    ldrb w9, [x21, #8]
+    add x21, x21, #8
+    ldr x10, [x19, x9, lsl #3]
+    br x10
 .Lasm_PutById.ssa_block_1:
     mov x0, x20
     sub w1, w21, w26
@@ -20763,11 +20779,11 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_PutById.assert_failure_0:
     brk #0
-.Lasm_PutById.assert_predicate_failure_14:
+.Lasm_PutById.assert_predicate_failure_29:
     brk #0
 .Lasm_PutById.assert_failure_1:
     brk #0
-.Lasm_PutById.assert_predicate_failure_23:
+.Lasm_PutById.assert_predicate_failure_50:
     brk #0
 .Lasm_PutById.assert_failure_2:
     brk #0

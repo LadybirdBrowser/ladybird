@@ -219,6 +219,7 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
 
     w.section("PropertyLookupCache::Entry layout");
     field!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_TYPE", "PropertyLookupCache.entry_type", "u32", PropertyLookupCacheEntry, entry_type, 4, "nullable", "scalar");
+    w.constant("PROPERTY_LOOKUP_CACHE_ENTRY_TYPE_ADD_OWN_PROPERTY", PropertyLookupCacheEntryType::AddOwnProperty as u32);
     w.constant("PROPERTY_LOOKUP_CACHE_ENTRY_TYPE_GET_MISSING_PROPERTY", PropertyLookupCacheEntryType::GetMissingProperty as u32);
     field!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_PROPERTY_OFFSET", "PropertyLookupCache.property_offset", "u32", PropertyLookupCacheEntry, property_offset, 4, "nullable", "scalar", "cache_details");
     field!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_DICTIONARY_GENERATION", "PropertyLookupCache.shape_dictionary_generation", "u32", PropertyLookupCacheEntry, shape_dictionary_generation, 4, "nullable", "scalar", "cache_details");

@@ -106,6 +106,27 @@ test("Global setter that deletes itself", () => {
     expect(globalThis.selfDeletingGlobalSetter).toBe(2);
 });
 
+test("a cached property addition respects a new setter on the prototype", () => {
+    const prototype = {};
+    function make(value) {
+        const object = Object.create(prototype);
+        object.value = value;
+        return object;
+    }
+
+    expect(make(1).value).toBe(1);
+    expect(make(2).value).toBe(2);
+
+    Object.defineProperty(prototype, "value", {
+        set(value) {
+            this.seen = value;
+        },
+    });
+    const object = make(3);
+    expect(Object.hasOwn(object, "value")).toBeFalse();
+    expect(object.seen).toBe(3);
+});
+
 describe("Cached inherited setter", () => {
     function store(object, value) {
         object.x = value;
