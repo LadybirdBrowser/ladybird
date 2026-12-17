@@ -1372,6 +1372,7 @@ mod tests {
     #[test]
     fn a_style_write_leaves_what_the_rows_are_to_read_from_the_rows_the_host_has() {
         use crate::layout::node_data::{LayoutStyleRef, NodeFlag, NodeKind};
+        let defaults = crate::css::computed_values::DefaultGroups::default();
         let test_host = TestHost::new();
         let host = test_host.host();
         let row = host.with_arena_for_test(|arena| {
@@ -1383,7 +1384,7 @@ mod tests {
 
         host.with_arena_untold_for_test(|arena| {
             let mut shape = arena.write_shape(row);
-            shape.set_style(Some(LayoutStyleRef::dangling()));
+            shape.set_style(Some(LayoutStyleRef::of_groups(defaults.groups())));
             shape.mark();
         });
         assert!(host.rows().is_none(), "a style write leaves the rows stale");

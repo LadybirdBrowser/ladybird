@@ -459,12 +459,13 @@ mod tests {
 
     #[test]
     fn only_a_write_of_what_a_row_is_counts_as_an_identity_write() {
+        let defaults = crate::css::computed_values::DefaultGroups::default();
         let mut chunk = Box::<Chunk>::default();
         let mut writes = ShapeWrites::default();
         writes.add_chunk(0);
         let mut shape = chunk.write_shape(0, 3, &mut writes);
         shape.set_parent(NodeSlotId::new(1, 1));
-        shape.set_style(Some(LayoutStyleRef::dangling()));
+        shape.set_style(Some(LayoutStyleRef::of_groups(defaults.groups())));
         shape.set_flags(NodeFlag::HasStyle as u32);
         shape.mark();
         assert_eq!((writes.all(), writes.identity()), (4, 0));

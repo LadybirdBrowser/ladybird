@@ -70,12 +70,6 @@ impl LayoutStyleRef {
         self.0.as_ptr().cast_const()
     }
 
-    /// A style no read reaches, for a row a test lays out without reading its style.
-    #[cfg(test)]
-    pub(crate) fn dangling() -> Self {
-        Self(std::ptr::NonNull::dangling())
-    }
-
     /// The style's computed values.
     ///
     /// # Safety
