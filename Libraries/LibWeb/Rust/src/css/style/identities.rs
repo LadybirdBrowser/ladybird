@@ -74,10 +74,14 @@ impl StyleNodeIdAllocator {
     }
 
     /// Mints an identity into each slot of `out`: text identities where `text`, otherwise element ones.
-    pub fn mint(&mut self, text: bool, out: &mut [u32]) {
+    /// Returns the length of the prefix that reuses identities.
+    pub fn mint(&mut self, text: bool, out: &mut [u32]) -> usize {
+        let released = if text { &self.texts } else { &self.elements }.released.len();
+        let reused = released.min(out.len());
         for slot in out {
             *slot = if text { self.mint_text() } else { self.mint_element() }.raw();
         }
+        reused
     }
 
     /// Takes back the identities a transaction's finish released, in the order it released them.
@@ -108,6 +112,17 @@ mod tests {
         assert_eq!(allocator.mint_text(), StyleNodeID::text(2));
         assert_eq!(allocator.mint_element(), StyleNodeID::element(1));
         assert_eq!(allocator.mint_element(), StyleNodeID::element(3));
+    }
+
+    #[test]
+    fn reused_identities_are_a_prefix_of_the_batch() {
+        let mut allocator = StyleNodeIdAllocator::default();
+        let mut nodes = [0; 3];
+        assert_eq!(allocator.mint(false, &mut nodes), 0);
+        allocator.release(&nodes);
+        assert_eq!(allocator.mint(false, &mut nodes[..1]), 1);
+        assert_eq!(allocator.mint(false, &mut nodes), 2);
+        assert_eq!(nodes, [2, 1, 4]);
     }
 
     #[test]
