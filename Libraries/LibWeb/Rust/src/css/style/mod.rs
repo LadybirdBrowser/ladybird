@@ -401,6 +401,9 @@ pub struct RetainedState {
     /// The HTML namespace when this is an HTML document, and none otherwise. Some attribute names
     /// compare their values ASCII case-insensitively on an HTML element in an HTML document.
     html_element_namespace: StyleAtomID,
+    /// The class list of the captured element of each view transition name of the document's active view transition,
+    /// which the selectors of the named view transition pseudo-elements match their classes against.
+    view_transition_classes: HashMap<StyleAtomID, SmallVec<[StyleAtomID; 2]>>,
     /// Whether the document matches id and class selectors ASCII case-insensitively, which a
     /// quirks-mode one does. Selectors are then compiled against the lowercase folding of the name,
     /// and the DOM side publishes the folding too, so `.item` and `ITEM` name one atom.

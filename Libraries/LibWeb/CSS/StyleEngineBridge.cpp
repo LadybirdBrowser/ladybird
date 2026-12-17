@@ -413,6 +413,14 @@ void StyleEngine::set_custom_highlight_observing_elements(ReadonlySpan<StyleNode
     StyleEngineFFI::style_engine_set_custom_highlight_observing_elements(host(), style_nodes, names);
 }
 
+void StyleEngine::set_view_transition_classes(StyleNodeID document_element, ReadonlySpan<StyleAtomID> names, ReadonlySpan<StyleAtomID> classes)
+{
+    VERIFY(names.size() == classes.size());
+    flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
+    request_frame_for_first_recorded_input(*this, m_style_computer);
+    StyleEngineFFI::style_engine_set_view_transition_classes(host(), document_element, names, classes);
+}
+
 void StyleEngine::record_container_query_input_change(StyleNodeID style_node)
 {
     if (style_node == 0)

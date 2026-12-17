@@ -40,6 +40,7 @@ using Layout::RustFFI::DocumentHost;
 extern "C" {
 void style_engine_set_highlight_observing_elements(DocumentHost const*, u8 kind, ReadonlySpan<StyleNodeID> nodes);
 void style_engine_set_custom_highlight_observing_elements(DocumentHost const*, ReadonlySpan<StyleNodeID> nodes, ReadonlySpan<StyleAtomID> names);
+void style_engine_set_view_transition_classes(DocumentHost const*, StyleNodeID document_element, ReadonlySpan<StyleAtomID> names, ReadonlySpan<StyleAtomID> classes);
 void style_engine_set_fold_id_and_class_name_case(DocumentHost const*, bool fold);
 void style_engine_mark_relation_only_style_node(DocumentHost const*, StyleNodeID node);
 void style_engine_set_node_dom_paint_facts(DocumentHost const*, StyleNodeID node, u8 facts);
@@ -259,6 +260,9 @@ public:
     void set_highlight_observing_elements(PseudoElement, ReadonlySpan<StyleNodeID>);
     // The elements the host shows custom highlights in, with the name of each at the same index in `names`.
     void set_custom_highlight_observing_elements(ReadonlySpan<StyleNodeID> style_nodes, ReadonlySpan<StyleAtomID> names);
+    // The classes of the elements a view transition captured, each with the view transition name of its element at the
+    // same index in `names`. The named view transition pseudo-elements of the document element are restyled.
+    void set_view_transition_classes(StyleNodeID document_element, ReadonlySpan<StyleAtomID> names, ReadonlySpan<StyleAtomID> classes);
     // What a container query or container-relative length read of the element's containers moved.
     void record_container_query_input_change(StyleNodeID style_node);
     // Records every element whose style a size query or container-relative unit decided against the container.

@@ -1069,10 +1069,16 @@ impl<'a> SelectorParser<'a> {
                     .iter()
                     .map(|identifier| self.name(identifier.units()))
                     .collect(),
-                PseudoElementValue::TransitionName(argument) => match &argument.name {
-                    Some(TransitionNameSelector::Name(name)) => Box::new([self.name(name.units())]),
-                    _ => Box::new([]),
-                },
+                PseudoElementValue::TransitionName(argument) => {
+                    let name = match &argument.name {
+                        Some(TransitionNameSelector::Name(name)) => Some(name),
+                        _ => None,
+                    };
+                    name.into_iter()
+                        .chain(&argument.classes)
+                        .map(|identifier| self.name(identifier.units()))
+                        .collect()
+                }
                 _ => Box::new([]),
             },
             value,

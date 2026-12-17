@@ -176,6 +176,10 @@ impl StyleEngine {
         if !self.retained.html_element_namespace.is_none() {
             atoms.insert(self.retained.html_element_namespace);
         }
+        for (&name, classes) in &self.retained.view_transition_classes {
+            atoms.insert(name);
+            atoms.extend(classes.iter().copied());
+        }
         (atoms, visited)
     }
 

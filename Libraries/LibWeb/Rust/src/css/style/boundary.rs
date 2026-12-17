@@ -320,6 +320,9 @@ style_boundary! {
         set_custom_highlight_observing_elements => SetCustomHighlightObservingElements {
             nodes: Box<[StyleNodeID]>, names: Box<[StyleAtomID]>
         } => engine.set_custom_highlight_observing_elements(&nodes, &names);
+        set_view_transition_classes => SetViewTransitionClasses {
+            document_element: Option<StyleNodeID>, names: Box<[StyleAtomID]>, classes: Box<[StyleAtomID]>
+        } => engine.set_view_transition_classes(document_element, &names, &classes);
         set_fold_id_and_class_name_case => SetFoldIdAndClassNameCase { fold: bool };
         mark_relation_only_style_node => MarkRelationOnlyStyleNode { node: StyleNodeID };
         set_node_dom_paint_facts => SetNodeDomPaintFacts { node: StyleNodeID, facts: u8 };

@@ -76,8 +76,8 @@ pub struct PseudoElementSelector {
     pub pseudo_element: PseudoElementType,
     pub serialized_name: Option<SelectorString>,
     pub value: PseudoElementValue,
-    /// The process style atom of each name in `value`, when it holds identifiers, or of the name of a named view
-    /// transition pseudo-element.
+    /// The process style atom of each name in `value`, when it holds identifiers, or of the name and then of each class
+    /// of a named view transition pseudo-element.
     pub identifier_identities: Box<[StyleAtomID]>,
 }
 

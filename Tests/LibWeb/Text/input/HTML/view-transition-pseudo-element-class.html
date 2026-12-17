@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<style>
+    #a { width: 10px; height: 10px; view-transition-name: a; view-transition-class: k old; }
+    #b { width: 10px; height: 10px; view-transition-name: b; }
+    ::view-transition-group(.k) { color: rgb(1, 1, 1); }
+    ::view-transition-group(a.k.new) { background-color: rgb(2, 2, 2); }
+    ::view-transition-group(*.old) { opacity: 0.5; }
+</style>
+<div id="a"></div>
+<div id="b"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        // A transition only advances when something else causes a rendering update.
+        requestAnimationFrame(function frame() { requestAnimationFrame(frame); });
+
+        const styles = ["a", "b"].map(name => [name, getComputedStyle(document.documentElement, `::view-transition-group(${name})`)]);
+        const report = title => {
+            println(title);
+            for (const [name, style] of styles)
+                println(`  ${name}: color ${style.color}, background-color ${style.backgroundColor}, opacity ${style.opacity}`);
+        };
+        report("without a transition");
+        // Only the classes of the new state apply.
+        const transition = document.startViewTransition(() => { document.getElementById("a").style.viewTransitionClass = "k new"; });
+        await transition.ready;
+        report("during a transition");
+        await transition.finished;
+        report("after the transition");
+        done();
+    });
+</script>
