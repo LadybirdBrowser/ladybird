@@ -53,14 +53,14 @@ block0:
 
 
 m$8474e0c5 super-length-access.js:9:9
-  Registers: 7
+  Registers: 6
   Blocks:    1
 
 block0:
   [   0] Enter
   [   1] ResolveSuperBase dst:reg5
-  [   3] GetByIdWithThis dst:reg6, base:reg5, `length`, this_value:this
-  [   b] Return value:reg6
+  [   3] GetByIdWithThis dst:reg5, base:reg5, `length`, this_value:this
+  [   b] Return value:reg5
 
 
 get length$76f7d814 super-length-access.js:4:20

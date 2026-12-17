@@ -44,14 +44,14 @@ block0:
 
 
 read$4b849658 super-evaluation-order.js:3:9
-  Registers: 7
+  Registers: 6
   Blocks:    1
 
 block0:
   [   0] Enter
   [   1] ResolveSuperBase dst:reg5
-  [   3] GetByIdWithThis dst:reg6, base:reg5, `x`, this_value:this
-  [   b] Return value:reg6
+  [   3] GetByIdWithThis dst:reg5, base:reg5, `x`, this_value:this
+  [   b] Return value:reg5
 
 
 write$076fd8f7 super-evaluation-order.js:6:20
