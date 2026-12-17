@@ -221,6 +221,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                 self.mark(tag::MARK_LOOP_HEAD, 0);
                 let test = self.parse_expression(false, false);
                 self.expect(T::RParen);
+                self.note_result_use(test, result_use::TEST);
                 self.mark(tag::MARK_WHILE_TEST, 0);
                 self.push_loop_label();
                 let body = self.parse_statement(Context::Single, false);
@@ -237,6 +238,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                 self.expect(T::LParen);
                 self.mark(tag::MARK_DO_TEST, 0);
                 let test = self.parse_expression(false, false);
+                self.note_result_use(test, result_use::TEST);
                 self.expect(T::RParen);
                 self.eat(T::Semi);
                 self.ast.push(tag::DO_WHILE, start, body, test)
@@ -864,6 +866,7 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         } else {
             self.parse_expression(false, false)
         };
+        self.note_result_use(test, result_use::TEST);
         self.expect(T::Semi);
         let update = if self.tok == T::RParen {
             0

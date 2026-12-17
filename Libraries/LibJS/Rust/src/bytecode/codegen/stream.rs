@@ -718,6 +718,12 @@ pub(super) struct BranchExpression {
     shared: Option<LogicalOp>,
 }
 
+/// The test of a loop, with the branches of a logical expression that it took over.
+pub(super) struct Test {
+    value: Operand,
+    shared: Option<(LogicalOp, Label)>,
+}
+
 /// What is going on around the code being emitted, innermost last.
 #[derive(Clone, Copy)]
 pub(super) enum Control {
@@ -2753,6 +2759,32 @@ impl Generator<'_> {
         (else_label, first_temporary)
     }
 
+    pub(super) fn pop_test(&mut self) -> Test {
+        let (value, _) = self.pop_operand();
+        let shared = self
+            .shared_branches()
+            .map(|operator| (operator, self.pop_branch_expression().pending));
+        Test { value, shared }
+    }
+
+    pub(super) fn jump_if_test(&mut self, test: Test, target: Label) {
+        match test.shared {
+            None => self.jump_if(test.value, target),
+            Some((LogicalOp::And, pending)) => {
+                self.jump_if(test.value, target);
+                self.bind_branch_label(pending);
+            }
+            Some((LogicalOp::Or, pending)) => {
+                let next = self.new_label();
+                self.jump_unless(test.value, next);
+                self.bind_branch_label(pending);
+                self.jump(target);
+                self.bind_label(next);
+            }
+            Some((LogicalOp::NullishCoalescing, _)) => unreachable!("a nullish test does not decide truthiness"),
+        }
+    }
+
     /// The value on top of the stack is the test of a conditional expression.
     pub(super) fn conditional_after_test(&mut self, result_use: ResultUse) {
         let (else_label, first_temporary) = self.branch_on_test(true);
@@ -3610,22 +3642,22 @@ impl Generator<'_> {
 
     pub(super) fn while_head(&mut self) {
         let head = self.new_label();
-        let break_label = self.new_label();
         self.bind_label(head);
+        // NB: The test decides where a break goes, and nothing breaks out of the test.
         self.context.stream.controls.push(Control::Loop {
             continue_label: head,
-            break_label,
+            break_label: head,
             kind: LoopKind::Ordinary,
         });
     }
 
     pub(super) fn while_after_test(&mut self) {
-        let (test, _) = self.pop_operand();
+        let (else_label, _) = self.branch_on_test(false);
         self.end_of_statement();
-        let Some(&Control::Loop { break_label, .. }) = self.context.stream.controls.last() else {
+        let Some(Control::Loop { break_label, .. }) = self.context.stream.controls.last_mut() else {
             unreachable!("a loop is what is going on")
         };
-        self.jump_unless(test, break_label);
+        *break_label = else_label;
     }
 
     pub(super) fn while_end(&mut self) {
@@ -3661,6 +3693,7 @@ impl Generator<'_> {
     }
 
     pub(super) fn do_end(&mut self) {
+        let test = self.pop_test();
         let Some(Control::Loop {
             kind: LoopKind::DoWhile { head },
             break_label,
@@ -3669,9 +3702,8 @@ impl Generator<'_> {
         else {
             unreachable!("a do-while loop is what is going on")
         };
-        let (test, _) = self.pop_operand();
+        self.jump_if_test(test, head);
         self.end_of_statement();
-        self.jump_if(test, head);
         self.bind_label(break_label);
     }
 

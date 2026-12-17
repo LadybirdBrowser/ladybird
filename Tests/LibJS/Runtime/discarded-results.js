@@ -122,6 +122,18 @@ test("discarded results around yield and await", () => {
     expect(log).toEqual(["a", "b"]);
 });
 
+test("logical tests of loops", () => {
+    const { log, record } = recorder();
+    let i = 0;
+    while (record("a", i < 2) && record("b", i !== 5)) i++;
+    do i--;
+    while (record("c", i > 1) || record("d", i === 1));
+    for (let j = 0; record("e", j < 2) && record("f", true); j++) i++;
+    for (let j = 0; record("g", j > 5) || record("h", j < 1); j++) i++;
+    expect(log.join("")).toBe("ababacdcdefefeghgh");
+    expect(i).toBe(3);
+});
+
 test("logical tests after a comma", () => {
     const { log, record } = recorder();
     if ((record("a", 0), record("b", 1) && record("c", 1))) log.push("d");

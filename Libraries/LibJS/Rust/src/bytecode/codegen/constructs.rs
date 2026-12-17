@@ -676,9 +676,10 @@ impl Generator<'_> {
         }
         if test != 0 {
             self.bind_reachable_label(test_label);
-            let value = self.sweep_value(test_first_row, NodeId(test))?;
+            self.sweep_rows(test_first_row, test as usize + 1)?;
+            let test = self.pop_test();
+            self.jump_if_test(test, body_label);
             self.end_of_statement();
-            self.jump_if(value, body_label);
         } else {
             self.jump(body_label);
         }
