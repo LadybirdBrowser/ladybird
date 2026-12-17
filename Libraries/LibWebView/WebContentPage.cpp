@@ -2063,6 +2063,21 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
+    if (namespace_name == "commands"sv) {
+        auto answer = Application::extension_registry().command_request(extension->id(), function_name, arguments_json);
+        if (answer.is_error()) {
+            async_deliver_extension_api_response(document_id, {}, request_id, answer.release_error(), {});
+            return;
+        }
+        if (function_name != "getAll"sv)
+            Application::the().extensions_did_change();
+        if (!answer.value().change.is_empty()) {
+            for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId id) { page.async_deliver_extension_event(id, {}, 0, "commands.onChanged"_string, answer.value().change); }, IncludeDocumentsToCommit::Yes);
+        }
+        async_deliver_extension_api_response(document_id, {}, request_id, {}, move(answer.value().result));
+        return;
+    }
+
     if (namespace_name == "cookies"sv) {
         ExtensionCookies::handle_request(*this, *extension, document_id, request_id, function_name, arguments_json);
         return;

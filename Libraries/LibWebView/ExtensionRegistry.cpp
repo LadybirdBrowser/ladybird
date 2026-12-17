@@ -58,6 +58,15 @@ ErrorOr<void, String> ExtensionRegistry::forget(StringView id)
     return {};
 }
 
+ErrorOr<ExtensionRegistry::CommandResponse, String> ExtensionRegistry::command_request(StringView id, StringView function, StringView arguments)
+{
+    CommandResponse response;
+    auto success = FFI::web_extensions_registry_command_request(m_registry, bytes_of(id), bytes_of(function), bytes_of(arguments), &response, [](void* context, FFI::FfiBytes result) { set_error(&static_cast<CommandResponse*>(context)->result, result); }, [](void* context, FFI::FfiBytes change) { set_error(&static_cast<CommandResponse*>(context)->change, change); });
+    if (!success)
+        return move(response.result);
+    return response;
+}
+
 bool ExtensionRegistry::is_pinned_to_toolbar(StringView id) const
 {
     return FFI::web_extensions_registry_is_pinned_to_toolbar(m_registry, bytes_of(id));

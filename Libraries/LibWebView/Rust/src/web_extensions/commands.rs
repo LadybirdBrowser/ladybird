@@ -247,6 +247,26 @@ impl Commands {
         Some((id, name))
     }
 
+    pub fn request(&mut self, id: &str, function: &str, arguments: &[Value]) -> Result<(Value, Option<Value>), String> {
+        match (function, arguments) {
+            ("getAll", []) => return Ok((self.all(id), None)),
+            ("reset", [Value::String(name)]) => self.reset(id, name)?,
+            ("update", [Value::Object(details)]) => {
+                let field = |key: &str| {
+                    details
+                        .get(key)
+                        .map(|value| value.as_str().ok_or_else(|| format!("Expected a string for {key}")))
+                        .transpose()
+                };
+                let name = field("name")?.ok_or("Missing command name")?;
+                let change = self.update(id, name, field("description")?, field("shortcut")?)?;
+                return Ok((Value::Null, change));
+            }
+            _ => return Err("Invalid command arguments".to_owned()),
+        }
+        Ok((Value::Null, None))
+    }
+
     pub fn all(&self, id: &str) -> Value {
         Value::Array(
             self.loaded
