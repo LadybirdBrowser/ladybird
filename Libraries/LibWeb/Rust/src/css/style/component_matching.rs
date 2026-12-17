@@ -919,10 +919,7 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
                 SimpleView::Id(name) => row_of(self).map(|row| self.has_id_in(row, name, context)),
                 SimpleView::Class(name) => row_of(self).map(|row| self.has_class_in(row, name, context)),
                 SimpleView::Universal(name) => self.is_in_namespace_of(&name, node, context),
-                SimpleView::TagName(name) => match self.is_in_namespace_of(&name, node, context) {
-                    Ok(true) => row_of(self).map(|row| self.has_local_name_in(row, &name, context)),
-                    other => other,
-                },
+                SimpleView::TagName(name) => self.has_tag_name(&name, context, &mut row_of),
                 SimpleView::PseudoClass {
                     kind,
                     is_search_text_filter,
@@ -966,25 +963,17 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
     fn has_tag_name(
         &mut self,
         name: &crate::css::selector::QualifiedName,
-        node: S::Node,
         context: MatchContext<'_>,
+        row_of: impl FnOnce(&mut Self) -> Result<S::Row, S::Incomplete>,
     ) -> Answer<S> {
-        if !self.is_in_namespace_of(name, node, context)? {
+        let Ok(namespace) = context.namespaces.test_for(name.namespace_type, Some(name.namespace)) else {
+            return Ok(false);
+        };
+        let row = row_of(self)?;
+        let features = self.subject.features(row);
+        if namespace.is_some_and(|namespace| !features.namespace_is(namespace)) {
             return Ok(false);
         }
-        let row = self.subject.row(node)?;
-        Ok(self.has_local_name_in(row, name, context))
-    }
-
-    /// Whether the element whose facts `row` holds has the local name of the type selector `name`.
-    #[inline]
-    fn has_local_name_in(
-        &self,
-        row: S::Row,
-        name: &crate::css::selector::QualifiedName,
-        context: MatchContext<'_>,
-    ) -> bool {
-        let features = self.subject.features(row);
         // https://html.spec.whatwg.org/multipage/semantics-other.html#case-sensitivity-of-selectors
         let folds = !name.name_is_ascii_lowercase
             && !context.html_namespace.is_none()
@@ -993,7 +982,7 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
             true => crate::css::style::process_atoms().ascii_lowercase(name.name),
             false => name.name,
         };
-        features.local_name_is(local)
+        Ok(features.local_name_is(local))
     }
 
     /// https://dom.spec.whatwg.org/#concept-id
@@ -1024,7 +1013,7 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
     ) -> Answer<S> {
         match simple {
             SimpleSelector::Universal(name) => self.is_in_namespace_of(name, node, context),
-            SimpleSelector::TagName(name) => self.has_tag_name(name, node, context),
+            SimpleSelector::TagName(name) => self.has_tag_name(name, context, |this| this.subject.row(node)),
             SimpleSelector::Id(name) => {
                 let row = self.subject.row(node)?;
                 Ok(self.has_id_in(row, *name, context))
