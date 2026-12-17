@@ -120,8 +120,6 @@ impl DisplayListCommandType {
 macro_rules! command_types_played_as_recorded {
     () => {
         DisplayListCommandType::DrawScaledDecodedImageFrame
-            | DisplayListCommandType::DrawRepeatedDecodedImageFrame
-            | DisplayListCommandType::DrawTiledDecodedImageFrame
             | DisplayListCommandType::DrawCanvas
             | DisplayListCommandType::DrawVideoFrame
             | DisplayListCommandType::PaintOuterBoxShadow
