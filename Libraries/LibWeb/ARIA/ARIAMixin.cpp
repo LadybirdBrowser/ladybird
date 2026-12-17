@@ -157,7 +157,7 @@ ENUMERATE_ARIA_ELEMENT_REFERENCING_ATTRIBUTES
             to_element().ensure_aria_rare_data().attribute = make<Vector<GC::Weak<DOM::Element>>>(*value); \
         }                                                                                                  \
         /* NB: The referenced elements are cached per DOM tree version. */                                 \
-        to_element().bump_dom_tree_version_for_attribute_change();                                         \
+        to_element().bump_dom_tree_version();                                                              \
     }
 ENUMERATE_ARIA_ELEMENT_LIST_REFERENCING_ATTRIBUTES
 #undef __ENUMERATE_ARIA_ATTRIBUTE

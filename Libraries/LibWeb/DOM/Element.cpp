@@ -2070,12 +2070,7 @@ void Element::did_update_inline_style()
 
     if (!document().suppresses_attribute_style_invalidation())
         CSS::record_element_declarations_changed(*this, CSS::ElementDeclarationKind::InlineStyle, had_style_attribute, true);
-    bump_dom_tree_version_for_attribute_change();
-}
-
-void Element::bump_dom_tree_version_for_attribute_change()
-{
-    RustFFI::rust_dom_bump_dom_tree_version_for_attribute_change(this);
+    bump_dom_tree_version();
 }
 
 void Element::synchronize_style_attribute() const

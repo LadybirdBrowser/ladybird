@@ -17,12 +17,11 @@ use super::node::NodeCell;
 use super::node_directory::unique_id;
 use super::node_ref::NodeRef;
 use super::queries::{DOCUMENT_POSITION_FOLLOWING, DOCUMENT_POSITION_PRECEDING, compare_document_position};
-use super::tree_version::dom_tree_version;
 use crate::animations::rendering_trace::note_rendering_trace_event;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// The tree position of every element of a document by its unique ID, valid for one DOM tree version.
+/// The tree position of every element of a document by its unique ID, valid for one element tree version.
 #[repr(C)]
 pub struct ElementTreePositionsField {
     positions: Cell<*mut ElementTreePositions>,
@@ -33,7 +32,8 @@ const _: () = assert!(size_of::<ElementTreePositionsField>() == 8);
 #[derive(Default)]
 struct ElementTreePositions {
     by_unique_id: HashMap<i64, u32>,
-    compares_at_dom_tree_version: u32,
+    version: u64,
+    compares_at_version: u32,
     element_count_at_last_walk: u32,
 }
 
@@ -120,15 +120,15 @@ pub(crate) unsafe fn compare_elements_in_tree_order_for_composite_order(
         Ordering::Equal
     };
 
-    let version = dom_tree_version(document);
-    if core.element_tree_positions_dom_tree_version().get() != version {
-        core.element_tree_positions_dom_tree_version().set(version);
+    let version = core.element_tree_version();
+    if positions.version != version {
+        positions.version = version;
         positions.by_unique_id.clear();
-        positions.compares_at_dom_tree_version = 0;
+        positions.compares_at_version = 0;
     }
     if positions.by_unique_id.is_empty() {
-        positions.compares_at_dom_tree_version = positions.compares_at_dom_tree_version.wrapping_add(1);
-        if positions.compares_at_dom_tree_version <= compares_before_tree_positions {
+        positions.compares_at_version = positions.compares_at_version.wrapping_add(1);
+        if positions.compares_at_version <= compares_before_tree_positions {
             return compare_in_tree();
         }
         let mut position = 0;
