@@ -335,6 +335,12 @@ void ConnectionFromClient::answer_pointer_lock_request(Web::PageId page_id, Web:
         Web::PointerLock::handle_lock_request_response(page->page(), response);
 }
 
+void ConnectionFromClient::end_middle_button_scroll_for_press(Web::PageId page_id, u64 input_event_id)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        page->page().end_middle_button_scroll_for_press(input_event_id);
+}
+
 void ConnectionFromClient::take_pointer_lock(Web::PageId page_id)
 {
     if (auto page = this->page(page_id); page.has_value())
@@ -804,8 +810,8 @@ void ConnectionFromClient::discard_embedded_page(Web::PageId page_id)
             continue;
         }
         for (auto coalesced_event_id : event.coalesced_event_ids)
-            async_did_finish_handling_input_event(page_id, coalesced_event_id, Web::EventResult::Dropped);
-        async_did_finish_handling_input_event(page_id, Web::input_event_id(event.event), Web::EventResult::Dropped);
+            async_did_finish_handling_input_event(page_id, coalesced_event_id, Web::EventResult::Dropped, {});
+        async_did_finish_handling_input_event(page_id, Web::input_event_id(event.event), Web::EventResult::Dropped, {});
     }
     while (!events_for_other_pages.is_empty())
         m_input_event_queue.enqueue(events_for_other_pages.dequeue());
@@ -1128,7 +1134,7 @@ void ConnectionFromClient::enqueue_mouse_event(Web::PageId page_id, Optional<Web
 {
     auto page = m_page_host->page(page_id);
     if (!page.has_value()) {
-        async_did_finish_handling_input_event(page_id, event.id, Web::EventResult::Dropped);
+        async_did_finish_handling_input_event(page_id, event.id, Web::EventResult::Dropped, {});
         return;
     }
 
@@ -1207,7 +1213,7 @@ void ConnectionFromClient::enqueue_pinch_event(Web::PageId page_id, Optional<Web
 {
     auto page = m_page_host->page(page_id);
     if (!page.has_value()) {
-        async_did_finish_handling_input_event(page_id, event.id, Web::EventResult::Dropped);
+        async_did_finish_handling_input_event(page_id, event.id, Web::EventResult::Dropped, {});
         return;
     }
 
@@ -1252,7 +1258,7 @@ void ConnectionFromClient::enqueue_input_event(Web::QueuedInputEvent event)
     auto page_id = event.page_id;
     auto page = m_page_host->page(page_id);
     if (!page.has_value()) {
-        async_did_finish_handling_input_event(page_id, Web::input_event_id(event.event), Web::EventResult::Dropped);
+        async_did_finish_handling_input_event(page_id, Web::input_event_id(event.event), Web::EventResult::Dropped, {});
         return;
     }
 

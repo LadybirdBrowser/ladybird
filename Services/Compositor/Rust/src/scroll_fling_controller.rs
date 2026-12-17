@@ -149,6 +149,7 @@ impl ScrollFlingController {
             pointer_data: PointerInputData { properties: None },
             wheel_gesture_mark: active.wheel_gesture_mark.clone(),
             locked_pointer_movement: None,
+            ends_middle_button_scroll: false,
         }
     }
 }

@@ -184,6 +184,7 @@ private:
     virtual void set_viewport_is_fullscreen(Web::PageId page_id, Web::ViewportIsFullscreen is_fullscreen) override;
     virtual void deny_fullscreen_window(Web::PageId page_id) override;
     virtual void answer_pointer_lock_request(Web::PageId page_id, Web::PointerLockResponse response) override;
+    virtual void end_middle_button_scroll_for_press(Web::PageId page_id, u64 input_event_id) override;
     virtual void take_pointer_lock(Web::PageId page_id) override;
     virtual void key_event(Web::PageId page_id, Web::KeyEvent) override;
     virtual void mouse_event(Web::PageId page_id, Web::MouseEvent) override;

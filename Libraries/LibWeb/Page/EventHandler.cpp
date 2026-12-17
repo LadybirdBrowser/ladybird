@@ -357,8 +357,12 @@ EventResult EventHandler::handle_mousedown(CSSPixelPoint visual_viewport_positio
     if (!has_committed_root_box())
         return EventResult::Dropped;
 
-    // NB: Another button pressed during a press that began in a child goes to that child, as its release will.
-    if ((buttons & ~button) != 0) {
+    auto ends_middle_button_scroll = m_navigable->page().press_ends_a_middle_button_scroll();
+    if (ends_middle_button_scroll) {
+        clear_mousedown_tracking();
+        m_mouse_pointer.nested_target = nullptr;
+    } else if ((buttons & ~button) != 0) {
+        // NB: Another button pressed during a press that began in a child goes to that child, as its release will.
         if (auto result = dispatch_mouse_event_to_captured_child(read, visual_viewport_position, [&](EventHandler& child, CSSPixelPoint position) {
                 return child.handle_mousedown(position, screen_position, button, buttons, modifiers, click_count, {}, remote_target);
             });
@@ -411,30 +415,43 @@ EventResult EventHandler::handle_mousedown(CSSPixelPoint visual_viewport_positio
     }
     auto pressed_on_chrome = resize_handle.has_value() || target->is_scrollbar || scrollbar_is_in_this_document;
 
-    auto press_goes_to_nested_navigable = !next_pointer_event_is_captured() && local_nested_navigable_at(*target_layout_node, node);
-    if (!pressed_on_chrome && !scrollbar_dragged_by_compositor.has_value() && !press_goes_to_nested_navigable)
-        m_navigable->page().stop_dimming_for_find_in_page();
-
-    // NB: Another button pressed during a press continues that press, whose target clicks are fired at. A primary press
-    //     starts its own, as it is what drags, activates and selects from where it is pressed.
     auto continues_press = button != UIEvents::MouseButton::Primary && (buttons & ~button) != 0 && m_mousedown_target;
-    if (button == UIEvents::MouseButton::Primary && !continues_press) {
-        clear_mousedown_tracking();
-        m_mouse_pointer.nested_target = press_goes_to_nested_navigable ? node : nullptr;
-        m_navigable->page().set_mouse_event_tracking_navigable({}, *m_navigable);
+    if (!ends_middle_button_scroll) {
+        auto press_goes_to_nested_navigable = !next_pointer_event_is_captured() && local_nested_navigable_at(*target_layout_node, node);
+        if (!pressed_on_chrome && !scrollbar_dragged_by_compositor.has_value() && !press_goes_to_nested_navigable)
+            m_navigable->page().stop_dimming_for_find_in_page();
+
+        // NB: Another button pressed during a press continues that press, whose target clicks are fired at. A primary press
+        //     starts its own, as it is what drags, activates and selects from where it is pressed.
+        if (button == UIEvents::MouseButton::Primary) {
+            clear_mousedown_tracking();
+            m_mouse_pointer.nested_target = press_goes_to_nested_navigable ? node : nullptr;
+            m_navigable->page().set_mouse_event_tracking_navigable({}, *m_navigable);
+        }
     }
 
     if (!continues_press)
         m_mousedown_click_count = click_count;
 
     if (!scrollbar_is_in_this_document && (scrollbar_dragged_by_compositor.has_value() || !next_pointer_event_is_captured())) {
-        auto dispath_result = dispatch_event_to_nested_navigable(*this, *target_layout_node, node, visual_viewport_position, remote_target, [=](EventHandler& event_handler, CSSPixelPoint position) -> EventResult {
+        auto dispatch_result = dispatch_event_to_nested_navigable(*this, *target_layout_node, node, visual_viewport_position, remote_target, [=](EventHandler& event_handler, CSSPixelPoint position) -> EventResult {
             return event_handler.handle_mousedown(position, screen_position, button, buttons, modifiers, click_count, scrollbar_dragged_by_compositor, remote_target);
         });
-        if (dispath_result.has_value())
-            return *dispath_result;
+        if (dispatch_result.has_value())
+            return *dispatch_result;
         if (scrollbar_dragged_by_compositor.has_value())
             return EventResult::Dropped;
+    }
+
+    // A press that ends a scroll needs the count for pointerup and mouseup, but no mousedown target to click.
+    if (ends_middle_button_scroll) {
+        m_navigable->page().set_mouse_event_tracking_navigable({}, *m_navigable);
+        Layout::Node* layout_node = nullptr;
+        if (press_opens_context_menu(button, modifiers) && !pointer_lock_target() && parent_element_for_event_dispatch(*target_layout_node, node, layout_node)) {
+            auto coordinates = compute_mouse_event_coordinates(visual_viewport_position, viewport_position, *layout_node);
+            maybe_show_context_menu(*node, coordinates, screen_position, viewport_position, buttons, modifiers);
+        }
+        return EventResult::Handled;
     }
 
     m_navigable->page().set_focused_navigable(m_navigable);
@@ -769,7 +786,8 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
 
 EventResult EventHandler::handle_mouseup(CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, u32 button, u32 buttons, u32 modifiers, Optional<RemoteInputEventTarget>* remote_target)
 {
-    auto middle_button_autoscrolled = m_navigable->has_scrolling_work(HTML::ScrollingWork::MiddleButtonScrollLeftDeadZone);
+    auto middle_button_scroll = button == UIEvents::MouseButton::Middle && m_navigable->has_scrolling_work(HTML::ScrollingWork::HasMiddleButtonScroll);
+    auto dragged = middle_button_scroll && m_navigable->has_scrolling_work(HTML::ScrollingWork::MiddleButtonScrollLeftDeadZone);
 
     ArmedScopeGuard clear_mousedown_tracking_and_stop_selection([&] {
         // NB: A release while another button stays pressed leaves the press going, whose last release ends it. A
@@ -781,7 +799,7 @@ EventResult EventHandler::handle_mouseup(CSSPixelPoint visual_viewport_position,
         if (buttons == 0 || button == UIEvents::MouseButton::Primary)
             stop_updating_selection();
 
-        if (middle_button_autoscrolled && button == UIEvents::MouseButton::Middle)
+        if (dragged)
             stop_middle_button_scroll();
     });
 
@@ -904,7 +922,7 @@ EventResult EventHandler::handle_mouseup(CSSPixelPoint visual_viewport_position,
 
     // NB: If the middle button was used to scroll, suppress click and activation behavior.
     GC::Ptr<DOM::Node> click_target = DOM::RustFFI::rust_html_target_for_click_event(m_mousedown_target.ptr().ptr(), node.ptr(), dispatched_pointer_up.pointer_capture_target.ptr());
-    if (click_target && !middle_button_autoscrolled) {
+    if (click_target && !middle_button_scroll) {
         // NB: Mouseup listeners may have invalidated layout. Click offsets are relative to the click target,
         //     which may differ from the mouseup target.
         document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseUp);
@@ -2669,13 +2687,6 @@ GC::Ptr<DOM::Node> EventHandler::target_node_for_mouse_position(CSSPixelPoint po
 
 void EventHandler::run_mousedown_default_actions(Layout::BegunRead const& read, DOM::Document& document, DOM::Node& pressed_node, CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, unsigned button, unsigned modifiers, int click_count, bool press_is_locked)
 {
-    // NB: A press that ends a middle button scroll has no default actions, whichever document gets it.
-    if (m_navigable->has_scrolling_work(HTML::ScrollingWork::HasMiddleButtonScroll)) {
-        stop_middle_button_scroll();
-        return;
-    }
-    if (m_navigable->page().press_ends_a_middle_button_scroll())
-        return;
     // NB: A press of a locked pointer scrolls, focuses and selects nothing, as it is not a press of what is under where
     //     the pointer was locked.
     if (press_is_locked)
@@ -2868,7 +2879,8 @@ void EventHandler::maybe_show_context_menu(GC::Ref<DOM::Node> node, MouseEventCo
     // AD-HOC: The context menu will consume our mouseup on macOS, and it seems that Chromium allows the mouseup to be
     //         eaten by the context menu. Doing this prevents us from ignoring the cursor leaving the window when the
     //         context menu is open.
-    clear_mousedown_tracking();
+    if (m_mousedown_target)
+        clear_mousedown_tracking();
 
     show_context_menu(node, viewport_position, modifiers, coordinates);
 }
@@ -3122,14 +3134,15 @@ Optional<EventHandler::SelectionDragForLanes> EventHandler::selection_drag_for_l
 
 static void set_node_and_ancestors_being_activated(GC::Ptr<DOM::Node>, bool);
 
-void EventHandler::clear_mousedown_tracking()
+void EventHandler::clear_mousedown_tracking(int click_count)
 {
     if (m_mousedown_target)
         set_node_and_ancestors_being_activated(m_mousedown_target.ptr(), false);
 
     m_mousedown_target = nullptr;
     m_mousedown_visual_viewport_position = {};
-    m_mousedown_click_count = 0;
+    m_mousedown_click_count = click_count;
+    m_mousedown_was_locked = false;
     m_mousedown_target_is_drag_candidate = false;
 #if defined(AK_OS_MACOS)
     m_mousedown_preserved_selection = false;
@@ -4612,6 +4625,7 @@ void EventHandler::update_middle_button_scroll(Badge<Page>, CSSPixelPoint screen
 // A press anywhere ends a middle button scroll.
 void EventHandler::end_middle_button_scroll_for_press(Badge<Page>)
 {
+    clear_mousedown_tracking(m_mousedown_click_count);
     stop_middle_button_scroll();
 }
 

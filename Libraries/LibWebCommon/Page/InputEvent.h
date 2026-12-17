@@ -205,6 +205,7 @@ struct WEBCOMMON_API MouseEvent {
     // and goes to the pointer-lock target of the page that holds the lock, or nowhere once that lock ended, but for the
     // release of a button, which the page still hears of.
     Optional<Gfx::FloatPoint> locked_pointer_movement {};
+    bool ends_middle_button_scroll { false };
 };
 
 struct WEBCOMMON_API PinchEvent {

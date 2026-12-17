@@ -1,0 +1,3 @@
+ending press: pointerup mouseup
+after Escape: pointerdown mousedown pointerup mouseup click
+after removal: pointerdown mousedown pointerup mouseup click
