@@ -341,6 +341,47 @@ pub unsafe extern "C" fn layout_script_text_character_x_positions(
     });
 }
 
+/// The DOM offsets a line renders of a DOM text, and the document-absolute rect of the caret in front of the first.
+#[repr(C)]
+pub struct FfiVisualLine {
+    pub start_offset: usize,
+    pub end_offset: usize,
+    pub start_caret_rect: FfiCssPixelRect,
+}
+
+/// Pushes the lines that hold rendered text of the DOM text whose layout node is `primary`, in DOM order, but for a
+/// line with no caret in front of its first offset.
+///
+/// # Safety
+///
+/// The callback must be sound to call with `context`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn layout_script_text_visual_lines(
+    host: &DocumentHost,
+    primary: NodeSlotId,
+    context: *mut c_void,
+    push: unsafe extern "C" fn(*mut c_void, FfiVisualLine),
+) {
+    read_rows(host, |arena| {
+        let cursor = InlineCursor::new(arena);
+        let mut lines = cursor.lines_of_text(primary);
+        lines.retain(|line| line.has_fragments);
+        let caret_rects = cursor.caret_rects_at_line_starts(primary, &lines);
+        for (line, caret_rect) in lines.iter().zip(caret_rects) {
+            let Some(caret_rect) = caret_rect else {
+                continue;
+            };
+            let line = FfiVisualLine {
+                start_offset: line.start_offset,
+                end_offset: line.end_offset,
+                start_caret_rect: caret_rect.into(),
+            };
+            // SAFETY: The consumer copies the POD line synchronously.
+            unsafe { push(context, line) };
+        }
+    });
+}
+
 /// A caret position as the host names it: `offset` in the DOM text whose layout node is `node`, or, where `node` is the
 /// box of an element, the position between the children of the element whose boxes are `child_before` and
 /// `child_after` (`NodeSlotId::INVALID` for none), where the DOM text of `child_before` is `child_before_length` long.

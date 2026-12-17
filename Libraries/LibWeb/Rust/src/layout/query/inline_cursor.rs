@@ -249,6 +249,44 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
         }
     }
 
+    /// The rect caret_rect() gives a downstream caret at the start offset of each of `lines`, which are lines with
+    /// fragments of the DOM text whose layout node is `text`, in the order of their start offsets.
+    pub(crate) fn caret_rects_at_line_starts(&self, text: NodeSlotId, lines: &[TextLine]) -> Vec<Option<CssPixelRect>> {
+        let arena = self.arena;
+        let fragments = arena.text_fragments(text);
+        // The fragment line_of() finds for each line's start offset: the first that holds the offset, or else the first
+        // that ends at it.
+        let mut direct = vec![None; lines.len()];
+        let mut fallback = vec![None; lines.len()];
+        text_fragment::for_each_fragment_of_nodes(arena, fragments.as_slice(), |root, index, fragment| {
+            let first = lines.partition_point(|line| line.start_offset < fragment.dom_start_offset_in_node);
+            let end = fragment.dom_end_offset_with_trailing_whitespace;
+            let starts_in_fragment = |(_, line): &(usize, &TextLine)| line.start_offset <= end;
+            for (line_index, line) in lines.iter().enumerate().skip(first).take_while(starts_in_fragment) {
+                if direct[line_index].is_some() {
+                    continue;
+                }
+                match text_fragment::caret_match(fragment, line.start_offset, true) {
+                    CaretMatch::None => {}
+                    CaretMatch::SoftWrapFallback if !arena.text_precedes_writing_suggestion(fragment.layout_node) => {
+                        fallback[line_index] = fallback[line_index].or(Some((root, index)));
+                    }
+                    CaretMatch::SoftWrapFallback | CaretMatch::Direct => direct[line_index] = Some((root, index)),
+                }
+            }
+            true
+        });
+        let rect_in = |line: &TextLine, (root, index): (NodeSlotId, u32)| {
+            let side = arena.committed_side_data(root);
+            let fragment = &side.fragments()[index as usize];
+            let caret = self.caret_rect_in_fragment(root, fragment, line.start_offset, true);
+            caret.rect
+        };
+        (lines.iter().zip(direct).zip(fallback))
+            .map(|((line, direct), fallback)| direct.or(fallback).map(|fragment| rect_in(line, fragment)))
+            .collect()
+    }
+
     /// The caret at `offset` in the DOM text of the text fragment `fragment` of the line root `root`.
     pub(crate) fn caret_rect_in_fragment(
         &self,
