@@ -3516,6 +3516,7 @@ impl<'pass> BlockFormattingContext<'pass> {
     fn place_auto_width_block(
         &self,
         child: ChildSizedHere<'_>,
+        containing_block: Node,
         input: &LayoutInput,
         content_block_offset: CssPixels,
     ) -> Option<InFlowBoxPlacement> {
@@ -3542,8 +3543,10 @@ impl<'pass> BlockFormattingContext<'pass> {
             || facts.uses_button_layout()
             || facts.is_select_box()
             || facts.is_form_control_sized_by_its_content()
-            || self.sizing().establishes_orthogonal_flow(node)
-            || self.prefixed_block_alignment(node).is_some()
+            || geometry::Frame::of(style.writing_mode()).is_orthogonal_to(self.run.pass.frame)
+            || self
+                .prefixed_block_alignment_in(node, containing_block, style)
+                .is_some()
         {
             return None;
         }
@@ -3580,7 +3583,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         content_block_offset: CssPixels,
         containing_block_rect_in_root_now: CssPixelRect,
     ) -> InFlowBoxPlacement {
-        if let Some(placement) = self.place_auto_width_block(sized_child, input, content_block_offset) {
+        if let Some(placement) =
+            self.place_auto_width_block(sized_child, block_container.node, input, content_block_offset)
+        {
             return placement;
         }
         let node = sized_child.node;
@@ -4330,11 +4335,18 @@ impl<'pass> BlockFormattingContext<'pass> {
     }
 
     fn prefixed_block_alignment(&self, node: Node) -> Option<box_alignment::SelfAlignment> {
-        use box_alignment::{AxisDirections, OverflowSafety, SelfKeyword};
+        self.prefixed_block_alignment_in(node, self.containing_block(node), self.style(node))
+    }
 
-        let containing_block = self.containing_block(node);
-        let container = self.style(containing_block);
-        let style = self.style(node);
+    fn prefixed_block_alignment_in(
+        &self,
+        node: Node,
+        containing_block: Node,
+        style: StyleValues<'_>,
+    ) -> Option<box_alignment::SelfAlignment> {
+        use box_alignment::{AxisDirections, OverflowSafety, SelfKeyword};
+        let facts = self.facts(containing_block);
+        let container = facts.style();
         let directions = || AxisDirections {
             self_start_is_low: geometry::start_is_low_side_in_frame(
                 self.run.pass.frame,
@@ -4349,7 +4361,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         // https://html.spec.whatwg.org/multipage/rendering.html#the-fieldset-and-legend-elements
         // The element is expected to be positioned in the inline direction as is normal for blocks (e.g., taking into
         // account margins and the 'justify-self' property).
-        if !margins_are_auto && self.facts(containing_block).rendered_legend() == node {
+        if !margins_are_auto && facts.rendered_legend() == node {
             let (keyword, safety) = SelfKeyword::justify_self_of(*style, Some(*container));
             if !matches!(
                 keyword,
