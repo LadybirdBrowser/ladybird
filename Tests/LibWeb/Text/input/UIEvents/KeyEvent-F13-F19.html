@@ -1,0 +1,10 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        addEventListener("keydown", event => {
+            println(`key=${event.key} code=${event.code} keyCode=${event.keyCode}`);
+        });
+        for (let number = 13; number <= 19; ++number) internals.sendKey(document.body, `F${number}`);
+    });
+</script>

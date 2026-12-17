@@ -179,6 +179,10 @@ fn determine_key_code(platform_key: KeyCode, physical_key: KeyCode, unmodified_k
         return 0;
     }
 
+    if key_in_range(platform_key, KeyCode::Key_F13, KeyCode::Key_F19) {
+        return 124 + u32::from(platform_key as u8 - KeyCode::Key_F13 as u8);
+    }
+
     // Return the virtual key code from the operating system.
     u32::from(platform_key as u8)
 }
@@ -258,6 +262,13 @@ fn get_event_named_key(platform_key: KeyCode) -> Option<&'static str> {
         KeyCode::Key_F10 => "F10",
         KeyCode::Key_F11 => "F11",
         KeyCode::Key_F12 => "F12",
+        KeyCode::Key_F13 => "F13",
+        KeyCode::Key_F14 => "F14",
+        KeyCode::Key_F15 => "F15",
+        KeyCode::Key_F16 => "F16",
+        KeyCode::Key_F17 => "F17",
+        KeyCode::Key_F18 => "F18",
+        KeyCode::Key_F19 => "F19",
 
         _ => return None,
     })
@@ -463,6 +474,13 @@ fn get_event_code(platform_key: KeyCode, modifiers: u32) -> &'static str {
         KeyCode::Key_F10 => "F10",
         KeyCode::Key_F11 => "F11",
         KeyCode::Key_F12 => "F12",
+        KeyCode::Key_F13 => "F13",
+        KeyCode::Key_F14 => "F14",
+        KeyCode::Key_F15 => "F15",
+        KeyCode::Key_F16 => "F16",
+        KeyCode::Key_F17 => "F17",
+        KeyCode::Key_F18 => "F18",
+        KeyCode::Key_F19 => "F19",
         KeyCode::Key_PrintScreen | KeyCode::Key_SysRq => "PrintScreen",
         KeyCode::Key_ScrollLock => "ScrollLock",
         KeyCode::Key_PauseBreak => "Pause",
