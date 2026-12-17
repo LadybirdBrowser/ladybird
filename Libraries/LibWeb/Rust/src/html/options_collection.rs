@@ -104,7 +104,7 @@ pub(crate) fn set_length(
     // 1. Let current be the number of nodes represented by the collection.
     let current = length(main_thread, select);
 
-    // 2. If the given value is greater than current, then:
+    // 2. If the given value is greater than current:
     if value > current {
         // 1. If the given value is greater than 100,000, then return.
         if value > 100_000 {
@@ -118,7 +118,7 @@ pub(crate) fn set_length(
         append_new_option_elements(main_thread, select, n)?;
     }
 
-    // 3. If the given value is less than current, then:
+    // 3. If the given value is less than current:
     if value < current {
         // 1. Let n be current − value.
         let n = current - value;
@@ -146,7 +146,7 @@ fn append_new_option_elements(
     // 1. Let fragment be the result of creating a document fragment given select's node document.
     // 2. Append count new option elements to fragment.
     // 3. Append fragment to select.
-    // NB: Each new option element is appended to select on its own, rather than in a fragment, as before.
+    // INTEROP: Like in other browsers, each option element is appended on its own, with its own mutation record.
     for _ in 0..count {
         let option = create_an_option_element(main_thread, select);
         append(main_thread, option, select)?;

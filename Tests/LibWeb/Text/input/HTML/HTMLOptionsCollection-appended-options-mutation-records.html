@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<select id="select"></select>
+<script>
+    test(() => {
+        const select = document.getElementById("select");
+        const observer = new MutationObserver(() => {});
+        observer.observe(select, { childList: true });
+
+        const show = (label, callback) => {
+            callback();
+            const records = observer.takeRecords().map(record => `+${record.addedNodes.length} -${record.removedNodes.length}`);
+            println(`${label}: ${records.join(", ")}`);
+        };
+
+        show("length = 3", () => (select.options.length = 3));
+        show("length = 1", () => (select.options.length = 1));
+        show("[3] = option", () => (select.options[3] = new Option("last")));
+    });
+</script>
