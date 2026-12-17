@@ -4815,6 +4815,96 @@ impl<'context> InlineFormattingContext<'context> {
         )
     }
 
+    /// One text node with ordinary spaces can go straight from its prepared
+    /// words to a line if no break could shorten it. Check the whole line
+    /// before the builder commits any pending block margin.
+    fn try_single_text_line(&self, prepared: &prepared_inline_content::PreparedInlineContent) -> bool {
+        use inline_level_iterator::{Item, ItemType};
+        use prepared_inline_content::PreparedItem;
+
+        let AvailableSize::Definite(mut remaining) = self.input.available_space.inline_size else {
+            return false;
+        };
+        if !prepared.box_events.is_empty()
+            || !prepared.tab_stops.is_empty()
+            || prepared.bidi.is_some()
+            || prepared.has_soft_hyphen
+            || prepared.items.len().is_multiple_of(2)
+            || self.parent.floating_box_count() != 0
+            || self.parent.has_line_clamp()
+            || self.parent.keeps_column_box_layouts()
+            || self.parent.pending_outside_marker_line().is_some()
+            || self.pass.is_discarded_run()
+            || self.text_box_trim_sides.start
+            || self.text_box_trim_sides.end
+            || self.facts(self.containing_block).display().is_math_inside()
+            || self.text_overflow_applies()
+        {
+            return false;
+        }
+        let first = &prepared.items[0];
+        if first.type_() != ItemType::Text || self.parent_node(first.node()) != self.containing_block {
+            return false;
+        }
+        let style = self.style(self.containing_block);
+        if style.text_wrap_mode() != text_wrap_mode::WRAP
+            || style.text_wrap_style() == text_wrap_style::BALANCE
+            || line_builder::may_justify_lines(style)
+            || TextIndentation::of(style, self.input.containing_block_constraints.inline_basis())
+                .indent_of_line(true, false)
+                != CssPixels::default()
+        {
+            return false;
+        }
+        for (index, item) in prepared.items.iter().enumerate() {
+            if item.type_() != ItemType::Text
+                || item.node() != first.node()
+                || item.length_in_node() == 0
+                || item.has(
+                    PreparedItem::CONTINUES_GRAPHEME
+                        | PreparedItem::COLLAPSES_INTO_PRECEDING_SPACE
+                        | PreparedItem::PRESERVED_ASCII_WHITESPACE,
+                )
+            {
+                return false;
+            }
+            let width = CssPixels::nearest_value_for_f32(item.shape().width());
+            if width < CssPixels::default() || width > remaining {
+                return false;
+            }
+            if index % 2 == 1 {
+                if !item.has(PreparedItem::COLLAPSIBLE_WHITESPACE) || item.has(PreparedItem::SOFT_WRAPS) {
+                    return false;
+                }
+            } else {
+                if item.has(PreparedItem::COLLAPSIBLE_WHITESPACE | PreparedItem::TRAILING_WHITESPACE_IS_WHOLE_ITEM)
+                    || item.shape().trailing_whitespace_length_in_code_units() != 0
+                {
+                    return false;
+                }
+                // As in append_fitting_words, a prefix shaped on its own
+                // can be wider than the whole word.
+                if index != 0
+                    && item.has(PreparedItem::SOFT_WRAPS)
+                    && let Some((_, prefix)) =
+                        Item::from_prepared_text(index, item).first_soft_wrap_with_width(self, prepared, style)
+                    && prefix > remaining
+                {
+                    return false;
+                }
+            }
+            remaining -= width;
+        }
+
+        let mut builder = line_builder::LineBuilder::new(self);
+        for (index, item) in prepared.items.iter().enumerate() {
+            builder.append_text_item(&mut Item::from_prepared_text(index, item), prepared, style);
+        }
+        builder.update_last_line(false);
+        builder.remove_last_line_if_empty();
+        true
+    }
+
     fn lay_out_lines(&mut self) {
         let run = self.run;
         let iterator = match run.fragmentainer.as_ref() {
@@ -4823,6 +4913,9 @@ impl<'context> InlineFormattingContext<'context> {
             }
             None => {
                 let prepared = self.prepare_inline_content();
+                if self.try_single_text_line(&prepared) {
+                    return;
+                }
                 prepared.resolve_items_for_run(self, inline_level_iterator::AtomicInlineSizing::Layout)
             }
         };

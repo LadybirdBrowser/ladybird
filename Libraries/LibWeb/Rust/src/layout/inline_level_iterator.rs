@@ -596,7 +596,7 @@ impl Item {
         self.atomic_mut().box_cells = Some(box_cells);
     }
 
-    fn from_prepared_text(index: usize, item: &PreparedItem) -> Self {
+    pub(super) fn from_prepared_text(index: usize, item: &PreparedItem) -> Self {
         Self::from_text(index, item, CssPixels::nearest_value_for_f32(item.shape().width()))
     }
 
