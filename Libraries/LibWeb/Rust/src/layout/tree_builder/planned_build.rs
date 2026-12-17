@@ -548,6 +548,9 @@ fn clear_pseudo_element_boxes_of_rebuilt_element(
     state: &mut TreeBuilderState,
     element: StyleNodeID,
 ) {
+    if !host.arena().has_bound_pseudo_element_rows(element) {
+        return;
+    }
     let old_backdrop = host.arena().bound_pseudo_element_row(element, GENERATED_FOR_BACKDROP);
     if !old_backdrop.is_invalid() {
         state.layout_tree_update_escaped_rebuild_roots = true;
