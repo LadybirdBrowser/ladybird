@@ -36,7 +36,7 @@ impl EcCurve {
         }
     }
 
-    fn scalar_size(self) -> usize {
+    pub(crate) fn scalar_size(self) -> usize {
         match self {
             Self::P256 => 32,
             Self::P384 => 48,
@@ -272,6 +272,31 @@ pub fn ec_generate_key_pair(curve: EcCurve) -> Result<KeyPair, CryptoError> {
     })
 }
 
+// https://www.ietf.org/archive/id/draft-irtf-cfrg-concrete-hybrid-kems-04.html#section-3.1.1
+pub(crate) fn random_scalar(curve: EcCurve, seed: &[u8]) -> Result<KeyHandle, CryptoError> {
+    // start = 0
+    // end = Nscalar
+    // sk = OS2IP(seed[start : end])
+    //
+    // while sk == 0 || sk >= order:
+    //   start = end
+    //   end = end + Nscalar
+    //   if end > len(seed):
+    //       raise Exception("Rejection sampling failed")
+    //   sk = OS2IP(seed[start : end])
+    // return sk
+
+    // NB: EcPrivateKey::from_scalar() refuses an sk that is zero or not below the order.
+    for sk in seed.chunks_exact(curve.scalar_size()) {
+        match EcPrivateKey::from_scalar(sk, None) {
+            Ok(private_key) => return Ok(KeyHandle(Key::EcPrivate(private_key))),
+            Err(CryptoError::Invalid(_)) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(CryptoError::Invalid("Rejection sampling failed"))
+}
+
 pub fn ec_sign(key: &KeyHandle, digest: &[u8]) -> Result<Vec<u8>, CryptoError> {
     let private_key = private_key(key);
     openssl::ecdsa_sign(&private_key.key, digest, private_key.curve.scalar_size())
@@ -336,7 +361,11 @@ pub fn ec_export_der(key: &KeyHandle) -> Result<Vec<u8>, CryptoError> {
 }
 
 pub fn ec_export_uncompressed(key: &KeyHandle) -> Result<Vec<u8>, CryptoError> {
-    public_key(key).to_uncompressed()
+    match &key.0 {
+        Key::EcPublic(public_key) => public_key.to_uncompressed(),
+        Key::EcPrivate(private_key) => private_key.to_uncompressed(),
+        _ => panic!("The key is not an EC key"),
+    }
 }
 
 pub fn ec_export_public_coordinates(key: &KeyHandle) -> Result<(Vec<u8>, Vec<u8>), CryptoError> {

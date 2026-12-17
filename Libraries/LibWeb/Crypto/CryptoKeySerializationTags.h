@@ -27,6 +27,8 @@ enum class HandleTag : u8 {
     MLKEMPrivateKey = 8,
     OKPPublicKey = 9,
     OKPPrivateKey = 10,
+    HybridKEMPublicKey = 11,
+    HybridKEMPrivateKey = 12,
 };
 
 enum class KeyAlgorithmTag : u8 {
@@ -50,7 +52,7 @@ struct KeyAlgorithmTagExpectation {
 };
 
 // Only tags listed here can be decoded.
-static constexpr Array<HandleTagExpectation, 11> s_handle_tag_expectations { {
+static constexpr Array<HandleTagExpectation, 13> s_handle_tag_expectations { {
     { HandleTag::ByteBuffer, HTML::Expectation::PositiveGolden },
     { HandleTag::RSAPublicKey, HTML::Expectation::PositiveGolden },
     { HandleTag::RSAPrivateKey, HTML::Expectation::PositiveGolden },
@@ -62,6 +64,8 @@ static constexpr Array<HandleTagExpectation, 11> s_handle_tag_expectations { {
     { HandleTag::MLKEMPrivateKey, HTML::Expectation::PositiveGolden },
     { HandleTag::OKPPublicKey, HTML::Expectation::PositiveGolden },
     { HandleTag::OKPPrivateKey, HTML::Expectation::PositiveGolden },
+    { HandleTag::HybridKEMPublicKey, HTML::Expectation::PositiveGolden },
+    { HandleTag::HybridKEMPrivateKey, HTML::Expectation::PositiveGolden },
 } };
 
 // WebCrypto RSA keys always use RsaHashedKeyAlgorithm, so tag 1 is a documented reject.

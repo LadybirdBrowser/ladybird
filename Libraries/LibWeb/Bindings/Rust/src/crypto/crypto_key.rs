@@ -22,6 +22,7 @@ use crate::bindings::setlike::WorldEntries;
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::crypto::crypto_algorithms::hybrid_kem_kind_from_name;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -580,12 +581,22 @@ impl Serializable for CryptoKey {
         ]
         .into_iter()
         .find_map(|(curve_name, curve)| (name == curve_name).then_some(curve));
+        let key_type = KEY_TYPE_VALUES[usize::from(r#type)];
+        let has_handle_of_another_type = match handle_tag {
+            HandleTag::HybridKemPublic => key_type != KeyType::Public,
+            HandleTag::HybridKemPrivate => key_type != KeyType::Private,
+            _ => false,
+        };
+        if has_handle_of_another_type {
+            return Err(data_clone_error(b"Invalid CryptoKey handle components"));
+        }
         let Ok(handle) = KeyHandle::from_stored(
             handle_tag,
             &buffers,
             has_ec_parameters.then_some(ec_parameters.as_slice()),
             has_ec_public_key,
             okp_curve,
+            hybrid_kem_kind_from_name(&name),
         ) else {
             return Err(data_clone_error(b"Invalid CryptoKey handle components"));
         };
@@ -599,7 +610,7 @@ impl Serializable for CryptoKey {
                 .map_err(Into::into);
         }
         public_exponent_bytes.extend_from_slice(public_exponent);
-        key.r#type.set(Some(KEY_TYPE_VALUES[usize::from(r#type)]));
+        key.r#type.set(Some(key_type));
         key.extractable.set(extractable);
         key.set_algorithm(match algorithm_type {
             ALGORITHM_KEY => InternalAlgorithmData::Key { name },

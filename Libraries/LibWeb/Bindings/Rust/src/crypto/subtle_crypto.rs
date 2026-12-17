@@ -28,9 +28,9 @@ use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
 use crate::crypto::crypto_algorithms::{
     AesCbc, AesCtr, AesGcm, AesKw, AesOcb, AesParameterType, AlgorithmMethods, AlgorithmParams, Argon2, Argon2Params,
     Bytes, CShakeParams, ChaCha20Poly1305, EcParameterType, Ecdh, Ecdsa, Ed448, Ed25519, EncapsulatedKeyData,
-    ExportKeyResult, GeneratedKey, Hkdf, HkdfParams, Hmac, HmacImportParams, HmacKeyGenParams, ImportKeyData, Kmac,
-    KmacImportParams, KmacKeyGenParams, KmacParams, MlDsa, MlKem, Pbkdf2, Pbkdf2Params, RsaOaep, RsaParameterType,
-    RsaPss, RsassaPkcs1, Sha, X448, X25519, normalized_key_usages, public_key_for_private_key,
+    ExportKeyResult, GeneratedKey, Hkdf, HkdfParams, Hmac, HmacImportParams, HmacKeyGenParams, HybridKem,
+    ImportKeyData, Kmac, KmacImportParams, KmacKeyGenParams, KmacParams, MlDsa, MlKem, Pbkdf2, Pbkdf2Params, RsaOaep,
+    RsaParameterType, RsaPss, RsassaPkcs1, Sha, X448, X25519, normalized_key_usages, public_key_for_private_key,
 };
 #[allow(
     unused_imports,
@@ -115,6 +115,7 @@ enum RegisteredAlgorithm {
     Ed448(bool),
     MlDsa(bool),
     MlKem,
+    HybridKem,
     X25519(bool),
     X448(bool),
     CShake,
@@ -154,6 +155,7 @@ enum AlgorithmImplementation {
     Ed448(Ed448),
     MlDsa(MlDsa),
     MlKem(MlKem),
+    HybridKem(HybridKem),
     X25519(X25519),
     X448(X448),
     CShake(CShakeParams),
@@ -193,6 +195,7 @@ impl Deref for AlgorithmImplementation {
             Self::Ed448(algorithm) => algorithm,
             Self::MlDsa(algorithm) => algorithm,
             Self::MlKem(algorithm) => algorithm,
+            Self::HybridKem(algorithm) => algorithm,
             Self::X25519(algorithm) => algorithm,
             Self::X448(algorithm) => algorithm,
             Self::CShake(algorithm) => algorithm,
@@ -470,6 +473,7 @@ pub(crate) fn normalize_an_algorithm(
             AlgorithmImplementation::MlDsa(MlDsa::from_value(vm, algorithm, has_parameters)?)
         }
         RegisteredAlgorithm::MlKem => AlgorithmImplementation::MlKem(MlKem),
+        RegisteredAlgorithm::HybridKem => AlgorithmImplementation::HybridKem(HybridKem),
         RegisteredAlgorithm::X25519(has_parameters) => {
             AlgorithmImplementation::X25519(X25519::from_value(vm, algorithm, has_parameters)?)
         }
@@ -3230,6 +3234,20 @@ fn supported_algorithms() -> &'static SupportedAlgorithmsMap {
                 ("encapsulate", RegisteredAlgorithm::MlKem),
                 ("decapsulate", RegisteredAlgorithm::MlKem),
                 ("get shared key length", RegisteredAlgorithm::MlKem),
+            ] {
+                define_an_algorithm(&mut internal_object, operation, name, registered_algorithm);
+            }
+        }
+
+        // https://wicg.github.io/webcrypto-modern-algos/#hybrid-kems-registration
+        for name in ["MLKEM768-P256", "MLKEM768-X25519", "MLKEM1024-P384"] {
+            for (operation, registered_algorithm) in [
+                ("encapsulate", RegisteredAlgorithm::HybridKem),
+                ("decapsulate", RegisteredAlgorithm::HybridKem),
+                ("get shared key length", RegisteredAlgorithm::HybridKem),
+                ("generateKey", RegisteredAlgorithm::HybridKem),
+                ("importKey", RegisteredAlgorithm::HybridKem),
+                ("exportKey", RegisteredAlgorithm::HybridKem),
             ] {
                 define_an_algorithm(&mut internal_object, operation, name, registered_algorithm);
             }

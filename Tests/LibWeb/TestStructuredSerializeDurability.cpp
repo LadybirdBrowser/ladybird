@@ -588,6 +588,37 @@ TEST_CASE(crypto_key_with_an_ml_dsa_seed_that_does_not_match_its_public_key_is_a
         EXPECT_EQ(unwrap_wrappable<Web::WebIDL::DOMException>(result.error()).name(), "DataCloneError"_utf16);
 }
 
+TEST_CASE(crypto_key_with_a_hybrid_kem_seed_that_does_not_match_its_public_key_is_a_data_clone_error)
+{
+    auto key = mlkem768_x25519_key();
+    key.seed[0] ^= 1;
+    auto record = crypto_key_full_record("private"sv, "decapsulateKey"sv, alg_key_algorithm("MLKEM768-X25519"sv), handle_double_buffer(12, key.seed, key.public_key));
+    auto result = principal_storage_deserialize(record);
+    EXPECT(result.is_error());
+    if (result.is_error())
+        EXPECT_EQ(unwrap_wrappable<Web::WebIDL::DOMException>(result.error()).name(), "DataCloneError"_utf16);
+}
+
+TEST_CASE(crypto_key_with_a_hybrid_kem_handle_of_another_algorithm_is_a_data_clone_error)
+{
+    auto key = mlkem768_x25519_key();
+    auto record = crypto_key_full_record("public"sv, "encapsulateKey"sv, alg_key_algorithm("MLKEM768-P256"sv), handle_single_buffer(11, key.public_key));
+    auto result = principal_storage_deserialize(record);
+    EXPECT(result.is_error());
+    if (result.is_error())
+        EXPECT_EQ(unwrap_wrappable<Web::WebIDL::DOMException>(result.error()).name(), "DataCloneError"_utf16);
+}
+
+TEST_CASE(crypto_key_with_a_hybrid_kem_public_handle_and_a_private_type_is_a_data_clone_error)
+{
+    auto key = mlkem768_x25519_key();
+    auto record = crypto_key_full_record("private"sv, "decapsulateKey"sv, alg_key_algorithm("MLKEM768-X25519"sv), handle_single_buffer(11, key.public_key));
+    auto result = principal_storage_deserialize(record);
+    EXPECT(result.is_error());
+    if (result.is_error())
+        EXPECT_EQ(unwrap_wrappable<Web::WebIDL::DOMException>(result.error()).name(), "DataCloneError"_utf16);
+}
+
 TEST_CASE(crypto_key_with_an_ml_kem_public_key_that_fails_the_encapsulation_key_check_decodes)
 {
     Array<u8, 800> public_key;

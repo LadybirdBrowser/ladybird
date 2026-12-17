@@ -642,6 +642,15 @@ inline Vector<u8> handle_single_buffer(u8 tag, ReadonlyBytes octets)
     return bytes;
 }
 
+inline Vector<u8> handle_double_buffer(u8 tag, ReadonlyBytes seed, ReadonlyBytes public_key)
+{
+    Vector<u8> bytes;
+    bytes.append(tag);
+    append_storage_bytes(bytes, seed);
+    append_storage_bytes(bytes, public_key);
+    return bytes;
+}
+
 inline Vector<u8> handle_triple_buffer(u8 tag, ReadonlyBytes seed, ReadonlyBytes public_key, ReadonlyBytes private_key)
 {
     Vector<u8> bytes;
@@ -770,6 +779,31 @@ inline ModuleLatticeKey mlkem_512_key()
     return module_lattice_key_from_seed("ML-KEM-512", seed);
 }
 
+struct HybridKEMKey {
+    ByteBuffer seed;
+    ByteBuffer public_key;
+};
+
+inline HybridKEMKey mlkem768_x25519_key()
+{
+    auto seed = MUST(ByteBuffer::create_zeroed(32));
+    Array<u8, 96> expanded_seed;
+    auto* digest_context = EVP_MD_CTX_new();
+    VERIFY(digest_context);
+    VERIFY(EVP_DigestInit_ex(digest_context, EVP_shake256(), nullptr) == 1);
+    VERIFY(EVP_DigestUpdate(digest_context, seed.data(), seed.size()) == 1);
+    VERIFY(EVP_DigestFinalXOF(digest_context, expanded_seed.data(), expanded_seed.size()) == 1);
+    EVP_MD_CTX_free(digest_context);
+
+    auto public_key = module_lattice_key_from_seed("ML-KEM-768", expanded_seed.span().slice(0, 64)).public_key;
+    auto* x25519_key = EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, nullptr, expanded_seed.data() + 64, 32);
+    VERIFY(x25519_key);
+    auto x25519_public_key = octet_string_param_of(x25519_key, OSSL_PKEY_PARAM_PUB_KEY);
+    public_key.append(x25519_public_key);
+    EVP_PKEY_free(x25519_key);
+    return { move(seed), move(public_key) };
+}
+
 // The key pair of RFC 8032's first Ed25519 test vector.
 inline Vector<u8> ed25519_public_key()
 {
@@ -795,6 +829,7 @@ inline Vector<CryptoHandleGolden> crypto_handle_goldens()
     auto mlkem = mlkem_512_key();
     auto okp_public_key = ed25519_public_key();
     auto okp_private_key = ed25519_private_key();
+    auto hybrid_kem = mlkem768_x25519_key();
     Array<ReadonlyBytes, 8> rsa_components { modulus, exponent, exponent, modulus, modulus, exponent, exponent, modulus };
 
     Vector<CryptoHandleGolden> goldens;
@@ -811,6 +846,8 @@ inline Vector<CryptoHandleGolden> crypto_handle_goldens()
     goldens.append({ HandleTag::MLKEMPrivateKey, "private"sv, "decapsulateKey"sv, alg_key_algorithm("ML-KEM-512"sv), handle_triple_buffer(8, mlkem.seed, mlkem.public_key, mlkem.expanded_key) });
     goldens.append({ HandleTag::OKPPublicKey, "public"sv, "verify"sv, alg_key_algorithm("Ed25519"sv), handle_single_buffer(9, okp_public_key) });
     goldens.append({ HandleTag::OKPPrivateKey, "private"sv, "sign"sv, alg_key_algorithm("Ed25519"sv), handle_single_buffer(10, okp_private_key) });
+    goldens.append({ HandleTag::HybridKEMPublicKey, "public"sv, "encapsulateKey"sv, alg_key_algorithm("MLKEM768-X25519"sv), handle_single_buffer(11, hybrid_kem.public_key) });
+    goldens.append({ HandleTag::HybridKEMPrivateKey, "private"sv, "decapsulateKey"sv, alg_key_algorithm("MLKEM768-X25519"sv), handle_double_buffer(12, hybrid_kem.seed, hybrid_kem.public_key) });
     return goldens;
 }
 
