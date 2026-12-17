@@ -2585,7 +2585,17 @@ impl<'a> Records<'a> {
             shared.matches.clone(),
             shared.boxless_pseudo_reads.clone(),
         );
-        self.insert_pseudo_element_records(node, self.pseudo_element_records(identity).into());
+        let pseudos = self.pseudo_element_records(identity);
+        // Once the element holds a record, a missing pseudo-element cell reads as an empty list.
+        // Keep writing the empty list when there were records before, so child_impact can detect
+        // a highlight that went away.
+        if !pseudos.is_empty()
+            || self
+                .previous
+                .is_some_and(|previous| !previous.pseudo_element_records(node).is_empty())
+        {
+            self.insert_pseudo_element_records(node, pseudos.into());
+        }
         shared.matches.as_ref()
     }
 
