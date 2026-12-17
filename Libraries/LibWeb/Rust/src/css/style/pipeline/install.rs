@@ -356,14 +356,6 @@ impl RetainedState {
                 !has_held_style || parent.is_some_and(|parent| self.hidden_before(parent, scratch));
             scratch.note_hidden_before(node, below_display_none || self.record_is_display_none(old));
             let new_record = self.install_record(record, &mut scratch.installed);
-            // NB: Where the element installs a copy of the record, as in another custom property environment, the element
-            //     keeps what it installed, and its own goes: the composition of its animations lies over what it holds.
-            let installed = self
-                .computed_group_sets
-                .installed_record(new_record)
-                .expect("a newly installed record is live");
-            let adopted = (!Arc::ptr_eq(installed, computed_record)).then(|| installed.clone());
-            let installed = adopted.as_ref().unwrap_or(computed_record);
             // NB: Installing the record lets go of the element's animation overlay, which the host
             //     composes again over it. Where the overlay lies over this very record, the pass
             //     computed the element's children and pseudo-elements from the overlay, not from
@@ -384,7 +376,15 @@ impl RetainedState {
             // The installation is final: the main thread installs what the render side did, and nothing takes
             // it back.
             let host_facts = self.projection.host_facts(node);
-            self.assign_element_record(node, record, new_record, host_facts.adjustment_facts);
+            // A copy in another environment or fork replaces the computed record. The
+            // element composes its animations over the record it actually installed.
+            let adopted = self
+                .computed_group_sets
+                .assign_installed_record_and_read(node, new_record, |installed| {
+                    (!Arc::ptr_eq(installed, computed_record)).then(|| installed.clone())
+                });
+            let installed = adopted.as_ref().unwrap_or(computed_record);
+            self.note_element_record(node, record, new_record, host_facts.adjustment_facts);
             let reads = slot.boxless_pseudo_read_flags();
             let boxless_reads = |mask| reads & mask != 0;
             if boxless_reads(BoxlessPseudoReads::HOST_EFFECTS) {
@@ -819,15 +819,14 @@ impl RetainedState {
         self.decide_transition_step(node, underlying, moves_transition_declarations)
     }
 
-    /// Assign `node` the record `new_record` installs `record` as, which the main thread installs.
-    pub(super) fn assign_element_record(
+    /// Note the inputs of the record just assigned to `node`.
+    fn note_element_record(
         &mut self,
         node: StyleNodeID,
         record: &Record,
         new_record: computed::FinalStyleRecordID,
         adjustment_facts: u32,
     ) {
-        self.computed_group_sets.assign_installed_record(node, new_record);
         // The containers the element's descendants ask about are the ones its new record describes.
         let available = self.record_supports_size_queries(node, record);
         self.size_container_queries.set_availability(node, available);

@@ -1248,10 +1248,23 @@ impl ComputedGroupSets {
     }
 
     /// Assign `node` the installed `record` in place of what it held, which it lets go of.
+    #[cfg(test)]
     pub(super) fn assign_installed_record(&mut self, node: StyleNodeID, record: FinalStyleRecordID) {
+        self.assign_installed_record_and_read(node, record, |_| ());
+    }
+
+    /// Read the record in its slot as the element takes its reference to it. A slot can
+    /// hold a local copy of a record that another fork installed first.
+    pub(super) fn assign_installed_record_and_read<T>(
+        &mut self,
+        node: StyleNodeID,
+        record: FinalStyleRecordID,
+        read: impl FnOnce(&std::sync::Arc<super::pipeline::Record>) -> T,
+    ) -> T {
         let installed = record.installed_record().expect("an installed record");
         let index = node.element_index().expect("only elements are assigned records") as usize;
         let record = self.installed.hold(installed).record().clone();
+        let result = read(&record);
         if let Some(slot) = self.animation_overlay_column.take(index) {
             self.release_animation_overlay_assignment(slot);
         }
@@ -1263,6 +1276,7 @@ impl ComputedGroupSets {
         if let Some(previous) = previous {
             self.installed.release(previous.id);
         }
+        result
     }
 
     /// Assign `node`'s pseudo-element of `pseudo_kind` the installed `record` in place of what it
