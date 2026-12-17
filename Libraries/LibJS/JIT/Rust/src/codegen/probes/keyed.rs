@@ -530,7 +530,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             miss: failure.0,
         });
         self.branch_on_tag(Condition::NotEqual, object, value::OBJECT_TAG, scratch, failure.0);
-        if own && self.graph.node(node).inputs.len() == 4 {
+        // An own property also answers `in`, even when the loop iterates over
+        // a different object of the same shape.
+        if self.graph.node(node).inputs.len() == 4 {
             let probe_cache = self.masm.new_label();
             self.emit_unbox_cell(registers.object, object);
             self.emit_enumerated_property(

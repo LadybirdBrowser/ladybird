@@ -43,7 +43,10 @@ function inherited(o) {
 
 function valuesHere(o, other) {
     let s = "";
-    for (const k in o) s += k + o[k] + other[k] + o.hasOwnProperty(k) + other.hasOwnProperty(k) + ",";
+    for (const k in o) {
+        s += k + o[k] + other[k] + o.hasOwnProperty(k) + other.hasOwnProperty(k);
+        s += (k in o) + ":" + (k in other) + ",";
+    }
     return s;
 }
 

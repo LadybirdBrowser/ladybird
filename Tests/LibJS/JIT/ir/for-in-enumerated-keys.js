@@ -21,3 +21,30 @@ jit.compile(count);
 // CHECK: [[KEY:v[0-9]+]] = LoadPropertyIteratorKey ([[CACHE]], [[INDEX:v[0-9]+]])
 // CHECK: ProbeHasOwnProperty ({{v[0-9]+}}, [[KEY]], [[CACHE]], [[INDEX]])
 // CHECK: ProbeKeyedCache cache {{[0-9]+}} ({{v[0-9]+}}, [[KEY]], [[CACHE]], [[INDEX]])
+
+// The key and cursor are live in the caller when a check in the inlined
+// call exits. The loop can still use the key from the cache directly.
+function increment(value) {
+    return value + 1;
+}
+function compare(left, right) {
+    let count = 0;
+    for (const key in left) {
+        if (key in right && increment(left[key]) === right[key]) ++count;
+    }
+    return count;
+}
+jit.prepare(increment);
+jit.prepare(compare);
+for (let i = 0; i < 10; ++i) compare({ a: i, b: i }, { a: i + 1, b: i });
+jit.compile(compare);
+
+// CHECK-FUNCTION: compare
+// CHECK-PASS: enumerated keys
+// CHECK: [[NAME:v[0-9]+]] = LoadPropertyIteratorKey ([[LIST:v[0-9]+]], [[CURSOR:v[0-9]+]])
+// CHECK: ProbeHasProperty ({{v[0-9]+}}, [[NAME]], [[LIST]], [[CURSOR]])
+// CHECK: ProbeKeyedCache cache {{[0-9]+}} ({{v[0-9]+}}, [[NAME]], [[LIST]], [[CURSOR]])
+// CHECK: Int32Add
+// CHECK: ProbeKeyedCache cache {{[0-9]+}} ({{v[0-9]+}}, [[NAME]], [[LIST]], [[CURSOR]])
+
+if (compare({ a: 2, b: "x", c: 4 }, { a: 3, b: "x1", c: 5 }) !== 3) throw new Error("Lost key across exit");

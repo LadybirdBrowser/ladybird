@@ -168,10 +168,9 @@ fn find_split(graph: &Graph, block: BlockId, moved: &mut ZoneVec<NodeId>) -> Opt
     })
 }
 
-/// The side of each frame state that a node or block of one side uses and
-/// that holds one of the phis, or `None` if one of them cannot be renamed: a
-/// node or block of another place uses it, or the phi is in a frame of its
-/// chain other than its own, or in a virtual object. The sides go in `sides`.
+/// Record the side that uses each frame state holding one of the phis.
+/// A state shared by both sides, or a phi in a virtual object, prevents
+/// the split.
 fn frame_state_sides(
     graph: &Graph,
     dominators: &Dominators,
@@ -184,40 +183,50 @@ fn frame_state_sides(
     let mut clean_frame_states = ZoneBitSet::new_in(graph.frame_states.len(), work);
     for (index, block) in graph.blocks.iter().enumerate() {
         let block_id = BlockId::from_index(index);
-        if block_id == split.block || block_id == split.branch_block || !dominators.dominates(split.block, block_id) {
+        if !dominators.dominates(split.block, block_id) {
             continue;
         }
+        // The split removes these blocks. Each copy of a moved node gets
+        // its own renamed frame, but both copies still share its callers.
+        let copied = block_id == split.block || block_id == split.branch_block;
         // NB: Start frame states are renamed too: passes after this one still exit with them (see
         //     `edit::frame_state_entering()`).
         let frame_states = block
             .nodes()
             .filter_map(|node| graph.node(node).frame_state)
-            .chain(block.start_frame_state);
+            .chain(block.start_frame_state.filter(|_| !copied));
         for frame_state in frame_states {
-            if clean_frame_states.contains(frame_state.index()) {
-                continue;
+            if graph.virtual_objects(frame_state, work).iter().any(|object| {
+                graph
+                    .node(*object)
+                    .inputs
+                    .iter()
+                    .any(|value| phis.contains(value.index()))
+            }) {
+                return None;
             }
-            // The innermost frame comes first. A use after it, in a caller or a virtual
-            // object, cannot be renamed by changing this frame's values.
-            let own_count = graph.frame_state(frame_state).values.len();
-            let mut holds_phi = false;
-            for (index, (_, value)) in graph.frame_state_values(frame_state, work).enumerate() {
-                if phis.contains(value.index()) {
-                    if index >= own_count {
-                        return None;
-                    }
-                    holds_phi = true;
+            // NB: An exit in an inlined callee can still need the caller's
+            //     key and cursor. Rename them in the frame that owns them,
+            //     checking every use of that frame agrees on its side.
+            for frame in graph.frame_state_chain(frame_state).skip(usize::from(copied)) {
+                if clean_frame_states.contains(frame.index()) {
+                    continue;
                 }
-            }
-            if !holds_phi {
-                clean_frame_states.insert(frame_state.index());
-                continue;
-            }
-            let side = side_of(dominators, split, block_id)?;
-            match sides.iter().find(|(id, _)| *id == frame_state) {
-                Some((_, existing)) if *existing != side => return None,
-                Some(_) => {}
-                None => sides.push((frame_state, side)),
+                if !graph
+                    .frame_state(frame)
+                    .values
+                    .iter()
+                    .any(|(_, value)| phis.contains(value.index()))
+                {
+                    clean_frame_states.insert(frame.index());
+                    continue;
+                }
+                let side = side_of(dominators, split, block_id)?;
+                match sides.iter().find(|(id, _)| *id == frame) {
+                    Some((_, existing)) if *existing != side => return None,
+                    Some(_) => {}
+                    None => sides.push((frame, side)),
+                }
             }
         }
     }
