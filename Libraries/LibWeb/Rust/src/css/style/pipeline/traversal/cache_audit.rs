@@ -353,10 +353,10 @@ pub(super) mod tests {
         let mut scratch = Scratch::new(&context);
         let (last, first) = nodes.split_last().expect("there are elements to style");
         for &node in first {
-            scratch.style_element(&context, node, None, super::super::PARENT_CHANGED);
+            scratch.style_element(&context, None, node, None, super::super::PARENT_CHANGED);
         }
         poison(&mut scratch, &context);
-        scratch.style_element(&context, *last, None, super::super::PARENT_CHANGED);
+        scratch.style_element(&context, None, *last, None, super::super::PARENT_CHANGED);
         *scratch.cache_audit.take().expect("the scratch audits")
     }
 
