@@ -1,0 +1,37 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #container { width: 200px; }
+    #float { float: left; width: 40px; height: 40px; }
+    #block { margin: 0 auto 0 10%; border: 2px solid; padding: 0 5%; }
+    #content { height: 10px; }
+</style>
+<div id="container">
+    <div id="float"></div>
+    <div id="block"><div id="content"></div></div>
+</div>
+<script>
+    test(() => {
+        const container = document.getElementById("container");
+        const block = document.getElementById("block");
+        const content = document.getElementById("content");
+        function check() {
+            const left = block.getBoundingClientRect().left - container.getBoundingClientRect().left;
+            println(`left ${left}, width ${block.offsetWidth}, content ${content.offsetWidth}`);
+        }
+
+        check();
+        block.style.maxWidth = "76px";
+        check();
+        block.style.maxWidth = "none";
+        block.style.margin = "0 10% 0 auto";
+        container.style.direction = "rtl";
+        check();
+        container.style.width = "100px";
+        check();
+        block.style.display = "flow-root";
+        check();
+        block.style.display = "block";
+        check();
+    });
+</script>

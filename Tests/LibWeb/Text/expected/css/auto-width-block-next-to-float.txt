@@ -1,0 +1,6 @@
+left 20, width 180, content 156
+left 20, width 100, content 76
+left 0, width 180, content 156
+left 0, width 90, content 76
+left 40, width 50, content 36
+left 0, width 90, content 76

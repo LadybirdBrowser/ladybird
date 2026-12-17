@@ -3542,6 +3542,65 @@ impl<'pass> BlockFormattingContext<'pass> {
         )
     }
 
+    /// A block laid out in this flow takes the available width even in the presence of floats.
+    /// With plain auto width and no limits, its margins and the remainder determine both its
+    /// size and its position, without measuring any contents.
+    fn place_auto_width_block(
+        &self,
+        child: ChildSizedHere<'_>,
+        input: &LayoutInput,
+        content_block_offset: CssPixels,
+    ) -> Option<InFlowBoxPlacement> {
+        use fragment_tree::SizeHeld;
+        let cells = child.cells_laid_out_here()?;
+        let AvailableSize::Definite(available) = input.available_space.inline_size else {
+            return None;
+        };
+        let node = child.node;
+        let facts = self.facts(node);
+        let style = facts.style();
+        if !sizing_context::is_plain_auto(style.width())
+            || !sizing_context::is_plain_auto(style.min_width())
+            || !style.max_width().is_none()
+            || facts.is_inline()
+            || facts.is_floating()
+            || facts.is_table_wrapper()
+            || facts.is_table_box()
+            || facts.is_replaced_box()
+            || facts.has_auto_content_box_size()
+            || facts.has_preferred_aspect_ratio()
+            || facts.default_preferred_width().is_some()
+            || facts.data().is_rendered_legend()
+            || facts.uses_button_layout()
+            || facts.is_select_box()
+            || facts.is_form_control_sized_by_its_content()
+            || self.sizing().establishes_orthogonal_flow(node)
+            || self.prefixed_block_alignment(node).is_some()
+        {
+            return None;
+        }
+
+        let mut metrics = cells.get();
+        metrics.resolve_horizontal_box_model(&style, available);
+        // As in the general constraint equation, auto margins resolve to zero.
+        let total = metrics.border_left
+            + metrics.border_right
+            + metrics.margin_left
+            + metrics.padding_left
+            + metrics.padding_right
+            + metrics.margin_right;
+        let content_inline_size = (available - total).max(CssPixels::default());
+        let content_inline_offset = metrics.margin_left + metrics.border_box_left(false);
+        metrics.set_content_inline_size(content_inline_size);
+        metrics.note_size_follows_layout_input(SizeHeld::INLINE.with(SizeHeld::INLINE_BESIDE_FLOATS), true);
+        cells.set(metrics);
+        Some(InFlowBoxPlacement {
+            content_inline_offset,
+            content_inline_size,
+            content_block_offset,
+        })
+    }
+
     /// Finds where `sized_child`, a block-level box of this flow, goes from `content_block_offset` on, past the floats
     /// it avoids, and the inline size it takes there, which its cells take.
     #[allow(clippy::too_many_arguments)]
@@ -3553,6 +3612,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         content_block_offset: CssPixels,
         containing_block_rect_in_root_now: CssPixelRect,
     ) -> InFlowBoxPlacement {
+        if let Some(placement) = self.place_auto_width_block(sized_child, input, content_block_offset) {
+            return placement;
+        }
         let node = sized_child.node;
         let available_space = input.available_space;
         let content_position_in_root_now = |content_block_offset: CssPixels| FfiCssPixelPoint {
