@@ -356,7 +356,7 @@ pub(super) fn add_user_agent_sheet(engine: &mut StyleEngine, source: &str) -> (S
 /// the transaction changed as it does. The style trace holds the passes of this update only.
 pub(super) fn run_style_update(engine: &mut StyleEngine, root: StyleNodeID) {
     engine.retained.live_counters.begin_trace();
-    engine.run_style_update(root, |_| {});
+    engine.run_style_update(root);
 }
 
 /// Have the engine own the document under `root`, from a cold pass of it after the inputs
