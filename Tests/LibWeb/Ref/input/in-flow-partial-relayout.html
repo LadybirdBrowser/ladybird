@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/in-flow-partial-relayout-ref.html">
+<style>
+    body { margin: 0; }
+    #box {
+        position: relative;
+        left: 10px;
+        top: 5px;
+        margin: 10px;
+        width: 80px;
+        height: 40px;
+        padding: 5px;
+        border: 5px solid black;
+        overflow: hidden;
+        background: red;
+    }
+    #child { width: 200%; height: 200%; background: green; }
+    #after { width: 100px; height: 10px; background: blue; }
+</style>
+<div id="box"><div id="child"></div></div>
+<div id="after"></div>
+<script>
+    box.scrollLeft = 60;
+    box.scrollTop = 30;
+    child.style.width = "100%";
+    child.style.height = "100%";
+    box.offsetWidth;
+    document.documentElement.classList.remove("reftest-wait");
+</script>

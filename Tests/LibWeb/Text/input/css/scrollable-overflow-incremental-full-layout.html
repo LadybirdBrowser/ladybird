@@ -2,12 +2,12 @@
 <script src="../include.js"></script>
 <script src="../work-test.js"></script>
 <style>
-    body { margin: 0; }
-    #outer { width: 100px; height: 100px; overflow: hidden; }
+    body { margin: 0; width: 100px; }
+    #outer { width: 100%; height: 100px; overflow: hidden; }
     #spacer { height: 20px; }
     #reused { display: flow-root; width: 50px; height: 50px; }
     #overflow { width: 250px; height: 180px; }
-    #nested { width: 80px; height: 60px; overflow: hidden; }
+    #nested { width: 80%; height: 60px; overflow: hidden; }
     #content { width: 300px; height: 240px; }
 </style>
 <div id="outer">
@@ -48,6 +48,14 @@
         const reused = document.getElementById("reused");
         step("clip unchanged geometry", () => { reused.style.overflow = "hidden"; });
         step("restore visible overflow", () => { reused.style.overflow = "visible"; });
+        nested.style.width = "80px";
+        nested.scrollLeft = 40;
+        nested.scrollTop = 30;
+        step("shrink inside fixed-size boundary", () => {
+            content.style.width = "90px";
+            content.style.height = "70px";
+            lines.push(`clamped offsets: ${nested.scrollLeft},${nested.scrollTop}`);
+        });
         for (const line of lines)
             println(line);
     });

@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url("../../../Ref/data/fonts/Ahem.ttf"); }
+    #host { width: 100px; font: 10px/10px Ahem; }
+    #box { width: 40px; height: 30px; overflow: hidden; }
+</style>
+<div id="host"></div>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("10px Ahem");
+        const host = document.getElementById("host");
+        const output = [];
+        function check(name, parentStyle, boxStyle, measure, change = text => { text.textContent = "XXXXXXXX"; }) {
+            host.style.cssText = parentStyle;
+            host.innerHTML = '<div id="box"><span>XX</span></div><div>X</div>';
+            const box = host.firstChild;
+            box.style.cssText = boxStyle;
+            const before = measure(box);
+            internals.beginLayoutTrace();
+            change(box.firstChild);
+            const after = measure(box);
+            const roots = internals.takeLayoutTrace().split("\n").filter(line => line.startsWith("layout"));
+            output.push(`${name}: ${roots.join(", ")}, ${before} -> ${after}`);
+        }
+
+        const width = box => box.offsetWidth;
+        const top = box => box.nextSibling.offsetTop - box.offsetTop;
+        check("auto height", "", "height: auto; white-space: pre", top, text => { text.textContent = "X\nX"; });
+        check("percentage width", "width: max-content", "width: 100%", width);
+        for (const size of ["fit-content", "min-content", "max-content"])
+            check(size, "", `width: ${size}`, width);
+        check("float", "", "float: left; width: auto", width);
+        check("fixed float", "", "float: left", box => box.scrollWidth);
+        check("inline-block", "", "display: inline-block; width: auto", width);
+        check("fixed inline-block", "", "display: inline-block", box => box.scrollWidth);
+        check("minimum contribution", "width: min-content", "min-width: min-content", () => host.offsetWidth);
+        check("maximum contribution", "", "max-width: max-content", width);
+        check("flex basis", "display: flex", "flex-basis: content", width);
+        for (const display of ["flex", "grid"]) {
+            check(`${display} baseline`, `display: ${display}; align-items: baseline; grid-template-columns: 50px 50px`,
+                "", top, text => { text.style.lineHeight = "30px"; });
+        }
+        check("visible overflow", "width: 50px; overflow: auto", "overflow: visible", () => host.scrollWidth);
+        check("columns", "columns: 2", "", box => box.scrollWidth);
+        check("own size", "", "", width, text => {
+            text.textContent = "XXXXXXXX";
+            text.parentElement.style.width = "60px";
+        });
+
+        host.style.cssText = "display: flex; align-items: baseline";
+        host.innerHTML = '<div><div id="box"><span>X</span></div></div><div>X</div>';
+        const before = top(host.firstChild);
+        internals.beginLayoutTrace();
+        host.querySelector("span").style.lineHeight = "30px";
+        const after = top(host.firstChild);
+        output.push(`nested baseline: ${internals.takeLayoutTrace().split("\n")[0]}, ${before} -> ${after}`);
+
+        for (const line of output)
+            println(line);
+        done();
+    });
+</script>

@@ -4,12 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::layout::LayoutNodeArena;
+use crate::css::css_enums::{continue_value, display_inside, overflow, writing_mode};
 use crate::layout::abspos_inputs::AbsposLayoutInputs;
+use crate::layout::box_alignment::SelfKeyword;
 use crate::layout::formatting_context::{FormattingContextType, formatting_context_type_created_by_node_data};
 use crate::layout::layout_node_arena::{AncestorIntrinsicSizes, AncestorInvalidation};
-use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
+use crate::layout::node_data::{AncestorFact, NodeData, NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts;
+use crate::layout::sizing_context::is_plain_auto;
+use crate::layout::{ComputedValuesView, LayoutNodeArena};
 use crate::painting::paint_read::PaintRead;
 
 /// The boxes registered as roots of a partial relayout since a layout last took them, in the order they were
@@ -137,14 +140,11 @@ impl LayoutNodeArena {
             return node_facts::has_flag(data, NodeFlag::HasCommittedFragmentLink);
         }
 
+        if node_facts::has_flag(data, NodeFlag::Anonymous) || node_facts::has_flag(data, NodeFlag::IsDocumentElement) {
+            return false;
+        }
         if !style_is_absolutely_positioned {
-            return false;
-        }
-        if node_facts::has_flag(data, NodeFlag::Anonymous) {
-            return false;
-        }
-        if node_facts::has_flag(data, NodeFlag::IsDocumentElement) {
-            return false;
+            return style.is_some_and(|style| self.can_reuse_in_flow_geometry(data, style));
         }
         if self.saved_abspos_layout_inputs(node).is_none() {
             return false;
@@ -189,6 +189,89 @@ impl LayoutNodeArena {
                     | FormattingContextType::Svg
             )
         )
+    }
+
+    fn can_reuse_in_flow_geometry(&self, data: &NodeData, style: ComputedValuesView<'_>) -> bool {
+        if data.kind.get() != NodeKind::BlockContainer
+            || !node_facts::has_flag(data, NodeFlag::HasCommittedFragmentLink)
+            || !style.width().is_length()
+            || !style.height().is_length()
+            || style.overflow_x() != overflow::HIDDEN
+            || style.overflow_y() != overflow::HIDDEN
+            || !style.display().is_block_outside()
+            || !matches!(style.display().inside, display_inside::FLOW | display_inside::FLOW_ROOT)
+            || style.is_floating()
+            || node_facts::has_flag(data, NodeFlag::IsBody)
+            || node_facts::has_flag(data, NodeFlag::IsReplacedElement)
+            || node_facts::has_flag(data, NodeFlag::UsesButtonLayout)
+            || node_facts::has_flag(data, NodeFlag::NeedsOwnGeometryUpdate)
+            || node_facts::has_ancestor_fact(data, AncestorFact::InsideMulticolContainer)
+            || node_facts::node_lays_out_in_columns(data, style)
+            || style.box_values().aspect_ratio.has_preferred_ratio
+            || style.continue_() != continue_value::AUTO
+            || style.writing_mode() != writing_mode::HORIZONTAL_TB
+        {
+            return false;
+        }
+
+        // Hidden overflow establishes a block formatting context and makes a flex or grid item's automatic minimum
+        // zero. An intrinsic limit or flex basis can still make the box's size depend on its contents.
+        if !(is_plain_auto(style.min_width()) || style.min_width().is_length())
+            || !(is_plain_auto(style.min_height()) || style.min_height().is_length())
+            || !(style.max_width().is_none() || style.max_width().is_length())
+            || !(style.max_height().is_none() || style.max_height().is_length())
+        {
+            return false;
+        }
+        if node_facts::has_flag(data, NodeFlag::IsFlexItem)
+            && (style.flex_basis_is_content() || !(is_plain_auto(style.flex_basis()) || style.flex_basis().is_length()))
+        {
+            return false;
+        }
+
+        self.ancestors_ignore_content_baselines(data.parent.get(), style)
+    }
+
+    fn ancestors_ignore_content_baselines<'a>(
+        &'a self,
+        mut parent: NodeSlotId,
+        mut child_style: ComputedValuesView<'a>,
+    ) -> bool {
+        // A block can pass its first baseline through several ancestors before another box aligns to it.
+        while !parent.is_invalid() {
+            let parent_data = self.data(parent);
+            if parent_data.kind.get() == NodeKind::Viewport {
+                return true;
+            }
+            let Some(parent_style) = node_facts::node_style_view(parent_data) else {
+                return false;
+            };
+            let display = parent_style.display();
+            if !matches!(parent_data.kind.get(), NodeKind::BlockContainer | NodeKind::Box)
+                || !display.is_block_outside()
+                || parent_style.writing_mode() != writing_mode::HORIZONTAL_TB
+                || parent_style.continue_() != continue_value::AUTO
+                || node_facts::has_flag(parent_data, NodeFlag::UsesButtonLayout)
+            {
+                return false;
+            }
+            match display.inside {
+                display_inside::FLOW | display_inside::FLOW_ROOT => {}
+                display_inside::FLEX | display_inside::GRID => {
+                    if SelfKeyword::align_self_of(child_style, Some(parent_style)).0 == SelfKeyword::Baseline
+                        || SelfKeyword::justify_self_of(child_style, Some(parent_style)).0 == SelfKeyword::Baseline
+                        || child_style.align_self_is_last_baseline()
+                        || parent_style.align_items_is_last_baseline()
+                    {
+                        return false;
+                    }
+                }
+                _ => return false,
+            }
+            child_style = parent_style;
+            parent = parent_data.parent.get();
+        }
+        false
     }
 
     pub(crate) fn register_partial_relayout_boundary_root(&mut self, node: NodeSlotId) {
@@ -742,6 +825,12 @@ impl LayoutNodeArena {
     pub(crate) fn set_needs_layout_update(&mut self, node: NodeSlotId, propagate_through_ancestors: bool) {
         self.note_row_marked_for_layout_itself(node);
         self.set_needs_layout_update_with(node, propagate_through_ancestors, AnonymousChildren::Mark);
+    }
+
+    pub(super) fn relayout_boundary_contents(&mut self, node: NodeSlotId) {
+        // The tree update already recorded whether the box itself changed. Marking it again would force layout
+        // on a geometry read even when only its child list changed.
+        self.set_needs_layout_update_with(node, false, AnonymousChildren::Mark);
     }
 
     fn set_needs_layout_update_with(

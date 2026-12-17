@@ -445,7 +445,7 @@ impl LayoutNodeArena {
         }
         let classification = self.classify_layout_tree_update(row, mark.is_structural_boundary_self_rebuild);
         if classification.marks_partial_relayout_boundary_self_only {
-            self.set_needs_layout_update(row, false);
+            self.relayout_boundary_contents(row);
         } else if mark.is_child_list_insertion {
             // NB: What a child entering or leaving the list invalidates depends on the boxes the build attaches or
             //     drops, which the build's change of the list invalidates.
