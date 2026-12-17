@@ -20,13 +20,9 @@ use crate::layout::svg_formatting_context::SvgAttributeFacts;
 use crate::painting::style_queries::{SEPARATOR_COMMA, handle_value};
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
+use crate::svg::referrers::set_referenced_marker_ids;
 
 crate::stage::main_thread_ffi_entries!(without_host);
-
-unsafe extern "C" {
-    /// Records the marker IDs the connected element references, borrowed for the call.
-    fn web_svg_set_referenced_marker_ids(element: &NodeCell, start: usize, mid: usize, end: usize);
-}
 
 /// The URL `value` holds, where it is a `url()`.
 fn url_of(value: &StyleValueData) -> Option<&RetainedString> {
@@ -160,21 +156,32 @@ fn style_reference_atoms(host: &DocumentHost, element: NodeRef, style: Option<Co
         return [0; 7];
     }
     let markable = is_markable(class_id);
-    let atoms = style_reference_urls(style, markable).map(|url| reference_fragment_atom(host, url));
-    if markable && element.is_connected() {
-        // NB: Keep clients of unresolved IDs too, so inserting the first matching marker rebuilds its clients.
-        let [.., start, mid, end] = atoms;
-        let [start, mid, end] = [start, mid, end].map(|atom| match atom {
-            0 => 0,
-            _ => host
+    style_reference_urls(style, markable).map(|url| reference_fragment_atom(host, url))
+}
+
+/// Notes the marker IDs that the atoms `atoms` of the resources the style of the SVG element `element` names hold.
+fn note_referenced_marker_ids(
+    main_thread: &mut MainThread<'_>,
+    host: &DocumentHost,
+    element: NodeRef,
+    atoms: [u32; 7],
+) {
+    if !is_markable(element.class_id()) || !element.is_connected() {
+        return;
+    }
+    // NB: Keep clients of unresolved IDs too, so inserting the first matching marker rebuilds its clients.
+    let [.., start, mid, end] = atoms;
+    let ids = [start, mid, end].map(|atom| {
+        (atom != 0).then(|| {
+            let raw = host
                 .style_atoms()
                 .local_raw_of(StyleAtomID(atom))
-                .expect("marker IDs are interned from fly strings"),
-        });
-        // SAFETY: The element is live and the host retains the interned names for the duration of the call.
-        unsafe { web_svg_set_referenced_marker_ids(element.cell(), start, mid, end) };
-    }
-    atoms
+                .expect("marker IDs are interned from fly strings");
+            // SAFETY: The host retains the interned names for the duration of the call.
+            unsafe { ak::Utf16FlyString::from_raw_borrowed(raw) }
+        })
+    });
+    set_referenced_marker_ids(main_thread, element, ids);
 }
 
 /// Whether the resources the styles `old` and `new` of an SVG element name differ.
@@ -191,7 +198,7 @@ fn style_references_differ(element: NodeRef, old: ComputedValuesView<'_>, new: O
 
 /// Writes the atoms of the resources the style of the SVG element `element` names into `facts`.
 pub(crate) fn write_style_reference_facts(
-    main_thread: &MainThread<'_>,
+    main_thread: &mut MainThread<'_>,
     host: &DocumentHost,
     element: NodeRef,
     facts: &mut SvgAttributeFacts,
@@ -199,6 +206,7 @@ pub(crate) fn write_style_reference_facts(
     let read = element.read(main_thread);
     let style = read.as_element().and_then(|element| element.installed_style());
     let style = style.map(|record| record.computed_values());
+    let atoms = style_reference_atoms(host, element, style);
     [
         facts.mask_reference_atom,
         facts.clip_path_reference_atom,
@@ -207,7 +215,8 @@ pub(crate) fn write_style_reference_facts(
         facts.marker_start_reference_atom,
         facts.marker_mid_reference_atom,
         facts.marker_end_reference_atom,
-    ] = style_reference_atoms(host, element, style);
+    ] = atoms;
+    note_referenced_marker_ids(main_thread, host, element, atoms);
 }
 
 /// Publishes the resources the style of the SVG element `element` names, and answers whether they differ from those
@@ -226,7 +235,7 @@ pub unsafe extern "C" fn rust_svg_publish_style_references(
     old: Option<&StyleRecordGroups>,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
+    let mut main_thread = unsafe { main_thread() };
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     let read = element.read(&main_thread);
@@ -238,6 +247,10 @@ pub unsafe extern "C" fn rust_svg_publish_style_references(
         .as_element()
         .and_then(|element| element.installed_style())
         .map(|record| record.computed_values());
-    set_svg_style_references(host, style_node, style_reference_atoms(host, element, style));
-    old.is_some_and(|old| style_references_differ(element, ComputedValuesView::of_record_groups(old), style))
+    let atoms = style_reference_atoms(host, element, style);
+    set_svg_style_references(host, style_node, atoms);
+    let differ =
+        old.is_some_and(|old| style_references_differ(element, ComputedValuesView::of_record_groups(old), style));
+    note_referenced_marker_ids(&mut main_thread, host, element, atoms);
+    differ
 }

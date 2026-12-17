@@ -21,6 +21,7 @@ use crate::layout::svg_formatting_context::{
     SVG_GEOMETRY_KIND_POLYLINE, SVG_GEOMETRY_KIND_RECT, SvgAttributeFacts,
 };
 use crate::render_state::DocumentHost;
+use crate::stage::MainThread;
 use crate::svg::attribute_parser::{parse_svg_number, parse_svg_number_percentage, parse_svg_points};
 use crate::svg::paint_servers::write_pattern_facts;
 use crate::svg::resources::write_resource_facts;
@@ -125,6 +126,16 @@ pub unsafe extern "C" fn rust_svg_publish_attribute_facts(
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    publish_attribute_facts(&mut main_thread, host, element, viewport);
+}
+
+/// See rust_svg_publish_attribute_facts().
+pub(crate) fn publish_attribute_facts(
+    main_thread: &mut MainThread<'_>,
+    host: &DocumentHost,
+    element: NodeRef,
+    viewport: &FfiSvgViewportFacts,
+) {
     let mut facts = SvgAttributeFacts {
         has_active_view_box: viewport.has_active_view_box,
         active_view_box: viewport.active_view_box,
@@ -139,10 +150,10 @@ pub unsafe extern "C" fn rust_svg_publish_attribute_facts(
     facts.is_graphics_element = class_id.is_a(NodeClassId::SVGGraphicsElement);
     facts.is_use_element = class_id.is_a(NodeClassId::SVGUseElement);
     facts.is_text_element = class_id.is_a(NodeClassId::SVGTextElement);
-    write_pattern_facts(&mut main_thread, element, &mut facts);
-    write_text_facts(&mut main_thread, host, element, &mut facts);
-    crate::svg::style_references::write_style_reference_facts(&main_thread, host, element, &mut facts);
-    let node = element.read(&main_thread);
+    write_pattern_facts(main_thread, element, &mut facts);
+    write_text_facts(main_thread, host, element, &mut facts);
+    crate::svg::style_references::write_style_reference_facts(main_thread, host, element, &mut facts);
+    let node = element.read(main_thread);
     let style_node = node
         .core()
         .style_node_id()

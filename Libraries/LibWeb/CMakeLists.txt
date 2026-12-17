@@ -464,13 +464,11 @@ set(SOURCES
     SVG/SVGImageElement.cpp
     SVG/SVGLength.cpp
     SVG/SVGLengthValue.cpp
-    SVG/SVGPatternElement.cpp
     SVG/SVGResourceDocument.cpp
     SVG/SVGStyleElement.cpp
     SVG/SVGSVGElement.cpp
     SVG/SVGTextContentElement.cpp
     SVG/SVGTextPositioningElement.cpp
-    SVG/SVGViewElement.cpp
     SVG/TagNames.cpp
     TrustedTypes/InjectionSink.cpp
     TrustedTypes/RequireTrustedTypesForDirective.cpp
@@ -735,6 +733,7 @@ generate_rust_ffi_headers(
         SVG/SVGMetadataElement.h
         SVG/SVGMPathElement.h
         SVG/SVGPathElement.h
+        SVG/SVGPatternElement.h
         SVG/SVGPolygonElement.h
         SVG/SVGPolylineElement.h
         SVG/SVGRadialGradientElement.h
@@ -749,6 +748,7 @@ generate_rust_ffi_headers(
         SVG/SVGTextPathElement.h
         SVG/SVGTitleElement.h
         SVG/SVGUseElement.h
+        SVG/SVGViewElement.h
 )
 add_dependencies(LibWeb libweb_rust_ffi_headers-ffi-headers)
 target_link_libraries(libweb_bindings_rust INTERFACE LibGfx LibGC LibUnicode)

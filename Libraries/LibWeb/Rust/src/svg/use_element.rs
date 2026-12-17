@@ -37,6 +37,9 @@ use crate::html::presentational_hints::{attribute, attribute_in_no_namespace, in
 use crate::html::script::DocumentLoadEventDelayer;
 use crate::html::speculative_html_parser::{document_base_url, document_url};
 use crate::stage::MainThread;
+use crate::svg::referrers::{
+    DocumentReferrers, LayoutTreeRebuild, MarkerIds, set_referenced_marker_ids, web_svg_request_layout_tree_rebuild,
+};
 use ak::Utf16StringUnits;
 use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
@@ -62,8 +65,6 @@ unsafe extern "C" {
     fn web_svg_resource_document_remove_callback(resource_document: NonNull<c_void>, callback_id: u64);
     /// The document that `resource_document` parsed, or null until its fetch has given one.
     fn web_svg_resource_document_document(resource_document: NonNull<c_void>) -> RawNullableNodeRef;
-    /// Has the layout tree of `use_element` rebuilt, for its shadow tree is going to be cloned anew.
-    fn web_svg_use_element_request_layout_tree_rebuild(use_element: RawNodeRef);
 }
 
 const WIDTH: usize = ak::utf16_short_string_raw("width").expect("width is a short string");
@@ -102,7 +103,7 @@ impl Dimension {
 }
 
 /// The field of the rarer extras of a node that holds what an SVG element keeps of its element instances, the state of
-/// a use element, or the use elements of a document.
+/// a use element, or the use elements and the other SVG referrers of a document.
 #[derive(Default)]
 pub(crate) struct SvgUseField(OnceCell<Box<SvgUse>>);
 
@@ -150,6 +151,7 @@ struct UseElementState {
 struct DocumentUseElements {
     first: NodeMember,
     last: NodeMember,
+    referrers: DocumentReferrers,
 }
 
 // SAFETY: Visits the nodes in place, in memory that the node owns, which nothing frees or moves but the destruction of
@@ -214,11 +216,27 @@ fn document_use_elements<'a>(main_thread: &mut MainThread<'_>, document: NodeRef
         SvgUse::Document(DocumentUseElements {
             first: NodeMember::null(),
             last: NodeMember::null(),
+            referrers: DocumentReferrers::default(),
         })
     }) else {
         unreachable!("a document keeps a list of use elements");
     };
     list
+}
+
+/// The SVG referrers of `document`, if it keeps any.
+pub(crate) fn document_references<'a>(document: NodeRef) -> Option<&'a DocumentReferrers> {
+    match svg_use(document)? {
+        SvgUse::Document(list) => Some(&list.referrers),
+        _ => None,
+    }
+}
+
+pub(crate) fn ensure_document_references<'a>(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+) -> &'a DocumentReferrers {
+    &document_use_elements(main_thread, document).referrers
 }
 
 fn member(member: &NodeMember) -> Option<NodeRef> {
@@ -558,7 +576,7 @@ fn request_reclone(main_thread: &mut MainThread<'_>, use_element: NodeRef) {
             .note_awaiting_preparation(style_node);
     }
     // SAFETY: The use element is live.
-    unsafe { web_svg_use_element_request_layout_tree_rebuild(use_element) };
+    unsafe { web_svg_request_layout_tree_rebuild(use_element, LayoutTreeRebuild::UseElementShadowTree) };
 }
 
 /// Whether `use_element` waits for its shadow tree to be cloned anew as it is prepared for its style computation.
@@ -1015,7 +1033,7 @@ pub unsafe extern "C" fn rust_svg_element_inserted(element: &NodeCell) {
 }
 
 /// Runs the removing steps of `element`, an SVG element that was removed from the tree whose root is `old_root`, for
-/// its element instances and the use elements that reference it. Answers whether the element was referenceable, rather
+/// the markers it names, its element instances and the use elements that reference it. Answers whether the element was referenceable, rather
 /// than in or under the shadow tree of a use element.
 ///
 /// # Safety
@@ -1027,6 +1045,7 @@ pub unsafe extern "C" fn rust_svg_element_removed(element: &NodeCell, old_root: 
     let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     // SAFETY: The old root is live.
     let old_root = unsafe { NodeRef::from_cell(old_root, &main_thread) };
+    set_referenced_marker_ids(&mut main_thread, element, MarkerIds::default());
 
     let root = element.root();
     if let Some(links) = links(element)
